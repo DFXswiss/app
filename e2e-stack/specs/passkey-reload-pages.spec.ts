@@ -27,10 +27,9 @@
  * browser is offline under the app-shell worker (password kept: the copy read-only, and back online the wallet opens
  * without a reload; password not kept: the login, no copy; offline-start.spec.ts covers the PRF account), a reload
  * while a payment is being entered (nothing is sent; the open wallet shows the send page again), and twenty reloads of a
- * kept password wallet within the hour (no password step; red until DFXswiss/app#2088 is fixed).
+ * kept password wallet within the hour (no password step, no seed read wallet-api refuses; DFXswiss/app#2088).
  *
- * Known defects these cases show until they are fixed: DFXswiss/app#2088 (the seed budget of a kept password wallet, see
- * the page groups) and DFXswiss/app#2085 (a reload while the browser is offline shows the login instead of the kept copy,
+ * Known defects these cases show until they are fixed: DFXswiss/app#2085 (a reload while the browser is offline shows the login instead of the kept copy,
  * for PRF and password alike; the case "password kept: a reload while the browser is offline" stays red until then).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
@@ -288,10 +287,9 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
     }
   });
 
-  // The pages in two groups, each on a wallet of its own: a kept password wallet reads its seed twice per load, and
-  // wallet-api's documented budget answers at most 30 seed reads of an account per hour, so the 15th load within the hour
-  // shows the password step (DFXswiss/app#2088). Each group stays below that, so that these cases show the reload of
-  // each page; the case after them asserts the intended behaviour and stays red until #2088 is fixed.
+  // The pages in two groups, each on a wallet of its own: wallet-api's documented budget answers at most 30 seed reads of
+  // an account per hour, and a kept password wallet reads its seed once per load (DFXswiss/app#2088). Each group stays
+  // well below that; the case after them proves twenty reloads of one wallet within the hour.
   for (const kind of ['prf', 'password kept'] as const) {
     for (const group of [0, 1] as const) {
       const pages = group === 0 ? PAGES.slice(0, 4) : PAGES.slice(4);
@@ -337,8 +335,8 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
 
   // The intended behaviour behind the groups above (CONTRIBUTING.md, "Reload of the passkey wallet" and "Password wallets
   // are equal to PRF wallets"): a reload of a kept password wallet opens it without the password while its session is
-  // valid, however often it reloads, as a PRF wallet does. Red until DFXswiss/app#2088 is fixed: today wallet-api's seed
-  // budget answers 429 around the 15th load, and the password step shows.
+  // valid, however often it reloads, as a PRF wallet does. Before DFXswiss/app#2088 was fixed a load read the seed twice,
+  // wallet-api's seed budget answered 429 around the 15th load, and the password step showed.
   test('password kept: twenty reloads within the hour keep the open wallet without the password step (DFXswiss/app#2088)', async ({
     page,
   }) => {
