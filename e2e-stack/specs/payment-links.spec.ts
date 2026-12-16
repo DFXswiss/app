@@ -1445,9 +1445,7 @@ test.describe('Payment links / routes / invoice', () => {
   // /pl/assign
   // =========================================================================
 
-  test('/pl/assign: direct visit without a pending payRequest follows rootLoginRedirect', async ({
-    page,
-  }) => {
+  test('/pl/assign: direct visit without a pending payRequest follows rootLoginRedirect', async ({ page }) => {
     // PaymentLinkAssignScreen's own guard: `useEffect(() => { if (!payRequest) navigate('/'); ... })`
     // (src/screens/payment-link-assign.screen.tsx). Visiting the route directly, with no prior
     // fetchPayRequest call having populated PaymentLinkContext, is a real, reachable case (e.g. a
