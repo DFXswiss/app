@@ -2702,14 +2702,13 @@ all three hold, because no single value of the browser tells a reload from a reo
   that entry), no longer than `RELOAD_WINDOW_MS` (15 seconds) before, and the mark names exactly the entry that is kept
   now. The mark is read and removed when the app starts.
 
-Measured with the engines of Playwright 1.65 (Chromium, Firefox, WebKit): a reload reports `reload` with an unload time
-above 0 in all three; a new tab and a tab opened by a script report `navigate` without one; Back from another site
-without the back/forward cache and Chromium's own session restore of a closed browser report `back_forward` without
-one, and the session restore brings the tab's sessionStorage, the mark included, back (so the mark alone would not
-be enough); typing the same address in the tab reports `navigate`. The session restore of Firefox and WebKit and a
-duplicated tab could not be reproduced under automation; by the specification they have no previous document of the
-tab, so they count as openings. Whatever a browser reports, the stricter answer wins: a load that is not proven to be
-the reload of that tab asks for the passkey.
+Measured in a work VM with Playwright 1.56.0 and its Chromium 141, on plain pages (`docs/test-architecture.md`): a
+reload reports `reload` with an unload time above 0; a new page reports `navigate` without one; Back from another page
+without the back/forward cache reports `back_forward` without one, while the pagehide mark of the page it left is
+there (so the mark alone would not be enough); typing the same address reports `navigate`. Not measured: Firefox,
+WebKit, a tab opened by a script, a duplicated tab and a browser's session restore. They are treated by the rule that
+the stricter behaviour wins: a load that is not proven to be the reload of that tab is an opening and asks for the
+passkey.
 
 What an opening does: at the start of the app it removes the kept entry, its display copy and its reload marker, and
 ends its session on wallet-api `REPLACED_SESSION_DELAY_MS` later (Invariant B below), unless a tab of this browser
@@ -2808,10 +2807,12 @@ opens an entry or its display copy keeps C (Review 2 on `dfa12e69`):
   the store holds another tab's entry, whose time it is (a sign-in that gave its marker up while another session's
   entry is stored). A removal that finds no entry at all clears both the same
   way. `setMarker` and `clearMarker` are the only writes of the marker, `clearMarker` applies the rule, and
-  `src/__tests__/passkey-reload-marker.test.ts` parses the sources with the TypeScript compiler and fails on any use of
-  web storage outside its accessor functions (each held to its own key and method; an element access, an assignment, a
-  `delete` or an alias counts), on a removal of the time outside `clearMarker` or a write outside `keepOpenPasskey`
-  and `noteActivity`, and on a `clearMarker('keep')` outside `keepOpenPasskey`.
+  `src/__tests__/passkey-reload-marker.test.ts` parses `passkey-reload.ts` and `passkey-opening.ts` with the
+  TypeScript compiler and fails on any node whose text is `localStorage` or `sessionStorage` (an identifier, a string
+  literal or a template without substitutions) other than the storage of a direct call of its own method with its own
+  key in an accessor function, on any computed access (`[…]`) on `window`, `globalThis` or `self`, on a removal of the
+  time outside `clearMarker` or a write outside `keepOpenPasskey` and `noteActivity`, and on a `clearMarker('keep')`
+  outside `keepOpenPasskey`.
 
 The reload proof holds for one restore of the document. When the restore of the reload ends and the page holds nothing
 of the entry (no open wallet, no password step, no offline view: wallet-api did not answer or answered 5xx, 408 or 429

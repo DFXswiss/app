@@ -2871,9 +2871,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/passkey-open.spec.ts` plants the sessionStorage mark of a restored tab.** The cases of a reopened
   tab and of a reopened browser write the mark `dfx.wallet.reload.tab.v1` (a fresh time and the end of the kept entry)
   into the first document of the new page, as a browser that restores the tab restores its sessionStorage; Playwright
-  cannot run a browser's own session restore. A green run does not prove what each browser restores; the session restore
-  of Chromium was measured once by hand with its own binary (CONTRIBUTING.md, "Passkey on every opening"), and Firefox,
-  WebKit and a duplicated tab were not measured.
+  cannot run a browser's own session restore. A green run does not prove what each browser restores; no browser's session
+  restore was measured (Chromium, Firefox and WebKit), nor a duplicated tab: by the rule that the stricter behaviour
+  wins, such a load counts as an opening unless all three conditions of a reload hold (CONTRIBUTING.md, "Passkey on
+  every opening").
 - **`e2e-stack/specs/passkey-open.spec.ts` runs Chromium only, and its reopened browser is a second Playwright browser
   with the same profile directory.** The installed app started again is a new page at the start URL of the manifest, not
   an installed app of the operating system, and a phone that swipes the app away is not run. A green run does not prove
@@ -2957,9 +2958,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   behind** (switch `walletPasskeyOnOpen` on unless a case says otherwise; "reload tests" is
   `src/__tests__/passkey-reload.test.ts`). The time of activity exists only together with the marker (the rule in the
   header of `passkey-reload.ts`); `src/__tests__/passkey-reload-marker.test.ts` parses `passkey-reload.ts` and
-  `passkey-opening.ts` with the TypeScript compiler and fails on any use of `localStorage` or `sessionStorage` outside
-  the accessor functions, each held to its own key and method (an element access, an assignment, a `delete` or an alias
-  is such a use), on a `writeActive` call that removes the time outside `clearMarker` or writes it outside
+  `passkey-opening.ts` with the TypeScript compiler and fails on any node whose text is `localStorage` or
+  `sessionStorage` (an identifier, a string literal or a template without substitutions) other than the storage of a
+  direct call of its own method with its own key in an accessor function, on any computed access (`[…]`) on `window`,
+  `globalThis` or `self`, on a `writeActive` call that removes the time outside `clearMarker` or writes it outside
   `keepOpenPasskey` and `noteActivity`, and on a `clearMarker('keep')` outside `keepOpenPasskey`.
 
   | Key                                                                        | Written by                                                                                                                              | Removed by                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Proven left empty by                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |

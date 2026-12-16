@@ -54,8 +54,8 @@
  *
  * What the tests plant: the sessionStorage mark of a tab (`dfx.wallet.reload.tab.v1`, the time of its pagehide and the
  * end of the kept entry) in a reopened tab and in the restored tab of a reopened browser, fresh and naming the kept
- * entry, as a browser that restores the tab restores its sessionStorage (Chromium's session restore does, and reports
- * the load as `back_forward` without a previous document). Outcomes are checked on the screen first, then in the
+ * entry, as a browser that restores the tab may restore its sessionStorage (not measured for any browser; the rule that
+ * the stricter behaviour wins makes such a load an opening unless all three conditions of a reload hold). Outcomes are checked on the screen first, then in the
  * browser's IndexedDB and in wallet-api's `wallet_session` rows.
  */
 

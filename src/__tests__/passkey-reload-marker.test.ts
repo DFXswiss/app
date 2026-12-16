@@ -3,9 +3,13 @@
 // web storage is touched only by a few accessor functions, each with its own key and method: the marker has one writer
 // (setMarker) and one remover (clearMarker), the time is removed only in clearMarker and written only at the sign-in
 // (keepOpenPasskey) and on activity (noteActivity), and only keepOpenPasskey may clear the marker and leave the time
-// (clearMarker('keep')). This test parses the sources with the TypeScript compiler and judges every use of web storage,
-// of writeActive and of clearMarker by the function it is in, so no formatting, element access, assignment, `delete` or
-// alias passes it.
+// (clearMarker('keep')). This test parses passkey-reload.ts and passkey-opening.ts with the TypeScript compiler and
+// fails on: any node whose text is `localStorage` or `sessionStorage` (an identifier, a string literal or a template
+// without substitutions) other than the storage of a direct call `….localStorage.method(KEY, …)` in an accessor
+// function with its own key and method; any computed access (`[…]`) on `window`, `globalThis` or `self`; a `writeActive`
+// that removes the time outside clearMarker or writes it outside keepOpenPasskey and noteActivity, or any other use of
+// writeActive; a clearMarker('keep') outside keepOpenPasskey, an argument of clearMarker that is no literal choice, or
+// any other use of clearMarker or setMarker than a call.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import * as ts from 'typescript';
@@ -44,25 +48,44 @@ function mentions(source: ts.SourceFile, name: string): ts.Node[] {
 // A use of web storage, as `function: method(KEY)` when it is a plain call `….localStorage.method(KEY, …)`, otherwise
 // as `function: other use (text)`: an element access, an assignment, a `delete`, an alias or anything else.
 function storageUses(source: ts.SourceFile, storage: 'localStorage' | 'sessionStorage'): string[] {
-  return mentions(source, storage).map((node) => {
-    const inside = enclosingFunction(node);
-    const access = node.parent;
-    const call = access?.parent;
-    if (
-      access !== undefined &&
-      ts.isPropertyAccessExpression(access) &&
-      access.name === node &&
-      call !== undefined &&
-      ts.isPropertyAccessExpression(call) &&
-      call.expression === access &&
-      call.parent !== undefined &&
-      ts.isCallExpression(call.parent) &&
-      call.parent.expression === call
-    ) {
-      return `${inside}: ${call.name.text}(${call.parent.arguments[0]?.getText(source) ?? ''})`;
-    }
-    return `${inside}: other use (${(access ?? node).getText(source)})`;
-  });
+  // A string literal or a template without substitutions with that text (`window['localStorage']`) is never a plain call.
+  const literals = nodes(
+    source,
+    (node) => (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && node.text === storage,
+  ).map((node) => `${enclosingFunction(node)}: other use (${node.parent.getText(source)})`);
+  return [
+    ...literals,
+    ...mentions(source, storage).map((node) => {
+      const inside = enclosingFunction(node);
+      const access = node.parent;
+      const call = access?.parent;
+      if (
+        access !== undefined &&
+        ts.isPropertyAccessExpression(access) &&
+        access.name === node &&
+        call !== undefined &&
+        ts.isPropertyAccessExpression(call) &&
+        call.expression === access &&
+        call.parent !== undefined &&
+        ts.isCallExpression(call.parent) &&
+        call.parent.expression === call
+      ) {
+        return `${inside}: ${call.name.text}(${call.parent.arguments[0]?.getText(source) ?? ''})`;
+      }
+      return `${inside}: other use (${(access ?? node).getText(source)})`;
+    }),
+  ];
+}
+
+// Every computed access (`[…]`) on the objects that hold web storage: `window[…]`, `globalThis[…]`, `self[…]`.
+function computedGlobalAccess(source: ts.SourceFile): string[] {
+  return nodes(
+    source,
+    (node) =>
+      ts.isElementAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      ['window', 'globalThis', 'self'].includes(node.expression.text),
+  ).map((node) => `${enclosingFunction(node)}: ${node.getText(source)}`);
 }
 
 // The calls of `name` with the function each is in; any mention that is not the callee of a call or the declaration.
@@ -136,6 +159,11 @@ describe('passkey-reload.ts: the one writer and the one remover of the reload ma
         'takeTabMark: removeItem(RELOAD_TAB_MARK)',
       ].sort(),
     );
+  });
+
+  it('reaches no storage by a computed access on window, globalThis or self', () => {
+    expect(computedGlobalAccess(reload)).toEqual([]);
+    expect(computedGlobalAccess(opening)).toEqual([]);
   });
 
   it('removes the time of activity only in clearMarker, and writes it only at the sign-in and on activity', () => {
