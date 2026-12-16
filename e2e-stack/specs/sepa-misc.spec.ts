@@ -203,10 +203,10 @@ test.describe('SEPA + misc e2e', () => {
       await page.waitForLoadState('networkidle');
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `User role must be redirected away from ${target} (useAdminGuard)`,
+          message: `User role must be sent through the root from ${target} (useAdminGuard)`,
           timeout: 15000,
         })
-        .not.toBe(normPath(target));
+        .toBe(testSwitch('rootLoginRedirect') ? '/account' : '/');
     }
   });
 
@@ -230,10 +230,10 @@ test.describe('SEPA + misc e2e', () => {
       await page.waitForLoadState('networkidle');
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `unauthenticated visit must leave ${target}`,
+          message: `unauthenticated visit must go through the root from ${target}`,
           timeout: 15000,
         })
-        .not.toBe(normPath(target));
+        .toBe(testSwitch('rootLoginRedirect') ? '/login' : '/');
     }
   });
 

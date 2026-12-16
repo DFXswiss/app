@@ -3,8 +3,7 @@
 // Mounts the REAL App component (the shared engine behind MainWidget/MainLib) with a REAL
 // createMemoryRouter, capturing the created router instance via a spy routerFactory. Every
 // context provider App.tsx renders directly, plus the statically imported components it renders
-// here (among them RootRoute, HomeScreen and ErrorScreen), is mocked to a trivial pass-through/stub —
-// this test is
+// here (among them RootRoute, HomeScreen and ErrorScreen), is mocked to a trivial pass-through/stub — this test is
 // scoped to App.tsx's own router-lifecycle logic, not to any screen's business logic. Other
 // lazy-loaded screens are never required (React.lazy only imports on actual navigation, and
 // this test never navigates to a route that resolves to one).

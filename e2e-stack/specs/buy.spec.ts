@@ -21,6 +21,7 @@ import {
 import { apiGet, apiPut } from './fixtures/api-client';
 import { startEmbedder } from './fixtures/embedder';
 import { cleanupCreatedData, createBuy, createTransaction, createUser, trackRow } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 import {
   expectQuoteFeeDisclosure,
   matchesQuoteRequest,
@@ -1153,15 +1154,15 @@ test.describe('Buy flow', () => {
   // /buy/info
   // =========================================================================
 
-  test('/buy/info: logged-out user is redirected away', async ({ page }) => {
+  test('/buy/info: a logged-out user is sent through the root according to rootLoginRedirect', async ({ page }) => {
     await page.goto('/buy/info');
     await page.waitForLoadState('networkidle');
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'logged-out /buy/info must redirect (useAddressGuard default /)',
+        message: 'logged-out /buy/info must go through the root (useAddressGuard default /)',
         timeout: 15000,
       })
-      .not.toBe('/buy/info');
+      .toBe(testSwitch('rootLoginRedirect') ? '/login' : '/');
   });
 
   test('/buy/info: missing required params shows exact error string', async ({ page }) => {
@@ -1204,15 +1205,15 @@ test.describe('Buy flow', () => {
   // /buy/success
   // =========================================================================
 
-  test('/buy/success: logged-out user is redirected away (no cko-payment-id)', async ({ page }) => {
+  test('/buy/success: a logged-out user (no cko-payment-id) is sent through the root', async ({ page }) => {
     await page.goto('/buy/success');
     await page.waitForLoadState('networkidle');
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'logged-out /buy/success must redirect (useAddressGuard when cko-payment-id is absent)',
+        message: 'logged-out /buy/success must go through the root (useAddressGuard when cko-payment-id is absent)',
         timeout: 15000,
       })
-      .not.toBe('/buy/success');
+      .toBe(testSwitch('rootLoginRedirect') ? '/login' : '/');
   });
 
   test('/buy/success: user with mail sees Done! completion copy', async ({ page }) => {

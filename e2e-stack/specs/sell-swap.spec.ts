@@ -999,15 +999,15 @@ test.describe('Sell + Swap e2e', () => {
       .toBe('/login');
   });
 
-  test('unauthenticated /sell/info redirects away (useAddressGuard default /)', async ({ page }) => {
+  test('unauthenticated /sell/info follows rootLoginRedirect (useAddressGuard default /)', async ({ page }) => {
     await page.goto('/sell/info');
     await page.waitForLoadState('networkidle');
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'useAddressGuard() must redirect unauthenticated /sell/info',
+        message: 'useAddressGuard() must send unauthenticated /sell/info through the root',
         timeout: 15000,
       })
-      .not.toBe('/sell/info');
+      .toBe(testSwitch('rootLoginRedirect') ? '/login' : '/');
   });
 
   test('unauthenticated /swap redirects to /login', async ({ page }) => {

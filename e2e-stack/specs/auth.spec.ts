@@ -54,6 +54,20 @@ import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from '.
 
 const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
+/** Where a bare `/` ends for a visitor without a session: the login card, or the home screen with the switch off. */
+async function expectSignedOutRoot(page: Page): Promise<void> {
+  if (ROOT_LOGIN_REDIRECT) {
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
+  } else {
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/');
+    await expect(page.getByText(/Access\s*DFX/i)).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeVisible();
+    await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible();
+  }
+}
+
 /** Parse a 6-digit verification code from a notification row (VerificationMail / EmailVerification). */
 function codeFromNotificationData(data: string): string {
   let parsed: { texts?: Array<{ params?: { code?: string } }> };
@@ -1812,6 +1826,51 @@ test.describe('Auth area e2e', () => {
     expect(normPath(new URL(page.url()).pathname)).toBe('/connect');
 
     await waitForRow<{ id: number; mail: string }>(`SELECT id, mail FROM user_data WHERE mail = $1`, [email], 20000);
+  });
+
+  // Back of the "mail sent" step (connect-mail.tsx goBack) navigates to the bare root; /login/mail has no query left to
+  // clear, so the root follows rootLoginRedirect: the login card at /login, or the home screen with the switch off.
+  test('/login/mail: Back after the mail was sent follows rootLoginRedirect', async ({ page }) => {
+    test.setTimeout(60000);
+
+    await page.goto('/login/mail');
+    await page.waitForLoadState('networkidle');
+    expect(normPath(new URL(page.url()).pathname)).toBe('/login/mail');
+
+    await expect(page.getByPlaceholder('example@mail.com')).toBeVisible({ timeout: 15000 });
+    await page.getByPlaceholder('example@mail.com').fill(testEmail('auth-mail-back'));
+
+    const mailPost = page.waitForResponse((response) => {
+      const request = response.request();
+      return request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth/mail';
+    });
+    await page.getByRole('button', { name: 'Next' }).click();
+    const response = await mailPost;
+    expect(response.ok(), `POST /v1/auth/mail returned ${response.status()}`).toBe(true);
+
+    await expect(
+      page.getByText('We have sent an email with further instructions to the address provided.', { exact: true }),
+    ).toBeVisible({ timeout: 20000 });
+    expect(new URL(page.url()).search, 'no query is left on /login/mail, so the root is bare').toBe('');
+
+    await page
+      .getByRole('region', { name: 'Log in to DFX' })
+      .getByRole('button', { name: 'Back', exact: true })
+      .click();
+
+    await expectSignedOutRoot(page);
+  });
+
+  // The header logo is a plain link to `/` (DfxLogo in src/components/navigation.tsx): a full page load of the bare
+  // root, which follows rootLoginRedirect.
+  test('/login/mail: the header logo loads the root, which follows rootLoginRedirect', async ({ page }) => {
+    await page.goto('/login/mail');
+    await page.waitForLoadState('networkidle');
+    expect(normPath(new URL(page.url()).pathname)).toBe('/login/mail');
+
+    await page.locator('a.dfx-wallet-logo').click();
+
+    await expectSignedOutRoot(page);
   });
 
   // An invitation link (?invite=<wallet name>) goes to the DFX API, which keeps it as a pending invite; the mail login
