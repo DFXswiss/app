@@ -522,7 +522,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     });
     await receive.getByRole('button', { name: /^(Copy|Copied)$/ }).click();
     await expect(receive.getByTestId('passkey-receive-copy-status')).toHaveText('Clipboard is not available.');
-    await expect(receive.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
+    // The tile says it visibly; the sentence above is for screen readers (the receive page has no room for a line).
+    await expect(receive.getByRole('button', { name: 'Not copied', exact: true })).toBeVisible();
     await page.evaluate(recordClipboard);
     await backToDesk(page, 'Receive');
     await payTo(address, 200_000);

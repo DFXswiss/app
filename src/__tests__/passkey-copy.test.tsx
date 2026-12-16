@@ -26,6 +26,7 @@ import {
   ADDRESS_COPIED,
   COPY_FAILED,
   COPY_FEEDBACK_MS,
+  COPY_REFUSED_TILE,
   TXID_COPIED,
   useCopyFeedback,
   writeClipboard,
@@ -298,5 +299,8 @@ describe('the receive address', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })));
     expect(screen.getByTestId('passkey-receive-copy-status')).toHaveTextContent(COPY_FAILED);
     expect(screen.queryByRole('button', { name: 'Copied' })).not.toBeInTheDocument();
+    // Visible on the tile itself: the fitted receive page has no room for a line under its tiles.
+    expect(screen.getByRole('button', { name: COPY_REFUSED_TILE })).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-receive-copy-status')).toHaveClass('sr-only');
   });
 });

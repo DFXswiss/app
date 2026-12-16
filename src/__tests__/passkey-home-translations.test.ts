@@ -11,6 +11,8 @@ it('keeps the home translation keys aligned across German, French and Italian', 
 });
 
 const addedHomeKeys = [
+  // The Copy tile of Receive after a refused copy (DFXswiss/app#2111).
+  'Not copied',
   'EVM',
   'Bitcoin',
   'Spark',

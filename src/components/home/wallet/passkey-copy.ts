@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 export const COPY_FAILED = 'Clipboard is not available.';
 export const TXID_COPIED = 'Transaction ID copied';
 export const ADDRESS_COPIED = 'Address copied';
+// The label of a copy tile whose copy the clipboard refused (Receive, which has no room for a line under its tiles).
+export const COPY_REFUSED_TILE = 'Not copied';
 // As long as the desk's toast.
 export const COPY_FEEDBACK_MS = 4000;
 

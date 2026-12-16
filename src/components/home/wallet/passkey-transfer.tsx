@@ -2,7 +2,7 @@ import type { KeyRing } from '@dfx.swiss/wallet';
 import BigNumber from 'bignumber.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { ADDRESS_COPIED, TXID_COPIED, useCopyFeedback, type CopyFeedback } from './passkey-copy';
+import { ADDRESS_COPIED, COPY_REFUSED_TILE, TXID_COPIED, useCopyFeedback, type CopyFeedback } from './passkey-copy';
 import { QrBasic } from '../../payment/qr-code';
 import { FeatureFlags } from '../../../config/feature-flags';
 import {
@@ -869,7 +869,8 @@ export function PasskeyReceivePanel({
               >
                 <path d="M9 9h10v10H9zM5 15V5h10" />
               </svg>
-              {translate('screens/home', copied?.ok ? 'Copied' : 'Copy')}
+              {/* The tile says the result: the receive page is fitted to the viewport, no room for a line. */}
+              {translate('screens/home', copied === undefined ? 'Copy' : copied.ok ? 'Copied' : COPY_REFUSED_TILE)}
             </button>
           ) : null}
           {address !== undefined && typeof share === 'function' ? (
@@ -903,10 +904,12 @@ export function PasskeyReceivePanel({
             {translate('screens/home', 'Bank purchase')}
           </button>
         </div>
+        {/* The whole sentence for screen readers, without taking room from the fitted page (the tile shows it). */}
         <CopyStatus
           feedback={copied}
           text={(key) => translate('screens/home', key)}
           testId="passkey-receive-copy-status"
+          className="sr-only"
         />
       </div>
     </div>

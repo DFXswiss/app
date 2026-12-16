@@ -530,6 +530,7 @@ test.describe('Passkey receive and send states', () => {
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
     await page.getByRole('button', { name: 'Copy', exact: true }).click();
     await expect(page.getByTestId('passkey-receive-copy-status')).toHaveText('Clipboard is not available.');
+    await expect(page.getByRole('button', { name: 'Not copied', exact: true })).toBeVisible();
     await shot(page, 'passkey-receive-no-clipboard.png');
   });
 

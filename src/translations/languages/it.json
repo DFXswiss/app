@@ -737,6 +737,7 @@
     "Open in browser": "Aprire nel browser",
     "Copy link": "Copiare il link",
     "Copied": "Copiato",
+    "Not copied": "Non copiato",
     "The wallet does not open inside another page. Open it in its own tab to log in with your passkey.": "Il wallet non si apre all’interno di un’altra pagina. Aprirlo in una scheda separata per accedere con la passkey.",
     "Open in its own tab": "Aprire in una scheda separata",
     "Open your passkey wallet first.": "Aprire prima il wallet della passkey.",
