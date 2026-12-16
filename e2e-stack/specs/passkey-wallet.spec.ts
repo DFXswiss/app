@@ -68,7 +68,7 @@ import {
   trackRow,
   waitForRow,
 } from './fixtures';
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { testSwitch } from './fixtures/feature-switches';
@@ -1955,10 +1955,19 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     test.setTimeout(360_000);
     await setWalletApiReachable(true);
     await installPrfAuthenticator(page);
+    const isSignIn = (request: Request) =>
+      request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth';
     const signIns: string[] = [];
+    const signInAnswers: { address: string; status: number }[] = [];
     page.on('request', (request) => {
-      if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
-        signIns.push((request.postDataJSON() as { address: string }).address);
+      if (isSignIn(request)) signIns.push((request.postDataJSON() as { address: string }).address);
+    });
+    page.on('response', (response) => {
+      if (!isSignIn(response.request())) return;
+      signInAnswers.push({
+        address: (response.request().postDataJSON() as { address: string }).address,
+        status: response.status(),
+      });
     });
 
     // The wallet's first visit to the sell page signs it in to DFX; its account then gets an IBAN of its own.
@@ -1969,7 +1978,9 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
-    await expect.poll(() => signIns, { timeout: 60_000 }).toEqual([address]);
+    // No DFX session is open yet, so the sign-in goes without a bearer and is answered at once.
+    await expect.poll(() => signInAnswers, { timeout: 60_000 }).toEqual([{ address, status: 201 }]);
+    expect(signIns).toEqual([address]);
     const walletUser = await waitForRow<{ userDataId: number }>(
       `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
       [address],
@@ -2007,7 +2018,16 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
-    await expect.poll(() => signIns, { timeout: 60_000 }).toEqual([address, address]);
+    // The sign-in carries the open session's bearer (the SDK's call sends the current token), and the API refuses an
+    // address of another account for that session with 409 'Address already linked to another account'; the sign-in
+    // then repeats once without the bearer (the SDK's useAuth().authenticate and the app's sign-in-challenge.hook.ts),
+    // which opens the wallet's own session.
+    await expect.poll(() => signInAnswers, { timeout: 60_000 }).toEqual([
+      { address, status: 201 },
+      { address, status: 409 },
+      { address, status: 201 },
+    ]);
+    expect(signIns).toEqual([address, address, address]);
     const sell = walletPage(page, 'Sell');
     await expect(sell.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
     await expect(sell.getByTestId('sell-form-load-failed')).toHaveCount(0);
