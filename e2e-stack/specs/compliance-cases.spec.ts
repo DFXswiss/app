@@ -441,9 +441,10 @@ test.describe('Compliance area (cases)', () => {
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffReady(userId);
     // the API stamps the clerk from the verified name of the staff account (StaffActorService)
-    await queryRows(`UPDATE user_data SET "verifiedName" = 'E2E Compliance' WHERE id = (SELECT "userDataId" FROM "user" WHERE id = $1)`, [
-      userId,
-    ]);
+    await queryRows(
+      `UPDATE user_data SET "verifiedName" = 'E2E Compliance' WHERE id = (SELECT "userDataId" FROM "user" WHERE id = $1)`,
+      [userId],
+    );
 
     // Starting state: a customer with one buy route who entered the sender IBAN, and a credit from that IBAN whose
     // reference carries no route code.
@@ -470,7 +471,9 @@ test.describe('Compliance area (cases)', () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
 
     // the assigned credit leaves the list, and the API stored the assignment with its clerk
-    await expect(page.getByRole('cell', { name: String(btx.bankTxId), exact: true })).toHaveCount(0, { timeout: 20000 });
+    await expect(page.getByRole('cell', { name: String(btx.bankTxId), exact: true })).toHaveCount(0, {
+      timeout: 20000,
+    });
     const assigned = await waitForRow<{ type: string }>(
       `SELECT type FROM bank_tx WHERE id = $1 AND type = 'BuyCrypto'`,
       [btx.bankTxId],

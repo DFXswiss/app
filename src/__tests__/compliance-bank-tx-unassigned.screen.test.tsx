@@ -125,7 +125,11 @@ jest.mock('@dfx.swiss/react-components', () => {
       <Controller
         control={control}
         name={name}
-        render={({ field: { onChange, onBlur, value } }: { field: { onChange: (v: string) => void; onBlur: () => void; value: string } }) => (
+        render={({
+          field: { onChange, onBlur, value },
+        }: {
+          field: { onChange: (v: string) => void; onBlur: () => void; value: string };
+        }) => (
           <div>
             {label ? <label htmlFor={name}>{label}</label> : null}
             <input
@@ -163,9 +167,7 @@ jest.mock('@dfx.swiss/react-components', () => {
       </button>
     ),
     StyledVerticalStack: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    StyledLoadingSpinner: ({ size }: { size?: string }) => (
-      <div data-testid="loading-spinner" data-size={size} />
-    ),
+    StyledLoadingSpinner: ({ size }: { size?: string }) => <div data-testid="loading-spinner" data-size={size} />,
     SpinnerSize: { SM: 'sm', LG: 'lg' },
     StyledButtonWidth: { FULL: 'full', MIN: 'min' },
   };
@@ -431,7 +433,9 @@ describe('ComplianceBankTxUnassignedScreen', () => {
     expect(remittance.className).toContain('break-words');
     // name and IBAN share one compact column, the IBAN small under the name
     expect(screen.getByText('CH9300762011623852957').className).toContain('text-xs');
-    expect(screen.getByText('Alice Example').closest('td')).toBe(screen.getByText('CH9300762011623852957').closest('td'));
+    expect(screen.getByText('Alice Example').closest('td')).toBe(
+      screen.getByText('CH9300762011623852957').closest('td'),
+    );
   });
 
   it('shows neither reason nor customer link of a suggestion while the switch is off', async () => {
@@ -564,9 +568,7 @@ describe('ComplianceBankTxUnassignedScreen', () => {
       baseEntry({ id: 2, name: 'Second', buyCandidateId: 2 }),
     ];
     mockAssignBankTx.mockReturnValue(assignDeferred.promise);
-    mockGetUnassignedBankTx
-      .mockResolvedValueOnce(entries)
-      .mockReturnValueOnce(reloadDeferred.promise);
+    mockGetUnassignedBankTx.mockResolvedValueOnce(entries).mockReturnValueOnce(reloadDeferred.promise);
 
     render(<ComplianceBankTxUnassignedScreen />);
     await waitFor(() => {
@@ -697,13 +699,16 @@ describe('ComplianceBankTxUnassignedScreen with switch complianceBankTxStaffAssi
     mockAssignBankTxToBuy.mockResolvedValue(undefined);
   });
 
-  it.each([UserRole.SUPPORT, UserRole.COMPLIANCE, UserRole.ADMIN])('shows the Assign column and button for %s', async (role) => {
-    mockSessionRole = role;
-    await renderWithData([baseEntry()]);
+  it.each([UserRole.SUPPORT, UserRole.COMPLIANCE, UserRole.ADMIN])(
+    'shows the Assign column and button for %s',
+    async (role) => {
+      mockSessionRole = role;
+      await renderWithData([baseEntry()]);
 
-    expect(screen.getByRole('columnheader', { name: 'Assign' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Assign' })).toBeInTheDocument();
-  });
+      expect(screen.getByRole('columnheader', { name: 'Assign' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Assign' })).toBeInTheDocument();
+    },
+  );
 
   it.each([UserRole.MARKETING, 'User', undefined])('hides the Assign column for the role %s', async (role) => {
     mockSessionRole = role as string;
@@ -715,7 +720,12 @@ describe('ComplianceBankTxUnassignedScreen with switch complianceBankTxStaffAssi
 
   it('pre-fills BuyCrypto and the suggested route, shows the reason and links the customer', async () => {
     await renderWithData([
-      baseEntry({ id: 227507, buyCandidateId: 1018324, buyCandidateUserDataId: 447637, buyCandidateReason: 'IbanNearCode' }),
+      baseEntry({
+        id: 227507,
+        buyCandidateId: 1018324,
+        buyCandidateUserDataId: 447637,
+        buyCandidateReason: 'IbanNearCode',
+      }),
     ]);
 
     expect(screen.getByText('Sender IBAN, similar code')).toBeInTheDocument();
@@ -731,7 +741,9 @@ describe('ComplianceBankTxUnassignedScreen with switch complianceBankTxStaffAssi
   });
 
   it('shows the customer of an ambiguous IBAN match without a route and leaves the buy id empty', async () => {
-    await renderWithData([baseEntry({ buyCandidateId: undefined, buyCandidateUserDataId: 447637, buyCandidateReason: 'Iban' })]);
+    await renderWithData([
+      baseEntry({ buyCandidateId: undefined, buyCandidateUserDataId: 447637, buyCandidateReason: 'Iban' }),
+    ]);
 
     expect(screen.getByText('Sender IBAN')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Customer #447637' })).toBeInTheDocument();
@@ -759,7 +771,9 @@ describe('ComplianceBankTxUnassignedScreen with switch complianceBankTxStaffAssi
   });
 
   it('saves a BuyCrypto assignment of Support through the staff route and reloads', async () => {
-    await renderWithData([baseEntry({ id: 42, buyCandidateId: 7, buyCandidateUserDataId: 55, buyCandidateReason: 'Iban' })]);
+    await renderWithData([
+      baseEntry({ id: 42, buyCandidateId: 7, buyCandidateUserDataId: 55, buyCandidateReason: 'Iban' }),
+    ]);
     await openAssignForm();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));

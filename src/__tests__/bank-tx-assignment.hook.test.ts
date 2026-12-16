@@ -9,10 +9,7 @@ jest.mock('src/hooks/guarded-api.hook', () => ({
   useGuardedApi: () => ({ call: mockCall }),
 }));
 
-import {
-  AssignableBankTxTypes,
-  useBankTxAssignment,
-} from 'src/hooks/bank-tx-assignment.hook';
+import { AssignableBankTxTypes, useBankTxAssignment } from 'src/hooks/bank-tx-assignment.hook';
 
 describe('useBankTxAssignment', () => {
   beforeEach(() => {
