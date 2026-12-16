@@ -171,7 +171,9 @@
   min-width: 0;
 }
 
-.dfx-wallet-shell .dfx-wallet-auth-content :where(input, select, textarea) {
+/* Not a visually hidden field (.sr-only, e.g. the username a password manager reads on the password step): this rule
+   outranks .sr-only and would make it 48 px high. */
+.dfx-wallet-shell .dfx-wallet-auth-content :where(input:not(.sr-only), select, textarea) {
   min-height: 48px;
   border-radius: 12px;
 }

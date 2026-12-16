@@ -185,7 +185,8 @@ export const DESK_CHALLENGE = {
 };
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
-const BITCOIN_ONLY = { families: { bitcoin: true, evm: false, spark: false } };
+// wallet-api's feature portfolioHistory on, as the portfolio routes answer (portfolioRoute).
+const BITCOIN_ONLY = { families: { bitcoin: true, evm: false, spark: false }, features: { portfolioHistory: true } };
 
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
@@ -340,6 +341,15 @@ async function installDeskRoutes(page: Page, features?: Record<string, boolean>)
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) return fulfillJson(route, DESK_FEES);
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
       return fulfillJson(route, deskBalanceHistory(request.postData()));
+    }
+    // wallet-api with its fiatBalances switch off: the config does not report it, so the desk neither asks for the
+    // balances nor shows their section in these baselines; this answer only keeps such a request from going unanswered.
+    if (method === 'GET' && path.endsWith('/wallet/fiat')) {
+      return fulfillJson(
+        route,
+        { statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' },
+        403,
+      );
     }
     // The merged history of wallet-api#96 is off here, as in wallet-api's loc environment: the desk keeps its Bitcoin
     // history (403 WalletFeatureDisabled, wallet-api's WalletFeatureGuard).

@@ -35,7 +35,7 @@ import {
   passkeyWalletNameRejected,
   PASSKEY_WALLET_NAME_REJECTED,
 } from './passkey-wallet-name';
-import { EMAIL_LOGIN_FEATURE, isWalletFeatureEnabled, useWalletFeature } from './passkey-wallet-features';
+import { EMAIL_LOGIN_FEATURE, isLoadedWalletFeatureEnabled, useWalletFeature } from './passkey-wallet-features';
 import { PASSKEY_CREATE_WALLET, PASSKEY_WALLET_NAME_HINT, PASSKEY_WALLET_NAME_LABEL } from './passkey-welcome';
 
 // The wallet of an e-mail address and a password, without a passkey (wallet-api feature emailPasswordLogin,
@@ -67,7 +67,7 @@ export const PASSKEY_EMAIL_FEATURE_OFF =
 // password account. Before the config is in, when it fails or does not name the feature, nothing of it shows. The app has
 // no switch of its own for it (owner rule of 2026-12-15).
 export function passkeyEmailLoginOn(): boolean {
-  return isWalletFeatureEnabled(EMAIL_LOGIN_FEATURE) && FeatureFlags.passwordWallet;
+  return isLoadedWalletFeatureEnabled(EMAIL_LOGIN_FEATURE) && FeatureFlags.passwordWallet;
 }
 
 // The same for a screen: it loads wallet-api's config on mount and renders again once the answer is in.

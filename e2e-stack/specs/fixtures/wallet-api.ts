@@ -237,6 +237,30 @@ export async function whileWalletApiUnreachable<T>(run: () => Promise<T>, env: W
   }
 }
 
+/**
+ * Runs `run` while the link between front-api-dev and wallet-api in DEV passes every request to the second wallet-api
+ * process in DEV, the one without the DFX link key (wallet-api-dev-unlinked, compose.yml), on the same database and
+ * session secret; always switches back to wallet-api-dev.
+ */
+export async function whileWalletApiDevUnlinked<T>(run: () => Promise<T>): Promise<T> {
+  await control(`${SERVICES.dev.linkControl}/wallet-api`, { upstream: 'alternate' });
+  try {
+    return await run();
+  } finally {
+    await control(`${SERVICES.dev.linkControl}/wallet-api`, { upstream: 'primary' });
+  }
+}
+
+/**
+ * Puts the link of `env` back into its normal state: wallet-api reachable and the requests passed to its own wallet-api
+ * (upstream `primary`). For the beforeEach of a case, so that a case that was ended before its own clean-up (a timeout
+ * inside whileWalletApiUnreachable or whileWalletApiDevUnlinked) leaves no later case on an unreachable or the
+ * unlinked wallet-api.
+ */
+export async function resetWalletLink(env: WalletApiEnv = 'loc'): Promise<void> {
+  await control(`${SERVICES[env].linkControl}/wallet-api`, { reachable: true, upstream: 'primary' });
+}
+
 export type PriceMockMode = 'ok' | 'malformed' | 'error' | 'rate-limited';
 
 /** Sets the answer of the price mock: a valid price, a malformed answer, HTTP 500 or CoinGecko's 429. */

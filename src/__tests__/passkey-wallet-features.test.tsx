@@ -8,7 +8,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 import { act, render, screen } from '@testing-library/react';
 import {
   EMAIL_LOGIN_FEATURE,
-  isWalletFeatureEnabled,
+  isLoadedWalletFeatureEnabled,
   loadWalletFeatures,
   resetWalletFeatures,
   subscribeWalletFeatures,
@@ -31,12 +31,12 @@ describe('passkey-wallet-features', () => {
 
   it('is off before the config is in, then follows `features`', async () => {
     mockWalletConfig.mockResolvedValue({ features: { emailPasswordLogin: true, liveUpdates: 'yes' } });
-    expect(isWalletFeatureEnabled('emailPasswordLogin')).toBe(false);
+    expect(isLoadedWalletFeatureEnabled('emailPasswordLogin')).toBe(false);
     await loadWalletFeatures();
-    expect(isWalletFeatureEnabled('emailPasswordLogin')).toBe(true);
+    expect(isLoadedWalletFeatureEnabled('emailPasswordLogin')).toBe(true);
     // Only `true` counts as on.
-    expect(isWalletFeatureEnabled('liveUpdates')).toBe(false);
-    expect(isWalletFeatureEnabled('unknown')).toBe(false);
+    expect(isLoadedWalletFeatureEnabled('liveUpdates')).toBe(false);
+    expect(isLoadedWalletFeatureEnabled('unknown')).toBe(false);
   });
 
   it('asks wallet-api once per page', async () => {
@@ -51,17 +51,17 @@ describe('passkey-wallet-features', () => {
     async (config) => {
       mockWalletConfig.mockResolvedValue(config);
       await loadWalletFeatures();
-      expect(isWalletFeatureEnabled('emailPasswordLogin')).toBe(false);
+      expect(isLoadedWalletFeatureEnabled('emailPasswordLogin')).toBe(false);
     },
   );
 
   it('stays off after a failure and asks again on the next load', async () => {
     mockWalletConfig.mockRejectedValueOnce(new Error('network'));
     await loadWalletFeatures();
-    expect(isWalletFeatureEnabled('emailPasswordLogin')).toBe(false);
+    expect(isLoadedWalletFeatureEnabled('emailPasswordLogin')).toBe(false);
     mockWalletConfig.mockResolvedValue({ features: { emailPasswordLogin: true } });
     await loadWalletFeatures();
-    expect(isWalletFeatureEnabled('emailPasswordLogin')).toBe(true);
+    expect(isLoadedWalletFeatureEnabled('emailPasswordLogin')).toBe(true);
     expect(mockWalletConfig).toHaveBeenCalledTimes(2);
   });
 

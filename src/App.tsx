@@ -120,6 +120,7 @@ const RealunitReferralScreen = lazyScreen(() => import('./screens/realunit-refer
 const RealunitPromoScreen = lazyScreen(() => import('./screens/realunit-promo.screen'));
 const RealunitReferralDetailScreen = lazyScreen(() => import('./screens/realunit-referral-detail.screen'));
 const PersonalIbanScreen = lazyScreen(() => import('./screens/personal-iban.screen'));
+const FiatBalanceScreen = lazyScreen(() => import('./screens/fiat-balance.screen'));
 const BuyCryptoUpdateScreen = lazyScreen(() => import('./screens/buy-crypto-update.screen'));
 const DashboardScreen = lazyScreen(() => import('./screens/dashboard.screen'));
 const DashboardFinancialScreen = lazyScreen(() => import('./screens/dashboard-financial.screen'));
@@ -235,6 +236,13 @@ export const Routes = [
         path: 'wallet/hardware',
         loader: () => featureRoute('hardwareWallets'),
         element: withSuspense(<HardwareWalletScreen />),
+      },
+      {
+        // Orders of the EUR and CHF balances of the passkey wallet (WALLET_FIAT_BALANCE), a wallet page with its own
+        // screen. The app has no switch for it: the DFX API decides with its own switch and refuses its fiat balance
+        // routes while that is off, which the page shows as not available.
+        path: 'wallet/fiat-balance',
+        element: withSuspense(<FiatBalanceScreen />),
       },
       {
         path: 'connect',
@@ -580,23 +588,19 @@ export const Routes = [
         element: withSuspense(<PartnerOnboardingFeeScreen />),
       },
       {
-        // staff sign-in with a YubiKey (switch staffHardwareKey): while it is off, the path answers like an unknown one
+        // staff sign-in with a YubiKey; whether the proof is required decides the API's switch hardwareKeyLogin
         path: 'hardware-key',
-        loader: () => featureRoute('staffHardwareKey'),
         // its element is HardwareKeyScreen, not HardwareKeyGate, so React never reuses another route's gate here
         element: withSuspense(<HardwareKeyScreen />),
       },
       {
         // a further YubiKey (a replacement after a lost one, a second key), with the pending session of the first factor
-        // as well (switch staffHardwareKey): no gate, the page asks for no proof
+        // as well: no gate, the page asks for no proof
         path: 'hardware-key/add',
-        loader: () => featureRoute('staffHardwareKey'),
         element: withSuspense(<HardwareKeyAddScreen />),
       },
       {
         path: 'admin/hardware-keys',
-        // switch staffHardwareKey: while it is off, the path answers like an unknown one, so no key is registered
-        loader: () => featureRoute('staffHardwareKey'),
         // the API's hardware-key administration needs a proven session even while the proof is not enforced yet; the
         // key gives the gate its own identity, so React does not reuse the open gate of the route before (sitemap)
         element: withSuspense(

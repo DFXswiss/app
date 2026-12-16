@@ -31,7 +31,7 @@ import {
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
 import { forgetWalletCurrency } from './passkey-price';
 import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
-import { EMAIL_LOGIN_FEATURE, isWalletFeatureEnabled } from './passkey-wallet-features';
+import { EMAIL_LOGIN_FEATURE, isLoadedWalletFeatureEnabled } from './passkey-wallet-features';
 import { requestConfirmationPassword, type ConfirmationPassword } from './passkey-confirm-request';
 import { passkeyErrorCode } from './passkey-error-text';
 import { forgetWalletLabels } from './passkey-wallet-labels';
@@ -169,15 +169,23 @@ export function walletDataRoutes() {
 // the sign-out of a session (`POST wallet/logout`) and the session's reload secret (`POST wallet/session/reload-secret`,
 // wallet-api switch `sessionReloadSecret`), which passkey-reload.ts holds in memory only, and until when a password
 // account stays unlocked on this device ("Keep the wallet unlocked"), read from the device store without a request.
+//
+// The activity signal (`POST wallet/session/activity`, SEC-260, wallet-api README "What counts as use"): sent when a
+// sign-in opens the wallet and after activity of the user (passkey-reload.ts), it is the only request besides the sign-in
+// that keeps the session's reload secret and password seed within wallet-api's idle limit. The pinned @dfx.swiss/core has no WalletApi method for it, so it goes through
+// the same DfxHttpClient on the same versioned URL, with the session token and below `wallet/`, like walletDataRoutes.
 export function reloadDevice(): {
   store: KeyValueStore;
   logout: (token: string) => Promise<void>;
+  activity: (token: string) => Promise<unknown>;
   reloadSecret: (token: string) => Promise<WalletSessionReloadSecret>;
   deviceUnlockUntil: (token: string, accountId: string) => Promise<Date | undefined>;
 } {
   return {
     store: passwordDeviceStore(),
     logout: (token: string) => createWalletApi().logout(token),
+    activity: (token: string) =>
+      walletHttp().request<unknown>({ url: 'wallet/session/activity', method: 'POST', token }),
     reloadSecret: (token: string) => createWalletApi().sessionReloadSecret(token),
     deviceUnlockUntil: (token: string, accountId: string) => {
       const env = walletEnvForHost(window.location.hostname);
@@ -426,7 +434,7 @@ export function createWalletClient() {
   // While wallet-api's config does not name the feature as on (not loaded yet, failed, absent, off), or the app's
   // password wallet it builds on is off, nothing of it is built and no request goes to the e-mail routes.
   function emailWallet(): EmailPasswordWallet {
-    if (!isWalletFeatureEnabled(EMAIL_LOGIN_FEATURE) || !FeatureFlags.passwordWallet) {
+    if (!isLoadedWalletFeatureEnabled(EMAIL_LOGIN_FEATURE) || !FeatureFlags.passwordWallet) {
       throw new Error(EMAIL_LOGIN_SWITCHED_OFF);
     }
     return new EmailPasswordWallet({ api, bitcoinNetwork, env });
