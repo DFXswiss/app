@@ -14,7 +14,10 @@
  *
  * What the tests plant: payments from the funding wallet of the regtest chain to the wallet, the payments the wallet
  * sends at 1 sat/vB so they wait, and the blocks the tests mine; `keepOutOfBlocks` (fixtures/mempool.ts) keeps a payment
- * of the wallet out of a block that confirms another coin. Outcomes are checked on the screen first, then where they
+ * of the wallet out of a block that confirms another coin. The sale case plants the `sale` of a waiting payment in
+ * wallet-api's outbox (`btc_outgoing_transaction.sale`), as the Sell page names it when it prepares the payment: the
+ * Sell page needs the DFX API's sell flow, which the DEV pair of this harness does not hold (docs/test-architecture.md,
+ * "Speed up"); everything after it (the speed-up, wallet-api carrying the sale over to it, the pages) is real. Outcomes are checked on the screen first, then where they
  * land: wallet-api's outbox (`btc_outgoing_transaction` with `replacement_kind`), the node's mempool and the chain.
  *
  * Not covered here: a replacement mined while wallet-api's outbox still says queued (the sync service cannot be
@@ -67,6 +70,7 @@ import {
   waitFor,
   waitForAccountSynced,
   walletApiFeature,
+  walletDb,
 } from './fixtures/wallet-api';
 
 // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
@@ -496,6 +500,116 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
         (live) => live === 0,
       );
       expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
+    });
+  }
+});
+
+// A sale sped up (DFXswiss/app#2113, wallet-api README "Sales": a speed-up of the payment carries the same sale): the
+// transaction page and the history read as the sale in every state, never as a payment sent to DFX's deposit address.
+test.describe('Passkey wallet: speed up a sale with wallet-api', () => {
+  const SALE = { currency: 'EUR', amount: '10.53', payoutAccount: 'CH…2957' };
+  const SALE_TEXT = {
+    title: 'Sale of Bitcoin',
+    row: 'Sold',
+    waiting: 'Sale waits for confirmation',
+    speedingUp: 'Sale is being sped up…',
+    confirmed: 'Sale confirmed, DFX is processing it',
+    review: 'Speed up this sale?',
+    pending: 'A faster version of this sale is being sent. It waits for confirmation.',
+    spedUp: 'This sale was confirmed with the higher network fee. DFX is processing it.',
+  };
+
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, ENV);
+  });
+
+  function saleRow(page: Page, status?: string): Locator {
+    const rows = page.getByRole('region', { name: 'History' }).getByRole('button').filter({ hasText: SALE_TEXT.row });
+    return status === undefined ? rows : rows.filter({ hasText: status });
+  }
+
+  /** From a transaction page back to the desk and to the sale's page again, through its history row. */
+  async function reopenSale(page: Page): Promise<void> {
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expectDesk(page);
+    await showHistoryRow(page, saleRow(page));
+    await saleRow(page).first().click();
+    await expect(page.getByRole('heading', { level: 1, name: SALE_TEXT.title })).toBeVisible({ timeout: 30_000 });
+  }
+
+  for (const kind of WALLET_KINDS) {
+    test(`${kindName(kind)} wallet: a sale sped up reads as the sale on its page and in the history`, async ({
+      page,
+    }) => {
+      test.setTimeout(480_000);
+      const { accountId, txid, destination } = await walletWithSlowPayment(page, kind, `E2E speed-up sale ${kind}`);
+      await walletDb(
+        `UPDATE "btc_outgoing_transaction" SET "sale" = $1::jsonb WHERE "txid" = $2`,
+        [JSON.stringify(SALE), txid],
+        ENV,
+      );
+
+      // The waiting payment is the sale: its row and its page.
+      await showHistoryRow(page, saleRow(page, SALE_TEXT.waiting));
+      await saleRow(page, SALE_TEXT.waiting).first().click();
+      await expect(page.getByRole('heading', { level: 1, name: SALE_TEXT.title })).toBeVisible({ timeout: 30_000 });
+
+      // The review of a sale: its title, no recipient (never DFX's deposit address).
+      const review = await openSpeedUpReview(page, reopenSale);
+      await expect(review.getByRole('heading', { name: SALE_TEXT.review })).toBeVisible();
+      await expect(review.getByText('Recipient', { exact: true })).toHaveCount(0);
+      await expect(review.getByText(destination)).toHaveCount(0);
+      await applyReviewRate(review, FASTER);
+      await confirmSpeedUp(page, review);
+
+      // wallet-api carries the sale over to the faster version.
+      const replacement = await outboxRow(
+        accountId,
+        'the speed-up of the sale to be broadcast',
+        (row) => row.replaces_txid === txid && row.status === 'broadcast',
+      );
+      const [stored] = await walletDb<{ sale: unknown }>(
+        `SELECT "sale" FROM "btc_outgoing_transaction" WHERE "txid" = $1`,
+        [replacement.txid],
+        ENV,
+      );
+      expect(stored.sale).toEqual(SALE);
+
+      // While the faster version waits: the page of the sale, in the words of a sale, on both pages.
+      await expect(async () => {
+        await reopenSale(page);
+        await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(SALE_TEXT.pending, { timeout: 10_000 });
+      }).toPass({ timeout: 90_000 });
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(SALE_TEXT.title);
+      await expect(page.getByText(SALE_TEXT.speedingUp).first()).toBeVisible();
+      await expect(page.getByTestId('passkey-tx-recipient')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await expectDesk(page);
+      await expect(saleRow(page, SALE_TEXT.speedingUp)).toHaveCount(1, { timeout: 30_000 });
+      await expect(paymentRow(page, /Sent|Speeding up…/)).toHaveCount(0);
+      await saleRow(page).first().click();
+
+      // In a block: the sale confirmed and processed by DFX, still the page and the one row of the sale.
+      await mineBlocks(1);
+      await outboxRow(
+        accountId,
+        'the speed-up of the sale to be confirmed',
+        (row) => row.txid === replacement.txid && row.status === 'confirmed',
+      );
+      await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(SALE_TEXT.spedUp, { timeout: 90_000 });
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(SALE_TEXT.title);
+      await expect(page.getByText(SALE_TEXT.confirmed).first()).toBeVisible();
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await expectDesk(page);
+      await waitForAccountSynced(accountId, 90_000, ENV);
+      await showHistoryRow(page, saleRow(page).filter({ hasNotText: SALE_TEXT.speedingUp }));
+      await expect(saleRow(page)).toHaveCount(1);
+      await expect(
+        page
+          .getByRole('region', { name: 'History' })
+          .getByRole('button')
+          .filter({ hasText: /Sent Bitcoin|^Sent/ }),
+      ).toHaveCount(0);
     });
   }
 });

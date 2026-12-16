@@ -123,10 +123,10 @@ export const BITCOIN_ONLY: WalletConfigFixture = {
   features: { transactionPasskeyConfirmation: true },
 };
 
-// The config the desk routes answer by default: the launch configuration (with wallet-api's passkey confirmation on)
-// and wallet-api's switch bitcoinSpeedUp on, which the app follows (it has no switch of its own; before, test.json
-// switched the app's speed-up on for every state). A row without wallet-api's speed-up fields shows as without the
-// feature.
+// The config of the speed-up states (the desk routes answer BITCOIN_ONLY by default; a state passes this one to
+// openWallet): the launch configuration (with wallet-api's passkey confirmation on) and wallet-api's switch
+// bitcoinSpeedUp on, which the app follows (it has no switch of its own; before, test.json switched the app's speed-up
+// on for every state). A row without wallet-api's speed-up fields shows as without the feature.
 export const DESK_CONFIG: WalletConfigFixture = {
   ...BITCOIN_ONLY,
   features: { ...BITCOIN_ONLY.features, bitcoinSpeedUp: true },
@@ -443,8 +443,8 @@ export function preparedCancel(txid: string, own: string): Record<string, unknow
 // verifies. A fixture: no wallet-api decided it and no node will see it.
 const SPEED_UP_VSIZE = 141; // one P2WPKH input, two P2WPKH outputs, as wallet-api prices a replacement
 const CHILD_VSIZE = 110; // one P2WPKH input, one P2WPKH output
-// The bounds of a speed-up's rate wallet-api answers (`feeRateLimits`, customFeeRateLimits) for the routes' DESK_CONFIG
-// (nextBlockFee off) and DESK_FEES (fast 3 sat/vB): from the relay minimum to 5 × fast, at least 10.
+// The bounds of a speed-up's rate wallet-api answers (`feeRateLimits`, customFeeRateLimits) for DESK_CONFIG of the
+// speed-up states (nextBlockFee off) and DESK_FEES (fast 3 sat/vB): from the relay minimum to 5 × fast, at least 10.
 const SPEED_UP_RATE_LIMITS = { min: 0.1, max: 15 };
 export const SPEED_UP_INCOMING_SATS = 60_000;
 

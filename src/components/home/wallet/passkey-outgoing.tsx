@@ -2,7 +2,14 @@ import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { formatBtc, HISTORY_TITLES } from './passkey-bitcoin';
 import { isChildRow, isSpeedUpRow, SPEEDING_UP_TITLE, speedingUp, speedUpEnabled } from './passkey-speed-up-state';
-import { SALE_CANCELLING, SALE_OUTGOING_TITLES, SALE_ROW_TITLE, saleOf, saleProceedsText } from './passkey-sale';
+import {
+  SALE_CANCELLING,
+  SALE_OUTGOING_TITLES,
+  SALE_ROW_TITLE,
+  SALE_SPEEDING_UP,
+  saleOf,
+  saleProceedsText,
+} from './passkey-sale';
 import type { PasskeyTx } from './passkey-wallet-history';
 
 // The button of the transaction page (passkey-tx-detail.tsx); the home screen offers no Cancel payment of its own.
@@ -22,14 +29,14 @@ export const CANCELLING_TITLE = 'Cancelling…';
 // The title of a payment: wallet-api's status, or the state of its cancellation while one is pending or done
 // (`cancellation` of the account answer, feature walletBitcoinCancel). A payment of a sale (`sale` of the outbox row,
 // passkey-sale.ts) is named as a sale in every state.
-// With wallet-api's bitcoinSpeedUp a faster version on its way reads «Speeding up…», and a payment replaced by its
-// faster version that is in a block (wallet-api's live version `currentTxid` is another transaction) reads «Confirmed»
-// (of a sale: its confirmed title).
+// With wallet-api's bitcoinSpeedUp a faster version on its way reads «Speeding up…» (of a sale: «Sale is being sped
+// up…»), and a payment replaced by its faster version that is in a block (wallet-api's live version `currentTxid` is
+// another transaction) reads «Confirmed» (of a sale: its confirmed title).
 export function outgoingTitle(row: WalletBitcoinOutgoing): string {
   const sale = saleOf(row) !== undefined;
   if (row.cancellation?.state === 'cancelled') return sale ? SALE_OUTGOING_TITLES.replaced : OUTGOING_TITLES.replaced;
   if (row.cancellation?.state === 'pending') return sale ? SALE_CANCELLING : CANCELLING_TITLE;
-  if (speedingUp(row)) return SPEEDING_UP_TITLE;
+  if (speedingUp(row)) return sale ? SALE_SPEEDING_UP : SPEEDING_UP_TITLE;
   const titles = sale ? SALE_OUTGOING_TITLES : OUTGOING_TITLES;
   if (row.status === 'replaced' && spedUp(row)) return titles.confirmed;
   return titles[row.status];

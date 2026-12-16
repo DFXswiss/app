@@ -728,8 +728,10 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
   2026-12-15; see [Password wallets are equal to PRF wallets](#password-wallets-are-equal-to-prf-wallets) for a
   password wallet). Every `BitcoinSend` of `wallet-client.ts` carries the one gate of `passkey-transaction-gate.ts`,
   which `@dfx.swiss/wallet` runs after the customer confirmed the final review and before it signs: a send from the desk
-  or from an imported wallet, a sale to DFX and the replacement that cancels a payment. These are all the transactions
-  the passkey wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
+  or from an imported wallet, a sale to DFX, the replacement that cancels a payment, and the speed-up of wallet-api's
+  `bitcoinSpeedUp` (the faster version of a payment and the child that pays for an incoming payment,
+  `passkey-speed-up.tsx`, through the same `BitcoinSend` as Cancel payment). These are all the transactions the passkey
+  wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
   and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. A new screen that signs value
   signs through a `BitcoinSend` of `wallet-client.ts`, or, on another rail, calls `confirmTransactionWithPasskey` before
   it signs and sends the confirmation to a wallet-api route that checks it.
@@ -762,13 +764,21 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
     the wallet's sell page show wallet-api's sentence "Please confirm this payment. Nothing was sent.", and for a
     confirmation it refuses at submit (400 `TransactionConfirmationInvalid`) "The confirmation of this payment is not
     valid. Nothing was sent."; the cancel page shows its own "The cancellation was not sent. The payment is still waiting
-    for confirmation." for both. After an earlier attempt of the payment lost its answer, no page shows these
+    for confirmation." for both, and the speed-up review "The speed-up was not sent. Nothing changed for this
+    transaction.". After an earlier attempt of the payment lost its answer, no page shows these
     sentences: the payment may have been queued (`paymentFailure`, `passkey-submit.ts`).
   - `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-transaction-gate.test.ts` test both positions, the
     absent switch and the config that is not loaded or cannot be loaded; `src/__tests__/passkey-payment.test.ts` and
-    `src/__tests__/passkey-cancel-payment.test.tsx` the payment flows, and
+    `src/__tests__/passkey-cancel-payment.test.tsx` the payment flows, `src/__tests__/passkey-speed-up.test.tsx` the
+    speed-up ("the passkey confirmation of every transaction"), and
     `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it against wallet-api in the harness in the position
-    the harness's wallet-api has.
+    the harness's wallet-api has, as the speed-up specs (`e2e-stack/specs/passkey-speed-up*.spec.ts`) do for the
+    speed-up.
+- wallet-api `bitcoinSpeedUp` (speed up an unconfirmed Bitcoin transaction: a faster version of an outgoing payment, a
+  child for an incoming one). Read with `isWalletFeatureEnabled` by `passkey-speed-up-state.ts` from the config the
+  transaction page and the desk load; off, absent, not loaded or a failed read: nothing of the speed-up is offered.
+  `src/__tests__/passkey-speed-up.test.tsx` covers both positions, the absent switch and a failed read;
+  `e2e-stack/specs/passkey-speed-up-switch.spec.ts` follows the harness's wallet-api.
 
 ### Branches and environments
 

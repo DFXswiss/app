@@ -23,10 +23,13 @@ import {
   SALE_CANCEL_HINT,
   SALE_CANCELLATION_TEXTS,
   SALE_CONFIRMED,
+  SALE_CONFIRMED_WITHOUT_SPEED_UP,
   SALE_PAYOUT_ACCOUNT,
   SALE_PROCEEDS,
   SALE_PROCEEDS_ABOUT,
   SALE_SOLD,
+  SALE_SPEED_UP_TEXTS,
+  SALE_SPEEDING_UP,
   SALE_TITLE,
   SALE_UNCONFIRMED,
   saleOf,
@@ -167,15 +170,30 @@ export interface EntryStatus {
 
 // wallet-api's bitcoinSpeedUp: the state of the payment's speed-up (speedUpOf) decides while a faster version is on its
 // way («Speeding up…») or once a version is in a block (the faster one: «Confirmed»; the payment itself: «Confirmed,
-// without the speed-up»). A refused faster version leaves the payment's own status.
+// without the speed-up»). A refused faster version leaves the payment's own status. A sale keeps SALE_TITLE and names
+// these states in the words of a sale («Sale is being sped up…», then confirmed and processed by DFX).
 export function entryStatus(
   row: PasskeyBitcoinHistoryRow,
   payment?: WalletBitcoinOutgoing,
   sending?: WalletBitcoinOutgoing['status'],
   speedUp?: SpeedUpState,
 ): EntryStatus {
-  if (speedUp === 'pending') return { title: SPEEDING_UP_TITLE, status: SPEEDING_UP_TITLE, waiting: true, over: false };
+  // A sale and its faster version are the sale (passkey-sale.ts): SALE_TITLE in every state, the status in its words.
+  const sale = pageSale(row, payment) !== undefined;
+  if (speedUp === 'pending') {
+    return sale
+      ? { title: SALE_TITLE, status: SALE_SPEEDING_UP, waiting: true, over: false }
+      : { title: SPEEDING_UP_TITLE, status: SPEEDING_UP_TITLE, waiting: true, over: false };
+  }
   if (speedUp === 'spedUp' || speedUp === 'confirmedFirst') {
+    if (sale) {
+      return {
+        title: SALE_TITLE,
+        status: speedUp === 'spedUp' ? SALE_CONFIRMED : SALE_CONFIRMED_WITHOUT_SPEED_UP,
+        waiting: false,
+        over: true,
+      };
+    }
     // The direction of the shown row: a payment's versions are «Sent Bitcoin», a child's «Sent to yourself».
     return {
       title: HISTORY_TITLES[row.direction],
@@ -191,7 +209,7 @@ export function entryStatus(
     payment && (sending || (!row.confirmed && (cancel === 'pending' || cancel === 'cancelled'))) ? payment : undefined;
   const cancelled = payment?.status === 'replaced' || cancel === 'cancelled';
   // A sale (passkey-sale.ts) is titled a sale in every state, and its status line names the state of the sale.
-  if (pageSale(row, payment)) {
+  if (sale) {
     return {
       title: SALE_TITLE,
       status: own ? outgoingTitle(own) : row.confirmed ? SALE_CONFIRMED : SALE_UNCONFIRMED,
@@ -673,10 +691,10 @@ export default function PasskeyTxDetail({
             className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3"
             data-testid="passkey-speed-up-state"
           >
-            {t(SPEED_UP_TEXTS[speedUp.state])}
+            {t((sale ? SALE_SPEED_UP_TEXTS : SPEED_UP_TEXTS)[speedUp.state])}
           </p>
           <CancelTxs
-            pair={speedUpPair(speedUp)}
+            pair={speedUpPair(speedUp, sale !== undefined)}
             labels={[ORIGINAL_TX, SPED_UP_TX]}
             testId="passkey-speed-up-txs"
             network={network}

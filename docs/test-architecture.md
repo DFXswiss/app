@@ -1499,7 +1499,13 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   that added a further input (`passkey-speed-up-history.spec.ts`); a payment cancelled first offers no speed-up while the
   cancellation waits and after it is in a block, when the payment reads cancelled; and a payment whose change a second
   payment of the same wallet spends (the app prepares with `includeUnconfirmed`) shows wallet-api's
-  `PaymentSpentOnward` sentence instead of Speed up (`passkey-speed-up.spec.ts`). Desk lookups expand the history
+  `PaymentSpentOnward` sentence instead of Speed up (`passkey-speed-up.spec.ts`). A sale sped up reads as the sale on
+  its page, in its review and in the history while the faster version waits and once it is in a block, and wallet-api
+  carries the sale over to the faster version (`passkey-speed-up.spec.ts`, "speed up a sale"); the sale itself is
+  planted in wallet-api's outbox (`btc_outgoing_transaction.sale`, as the Sell page names it at prepare), because the
+  Sell page needs the DFX API's sell flow (`passkey-wallet.spec.ts`), which the DEV pair of the speed-up specs does not
+  hold; every state of a sale's speed-up is in Jest (`passkey-speed-up.test.tsx`) and one in the visual gate
+  (`tx-sped-up-sale`). Desk lookups expand the history
   («Show more», then the next pages) before they look for a row, since the desk shows five entries. Jest only, with
   the reason: `PaymentSpentOnward` for a payment on the change that is only prepared (one tab holds the wallet, and
   leaving Send releases its prepare, so no page can show the payment while the prepare lives); `ParentIsOutgoingPayment`

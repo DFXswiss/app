@@ -339,6 +339,15 @@ nach einer Stornierung keine Beschleunigung. Der Verlauf zeigt die Zahlung einma
 wartet, als **Speeding up…**, danach mit der wirklich bezahlten Gebühr; eine Transaktion, die eine eingehende Zahlung beschleunigt, steht als eine Überweisung an
 dich selbst, die nur ihre Gebühr kostet.
 
+Ein Verkauf an DFX bleibt auch beschleunigt ein Verkauf (wallet-api gibt der schnelleren Transaktion denselben Verkauf
+mit): die Seite heisst in jedem Stand **Sale of Bitcoin**, die Prüfung **Speed up this sale?** ohne Empfänger, solange die
+schnellere Transaktion wartet, steht **Sale is being sped up…** (auch im Verlauf, als eine Zeile **Sold**), danach **Sale
+confirmed, DFX is processing it** (oder **Sale confirmed without the speed-up, DFX is processing it**), und die Sätze
+und die beiden Transaktionen sprechen vom Verkauf. Einen Verkauf beschleunigt keine Überweisung an dich selbst: die gibt
+es nur für eine eingehende Zahlung.
+
+![Verkauf, dessen schnellere Transaktion bestätigt ist](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-sped-up-sale-chromium-linux.png)
+
 ![Beschleunigung wird gesendet](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-sent-chromium-linux.png)
 
 ![Mit der höheren Gebühr bestätigt](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-sped-up-chromium-linux.png)

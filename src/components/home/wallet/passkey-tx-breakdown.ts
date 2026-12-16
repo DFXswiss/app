@@ -2,7 +2,7 @@ import type { WalletBitcoinCancellation, WalletBitcoinCancellationState, WalletB
 import type { PasskeyBitcoinHistoryRow } from './passkey-bitcoin';
 import { CANCELLING_TITLE, OUTGOING_TITLES } from './passkey-outgoing';
 import { isCancellationRow, type ChildView, type SpeedUpView } from './passkey-speed-up-state';
-import { SALE_CANCELLING, SALE_OUTGOING_TITLES, saleOf } from './passkey-sale';
+import { SALE_CANCELLING, SALE_CONFIRMED, SALE_OUTGOING_TITLES, SALE_UNCONFIRMED, saleOf } from './passkey-sale';
 
 // What the transaction page shows of a payment beyond its status: the payment amount, the network fee and the total as
 // rows of their own, the recipient with the exact amount it got, and for a cancelled payment both transactions. Every
@@ -210,18 +210,35 @@ const SPEED_UP_REPLACEMENT_STATUS: Record<SpeedUpView['state'], string> = {
   notSent: OUTGOING_TITLES.failed,
 };
 
-export function speedUpPair(view: SpeedUpView): TxPair {
+// The cards of a sale's speed-up (passkey-sale.ts): where a card names the state of the sale, the words of a sale (it waits
+// for confirmation, or it is confirmed and DFX processes it); a card that speaks of the transaction alone (replaced by
+// the faster one, not confirmed, refused, not sent) reads as for every payment, since the sale goes on with the other.
+const SALE_SPEED_UP_ORIGINAL_STATUS: Record<SpeedUpView['state'], string> = {
+  ...SPEED_UP_ORIGINAL_STATUS,
+  pending: SALE_UNCONFIRMED,
+  confirmedFirst: SALE_CONFIRMED,
+  failed: SALE_UNCONFIRMED,
+  notSent: SALE_UNCONFIRMED,
+};
+
+const SALE_SPEED_UP_REPLACEMENT_STATUS: Record<SpeedUpView['state'], string> = {
+  ...SPEED_UP_REPLACEMENT_STATUS,
+  pending: SALE_UNCONFIRMED,
+  spedUp: SALE_CONFIRMED,
+};
+
+export function speedUpPair(view: SpeedUpView, sale = false): TxPair {
   return {
     original: {
       txid: view.original.txid,
       fee: view.original.fee,
-      status: SPEED_UP_ORIGINAL_STATUS[view.state],
+      status: (sale ? SALE_SPEED_UP_ORIGINAL_STATUS : SPEED_UP_ORIGINAL_STATUS)[view.state],
       sent: sentAt(view.original),
     },
     replacement: {
       txid: view.replacement.txid,
       fee: view.replacement.fee,
-      status: SPEED_UP_REPLACEMENT_STATUS[view.state],
+      status: (sale ? SALE_SPEED_UP_REPLACEMENT_STATUS : SPEED_UP_REPLACEMENT_STATUS)[view.state],
       sent: sentAt(view.replacement),
     },
   };

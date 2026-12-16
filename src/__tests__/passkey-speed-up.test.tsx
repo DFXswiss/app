@@ -108,10 +108,23 @@ import {
   CANCEL_PAYMENT,
   CANCELLING_TITLE,
   cancelTxid,
+  OUTGOING_TITLES,
   outgoingOfHistoryRow,
+  outgoingTitle,
   pendingBitcoinRow,
   shownOutgoing,
 } from '../components/home/wallet/passkey-outgoing';
+import {
+  SALE_CONFIRMED,
+  SALE_CONFIRMED_WITHOUT_SPEED_UP,
+  SALE_OUTGOING_TITLES,
+  SALE_SPEED_UP_REVIEW_BODY,
+  SALE_SPEED_UP_REVIEW_TITLE,
+  SALE_SPEED_UP_TEXTS,
+  SALE_SPEEDING_UP,
+  SALE_TITLE,
+  SALE_UNCONFIRMED,
+} from '../components/home/wallet/passkey-sale';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import {
   PASSKEY_CONFIRMATION_CANCELLED,
@@ -168,8 +181,9 @@ import {
   SPEED_UP_TEXTS,
   SPEEDING_UP_TITLE,
   speedUpEnabled,
+  type SpeedUpState,
 } from '../components/home/wallet/passkey-speed-up-state';
-import { REPLACED_BY_FASTER } from '../components/home/wallet/passkey-tx-breakdown';
+import { NOT_CONFIRMED, REPLACED_BY_FASTER, speedUpPair } from '../components/home/wallet/passkey-tx-breakdown';
 import PasskeyTxDetail, {
   CANCELLATION_TEXTS,
   entryStatus,
@@ -3955,5 +3969,130 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+// A sale and its speed-up (DFXswiss/app#2113, passkey-sale.ts): wallet-api names the sale on the payment and on every
+// faster version of it (README "Sales": a speed-up of the payment carries the same sale), so the page is the page of the
+// sale in every state of the speed-up, on the page of the payment and on the page of the faster version.
+describe('the speed-up of a sale reads as the sale in every state', () => {
+  const SALE = { currency: 'EUR', amount: '10.53', payoutAccount: 'CH…2957' };
+  const sold = <T extends object>(row: T): T => ({ ...row, sale: SALE });
+  const soldPayment = (change: Partial<WalletBitcoinOutgoing> = {}) => sold(payment(change));
+  const soldFaster = (change: Partial<WalletBitcoinOutgoing> = {}) => sold(faster(change));
+
+  // state, the answer of wallet-api, the status line, the card of the payment, the card of the faster version
+  const SALE_STATES: [SpeedUpState, unknown[], WalletBitcoinOutgoing[], string, string, string][] = [
+    [
+      'pending',
+      [sold(outRow(S, false, 1_410))],
+      [soldPayment({ currentTxid: S }), soldFaster()],
+      SALE_SPEEDING_UP,
+      SALE_UNCONFIRMED,
+      SALE_UNCONFIRMED,
+    ],
+    [
+      'spedUp',
+      [sold(outRow(S, true, 1_410))],
+      [soldPayment({ status: 'replaced', currentTxid: S }), soldFaster({ status: 'confirmed' })],
+      SALE_CONFIRMED,
+      REPLACED_BY_FASTER,
+      SALE_CONFIRMED,
+    ],
+    [
+      'confirmedFirst',
+      [sold(outRow(P, true))],
+      [soldPayment({ status: 'confirmed' }), soldFaster({ status: 'rejected' })],
+      SALE_CONFIRMED_WITHOUT_SPEED_UP,
+      SALE_CONFIRMED,
+      NOT_CONFIRMED,
+    ],
+    [
+      'failed',
+      [sold(outRow())],
+      [soldPayment(), soldFaster({ status: 'rejected' })],
+      SALE_UNCONFIRMED,
+      SALE_UNCONFIRMED,
+      OUTGOING_TITLES.rejected,
+    ],
+    [
+      'notSent',
+      [sold(outRow())],
+      [soldPayment(), soldFaster({ status: 'failed' })],
+      SALE_UNCONFIRMED,
+      SALE_UNCONFIRMED,
+      OUTGOING_TITLES.failed,
+    ],
+  ];
+
+  it.each(SALE_STATES)(
+    'a sale whose speed-up is %s: the title, status, sentence and both cards of a sale, on both pages',
+    async (state, history, outgoing, status, original, replacement) => {
+      mockReceiveAccount.mockResolvedValue(account(history, outgoing));
+      for (const id of [P, S]) {
+        const view = await renderPage(id);
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(SALE_TITLE);
+        expect(screen.getAllByText(status).length).toBeGreaterThan(0);
+        expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(SALE_SPEED_UP_TEXTS[state]);
+        const cards = screen.getByTestId('passkey-speed-up-txs');
+        expect(within(cards).getByTestId('passkey-tx-original-status')).toHaveTextContent(original);
+        expect(within(cards).getByTestId('passkey-tx-replacement-status')).toHaveTextContent(replacement);
+        // Never the words of a payment to a recipient.
+        expect(screen.queryByText(SPEEDING_UP_TITLE)).not.toBeInTheDocument();
+        expect(screen.queryByText(SPEED_UP_TEXTS[state])).not.toBeInTheDocument();
+        expect(screen.queryByText('Sent Bitcoin')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('passkey-tx-recipient')).not.toBeInTheDocument();
+        view.unmount();
+      }
+    },
+  );
+
+  it('titles the status of a sale in its words while a faster version waits and once one is in a block', () => {
+    expect(
+      entryStatus(sold(outRow(S, false, 1_410)) as never, soldPayment({ currentTxid: S }), undefined, 'pending'),
+    ).toEqual({ title: SALE_TITLE, status: SALE_SPEEDING_UP, waiting: true, over: false });
+    expect(entryStatus(sold(outRow(S, true, 1_410)) as never, soldPayment(), undefined, 'spedUp')).toEqual({
+      title: SALE_TITLE,
+      status: SALE_CONFIRMED,
+      waiting: false,
+      over: true,
+    });
+    expect(entryStatus(sold(outRow(P, true)) as never, soldPayment(), undefined, 'confirmedFirst')).toEqual({
+      title: SALE_TITLE,
+      status: SALE_CONFIRMED_WITHOUT_SPEED_UP,
+      waiting: false,
+      over: true,
+    });
+    // A payment that is no sale keeps the words of a payment.
+    expect(entryStatus(outRow(S, false, 1_410) as never, payment({ currentTxid: S }), undefined, 'pending').title).toBe(
+      SPEEDING_UP_TITLE,
+    );
+  });
+
+  it('names the desk and history row of a sale that is being sped up as a sale, and the confirmed one as a sale', () => {
+    expect(outgoingTitle(soldPayment({ currentTxid: S }))).toBe(SALE_SPEEDING_UP);
+    expect(outgoingTitle(payment({ currentTxid: S }))).toBe(SPEEDING_UP_TITLE);
+    expect(outgoingTitle(soldPayment({ status: 'replaced', currentTxid: S }))).toBe(SALE_OUTGOING_TITLES.confirmed);
+  });
+
+  it('gives the cards of a sale the words of a sale only where they name the state of the sale', () => {
+    const view = {
+      state: 'pending' as const,
+      original: soldPayment({ currentTxid: S }),
+      replacement: soldFaster(),
+    };
+    expect(speedUpPair(view as never, true).original.status).toBe(SALE_UNCONFIRMED);
+    expect(speedUpPair(view as never).original.status).toBe('Unconfirmed');
+  });
+
+  it('titles the review of a sale as the review of the sale, without a recipient', async () => {
+    mockReceiveAccount.mockResolvedValue(account([sold(outRow())], [soldPayment()]));
+    await renderPage();
+    await openReview();
+    const review = screen.getByTestId('passkey-speed-up');
+    expect(within(review).getByRole('heading', { level: 2 })).toHaveTextContent(SALE_SPEED_UP_REVIEW_TITLE);
+    expect(within(review).getByText(SALE_SPEED_UP_REVIEW_BODY)).toBeInTheDocument();
+    expect(within(review).queryByText(SPEED_UP_TITLE_OUTGOING)).not.toBeInTheDocument();
+    expect(within(review).queryByText(SPEED_UP_RECIPIENT)).not.toBeInTheDocument();
   });
 });

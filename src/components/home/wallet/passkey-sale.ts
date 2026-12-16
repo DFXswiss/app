@@ -62,6 +62,24 @@ export const SALE_CANCELLATION_TEXTS: Record<WalletBitcoinCancellationState, str
   confirmedFirst: 'This sale was confirmed before its cancellation. It was not cancelled.',
   failed: 'The Bitcoin network refused the cancellation. The sale is still waiting for confirmation.',
 };
+// The speed-up of a sale in the words of a sale (wallet-api's bitcoinSpeedUp; SPEED_UP_TEXTS of passkey-speed-up-state.ts,
+// the review of passkey-speed-up.tsx and the cards of passkey-tx-breakdown.ts for every other payment). A faster version
+// of a sale's payment carries the same sale (wallet-api README "Sales"), so it is the sale as well: the page keeps
+// SALE_TITLE in every state, and once a version is in a block the sale is confirmed and DFX processes it. A sale has no
+// child: only an incoming payment or a transfer to the wallet itself gets one.
+export const SALE_SPEEDING_UP = 'Sale is being sped up…';
+export const SALE_CONFIRMED_WITHOUT_SPEED_UP = 'Sale confirmed without the speed-up, DFX is processing it';
+export const SALE_SPEED_UP_TEXTS: Record<'pending' | 'spedUp' | 'confirmedFirst' | 'failed' | 'notSent', string> = {
+  pending: 'A faster version of this sale is being sent. It waits for confirmation.',
+  spedUp: 'This sale was confirmed with the higher network fee. DFX is processing it.',
+  confirmedFirst:
+    'This sale was confirmed before its faster version. It was confirmed without the speed-up. DFX is processing it.',
+  failed: 'The Bitcoin network refused the faster transaction. The sale is still waiting for confirmation.',
+  notSent: 'The faster transaction could not be sent. The sale is still waiting for confirmation.',
+};
+export const SALE_SPEED_UP_REVIEW_TITLE = 'Speed up this sale?';
+export const SALE_SPEED_UP_REVIEW_BODY =
+  'The wallet sends the payment of this sale to DFX again with a higher network fee, so that it is confirmed sooner. The amount sold stays the same. Only one of the two transactions can be confirmed.';
 export const SALE_CANCEL_EXPIRED = 'This cancellation has expired. Nothing was sent. Cancel sale prepares a new one.';
 export const SALE_CANCEL_NOT_SENT = 'The cancellation was not sent. The sale is still waiting for confirmation.';
 
@@ -108,5 +126,9 @@ export function saleRequest(quote: {
     return undefined;
   }
   const payoutAccount = maskedPayoutAccount(quote.iban);
-  return { currency, amount, payoutAccount: payoutAccount && PAYOUT_ACCOUNT.test(payoutAccount) ? payoutAccount : null };
+  return {
+    currency,
+    amount,
+    payoutAccount: payoutAccount && PAYOUT_ACCOUNT.test(payoutAccount) ? payoutAccount : null,
+  };
 }

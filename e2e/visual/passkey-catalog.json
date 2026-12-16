@@ -2236,6 +2236,12 @@
       "description": "A payment whose faster version is in a block: confirmed with the higher network fee"
     },
     {
+      "id": "tx-sped-up-sale",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sped-up-sale",
+      "description": "A sale whose faster version is in a block: the page of the sale, confirmed and processed by DFX"
+    },
+    {
       "id": "tx-speed-up-confirmed-first",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-confirmed-first",

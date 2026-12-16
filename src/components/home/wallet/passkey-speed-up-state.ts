@@ -14,9 +14,9 @@ import {
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
 // Speed up an unconfirmed transaction of the passkey wallet (wallet-api's switch `bitcoinSpeedUp`, DFXswiss/wallet-api#172):
-// what the account answer says about it. The app has no switch of its own (the owner's rule of 2026-12-15, a declared
-// deviation of DFXswiss/app#2030 from "Feature configuration"): it follows `features.bitcoinSpeedUp` of wallet-api's
-// `GET /v1/wallet/config`, read through `passkey-wallet-features.ts` like every switch of wallet-api.
+// what the account answer says about it. The app has no switch of its own (CONTRIBUTING.md, "A feature switch exists
+// only once"): it follows `features.bitcoinSpeedUp` of wallet-api's `GET /v1/wallet/config`, read through
+// `passkey-wallet-features.ts` like every switch of wallet-api.
 //
 // Two things are kept apart. How a row is READ (titles, speed-up or cancellation, the faster version of a payment, fee
 // and total, the txid Cancel payment names, the child of an incoming payment, the sentences) follows only the row's own

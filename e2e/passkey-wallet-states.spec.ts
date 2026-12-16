@@ -2163,6 +2163,38 @@ test.describe('Passkey speed up', () => {
     });
   }
 
+  // A sale whose faster version is in a block (DFXswiss/app#2113): wallet-api names the sale on the payment and on its
+  // faster version, and the page stays the page of the sale: its title, the sale confirmed and processed by DFX, the
+  // sentence and the cards in the words of a sale, no recipient.
+  test('shows a sale whose faster version is in a block as the sale on the transaction page', async ({ page }) => {
+    const sale = { currency: 'EUR', amount: '10.53', payoutAccount: 'CH…2957' };
+    await openLoadedWallet(page, {
+      config: DESK_CONFIG,
+      account: {
+        outgoing: [
+          {
+            ...sent({
+              status: 'replaced',
+              currentTxid: FASTER,
+              cancellable: false,
+              speedUp: { possible: false, reason: 'PaymentAlreadyConfirmed' },
+            }),
+            sale,
+          },
+          { ...faster('confirmed', { confirmedAt: '2026-11-28T10:10:00.000Z', blockHeight: 412 }), sale },
+        ],
+      },
+    });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Sale of Bitcoin' })).toBeVisible();
+    await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(
+      'This sale was confirmed with the higher network fee. DFX is processing it.',
+    );
+    await expect(page.getByTestId('passkey-tx-replacement-status')).toHaveText('Sale confirmed, DFX is processing it');
+    await expect(page.getByText('Recipient', { exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-tx-sped-up-sale.png');
+  });
+
   for (const [state, status, name] of [
     ['confirmed', 'confirmed', 'passkey-tx-speed-up-child-confirmed.png'],
     ['failed', 'rejected', 'passkey-tx-speed-up-child-failed.png'],

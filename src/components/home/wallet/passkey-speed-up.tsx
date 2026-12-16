@@ -12,6 +12,7 @@ import {
 import { formatFiatValue, reviewFiat, withPrepareFiat } from './passkey-fiat-value';
 import { holdWalletLock } from './passkey-guard';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
+import { SALE_SPEED_UP_REVIEW_BODY, SALE_SPEED_UP_REVIEW_TITLE } from './passkey-sale';
 import { getOpenPasskey } from './passkey-session';
 import { retryKeptPayment } from './passkey-submit';
 import {
@@ -574,7 +575,8 @@ export default function PasskeySpeedUp({
     'min-h-[44px] w-full rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
   const shown = step.status === 'review' || step.status === 'sending' ? step : undefined;
   const outgoing = target.direction === 'outgoing';
-  const title = outgoing ? SPEED_UP_TITLE_OUTGOING : SPEED_UP_TITLE_INCOMING;
+  // The review of a sale's payment is the review of the sale (passkey-sale.ts).
+  const title = !outgoing ? SPEED_UP_TITLE_INCOMING : sale ? SALE_SPEED_UP_REVIEW_TITLE : SPEED_UP_TITLE_OUTGOING;
 
   return (
     <section
@@ -748,7 +750,9 @@ function SpeedUpFigures({
 
   return (
     <>
-      <p className="py-3 text-dfxGray-800">{t(outgoing ? SPEED_UP_BODY_OUTGOING : SPEED_UP_BODY_INCOMING)}</p>
+      <p className="py-3 text-dfxGray-800">
+        {t(!outgoing ? SPEED_UP_BODY_INCOMING : sale ? SALE_SPEED_UP_REVIEW_BODY : SPEED_UP_BODY_OUTGOING)}
+      </p>
       {!outgoing && <IncomingHint t={t} />}
       <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
         {rows.map((row) => (
