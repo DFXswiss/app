@@ -3094,10 +3094,9 @@ goes into the back/forward cache, leaves to the e-mail step without an address (
   kept unlocked on this device, the sign-in shows and the wallet opens only after the e-mail login with the password
   (the kept data key alone opens nothing, no passkey ceremony runs); the lock without a sentence and the back/forward
   cache lead an e-mail session to its e-mail step and a passkey session to the passkey login.
-- Open: the full-stack case in `e2e-stack/specs/passkey-open.spec.ts` (an e-mail account kept unlocked, a closed and
-  reopened tab asks for the e-mail login with the password, the entry gone from IndexedDB and its session ended on
-  wallet-api, and a reload of the open tab keeps the wallet without the password) is not written yet; it needs
-  wallet-api's feature `emailPasswordLogin` in the harness.
+- `e2e-stack/specs/passkey-open.spec.ts`: an e-mail account kept unlocked, a closed and reopened tab asks for the e-mail
+  login with the password (the entry gone from IndexedDB, its session ended on wallet-api), and a reload of the open tab
+  keeps the wallet without the password.
 
 ## Handbook
 

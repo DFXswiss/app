@@ -1496,7 +1496,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   another site (also out of the back/forward cache), the idle lock, the switch off, and an opening while wallet-api
   cannot be reached (front-api answers 503, and the installed app started offline from the app-shell worker): the
   sign-in only, no offline view, the kept entry and its display copy gone from IndexedDB, and the sign-out of the
-  session sent again once the browser is online or a sign-in on the page shows that wallet-api answers.
+  session sent again once the browser is online or a sign-in on the page shows that wallet-api answers. It also runs an
+  e-mail account (wallet-api feature `emailPasswordLogin`) kept unlocked, without an authenticator: a reload of the open
+  tab keeps the wallet, and a closed and reopened tab shows "Use e-mail and password", opens nothing before the e-mail
+  login with the password and asks for no passkey, with the entry gone from IndexedDB and its session ended on wallet-api.
   `e2e-stack/specs/passkey-send-scan.spec.ts` sends a payment to a recipient read from a QR code. The camera is
   Chromium's fake camera playing a video of the QR code of a fixed regtest address
   (`e2e-stack/specs/fixtures/qr-camera.ts`), and the page loses `BarcodeDetector` before it loads, so it reads the
