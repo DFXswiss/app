@@ -1226,7 +1226,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   sign-in open its DFX account, then sets KYC level 50, a deposit limit and complete personal data on it by SQL (no
   public endpoint sets them), for the sell cases also a mail address by SQL (`addSellMail`: a sell quote needs every
   KYC data field, the mail among them, and a passkey wallet signs in by its address without one; the cases that need a
-  sell quote are the tiles case, the paid sell, the sell above the wallet balance and the kept sell), adds the IBANs
+  sell quote are the tiles case, its password twin, the paid sell, the sell above the wallet balance and the kept
+  sell; the password twin of the tiles case, PW-TR-006, is a password account on the loc build against the wallet-api
+  of the loc build that follows the password wallet on both sides and `walletTradePages`), adds the IBANs
   through `POST /v1/bankAccount` before a reload, and inserts one unused
   `BitcoinRegtest` deposit (an address of the regtest receiver wallet), because the stack seeds EVM deposits only. Two
   failures are planted in the browser: the DFX sign-in gets a 503 for its message to sign (`page.route`), first
@@ -1520,9 +1522,19 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   that hold the cancel switches on, and the Custom rate only while `walletCustomFee` is on. A reload that keeps the wallet (switch
   `walletReload`) runs in
   `e2e-stack/specs/passkey-reload.spec.ts` on the build and wallet-api pair of the switch set of the run
-  (`featurePair()`: DEV for the set test, STG for the set prd), whose `sessionReloadSecret` the spec reads at runtime;
-  the loc cases check that without a reload secret a reload asks for the
-  passkey and nothing of the words is kept. The pair's case of a session wallet-api ended sets `expires_at` of that
+  (`featurePair()`: DEV for the set test, STG for the set prd), whose `sessionReloadSecret` the spec reads at runtime.
+  Each reload case of a PRF wallet there follows the app switch `walletReload` and that feature, records each of them
+  and never skips: while both are on it runs the reload, while one is off it proves that a reload keeps nothing (no
+  kept entry, wallet-api's 403 `WalletFeatureDisabled` on `POST /v1/wallet/session/reload-secret` while the feature is
+  off, only the login form after the reload). Its two offline-view cases also follow and record the app switch
+  `walletOfflineView`: while it is off and the reload keeps the wallet, they prove that no display copy is kept and
+  that a reload while wallet-api cannot be reached shows no offline view, only the login form. Its first case checks
+  only that this wallet-api answers the reload-secret route in the position it runs, and the password wallet case,
+  which needs no reload secret, follows `passwordWallet` of both sides and `walletReload`. The case of
+  `e2e-stack/specs/passkey-wallet.spec.ts` on the loc build follows `walletReload` and the loc wallet-api's
+  `sessionReloadSecret` the same way: while both are on, wallet-api hands out the secret and a reload keeps the wallet
+  without a passkey sign-in; while one is off, nothing of the words is kept and a reload asks for the passkey again.
+  The pair's case of a session wallet-api ended sets `expires_at` of that
   session's row to now instead of waiting 12 hours, and so does the case of a password wallet kept unlocked in
   `e2e-stack/specs/passkey-reload-pages.spec.ts`; neither proves the end of the token's own `exp`, which only the
   app's unit tests cover. They read the kept entry through the page, so a green run does not prove what a copy of a
@@ -1536,12 +1548,13 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   that position instead (no reload entry, the login form after a reload, wallet-api's refusal): the app alone
   jumps the page clock 15
   minutes past the last activity it wrote (paused, so the open wallet's idle lock does not lock it first) instead of
-  waiting, after a reload within the limit that keeps the wallet under the same clock; the two cases with the clock
-  install it with the real navigation timing kept (`installClock`, `e2e-stack/specs/fixtures/page-clock.ts`), so their
-  reloads stay reloads while `walletPasskeyOnOpen` is on (every case of the file that loads the app records that
-  switch and, in the test switch set, runs a second time with its runtime switch-off, as the entry on
-  `passkey-reload-pages.spec.ts` below describes); wallet-api alone, for a PRF wallet and for a password wallet kept
-  unlocked, starts from the session's `last_used_at` set 16 minutes back in its database instead of waiting; and activity within the limit sets it 14
+  waiting, after a reload under the same clock within the limit kept the wallet, so the Log in comes from the idle
+  limit and not from an opening; the two cases with the clock install it with the real navigation timing kept
+  (`installClock`, `e2e-stack/specs/fixtures/page-clock.ts`), so their reloads stay reloads while `walletPasskeyOnOpen`
+  is on (every case of the file that loads the app records that switch and, in the test switch set, runs a second time
+  with its runtime switch-off, as the entry on `passkey-reload-pages.spec.ts` below describes); wallet-api alone, for a
+  PRF wallet and for a password wallet kept unlocked, starts from the session's `last_used_at` set 16 minutes back in
+  its database instead of waiting; and activity within the limit sets it 14
   minutes back, sends the signal of a key and moves it 2 more minutes back. A green run therefore does not prove the
   15 minutes of a real clock, the stored time's lag of up to 30 seconds or the start timer of a second tab (the unit
   tests of `passkey-reload.ts` cover those).
@@ -1804,6 +1817,34 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `e2e-stack/specs/passkey-password-wallet.spec.ts` plants the same second `passkey_credential` row for a password
   account (the case of the same passkey on another device and a second passkey kept when this one is blocked), with
   the same limits.
+- **`e2e-stack/specs/passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`: the way to the words, the exit sheet
+  and the password wallet, with a page of the test for the guide.**
+  The words the warning's button shows are checked against the wallet by the first receive address the test derives
+  from them itself (`fixtures/bip84.ts`). The password cases run on the build and wallet-api pair of the password
+  wallet (`featurePair()`: DEV for the set test, STG for the set prd). Every case follows its switches in the switch
+  set of the run and never skips. The last-passkey cases follow `lastPasskeyWarning` and wallet-api's `lastPasskeyConfirmation`, which
+  decides only whether a block of the last passkey without `confirmLast` is refused (409 `LastCredential`); wallet-api
+  marks the last active passkey in every position, so the warning follows the app switch alone.
+  The guide link opens a new tab whose address is the guide on docs.dfx.swiss; the harness has no route to the internet, so the browser context answers that address with a page of
+  the test. A green run does not prove that the guide on docs.dfx.swiss exists or what it says.
+- **`e2e-stack/specs/passkey-invitation.spec.ts`: the pending invite with a planted unknown key, a planted end of
+  validity and a launched account with a referrer of its own.**
+  The status of a pending invite is the answer of the DFX API's public `GET /v1/auth/invite`, which the test asks
+  itself. The unknown key is 32 random bytes in the API's key format that the API never issued; the expired invite is a
+  real one whose end of validity the test moves into the past in the DFX database; the launched account gets its
+  referrer by SQL, as in `auth.spec.ts`. The app has no switch of its own for invitations: every case follows the DFX
+  API's switches `invitation` and `pendingInvite` as its public `GET /v1/auth/invite/config` reports them, the answer
+  the app follows too (`src/util/invite-switches.ts`), recorded as `api:invitation=on|off` and
+  `api:pendingInvite=on|off` (`followInviteSwitches` of `e2e-stack/specs/fixtures/feature-switches.ts`), and checks the position it finds: `invitation` off (the app reads no invite, sends
+  nothing to `/v1/auth/invite`, keeps nothing and the new wallet does not sign in on its own), `invitation` on without
+  `pendingInvite` (the device keeps the invite itself and the sign-in sends it as `wallet`), or both on (the DFX API
+  keeps the invite and the sign-in sends its key). Outside the last position each case first asks the DFX API's invite
+  routes itself: with `pendingInvite` off both answer 404, with `pendingInvite` on and `invitation` off the POST is
+  refused with 400 `INVITE_INVALID` (the route checks `pendingInvite` first). A green run does not prove a pending invite
+  that ran out by itself. The invitation of a password wallet (PW-IN-007, also PW-XI-006) runs on the loc build against the wallet-api
+  of the loc build, so its DFX login is signed with the `loc` login text of the harness's `api`; it follows the
+  password wallet on both sides of that build (`passwordWalletOn` with the loc wallet-api) and the DFX API's switches
+  like the other invitation cases.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with
@@ -2060,9 +2101,32 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   harness switches the pair's front-api link to it off (`wallet-link-dev` or `wallet-link-stg`); they follow the app
   switch `walletOfflineView` in the switch set of the run, and the reload itself the app switch `walletReload` and
   wallet-api's `sessionReloadSecret` of that pair (`GET /v1/wallet/config`). A green run of either
-  does not prove a real loss of the network (a radio, a captive portal, a wallet-api that hangs without answering),
-  the idle lock of the offline view after a reload (only the unit tests cover it), or what a real browser shows from
-  the app-shell cache.
+  does not prove a real loss of the network (a radio, a captive portal, a wallet-api that hangs without answering).
+- **`e2e-stack/specs/passkey-offline-read-only.spec.ts`, `passkey-offline-kept.spec.ts` and
+  `passkey-offline-password.spec.ts`: what the offline view sends, its ends and a password wallet (switch
+  `walletOfflineView`).**
+  The read-only case counts every request the page sends to the API origin while the browser is offline (none) and,
+  while wallet-api cannot be reached, every request other than a GET (none). The kept cases and the password cases run
+  on the build and wallet-api pair of the switch set of the run (`featurePair()`) like `passkey-reload.spec.ts`; they
+  follow `walletOfflineView`, `walletReload` and, for the PRF wallet, the pair's `sessionReloadSecret` (for the
+  password wallet its `passwordWallet` on both sides) and never skip, and each of them records `walletPasskeyOnOpen`
+  and, in the test switch set, runs a second time with its runtime switch-off (`passkeyOnOpenRuns`,
+  `followPasskeyOnOpen` of `e2e-stack/specs/fixtures/feature-switches.ts`). The end of the offline view when its entry
+  becomes idle (SEC-260: 15 minutes after the last activity with the open wallet before the reload; a key in the view
+  is no activity) runs on Playwright's clock, installed with the real navigation timing kept (`installClock` of
+  `e2e-stack/specs/fixtures/page-clock.ts`, which the cases of `passkey-open.spec.ts` use too): Playwright 1.56.0
+  replaces `performance` with the clock, and its `getEntriesByType('navigation')` answers an empty list, so with the
+  clock alone `passkey-opening.ts` would take the reload for an opening while `walletPasskeyOnOpen` is on and show no
+  offline view; the two clock cases of `passkey-reload.spec.ts` install it the same way. The other tab that ends the
+  view is a second page of the same browser context that signs out of DFX, whose removal of the reload marker reaches
+  the first page as the browser's storage event; the installed app is the page started again under the app-shell
+  worker it registered, as in `pwa-shell.spec.ts`. That start is an opening, so the case (PW-XI-003) follows
+  `walletPasskeyOnOpen` and runs in both positions where the run reaches them: while it is on, the start shows the
+  passkey sign-in only and removes the kept entry, its display copy and the reload marker at once (CONTRIBUTING.md,
+  "Passkey on every opening"); while it is off (the set's position or the runtime switch-off), it shows the offline
+  view and guards the fix #2084 of #2085, before which such a start showed the login form instead. A green run does
+  not prove a real quarter of an hour, a background tab whose timers the browser throttles, two windows of a real
+  browser profile, an app installed to a real home screen, or what a real browser shows from the app-shell cache.
 - **The CSP report function test calls the Pages Function by hand.**
   `src/__tests__/csp-report-function.test.ts` calls `onRequest` with a hand-built `{ request }` context
   instead of the Cloudflare runtime, captures `console.log` (the Workers Logs sink) with a spy and spies on
@@ -3025,13 +3089,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-cancel-fee-limit.spec.ts`,
   `passkey-tx-links.spec.ts`,
   `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
-  `passkey-load-reload-pages.spec.ts`, `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`
-  and `offline-start.spec.ts`. Of these
-  only `passkey-reload-pages.spec.ts` and the PRF wallet case of `offline-start.spec.ts` use the worker: each waits
-  until the worker of the pair's build (`featurePair()`: DEV with the switch set test, STG with prd) controls the page
-  and reloads offline under it, and neither checks an update of the worker or its removal. The update from one build to
-  the next and the removal of the worker by a build with `pwaAppShell` off are the cases of `pwa-update.spec.ts`
-  (below).
+  `passkey-load-reload-pages.spec.ts`, `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`,
+  `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts` and `offline-start.spec.ts`, and the password
+  wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`. Of these only
+  `passkey-reload-pages.spec.ts` and the PRF wallet case of `offline-start.spec.ts` (each waits until the worker of the
+  pair's build, `featurePair()`: DEV with the switch set test, STG with prd, controls the page and reloads offline
+  under it) and the app-shell case of `passkey-offline-kept.spec.ts` (PW-XI-003, a start while the browser is offline,
+  checking that the document came from the worker; the start is an opening and shows the passkey sign-in or, with
+  `walletPasskeyOnOpen` off, the offline view) use the worker; none checks an update of the worker or its removal. The
+  update from one build to the next and the removal of the worker by a build with `pwaAppShell` off are the cases of
+  `pwa-update.spec.ts` (below).
 - **`e2e-stack/specs/pwa-update.spec.ts` and `pwa-main-app.spec.ts` follow `pwaAppShell` in the switch set of the
   run.** The builds of `frontend-pages` take that set; every case starts from the worker of build `a`, so while the set
   has `pwaAppShell` off it proves only that `a` registers no worker and keeps no cache of the app (`expectNoWorker` of

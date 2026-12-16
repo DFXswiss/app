@@ -222,11 +222,12 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-cancel.spec.ts`, `specs/passkey-cancel-fee-limit.spec.ts`, `specs/passkey-tx-links.spec.ts`,
 `specs/passkey-password-wallet.spec.ts`,
 `specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
-`specs/passkey-load-reload-pages.spec.ts`, `specs/offline-start.spec.ts`,
-`specs/passkey-email.spec.ts` and `specs/passkey-transaction-confirmation.spec.ts`; the DEV pair in both sets for
-`specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts` and the link case of
-`specs/passkey-fiat-balances.spec.ts`; the password wallet's helpers are in
-`specs/fixtures/password-wallet.ts`):
+`specs/passkey-load-reload-pages.spec.ts`, `specs/passkey-offline-kept.spec.ts`,
+`specs/passkey-offline-password.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`,
+`specs/passkey-transaction-confirmation.spec.ts` and the password wallet cases of `specs/passkey-last-passkey.spec.ts`
+and `specs/passkey-exit.spec.ts`; the DEV pair in both sets for `specs/passkey-business-history.spec.ts`,
+`specs/passkey-business-history-cases.spec.ts` and the link case of `specs/passkey-fiat-balances.spec.ts`; the
+password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |

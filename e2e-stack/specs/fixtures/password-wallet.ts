@@ -5,6 +5,7 @@ import {
   expectDesk,
   installPrfAuthenticator,
   openSettingsGroup,
+  openWallet,
   type SettingsGroup,
   type VirtualPasskeyDevice,
 } from './passkey-wallet';
@@ -17,9 +18,14 @@ import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from 
  * password account, and the personal password opens its seed on the device. The helpers drive the screens the way a
  * visitor does; they plant no session, no seed and no answer.
  *
- * The harness runs the password wallet on the build and wallet-api pair featurePair() picks from the switch set of the
- * run (fixtures/hosted-wallet.ts): the DEV build (http://localhost:3003) against wallet-api in DEV behind front-api-dev
- * for the set test, the STG build against wallet-api in STG behind front-api-stg for the set prd.
+ * The harness runs the password wallet mostly on the build and wallet-api pair featurePair() picks from the switch set
+ * of the run (fixtures/hosted-wallet.ts; the password pair, PASSWORD_ENV): the DEV build (http://localhost:3003)
+ * against wallet-api in DEV behind front-api-dev for the set test, the STG build against wallet-api in STG behind
+ * front-api-stg for the set prd. Some cases run on the loc build against the wallet-api of the loc build
+ * (LOC_WALLET_API_URL; passwordWalletOn with target `loc`): the password cases that need the DFX sign-in of the wallet,
+ * PW-IN-007 / PW-XI-006 in passkey-invitation.spec.ts and PW-TR-006 in passkey-wallet.spec.ts. The loc build signs the
+ * `loc` login text of the harness's `api`, while the DEV build signs in only through `api-dev-login` once the harness's
+ * API image has DFXswiss/backend#6964 (compose.yml).
  *
  * The cases follow every switch they depend on: the app switches in the switch set of the run (switchOn, which is
  * followSwitch of fixtures/feature-switches.ts), the wallet-api features as that wallet-api's GET /v1/wallet/config names
@@ -73,8 +79,9 @@ function hostedWalletApiUrl(env: HostedEnv): string {
 const PASSWORD_WALLET_API_URL = hostedWalletApiUrl(PASSWORD_ENV);
 
 /**
- * The position of a wallet-api feature in the wallet-api of the password pair, read from its GET /v1/wallet/config (the
- * set it really runs with) and recorded on the running case (`wallet-api:<name>=on|off`).
+ * The position of a wallet-api feature in the wallet-api at `url`, read from its GET /v1/wallet/config (the set it
+ * really runs with) and recorded on the running case (`wallet-api:<name>=on|off`): by default the wallet-api of the
+ * password pair, with LOC_WALLET_API_URL the wallet-api of the loc build.
  */
 export async function walletApiFeatureOn(name: string, url = PASSWORD_WALLET_API_URL): Promise<boolean> {
   const response = await fetch(`${url}/v1/wallet/config`);
@@ -155,22 +162,25 @@ export async function expectNoPasswordWallet(
  * The password wallet on both sides of the pair, followed: the app switch passwordWallet and wallet-api's feature of the
  * same name. While both are on it returns true and the case goes on with a password account; while one is off it proves
  * on `page` that a passkey without PRF holds no wallet (expectNoPasswordWallet) and returns false, and the case ends
- * there. Call it first in a case, on a fresh page. `env` is the hosted pair the case runs on: the password pair by
- * default, the DEV pair for the cases of the DFX link, which run there in both switch sets (fixtures/business-history.ts).
+ * there. Call it first in a case, on a fresh page. `target` is where the case runs: the hosted pair `env` (the password
+ * pair by default, the DEV pair for the cases of the DFX link, which run there in both switch sets,
+ * fixtures/business-history.ts), or `loc`, the loc app and the wallet-api of the loc build (LOC_WALLET_API_URL), where
+ * it proves the refusal on the loc build.
  */
 export async function passwordWalletOn(
   page: Page,
   walletName = 'E2E password switched off',
-  env: HostedEnv = PASSWORD_ENV,
+  target: HostedEnv | 'loc' = PASSWORD_ENV,
 ): Promise<boolean> {
-  const url = hostedWalletApiUrl(env);
+  const url = target === 'loc' ? LOC_WALLET_API_URL : hostedWalletApiUrl(target);
   const app = switchOn('passwordWallet');
   const walletApi = await walletApiFeatureOn('passwordWallet', url);
   if (app && walletApi) return true;
-  await allowHostedNames(page);
+  if (target !== 'loc') await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: false });
-  await openWalletAt(page, await ensureLocalBuildPage(env));
-  await expectNoPasswordWallet(page, device, walletName, walletApi, env, url);
+  if (target === 'loc') await openWallet(page);
+  else await openWalletAt(page, await ensureLocalBuildPage(target));
+  await expectNoPasswordWallet(page, device, walletName, walletApi, target, url);
   return false;
 }
 

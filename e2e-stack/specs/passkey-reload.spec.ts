@@ -63,10 +63,11 @@
  * Not covered here (docs/test-architecture.md): a copy of a real browser profile on disk (the test reads the entry
  * through the page), the end of the token's own `exp` (only the unit tests cover it), a reload while wallet-api hangs
  * without answering (the entry stays after RESTORE_CHECK_MS; the unit tests of passkey-reload.ts and connect-passkey.tsx
- * cover it), the idle lock of the offline view (the unit tests of passkey-guard.ts cover it), a password wallet's reload
- * that opens the wallet and its offline view (its reload needs no secret, and it gets the offline view only while "Keep
- * the wallet unlocked" is kept on this device; the unit tests cover it; only its refused reload after the idle limit
- * runs here), and the end of the entry by the start timer of a second tab (the unit tests cover it).
+ * cover it), and the end of the entry by the start timer of a second tab (the unit tests cover it). The end of the
+ * offline view when its entry becomes idle runs in passkey-offline-kept.spec.ts, and a password wallet's reload that
+ * opens the wallet and its offline view (its reload needs no secret, and it gets the offline view only while "Keep the
+ * wallet unlocked" is kept on this device) in passkey-offline-password.spec.ts; only its refused reload after the idle
+ * limit runs here.
  */
 
 import type { Page } from '@playwright/test';
@@ -504,7 +505,11 @@ test.describe('Passkey wallet reload with wallet-api', () => {
       await expect(back).toBeVisible();
       await back.click();
       await expect(tab.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-      await expect(tab.getByTestId('passkey-flow-back')).toHaveCount(0);
+      // The login card's one control at the top left is "Back to DFX", the step out of the wallet, as in
+      // e2e/wallet-entry.spec.ts; the Back of the other-tab card is gone.
+      const loginBack = tab.getByTestId('passkey-flow-back');
+      await expect(loginBack.getByRole('button')).toHaveCount(1);
+      await expect(loginBack.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
       await expect(tab.getByRole('button', { name: 'Settings' })).toHaveCount(0);
       expect(tabSignIns()).toBe(0);
       await tab.close();

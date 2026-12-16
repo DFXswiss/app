@@ -38,9 +38,10 @@ export async function storedInvite(page: Page): Promise<unknown> {
   return stored ? (JSON.parse(stored) as { invite?: unknown }).invite : undefined;
 }
 
-// pendingInvite (a switch of the DFX API, which the app and the cases read from GET /v1/auth/invite/config) on: the DFX
-// API keeps the invite of a link until the first sign-in, and the app
-// keeps only its key, never the invite.
+// The key of a pending invite the device keeps (`dfx.srv.inviteKey`), or null. With the DFX API switches invitation and
+// pendingInvite on (the app follows them, src/util/invite-switches.ts; the cases read them from GET
+// /v1/auth/invite/config, fixtures/feature-switches.ts, followInviteSwitches), the DFX API keeps the invite of a link
+// until the first sign-in, and the app keeps only its key, never the invite.
 export async function storedInviteKey(page: Page): Promise<string | null> {
   return page.evaluate(() => window.localStorage.getItem('dfx.srv.inviteKey'));
 }
