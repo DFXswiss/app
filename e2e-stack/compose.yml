@@ -284,8 +284,9 @@ services:
   # forwarder in the tests container and the proxy's port 3000 point here. Built from a checkout of front-api, or
   # E2E_FRONT_API_IMAGE (scripts/up.sh).
   # Database routes: GET/HEAD /v1/country and /v1/language come from the API's database (response header
-  # `x-front-api: db`), because the feature dbMasterData is on in FEATURE_ENV loc and FRONT_API_DB_ROUTES lists both
-  # paths; a path left out of the list is answered from the cache. front-api reads them as front_api_e2e, a login
+  # `x-front-api: db`), because front-api's feature dbMasterData is on in its test switch set (FEATURE_ENV test,
+  # config/features/test.json in DFXswiss/front-api, every feature on, for test harnesses only) and FRONT_API_DB_ROUTES
+  # lists both paths; a path left out of the list is answered from the cache. front-api reads them as front_api_e2e, a login
   # with SELECT on country and language only (all front-api needs, front-api's README, Database routes), which
   # scripts/up.sh creates once the API has built the schema. kyc.spec.ts checks the header and that both bodies equal
   # the API's own answer.
@@ -298,7 +299,7 @@ services:
       BIND: 0.0.0.0
       BACKEND_URL: http://api:3000
       WALLET_API_URL: http://wallet-link:3000
-      FEATURE_ENV: loc
+      FEATURE_ENV: test
       FRONT_API_DB_ROUTES: /v1/country,/v1/language
       SQL_HOST: sql-dfx-api-loc
       SQL_PORT: "5432"
@@ -746,7 +747,7 @@ services:
       BIND: 0.0.0.0
       BACKEND_URL: http://api:3000
       WALLET_API_URL: http://wallet-api-stg:3000
-      FEATURE_ENV: loc
+      FEATURE_ENV: test
       SQL_HOST: sql-dfx-api-loc
       SQL_PORT: "5432"
       SQL_DB: dfx
