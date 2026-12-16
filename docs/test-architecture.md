@@ -1566,8 +1566,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   to hide. It also lets the stored price age past wallet-api's 60 seconds while the price source fails, so the value
   route and prepare's `fiat` answer `stale: true`, and asserts the mark «Prices are not current.» that the send flow
   shows for such an answer on the amount step's value, on the values of the amount and the fee on «Check the payment»
-  and on the value on «Payment sent» (DFXswiss/app#2106; the unit tests are in
-  `src/__tests__/passkey-fiat-value.test.tsx`).
+  and on the value on «Payment sent», and with `walletFiatAmount` below the BTC of an amount typed in CHF in a new send
+  (DFXswiss/app#2106; the unit tests are in `src/__tests__/passkey-fiat-value.test.tsx` and
+  `src/__tests__/passkey-fiat-amount.test.tsx`).
   `e2e-stack/specs/passkey-custom-fee-cases.spec.ts` proves the bounds named before anything is typed (read
   from the screen, also as the field's description), the lowest and the highest rate of the bounds prepared at them,
   the highest sent and paid at it after the confirmation of a high fee (switch `walletUltraFee`; the case derives the

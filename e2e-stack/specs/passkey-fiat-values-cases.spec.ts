@@ -24,7 +24,8 @@
  * A stale price: while the price source fails, wallet-api's stored price ages past its 60 seconds and the value route
  * answers `stale: true`; the case asserts the mark «Prices are not current.» the app shows for such an answer on the
  * amount step's value, on the values of the amount and the fee on «Check the payment» (prepare's `fiat.stale`) and on
- * the value on «Payment sent», and sends the payment (DFXswiss/app#2106).
+ * the value on «Payment sent», and sends the payment; with walletFiatAmount a new send with an amount typed in CHF then
+ * shows the same mark below the BTC it names, for the balance in CHF as well (DFXswiss/app#2106).
  *
  * Not covered here (docs/test-architecture.md; the harness cannot reach them yet, DFXswiss/app#2107): the values on
  * mainnet (the harness runs regtest, whose values wallet-api always marks `testValue`), and the loc app (the harness
@@ -53,6 +54,7 @@ import {
   expectWalletFeatureDisabled,
   recordRequests,
   reviewFeeSats,
+  switchAmountUnit,
   walletApiFeatureOn,
 } from './fixtures/passkey-send-flow';
 import { openSendAmount, reloadUntilShown } from './fixtures/passkey-wallet';
@@ -349,6 +351,18 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
         await expect(doneFiat.getByTestId('passkey-send-done-fiat-stale')).toHaveText('Prices are not current.');
         const [sent] = await broadcastPayments(accountId);
         expect(sent).toMatchObject({ amount: '16000', destination, fee: String(fee) });
+
+        // An amount typed in CHF (switch walletFiatAmount, followed): a new send asks the price of one bitcoin anew,
+        // now stale, and the BTC it names and the balance in CHF carry the same mark (DFXswiss/app#2106).
+        if (!followAppSwitch('walletFiatAmount')) return;
+        await doneToDesk(page, done);
+        const again = await openSendAmount(page, destination);
+        const chf = await switchAmountUnit(again, 'Amount (CHF)');
+        await chf.fill('10');
+        await expect(again.getByTestId('passkey-amount-btc')).toContainText(' BTC');
+        await expect(again.getByTestId('passkey-amount-fiat')).toHaveCount(0);
+        await expect(again.getByTestId('passkey-amount-price-stale')).toHaveText('Prices are not current.');
+        await expect(again.getByText(/^Available ≈ CHF /)).toBeVisible();
       });
     } finally {
       await expect

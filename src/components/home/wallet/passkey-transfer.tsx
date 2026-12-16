@@ -1857,7 +1857,7 @@ export function PasskeySendPanel({
   const fiatOf = (shown: SendReview) => (fiat ? reviewFiat(shown.fiat, fiat.currency) : undefined);
   // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it, and a value whose price is
   // not current (wallet-api's `stale`) the mark the portfolio chart shows for such prices (DFXswiss/app#2106).
-  const fiatLine = (value: string, testValue: boolean, className: string, testId: string, stale = false) => (
+  const fiatLine = (value: string, testValue: boolean, className: string, testId: string, stale: boolean) => (
     <p className={`${className} text-sm leading-[1.43] tabular-nums text-dfxGray-800`} data-testid={testId}>
       {formatFiatValue(value, (fiat as SendFiat).currency, locale)}
       {testValue ? (
@@ -2821,6 +2821,13 @@ export function PasskeySendPanel({
                   {t(TEST_VALUE_HINT)}
                 </span>
               ) : null}
+            </p>
+          ) : null}
+          {/* The BTC of a fiat entry and the balance in that currency come from the price of one bitcoin: a price
+              that is not current (wallet-api's `stale`) carries the mark of the other values (DFXswiss/app#2106). */}
+          {fiatPrice?.stale ? (
+            <p className="text-center text-sm leading-[1.43] text-dfxGray-800" data-testid="passkey-amount-price-stale">
+              {t(PRICES_NOT_CURRENT)}
             </p>
           ) : null}
           {availableSats !== undefined && availableSats !== '' ? (
