@@ -526,7 +526,8 @@ describe('/wallet passkey entry', () => {
             id: 'login-with-passkey',
             img: '/images/login-passkey.jpg',
             feature: 'passkey',
-            wallet: { type: 'Passkey' },
+            link: '/wallet',
+            walletType: 'Passkey',
           },
         ],
       };

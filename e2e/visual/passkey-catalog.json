@@ -7,7 +7,8 @@
     "passkey-offline.spec.ts",
     "passkey-pull-refresh.spec.ts",
     "wallet-entry.spec.ts",
-    "passkey-imports.spec.ts"
+    "passkey-imports.spec.ts",
+    "passkey-email.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -52,22 +53,28 @@
       "description": "/wallet with an open passkey wallet, without the header"
     },
     {
+      "id": "entry-sign-in-card-back",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "wallet-entry.spec.ts-wallet-entry-sign-in-card-back",
+      "description": "/wallet, a sign-in card after the login card (the error card of a failed sign-in) with its way back at the top left"
+    },
+    {
       "id": "entry-blocked-wallet",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "wallet-entry.spec.ts-wallet-entry-blocked",
-      "description": "/wallet in a browser without passkeys"
+      "description": "/wallet in a browser without passkeys, with Back to DFX at the top left"
     },
     {
       "id": "login-available",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-available",
-      "description": "Login form ready"
+      "description": "Login form ready, with Back to DFX at the top left"
     },
     {
       "id": "login-blocked",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-blocked",
-      "description": "No passkey support in this browser"
+      "description": "No passkey support in this browser, opened from the /login tile on /wallet, with Back to DFX"
     },
     {
       "id": "login-preparing",
@@ -79,7 +86,7 @@
       "id": "login-inapp",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-inapp",
-      "description": "In-app browser card"
+      "description": "In-app browser card, with Back to DFX"
     },
     {
       "id": "login-inapp-ios",
@@ -94,10 +101,16 @@
       "description": "In-app browser card after the link was copied"
     },
     {
+      "id": "login-inapp-no-clipboard",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-entry-inapp-no-clipboard",
+      "description": "In-app browser card when the link could not be copied"
+    },
+    {
       "id": "login-os",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-os",
-      "description": "Operating system too old, with its version"
+      "description": "Operating system too old, with its version and Back to DFX"
     },
     {
       "id": "login-os-no-version",
@@ -109,25 +122,25 @@
       "id": "login-wrong-host",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-entry-wrong-host",
-      "description": "The page host is not the passkey host"
+      "description": "The page host is not the passkey host, with Back to DFX"
     },
     {
       "id": "login-choice",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-choice",
-      "description": "Wallet choice after a dismissed login"
+      "description": "Wallet choice after a dismissed login, with Back to the login card at the top left"
     },
     {
       "id": "login-unknown",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-unknown",
-      "description": "This passkey does not belong to a DFX wallet"
+      "description": "This passkey does not belong to a DFX wallet, with Back to the login card at the top left"
     },
     {
       "id": "login-error",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-error",
-      "description": "General ceremony error (your bitcoin is safe) with Try again"
+      "description": "General ceremony error (your bitcoin is safe) with Try again and Back to the login card at the top left"
     },
     {
       "id": "login-unreachable",
@@ -367,7 +380,7 @@
       "id": "login-elsewhere",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-elsewhere",
-      "description": "The wallet is open in another tab: Use here or Close"
+      "description": "The wallet is open in another tab: Use here, or Back to the login card at the top left"
     },
     {
       "id": "welcome",
@@ -706,6 +719,18 @@
       "description": "Reused-address hint on the receive page"
     },
     {
+      "id": "receive-copied",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-copied",
+      "description": "Receive address copied"
+    },
+    {
+      "id": "receive-no-clipboard",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-no-clipboard",
+      "description": "Receive address could not be copied"
+    },
+    {
       "id": "receive-error",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "unreachable": "The receive page derives the address from the unlocked key ring; it fails only for a locked ring, and a locked ring never opens the wallet pages.",
@@ -742,6 +767,18 @@
       "description": "Payment submitted"
     },
     {
+      "id": "send-done-copied",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-done-copied",
+      "description": "Payment submitted, transaction ID copied"
+    },
+    {
+      "id": "send-done-no-clipboard",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-done-no-clipboard",
+      "description": "Payment submitted, transaction ID could not be copied"
+    },
+    {
       "id": "send-amount-fiat",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-amount-fiat",
@@ -764,6 +801,30 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-already",
       "description": "Payment was already submitted"
+    },
+    {
+      "id": "send-not-confirmed",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-not-confirmed",
+      "description": "The passkey confirmation of the payment was cancelled: nothing was sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
+    },
+    {
+      "id": "send-confirmation-failed",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-confirmation-failed",
+      "description": "The passkey could not confirm the payment: nothing was sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
+    },
+    {
+      "id": "send-confirmation-refused",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-confirmation-refused",
+      "description": "wallet-api refused the passkey confirmation at submit: nothing was sent (wallet-api transactionPasskeyConfirmation)"
+    },
+    {
+      "id": "send-confirmation-required",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-confirmation-required",
+      "description": "The tab read wallet-api's transactionPasskeyConfirmation as off while wallet-api has it on: wallet-api refused the submit without a confirmation, nothing was sent"
     },
     {
       "id": "settings",
@@ -814,10 +875,10 @@
       "description": "Danger zone opened: Block passkey"
     },
     {
-      "id": "settings-advanced",
+      "id": "settings-export",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings-advanced",
-      "description": "Advanced opened: Open your wallet outside DFX"
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings-export",
+      "description": "Export opened: Export recovery phrase and Open your wallet outside DFX"
     },
     {
       "id": "settings-reload",
@@ -1106,6 +1167,48 @@
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-unconfirmed",
       "description": "Unconfirmed transaction"
+    },
+    {
+      "id": "home-sale",
+      "source": "src/components/home/wallet/passkey-outgoing.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-sale",
+      "description": "A sale the wallet paid, as its history row: Sold with the BTC and the quoted proceeds, waiting as a sale"
+    },
+    {
+      "id": "tx-sale",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale",
+      "description": "The page of an unconfirmed sale: sold, fee, total, proceeds about, payout account, no recipient, Cancel sale with its hint"
+    },
+    {
+      "id": "tx-sale-confirmed",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale-confirmed",
+      "description": "The page of a sale in a block that DFX has not processed yet, without Cancel sale"
+    },
+    {
+      "id": "tx-sale-cancelling",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale-cancelling",
+      "description": "A sale whose cancellation waits for a block: the note and the original card in the words of a sale"
+    },
+    {
+      "id": "tx-sale-cancel-review",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale-cancel-review",
+      "description": "The review of the cancellation of a sale: Cancel this sale?, Cancel sale and Keep sale"
+    },
+    {
+      "id": "tx-sale-cancel-refused",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale-cancel-refused",
+      "description": "wallet-api refused the signed cancellation of a sale: the sale still waits for confirmation"
+    },
+    {
+      "id": "business-detail-sale-open",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-sale-open",
+      "description": "A sale DFX has not processed yet in the merged history: proceeds about and the payout account"
     },
     {
       "id": "tx-copied",
@@ -1426,6 +1529,18 @@
       "description": "wallet-api refuses the amount: its message on the prepare-error notice (desktop)"
     },
     {
+      "id": "desk-send-fee-fallback",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-fee-fallback",
+      "description": "The preselected fee cannot pay the amount: Normal selected with the note (desktop)"
+    },
+    {
+      "id": "desk-send-change-amount",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-change-amount",
+      "description": "A refusal only the amount resolves: Change amount without the fee choice (desktop)"
+    },
+    {
       "id": "desk-send-manual",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-manual",
@@ -1544,6 +1659,18 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-insufficient-funds",
       "description": "wallet-api refuses the amount: its message on the prepare-error notice (phone)"
+    },
+    {
+      "id": "phone-send-fee-fallback",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-fee-fallback",
+      "description": "The preselected fee cannot pay the amount: Normal selected with the note (phone)"
+    },
+    {
+      "id": "phone-send-change-amount",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-change-amount",
+      "description": "A refusal only the amount resolves: Change amount without the fee choice (phone)"
     },
     {
       "id": "phone-receive-bank-error",
@@ -1828,6 +1955,60 @@
       "description": "The payment may have been sent (phone)"
     },
     {
+      "id": "fiat-balances",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-balances",
+      "description": "The EUR and CHF balances with available, reserved and pending amounts"
+    },
+    {
+      "id": "fiat-stale",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-stale",
+      "description": "Fiat balances whose last sync is older than its limit"
+    },
+    {
+      "id": "fiat-not-linked",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-not-linked",
+      "description": "Fiat balances before a DFX account is linked"
+    },
+    {
+      "id": "fiat-after-link",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-after-link",
+      "description": "Fiat balances read once more without a reload after the DFX link at the wallet's DFX sign-in, for an account wallet-api already reports as synced (a new link usually answers notSynced first)"
+    },
+    {
+      "id": "fiat-not-synced",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-not-synced",
+      "description": "Fiat balances before the first sync has finished"
+    },
+    {
+      "id": "fiat-loading",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-loading",
+      "description": "The fiat balance section while wallet-api has not answered"
+    },
+    {
+      "id": "fiat-failed",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-failed",
+      "description": "The fiat balance section when wallet-api did not answer with balances"
+    },
+    {
+      "id": "fiat-opening",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-opening",
+      "description": "A fiat balance action while its DFX sign-in runs"
+    },
+    {
+      "id": "fiat-dfx-error",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-dfx-error",
+      "description": "The fiat balance section after the DFX sign-in of an action failed"
+    },
+    {
       "id": "hardware-closed",
       "source": "src/components/home/wallet/passkey-hardware-page.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-hardware-closed",
@@ -1969,7 +2150,19 @@
       "id": "tx-cancel-review",
       "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-review",
-      "description": "The review of a cancellation: what comes back, the new network fee and the fee paid so far"
+      "description": "The review of a cancellation: what comes back and the new network fee; no fee paid so far while wallet-api sends no signed payment to prove it"
+    },
+    {
+      "id": "tx-cancel-review-proven",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-review-proven",
+      "description": "The review of a cancellation whose payment the wallet package proved on the device from its signed transaction (SEC-276): refund, new network fee and Network fee paid so far"
+    },
+    {
+      "id": "tx-cancel-unproven",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-unproven",
+      "description": "The signed payment wallet-api sent with the cancellation carries no valid signature of this wallet: refused on the device, nothing was signed (SEC-276)"
     },
     {
       "id": "home-outgoing-cancelling",
@@ -2014,6 +2207,18 @@
       "description": "Sending the cancellation… after the user confirmed it"
     },
     {
+      "id": "tx-cancel-not-confirmed",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-not-confirmed",
+      "description": "The passkey confirmation of the cancellation was cancelled: no replacement was sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
+    },
+    {
+      "id": "tx-cancel-confirmation-failed",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-confirmation-failed",
+      "description": "The passkey could not confirm the cancellation: no replacement was signed or sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
+    },
+    {
       "id": "tx-cancel-sent",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-sent",
@@ -2054,6 +2259,18 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-trade-buy-connecting",
       "description": "/wallet/buy while the wallet signs in to DFX: Connecting to your DFX account…, Back held"
+    },
+    {
+      "id": "replace-session",
+      "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-replace-session",
+      "description": "The question before the wallet's DFX sign-in replaces the live DFX session of another account (Bank purchase, To bank, the actions of the EUR and CHF balances, /wallet/buy, /wallet/sell, an invitation), also one another tab signed in: Cancel or Continue, on a phone"
+    },
+    {
+      "id": "replace-session-desktop",
+      "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-replace-session-desktop",
+      "description": "The same question on a desktop width"
     },
     {
       "id": "trade-sell-dfx-error",
@@ -2458,6 +2675,12 @@
       "description": "A payment from an import that was sent"
     },
     {
+      "id": "imports-confirmation-failed",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-confirmation-failed",
+      "description": "The passkey could not confirm a payment from an import: nothing was sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
+    },
+    {
       "id": "imports-kept-unknown",
       "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-kept-unknown",
@@ -2570,6 +2793,120 @@
       "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-revoke-unknown",
       "description": "Block passkey when the imports could not be checked"
+    },
+    {
+      "id": "email-login",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-login",
+      "description": "The login step of an e-mail account: address and password, no passkey"
+    },
+    {
+      "id": "email-login-invalid",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-login-invalid",
+      "description": "The login step refuses an address of the wrong shape and an empty password"
+    },
+    {
+      "id": "email-login-failed",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-login-failed",
+      "description": "wallet-api refused the address or the password (401 EmailLoginFailed)"
+    },
+    {
+      "id": "email-login-rate-limited",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-login-rate-limited",
+      "description": "Too many attempts, with the retry time wallet-api names (429 EmailLoginRateLimited)"
+    },
+    {
+      "id": "email-login-feature-off",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-login-feature-off",
+      "description": "wallet-api has the e-mail login switched off (403 WalletFeatureDisabled)"
+    },
+    {
+      "id": "email-signed-out",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-signed-out",
+      "description": "After Sign out of an e-mail account: the login step with its address and the reason"
+    },
+    {
+      "id": "email-create",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-create",
+      "description": "The create step: address, password, repeat and wallet name"
+    },
+    {
+      "id": "email-create-invalid",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-create-invalid",
+      "description": "The create step refuses a short password and an address of the wrong shape"
+    },
+    {
+      "id": "email-create-taken",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-create-taken",
+      "description": "The address has a wallet already (409 EmailTaken)"
+    },
+    {
+      "id": "email-create-busy",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-create-busy",
+      "description": "The create step while the device secures the wallet (Argon2id)"
+    },
+    {
+      "id": "email-settings",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-settings",
+      "description": "Settings of an e-mail account: Change password and Sign out, no passkey entry"
+    },
+    {
+      "id": "email-password-change",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-password-change",
+      "description": "The password change of an e-mail account, confirmed by the current password"
+    },
+    {
+      "id": "email-reload-unlock",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-reload-unlock",
+      "description": "A reload of an e-mail account without the device unlock: enter the password"
+    },
+    {
+      "id": "email-confirm-password",
+      "source": "src/components/home/wallet/passkey-confirm-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-confirm-password",
+      "description": "The password prompt of an e-mail account's payment confirmation"
+    },
+    {
+      "id": "email-confirm-password-refused",
+      "source": "src/components/home/wallet/passkey-confirm-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-confirm-password-refused",
+      "description": "The password prompt of a payment after a wrong password (slot-auth-failed)"
+    },
+    {
+      "id": "email-confirm-password-address",
+      "source": "src/components/home/wallet/passkey-confirm-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-confirm-password-address",
+      "description": "The password prompt of a payment with the address field: a reopened account signs in again after 409 ConfirmationKeyMissing"
+    },
+    {
+      "id": "email-start",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-start",
+      "description": "The /wallet start screen with Use e-mail and password while wallet-api offers it"
+    },
+    {
+      "id": "email-welcome",
+      "source": "src/components/home/wallet/passkey-welcome.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-welcome",
+      "description": "The welcome step with Use e-mail and password instead"
+    },
+    {
+      "id": "email-password-change-address",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-password-change-address",
+      "description": "The password change of a reopened e-mail account, which asks for its address"
     }
   ]
 }

@@ -1,5 +1,6 @@
 import { expect, Page, test } from './visual/fixtures';
 import { fulfillJson, kycInfoFixture } from './helpers/merged-redirect-fixtures';
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 const SLAVE_KYC_CODE = 'SLAVE_KYC_HASH_XYZ';
 const MASTER_KYC_CODE = 'MASTER_KYC_HASH_ABC';
@@ -45,6 +46,7 @@ async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: st
   let getKycInfoCallCount = 0;
 
   await page.route('**/v1/**', async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();

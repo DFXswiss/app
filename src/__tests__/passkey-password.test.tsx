@@ -71,6 +71,7 @@ describe('password errors', () => {
     expect(passkeyPasswordWrong({ code: 'encrypted-secret-unreadable', reason: 'no-slot' })).toBe(false);
     expect(passkeyPasswordWrong(new Error('x'))).toBe(false);
     expect(passkeyPasswordWrong(undefined)).toBe(false);
+    expect(passkeyPasswordWrong(null)).toBe(false);
     expect(passkeyPasswordWrong('slot-auth-failed')).toBe(false);
   });
 
@@ -352,7 +353,8 @@ describe('PasskeyPasswordSheet', () => {
 
     await fill();
 
-    expect(onChange).toHaveBeenCalledWith('old password 1', GOOD);
+    // No address: the account is a password wallet of a passkey, not an e-mail account.
+    expect(onChange).toHaveBeenCalledWith('old password 1', GOOD, undefined);
     expect(screen.getByRole('status')).toHaveTextContent('The password was changed.');
     expect(screen.getByLabelText('New password')).toHaveValue('');
   });
