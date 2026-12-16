@@ -413,6 +413,9 @@ export default function PasskeyDesk({
   // and it has not answered a portfolio read with 403 WalletFeatureDisabled. The app has no switch of its own for it.
   const [portfolioFeature, setPortfolioFeature] = useState(false);
   const [portfolioDisabled, setPortfolioDisabled] = useState(false);
+  // The Receive screen reads the wallet's Lightning address only while wallet-api's config has its feature
+  // lightningAddress on (off before that answer); the app has no switch of its own for it.
+  const [lightningFeature, setLightningFeature] = useState(false);
   const handbookOff = process.env.NODE_ENV !== 'production' && window.__dfxHandbookPortfolioOff === true;
   const portfolioOn = portfolioFeature && !handbookOff && !portfolioDisabled;
   const [portfolio, setPortfolio] = useState<PortfolioState<WalletPortfolio>>();
@@ -682,6 +685,7 @@ export default function PasskeyDesk({
     setFamilies(enabled);
     setOpaqueIds(opaqueTxLinks(config));
     setPortfolioFeature(isWalletFeatureEnabled(config, 'portfolioHistory'));
+    setLightningFeature(isWalletFeatureEnabled(config, 'lightningAddress'));
     if (fiat.pending) {
       fiat.pending = false;
       void loadFiat(session, isWalletFeatureEnabled(config, 'fiatBalances'));
@@ -1684,7 +1688,7 @@ export default function PasskeyDesk({
             bitcoinLabel={bitcoinLabel(network)}
             receiveIndex={receiveIndex}
             readReceive={readReceive}
-            readLightningAddress={FeatureFlags.walletLightningAddress ? readLightningAddress : undefined}
+            readLightningAddress={lightningFeature ? readLightningAddress : undefined}
             onReceiveError={(message) => {
               if (message !== undefined) setNote(message, 'receive');
               else if (noteKindRef.current === 'receive') setNote(undefined);

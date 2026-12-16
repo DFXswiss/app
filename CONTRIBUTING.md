@@ -478,6 +478,14 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   and keeps the wallet rows. `src/__tests__/passkey-desk.test.tsx` tests both positions. The handbook override above
   switches it off at runtime outside production builds, so the visual gate keeps the balance chart of a wallet-api with
   the feature off; a production build ignores it.
+- The wallet's own Lightning address on the Receive screen (Spark family, wallet-api
+  `GET /v1/wallet/spark/lightning-address`) has no switch in this app either, by the same owner rule. It follows
+  wallet-api's feature `lightningAddress`, read with `isWalletFeatureEnabled` from `features` of `GET /v1/wallet/config`:
+  while that answer has it on, the desk passes the Receive panel a reader of the address; while it has it off or names
+  no `features`, or before it arrives, the panel gets no reader. The pinned `@dfx.swiss/core` has no call for that route
+  yet, so the wallet client has no source (`LIGHTNING_ADDRESS_SOURCE` in `wallet-client.ts`): in every case the address
+  stays off, nothing of it shows and no request is sent. `src/__tests__/passkey-desk.test.tsx` tests the feature on, off
+  and not reported.
 - `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
   other layers such as Lightning or Spark): when it is on, the passkey wallet shows a chain icon, named and titled
   "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the
@@ -486,12 +494,6 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   When it is off, none shows, as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-onchain-icon.test.tsx`, `src/__tests__/passkey-asset-list.test.tsx`,
   `src/__tests__/passkey-wallet-history.test.tsx` and `src/__tests__/passkey-tx-detail.test.tsx` test both positions.
-- `walletLightningAddress` (the wallet's own Lightning address on the Receive screen, Spark family; wallet-api
-  `GET /v1/wallet/spark/lightning-address`, its feature `lightningAddress`): when it is on, the desk passes the Receive
-  panel a reader of the address, but the pinned `@dfx.swiss/core` has no call for that route, so the wallet client has
-  no source (`LIGHTNING_ADDRESS_SOURCE` in `wallet-client.ts`): the address stays off, nothing of it shows and no request
-  is sent. When it is off, the panel gets no reader. In both positions the Receive screen shows the Spark address alone.
-  `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-lightning-address.test.tsx` test both positions.
 - `walletDataCentral` (wallet data off the device, owner decision of 2026-12-12): when it is on, the names of watch-only
   wallets come from wallet-api and go to it (`POST /v1/wallet/wallets/:id/name` right after the create and on a rename
   in the wallets sheet, `name` of the list; wallet-api's switch `walletNames`), and the display currency is read with

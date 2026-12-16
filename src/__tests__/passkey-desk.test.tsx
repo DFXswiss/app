@@ -3897,8 +3897,10 @@ describe('PasskeyDesk', () => {
   });
 
   it('passes the enabled families and the discovered receive address to the receive panel', async () => {
-    const lightningConfigured = FeatureFlags.walletLightningAddress;
-    FeatureFlags.walletLightningAddress = true;
+    mockGetConfig.mockResolvedValue({
+      families: { bitcoin: true, evm: false, spark: false },
+      features: { lightningAddress: true },
+    });
     const scrollRef = { current: document.createElement('div') };
     open();
     await renderDesk({ scrollRef });
@@ -3948,44 +3950,43 @@ describe('PasskeyDesk', () => {
     mockClient.lightningAddress.mockClear();
     await expect(props.readLightningAddress()).rejects.toThrow('locked');
     expect(mockClient.lightningAddress).not.toHaveBeenCalled();
-    FeatureFlags.walletLightningAddress = lightningConfigured;
   });
 
-  it('gives the receive panel the Lightning address reader only with the switch walletLightningAddress on', async () => {
-    const configured = FeatureFlags.walletLightningAddress;
-    try {
-      FeatureFlags.walletLightningAddress = false;
+  // wallet-api's feature lightningAddress in GET /v1/wallet/config decides; the app has no switch of its own for it.
+  it.each([
+    ['off', { lightningAddress: false }],
+    ['not reported', undefined],
+  ])(
+    'gives the receive panel no Lightning address reader while wallet-api reports its feature %s',
+    async (_case, features) => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false }, features });
       open();
       await renderDesk();
       await click('Receive');
       const off = mockReceivePanel.mock.calls.at(-1)?.[0] as { readLightningAddress?: () => Promise<unknown> };
       expect(off.readLightningAddress).toBeUndefined();
       expect(mockClient.lightningAddress).not.toHaveBeenCalled();
-    } finally {
-      FeatureFlags.walletLightningAddress = configured;
-    }
-  });
+    },
+  );
 
   // A password account gets the address like a PRF account: the reader takes the key ring the password opened.
   it('reads the Lightning address of a password session with its own key ring', async () => {
-    const configured = FeatureFlags.walletLightningAddress;
-    try {
-      FeatureFlags.walletLightningAddress = true;
-      const passwordRing = ring();
-      open(passwordRing, {
-        token: 'password-token',
-        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
-      });
-      await renderDesk();
-      await click('Receive');
-      const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { readLightningAddress: () => Promise<unknown> };
-      mockClient.lightningAddress.mockResolvedValueOnce({ status: 'registered', address: 'own@example.org' });
-      await expect(props.readLightningAddress()).resolves.toEqual({ status: 'registered', address: 'own@example.org' });
-      expect(mockClient.lightningAddress).toHaveBeenCalledWith(getOpenPasskey(), passwordRing);
-      expect((getOpenPasskey() as OpenPasskey).token).toBe('password-token');
-    } finally {
-      FeatureFlags.walletLightningAddress = configured;
-    }
+    mockGetConfig.mockResolvedValue({
+      families: { bitcoin: true, evm: false, spark: false },
+      features: { lightningAddress: true },
+    });
+    const passwordRing = ring();
+    open(passwordRing, {
+      token: 'password-token',
+      password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+    });
+    await renderDesk();
+    await click('Receive');
+    const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { readLightningAddress: () => Promise<unknown> };
+    mockClient.lightningAddress.mockResolvedValueOnce({ status: 'registered', address: 'own@example.org' });
+    await expect(props.readLightningAddress()).resolves.toEqual({ status: 'registered', address: 'own@example.org' });
+    expect(mockClient.lightningAddress).toHaveBeenCalledWith(getOpenPasskey(), passwordRing);
+    expect((getOpenPasskey() as OpenPasskey).token).toBe('password-token');
   });
 
   it('reloads data, counts the passkeys, records a diagnostic and shows the words', async () => {
