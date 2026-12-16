@@ -467,7 +467,9 @@ wallet-api es erlaubt; nennt wallet-api beim Stornieren eine neuere Version (`re
 diese;
 nach einer Stornierung keine Beschleunigung. Der Verlauf zeigt die Zahlung einmal: solange die schnellere Transaktion
 wartet, als **Speeding up…**, danach mit der wirklich bezahlten Gebühr; eine Transaktion, die eine eingehende Zahlung beschleunigt, steht als eine Überweisung an
-dich selbst, die nur ihre Gebühr kostet.
+dich selbst, die nur ihre Gebühr kostet. Wird eine beschleunigte Zahlung storniert, zeigen die Seite der Zahlung und die
+Seite der Stornierung (im Verlauf eine Überweisung an dich selbst) dieselben zwei Transaktionen mit demselben Stand:
+zuerst die schnellere Version, die wartet oder bestätigt wurde, mit ihrer eigenen Gebühr, dann die Stornierung.
 
 Ein Verkauf an DFX bleibt auch beschleunigt ein Verkauf (wallet-api gibt der schnelleren Transaktion denselben Verkauf
 mit): die Seite heisst in jedem Stand **Sale of Bitcoin**, die Prüfung **Speed up this sale?** ohne Empfänger, solange die

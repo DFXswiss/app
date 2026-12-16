@@ -4263,6 +4263,105 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
     },
   );
 
+  // The page of the cancellation itself (opened by its own id: an unconfirmed «Sent to yourself» row of the history)
+  // shows the same pair as the payment's page: the same two transactions, labels, states and fees. One exception, as
+  // on develop: a payment never sped up whose own chain row is in a block while the outbox still says the cancellation
+  // waits reads wallet-api's answer on the cancellation's page (its page does not read the payment's chain row);
+  // passkey-cancel-unchanged.test.tsx pins that page as develop has it.
+  const CANCELLATION_PAGE_OF_NEVER_SPED_UP: Record<string, readonly [string, string]> = {
+    'broadcast, cancellation waits, the payment in a block (outbox behind)': [P, CANCELLING_TITLE],
+  };
+
+  function cancelCards(): string[] {
+    return within(screen.getByTestId('passkey-cancel-txs'))
+      .getAllByTestId(/^passkey-tx-(original|replacement)$/)
+      .map((item) => {
+        const fee = within(item)
+          .getAllByText(/./)
+          .find((node) => node.textContent === 'Network fee')?.nextSibling?.textContent;
+        const label = item.querySelector('h2')?.textContent;
+        const status = within(item).getByTestId(/-status$/).textContent;
+        const txid = [P, S, T, X].find((candidate) => item.textContent?.includes(candidate));
+        return `${label} | ${status} | ${txid} | ${fee}`;
+      });
+  }
+
+  it.each(
+    [
+      ...rowsOf('payment').map((row) => ['payment', ...row] as const),
+      ...rowsOf('child').map((row) => ['child', ...row] as const),
+      ...rowsOf('sale').map((row) => ['sale', ...row] as const),
+    ].filter((row) => row[7] !== null),
+  )(
+    "%s, %s: the cancellation's own page shows the same pair as the payment's page",
+    async (kind, name, outbox, chain, _text, _card, _note, cancelFirst) => {
+      mockReceiveAccount.mockResolvedValue(account(chain, outbox));
+      const view = await renderPage(P);
+      const ofPayment = cancelCards();
+      view.unmount();
+      await renderPage(X);
+      const first = within(screen.getByTestId('passkey-cancel-txs')).getByTestId('passkey-tx-original');
+      const words = (value: string) => (kind === 'sale' ? (SALE_WORDS[value] ?? value) : value);
+      const develop = kind === 'child' ? undefined : CANCELLATION_PAGE_OF_NEVER_SPED_UP[name];
+      const expected = develop ?? (cancelFirst as readonly [string, string]);
+      expect(first).toHaveTextContent(expected[0]);
+      expect(within(first).getByTestId('passkey-tx-original-status')).toHaveTextContent(words(expected[1]));
+      // The faster version stands first where it waits or won, with its own fee; never the replaced payment.
+      expect(first).toHaveTextContent(expected[0] === S ? SPED_UP_TX : 'Original transaction');
+      if (expected[0] === S) expect(first).toHaveTextContent(S_FEE);
+      if (develop === undefined) expect(cancelCards()).toEqual(ofPayment);
+      // The same txid never shows two different states on the cancellation's page either.
+      const states = new Map<string, string>();
+      for (const item of screen.queryAllByTestId(/^passkey-tx-(original|replacement)$/)) {
+        const txid = [P, S, T, X].find((candidate) => item.textContent?.includes(candidate)) as string;
+        const status = within(item).getByTestId(/-status$/).textContent as string;
+        expect(states.get(txid) ?? status).toBe(status);
+        states.set(txid, status);
+      }
+    },
+  );
+
+  it('reads an older, refused cancellation of a sped-up payment by its own status on its page, not by the newer one', async () => {
+    const OLDER = '8'.repeat(64);
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        [chainOf(X, 2_000, null)],
+        [
+          payment({ currentTxid: S, cancellation: cancellationOf('pending'), ...CANCEL_WAITS }),
+          faster(),
+          payment({
+            txid: OLDER,
+            prepareId: 'prep-older',
+            fee: 1_000,
+            createdAt: '2026-12-15T00:00:30.000Z',
+            destination: OWN,
+            amount: 57_000,
+            status: 'rejected',
+            replacesTxid: P,
+            replacementKind: 'cancel',
+            currentTxid: OLDER,
+          }),
+          payment({
+            txid: X,
+            prepareId: 'prep-x',
+            fee: 2_000,
+            createdAt: '2026-12-15T00:04:00.000Z',
+            destination: OWN,
+            amount: 56_336,
+            replacesTxid: P,
+            replacementKind: 'cancel',
+            currentTxid: X,
+          }),
+        ],
+      ),
+    );
+    await renderPage(OLDER);
+    const cards = within(screen.getByTestId('passkey-cancel-txs'));
+    expect(cards.getByTestId('passkey-tx-replacement')).toHaveTextContent(OLDER);
+    expect(cards.getByTestId('passkey-tx-replacement-status')).toHaveTextContent('Refused by the Bitcoin network');
+    expect(cards.getByTestId('passkey-tx-original')).toHaveTextContent(P);
+  });
+
   it('titles the page of a sped-up payment after the cancellation in a block while the outbox still says it waits, and keeps reading', async () => {
     jest.useFakeTimers();
     jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);

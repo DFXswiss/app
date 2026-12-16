@@ -218,4 +218,35 @@ describe.each([
     expect(screen.queryByTestId('passkey-speed-up-state')).not.toBeInTheDocument();
     expect(screen.queryByTestId('passkey-speed-up-txs')).not.toBeInTheDocument();
   });
+
+  // The page of the cancellation itself (opened by its own id): the same pair, its states read from wallet-api's answer
+  // (this page does not read the payment's chain row, so a payment in a block while the outbox says the cancellation
+  // waits still reads «Cancelling…» there, as on develop).
+  it.each(CASES)(
+    "%s: the cancellation's own page",
+    async (_case, state, paymentStatus, replacementStatus, history, _title, _note, first, second) => {
+      mockGetConfig.mockResolvedValue({
+        families: { bitcoin: true },
+        ...(on ? { features: { bitcoinSpeedUp: true } } : {}),
+      });
+      mockReceiveAccount.mockResolvedValue({
+        history,
+        historyComplete: true,
+        outgoing: rows(state, paymentStatus, replacementStatus, fields),
+      });
+      render(<PasskeyTxDetail id={X} onBack={jest.fn()} onUnknown={jest.fn()} />);
+      for (let i = 0; i < 4; i += 1) await act(async () => undefined);
+      const cards = screen.getByTestId('passkey-cancel-txs');
+      const shown =
+        _case === 'waits, the payment in a block (outbox behind)' ? ['Cancelling…', 'Unconfirmed'] : [first, second];
+      expect(within(cards).getByTestId('passkey-tx-original')).toHaveTextContent('Original transaction');
+      expect(within(cards).getByTestId('passkey-tx-original')).toHaveTextContent(P);
+      expect(within(cards).getByTestId('passkey-tx-original')).toHaveTextContent('0.00000282 BTC');
+      expect(within(cards).getByTestId('passkey-tx-original-status')).toHaveTextContent(shown[0]);
+      expect(within(cards).getByTestId('passkey-tx-replacement')).toHaveTextContent(X);
+      expect(within(cards).getByTestId('passkey-tx-replacement-status')).toHaveTextContent(shown[1]);
+      expect(screen.queryByTestId('passkey-speed-up-state')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-speed-up-txs')).not.toBeInTheDocument();
+    },
+  );
 });
