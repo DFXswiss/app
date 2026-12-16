@@ -1173,11 +1173,11 @@ describe('AppHandlingContextProvider', () => {
       });
 
       // SEC-275: a change to another identity before the switches settle ended this page load's own invitation; the
-      // settled switches do not bring it back for a sign-in that replaces the session
+      // settled switches do not bring it back: not into the parameters, the store or any sign-in
       it('keeps an invitation ended before the switches settle ended', async () => {
         let answer: (value: unknown) => void = () => undefined;
         answerConfig(() => new Promise((resolve) => (answer = resolve)));
-        window.history.pushState({}, '', '/buy?invite=Partner');
+        window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link');
         mockAuth = { isInitialized: true, isLoggedIn: true, session: { account: 1 } };
         const result = await renderProvider();
 
@@ -1188,7 +1188,84 @@ describe('AppHandlingContextProvider', () => {
         await act(async () => answer({ invitation: true, pendingInvite: false }));
 
         expect(ctx.isInitialized).toBe(true);
+        expect(ctx.params.invite).toBeUndefined();
+        expect(storedQueryParams()?.invite).toBeUndefined();
+        expect(ctx.signInParams(false).invite).toBeUndefined();
         expect(ctx.signInParams(true).invite).toBeUndefined();
+        // the rest of the link still applies
+        expect(ctx.params.wallet).toBe('Link');
+      });
+
+      // What the app changes with setParams while init waits for the switches applies over the parameters of the
+      // opened address, as it would have after an init that had run first: the snapshot of the address undoes nothing.
+      describe('a change of the parameters before the switches settle', () => {
+        let waitingResult: ReturnType<typeof render>;
+
+        async function renderWaiting(path: string) {
+          let answer: (value: unknown) => void = () => undefined;
+          answerConfig(() => new Promise((resolve) => (answer = resolve)));
+          window.history.pushState({}, '', path);
+          waitingResult = await renderProvider({ pathname: path.split('?')[0] });
+          expect(ctx.isInitialized).toBe(false);
+          return answer;
+        }
+
+        // the trade tabs (trade-navigation.hook.ts) clear the trade of the page before and open the other tab
+        it('keeps the trade reset of a trade tab clicked during the wait', async () => {
+          const answer = await renderWaiting(
+            '/buy?amount-in=123&asset-out=ETH&bank-account=CH9300762011623852957&wallet=Partner',
+          );
+
+          act(() => ctx.setParams(TRADE_RESET.appParams));
+          window.history.replaceState(
+            {},
+            '',
+            `/sell?wallet=Partner&${TRADE_RESET.queryParam}=${TRADE_RESET.queryValue}`,
+          );
+          await act(async () => answer({ invitation: false, pendingInvite: false }));
+
+          expect(ctx.isInitialized).toBe(true);
+          expect(ctx.params.wallet).toBe('Partner');
+          expect(ctx.params.amountIn).toBeUndefined();
+          expect(ctx.params.assetOut).toBeUndefined();
+          // the unsigned payout IBAN of the link is gone with the trade it belonged to (SEC-077)
+          expect(ctx.params.bankAccount).toBeUndefined();
+          expect(storedQueryParams()).toEqual({ wallet: 'Partner' });
+        });
+
+        it('keeps a parameter set during the wait', async () => {
+          const answer = await renderWaiting('/buy?asset-out=ETH&wallet=Partner');
+
+          act(() => ctx.setParams({ assetIn: 'EUR', assetOut: 'BTC' }));
+          await act(async () => answer({ invitation: false, pendingInvite: false }));
+
+          expect(ctx.params).toMatchObject({ wallet: 'Partner', assetIn: 'EUR', assetOut: 'BTC' });
+          expect(storedQueryParams()).toEqual({ wallet: 'Partner', assetIn: 'EUR', assetOut: 'BTC' });
+
+          // a change after init is no change before it: it is stored as before and not applied again by a later init
+          act(() => ctx.setParams({ assetIn: 'CHF' }));
+          expect(ctx.params.assetIn).toBe('CHF');
+          expect(storedQueryParams()).toEqual({ wallet: 'Partner', assetIn: 'CHF', assetOut: 'BTC' });
+
+          // after a logout and a new start of the session, a later init brings back nothing of the wait
+          const options = { pathname: '/buy' };
+          mockSession = { ...mockSession, isLoggedIn: true };
+          await act(async () => {
+            waitingResult.rerender(provider(options));
+          });
+          await setLoggedIn(waitingResult, false, options);
+          mockSession = { ...mockSession, isInitialized: false };
+          await act(async () => {
+            waitingResult.rerender(provider(options));
+          });
+          mockSession = { ...mockSession, isInitialized: true };
+          await act(async () => {
+            waitingResult.rerender(provider(options));
+          });
+          expect(ctx.params.assetIn).toBeUndefined();
+          expect(ctx.params.assetOut).toBeUndefined();
+          expect(storedQueryParams()).toBeUndefined();
+        });
       });
 
       // A key an earlier visit kept is checked once the switches settle; when this visit's own invitation has a new key

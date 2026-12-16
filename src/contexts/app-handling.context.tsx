@@ -399,6 +399,8 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // the address bar as it is then, so nothing a first init or a logout consumed comes back.
   const [launchSearch] = useState(() => (window as Window).location.search);
   const launchSearchRead = useRef(false);
+  // what setParams changed before the first init: it applies over the parameters of the opened address (loadQueryParams)
+  const changesBeforeInit = useRef<Partial<AppParams>>({});
   const query = new URLSearchParams(launchSearchRead.current ? (window as Window).location.search : launchSearch);
   // the same test as loadQueryParams: only parameters it would store count as the address's own; taken again with the
   // switches of the DFX API once they are settled, before init removes the parameters from the address
@@ -687,18 +689,25 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   function setParameters(params: Partial<AppParams>) {
+    // a change before the first init (a trade tab clicked while init waits for the switches) applies over what init
+    // then loads from the opened address (loadQueryParams), as it would have after an init that had run first
+    if (!launchSearchRead.current) Object.assign(changesBeforeInit.current, params);
     setParams((p) => {
       const updatedParams = { ...p, ...params };
-      // a widget keeps its parameters in memory only (see loadQueryParams)
-      if (!props.params)
-        storeQueryParams.set(
-          keepStoredInvite(
-            withoutDeviceInvite(removeRedirectUri(removeBankAccount(removeNonStorageParams(updatedParams)))),
-            storeQueryParams.get(),
-          ),
-        );
+      storeParams(updatedParams);
       return updatedParams;
     });
+  }
+
+  // what setParams stores; a widget keeps its parameters in memory only (see loadQueryParams)
+  function storeParams(params: AppParams) {
+    if (!props.params)
+      storeQueryParams.set(
+        keepStoredInvite(
+          withoutDeviceInvite(removeRedirectUri(removeBankAccount(removeNonStorageParams(params)))),
+          storeQueryParams.get(),
+        ),
+      );
   }
 
   function paramsIsNotEmpty(paramSet: AppParams): boolean {
@@ -710,7 +719,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   function loadQueryParams(): AppParams {
-    const linkParams = withoutSwitchedOffParams(extractUrlParams(props.params));
+    const openedParams = withoutSwitchedOffParams(extractUrlParams(props.params));
+    // SEC-275: an invitation that a change of the identity ended while init waited is not read again from the link
+    const linkParams = linkInviteEnded.current ? withoutInvite(openedParams) : openedParams;
     // while the DFX API keeps the invite, this visit's invite is kept in memory only and never stored
     const linkInvite = isPendingInviteOn() ? linkParams.invite : undefined;
     let queryParams = withoutDeviceInvite(linkParams);
@@ -758,6 +769,15 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     }
 
     if (linkInvite !== undefined) queryParams.invite = linkInvite;
+
+    // What the app changed with setParams while the first init waited (a trade tab clicked, a value a screen set)
+    // applies over the parameters of the opened address and is stored as setParams stores it: the snapshot supplies
+    // only what the opened address brought and undoes no change the app made meanwhile.
+    const changes = launchSearchRead.current ? {} : changesBeforeInit.current;
+    if (Object.keys(changes).length) {
+      queryParams = { ...queryParams, ...changes };
+      storeParams(queryParams);
+    }
 
     setParams(queryParams);
     return queryParams;
