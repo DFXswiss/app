@@ -238,7 +238,8 @@ export function shownFigures(
 export function newFeeRate(prepared: PreparedBitcoinSpeedUp): number {
   if (prepared.direction === 'outgoing') {
     const value = (prepared.prepare as { packageFeeRate?: unknown }).packageFeeRate;
-    if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+    // Number.isFinite is false for anything but a finite number (it converts nothing).
+    if (Number.isFinite(value) && (value as number) > 0) return value as number;
   }
   return prepared.prepare.feeRate;
 }
@@ -410,9 +411,10 @@ export default function PasskeySpeedUp({
   // rate says no lower rate helps (rateRefusal `atMin`).
   const namedMin = useRef<number>();
 
-  // The highest rate the field accepts (`custom.max` of GET fees, speedUpRateBounds).
+  // The highest rate the field accepts (`custom.max` of GET fees, speedUpRateBounds). Asked only about a prepare's
+  // refusal, so the review's context is read.
   function maxRate(): number {
-    return speedUpRateBounds(undefined, context.current?.fees).max;
+    return speedUpRateBounds(undefined, (context.current as Context).fees).max;
   }
 
   function release(prepareId: string): Promise<void> {
@@ -452,20 +454,27 @@ export default function PasskeySpeedUp({
       return;
     }
     const min = lowestReplacementRate(error);
-    if (min !== undefined && sendableFeeRate(min) > maxRate()) {
-      // No rate the field accepts is enough: the review ends instead of asking for a rate it would refuse.
-      onEndedRef.current(SPEED_UP_RATE_ABOVE_MAX);
-      return;
-    }
-    const shownRate = rate === undefined ? undefined : feeRateText(rate, separator);
-    const atMin = rate !== undefined && namedMin.current === rate;
-    const refusal = shownRate === undefined ? undefined : rateRefusal(error, target.direction, shownRate, sale, atMin);
-    if (refusal && rate !== undefined) {
-      const asked = min === undefined ? rate : sendableFeeRate(min);
-      setEntry(feeRateText(asked, separator));
-      setNote(min === undefined ? refusal : { ...refusal, values: { rate: feeRateText(asked, separator) } });
-      setStep({ status: 'rate', rate: asked });
-      return;
+    if (rate !== undefined) {
+      // No rate the field accepts is enough: the review ends instead of asking for a rate it would refuse. A refusal
+      // that names no lowest rate counts as 0 here.
+      if (sendableFeeRate(min ?? 0) > maxRate()) {
+        onEndedRef.current(SPEED_UP_RATE_ABOVE_MAX);
+        return;
+      }
+      const refusal = rateRefusal(
+        error,
+        target.direction,
+        feeRateText(rate, separator),
+        sale,
+        namedMin.current === rate,
+      );
+      if (refusal) {
+        const asked = min === undefined ? rate : sendableFeeRate(min);
+        setEntry(feeRateText(asked, separator));
+        setNote(min === undefined ? refusal : { ...refusal, values: { rate: feeRateText(asked, separator) } });
+        setStep({ status: 'rate', rate: asked });
+        return;
+      }
     }
     onEndedRef.current(speedUpErrorMessage(error));
   }
@@ -507,17 +516,19 @@ export default function PasskeySpeedUp({
         return;
       }
       const min = lowestReplacementRate(error);
-      if (min !== undefined) namedMin.current = sendableFeeRate(min);
-      if (raise && min !== undefined && min > rate && sendableFeeRate(min) <= maxRate()) {
+      if (min !== undefined) {
         const lowest = sendableFeeRate(min);
-        await prepare(
-          lowest,
-          false,
-          suggested ? shownNote : { text: SPEED_UP_RATE_RAISED, values: { rate: feeRateText(lowest, separator) } },
-          false,
-          attempt,
-        );
-        return;
+        namedMin.current = lowest;
+        if (raise && min > rate && lowest <= maxRate()) {
+          await prepare(
+            lowest,
+            false,
+            suggested ? shownNote : { text: SPEED_UP_RATE_RAISED, values: { rate: feeRateText(lowest, separator) } },
+            false,
+            attempt,
+          );
+          return;
+        }
       }
       failed(error, rate);
     }

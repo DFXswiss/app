@@ -258,8 +258,7 @@ interface ShownCancellation {
   hasFaster: boolean;
   // Any chain row in a block of a version of the payment, also on the page of another version (confirmedVersion).
   versionInBlock?: string;
-  // wallet-api's state of the payment's newest cancellation, and the state the page shows.
-  answered?: WalletBitcoinCancellationState;
+  // The state of the payment's newest cancellation the page shows (wallet-api's, where the page knows no better).
   shown?: WalletBitcoinCancellationState;
   // The speed-up of the payment while no cancellation waits or is done (speedUpOf).
   speedUp?: SpeedUpView;
@@ -287,8 +286,9 @@ function shownCancellation(
   const hasFaster =
     payment !== undefined &&
     (isChildRow(payment) || payments.some((r) => isSpeedUpRow(r) && r.replacesTxid === payment.txid));
+  // Every chain row has a txid, so a payment without a cancellation has none in a block.
   const cancelTxidOf = payment?.cancellation?.txid;
-  const cancelInBlock = cancelTxidOf !== undefined && history.some((r) => r.confirmed && r.txid === cancelTxidOf);
+  const cancelInBlock = history.some((r) => r.confirmed && r.txid === cancelTxidOf);
   const answered = payment?.cancellation?.state;
   const shown: WalletBitcoinCancellationState | undefined = !hasFaster
     ? row?.confirmed === true && answered === 'pending'
@@ -304,13 +304,13 @@ function shownCancellation(
   // While a cancellation of a sped-up payment waits, it competes with the payment's live version: wallet-api's
   // `currentTxid`, a faster version of this payment that is still on its way (queued or broadcast). A refused or unsent
   // faster version is no live version; without `currentTxid` (wallet-api's switch off) there is none.
+  // wallet-api's `currentTxid` names a version of this payment: the payment itself (no speed-up row) or its speed-up.
   const cancelledLive =
-    shown === 'pending' && hasFaster && payment?.currentTxid && payment.currentTxid !== payment.txid
+    shown === 'pending' && hasFaster
       ? payments.find(
           (candidate) =>
             candidate.txid === payment.currentTxid &&
             isSpeedUpRow(candidate) &&
-            candidate.replacesTxid === payment.txid &&
             OPEN_STATUSES.includes(candidate.status),
         )
       : undefined;
@@ -321,7 +321,7 @@ function shownCancellation(
   // cancellation loses, the replaced payment's in no outcome.
   const live =
     speedUp && (speedUp.state === 'pending' || speedUp.state === 'spedUp') ? speedUp.replacement : cancelledLive;
-  return { hasFaster, versionInBlock, answered, shown, speedUp, live };
+  return { hasFaster, versionInBlock, shown, speedUp, live };
 }
 
 // The row the page id names. With opaque links (opaqueTxLinks) the id is wallet-api's historyId and a row is found only
@@ -519,7 +519,6 @@ export default function PasskeyTxDetail({
   const {
     hasFaster,
     versionInBlock,
-    answered: answeredCancel,
     shown: shownCancel,
     speedUp,
     live: liveVersion,
@@ -534,16 +533,14 @@ export default function PasskeyTxDetail({
   // live version in the mempool; the payment's `cancellation` names its newest one. An older cancellation of the
   // payment reads its own outbox status, as before the speed-up. For a payment never sped up (every one while
   // wallet-api's switch is off) the rules give what the cancellation's page showed before the speed-up: wallet-api's
-  // state, the payment first.
+  // state, the payment first. Only the payment a cancellation replaces names it as its newest (`cancellation.txid`).
   const cancelled =
     payment && isCancellationRow(payment)
-      ? payments.find(
-          (candidate) => candidate.txid === payment.replacesTxid && candidate.cancellation?.txid === payment.txid,
-        )
+      ? payments.find((candidate) => candidate.cancellation?.txid === payment.txid)
       : undefined;
   const pairOf = cancelled
     ? shownCancellation(cancelled, payments, history)
-    : { hasFaster, answered: answeredCancel, shown: shownCancel, live: liveVersion };
+    : { hasFaster, shown: shownCancel, live: liveVersion };
   // A faster version of a child pays the wallet itself, as the child does. A page opened by the id of a version that is
   // neither the live nor the winning one (a faster version typed into the address bar) shows the payment itself, so
   // every figure comes from one version.
@@ -650,7 +647,8 @@ export default function PasskeyTxDetail({
       ? cancelPair(
           view.payment,
           view.payments,
-          pairOf.shown !== pairOf.answered ? pairOf.shown : undefined,
+          // The shown state equals wallet-api's where the page knows no better (cancelPair takes either).
+          pairOf.shown,
           pairOf.live,
           pairOf.hasFaster,
         )
