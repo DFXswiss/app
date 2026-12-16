@@ -160,6 +160,18 @@ honours the variable in `loc` only and refuses any value other than `off`). It t
 `api`. The switch-off cases of `specs/hardware-key.spec.ts` log in there and send their page's API requests there
 (`specs/fixtures/hardware-key-switch-off.ts`).
 
+## api-approval
+
+The API switch `hardwareKeyAdminApproval` (a hardware key counts only after an admin of another account approved it)
+is off in every API process of this harness but one: `env/api.env` sets `LOC_HARDWARE_KEY_ADMIN_APPROVAL=off`, which
+the API honours in `loc` only and with the value `off` only, so the hardware-key cases register keys and sign in with
+them at once, as an environment with the switch off does. `api-approval` is one more process of the same image on the
+same database (`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`) that clears that override and so runs the switch as the API's
+`loc` file sets it. It has the WebAuthn origin and both test chain roots of `api-webauthn`, so the helper and the
+WebAuthn path register there. The approval cases of `specs/hardware-key.spec.ts` send their page's API requests there
+(`specs/fixtures/hardware-key-approval.ts`). Every key the harness plants is approved as part of its starting state
+(`specs/fixtures/hardware-key-proof.ts`), so a planted key counts in both positions of the switch.
+
 ## api-dev-login
 
 The DEV build's passkey wallet signs its DFX login with `LoginAutoSigner` of `@dfx.swiss/wallet`, which signs only the

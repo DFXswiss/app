@@ -841,6 +841,17 @@ describe('HardwareKeyAddScreen', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
+    it('without the helper: a registration answered without a token is added and waits, without a sign-in', async () => {
+      withoutHelper();
+      mockApi.registerWebAuthn.mockResolvedValueOnce({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+      renderPage();
+
+      await click('Add this YubiKey');
+      expect(await heading('Your YubiKey is added')).toBeInTheDocument();
+      expect(screen.getByText(WAITS)).toBeVisible();
+      expect(mockSetToken).not.toHaveBeenCalled();
+    });
+
     it('without the helper: a registration refused as waiting for approval is added, without a sign-in', async () => {
       withoutHelper();
       mockApi.registerWebAuthn.mockRejectedValueOnce(apiError(403, 'HardwareKeyApprovalPending', 'waits'));

@@ -512,6 +512,10 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     [update],
   );
 
+  // run() of the latest render, for the registration that ends without a token (run is defined below it)
+  // (set on every render before any click can start a registration)
+  const runRef = useRef<(quiet: boolean) => Promise<void>>(undefined as never);
+
   const register = useCallback(async () => {
     const guard = startAttempt();
     update({ step: 'touch' });
@@ -520,6 +524,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       const credential = await guard(createHardwareKeyCredential(options));
       update({ step: 'working' });
       const { accessToken } = await guard(api.registerWebAuthn({ challenge: options.challenge, ...credential }));
+      // no token: the API's approval switch is on and the key waits for an admin. The status names the next step
+      // (Approval), never a sign-out with an empty token
+      if (!accessToken) return void runRef.current(false);
       finish(accessToken);
     } catch (e) {
       fail(e, 'register');
@@ -600,6 +607,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     },
     [api, fail, loginWithHelper, otherKey, registerWithHelper, startAttempt, toWebAuthn, update],
   );
+  runRef.current = run;
 
   const confirm = useCallback(async () => {
     const guard = startAttempt();

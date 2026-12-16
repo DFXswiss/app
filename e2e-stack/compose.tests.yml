@@ -20,6 +20,9 @@ services:
       # The API process with the switch hardwareKeyLogin off (compose.yml), for the switch-off cases of hardware-key.spec.ts.
       api-switch-off:
         condition: service_healthy
+      # The API process with the switch hardwareKeyAdminApproval on (compose.yml), for the approval cases of hardware-key.spec.ts.
+      api-approval:
+        condition: service_healthy
       # The API process of the DEV pair with the dev login text (compose.yml), behind front-api-dev: the DFX sign-in of
       # the DEV build (specs/passkey-business-history*.spec.ts, the sales of specs/passkey-transaction-confirmation.spec.ts,
       # the trade pages of specs/passkey-reload-pages.spec.ts).
@@ -140,6 +143,9 @@ services:
       # The API process with the switch hardwareKeyLogin off (compose.yml, api-switch-off): the switch-off cases log in
       # there and send the API requests of their page there (specs/fixtures/hardware-key-switch-off.ts).
       E2E_SWITCH_OFF_API_URL: ${E2E_SWITCH_OFF_API_URL:-http://api-switch-off:3000}
+      # The API process with the switch hardwareKeyAdminApproval on (compose.yml, api-approval): the approval cases send
+      # the API requests of their page there (specs/fixtures/hardware-key-approval.ts).
+      E2E_APPROVAL_API_URL: ${E2E_APPROVAL_API_URL:-http://api-approval:3000}
     volumes:
       - e2e-test-results:/work/test-results
       - e2e-playwright-report:/work/playwright-report

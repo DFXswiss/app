@@ -2861,6 +2861,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   them need an API that serves the hardware-key routes. A green run does not prove:
   - the switch-off position as an environment file of the API would configure it: `api-switch-off` runs the `loc`
     file with only this switch turned off, so every other setting of those files is not exercised;
+  - the cases outside describe 'approval by an admin' with the API switch `hardwareKeyAdminApproval` on: every API
+    process but `api-approval` turns it off (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), and
+    every planted key carries an approval (`approvedAt`) that no admin of the run gave, so the approval of those keys is
+    a starting state, not a tested outcome; only the approval cases on `api-approval` exercise the switch on;
   - the browser's own WebAuthn: the stand-in replaces `navigator.credentials`, so the browser's prompt, its handling
     of `allowCredentials` and `excludeCredentials` and its client data are not exercised;
   - that a real YubiKey's attestation chains to a Yubico root, or a FIDO attestation of a real YubiKey;

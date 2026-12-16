@@ -37,6 +37,9 @@ interface Scenario {
   // code of a refused WebAuthn verification (status 403) when it differs from the helper's (default: verifyCode)
   webAuthnVerifyCode?: string;
   approvalWaiting?: boolean; // the API's approval switch is on and no active key is approved (status nextStep Approval)
+  // the API's approval switch is on: the WebAuthn registration stores the key and answers without a token, and the
+  // status names the wait from then on
+  registerWaitsForApproval?: boolean;
   approveCode?: string; // code of a refused approval
 }
 
@@ -143,6 +146,7 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
   const paths = keyState === 'Active' ? (scenario.paths ?? ['Piv']) : [];
 
   await installSyntheticWebAuthn(page, scenario.webAuthn);
+  let waitsForApproval = scenario.approvalWaiting === true;
 
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
@@ -157,8 +161,8 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         fingerprint: keyState === 'None' ? undefined : FINGERPRINT,
         proven: false,
         paths,
-        approvalRequired: scenario.approvalWaiting === true,
-        nextStep: scenario.approvalWaiting ? 'Approval' : paths.length ? 'Login' : 'Register',
+        approvalRequired: scenario.approvalWaiting === true || scenario.registerWaitsForApproval === true,
+        nextStep: waitsForApproval ? 'Approval' : paths.length ? 'Login' : 'Register',
       });
     }
     if (method === 'POST' && path === '/v1/auth/hardwareKey/challenge') {
@@ -219,6 +223,10 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
       if (scenario.webAuthnRegister && scenario.webAuthnRegister !== 201) {
         const body = { statusCode: scenario.webAuthnRegister, message: 'synthetic', code: scenario.enrollCode };
         return fulfillJson(route, body, scenario.webAuthnRegister);
+      }
+      if (scenario.registerWaitsForApproval) {
+        waitsForApproval = true;
+        return fulfillJson(route, { key: { ...staffKeys.Active[0], approved: false } });
       }
       return fulfillJson(route, { key: staffKeys.Active[0], accessToken: provenAdminToken(12 * 3600) });
     }
@@ -575,7 +583,7 @@ test.describe('Staff hardware-key gate', () => {
   test('32 the first YubiKey added in the browser waits for the approval of an admin', async ({ page }) => {
     await openGate(
       page,
-      { keyState: 'None', helper: 'down', webAuthnRegister: 403, enrollCode: 'HardwareKeyApprovalPending' },
+      { keyState: 'None', helper: 'down', registerWaitsForApproval: true },
       'Deinen YubiKey hinzufügen',
     );
     await page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' }).click();
@@ -777,11 +785,7 @@ test.describe('Page for a further YubiKey', () => {
 
   // only while the API's approval switch is on: the browser registration stores the YubiKey and signs nothing in
   test('23 added in the browser, waiting for the approval of an admin', async ({ page }) => {
-    await addAndExpect(
-      page,
-      { helper: 'down', webAuthnRegister: 403, enrollCode: 'HardwareKeyApprovalPending' },
-      'Dein YubiKey ist hinzugefügt',
-    );
+    await addAndExpect(page, { helper: 'down', registerWaitsForApproval: true }, 'Dein YubiKey ist hinzugefügt');
     await expect(page.getByText('Er wartet auf die Freigabe durch einen Admin', { exact: false })).toBeVisible();
     await shot(page, 'hardware-key-add-23-added-approval-pending.png');
   });

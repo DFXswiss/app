@@ -24,6 +24,7 @@ import {
   X509Certificate,
 } from 'crypto';
 import { queryOne } from './db';
+import { approvePlantedKey } from './hardware-key-proof';
 
 // AAGUID of the YubiKey 5 series (NFC), as the attestation certificate of the test chain names it
 const YUBIKEY_AAGUID = Buffer.from('ee882879721c491397753dfcce97072a', 'hex');
@@ -315,14 +316,16 @@ export async function useWebAuthnApi(page: Page): Promise<void> {
  * Plants an active WebAuthn credential of this stand-in YubiKey as the starting state of a case, with the columns the
  * API's registration writes (method WebAuthn, credential id, counter 0, AAGUID; no firmware or serial). The
  * attestation was checked at registration, which this row skips; the public key is real, so the API verifies every
- * assertion of the key.
+ * assertion of the key. It is planted approved by an admin (approvePlantedKey), unless the case asks for one without
+ * approval (`approved` false).
  */
-export async function plantWebAuthnKey(userDataId: number, key: FakeYubiKey): Promise<number> {
+export async function plantWebAuthnKey(userDataId: number, key: FakeYubiKey, approved = true): Promise<number> {
   const row = await queryOne<{ id: number }>(
     `INSERT INTO hardware_key ("userDataId", fingerprint, "publicKey", method, "credentialId", "signCount", aaguid, firmware, serial, attestation, "attestationIntermediate", status)
      VALUES ($1, $2, $3, 'WebAuthn', $4, 0, $5, NULL, NULL, 'e2e placeholder', 'e2e placeholder', 'Active') RETURNING id`,
     [userDataId, key.fingerprint, key.publicKeyLine, key.id, YUBIKEY_AAGUID.toString('hex')],
   );
   if (!row) throw new Error('planting the WebAuthn key returned no row');
+  if (approved) await approvePlantedKey(row.id);
   return row.id;
 }

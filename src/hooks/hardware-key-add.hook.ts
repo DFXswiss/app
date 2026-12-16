@@ -272,8 +272,8 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
   // stays named on the screens of this touch
   const addWithWebAuthn = useCallback(async () => {
     const guard = startAttempt();
-    const webAuthnStep = (step: HardwareKeyAddStep) =>
-      setState((prev) => ({ step, mode: 'webauthn', helperOutdated: prev.helperOutdated }));
+    const webAuthnStep = (step: HardwareKeyAddStep, approvalPending?: boolean) =>
+      setState((prev) => ({ step, mode: 'webauthn', helperOutdated: prev.helperOutdated, approvalPending }));
     webAuthnStep('touch');
     try {
       const options = await guard(apiRef.current.createWebAuthnRegistrationOptions());
@@ -282,19 +282,14 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
       const { accessToken } = await guard(
         apiRef.current.registerWebAuthn({ challenge: options.challenge, ...credential }),
       );
+      // no token: the API's approval switch is on, the YubiKey is stored and waits for an admin; the session stays
+      if (!accessToken) return webAuthnStep('added', true);
       setAuthTokenRef.current(accessToken);
       webAuthnStep('added');
     } catch (e) {
-      // the API's approval switch is on: the registration stored the YubiKey but signs in only after an admin approved
-      // it, so the session stays as it is
-      if (e !== STALE && codeOf(e) === HardwareKeyErrorCode.APPROVAL_PENDING) {
-        return setState((prev) => ({
-          step: 'added',
-          mode: 'webauthn',
-          helperOutdated: prev.helperOutdated,
-          approvalPending: true,
-        }));
-      }
+      // an API that answers the stored registration with the refusal HardwareKeyApprovalPending instead: the same
+      // (a STALE answer has no code)
+      if (codeOf(e) === HardwareKeyErrorCode.APPROVAL_PENDING) return webAuthnStep('added', true);
       fail(e);
     }
   }, [fail, startAttempt]);

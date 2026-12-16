@@ -120,7 +120,9 @@ export interface StaffHardwareKey {
 
 export interface HardwareKeyWebAuthnRegistrationResult {
   key: HardwareKey;
-  accessToken: string;
+  // absent while the API's approval switch is on: the new key is stored, but it signs in only after an admin approved
+  // it (the status then answers nextStep Approval)
+  accessToken?: string;
 }
 
 // The staff member's own routes. They take every valid token, also the pending one. skipAuthHandling: a 401 here

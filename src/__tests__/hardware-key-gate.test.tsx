@@ -2235,6 +2235,32 @@ describe('HardwareKeyGate', () => {
       expect(screen.queryByRole('heading', { name: 'The YubiKey could not be registered' })).not.toBeInTheDocument();
     });
 
+    it('a WebAuthn registration answered without a token reads the status and waits, without a sign-out', async () => {
+      withoutHelper();
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.registerWebAuthn.mockImplementationOnce(() => {
+        // the key is stored: from now on the status names the wait
+        mockApi.getStatus.mockResolvedValue(waiting);
+        return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+      });
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading(WAITS)).toBeInTheDocument();
+      expect(mockSetToken).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
+      expect(mockApi.createWebAuthnLoginOptions).not.toHaveBeenCalled();
+    });
+
+    it('a PIV login challenge refused as waiting for approval shows the wait without a signature', async () => {
+      mockApi.getStatus.mockResolvedValue(approved);
+      mockApi.createLoginChallenge.mockRejectedValueOnce(approvalPending());
+      renderGate();
+
+      expect(await heading(WAITS)).toBeInTheDocument();
+      expect(mockHelper.signWithHelper).not.toHaveBeenCalled();
+    });
+
     it('keeps looking by itself after a browser registration of an outdated helper', async () => {
       jest.useFakeTimers();
       withOutdatedHelper();

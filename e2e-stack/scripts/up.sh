@@ -335,11 +335,12 @@ if ! wait_for_healthy api 540; then
 fi
 
 # The further API processes (compose.yml): api-webauthn with the WebAuthn origin of the staff YubiKey fallback,
-# api-switch-off with the switch hardwareKeyLogin off, and api-dev-login, the DFX API of the DEV pair with the dev
+# api-switch-off with the switch hardwareKeyLogin off, api-approval with the switch hardwareKeyAdminApproval on, and
+# api-dev-login, the DFX API of the DEV pair with the dev
 # login text, which front-api-dev reaches (so before the hosted names below). Only now, on the schema and the seeded rows
 # of the api service, which they neither create nor change; none needs another, so they start together and each gets
 # the api service's healthcheck budget.
-extra_apis=(api-webauthn api-switch-off api-dev-login)
+extra_apis=(api-webauthn api-switch-off api-approval api-dev-login)
 log_info "Starting ${extra_apis[*]} (the further API processes)..."
 if ! compose up -d --no-deps "${extra_apis[@]}"; then
   log_error "The further API processes did not start. Recent logs:"
