@@ -511,6 +511,26 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
+  for (const route of ['/login/wallet', '/connect']) {
+    test(`Back on ${route} leaves for / with the home screen`, async ({ page }) => {
+      await page.goto(`${route}?lang=en`);
+      await page.waitForLoadState('networkidle');
+
+      expect(normPath(new URL(page.url()).pathname)).toBe(route);
+      await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
+
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+
+      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/');
+      await expect(page.getByText(/Access\s*DFX/i)).toBeVisible({ timeout: 15000 });
+      await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeVisible();
+      await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible();
+      await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
+      await expect(page.getByText('Choose a wallet to continue', { exact: true })).toHaveCount(0);
+      await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
+    });
+  }
+
   test('command-line wallet login on /login signs the text the API issues and continues to /buy', async ({ page }) => {
     test.setTimeout(90000);
 
