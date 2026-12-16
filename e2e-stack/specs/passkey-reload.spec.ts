@@ -21,15 +21,15 @@
  *
  * The idle limit of a reload (SEC-260, 15 minutes without activity of the user): the app alone removes a kept entry
  * whose last activity is 15 minutes old before it asks wallet-api anything (the page clock jumps ahead, installed with
- * the real navigation timing kept, fixtures/page-clock.ts, so the reload stays a reload under `walletPasskeyOnOpen`;
- * a reload within the limit first keeps the wallet under the same clock); wallet-api
- * alone refuses the reload of a session it found idle for 15 minutes, for a PRF wallet (no reload secret) and for a
- * password wallet kept with "Keep the wallet unlocked" (no seed), and the reload shows Log in without an alert; the
- * activity signal of a key within the limit keeps the wallet over a reload. Each case follows the switches it needs
- * (the app's `walletReload` and `passwordWallet` in the switch set of the run, the pair's wallet-api features
- * `sessionReloadSecret` and `passwordWallet` read at runtime from its `GET /v1/wallet/config`); while one is off the
- * case proves that position and ends there: newWallet for walletReload and sessionReloadSecret, newPasswordWallet for
- * the password wallet's walletReload and passwordWallet of the app and of wallet-api. No case is skipped.
+ * the real navigation timing kept, fixtures/page-clock.ts, so the reload stays a reload under `walletPasskeyOnOpen`; a
+ * reload within the limit first keeps the wallet under the same clock); wallet-api alone refuses the reload of a
+ * session it found idle for 15 minutes, for a PRF wallet (no reload secret) and for a password wallet kept with "Keep
+ * the wallet unlocked" (no seed), and the reload shows Log in without an alert; the activity signal of a key within the
+ * limit keeps the wallet over a reload. Each case follows the switches it needs (the app's `walletReload` and
+ * `passwordWallet` in the switch set of the run, the pair's wallet-api features `sessionReloadSecret` and
+ * `passwordWallet` read at runtime from its `GET /v1/wallet/config`); while one is off the case proves that position
+ * and ends there: newWallet for walletReload and sessionReloadSecret, newPasswordWallet for the password wallet's
+ * walletReload and passwordWallet of the app and of wallet-api. No case is skipped.
  *
  * A reload of the tab that holds the wallet is no opening in either position of the switch `walletPasskeyOnOpen`
  * (CONTRIBUTING.md, "Passkey on every opening"), and the second tab while the first holds the wallet shows the other-tab

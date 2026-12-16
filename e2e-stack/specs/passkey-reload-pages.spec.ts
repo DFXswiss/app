@@ -36,14 +36,14 @@
  * Every case records the position of walletPasskeyOnOpen in the switch set of the run (followSwitch). The cases whose
  * outcome it decides (a load of each wallet page, a new tab, a new tab past the idle limit, a reload while wallet-api
  * cannot be reached and while the browser is offline) run in both positions where a run can reach them
- * (passkeyOnOpenRuns of fixtures/feature-switches.ts): while the test switch set holds the switch on, once in
- * that position and once with the runtime switch-off `window.__dfxWalletPasskeyOnOpenOff` (followPasskeyOnOpen, title
- * suffix "[walletPasskeyOnOpen switched off at runtime]", annotation `runtime-switch-off` `walletPasskeyOnOpen=off`);
- * in a set that holds the switch off, and in a build of prd.json, which reads no override, once in the position of the
- * set. The other cases load nothing after the wallet opened but reloads of the tab that held it, which are no opening in
- * either position (PW-RL-011 opens its pages inside the running app, and its last load follows the removal of the entry,
- * so the login shows in either position); they run once, in the position of the set. Playwright's clock alone empties
- * the navigation timing, which makes every load an opening, so a case that installs the clock before a reload uses
+ * (passkeyOnOpenRuns of fixtures/feature-switches.ts): while the test switch set holds the switch on, once in that
+ * position and once with the runtime switch-off `window.__dfxWalletPasskeyOnOpenOff` (followPasskeyOnOpen, title suffix
+ * "[walletPasskeyOnOpen switched off at runtime]", annotation `runtime-switch-off` `walletPasskeyOnOpen=off`); in a set
+ * that holds the switch off, and in a build of prd.json, which reads no override, once in the position of the set. The
+ * other cases load nothing after the wallet opened but reloads of the tab that held it, which are no opening in either
+ * position (PW-RL-011 opens its pages inside the running app, and its last load follows the removal of the entry, so
+ * the login shows in either position); they run once, in the position of the set. Playwright's clock alone empties the
+ * navigation timing, which makes every load an opening, so a case that installs the clock before a reload uses
  * installClock of fixtures/page-clock.ts, which keeps the real navigation timing.
  *
  * Covered (scenario IDs of the passkey wallet catalogue, #1964): PW-RL-008 and PW-XI-001 (a reload of /wallet,
