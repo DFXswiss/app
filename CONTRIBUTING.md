@@ -488,7 +488,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   payment, also for a row wallet-api answers `cancellable`, and no request goes to
   `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`; the state wallet-api reports for a cancellation made
   while it was on (`cancellation`, status `replaced`) is still shown. `src/__tests__/passkey-outgoing.test.tsx` and
-  `src/__tests__/passkey-cancel-payment.test.tsx` test both positions.
+  `src/__tests__/passkey-cancel-payment.test.tsx` test both positions. `e2e-stack/specs/passkey-cancel.spec.ts` and
+  `e2e-stack/specs/passkey-cancel-fee-limit.spec.ts` (the device's limit of a cancellation's fee, SEC-276, also at a
+  Custom rate while `walletCustomFee` is on) follow it and wallet-api's `bitcoinCancel` in the switch set of the run:
+  while both are on they cancel, while either is off they prove the position off above.
 - `walletSeedImport` (imported BIP39 seeds, M-03 part B, wallet-api `/v1/wallet/imported-seeds`): when it is off, the
   session builds no `ImportedWallets` (neither after a PRF sign-in nor after the password of a password account), so
   the passkey settings show no "Imported wallets" row, the sheet cannot open, "Block passkey" checks no imported wallet
@@ -3584,7 +3587,8 @@ pair of the switch set of the run, `featurePair()`, DEV with the set `test` and 
 `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`,
 `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
-`passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`, `passkey-password-wallet.spec.ts`,
+`passkey-cancel.spec.ts`, `passkey-cancel-fee-limit.spec.ts`, `passkey-tx-links.spec.ts`,
+`passkey-password-wallet.spec.ts`,
 `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `offline-start.spec.ts` and
 `passkey-transaction-confirmation.spec.ts`; the DEV build in both sets for `passkey-business-history.spec.ts` and
 `passkey-business-history-cases.spec.ts`;

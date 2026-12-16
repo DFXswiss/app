@@ -216,8 +216,9 @@ interface QuietRequest {
 }
 
 /**
- * The requests the open wallet keeps sending behind the sheet of the self-check. The desk keeps loading (switch
- * walletLiveUpdates, on in test.json): every `ready` or `changed` event of wallet-api's stream, a new stream after one
+ * The requests the open wallet keeps sending behind the sheet of the self-check, in either position of the switch
+ * walletLiveUpdates (a list of what may go out, not of what must). While the switch is on the desk keeps loading: every
+ * `ready` or `changed` event of wallet-api's stream, a new stream after one
  * ended, the window focus, a visible tab and the 60 s poll while the stream is down raise the live version
  * (src/components/home/wallet/passkey-live.ts), on which the desk loads config, account, portfolio, its history and the
  * registry again (liveRefresh and its effects in passkey-desk.tsx), the balance chart where it is read, and the merged

@@ -71,36 +71,29 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { chromium, devices, type BrowserContext, type Page } from '@playwright/test';
+import { chromium, devices, type Page } from '@playwright/test';
 import { expect, isolateContextFromExternalHosts, test } from './fixtures';
-import { appSwitch, followSwitch, followWalletApiFeature, switchSet } from './fixtures/feature-switches';
-import { ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
+import { appSwitch, followSwitch, switchSet } from './fixtures/feature-switches';
+import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
   deviceOn,
   ENV,
   expectAsksForPasskey,
+  expectReopenedTabKeeps,
   keptToken,
-  type Kind,
   liveSessions,
   LOGIN,
+  nextPage,
+  openingOn,
   openNewWallet,
-  PASSWORD,
   PASSWORD_KEPT,
   PASSWORD_NOT_KEPT,
   PRF,
   RELOAD_MARKER,
   signInWithPasskey,
 } from './fixtures/passkey-open';
-import {
-  countPasskeySignIns,
-  expectDesk,
-  registerPasswordWallet,
-  registerWallet,
-  type StoredPasskey,
-  walletPage,
-} from './fixtures/passkey-wallet';
-import { passwordWalletOn } from './fixtures/password-wallet';
-import { setWalletApiReachable, walletApiFeatures, walletDb } from './fixtures/wallet-api';
+import { countPasskeySignIns, expectDesk, walletPage } from './fixtures/passkey-wallet';
+import { setWalletApiReachable, walletDb } from './fixtures/wallet-api';
 
 // The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
 // to tls-edge.
@@ -203,92 +196,6 @@ async function openInApp(page: Page, path: string): Promise<void> {
     window.history.pushState(null, '', target);
     window.dispatchEvent(new PopStateEvent('popstate'));
   }, path);
-}
-
-/** A new page of `context` with the passkey of the first page on its device, before its first load. */
-async function nextPage(context: BrowserContext, kind: Kind, passkey: StoredPasskey): Promise<Page> {
-  const next = await context.newPage();
-  await isolateContextFromExternalHosts(context);
-  await deviceOn(next, kind, passkey);
-  return next;
-}
-
-/**
- * The switches the cases depend on, followed and recorded on the case (no skip): the app switches walletPasskeyOnOpen
- * and walletReload in the switch set of the run (fixtures/feature-switches.ts); for a PRF wallet wallet-api's
- * `sessionReloadSecret` of the pair, which its reload needs (a password wallet kept unlocked reloads with its kept data
- * key); for a password wallet the password wallet of the app and of wallet-api (passwordWalletOn). Every position is
- * recorded before the first proof (no short circuit). Returns true while all are on, and the case runs its function.
- * Otherwise it proves on `page` the position it found and returns false, and the case ends there:
- * - the password wallet off: passwordWalletOn proves that a passkey without PRF holds no wallet;
- * - walletReload or the reload secret off: a reload of the open tab shows the sign-in, nothing opens by itself
- *   (expectNoReload);
- * - walletPasskeyOnOpen off (unless `passkeyOnOpen` is 'ignore', for the case of that position): a reopened tab opens
- *   the kept entry without the passkey, as before the switch: the desk, or for a password wallet not kept unlocked its
- *   password step and then the desk (expectReopenedTabKeeps).
- */
-async function openingOn(
-  page: Page,
-  kind: Kind,
-  { passkeyOnOpen = 'follow' }: { passkeyOnOpen?: 'follow' | 'ignore' } = {},
-): Promise<boolean> {
-  const opening = passkeyOnOpen === 'follow' ? followSwitch('walletPasskeyOnOpen') : true;
-  const reload = followSwitch('walletReload');
-  const secret = kind.prf ? followWalletApiFeature(await walletApiFeatures(ENV), 'sessionReloadSecret') : true;
-  if (!kind.prf && !(await passwordWalletOn(page))) return false;
-  if (!reload || !secret) {
-    await expectNoReload(page, kind);
-    return false;
-  }
-  if (!opening) {
-    await expectReopenedTabKeeps(page, kind);
-    return false;
-  }
-  return true;
-}
-
-/**
- * walletReload or, for a PRF wallet, wallet-api's reload secret off: the browser keeps nothing a reload could open, so a
- * reload of the open tab shows the sign-in with the passkey, and no wallet opens by itself.
- */
-async function expectNoReload(page: Page, kind: Kind): Promise<void> {
-  await deviceOn(page, kind);
-  await openWalletAt(page, await ensureLocalBuildPage(ENV));
-  if (kind.prf) await registerWallet(page, 'E2E open no reload');
-  else await registerPasswordWallet(page, 'E2E open no reload', PASSWORD, kind.keepUnlocked);
-  await expectDesk(page);
-  const signIns = countPasskeySignIns(page);
-  await page.reload();
-  await expect(page.getByText(LOGIN)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
-  expect(signIns()).toBe(0);
-}
-
-/**
- * walletPasskeyOnOpen off: a closed and reopened tab opens the kept entry without the passkey, as before the switch; the
- * kept entry and its session stay. A PRF wallet and a password wallet kept unlocked show the desk at once; a password
- * wallet that is not kept unlocked never opens without its password, so the reopened tab shows its password step (no
- * passkey sign-in) and the password opens the wallet.
- */
-async function expectReopenedTabKeeps(page: Page, kind: Kind): Promise<void> {
-  const context = page.context();
-  const { origin, accountId, passkey } = await openNewWallet(page, kind, 'E2E open switch off');
-  const token = await keptToken(page);
-  await page.close();
-  const reopened = await nextPage(context, kind, passkey);
-  const signIns = countPasskeySignIns(reopened);
-  await reopened.goto(`${origin}/wallet?lang=en`);
-  if (!kind.prf && !kind.keepUnlocked) {
-    await expect(reopened.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30_000 });
-    await expect(reopened.getByText(LOGIN)).toHaveCount(0);
-    await expect(reopened.getByRole('button', { name: 'Settings' })).toHaveCount(0);
-    await reopened.getByLabel('Password', { exact: true }).fill(PASSWORD);
-    await reopened.getByRole('button', { name: 'Unlock' }).click();
-  }
-  await expectDesk(reopened);
-  expect(signIns()).toBe(0);
-  expect(await keptToken(reopened)).toBe(token);
-  expect(await liveSessions(accountId)).toBe(1);
 }
 
 for (const kind of [PRF, PASSWORD_KEPT]) {

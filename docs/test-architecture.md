@@ -1490,7 +1490,16 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   whose submit got no answer (wallet-api cut off behind front-api at the moment of the signed submit,
   `whileSubmitUnreachable`) is submitted again with Try again and queued once,
   and a confirmed payment is cancelled no more. The race of a payment mined before its queued replacement is wallet-api's regtest test
-  (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. A reload that keeps the wallet (switch
+  (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. The device's own limit of a cancellation's fee
+  (SEC-276) runs in `e2e-stack/specs/passkey-cancel-fee-limit.spec.ts` on the same pair, for a PRF account and a
+  password account: a payment at the preselected rate and one at a Custom rate of five times Fast (at least 10 sat/vB)
+  are cancelled inside the limit, the review shows "Network fee paid so far" only when wallet-api sent the signed
+  payment, and the replacement goes out. Its cases follow `walletBitcoinCancel` and wallet-api's `bitcoinCancel` (while
+  either is off: no Cancel payment and no request to the cancel route, and wallet-api's refusal where its feature is
+  off), for the Custom case `walletCustomFee` (while it is off: no Custom option and no field) and wallet-api's
+  `customFeeRate` (while it is on the rate lies inside the bounds the review names; while it is off the review names
+  none), and for the password account the password wallet of both sides; a run proves the limit only in a set and pair
+  that hold the cancel switches on, and the Custom rate only while `walletCustomFee` is on. A reload that keeps the wallet (switch
   `walletReload`) runs in
   `e2e-stack/specs/passkey-reload.spec.ts` on the build and wallet-api pair of the switch set of the run
   (`featurePair()`: DEV for the set test, STG for the set prd), whose `sessionReloadSecret` the spec reads at runtime;
@@ -1521,14 +1530,19 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   (`RESTORE_CLAIM_TRIES`, `RESTORE_CLAIM_WAIT_MS`) until the page before the reload gave its Web Lock back. How long a
   real browser takes for that is not proven; Jest covers the retries with shortened waits.
   Every opening that asks for the passkey (switch `walletPasskeyOnOpen`) runs in `e2e-stack/specs/passkey-open.spec.ts`
-  on the same DEV build, for a PRF wallet and a password wallet: a reload of the open tab, a reload whose token check
-  is answered with 500 (the reload proof spent: the sign-in, also after an in-app return to the wallet), a closed and reopened tab, a
-  new tab (also one whose holding tab is closed before Use here, which ends that tab's session), a reopened browser
-  with its profile, the installed app started again, a link into the wallet, Back from
-  another site (also out of the back/forward cache, in `e2e-stack/specs/passkey-open-bfcache.spec.ts`), the idle lock, the switch off, and an opening while wallet-api
+  on the build and wallet-api pair of the switch set of the run (`featurePair()`), for a PRF wallet and a password
+  wallet: a reload of the open tab, a reload whose token check is answered with 500 (the reload proof spent: the
+  sign-in, also after an in-app return to the wallet), a closed and reopened tab, a new tab (also one whose holding tab
+  is closed before Use here, which ends that tab's session), a reopened browser with its profile, the installed app
+  started again, a link into the wallet, Back from another site (also out of the back/forward cache, in
+  `e2e-stack/specs/passkey-open-bfcache.spec.ts`), the idle lock, the switch off, and an opening while wallet-api
   cannot be reached (front-api answers 503, and the installed app started offline from the app-shell worker): the
   sign-in only, no offline view, the kept entry and its display copy gone from IndexedDB, and the sign-out of the
-  session sent again once the browser is online or a sign-in on the page shows that wallet-api answers.
+  session sent again once the browser is online or a sign-in on the page shows that wallet-api answers. Each case of
+  both files follows `walletPasskeyOnOpen`, `walletReload`, for a PRF wallet wallet-api's `sessionReloadSecret` and for
+  a password wallet the password wallet of both sides (`openingOn`, `e2e-stack/specs/fixtures/passkey-open.ts`); while
+  one is off it proves that off position and ends, so a run proves these openings only in a set that holds all of them
+  on, and in a set that holds one off it proves that switch's off position instead.
   `e2e-stack/specs/passkey-send-scan.spec.ts` sends a payment to a recipient read from a QR code. The camera is
   Chromium's fake camera playing a video of the QR code of a fixed regtest address
   (`e2e-stack/specs/fixtures/qr-camera.ts`), and the page loses `BarcodeDetector` before it loads, so it reads the
@@ -2954,10 +2968,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/pwa-shell.spec.ts` runs one build.** The spec opens only the `loc` build (`frontend`) and
   follows `pwaAppShell` as the switch set of the run holds it. The harness also builds the app for STG
   (`frontend-stg`) and DEV (`frontend-dev`), both with the switch set of the run, for `passkey-wallet-hosted.spec.ts`, `passkey-portfolio.spec.ts`,
-  `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`, `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`,
+  `passkey-reload.spec.ts`, `passkey-open.spec.ts`, `passkey-open-bfcache.spec.ts`, `passkey-wallets.spec.ts`,
+  `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`,
   `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`,
   `passkey-custom-fee.spec.ts`, `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`,
-  `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`,
+  `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-cancel-fee-limit.spec.ts`,
+  `passkey-tx-links.spec.ts`,
   `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
   `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts` and `offline-start.spec.ts`. Of these
   only `passkey-reload-pages.spec.ts` and the PRF wallet case of `offline-start.spec.ts` use the worker: each waits
@@ -3043,7 +3059,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `channel: 'chromium'` without it and its first case fails unless the page really came back from the cache. Playwright
   takes `channel` and `launchOptions` only at the top level of a file, so these cases are a file of their own, with the
   helpers they share with `passkey-open.spec.ts` in `e2e-stack/specs/fixtures/passkey-open.ts`. The Back case of
-  `passkey-open.spec.ts` loads the page again.
+  `passkey-open.spec.ts` loads the page again. Its cases follow the same switches as those of `passkey-open.spec.ts`
+  (`openingOn`): a cache case runs only in a set that holds `walletPasskeyOnOpen`, `walletReload` and the switches of
+  its wallet on; in a set that holds one of them off the case proves that switch's off position instead, and the cache
+  itself is then not exercised by that run.
   The case of a reload whose restore still waits for wallet-api holds the token check with the page's route while the
   visitor leaves and comes back; Chromium may keep no page in its cache while a request is still out, so that case
   does not require the cache and records which way the page came back. The restore in a cached page at each of its

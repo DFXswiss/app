@@ -6,6 +6,15 @@
  * describe group they stop the loading of the file); the helpers are in fixtures/passkey-open.ts, and the header of
  * passkey-open.spec.ts describes the device, the clock and the hosted relying party they share.
  *
+ * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run, and each follows
+ * the switches it depends on as every case of passkey-open.spec.ts does (openingOn, fixtures/passkey-open.ts):
+ * `walletPasskeyOnOpen` and `walletReload` of the switch set of the run, wallet-api's `sessionReloadSecret` of the pair
+ * for a PRF wallet, and the password wallet of the app and of wallet-api for a password wallet. While all are on the
+ * case runs the cache case; while one is off it proves the off position of that switch and ends: with
+ * `walletPasskeyOnOpen` off a reopened tab opens the kept wallet without the passkey, with `walletReload` or the reload
+ * secret off a reload of the open tab shows the sign-in, with the password wallet off a passkey without PRF holds no
+ * wallet. Each position is recorded on the case for the switch report; no case skips.
+ *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  */
 
@@ -14,17 +23,18 @@ import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
   ENV,
   expectAsksForPasskey,
+  openingOn,
   openNewWallet,
   PASSWORD_KEPT,
   PRF,
-  requireSwitches,
   signInWithPasskey,
 } from './fixtures/passkey-open';
 import { countPasskeySignIns } from './fixtures/passkey-wallet';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge; the full Chromium build with
-// the back/forward cache allowed. At the top level of the file: inside a describe group Playwright refuses both.
+// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
+// to tls-edge; the full Chromium build with the back/forward cache allowed. At the top level of the file: inside a
+// describe group Playwright refuses both.
 test.use({
   channel: 'chromium',
   launchOptions: { args: [...HOSTED_RESOLVER_ARGS], ignoreDefaultArgs: ['--disable-back-forward-cache'] },
@@ -34,8 +44,6 @@ test.use({
 // wallet when it went into the cache, so it shows the sign-in.
 for (const kind of [PRF, PASSWORD_KEPT]) {
   test.describe(`Passkey on every opening, the back/forward cache, ${kind.name}`, () => {
-    test.beforeAll(requireSwitches);
-
     test.beforeEach(async () => {
       await setWalletApiReachable(true, ENV);
     });
@@ -47,6 +55,7 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
           (window as unknown as { __e2eFromCache?: boolean }).__e2eFromCache = event.persisted;
         });
       });
+      if (!(await openingOn(page, kind))) return;
       const { accountId } = await openNewWallet(page, kind, 'E2E open bfcache');
       await page.evaluate(() => ((window as unknown as { __e2eDocument?: string }).__e2eDocument = 'before Back'));
       const signIns = countPasskeySignIns(page);
@@ -76,6 +85,7 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
           (window as unknown as { __e2eFromCache?: boolean }).__e2eFromCache = event.persisted;
         });
       });
+      if (!(await openingOn(page, kind))) return;
       const { accountId } = await openNewWallet(page, kind, 'E2E open restore bfcache');
       const hold: { release?: () => Promise<void> } = {};
       await page.route('**/v1/wallet/credentials', async (route) => {

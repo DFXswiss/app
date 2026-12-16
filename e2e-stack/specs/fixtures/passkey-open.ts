@@ -4,32 +4,33 @@
  * `channel` and `launchOptions` only at the top level of a file or in the configuration (a `test.use` with them inside
  * a describe group stops the loading of the file). The header of passkey-open.spec.ts describes the device, the clock
  * and what the cases plant.
+ *
+ * Both files run on the build and wallet-api pair featurePair() picks from the switch set of the run (hosted-wallet.ts),
+ * and every case follows the switches it depends on (openingOn): it never skips, and while one is off it proves the
+ * off position that switch defines and ends.
  */
 
 import { expect, type BrowserContext, type Page } from '@playwright/test';
-import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
+import { isolateContextFromExternalHosts } from './index';
+import { followSwitch, followWalletApiFeature } from './feature-switches';
+import { allowHostedNames, ensureLocalBuildPage, featurePair, openWalletAt } from './hosted-wallet';
+import { installClock } from './page-clock';
 import {
+  countPasskeySignIns,
   expectDesk,
   installPrfAuthenticator,
   registerPasswordWallet,
   registerWallet,
   type StoredPasskey,
 } from './passkey-wallet';
-import { testSwitch } from './feature-switches';
-import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
+import { passwordWalletOn } from './password-wallet';
+import { waitFor, walletAccountOfCredential, walletApiFeatures, walletDb } from './wallet-api';
 
 /**
- * The switches these cases depend on, as the test switch set the harness builds with holds them
- * (fixtures/feature-switches.ts): every case needs `walletPasskeyOnOpen` and `walletReload` on (the switch-off case
- * switches the first off itself, at runtime); whether a display copy of the offline view is kept follows
- * `walletOfflineView`.
+ * The build and wallet-api pair of these cases (hosted-wallet.ts, featurePair): with the switch set `test` the DEV pair;
+ * with the switch set `prd` the STG pair, whose wallet-api runs the switches of Production.
  */
-export function requireSwitches(): void {
-  expect(testSwitch('walletPasskeyOnOpen'), 'test.json sets walletPasskeyOnOpen on').toBe(true);
-  expect(testSwitch('walletReload'), 'test.json sets walletReload on').toBe(true);
-}
-
-export const ENV = 'dev';
+export const ENV = featurePair();
 export const RELOAD_MARKER = 'dfx.wallet.reload.v1';
 export const LOGIN = 'Log in with your passkey';
 export const PASSWORD = 'E2E open password 1';
@@ -73,48 +74,10 @@ function asAddable(passkey: StoredPasskey): StoredPasskey {
   return { ...passkey, credentialId: base64 + '='.repeat((4 - (base64.length % 4)) % 4) };
 }
 
-/** The contexts whose clock is installed (once per context: Playwright's clock belongs to the context). */
-const clocked = new WeakSet<BrowserContext>();
-
 /**
- * Playwright's clock for every page of `context`, so a case can run the delay of Invariant B forward (endedLater); time
- * flows as usual otherwise. Playwright 1.56.0 replaces `performance` when the clock is installed, and its
- * `getEntriesByType('navigation')` answers an empty list, so `passkey-opening.ts` would take every load for an opening
- * (probed in the work VM, docs/test-architecture.md). The tab mark is a time on the real performance timeline, which
- * the clock replaces as well (after `runFor` its fake time is minutes ahead). A context script before the clock keeps
- * each document's real navigation entries, real time origin and real `performance.now`, and one after it answers them
- * again; the clock's own timers and `Date` stay fake (probed: a reload keeps its mark inside the navigation, also after
- * `runFor('02:01')`, and a two-minute timer still runs forward). No source file of the app under `src/` but
- * passkey-opening.ts reads the time origin or `performance.now`. Installed once per context: a second install would come after that answer.
+ * The device of `page` for `kind`, with `passkey` on it when given (a synced passkey of the first page). The page clock
+ * of its context (page-clock.ts, installClock) lets a case run the delay of Invariant B forward (endedLater).
  */
-async function installClock(context: BrowserContext): Promise<void> {
-  if (clocked.has(context)) return;
-  clocked.add(context);
-  await context.addInitScript(() => {
-    const entries = performance.getEntriesByType('navigation').map((entry) => entry.toJSON() as unknown);
-    Object.defineProperty(window, '__e2eNavigation', { value: entries, configurable: true });
-    const real = { origin: performance.timeOrigin, now: performance.now.bind(performance) };
-    Object.defineProperty(window, '__e2eTimeline', { value: real, configurable: true });
-  });
-  await context.clock.install();
-  await context.addInitScript(() => {
-    const kept = window as unknown as {
-      __e2eNavigation?: unknown[];
-      __e2eTimeline?: { origin: number; now: () => number };
-    };
-    const saved = kept.__e2eNavigation ?? [];
-    const original = performance.getEntriesByType?.bind(performance);
-    performance.getEntriesByType = ((type: string) =>
-      type === 'navigation' ? saved : original ? original(type) : []) as Performance['getEntriesByType'];
-    const real = kept.__e2eTimeline;
-    if (real) {
-      Object.defineProperty(performance, 'timeOrigin', { get: () => real.origin, configurable: true });
-      performance.now = real.now;
-    }
-  });
-}
-
-/** The device of `page` for `kind`, with `passkey` on it when given (a synced passkey of the first page). */
 export async function deviceOn(page: Page, kind: Kind, passkey?: StoredPasskey): Promise<() => Promise<StoredPasskey>> {
   await installClock(page.context());
   await allowHostedNames(page);
@@ -122,6 +85,14 @@ export async function deviceOn(page: Page, kind: Kind, passkey?: StoredPasskey):
   if (kind.prf) await reportSyncedPrf(page);
   if (passkey) await device.addPasskey(asAddable(passkey));
   return async () => (await device.passkeys())[0];
+}
+
+/** A new page of `context` with the passkey of the first page on its device, before its first load. */
+export async function nextPage(context: BrowserContext, kind: Kind, passkey: StoredPasskey): Promise<Page> {
+  const next = await context.newPage();
+  await isolateContextFromExternalHosts(context);
+  await deviceOn(next, kind, passkey);
+  return next;
 }
 
 export type Opened = { origin: string; accountId: string; passkey: StoredPasskey; end: string };
@@ -135,7 +106,7 @@ export async function openNewWallet(page: Page, kind: Kind, name: string): Promi
   else await registerPasswordWallet(page, name, PASSWORD, kind.keepUnlocked);
   const passkey = await passkeyOf();
   const account = await waitFor(
-    'wallet-api in DEV to store the passkey',
+    `the wallet-api of the pair (${ENV}) to store the passkey`,
     () => walletAccountOfCredential(passkey.credentialId, ENV),
     (row) => row !== undefined,
   );
@@ -182,6 +153,84 @@ export async function liveSessions(accountId: string): Promise<number> {
     ENV,
   );
   return Number(row.live);
+}
+
+/**
+ * The switches the cases depend on, followed and recorded on the case (no skip): the app switches walletPasskeyOnOpen
+ * and walletReload in the switch set of the run (feature-switches.ts); for a PRF wallet wallet-api's
+ * `sessionReloadSecret` of the pair, which its reload needs (a password wallet kept unlocked reloads with its kept data
+ * key); for a password wallet the password wallet of the app and of wallet-api (passwordWalletOn). Every position is
+ * recorded before the first proof (no short circuit). Returns true while all are on, and the case runs its function.
+ * Otherwise it proves on `page` the position it found and returns false, and the case ends there:
+ * - the password wallet off: passwordWalletOn proves that a passkey without PRF holds no wallet;
+ * - walletReload or the reload secret off: a reload of the open tab shows the sign-in, nothing opens by itself
+ *   (expectNoReload);
+ * - walletPasskeyOnOpen off (unless `passkeyOnOpen` is 'ignore', for the case of that position): a reopened tab opens
+ *   the kept entry without the passkey, as before the switch: the desk, or for a password wallet not kept unlocked its
+ *   password step and then the desk (expectReopenedTabKeeps).
+ */
+export async function openingOn(
+  page: Page,
+  kind: Kind,
+  { passkeyOnOpen = 'follow' }: { passkeyOnOpen?: 'follow' | 'ignore' } = {},
+): Promise<boolean> {
+  const opening = passkeyOnOpen === 'follow' ? followSwitch('walletPasskeyOnOpen') : true;
+  const reload = followSwitch('walletReload');
+  const secret = kind.prf ? followWalletApiFeature(await walletApiFeatures(ENV), 'sessionReloadSecret') : true;
+  if (!kind.prf && !(await passwordWalletOn(page))) return false;
+  if (!reload || !secret) {
+    await expectNoReload(page, kind);
+    return false;
+  }
+  if (!opening) {
+    await expectReopenedTabKeeps(page, kind);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * walletReload or, for a PRF wallet, wallet-api's reload secret off: the browser keeps nothing a reload could open, so a
+ * reload of the open tab shows the sign-in with the passkey, and no wallet opens by itself.
+ */
+async function expectNoReload(page: Page, kind: Kind): Promise<void> {
+  await deviceOn(page, kind);
+  await openWalletAt(page, await ensureLocalBuildPage(ENV));
+  if (kind.prf) await registerWallet(page, 'E2E open no reload');
+  else await registerPasswordWallet(page, 'E2E open no reload', PASSWORD, kind.keepUnlocked);
+  await expectDesk(page);
+  const signIns = countPasskeySignIns(page);
+  await page.reload();
+  await expect(page.getByText(LOGIN)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+  expect(signIns()).toBe(0);
+}
+
+/**
+ * walletPasskeyOnOpen off: a closed and reopened tab opens the kept entry without the passkey, as before the switch; the
+ * kept entry and its session stay. A PRF wallet and a password wallet kept unlocked show the desk at once; a password
+ * wallet that is not kept unlocked never opens without its password, so the reopened tab shows its password step (no
+ * passkey sign-in) and the password opens the wallet.
+ */
+export async function expectReopenedTabKeeps(page: Page, kind: Kind): Promise<void> {
+  const context = page.context();
+  const { origin, accountId, passkey } = await openNewWallet(page, kind, 'E2E open switch off');
+  const token = await keptToken(page);
+  await page.close();
+  const reopened = await nextPage(context, kind, passkey);
+  const signIns = countPasskeySignIns(reopened);
+  await reopened.goto(`${origin}/wallet?lang=en`);
+  if (!kind.prf && !kind.keepUnlocked) {
+    await expect(reopened.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30_000 });
+    await expect(reopened.getByText(LOGIN)).toHaveCount(0);
+    await expect(reopened.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    await reopened.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await reopened.getByRole('button', { name: 'Unlock' }).click();
+  }
+  await expectDesk(reopened);
+  expect(signIns()).toBe(0);
+  expect(await keptToken(reopened)).toBe(token);
+  expect(await liveSessions(accountId)).toBe(1);
 }
 
 /**
