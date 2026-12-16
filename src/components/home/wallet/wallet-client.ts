@@ -1,13 +1,17 @@
 import {
   DfxHttpClient,
+  isConfirmationKeyMissing,
   WalletApi,
   type WalletSessionReloadSecret,
-  type WalletTransactionConfirmation,
+  type WalletSubmitConfirmation,
 } from '@dfx.swiss/core';
 import {
   BitcoinSend,
   createDefaultKeyValueStore,
   CredentialCache,
+  emailPasswordConfirmer,
+  EmailPasswordWallet,
+  type EmailWalletSignIn,
   IMPORT_SEND_SCAN,
   ImportedWallets,
   KeyRing,
@@ -42,8 +46,12 @@ import {
   confirmTransactionWithPasskey,
   forgetTransactionConfirmationState,
   transactionConfirmationOn,
+  transactionGateFeatureOff,
   type TransactionGateAuth,
 } from './passkey-transaction-gate';
+import { EMAIL_LOGIN_FEATURE, isLoadedWalletFeatureEnabled, loadWalletFeatures } from './passkey-wallet-features';
+import { requestConfirmationPassword } from './passkey-confirm-request';
+import { markPasswordConfirmation, passkeyErrorCode, passkeyPasswordWrong } from './passkey-error-text';
 import { forgetWalletLabels } from './passkey-wallet-labels';
 import type { WalletSelector, WalletSlotKey } from './passkey-wallet-management';
 
@@ -95,6 +103,41 @@ function passwordDeviceStore(): KeyValueStore {
 // the passkey sign-in of the account first.
 export const PASSWORD_DEVICE_UNLOCK_DAYS = 7;
 
+// The confirmation gate of BitcoinSend for an e-mail session: the package's `emailPasswordConfirmer` (packages#356). It
+// gets the prepared payment (`ConfirmableBitcoinPayment`) and answers the `confirmation` wallet-api checks at submit.
+export type BitcoinConfirmer = ReturnType<typeof emailPasswordConfirmer>;
+
+// Every send the wallet client builds: a passkey session's confirms with its passkey (WalletTransactionConfirmation),
+// an e-mail session's with its password (WalletEmailTransactionConfirmation). wallet-api takes either at submit, so the
+// app holds every send as one type, on @dfx.swiss/core's union of both (WalletSubmitConfirmation).
+export type WalletBitcoinSend = BitcoinSend<WalletSubmitConfirmation>;
+
+// The gate every send carries: the passkey ceremony of a passkey session, the password of an e-mail session.
+type SendGate = { confirmTransaction: TransactionConfirmer<WalletSubmitConfirmation> };
+
+// The e-mail sign-in was asked for while wallet-api does not offer it: a mistake of the caller, never shown on a screen.
+export const EMAIL_LOGIN_SWITCHED_OFF = 'The e-mail sign-in is switched off';
+
+// The new sign-in of a payment confirmation reached another account than the open one: refused like wallet-api refuses a
+// wrong address or password (401 EmailLoginFailed), so the prompt shows "The e-mail address or the password is not
+// correct." and asks again.
+function otherAccountRefusal(): Error {
+  return Object.assign(new Error('EmailLoginFailed'), { statusCode: 401, code: 'EmailLoginFailed' });
+}
+
+// The refusal of the e-mail gate while the state of wallet-api's feature cannot be read (the gate fails closed): a text
+// that names no passkey (an e-mail account has none), without a code, so the screen shows it itself
+// (PASSKEY_APP_ERROR_TEXTS). Every other failure of an e-mail session's confirmation is marked
+// (markPasswordConfirmation), so a code whose text speaks of the passkey reads without it. The text stands here as this
+// module throws it; passkey-error-text.ts repeats it (PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE) and a test pins
+// both.
+export const PASSWORD_CONFIRMATION_UNAVAILABLE =
+  'The payment cannot be confirmed right now. Nothing was sent. Please try again in a moment.';
+
+function passwordConfirmationUnavailable(): Error {
+  return new Error(PASSWORD_CONFIRMATION_UNAVAILABLE);
+}
+
 type DiagnosticPayload = Parameters<WalletApi['diagnostics']>[0];
 export type BitcoinSendParams = Parameters<BitcoinSend['send']>[0];
 export type BitcoinSendConfirm = NonNullable<Parameters<BitcoinSend['send']>[1]>;
@@ -107,8 +150,11 @@ export interface BitcoinSubmitFailure {
   signed: Parameters<BitcoinSend['submit']>[1];
   /** wallet-api's refusal, when it sent one: show `userMessage`; submit again only when `retryable`. */
   refusal?: { userMessage: string; retryable: boolean };
-  /** The passkey confirmation the payment was signed after (wallet-api transactionPasskeyConfirmation); a retry sends it again. */
-  confirmation?: WalletTransactionConfirmation;
+  /**
+   * The confirmation the payment was signed after (wallet-api transactionPasskeyConfirmation): the passkey assertion of a
+   * passkey session or the password signature of an e-mail session; a retry sends it again.
+   */
+  confirmation?: WalletSubmitConfirmation;
 }
 
 // wallet-api sits behind front-api at <api>/v1/wallet/*. The client carries no DFX customer token:
@@ -259,8 +305,10 @@ export function createWalletClient() {
   // request. On, the ceremony is the session's passkey, for a PRF wallet and a password wallet alike; no PRF output is
   // asked and no password. The ceremony is pinned to the passkey that opened the session. A session that does not know
   // it (kept over a reload by an earlier version) refuses every payment while the feature is on, with a text that says
-  // how to open the wallet again.
-  function transactionGate(session: OpenPasskey): { confirmTransaction: TransactionConfirmer } {
+  // how to open the wallet again. An e-mail session has no passkey (owner decision of 2026-12-15): it never reaches the
+  // ceremony and confirms with its wallet password instead (emailTransactionGate), on the same feature state.
+  function transactionGate(session: OpenPasskey): SendGate {
+    if (session.email) return { confirmTransaction: emailTransactionGate(session, session.email) };
     const credentialId = credentialBytesOf(session);
     const gateAuth: TransactionGateAuth = {
       featureOn: () => transactionConfirmationOn(session.token, () => api.config()),
@@ -278,18 +326,24 @@ export function createWalletClient() {
   // Every BitcoinSend of a session carries the gate. A submit wallet-api refuses with TransactionConfirmationRequired
   // was signed while this tab took the feature for off: the state is forgotten, so the next payment reads the config
   // again and confirms. Nothing was queued (the package released the payment); the refusal stands for this one.
-  function gatedSend(session: OpenPasskey, options: Omit<BitcoinSendKeyOptions, 'confirmTransaction'>): BitcoinSend {
-    const send = new BitcoinSend({ ...options, ...transactionGate(session) });
+  function gatedSend(
+    session: OpenPasskey,
+    options: Omit<BitcoinSendKeyOptions, 'confirmTransaction'>,
+  ): WalletBitcoinSend {
+    const send = new BitcoinSend<WalletSubmitConfirmation>({ ...options, ...transactionGate(session) });
     const submit = send.submit.bind(send);
-    send.submit = (async (...args: Parameters<BitcoinSend['submit']>) => {
+    send.submit = (async (...args: Parameters<WalletBitcoinSend['submit']>) => {
       try {
         return await submit(...args);
       } catch (error) {
         const refusal = (error as { refusal?: { code?: unknown } } | null)?.refusal;
         if (refusal?.code === 'TransactionConfirmationRequired') forgetTransactionConfirmationState(session.token);
+        // An e-mail session has no passkey: wallet-api's refusals of the confirmation read without it (owner decision
+        // of 2026-12-15); a passkey session keeps their texts.
+        if (session.email) markPasswordConfirmation(error);
         throw error;
       }
-    }) as BitcoinSend['submit'];
+    }) as WalletBitcoinSend['submit'];
     return send;
   }
 
@@ -420,12 +474,13 @@ export function createWalletClient() {
   // wallet stays with the session so the lock can drop its data key. With `remember`, the data key then stays on this
   // device for PASSWORD_DEVICE_UNLOCK_DAYS days; a store that refuses it leaves the wallet open, and the next sign-in
   // asks for the password again.
+  // An e-mail account brings the password wallet its sign-in unlocked (`wallet`); every other caller gets a new one.
   async function openWithPassword(
     session: OpenPasskey,
     remember: boolean,
     action: (wallet: PasswordWallet) => Promise<KeyRing>,
+    wallet: PasswordWallet = passwordWallet(session),
   ): Promise<OpenPasskey> {
-    const wallet = passwordWallet(session);
     const keys = await action(wallet);
     await syncPasswordRing(session, wallet, keys);
     const store = passwordDeviceStore();
@@ -469,8 +524,169 @@ export function createWalletClient() {
     };
   }
 
+  // The further wallets of a password session after its password changed: they held the old password key and drop it
+  // (`wipe`), so no key or recovery words stay encrypted under the old password. The package's password wallet keeps the
+  // key of the new password while it is unlocked (`slotKey()` returns it), so the new further wallets take that key. Only
+  // a session whose password wallet holds no key (opened with the key this device kept) gets further wallets without one
+  // (`walletsWithoutKey`). When the session is no longer the open one, the new wallets are wiped as well.
+  function renewWalletsAfterChange(session: OpenPasskey, password: PasswordWallet): void {
+    if (!session.wallets) return;
+    session.wallets.wipe();
+    const { wallets } = walletManagement(session.token, session.accountId, () => password.slotKey());
+    if (!wallets) return;
+    const walletsWithoutKey = password.slotKey() === undefined;
+    if (!updateOpenPasskey(session, { wallets, walletsWithoutKey })) wallets.wipe();
+  }
+
+  // The account of an e-mail address and a password (wallet-api feature emailPasswordLogin): no passkey. The package
+  // (EmailPasswordWallet) derives the login proof and the seed's password key from the password on this device
+  // (Argon2id, then HKDF for the proof), sends wallet-api only the proof, and opens or sets up the seed with the existing
+  // PasswordWallet. This app passes the e-mail address and the password through and keeps neither: the address stays in
+  // the tab's memory with the open session (`email`), the password nowhere.
+  // While wallet-api's config does not name the feature as on (not loaded yet, failed, absent, off), or the app's
+  // password wallet it builds on is off, nothing of it is built and no request goes to the e-mail routes. A config that is
+  // not in yet (a first load that failed, or one still on its way) is awaited once before the refusal, so a call never
+  // refuses only because the screen asked before wallet-api answered.
+  async function emailWallet(): Promise<EmailPasswordWallet> {
+    if (!FeatureFlags.passwordWallet) throw new Error(EMAIL_LOGIN_SWITCHED_OFF);
+    if (!isLoadedWalletFeatureEnabled(EMAIL_LOGIN_FEATURE)) await loadWalletFeatures();
+    if (!isLoadedWalletFeatureEnabled(EMAIL_LOGIN_FEATURE) || !FeatureFlags.passwordWallet) {
+      throw new Error(EMAIL_LOGIN_SWITCHED_OFF);
+    }
+    return new EmailPasswordWallet({ api, bitcoinNetwork, env });
+  }
+
+  // Opens the session an e-mail sign-in brought, like a password wallet after its password: the addresses of its ring are
+  // registered (WalletApiAuth.syncAddresses; a stored address of another seed is a seed mismatch), the data key stays on
+  // this device with `remember`, and the password key opens the imported seeds and the further wallets. A session that
+  // does not open (a seed mismatch, the network) ends on wallet-api at once: the screen never saw it.
+  async function openEmailSession(
+    signedIn: EmailWalletSignIn,
+    address: string,
+    remember: boolean,
+  ): Promise<OpenPasskey> {
+    const session: OpenPasskey = {
+      token: signedIn.token,
+      accountId: signedIn.accountId,
+      bitcoinNetwork,
+      email: { address },
+    };
+    try {
+      return await openWithPassword(session, remember, () => Promise.resolve(signedIn.keys), signedIn.wallet);
+    } catch (error) {
+      signedIn.keys.wipe();
+      signedIn.wallet.lock();
+      api.logout(signedIn.token).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  // wallet-api holds no confirmation key of an account from before the key existed (409 ConfirmationKeyMissing): a new
+  // sign-in sends it. The prompt asks for the password (and the address, which a session a reload reopened does not
+  // know); a wrong one is asked again with wallet-api's refusal. The extra session ends at once. A sign-in into another
+  // account (an address typed after a reload that is not this wallet's) sends that account's key, never this one's: it
+  // ends as well and the prompt asks again as for a wrong password, so the payment is never confirmed with another
+  // account's password. Answers the password, which then confirms the payment without a second prompt.
+  async function signInForConfirmationKey(session: OpenPasskey, email: { address?: string }): Promise<string> {
+    let refusal: unknown;
+    for (;;) {
+      const answer = await requestConfirmationPassword({ error: refusal, askAddress: email.address === undefined });
+      const address = (answer.address ?? email.address) as string;
+      let signedIn: EmailWalletSignIn;
+      try {
+        const wallet = await emailWallet();
+        signedIn = await wallet.login({ email: address, password: answer.password });
+      } catch (error) {
+        if (passkeyErrorCode(error) !== 'EmailLoginFailed' && !passkeyPasswordWrong(error)) throw error;
+        refusal = error;
+        continue;
+      }
+      signedIn.keys.wipe();
+      signedIn.wallet.lock();
+      api.logout(signedIn.token).catch(() => undefined);
+      if (signedIn.accountId !== session.accountId) {
+        refusal = otherAccountRefusal();
+        continue;
+      }
+      return answer.password;
+    }
+  }
+
+  // The confirmation of one payment by an e-mail session (wallet-api#176, packages#358, packages#356): the package's
+  // `emailPasswordConfirmer` begins the confirmation (`confirm/begin`), asks the wallet password through the prompt of
+  // passkey-confirm-password.tsx, checks it against the seed's password slot on this device, signs the challenge with the
+  // key it derives from the password and answers `{ challengeId, signature }`. The package asks once per run: a wrong
+  // password rejects the run (`slot-auth-failed`) with nothing signed, and the run starts again with a new challenge and a
+  // prompt that shows the refusal. A cancelled prompt rejects (`send-cancelled`): BitcoinSend releases the prepared
+  // payment. On 409 ConfirmationKeyMissing the account signs in again (signInForConfirmationKey), once per payment, and
+  // the run starts again with the password just entered.
+  function emailConfirmation(
+    session: OpenPasskey,
+    email: { address?: string },
+    wallet: PasswordWallet,
+  ): BitcoinConfirmer {
+    return async (payment) => {
+      let refusal: unknown;
+      // A password entered for this payment already (the sign-in above), used once without asking again.
+      let known: string | undefined;
+      const askPassword = async (): Promise<string> => {
+        if (known !== undefined) {
+          const password = known;
+          known = undefined;
+          return password;
+        }
+        return (await requestConfirmationPassword({ error: refusal })).password;
+      };
+      let signedInAgain = false;
+      for (;;) {
+        try {
+          return await emailPasswordConfirmer({ api, wallet, token: session.token, askPassword })(payment);
+        } catch (error) {
+          if (passkeyPasswordWrong(error)) {
+            refusal = error;
+            continue;
+          }
+          if (!isConfirmationKeyMissing(error) || signedInAgain) throw error;
+          signedInAgain = true;
+          refusal = undefined;
+          known = await signInForConfirmationKey(session, email);
+        }
+      }
+    };
+  }
+
+  // The gate of every payment an e-mail session signs (a send from the desk or an imported wallet, a sale, the
+  // replacement that cancels a payment), in place of the passkey ceremony of passkey-transaction-gate.ts, which an
+  // e-mail session never reaches. It reads wallet-api's switch `transactionPasskeyConfirmation` (wallet-api#176) for each
+  // payment, from the same state as the passkey gate (transactionConfirmationOn: the last config this tab saw for the
+  // session, else GET /v1/wallet/config). Off, it answers no confirmation and the payment goes out as before. A state
+  // that cannot be read refuses the payment (`confirmation-unavailable`, fail closed) and BitcoinSend releases it. On, it
+  // runs the password gate (emailConfirmation). A session without its password wallet cannot confirm and refuses too.
+  // A refusal that says the switch is off now forgets the kept state, as the passkey gate does.
+  function emailTransactionGate(session: OpenPasskey, email: { address?: string }): SendGate['confirmTransaction'] {
+    return async (payment) => {
+      let on: boolean;
+      try {
+        on = await transactionConfirmationOn(session.token, () => api.config());
+      } catch {
+        throw passwordConfirmationUnavailable();
+      }
+      if (!on) return undefined;
+      if (!session.password) throw passwordConfirmationUnavailable();
+      try {
+        return await emailConfirmation(session, email, session.password)(payment);
+      } catch (error) {
+        if (transactionGateFeatureOff(error)) forgetTransactionConfirmationState(session.token);
+        markPasswordConfirmation(error);
+        throw error;
+      }
+    };
+  }
+
   return {
     bitcoinNetwork,
+    // GET /v1/wallet/config (public): the families and `features` wallet-api offers (passkey-wallet-features.ts).
+    walletConfig: () => api.config(),
     // The device store where a reload finds the open session (passkey-reload.ts).
     reloadStore: passwordDeviceStore,
     // The key ring of the words a reload kept, derived as WalletApiAuth derives the ring of a PRF login.
@@ -543,12 +759,40 @@ export function createWalletClient() {
         newPassword,
         assert: (options) => auth.seedPasswordAssertion(options),
       });
-      if (!session.wallets) return;
-      session.wallets.wipe();
-      const { wallets } = walletManagement(session.token, session.accountId, () => password.slotKey());
-      if (!wallets) return;
-      const walletsWithoutKey = password.slotKey() === undefined;
-      if (!updateOpenPasskey(session, { wallets, walletsWithoutKey })) wallets.wipe();
+      renewWalletsAfterChange(session, password);
+    },
+    // A new e-mail account (POST wallet/email/register, then the password wallet's seed set-up). wallet-api answers an
+    // address that has an account with 409 EmailTaken.
+    emailRegister: async (
+      address: string,
+      password: string,
+      walletName: string,
+      remember: boolean,
+    ): Promise<OpenPasskey> => {
+      const wallet = await emailWallet();
+      return openEmailSession(await wallet.register({ email: address, password, walletName }), address, remember);
+    },
+    // An e-mail sign-in (prelogin, login, GET wallet/seed, unwrap): a wrong password and an unknown address both answer
+    // 401 EmailLoginFailed, too many attempts 429 EmailLoginRateLimited.
+    emailLogin: async (address: string, password: string, remember: boolean): Promise<OpenPasskey> => {
+      const wallet = await emailWallet();
+      return openEmailSession(await wallet.login({ email: address, password }), address, remember);
+    },
+    // The password change of an e-mail account (POST wallet/email/password): the current password confirms it instead of
+    // a passkey, every passphrase slot is re-wrapped and the login proof replaced in one step. The package needs the
+    // address for the current sign-in parameters; it is the one of the session, or the one typed after a reload (the
+    // device keeps none).
+    changeEmailPassword: async (
+      session: OpenPasskey,
+      address: string,
+      currentPassword: string,
+      newPassword: string,
+    ): Promise<void> => {
+      const password = session.password;
+      if (!password || !session.email) throw new Error('The wallet is not an e-mail wallet');
+      const wallet = await emailWallet();
+      await wallet.changePassword({ wallet: password, email: address, currentPassword, newPassword });
+      renewWalletsAfterChange(session, password);
     },
     // The imported seeds of a password session after its password key changed (a password change) or came back (the
     // password entered on the imports screen after a device unlock); undefined while the key is not in memory.
@@ -579,11 +823,13 @@ export function createWalletClient() {
     exportMnemonic: (session: OpenPasskey) => auth.exportMnemonic(credentialBytesOf(session)),
     diagnostics: (session: OpenPasskey, payload: DiagnosticPayload) => api.diagnostics(payload, session.token),
     // Prepare, verify, confirm, sign and submit run inside the SDK; the seed never leaves this ring. Every payment it
-    // signs passes the passkey gate first (transactionGate), which follows wallet-api's transactionPasskeyConfirmation.
-    bitcoinSend: (session: OpenPasskey, keys: KeyRing) => gatedSend(session, { api, keys, token: session.token }),
+    // signs passes the gate first (transactionGate), which follows wallet-api's transactionPasskeyConfirmation: the
+    // session's passkey, or the wallet password of an e-mail session.
+    bitcoinSend: (session: OpenPasskey, keys: KeyRing): WalletBitcoinSend =>
+      gatedSend(session, { api, keys, token: session.token }),
     // The same send for an opened import: its own ring, its own BIP-84 addresses (the caller passes them), and the
-    // wider key search an existing wallet may need. The gate is the session's passkey, as for the wallet's own seed.
-    importSend: (session: OpenPasskey, opened: OpenedImportedWallet) =>
+    // wider key search an existing wallet may need. The gate is the session's, as for the wallet's own seed.
+    importSend: (session: OpenPasskey, opened: OpenedImportedWallet): WalletBitcoinSend =>
       gatedSend(session, { api, keys: opened.keys, token: session.token, scan: IMPORT_SEND_SCAN }),
     // Signs out: wallet-api ends this session, so its token is refused from then on.
     logout: (session: OpenPasskey) => api.logout(session.token),

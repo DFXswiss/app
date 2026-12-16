@@ -54,6 +54,7 @@ import { PrivateAssetHint } from '../components/private-asset-hint';
 import { QuoteErrorHint } from '../components/quote-error-hint';
 import { QuoteRequestError, SESSION_EXPIRED_ERROR } from '../components/quote-request-error';
 import { SanctionHint } from '../components/sanction-hint';
+import { FeatureFlags } from '../config/feature-flags';
 import { addressLabel } from '../config/labels';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { useLayoutContext } from '../contexts/layout.context';
@@ -64,6 +65,7 @@ import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useWalletContext } from '../contexts/wallet.context';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useBlockchain } from '../hooks/blockchain.hook';
+import { BuyEstimate, isEstimateQuoteError, useBuyEstimate } from '../hooks/buy-estimate.hook';
 import useDebounce from '../hooks/debounce.hook';
 import { useAddressGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
@@ -146,6 +148,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   const { logout } = useSessionContext();
   const { session } = useAuthContext();
   const { currencies, receiveFor, confirmFor } = useBuy();
+  const { receiveEstimate } = useBuyEstimate();
   const { currencies: fiatCurrencies } = useFiatContext();
   const { toSymbol } = useFiat();
   const { assets, assetsLoading, getAssets } = useAssetContext();
@@ -202,6 +205,9 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
     identity: number | undefined;
     isFinalQuote: boolean;
   }>();
+  // The price of a quote the API refused until the customer is verified (switch buyPriceEstimate): display only,
+  // never confirmable, and only for the account it was loaded for.
+  const [estimateState, setEstimateState] = useState<{ info: BuyEstimate; identity: number | undefined }>();
   const [customAmountError, setCustomAmountError] = useState<string>();
   const [errorMessage, setErrorMessage] = useState<string>();
   const [personalIbanProviderUnavailable, setPersonalIbanProviderUnavailable] = useState<{
@@ -290,6 +296,9 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   const paymentInfoPaymentMethod = activePaymentInfoState?.paymentMethod;
   const sentPersonalIbanProvider = activePaymentInfoState?.sentProvider;
   const isQuoteFinal = activePaymentInfoState?.isFinalQuote === true;
+  const activeEstimate = estimateState !== undefined && estimateState.identity === customerIdentity ? estimateState.info : undefined;
+  // The price the form shows: the standard estimate of a quote refused until verification, else the account's quote.
+  const shownQuote: Buy | BuyEstimate | undefined = activeEstimate ?? paymentInfo;
 
   // Live-input generation: bumps immediately when form inputs or selector change so stale
   // debounced responses and confirm actions never commit against a newer form state (B4).
@@ -456,8 +465,8 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
     previousAmountRef.current = selectedAmount;
 
     const requiresUpdate =
-      selectedAmount !== paymentInfo?.amount?.toString() ||
-      selectedCurrency?.name !== paymentInfo?.currency.name ||
+      selectedAmount !== shownQuote?.amount?.toString() ||
+      selectedCurrency?.name !== shownQuote?.currency.name ||
       selectedPaymentMethod !== validatedData?.paymentMethod;
 
     const hasSpendData = selectedAmount && selectedCurrency && selectedPaymentMethod;
@@ -488,8 +497,8 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
     }
     previousTargetAmountRef.current = selectedTargetAmount;
 
-    const isSameTargetAmount = selectedTargetAmount === paymentInfo?.estimatedAmount?.toString();
-    const requiresUpdate = !isSameTargetAmount || selectedAsset?.uniqueName !== paymentInfo?.asset?.uniqueName;
+    const isSameTargetAmount = selectedTargetAmount === shownQuote?.estimatedAmount?.toString();
+    const requiresUpdate = !isSameTargetAmount || selectedAsset?.uniqueName !== shownQuote?.asset?.uniqueName;
 
     const hasSpendData = selectedAmount && selectedCurrency && selectedPaymentMethod;
     const hasGetData = selectedTargetAmount && selectedAsset;
@@ -586,6 +595,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
     setKycError(undefined);
     setKycMessageOverride(undefined);
     setPaymentInfoState(undefined);
+    setEstimateState(undefined);
     setIsConfirming(false);
     setContinueWithoutPersonalIban(undefined);
     if (spendClearedByUserRef.current || targetClearedByUserRef.current) {
@@ -692,6 +702,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
 
     if (shouldWaitForApplicableExplicitCustomer || shouldWaitForPersonalIbanRows) {
       setPaymentInfoState(undefined);
+      setEstimateState(undefined);
       setErrorMessage(undefined);
       setKycError(undefined);
       setKycMessageOverride(undefined);
@@ -703,6 +714,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
 
     if (hasUnsupportedPersonalIbanRequest) {
       setPaymentInfoState(undefined);
+      setEstimateState(undefined);
       setErrorMessage(translate('screens/payment', 'The requested personal IBAN provider is not recognized.'));
       setIsLoading(undefined);
       return () => {
@@ -716,10 +728,60 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
       ...(requestPersonalIbanProvider !== undefined ? { personalIbanProvider: requestPersonalIbanProvider } : {}),
     };
 
+    // Writes the calculated opposite amount of a quote into the form. It is no customer edit, so the
+    // signature effect must not take it as a new request.
+    const requested = debouncedValidatedData;
+    function synchronizeForm(quote: { amount: number; estimatedAmount: number }) {
+      const synchronizedAmount =
+        requested.sideToUpdate === Side.SPEND ? quote.amount.toString() : requested.amount?.toString();
+      const synchronizedTargetAmount =
+        requested.sideToUpdate === Side.GET ? quote.estimatedAmount.toString() : requested.targetAmount?.toString();
+      pendingFormSynchronization.current = quoteRequestSignature({
+        amount: synchronizedAmount,
+        targetAmount: synchronizedTargetAmount,
+        currencyName: requested.currency.name,
+        assetUniqueName: requested.asset.uniqueName,
+        paymentMethod: requested.paymentMethod,
+        personalIbanProvider: data.personalIbanProvider,
+        customerIdentity: loadingCustomerIdentity,
+      });
+      if (requested.sideToUpdate === Side.SPEND) {
+        setVal('amount', quote.amount.toString());
+      } else {
+        setVal('targetAmount', quote.estimatedAmount.toString());
+      }
+    }
+
+    // The account's quote was refused until verification: show the price of the same request with the
+    // standard fee. Display only - a failed estimate shows no price, only the notice (never the account's own fee).
+    function loadEstimate() {
+      receiveEstimate({
+        currency: data.currency,
+        asset: data.asset,
+        amount: data.amount,
+        targetAmount: data.targetAmount,
+        paymentMethod: data.paymentMethod,
+      })
+        .then((estimate) => {
+          if (
+            !isRunning ||
+            generation !== quoteGeneration.current ||
+            customerIdentityRef.current !== loadingCustomerIdentity ||
+            spendClearedByUserRef.current ||
+            targetClearedByUserRef.current
+          )
+            return;
+          synchronizeForm(estimate);
+          setEstimateState({ info: estimate, identity: loadingCustomerIdentity });
+        })
+        .catch(() => undefined);
+    }
+
     setErrorMessage(undefined);
     setKycError(undefined);
     setKycMessageOverride(undefined);
     setPaymentInfoState(undefined);
+    setEstimateState(undefined);
     setIsLoading(debouncedValidatedData.sideToUpdate);
     receiveFor(data)
       .then((buy) => {
@@ -738,34 +800,19 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
           identity: loadingCustomerIdentity,
           isFinalQuote: false,
         });
+        // An answer refused until verification is never confirmed, so it needs no exact price: its price shows
+        // as the standard estimate, never with the account's own (possibly special) fee.
+        if (FeatureFlags.buyPriceEstimate && !isProvisionalApproval(buy) && isEstimateQuoteError(buy.error)) {
+          loadEstimate();
+          return;
+        }
         return receiveFor({ ...data, exactPrice: true });
       })
       .then((info) => {
         if (!isRunning || !info) return;
         if (spendClearedByUserRef.current || targetClearedByUserRef.current) return;
         if (generation !== quoteGeneration.current || customerIdentityRef.current !== loadingCustomerIdentity) return;
-        const synchronizedAmount =
-          debouncedValidatedData.sideToUpdate === Side.SPEND
-            ? info.amount.toString()
-            : debouncedValidatedData.amount?.toString();
-        const synchronizedTargetAmount =
-          debouncedValidatedData.sideToUpdate === Side.GET
-            ? info.estimatedAmount.toString()
-            : debouncedValidatedData.targetAmount?.toString();
-        pendingFormSynchronization.current = quoteRequestSignature({
-          amount: synchronizedAmount,
-          targetAmount: synchronizedTargetAmount,
-          currencyName: debouncedValidatedData.currency.name,
-          assetUniqueName: debouncedValidatedData.asset.uniqueName,
-          paymentMethod: debouncedValidatedData.paymentMethod,
-          personalIbanProvider: data.personalIbanProvider,
-          customerIdentity: loadingCustomerIdentity,
-        });
-        if (debouncedValidatedData.sideToUpdate === Side.SPEND) {
-          setVal('amount', info.amount.toString());
-        } else {
-          setVal('targetAmount', info.estimatedAmount.toString());
-        }
+        synchronizeForm(info);
         setPaymentInfoState({
           info,
           paymentMethod: data.paymentMethod,
@@ -812,6 +859,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
           setKycError(TransactionError.KYC_REQUIRED);
           setKycMessageOverride(translate('screens/payment', getPersonalIbanKycMessage()));
           setErrorMessage(undefined);
+          if (FeatureFlags.buyPriceEstimate) loadEstimate();
           return;
         }
         const personalIbanErrorText = personalIbanErrorApplies
@@ -832,6 +880,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
           if (kycErrorFromMessage) {
             setKycError(kycErrorFromMessage);
             setKycMessageOverride(undefined);
+            if (FeatureFlags.buyPriceEstimate && isEstimateQuoteError(kycErrorFromMessage)) loadEstimate();
           } else {
             setErrorMessage(error.message ?? 'Unknown error');
           }
@@ -1121,29 +1170,34 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   const isUnrecognizedBlocked =
     validatedData != null && isUnrecognizedPersonalIbanSelector(personalIbanSelector) && errorMessage != null;
 
+  const isHiddenPrivateAsset = selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private');
   const hasVisibleQuoteDisclosure =
-    paymentInfo != null &&
-    !kycError &&
+    paymentInfo != null && !kycError && !errorMessage && !customAmountError && !isHiddenPrivateAsset;
+  // A quote refused until verification still shows its price next to the notice (switch buyPriceEstimate).
+  const showsPriceEstimate =
+    FeatureFlags.buyPriceEstimate &&
+    activeEstimate != null &&
+    isEstimateQuoteError(kycError) &&
     !errorMessage &&
     !customAmountError &&
-    !(selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private'));
+    !isHiddenPrivateAsset;
+  const disclosedQuote = hasVisibleQuoteDisclosure ? paymentInfo : showsPriceEstimate ? activeEstimate : undefined;
 
-  const quoteDisclosure =
-    hasVisibleQuoteDisclosure && paymentInfo ? (
-      <ExchangeRate
-        exchangeRate={paymentInfo.exchangeRate}
-        rate={paymentInfo.rate}
-        fees={paymentInfo.fees}
-        feeCurrency={paymentInfo.currency}
-        from={paymentInfo.currency}
-        to={paymentInfo.asset}
-        steps={paymentInfo.priceSteps}
-        amountIn={paymentInfo.amount}
-        amountOut={paymentInfo.estimatedAmount}
-        type={TransactionType.BUY}
-        walletDesign={walletDesign}
-      />
-    ) : null;
+  const quoteDisclosure = disclosedQuote ? (
+    <ExchangeRate
+      exchangeRate={disclosedQuote.exchangeRate}
+      rate={disclosedQuote.rate}
+      fees={disclosedQuote.fees}
+      feeCurrency={disclosedQuote.currency}
+      from={disclosedQuote.currency}
+      to={disclosedQuote.asset}
+      steps={disclosedQuote.priceSteps}
+      amountIn={disclosedQuote.amount}
+      amountOut={disclosedQuote.estimatedAmount}
+      type={TransactionType.BUY}
+      walletDesign={walletDesign}
+    />
+  ) : null;
 
   return (
     <>
@@ -1200,7 +1254,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
 
                   <StyledVerticalStack gap={2} full className="dfx-wallet-amount-row">
                     <h2 className="text-dfxGray-700">
-                      {translate('screens/buy', paymentInfo?.rate === 1 ? 'You get' : 'You get about')}
+                      {translate('screens/buy', shownQuote?.rate === 1 ? 'You get' : 'You get about')}
                     </h2>
                     <StyledHorizontalStack gap={1}>
                       <div className="flex-[3_1_9rem]">
@@ -1258,6 +1312,8 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
                   </StyledVerticalStack>
                 ) : (
                   <>
+                    {showsPriceEstimate && !walletDesign && quoteDisclosure}
+
                     {kycError && (
                       <QuoteErrorHint
                         type={TransactionType.BUY}

@@ -30,7 +30,11 @@ interface PasskeyWelcomeProps {
   onBack: () => void;
   // Translation key of a rejection of this name by the wallet package; the parent clears it on a name change.
   nameError?: string;
+  // Only while wallet-api offers the e-mail account (feature emailPasswordLogin): creates the wallet with an e-mail address and a password instead.
+  onEmail?: () => void;
 }
+
+export const PASSKEY_WELCOME_EMAIL = 'Use e-mail and password instead';
 
 export default function PasskeyWelcome({
   name,
@@ -38,6 +42,7 @@ export default function PasskeyWelcome({
   onCreate,
   onBack,
   nameError,
+  onEmail,
 }: PasskeyWelcomeProps): JSX.Element {
   const { translate, language } = useSettingsContext();
   const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
@@ -71,7 +76,13 @@ export default function PasskeyWelcome({
     <PasskeyFlowFrame
       variant="signup"
       back={{ label: t('Back'), onClick: onBack }}
-      actions={<PasskeyFlowButton tone="primary" icon label={t(PASSKEY_CREATE_WALLET)} onClick={submit} />}
+      actions={
+        <>
+          <PasskeyFlowButton tone="primary" icon label={t(PASSKEY_CREATE_WALLET)} onClick={submit} />
+          {/* Only while wallet-api offers the e-mail account: an alternative path, not a way back. */}
+          {onEmail ? <PasskeyFlowButton tone="secondary" label={t(PASSKEY_WELCOME_EMAIL)} onClick={onEmail} /> : null}
+        </>
+      }
     >
       <PasskeyMiniCard testId="passkey-welcome-card" idPrefix="dfxwelcome" walletLabel={t('Wallet')} name={preview} />
 
