@@ -186,7 +186,9 @@ describe('navigation rule', () => {
     // passkey sheet: the X before the title
     const sheet = source('components/home/wallet/passkey-sheet.tsx');
     expect(sheet.indexOf("'Close')}")).toBeGreaterThan(-1);
-    expect(sheet.indexOf("'Close')}")).toBeLessThan(sheet.indexOf('id="passkey-sheet-title"'));
+    // the title carries an id of its own per sheet (useId), so a sheet over another keeps its own name
+    expect(sheet.indexOf('id={titleId}')).toBeGreaterThan(-1);
+    expect(sheet.indexOf("'Close')}")).toBeLessThan(sheet.indexOf('id={titleId}'));
     // passkey sign-in frame: the step's way back before its content
     const frame = source('components/home/wallet/passkey-login-frame.tsx');
     expect(frame.indexOf('data-testid="passkey-flow-back"')).toBeGreaterThan(-1);

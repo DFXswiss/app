@@ -47,7 +47,7 @@ describe('PasskeyWelcome', () => {
     render(<Harness initial="DFX Wallet 2026-11-28 09:05" />);
     const custody = screen.getByTestId('passkey-welcome-custody');
     expect(custody).toHaveTextContent('You alone hold your bitcoin. DFX can neither access it nor restore it.');
-    expect(custody).toHaveTextContent('You can find your 12 recovery words at any time under Settings → Security.');
+    expect(custody).toHaveTextContent('You can find your 12 recovery words at any time under Settings → Export.');
     const link = screen.getByRole('link', { name: 'How to open your wallet with your 12 words, without DFX' });
     expect(link).toHaveAttribute('href', 'https://docs.dfx.swiss/en/wallet-exit.html');
     expect(link).toHaveAttribute('target', '_blank');

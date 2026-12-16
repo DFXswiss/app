@@ -63,6 +63,7 @@ import {
   PASSKEY_WRONG_HOST,
   walletEnvForHost,
 } from './passkey-host';
+import { COPY_FAILED, writeClipboard } from './passkey-copy';
 import { PASSKEY_ERROR_FALLBACK, passkeyErrorCode, passkeyLoginErrorText } from './passkey-error-text';
 import { passkeyOnOpen } from './passkey-opening';
 import {
@@ -93,7 +94,7 @@ import {
   subscribeWalletLockReason,
   type WalletLockReason,
 } from './passkey-lock';
-import { WALLET_ROOT } from './passkey-wallet-routes';
+import { isWalletArea, WALLET_ROOT } from './passkey-wallet-routes';
 import { walletTxPath } from './passkey-bitcoin';
 
 type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere' | 'password-set' | 'password-unlock';
@@ -206,30 +207,9 @@ function pageUrl(invite?: string): string {
   return url.toString();
 }
 
-async function copyPageUrl(invite?: string): Promise<boolean> {
-  const url = pageUrl(invite);
-  const clipboard = navigator.clipboard;
-  if (clipboard && typeof clipboard.writeText === 'function') {
-    try {
-      await clipboard.writeText(url);
-      return true;
-    } catch {
-      void 0;
-    }
-  }
-  const textarea = document.createElement('textarea');
-  textarea.value = url;
-  textarea.setAttribute('readonly', '');
-  textarea.style.position = 'fixed';
-  textarea.style.top = '0';
-  textarea.style.left = '-9999px';
-  document.body.appendChild(textarea);
-  try {
-    textarea.select();
-    return document.execCommand('copy');
-  } finally {
-    textarea.remove();
-  }
+// The copy of the wallet's copy controls (passkey-copy.ts): the clipboard, else the copy by selection.
+function copyPageUrl(invite?: string): Promise<boolean> {
+  return writeClipboard(pageUrl(invite));
 }
 
 const FLOW_TITLE = 'text-center text-lg font-bold leading-[1.3] text-dfxBlue-800';
@@ -249,6 +229,7 @@ export default function ConnectPasskey(
   const { navigate } = useNavigation();
   const { txid } = useParams();
   const location = useLocation();
+  const onWalletPage = isWalletArea(location.pathname);
   const handOff = location.state as { payment?: unknown } | null;
   // A tap on a payment that wallet-api still sends or could not send (its row in the history) opens its Bitcoin
   // transaction page (sending status, Cancel payment), also when the merged history resolves its id (wallet-api
@@ -285,6 +266,8 @@ export default function ConnectPasskey(
   const [entry, setEntry] = useState<CeremonyEntry>('login');
   const [sheetError, setSheetError] = useState<string>();
   const [copied, setCopied] = useState(false);
+  // Copy link was refused by the browser: said in the line above the buttons until the next copy.
+  const [copyFailed, setCopyFailed] = useState(false);
   const [walletName, setWalletName] = useState('');
   const [walletNameError, setWalletNameError] = useState<string>();
   const [passwordBusy, setPasswordBusy] = useState(false);
@@ -924,11 +907,16 @@ export default function ConnectPasskey(
   }
 
   async function onCopyLink(): Promise<void> {
-    try {
-      if (await copyPageUrl(invite)) markCopied();
-    } catch {
+    const ok = await copyPageUrl(invite);
+    setCopyFailed(!ok);
+    if (ok) {
+      markCopied();
       return;
     }
+    // A refused copy right after a successful one must not keep saying Copied.
+    if (copiedTimer.current !== undefined) clearTimeout(copiedTimer.current);
+    copiedTimer.current = undefined;
+    setCopied(false);
   }
 
   // Close and Cancel abandon the ceremony while this screen is still mounted. The parent may keep it
@@ -945,6 +933,30 @@ export default function ConnectPasskey(
   function closeButton(ceremony: boolean): JSX.Element | null {
     if (!ceremony) return null;
     return <PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Cancel')} onClick={cancel} />;
+  }
+
+  // The way back at the top left of a sign-in screen after the login card (CONTRIBUTING.md, "Navigation: the way back"):
+  // a dismissed, failed or refused step returns to the wallet's login card, in place. It does not start the wallet over:
+  // a new start runs the restore of a kept session again, which would show the same card again (another tab still
+  // holding the wallet, or the same failure of the restore). Only on a wallet page: it shows no app header, while
+  // elsewhere (/login) the arrow of the header is the way back. A platform the wallet cannot use (system too old, wrong
+  // host, blocked, in-app browser) has none: it shows on every wallet page, so the login card or a parent wallet page
+  // would show it again, and a way out of the wallet into the main app needs the owner's decision ("The wallet is a
+  // product of its own"); it is a listed exception.
+  function backToLoginCard(): void {
+    // as a fresh screen: a dismissed prompt after the next Log in shows the choice, not the unknown-passkey card again
+    unknownOfferedRef.current = false;
+    dropLockedSession();
+    setPasswordError(undefined);
+    setPasswordNotice(undefined);
+    setSheetError(undefined);
+    setEntry('login');
+    setView('idle');
+  }
+
+  function signInBack(): { label: string; onClick: () => void } | undefined {
+    if (!onWalletPage) return undefined;
+    return { label: translate('general/actions', 'Back'), onClick: backToLoginCard };
   }
 
   function preparing(ceremony = true): JSX.Element {
@@ -1086,6 +1098,14 @@ export default function ConnectPasskey(
         {passkeyShowIosHint(navigator.userAgent) ? (
           <p className={FLOW_COPY}>{translate('screens/home', PASSKEY_IN_APP_IOS)}</p>
         ) : null}
+        {/* Copy link said for screen readers too, and a refused copy said at all (DFXswiss/app#2111). */}
+        <p aria-live="polite" data-testid="passkey-copy-link-status" className={FLOW_COPY}>
+          {copied
+            ? translate('screens/home', PASSKEY_LINK_COPIED)
+            : copyFailed
+              ? translate('screens/home', COPY_FAILED)
+              : ''}
+        </p>
       </PasskeyFlowFrame>
     );
   }
@@ -1116,12 +1136,14 @@ export default function ConnectPasskey(
   }
 
   // Another tab holds the wallet. "Use here" takes it over (the other tab locks itself) and starts the
-  // ceremony that was asked for; the way back of the header (outside the wallet pages) leaves it to the other tab. A second tab that would reopen the session a reload kept (walletReload) shows this
-  // view as well: Use here then signs in with the passkey, so each tab holds a session of its own.
+  // ceremony that was asked for; the way back (of the header, or on a wallet page at the top left of the screen) leaves
+  // it to the other tab. A second tab that would reopen the session a reload kept (walletReload) shows this view as
+  // well: Use here then signs in with the passkey, so each tab holds a session of its own.
   if (view === 'elsewhere') {
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1145,6 +1167,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1190,6 +1213,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1220,6 +1244,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
