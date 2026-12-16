@@ -2072,7 +2072,8 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
 - Payment confirmation (wallet-api#176, packages#358, packages#356): where a passkey account confirms a payment with
   its passkey, an e-mail account has none (`transactionConfirmation` and `deviceConfirmation` of `@dfx.swiss/wallet`
   answer `credential-required`). So wherever the transaction gate of DFXswiss/app#2035 asks a passkey session for its
-  passkey (a send from the desk or an imported wallet, a sale, the replacement that cancels a payment: every
+  passkey (a send from the desk or an imported wallet, a sale, the replacement that cancels a payment, the speed-up of
+  an outgoing or an incoming payment: every
   `BitcoinSend` of `wallet-client.ts`), an e-mail session gets the password gate instead (owner decision of
   2026-12-15): `transactionGate` gives it `emailTransactionGate`, and it never reaches the passkey ceremony. That gate
   reads wallet-api's feature `transactionPasskeyConfirmation` for each payment from the same state as the passkey gate

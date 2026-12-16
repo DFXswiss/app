@@ -150,7 +150,7 @@ und **Sign out**; Passkey-Einträge wie **Use another passkey** und **Block pass
 ![Entsperren nach dem Neuladen der Seite](../screenshots/baseline/passkey-email.spec.ts-passkey-email-reload-unlock-chromium-linux.png)
 
 Wo eine Wallet mit Passkey jede Zahlung mit ihrem Passkey bestätigt (Senden, Senden aus einer importierten Wallet,
-Verkaufen und Stornieren einer Zahlung), bestätigt eine Wallet mit E-Mail und Passwort mit ihrem Passwort; nach einem
+Verkaufen, Stornieren und Beschleunigen einer Zahlung), bestätigt eine Wallet mit E-Mail und Passwort mit ihrem Passwort; nach einem
 Passkey fragt sie nie. Das gilt nur, solange der Wallet-Server die Bestätigung von Zahlungen anbietet (seine Funktion
 `transactionPasskeyConfirmation`). Ohne sie geht die Zahlung wie bisher ohne Abfrage hinaus. Kann die Wallet gerade
 nicht lesen, ob der Server die Bestätigung verlangt, sendet sie nichts und zeigt **The payment cannot be confirmed right
@@ -365,7 +365,7 @@ Transaktion, die eine eingehende Zahlung beschleunigt), liest sie aus der Zahlun
 Konfiguration ändert nicht, wie eine angezeigte Zahlung heisst. Ist der Schalter bei wallet-api aus, meldet wallet-api
 davon nichts, und alles sieht aus wie ohne diese Funktion.
 Eine Transaktion, die noch in keinem Block ist, kannst du
-beschleunigen, für eine Passkey-Wallet und eine Passwort-Wallet gleich:
+beschleunigen, für eine Passkey-Wallet, eine Passwort-Wallet und eine Wallet mit E-Mail und Passwort gleich:
 
 - **Eigene ausgehende Zahlung:** Die Wallet sendet die Zahlung noch einmal mit höherer Netzwerkgebühr
   (Replace-by-Fee). Empfänger und Betrag bleiben gleich; nur eine der beiden Transaktionen kann bestätigt werden.
@@ -405,10 +405,14 @@ signiert und sendet (**Sending the speed-up…**): das Gerät signiert nie mehr 
 wallet-api inzwischen andere Zahlen vor (auch eine höhere Gebühr), zeigt die Prüfung sie zuerst an (**The figures of the speed-up changed. Check
 them and confirm again.**). Solange wallet-api sein Merkmal `transactionPasskeyConfirmation` eingeschaltet hat,
 bestätigst du die Beschleunigung nach **Speed up** und vor dem Signieren mit deinem Passkey, genau wie eine Zahlung oder
-eine Stornierung, bei einer Passwort-Wallet ebenso mit dem Passkey allein; die Vorbereitungen der Prüfung fragen nie nach
-dem Passkey. Brichst du die Abfrage ab, steht **Not confirmed with your passkey. Nothing was sent.** an der Stelle der
-Prüfung, kann der Passkey nicht bestätigen, **Your passkey could not confirm this. Nothing was sent. Please try again.**;
-in beiden Fällen ist die vorbereitete Beschleunigung freigegeben und nichts signiert. **Try again** nach einem
+eine Stornierung, bei einer Passwort-Wallet ebenso mit dem Passkey allein; eine Wallet mit E-Mail und Passwort hat keinen
+Passkey und bestätigt mit ihrem Passwort (**Enter the password of your wallet to confirm this payment.**, wie oben). Die
+Vorbereitungen der Prüfung fragen nie nach einer Bestätigung. Brichst du die Passkey-Abfrage ab, steht **Not confirmed
+with your passkey. Nothing was sent.** an der Stelle der Prüfung, kann der Passkey nicht bestätigen, **Your passkey could
+not confirm this. Nothing was sent. Please try again.**; brichst du die Passwortabfrage ab, steht **The payment was not
+confirmed. Nothing was sent.**, wird die Bestätigung mit dem Passwort abgelehnt, **The payment could not be confirmed.
+Nothing was sent. Please try again.**; in allen Fällen ist die vorbereitete Beschleunigung freigegeben und nichts
+signiert. **Try again** nach einem
 Einreichen ohne Antwort reicht dieselbe signierte Beschleunigung mit derselben Bestätigung ein, ohne neue Abfrage.
 **Keep as it is** schliesst die Prüfung und gibt die vorbereitete Beschleunigung frei; ebenso,
 wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The speed-up may have been sent. Try again
