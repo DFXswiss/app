@@ -240,9 +240,12 @@ async function newWallet(
     expect(await keptEntry(page)).toBeUndefined();
     expect(await keptDisplay(page)).toBeUndefined();
     expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.reload.v1'))).toBeNull();
+    const signIns = countPasskeySignIns(page);
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    expect(await keptEntry(page)).toBeUndefined();
+    expect(signIns()).toBe(0);
     expect(secrets).toEqual([]);
     await expectWalletApiSideOff('walletReload', ENV);
   } else if (!secret) {
@@ -251,9 +254,13 @@ async function newWallet(
     await expect.poll(() => secrets.map((answer) => answer.status), { timeout: 30_000 }).toContain(403);
     expect(secrets.filter((answer) => answer.status === 200)).toEqual([]);
     expect(await keptDisplay(page)).toBeUndefined();
+    expect(await keptEntry(page)).toBeUndefined();
+    const signIns = countPasskeySignIns(page);
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    expect(await keptEntry(page)).toBeUndefined();
+    expect(signIns()).toBe(0);
     await expectWalletApiSideOff('walletReload', ENV);
   }
   return { origin, accountId: account!.wallet_account_id, address, on: app && secret };
@@ -368,10 +375,12 @@ async function newPasswordWallet(page: Page, name: string): Promise<{ accountId:
   if (!reload) {
     expect(await keptEntry(page)).toBeUndefined();
     expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.reload.v1'))).toBeNull();
+    const signIns = countPasskeySignIns(page);
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     expect(await keptEntry(page)).toBeUndefined();
+    expect(signIns()).toBe(0);
   }
   return { accountId: account!.wallet_account_id, on: reload };
 }

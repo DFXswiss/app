@@ -796,8 +796,14 @@ test.describe('Passkey wallet with wallet-api', () => {
       // Longer than a step of the live case may take: the open wallet loads nothing by itself.
       await page.waitForTimeout(20_000);
       await expect(payment).toHaveCount(0);
-      await reloadUntilShown(page, payment);
-      if (!appLive) expect(streams, 'requests for the event stream').toEqual([]);
+      await reloadUntilShown(page, payment.filter({ hasText: form.pending }));
+      // Confirmed once it is in a block, again only after the visitor reloads the data.
+      await mineBlocks(1);
+      await waitForChainTip(await blockCount());
+      await reloadUntilShown(page, payment.filter({ hasNotText: form.pending }));
+      // Either switch off: the wallet never asks for the stream (passkey-live.ts asks only while walletLiveUpdates is
+      // on and wallet-api's config offers liveUpdates).
+      expect(streams, 'requests for the event stream').toEqual([]);
       // wallet-api's feature off: it refuses the stream route itself.
       if (!apiLive) await expectWalletFeatureDisabled([{ method: 'GET', path: '/v1/wallet/events' }], 'loc');
       return;
@@ -872,7 +878,6 @@ test.describe('Passkey wallet with wallet-api', () => {
     const walletFeatures = await walletApiFeatures();
     const portfolioHistoryOn = followWalletApiFeature(walletFeatures, 'portfolioHistory');
     const assetListOn = followWalletApiFeature(walletFeatures, 'assetList');
-    const portfolioShown = portfolioHistoryOn && assetListOn;
     // The history (merged or Bitcoin) and the form of its links follow their switches (fixtures/history-form.ts).
     const form = await historyForm();
     const history = page.getByRole('region', { name: 'History' });
@@ -895,36 +900,44 @@ test.describe('Passkey wallet with wallet-api', () => {
     // and the asset row.
     const txid = await payTo(address, 100_000);
     await reloadUntilShown(page, received.filter({ hasText: form.pending }));
-    if (portfolioShown) {
-      // Until the next run of the job the portfolio of the new account says "Syncing…"; the visitor reloads the data.
-      await reloadUntilShown(page, totalChf);
-      await expect(received.filter({ hasText: form.pending })).toBeVisible();
-      await expect(chart('1W', /CHF 72\.51/)).toBeVisible({ timeout: 30_000 });
-      await expect(chart('1W', /CHF 72\.51/)).toHaveAttribute('data-state', 'synced');
-      await expect(assetRows).toHaveCount(1);
-      await expect(btcRow.filter({ hasText: /CHF\s?72\.51/ })).toBeVisible();
-      await expect(btcRow).toHaveAttribute('data-state', 'synced');
-      await expect(page.getByTestId('passkey-portfolio-note')).toHaveCount(0);
-      expect(await holdings()).toEqual([
-        { asset_id: 'BitcoinRegtest:BTC', state: 'synced', balance: '100000', value_chf: 72.51 },
-      ]);
-    } else if (!portfolioHistoryOn) {
-      // The loc wallet-api has portfolioHistory off: the desk shows its balance as before, without the portfolio's chart
-      // and asset list (passkey-portfolio.spec.ts proves that it asks wallet-api for none of them).
-      await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 30_000 });
-      await expect(assets).toHaveCount(0);
-      await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
-    } else {
-      // The portfolio shows, the loc wallet-api has assetList off (as passkey-portfolio.spec.ts, paidWallet): the desk
-      // still shows its balance and no asset list; the absence counts only once wallet-api refused the registry (403),
-      // so the desk had its answer.
+    // The loc wallet-api has portfolioHistory off: the desk shows its total with the earlier balance chart, no chart of
+    // the portfolio and no asset list, and asks wallet-api for neither the portfolio nor the asset registry.
+    const expectNoPortfolio = async () => {
       await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance/ }));
+      await reloadUntilShown(page, page.getByRole('img', { name: /^Balance over / }));
+      await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
+      await expect(assets).toHaveCount(0);
+      expect(portfolioAnswers, 'answers of the portfolio and the asset registry').toEqual([]);
+    };
+    // The portfolio shows, the loc wallet-api has assetList off (as passkey-portfolio.spec.ts, paidWallet): no asset
+    // list; the absence counts only once wallet-api refused the registry (403), so the desk had its answer.
+    const expectNoAssetList = async () => {
       const registryRefused = () =>
         portfolioAnswers.some((answer) => /\/v1\/wallet\/assets/.test(answer.path) && answer.status === 403);
       await expect
         .poll(registryRefused, { timeout: 60_000, message: 'wallet-api refuses the asset registry' })
         .toBe(true);
       await expect(assetRows).toHaveCount(0);
+    };
+    if (portfolioHistoryOn) {
+      // Until the next run of the job the portfolio of the new account says "Syncing…"; the visitor reloads the data.
+      await reloadUntilShown(page, totalChf);
+      await expect(received.filter({ hasText: form.pending })).toBeVisible();
+      await expect(chart('1W', /CHF 72\.51/)).toBeVisible({ timeout: 30_000 });
+      await expect(chart('1W', /CHF 72\.51/)).toHaveAttribute('data-state', 'synced');
+      if (assetListOn) {
+        await expect(assetRows).toHaveCount(1);
+        await expect(btcRow.filter({ hasText: /CHF\s?72\.51/ })).toBeVisible();
+        await expect(btcRow).toHaveAttribute('data-state', 'synced');
+      } else {
+        await expectNoAssetList();
+      }
+      await expect(page.getByTestId('passkey-portfolio-note')).toHaveCount(0);
+      expect(await holdings()).toEqual([
+        { asset_id: 'BitcoinRegtest:BTC', state: 'synced', balance: '100000', value_chf: 72.51 },
+      ]);
+    } else {
+      await expectNoPortfolio();
     }
 
     // Its transaction page while it is unconfirmed, under the link form of the run: the Bitcoin page says it is not yet
@@ -975,13 +988,18 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.getByRole('button', { name: 'Back' }).click();
     await expectDesk(page);
 
-    // Everything below is the portfolio's: its total, chart and asset row in another currency and period, and its
-    // values while the price source fails. Without the portfolio (a switch above off) there is none of it.
-    if (!portfolioShown) return;
+    // Everything below is the portfolio's: its total, chart and (with assetList) asset row in another currency and
+    // period, and its values while the price source fails. Without portfolioHistory there is none of it: the desk still
+    // shows the earlier balance and asks for no portfolio.
+    if (!portfolioHistoryOn) return expectNoPortfolio();
     await expect(totalChf).toBeVisible();
     await expect(chart('1W', /CHF 72\.51/)).toBeVisible({ timeout: 30_000 });
-    await expect(assetRows).toHaveCount(1);
-    await expect(btcRow.filter({ hasText: /CHF\s?72\.51/ })).toBeVisible();
+    if (assetListOn) {
+      await expect(assetRows).toHaveCount(1);
+      await expect(btcRow.filter({ hasText: /CHF\s?72\.51/ })).toBeVisible();
+    } else {
+      await expect(assetRows).toHaveCount(0);
+    }
     expect(await holdings()).toEqual([
       { asset_id: 'BitcoinRegtest:BTC', state: 'synced', balance: '100000', value_chf: 72.51 },
     ]);
@@ -992,7 +1010,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.getByRole('group', { name: 'Currency' }).getByRole('button', { name: 'EUR', exact: true }).click();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
-    await expect(btcRow.filter({ hasText: /€\s?77\.81/ })).toBeVisible({ timeout: 30_000 });
+    if (assetListOn) await expect(btcRow.filter({ hasText: /€\s?77\.81/ })).toBeVisible({ timeout: 30_000 });
     await expect(chart('1W', /€\s?77\.81/)).toBeVisible({ timeout: 30_000 });
 
     // The chart is the account's value history of the chosen period, valued with the price series the sync service
@@ -1068,7 +1086,7 @@ test.describe('Passkey wallet with wallet-api', () => {
         await setPriceMockMode(mode);
         quoteError = await waitForSyncJobError('price-quotes', quoteError);
         await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 77 \.81 €/ }));
-        await expect(btcRow.filter({ hasText: /€\s?77\.81/ })).toBeVisible();
+        if (assetListOn) await expect(btcRow.filter({ hasText: /€\s?77\.81/ })).toBeVisible();
         const prices = await walletApiGet('/v1/wallet/prices');
         expect(prices.status).toBe(200);
         expect((prices.body as { bitcoin: { eur: number } }).bitcoin.eur).toBe(77810.2);
@@ -1190,6 +1208,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       }
       await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
     }
+    // Off: fillSendAmount typed sats and found no BTC field and no unit button.
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
@@ -1710,6 +1729,7 @@ test.describe('Passkey wallet with wallet-api', () => {
         );
       } else {
         await expect(page.getByRole('button', { name: 'Create a new wallet' })).toHaveCount(0);
+        await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveCount(0);
       }
       await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     });
@@ -1740,6 +1760,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     if (!followSwitch('walletCreateOnError')) {
       await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Create a new wallet' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveCount(0);
       expect(await device.passkeys()).toHaveLength(0);
       return;
     }
@@ -2212,6 +2233,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     if (!followSwitch('ultra')) {
       await expectNoSettingsEntry(page, ['DFX Ultra']);
       await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, '/wallet/ultra');
+      // The wallet's error page with its way back to the wallet, no DFX Ultra page.
+      await expect(page.getByRole('button', { name: 'Back to wallet', exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('heading', { name: 'DFX Ultra' })).toHaveCount(0);
       await expectWalletApiSideOff('ultra', 'loc');
       return;
     }
@@ -2752,14 +2776,21 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   /**
    * The switch walletTradePages in the set of the run (fixtures/feature-switches.ts). While it is off the wallet's own
    * buy page is unreachable from the tile: Bank purchase signs in and hands off to the app's earlier /buy, as before
-   * (expectBuyOpen of fixtures/business-history.ts), so the wallet's own page shows no form. Returns whether the case
-   * goes on with the function.
+   * (expectBuyOpen of fixtures/business-history.ts), so the wallet's own page shows no form. With `signIns`, the DFX
+   * sign-ins (`POST /v1/auth`) the case recorded from its start, while no DFX session was open, the hand-off is also the
+   * wallet's one sign-in to DFX, with its own address: the receive address of index 0, which a new wallet signs in
+   * with. Returns whether the case goes on with the function.
    */
-  async function tradePagesOn(page: Page): Promise<boolean> {
+  async function tradePagesOn(page: Page, signIns?: readonly string[]): Promise<boolean> {
     if (followSwitch('walletTradePages')) return true;
-    await openReceiveAddress(page);
+    // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
+    const address = await openReceiveAddress(page);
     await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
     await expectBuyOpen(page, false);
+    if (signIns) {
+      await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
+      expect(signIns[0]).toBe(address);
+    }
     return false;
   }
 
@@ -2822,7 +2853,8 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     });
     await openWallet(page);
     await registerWallet(page, 'E2E trade wallet');
-    if (!(await tradePagesOn(page))) return;
+    // Off: the tile signs in with the same wallet address and hands off to the app's earlier /buy.
+    if (!(await tradePagesOn(page, signIns))) return;
     // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
     const address = await openReceiveAddress(page);
 
@@ -2926,7 +2958,8 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     });
     await openWallet(page);
     await registerPasswordWallet(page, 'E2E password trade wallet', PASSWORD_TRADE);
-    if (!(await tradePagesOn(page))) return;
+    // Off: the tile signs in with the same wallet address and hands off to the app's earlier /buy.
+    if (!(await tradePagesOn(page, signIns))) return;
     // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
     const address = await openReceiveAddress(page);
 
