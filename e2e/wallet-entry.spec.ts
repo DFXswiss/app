@@ -316,7 +316,12 @@ test.describe('/wallet passkey entry', () => {
 
     await back.click();
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-    await expect(page.getByTestId('passkey-flow-back')).toHaveCount(0);
+    // The login card's one control at the top left is "Back to DFX" (owner order of 2026-12-15: no page the customer
+    // cannot get out of), the second step out of the wallet.
+    const loginBack = page.getByTestId('passkey-flow-back');
+    await expect(loginBack.getByRole('button')).toHaveCount(1);
+    await expect(loginBack.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
     await expectWalletAddress(page);
   });
 
