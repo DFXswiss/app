@@ -4,6 +4,7 @@ jest.mock('src/dto/safe.dto', () => ({}));
 
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { JSX } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { ErrorHint } from '../components/error-hint';
 

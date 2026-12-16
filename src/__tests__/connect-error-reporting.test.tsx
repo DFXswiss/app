@@ -3,6 +3,7 @@ jest.mock('@dfx.swiss/react', () => ({ useUserContext: () => ({ user: mockUser }
 jest.mock('src/dto/safe.dto', () => ({}));
 
 import { render, screen, waitFor } from '@testing-library/react';
+import type { JSX } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { ConnectError, ConnectInstructions } from '../components/home/connect-shared';
 

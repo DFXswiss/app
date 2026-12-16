@@ -1,4 +1,5 @@
 import { StyledButton, StyledButtonColor } from '@dfx.swiss/react-components';
+import type { JSX } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useReportDisplayedError } from '../hooks/report-displayed-error.hook';
 import { findKnownRejection, KnownRejectionType } from '../util/known-rejections';

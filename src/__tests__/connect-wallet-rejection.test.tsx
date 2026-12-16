@@ -172,7 +172,7 @@ import { Blockchain } from '@dfx.swiss/react';
 import { WalletConnectionError as SolanaConnectionError, WalletSignMessageError } from '@solana/wallet-adapter-base';
 import { getDefaultNormalizer, render, screen, waitFor } from '@testing-library/react';
 import { WalletConnectionError as TronConnectionError } from '@tronweb3/tronwallet-abstract-adapter';
-import { createRef } from 'react';
+import { createRef, type JSX } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { UserRejectedRequestError } from 'viem';
 import ConnectMetaMask from '../components/home/wallet/connect-metamask';
