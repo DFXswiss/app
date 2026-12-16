@@ -25,13 +25,15 @@
  *   at the latest once the browser is back online), and the next load asks for the passkey before the password step
  *   (CONTRIBUTING.md, "Passkey on every opening": the reload proof, the limits of the browser, and the removal whose device
  *   part cannot run); with it off the entry stays and the next reload asks for the password.
- * The new tab cases (PW-RL-010) run with the switch off only: with it on, a new tab after the last one closed, the second
- * tab while one holds the wallet and a reopened tab of a password wallet not kept unlocked are the cases of
+ * The case of a new tab after the last one closed (PW-RL-010) runs with the switch off only: with it on, such a tab,
+ * the second tab while one holds the wallet and a reopened tab of a password wallet not kept unlocked are the cases of
  * passkey-open.spec.ts ("a closed and reopened tab asks for the passkey ...", "a new tab asks for the passkey ...", "a
- * reopened tab asks for the passkey first, then its password step follows"), for a PRF wallet and a kept password wallet;
- * those cases do not check the receive address or the page a new tab opens on. Playwright's clock alone empties the
- * navigation timing, which makes every load an opening, so a case that installs the clock before a reload uses
- * installClock of fixtures/passkey-open.ts, which keeps the real navigation timing.
+ * reopened tab asks for the passkey first, then its password step follows"), for a PRF wallet and a kept password wallet,
+ * and its case of a link into the wallet checks the page a new tab lands on (/wallet/receive). Not covered with the switch
+ * on: the same receive address after the passkey sign-in in a new tab, and the other-tab view for a password wallet not
+ * kept unlocked. Playwright's clock alone empties the navigation timing, which makes every load an opening, so a case
+ * that installs the clock before a reload uses installClock of fixtures/passkey-open.ts, which keeps the real navigation
+ * timing.
  *
  * Covered (scenario IDs of the passkey wallet catalogue, #1964): PW-RL-008 and PW-XI-001 (a reload, and a new load, of /wallet,
  * /wallet/receive, /wallet/receive/address, /wallet/send, /wallet/send/address, /wallet/buy, /wallet/sell and a
@@ -106,6 +108,7 @@ import {
 } from './fixtures/passkey-wallet';
 import {
   expectWalletApiRefuses,
+  KEEP_UNLOCKED,
   LOC_WALLET_API_URL,
   PASSWORD,
   PASSWORD_ENV,
@@ -501,10 +504,19 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
     await page.reload();
     await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30_000 });
     expect(signIns()).toBe(0);
+    // The unlock step proposes "Keep the wallet unlocked on this device" ticked (connect-passkey.tsx, rememberDevice),
+    // and the case leaves it so: from now on this device keeps the data key of the account.
+    await expect(page.getByLabel(KEEP_UNLOCKED)).toBeChecked();
     await submitPassword(page, PASSWORD);
     await expectOpenOn(page, '/wallet/send', PAGES[3].shows);
-    // Back to the desk inside the open page, as the customer goes there: a load of /wallet would be an opening with
-    // walletPasskeyOnOpen on (CONTRIBUTING.md, "Passkey on every opening"), which the case of the pages runs.
+    // The next load of this tab, a reload (no opening with walletPasskeyOnOpen on, CONTRIBUTING.md "Passkey on every
+    // opening"), opens the kept entry with the data key the device now keeps: the same page, no password step and no
+    // passkey ceremony (CONTRIBUTING.md, "Reload of the passkey wallet").
+    const reloadSignIns = countPasskeySignIns(page);
+    await page.reload();
+    await expectOpenOn(page, '/wallet/send', PAGES[3].shows);
+    expect(reloadSignIns()).toBe(0);
+    expect(signIns()).toBe(0);
     await backToDesk(page, 'Send');
     expect(await openReceiveAddress(page)).toBe(address);
   });
