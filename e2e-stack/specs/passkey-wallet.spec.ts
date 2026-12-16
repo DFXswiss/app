@@ -910,14 +910,15 @@ test.describe('Passkey wallet with wallet-api', () => {
       expect(portfolioAnswers, 'answers of the portfolio and the asset registry').toEqual([]);
     };
     // The portfolio shows, the loc wallet-api has assetList off (as passkey-portfolio.spec.ts, paidWallet): no asset
-    // list; the absence counts only once wallet-api refused the registry (403), so the desk had its answer.
+    // list at all, the region "Your assets" is not rendered (assetListShown of passkey-desk.tsx needs the registry); the
+    // absence counts only once wallet-api refused the registry (403), so the desk had its answer.
     const expectNoAssetList = async () => {
       const registryRefused = () =>
         portfolioAnswers.some((answer) => /\/v1\/wallet\/assets/.test(answer.path) && answer.status === 403);
       await expect
         .poll(registryRefused, { timeout: 60_000, message: 'wallet-api refuses the asset registry' })
         .toBe(true);
-      await expect(assetRows).toHaveCount(0);
+      await expect(assets).toHaveCount(0);
     };
     if (portfolioHistoryOn) {
       // Until the next run of the job the portfolio of the new account says "Syncing…"; the visitor reloads the data.
@@ -998,7 +999,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect(assetRows).toHaveCount(1);
       await expect(btcRow.filter({ hasText: /CHF\s?72\.51/ })).toBeVisible();
     } else {
-      await expect(assetRows).toHaveCount(0);
+      await expect(assets).toHaveCount(0);
     }
     expect(await holdings()).toEqual([
       { asset_id: 'BitcoinRegtest:BTC', state: 'synced', balance: '100000', value_chf: 72.51 },
