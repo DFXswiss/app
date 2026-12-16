@@ -477,6 +477,7 @@ import SellScreen, {
 } from 'src/screens/sell.screen';
 import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { PASSKEY_ERROR_FUNDS } from 'src/components/home/wallet/passkey-error-text';
+import { retryKeptPayment } from 'src/components/home/wallet/passkey-submit';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -2687,6 +2688,83 @@ describe('SellScreen', () => {
       expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
       expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent('This payment cannot be sent.');
       expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    });
+
+    // A confirmation wallet-api refused after a lost answer (packages#358): Try again asks for the outcome of the payment
+    // (retryKeptPayment, as passkeyResubmit runs it), never for a second submit. The resubmit runs the real retry against
+    // a sender whose outcome answers as wallet-api#176 does.
+    describe('a kept sale whose confirmation was refused after a lost answer', () => {
+      const lostThenRefused = {
+        code: 'submit-unknown',
+        prepared: { prepare: { prepareId: 'p-1' } },
+        signed: {},
+        confirmation: { challengeId: 'c' },
+        refusal: { code: 'TransactionConfirmationInvalid', userMessage: 'Not valid.', retryable: false },
+      };
+      const runRetry = (outcome: () => Promise<{ txid: string }>) => {
+        const sender = { outcome: jest.fn(outcome), submit: jest.fn(async () => Promise.reject(lostThenRefused)) };
+        mockResubmitTransaction.mockImplementation(
+          async (failure: never) => (await retryKeptPayment(sender, failure)).txid,
+        );
+        return sender;
+      };
+      const keepAndRetry = async () => {
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockRejectedValue(lostThenRefused);
+        renderWallet();
+        await flushQuote();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          await Promise.resolve();
+        });
+        expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent('The payment may have been sent.');
+        // wallet-api's sentence of the refusal ("Not valid.") is not shown while the outcome is unknown.
+        expect(screen.queryByText(/Not valid/)).not.toBeInTheDocument();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Try again' }).click();
+          await Promise.resolve();
+        });
+        await act(async () => undefined);
+      };
+
+      it('completes the sale when wallet-api queued the payment', async () => {
+        const sender = runRetry(async () => ({ txid: 'queued-txid' }));
+        await keepAndRetry();
+        expect(sender.outcome).toHaveBeenCalledWith('p-1');
+        expect(sender.submit).not.toHaveBeenCalled();
+        expect(screen.getByTestId('sell-completion')).toBeInTheDocument();
+        expect(screen.getByText('queued-txid')).toBeInTheDocument();
+      });
+
+      it.each([
+        [409, 'PaymentNotSubmitted', 'This payment was not sent. Nothing left your wallet.'],
+        [
+          410,
+          'PrepareExpired',
+          'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.',
+        ],
+        [404, 'PrepareNotFound', 'This payment is not known. Nothing left your wallet. Please start a new payment.'],
+      ])(
+        'drops the sale and shows wallet-api sentence when the outcome answers %s %s',
+        async (statusCode, code, text) => {
+          const sender = runRetry(async () =>
+            Promise.reject(Object.assign(new Error(code), { statusCode, code, userMessage: text, retryable: false })),
+          );
+          await keepAndRetry();
+          expect(sender.submit).not.toHaveBeenCalled();
+          expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+          expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent(text);
+          expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+        },
+      );
+
+      it('keeps the sale and its Try again when the outcome cannot be read', async () => {
+        const sender = runRetry(async () => Promise.reject(new Error('offline')));
+        await keepAndRetry();
+        expect(sender.submit).not.toHaveBeenCalled();
+        expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent('The payment may have been sent.');
+        expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      });
     });
 
     it('holds the wallet Back while a payment that may be on its way is kept', async () => {
