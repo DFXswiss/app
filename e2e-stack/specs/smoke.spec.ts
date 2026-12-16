@@ -9,9 +9,9 @@ import {
   testWallet,
   waitForRow,
 } from './fixtures';
-import { buildSwitch } from './fixtures/feature-switches';
+import { testSwitch } from './fixtures/feature-switches';
 
-const ROOT_LOGIN_REDIRECT = buildSwitch('loc', 'rootLoginRedirect');
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 function apiBase(): string {
   return process.env.E2E_API_URL ?? 'http://api:3000';
@@ -19,8 +19,9 @@ function apiBase(): string {
 
 /**
  * Smoke chain only — proves frontend, API, DB, signature login, and mail login work end to end.
- * Navigates only to `/` so the route registry claim in specs/registry/smoke.ts stays accurate;
- * later lanes own the rest of the route tree.
+ * Opens only `/`, which leads to `/login` without a session or `/account` with one while `rootLoginRedirect` is on.
+ * specs/registry/smoke.ts claims no route: auth.spec.ts owns `/`, other suites own the sign-in routes, and duplicate
+ * claims would make the route gate fail.
  */
 test.describe('e2e-stack smoke', () => {
   test('frontend loads, API assets, signature login, mail login', async ({ page }) => {

@@ -71,7 +71,7 @@ import {
   test,
 } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
-import { buildSwitch } from './fixtures/feature-switches';
+import { testSwitch } from './fixtures/feature-switches';
 import {
   createFakeHardwareKey,
   FakeHelperState,
@@ -92,7 +92,7 @@ import { loginStaffSwitchOff, switchOffStatus, useSwitchOffApi } from './fixture
 import type { HardwareKeyStaffWallet } from './fixtures/test-data';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
-const ROOT_LOGIN_REDIRECT = buildSwitch('loc', 'rootLoginRedirect');
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 // the WebAuthn cases need a secure context: the staff sign-in through the loopback forwarder (see the header)
 const SECURE_SIGN_IN = `${PASSKEY_PAGE_ORIGIN}/hardware-key?lang=en`;

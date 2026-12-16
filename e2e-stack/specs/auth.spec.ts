@@ -42,7 +42,7 @@ import {
 } from './fixtures';
 import { injectWallet, recordAuthAndErrorReports, USER_REJECTION, walletAnswers } from './fixtures/injected-wallet';
 import { cleanupCreatedData, createUser, e2eMail } from './fixtures/factories';
-import { buildSwitch, testSwitch } from './fixtures/feature-switches';
+import { testSwitch } from './fixtures/feature-switches';
 import {
   createInvitationWallet,
   expectInviteKey,
@@ -52,7 +52,7 @@ import {
 } from './fixtures/invitation';
 import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
-const ROOT_LOGIN_REDIRECT = buildSwitch('loc', 'rootLoginRedirect');
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 /** Parse a 6-digit verification code from a notification row (VerificationMail / EmailVerification). */
 function codeFromNotificationData(data: string): string {

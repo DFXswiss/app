@@ -23,11 +23,11 @@ import {
   withDb,
 } from './fixtures';
 import { cleanupCreatedData } from './fixtures/factories';
-import { buildSwitch } from './fixtures/feature-switches';
+import { testSwitch } from './fixtures/feature-switches';
 import type { TestRole } from './fixtures/auth';
 
 const PATH = '/support/debug';
-const ROOT_LOGIN_REDIRECT = buildSwitch('loc', 'rootLoginRedirect');
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 function isDebugRequest(url: string, method: string): boolean {
   return method === 'POST' && new URL(url).pathname.endsWith('/v1/support/debug');

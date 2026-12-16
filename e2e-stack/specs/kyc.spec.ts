@@ -25,9 +25,9 @@ import {
   withDb,
 } from './fixtures';
 import { proveStaffSession } from './fixtures/hardware-key-proof';
-import { buildSwitch } from './fixtures/feature-switches';
+import { testSwitch } from './fixtures/feature-switches';
 
-const ROOT_LOGIN_REDIRECT = buildSwitch('loc', 'rootLoginRedirect');
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 test.describe.configure({ mode: 'serial' });
 

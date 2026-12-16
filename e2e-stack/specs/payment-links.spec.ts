@@ -12,7 +12,7 @@
 
 import type { Page, Request } from '@playwright/test';
 import { ethers } from 'ethers';
-import { buildSwitch } from './fixtures/feature-switches';
+import { testSwitch } from './fixtures/feature-switches';
 import { emitWalletEvent, injectWallet, type WalletAnswer } from './fixtures/injected-wallet';
 import {
   apiDelete,
@@ -35,7 +35,7 @@ import {
   waitForRow,
 } from './fixtures';
 
-const ROOT_LOGIN_REDIRECT = buildSwitch('loc', 'rootLoginRedirect');
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 // ---------------------------------------------------------------------------
 // Types & helpers

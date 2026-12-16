@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixtures';
 
-const FEATURE_SWITCH_FILE = path.join(__dirname, '../src/config/features/loc.json');
+const FEATURE_SWITCH_FILE = path.join(__dirname, '../src/config/features/test.json');
 const featureSwitches = JSON.parse(fs.readFileSync(FEATURE_SWITCH_FILE, 'utf8')) as Record<string, unknown>;
 const ROOT_LOGIN_REDIRECT = featureSwitches.rootLoginRedirect;
 if (ROOT_LOGIN_REDIRECT !== true && ROOT_LOGIN_REDIRECT !== false) {
