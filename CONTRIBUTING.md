@@ -1927,7 +1927,7 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
 - Before the config is in, when it fails or does not name the feature, and while the feature or the app's
   `passwordWallet` is off: nothing of it shows, the wallet client builds no e-mail account and no request goes to the
   e-mail routes.
-- Tests: `src/__tests__/passkey-wallet-features.test.tsx` (the config), `src/__tests__/passkey-email.test.tsx`,
+- Tests: `src/__tests__/passkey-wallet-features.test.ts` (the config), `src/__tests__/passkey-email.test.tsx`,
   `src/__tests__/connect-passkey-email.test.tsx` and `src/__tests__/wallet-client-email.test.ts` (both states of the
   feature through the config answer), `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-email-screens.test.tsx`
   and `src/__tests__/passkey-desk.test.tsx` (the screens of such an account), `e2e/passkey-email.spec.ts` (the steps

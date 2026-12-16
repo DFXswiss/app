@@ -1,4 +1,10 @@
-import { DfxHttpClient, isConfirmationKeyMissing, WalletApi, type WalletSessionReloadSecret } from '@dfx.swiss/core';
+import {
+  DfxHttpClient,
+  isConfirmationKeyMissing,
+  WalletApi,
+  type WalletSessionReloadSecret,
+  type WalletSubmitConfirmation,
+} from '@dfx.swiss/core';
 import {
   BitcoinSend,
   createDefaultKeyValueStore,
@@ -93,6 +99,11 @@ export const PASSWORD_DEVICE_UNLOCK_DAYS = 7;
 // The confirmation gate of BitcoinSend for an e-mail session: the package's `emailPasswordConfirmer` (packages#356). It
 // gets the prepared payment (`ConfirmableBitcoinPayment`) and answers the `confirmation` wallet-api checks at submit.
 export type BitcoinConfirmer = ReturnType<typeof emailPasswordConfirmer>;
+
+// Every send the wallet client builds: a passkey session's confirms with its passkey (WalletTransactionConfirmation),
+// an e-mail session's with its password (WalletEmailTransactionConfirmation). wallet-api takes either at submit, so the
+// app holds every send as one type, on @dfx.swiss/core's union of both (WalletSubmitConfirmation).
+export type WalletBitcoinSend = BitcoinSend<WalletSubmitConfirmation>;
 
 // The e-mail sign-in was asked for while wallet-api does not offer it: a mistake of the caller, never shown on a screen.
 export const EMAIL_LOGIN_SWITCHED_OFF = 'The e-mail sign-in is switched off';
@@ -695,12 +706,12 @@ export function createWalletClient() {
     diagnostics: (session: OpenPasskey, payload: DiagnosticPayload) => api.diagnostics(payload, session.token),
     // Prepare, verify, confirm, sign and submit run inside the SDK; the seed never leaves this ring.
     // An e-mail session confirms each payment with its password (emailConfirmation); a passkey session as before.
-    bitcoinSend: (session: OpenPasskey, keys: KeyRing) =>
-      new BitcoinSend({ api, keys, token: session.token, ...confirmationOf(session) }),
+    bitcoinSend: (session: OpenPasskey, keys: KeyRing): WalletBitcoinSend =>
+      new BitcoinSend<WalletSubmitConfirmation>({ api, keys, token: session.token, ...confirmationOf(session) }),
     // The same send for an opened import: its own ring, its own BIP-84 addresses (the caller passes them), and the
     // wider key search an existing wallet may need.
-    importSend: (session: OpenPasskey, opened: OpenedImportedWallet) =>
-      new BitcoinSend({
+    importSend: (session: OpenPasskey, opened: OpenedImportedWallet): WalletBitcoinSend =>
+      new BitcoinSend<WalletSubmitConfirmation>({
         api,
         keys: opened.keys,
         token: session.token,

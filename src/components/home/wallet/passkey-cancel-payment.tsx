@@ -1,3 +1,4 @@
+import type { WalletSubmitConfirmation } from '@dfx.swiss/core';
 import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState } from 'react';
 import { formatBtc } from './passkey-bitcoin';
@@ -82,7 +83,8 @@ export default function PasskeyCancelPayment({
   onRefused,
 }: {
   txid: string;
-  send: BitcoinSend;
+  // The send of a passkey or of an e-mail session (wallet-client.ts WalletBitcoinSend): both confirm before they sign.
+  send: BitcoinSend<WalletSubmitConfirmation>;
   t: Translate;
   onClose: () => void;
   onSent: () => void;
