@@ -639,6 +639,22 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+- `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
+  refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
+  (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and
+  the fee details next to the unchanged notice and its button. Both a refusal (HTTP 400, for example `KycRequired` of a
+  bank transfer below KYC 50) and an answer of the account's quote with such an error show the answer of the public
+  quote `PUT /v1/buy/quote` for the same pair and amount, asked without a token, so with the standard fee and never
+  the account's own or a special fee; the account's quote then asks no exact price. The price is display only: no
+  payment details show and nothing can be confirmed. When it is off, no request goes to the public quote: a refusal
+  shows the notice without amount and rate, and an answer with such an error shows its own amount in "You get about"
+  without rate and fees. It has no route and no menu entry; `src/__tests__/buy-price-estimate.test.tsx` tests both
+  positions.
+- `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security, Export and Help of the passkey
+  wallet settings start closed and open in place like Advanced and the danger zone (a heading button with
+  `aria-expanded`), and a visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a
+  new tab (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security, Export and Help are open groups with plain headings and there is
+  no Support row, as before. Display and Wallets stay open in both positions. It has no route and no backend request of
 - `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security and Help of the passkey wallet
   settings start closed and open in place like Export and the danger zone (a heading button with `aria-expanded`), and a
   visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a new tab
