@@ -1674,16 +1674,15 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   The status of a pending invite is the answer of the DFX API's public `GET /v1/auth/invite`, which the test asks
   itself. The unknown key is 32 random bytes in the API's key format that the API never issued; the expired invite is a
   real one whose end of validity the test moves into the past in the DFX database; the launched account gets its
-  referrer by SQL, as in `auth.spec.ts`. Every case follows `walletInvitation` and `walletPendingInvite` of the switch
-  set the harness builds with and checks the position it finds: `walletInvitation` off (no invite is read), on without
-  `walletPendingInvite` (the device keeps the invite itself and the sign-in sends it as `wallet`), or both on (the DFX
-  API keeps the invite and the sign-in sends its key). The cases also follow the DFX API's switches `invitation` and
-  `pendingInvite` as its public `GET /v1/auth/invite/config` reports them, recorded as `dfx-api:invitation=on|off` and
-  `dfx-api:pendingInvite=on|off`. While `pendingInvite` is off and the app hands invites to it, each case proves that
-  both invite routes answer 404, the device keeps no key and no invite, and the new wallet does not sign in on its
-  own; while `invitation` is off, that the invite route refuses the invite (400 `INVITE_INVALID`, or 404 while
-  `pendingInvite` is off too, which the route checks first) and no invitation is created (with the app's pending invite nothing is kept and no sign-in follows, without it the sign-in sends the
-  invite as `wallet` and the DFX API records no invitation of the account). A green run does not prove a pending invite
+  referrer by SQL, as in `auth.spec.ts`. The app has no switch of its own for invitations: every case follows the DFX
+  API's switches `invitation` and `pendingInvite` as its public `GET /v1/auth/invite/config` reports them, the answer
+  the app follows too (`src/util/invite-switches.ts`), recorded as `dfx-api:invitation=on|off` and
+  `dfx-api:pendingInvite=on|off`, and checks the position it finds: `invitation` off (the app reads no invite, sends
+  nothing to `/v1/auth/invite`, keeps nothing and the new wallet does not sign in on its own), `invitation` on without
+  `pendingInvite` (the device keeps the invite itself and the sign-in sends it as `wallet`), or both on (the DFX API
+  keeps the invite and the sign-in sends its key). Outside the last position each case first asks the DFX API's invite
+  routes itself: with `pendingInvite` off both answer 404, with `pendingInvite` on and `invitation` off the POST is
+  refused with 400 `INVITE_INVALID` (the route checks `pendingInvite` first). A green run does not prove a pending invite
   that ran out by itself. The invitation of a password wallet (PW-IN-007) has no full-stack case: a password wallet needs wallet-api's
   feature `passwordWallet` (its value is in wallet-api's configuration), so the case would run on the DEV build against
   wallet-api behind front-api-dev, and that build signs its DFX login with the login text of `dev`, which the one DFX

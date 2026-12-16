@@ -1,44 +1,40 @@
 /**
- * Invitation links on the passkey wallet (switches `walletInvitation` and `walletPendingInvite`, their values in
- * `src/config/features/`; the DFX API's switches `invitation` and `pendingInvite`; scenario IDs PW-IN-005 to PW-IN-008
- * of the passkey wallet catalogue, #1964). passkey-wallet.spec.ts covers the first sign-in of a new wallet through a link, a
- * redeemed invitation, an open DFX session of another account and the in-app browser (PW-IN-001 to PW-IN-004); this
- * file covers how the invitation reaches the wallet's own sign-in, a stale key and a launch after the link.
+ * Invitation links on the passkey wallet (the DFX API's switches `invitation` and `pendingInvite`, their values in the
+ * DFX API's configuration; the app has no switch of its own for them, CONTRIBUTING.md, "The DFX feature configuration
+ * model", and src/util/invite-switches.ts; scenario IDs PW-IN-005 to PW-IN-008 of the passkey wallet catalogue, #1964).
+ * passkey-wallet.spec.ts covers the first sign-in of a new wallet through a link, a redeemed invitation, an open DFX
+ * session of another account and the in-app browser (PW-IN-001 to PW-IN-004); this file covers how the invitation
+ * reaches the wallet's own sign-in, a stale key and a launch after the link.
  *
- * Every case follows both app switches of the switch set the harness builds with (fixtures/switch-positions.ts) and the
- * DFX API's switches `invitation` (its Config.walletInvitationEnabled) and `pendingInvite` (its Config.pendingInviteEnabled),
- * as the running DFX API reports them in its public `GET /v1/auth/invite/config` (their values are in the DFX API's
- * configuration), recorded on the case as `dfx-api:invitation=on|off` and `dfx-api:pendingInvite=on|off`
- * (dfxApiInviteSwitches). Two positions of the DFX API end a case with their own proof:
- * - `pendingInvite` off while the app hands invites to it: both invite routes answer 404, the link's registration fails,
- *   the device keeps no key and no invite, and the new wallet does not sign in to DFX on its own;
- * - `invitation` off: the invite route refuses every invite, with 400 `INVITE_INVALID` while `pendingInvite` is on and
- *   with 404 while that one is off too (the route checks `pendingInvite` first); with the app's pending invite the
- *   device then keeps nothing and the new wallet does not sign in for it, without it the new wallet's sign-in sends the
- *   invite as `wallet` and the DFX API records no invitation of its account.
- * The positions the app knows:
- * - `walletInvitation` off: the app reads no invite from the link, keeps nothing of it and the new wallet does not sign
- *   in to DFX on its own;
- * - `walletInvitation` on, `walletPendingInvite` off: the device keeps the invite itself (`invite` of
- *   `dfx.srv.queryParams`), the wallet's own sign-in sends it as `wallet`, and the device records it as delivered
- *   (`dfx.srv.deliveredInvite`); no request goes to `/v1/auth/invite` and a stored key is removed;
+ * Every case follows the DFX API's switches `invitation` (its Config.walletInvitationEnabled) and `pendingInvite` (its
+ * Config.pendingInviteEnabled) as the running DFX API reports them in its public `GET /v1/auth/invite/config`, the
+ * answer the app follows too, recorded on the case as `dfx-api:invitation=on|off` and `dfx-api:pendingInvite=on|off`
+ * (dfxApiInviteSwitches). The positions:
+ * - `invitation` off (whatever `pendingInvite` says): the app reads no invite from the link, sends nothing to
+ *   `/v1/auth/invite`, keeps nothing of it and the new wallet does not sign in to DFX on its own; the DFX API's invite
+ *   route itself refuses the invite, with 400 `INVITE_INVALID` while `pendingInvite` is on and with 404 while that one
+ *   is off too (the route checks `pendingInvite` first);
+ * - `invitation` on, `pendingInvite` off: the device keeps the invite itself (`invite` of `dfx.srv.queryParams`), the
+ *   wallet's own sign-in sends it as `wallet`, and the device records it as delivered (`dfx.srv.deliveredInvite`); no
+ *   request goes to `/v1/auth/invite`, whose routes answer 404, and a stored key is removed;
  * - both on: the link hands the invite to the DFX API (`POST /v1/auth/invite`), the device keeps only the key, which a
  *   sign-in sends as `inviteKey`; the DFX API redeems the invite with it.
  *
  * Covered:
  * - PW-IN-005: the invitation of the link reaches the new wallet's own sign-in once; with the pending invite, the key the
  *   DFX API reports as pending is sent with that sign-in, the DFX API then reports it redeemed and the device deletes it;
- *   the account is the referrer's confirmed wallet invitation;
+ *   the account is the referrer's confirmed wallet invitation (with `invitation` off: nothing is taken, no sign-in);
  * - PW-IN-006: a key the DFX API does not know, and the key of an invite that expired on the DFX API: the app asks the
- *   DFX API, deletes the key, and a new wallet signs in to DFX on its own no more (without the pending invite, the app
- *   removes a stored key at the start without asking);
+ *   DFX API, deletes the key, and a new wallet signs in to DFX on its own no more (without the pending invite, also
+ *   with `invitation` off, the app removes a stored key at the start without asking);
  * - PW-IN-008: an invitation link, then a launch of the app with `?address=&signature=` of an existing account that has
  *   a referrer of its own, which keeps it. No session was open before, so the invitation outlives the launch's reset of
  *   the session storage, and the launch's sign-in carries it: the invite as `wallet` without the pending invite, its key
  *   with it (the DFX API redeems a pending invite with every sign-in that carries its key, auth.service.ts of the DFX
- *   API, also when the account keeps its own referrer). That sign-in ends the invitation on the device (SEC-275: an
- *   invitation is used once and ends with every change of the DFX session): no key and no stored invite are left, and
- *   the passkey wallet created after the launch signs in to DFX on its own no more.
+ *   API, also when the account keeps its own referrer); with `invitation` off the link left nothing, and the launch's
+ *   sign-in carries no invitation. That sign-in ends the invitation on the device (SEC-275: an invitation is used once
+ *   and ends with every change of the DFX session): no key and no stored invite are left, and the passkey wallet
+ *   created after the launch signs in to DFX on its own no more.
  *
  * Not covered here: PW-IN-007, the invitation of a password wallet (a passkey without PRF). A password wallet needs
  * wallet-api's feature `passwordWallet` (its value is in wallet-api's configuration), so such a case runs on the DEV
@@ -72,40 +68,30 @@ import {
 } from './fixtures/invitation';
 import { required } from './fixtures/index';
 import { installPrfAuthenticator, openSettingsGroup, openWallet, registerWallet } from './fixtures/passkey-wallet';
-import { followAppSwitch } from './fixtures/switch-positions';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 import { PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 const INVITE_KEY_FORMAT = /^[A-Za-z0-9_-]{43}$/;
 
 /**
- * How an invitation link works in this stack:
- * - `off`: the app reads no invite (app switch `walletInvitation` off);
- * - `device`: the device keeps the invite itself (app `walletPendingInvite` off), the DFX API takes invitations;
- * - `pending`: the DFX API keeps the invite as a pending invite (both app switches and both DFX API switches on);
- * - `api-pending-off`: the app hands the invite to the DFX API, whose switch `pendingInvite` is off;
- * - `api-invitation-off`: the app takes the invite, but the DFX API's switch `invitation` (Config.walletInvitationEnabled)
- *   is off, so it applies no invitation (and keeps no pending invite).
+ * How an invitation link works in this stack, after the DFX API's switches, which the app follows
+ * (src/util/invite-switches.ts: `pendingInvite` applies only together with `invitation`):
+ * - `off`: `invitation` off, the app reads no invite;
+ * - `device`: `invitation` on and `pendingInvite` off, the device keeps the invite itself;
+ * - `pending`: both on, the DFX API keeps the invite as a pending invite and the device only its key.
  */
-type InvitationMode = 'off' | 'device' | 'pending' | 'api-pending-off' | 'api-invitation-off';
+type InvitationMode = 'off' | 'device' | 'pending';
 
 /**
- * Follows the app switches `walletInvitation` and `walletPendingInvite` (the latter applies only together with the
- * former) and the DFX API's switches `invitation` and `pendingInvite` (dfxApiInviteSwitches); returns the mode and the
- * DFX API's switches. The invite route of the DFX API checks `pendingInvite` first (404) and `invitation` after it
- * (400 `INVITE_INVALID`), so a mode that asks the route itself expects the answer of the first switch that is off.
+ * Follows the DFX API's switches `invitation` and `pendingInvite` (dfxApiInviteSwitches, recorded on the case) and
+ * returns the mode. Outside `pending` it first proves what the DFX API's invite routes answer in that position
+ * (expectInviteRoutesRefuse), so a case of any position starts from a proof of the DFX API's side.
  */
-async function invitationMode(): Promise<{
-  mode: InvitationMode;
-  api: { invitation: boolean; pendingInvite: boolean };
-}> {
-  const invitation = followAppSwitch('walletInvitation');
-  const pending = followAppSwitch('walletPendingInvite');
+async function invitationMode(walletName: string): Promise<InvitationMode> {
   const api = await dfxApiInviteSwitches();
-  if (!invitation) return { mode: 'off', api };
-  if (pending && !api.pendingInvite) return { mode: 'api-pending-off', api };
-  if (!api.invitation) return { mode: 'api-invitation-off', api };
-  return { mode: pending ? 'pending' : 'device', api };
+  const mode: InvitationMode = !api.invitation ? 'off' : api.pendingInvite ? 'pending' : 'device';
+  if (mode !== 'pending') await expectInviteRoutesRefuse(walletName, api.pendingInvite);
+  return mode;
 }
 
 function apiBase(): string {
@@ -145,75 +131,21 @@ async function registerInviteDirectly(walletName: string): Promise<{ status: num
 }
 
 /**
- * The DFX API's switch `pendingInvite` off while the app hands invites to it: both invite routes are refused (404), the
- * link's registration fails, so the device keeps no key and no invite, and the new wallet does not sign in to DFX on
- * its own for the invitation. Starts on a fresh page and ends the case.
+ * The DFX API's invite routes outside the pending invite, asked by the test itself: with `pendingInvite` off both answer
+ * 404 (`POST /v1/auth/invite` of the invitation wallet and `GET /v1/auth/invite` of a key it never issued); with
+ * `pendingInvite` on, which this reaches only while `invitation` is off, the POST is refused with 400
+ * `INVITE_INVALID` (pending-invite.service.ts of the DFX API checks `pendingInvite` first, then `invitation`). Neither
+ * answer keeps anything on the DFX API.
  */
-async function expectPendingInviteUnreachable(
-  page: Page,
-  walletName: string,
-  signIns: SignIn[],
-  inviteRequests: InviteRequest[],
-): Promise<void> {
-  expect((await registerInviteDirectly(walletName)).status, 'POST /v1/auth/invite while pendingInvite is off').toBe(
-    404,
-  );
-  expect(await inviteStatus(Buffer.from(ethers.utils.randomBytes(32)).toString('base64url'))).toBe(404);
-
-  await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
-  await expect.poll(() => inviteRequests.map(({ method, status }) => [method, status])).toEqual([['POST', 404]]);
-  expect(await storedInviteKey(page)).toBeNull();
-  expect(await storedInvite(page)).toBeUndefined();
-  await registerWallet(page, 'E2E invitation without pending invites');
-  await settleDesk(page);
-  expect(signIns).toEqual([]);
-  expect(await storedInviteKey(page)).toBeNull();
-}
-
-/**
- * The DFX API's switch `invitation` off (Config.walletInvitationEnabled): it creates no invitation for a sign-in that
- * names the invitation wallet, and its invite route refuses every invite, with 400 `INVITE_INVALID` while its switch
- * `pendingInvite` is on and with 404 while that one is off too (the route checks it first). With the app's pending
- * invite on (which reaches this mode only while the DFX API's `pendingInvite` is on), the link's registration is refused
- * with 400, the device keeps no key and no invite and the new wallet does not sign in for the invitation; with it off,
- * the device keeps the invite and the new wallet's sign-in sends it as `wallet`, and the DFX API records no invitation
- * of its account. Starts on a fresh page and ends the case.
- */
-async function expectNoApiInvitation(
-  page: Page,
-  walletName: string,
-  signIns: SignIn[],
-  inviteRequests: InviteRequest[],
-  apiPendingInvite: boolean,
-): Promise<void> {
+async function expectInviteRoutesRefuse(walletName: string, apiPendingInvite: boolean): Promise<void> {
   const refused = await registerInviteDirectly(walletName);
   if (apiPendingInvite) {
     expect(refused.status, 'POST /v1/auth/invite while the DFX API takes no invitations').toBe(400);
     expect(refused.text).toContain('INVITE_INVALID');
-  } else {
-    expect(refused.status, 'POST /v1/auth/invite while the DFX API keeps no pending invites').toBe(404);
-  }
-
-  await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
-  if (followAppSwitch('walletPendingInvite')) {
-    await expect.poll(() => inviteRequests.map(({ method, status }) => [method, status])).toEqual([['POST', 400]]);
-    expect(await storedInviteKey(page)).toBeNull();
-    expect(await storedInvite(page)).toBeUndefined();
-    await registerWallet(page, 'E2E invitation without API invitations');
-    await settleDesk(page);
-    expect(signIns).toEqual([]);
     return;
   }
-  await expect.poll(() => storedInvite(page)).toBe(walletName);
-  await registerWallet(page, 'E2E invitation without API invitations');
-  await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
-  expect(signIns[0].wallet).toBe(walletName);
-  expect(signIns[0].inviteKey).toBeUndefined();
-  const account = await accountOf(signIns[0].address);
-  expect(
-    await queryRows<{ id: number }>(`SELECT id FROM recommendation WHERE "recommendedId" = $1`, [account]),
-  ).toEqual([]);
-  expect(inviteRequests).toEqual([]);
+  expect(refused.status, 'POST /v1/auth/invite while the DFX API keeps no pending invites').toBe(404);
+  expect(await inviteStatus(Buffer.from(ethers.utils.randomBytes(32)).toString('base64url'))).toBe(404);
 }
 
 /** The DFX API's answer for the pending invite of `key` (`GET /v1/auth/invite`): its status, or the HTTP status. */
@@ -283,7 +215,10 @@ async function accountOf(address: string): Promise<number> {
   return user.userDataId;
 }
 
-/** `walletInvitation` off: the link left nothing on the device, and the open wallet did not sign in to DFX. */
+/**
+ * The DFX API's `invitation` off: the app read no invite from the link, so it sent nothing to `/v1/auth/invite` (also
+ * while `pendingInvite` is on), left nothing on the device, and the open wallet did not sign in to DFX.
+ */
 async function expectNoInvitationTaken(
   page: Page,
   signIns: SignIn[],
@@ -314,15 +249,11 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     page,
   }) => {
     test.setTimeout(180_000);
-    const { mode, api } = await invitationMode();
     const { referrer, walletName } = await createInvitationWallet('passkey-pending-invite-referrer');
+    const mode = await invitationMode(walletName);
     await installPrfAuthenticator(page);
     const inviteRequests = recordInviteRequests(page);
     const signIns = recordSignIns(page);
-    if (mode === 'api-pending-off') return expectPendingInviteUnreachable(page, walletName, signIns, inviteRequests);
-    if (mode === 'api-invitation-off') {
-      return expectNoApiInvitation(page, walletName, signIns, inviteRequests, api.pendingInvite);
-    }
 
     await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
     if (mode === 'off') {
@@ -380,15 +311,11 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     page,
   }) => {
     test.setTimeout(240_000);
-    const { mode, api } = await invitationMode();
     const { walletName } = await createInvitationWallet('passkey-stale-invite-referrer');
+    const mode = await invitationMode(walletName);
     await installPrfAuthenticator(page);
     const inviteRequests = recordInviteRequests(page);
     const signIns = recordSignIns(page);
-    if (mode === 'api-pending-off') return expectPendingInviteUnreachable(page, walletName, signIns, inviteRequests);
-    if (mode === 'api-invitation-off') {
-      return expectNoApiInvitation(page, walletName, signIns, inviteRequests, api.pendingInvite);
-    }
     await openWallet(page);
 
     // A key in the API's format that it never issued, as an earlier start may have left it on the device.
@@ -443,19 +370,21 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     page,
   }) => {
     test.setTimeout(240_000);
-    const { mode, api } = await invitationMode();
     const { walletName } = await createInvitationWallet('passkey-launch-invite-referrer');
+    const mode = await invitationMode(walletName);
     await installPrfAuthenticator(page);
     const inviteRequests = recordInviteRequests(page);
     const signIns = recordSignIns(page);
-    if (mode === 'api-pending-off') return expectPendingInviteUnreachable(page, walletName, signIns, inviteRequests);
-    if (mode === 'api-invitation-off') {
-      return expectNoApiInvitation(page, walletName, signIns, inviteRequests, api.pendingInvite);
-    }
 
     await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
     const key = mode === 'pending' ? await expectInviteKey(page) : undefined;
     if (mode === 'device') await expect.poll(() => storedInvite(page)).toBe(walletName);
+    if (mode === 'off') {
+      // The DFX API's invitation off: the app read no invite from the link and keeps nothing of it, so the launch's
+      // sign-in below carries no invitation.
+      expect(await storedInvite(page)).toBeUndefined();
+      expect(await storedInviteKey(page)).toBeNull();
+    }
 
     // A partner launches the app for an existing account that has a referrer of its own (starting state by SQL, as in
     // auth.spec.ts): its sign-up ran before, without the invitation.
