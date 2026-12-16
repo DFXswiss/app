@@ -88,8 +88,10 @@ export const PASSKEY_ERROR_CANCEL_DESCENDANTS =
 export const PASSKEY_ERROR_CANCEL_TOO_SMALL =
   'This payment is too small to cancel: the network fee would take all of it.';
 export const PASSKEY_ERROR_PAYMENT_CANCELLED = 'This payment was cancelled. The amount is back in your wallet.';
+// @dfx.swiss/wallet's `cancel-mismatch`: the prepared cancellation does not pay back to this wallet, or the payment it
+// replaces is not proven (another payment, other inputs, another fee, or not signed by this wallet; SEC-276).
 export const PASSKEY_ERROR_CANCEL_MISMATCH =
-  'The prepared cancellation does not pay back to this wallet. Nothing was signed.';
+  'The cancellation could not be verified on this device. Nothing was signed.';
 // Speed up (wallet-api's switch bitcoinSpeedUp, DFXswiss/wallet-api#172): wallet-api's refusals
 // of a speed-up and the device's own check (DFXswiss/packages#350). Each text is true in every case wallet-api answers
 // its code (wallet-api src/bitcoin/bitcoin-speed-up.ts, bitcoin-send.service.ts).

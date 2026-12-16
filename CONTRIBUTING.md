@@ -448,7 +448,7 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   sent again once the browser is online or a session opens on the page). `src/__tests__/passkey-opening.test.ts`,
   `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-guard.test.ts` and
   `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` runs every
-  way of opening with it on, also while wallet-api cannot be reached, and a reopened tab with it off
+  way of opening with it on (the back/forward cache cases in `e2e-stack/specs/passkey-open-bfcache.spec.ts`), also while wallet-api cannot be reached, and a reopened tab with it off
   (`window.__dfxWalletPasskeyOnOpenOff`).
 - `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
   as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
@@ -618,8 +618,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
   that flag (the DFX Wallet tile also on the Develop, Staging and local hosts). In a frame of another site, the widget
   and the React library they never show, in either position. It has no route and no backend request of its own: the
-  entries open `/wallet` (the login tile the passkey sign-in), which every position opens, and what the wallet offers
-  there follows its own switches. `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
+  entries are links to `/wallet`, which every position opens, and what the wallet offers there follows its own
+  switches. The login tile signs in to no DFX account itself (the wallet signs in when it needs one). With an
+  integrator's return (`redirect-uri`) none of the four entries shows, in either position, since the wallet never
+  returns there (`src/__tests__/home-screen.test.tsx`, `src/__tests__/navigation.test.tsx`). `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
   `src/__tests__/wallet-ungated.test.tsx` test both positions, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs
   in both positions (off with `window.__dfxWalletEntryPointsOff`): it opens `/wallet` by a direct link and uses each
   entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
@@ -1944,7 +1946,20 @@ leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: 
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
 `/wallet/buy` and `/wallet/sell`), and other sites the check cannot read from a variable: the block explorer, the
 exit guide on docs.dfx.swiss of "Open your wallet outside DFX" and the DFX FAQ on docs.dfx.swiss of the settings'
-Support row. A new exit into the main app needs the owner's decision.
+Support row; and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
+have no way out of `/wallet` at all (the platform check, a browser without passkey support, an in-app browser, an
+operating system too old, a host that is not the passkey host, and the login card with its notices: signed out,
+revoked, locked), which opens the start of the main app (no page the customer cannot get out of: a decision of
+2026-12-15 under the owner's mandate, reversible by the owner). The screens after the login card (another tab that
+holds the wallet, the choice after a dismissed passkey prompt, the unknown passkey and the error card) follow the
+navigation rule of the sign-in instead (decision of 2026-12-15 under the owner's mandate, reversible by the owner): their Back at the top left returns to the login card in place (no new start of the wallet), whose "Back
+to DFX" then leads out, so every view has a way out in at most two steps. A running passkey ceremony keeps its Cancel, the welcome
+and password steps their Back, and the open wallet has no way into the main app. With an integrator's return (`redirect-uri`) the app
+offers no entry into the wallet at all (home Wallet tile, menu entry Wallet, DFX Wallet of the wallet selection,
+passkey tile of `/login`), since the wallet never returns there. A `/wallet` link typed by hand with a `redirect-uri`
+still opens the wallet, and its "Back to DFX" keeps the partner's return of that visit, so `/` then shows the way
+back to the partner. A new
+exit into the main app needs the owner's decision.
 
 The buy and sell forms on `/wallet/buy` and `/wallet/sell` are the app's own forms (`src/screens/buy.screen.tsx`,
 `src/screens/sell.screen.tsx`, framed through `src/components/home/wallet-trade.tsx`), outside the wallet folder this
@@ -3199,18 +3214,18 @@ content:
   welcome and password steps return to the step before, and the choice after a
   dismissed passkey prompt and the error, unknown-passkey and open-elsewhere
   cards return to the login card in place (no new start of the wallet, whose
-  restore of a kept session would show the same card again). The platform screens
-  are an exception (table below). On `/login` the arrow of the app header is
-  their way back.
+  restore of a kept session would show the same card again). The login card and
+  the platform screens (system too old, wrong host, blocked, in-app browser)
+  lead "Back to DFX" (see
+  [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).
+  On `/login` the arrow of the app header is their way back.
 
 Allowed exceptions, each with its reason; the tests below refuse any other:
 
 | Where                                                                                     | What                       | Why                                                                                                                                                                               |
 | ----------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/` (start page)                                                                          | no way back                | Nothing comes before it; the menu at the top right leads everywhere. With a partner redirect it shows the way back to the partner.                                                |
-| `/wallet` (wallet home and the login card; not the screens after it)                      | no way back                | The start page of the wallet, a product of its own (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).                                               |
-| wallet pages in a browser the wallet cannot use (system too old, wrong host, blocked)     | no way back                | The screen shows on every wallet page, so a way back inside the wallet would show it again, and an exit into the main app needs the owner's decision (see above).                 |
-| wallet pages in an in-app browser                                                         | no way back                | Same as the row above; the screen offers "Open in browser" and "Copy link" as its way out.                                                                                        |
+| `/wallet` (wallet home)                                                                   | no way back                | The start page of the open wallet, a product of its own; its login card leads "Back to DFX" (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).      |
 | `/pl`, `/pl/assign`, `/pl/result`                                                         | no way back                | The end point of a merchant QR code: no page of this app comes before it, and the payer returns with the wallet or browser that opened the link.                                  |
 | `/pl/pos`                                                                                 | no way back                | The merchant's point-of-sale terminal: a way back would lead the customer at the counter out of the terminal.                                                                     |
 | `headless=true` in a frame, a widget or with a partner redirect; embedded without a title | no header                  | The partner's frame or app draws the navigation; the buy and sell info pages show Close there (next row). `headless=true` in a tab of its own keeps the header with its way back. |
@@ -3444,9 +3459,13 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
   branch at the end of the run. The merged Playwright HTML report, with
   traces, screenshots and videos of failed tests, is the artifact
   `full-stack-e2e-report`; each shard artifact (`e2e-shard-<n>`) holds its raw
-  results and the logs of all services except the private API and its
-  database (`api`, `db`). Those two logs and the build output of the API
-  image are never published, neither in an artifact nor in a job log.
+  results and the logs of the services listed in
+  `e2e-stack/public-log-services.txt` only (public code, no private data); a
+  service that is not listed is not published. The logs of the private API
+  processes
+  (`api`, `api-webauthn`, `api-switch-off`, `api-dev-login`)
+  and of its database (`db`) and the build output of the API image are never
+  published, neither in an artifact nor in a job log.
 
 Both run on GitHub-hosted `ubuntu-24.04-arm` runners, which a public repository
 uses free of charge. No time limit of the pull request checks applies to them.
@@ -3467,7 +3486,10 @@ therefore means adding a claim in `e2e-stack/specs/registry/` and a test that
 navigates there. The ownership half — one claim per route, and every claim
 naming an existing suite — needs no stack, so the lint job runs it with the light
 checks (step `Check route ownership`; see [CI start rule](#ci-start-rule)); a route added without its claim fails
-there (#1686, #1699, #1717, #1719). The navigation half runs in
+there (#1686, #1699, #1717, #1719). The same step loads every spec file of the harness (`playwright test --list`, no
+stack and no browser), so a spec file Playwright refuses to load fails there instead of stopping every shard of
+`Full-stack E2E` before its first test (as `test.use({ channel, launchOptions })` inside a describe group did in run
+49740268281). The navigation half runs in
 `Full-stack E2E` over the navigations of all shards together. Opening a route
 satisfies only this route gate. It does not satisfy
 [Real tests](#real-tests).
@@ -3495,7 +3517,7 @@ the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 the app built with the API and public URL of STG and DEV and the test switch set `test.json` on
 `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
-also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.spec.ts`, `passkey-wallets.spec.ts`,
+also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.spec.ts`, `passkey-open-bfcache.spec.ts`, `passkey-wallets.spec.ts`,
 `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`,
 `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,

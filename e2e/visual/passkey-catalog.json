@@ -61,19 +61,19 @@
       "id": "entry-blocked-wallet",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "wallet-entry.spec.ts-wallet-entry-blocked",
-      "description": "/wallet in a browser without passkeys"
+      "description": "/wallet in a browser without passkeys, with Back to DFX at the top left"
     },
     {
       "id": "login-available",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-available",
-      "description": "Login form ready"
+      "description": "Login form ready, with Back to DFX at the top left"
     },
     {
       "id": "login-blocked",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-blocked",
-      "description": "No passkey support in this browser"
+      "description": "No passkey support in this browser, opened from the /login tile on /wallet, with Back to DFX"
     },
     {
       "id": "login-preparing",
@@ -85,7 +85,7 @@
       "id": "login-inapp",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-inapp",
-      "description": "In-app browser card"
+      "description": "In-app browser card, with Back to DFX"
     },
     {
       "id": "login-inapp-ios",
@@ -109,7 +109,7 @@
       "id": "login-os",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-os",
-      "description": "Operating system too old, with its version"
+      "description": "Operating system too old, with its version and Back to DFX"
     },
     {
       "id": "login-os-no-version",
@@ -121,25 +121,25 @@
       "id": "login-wrong-host",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-entry-wrong-host",
-      "description": "The page host is not the passkey host"
+      "description": "The page host is not the passkey host, with Back to DFX"
     },
     {
       "id": "login-choice",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-choice",
-      "description": "Wallet choice after a dismissed login"
+      "description": "Wallet choice after a dismissed login, with Back to the login card at the top left"
     },
     {
       "id": "login-unknown",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-unknown",
-      "description": "This passkey does not belong to a DFX wallet"
+      "description": "This passkey does not belong to a DFX wallet, with Back to the login card at the top left"
     },
     {
       "id": "login-error",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-error",
-      "description": "General ceremony error (your bitcoin is safe) with Try again"
+      "description": "General ceremony error (your bitcoin is safe) with Try again and Back to the login card at the top left"
     },
     {
       "id": "login-unreachable",
@@ -379,7 +379,7 @@
       "id": "login-elsewhere",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-elsewhere",
-      "description": "The wallet is open in another tab: Use here or Close"
+      "description": "The wallet is open in another tab: Use here, or Back to the login card at the top left"
     },
     {
       "id": "welcome",
@@ -2299,7 +2299,19 @@
       "id": "tx-cancel-review",
       "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-review",
-      "description": "The review of a cancellation: what comes back, the new network fee and the fee paid so far"
+      "description": "The review of a cancellation: what comes back and the new network fee; no fee paid so far while wallet-api sends no signed payment to prove it"
+    },
+    {
+      "id": "tx-cancel-review-proven",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-review-proven",
+      "description": "The review of a cancellation whose payment the wallet package proved on the device from its signed transaction (SEC-276): refund, new network fee and Network fee paid so far"
+    },
+    {
+      "id": "tx-cancel-unproven",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-unproven",
+      "description": "The signed payment wallet-api sent with the cancellation carries no valid signature of this wallet: refused on the device, nothing was signed (SEC-276)"
     },
     {
       "id": "home-outgoing-cancelling",
