@@ -1,4 +1,5 @@
 import { expect, Page, Route, test } from './visual/fixtures';
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 /**
  * E2E Visual Regression: Assign unassigned bank transfer
@@ -92,6 +93,7 @@ async function installSyntheticApi(
   let unassignedTransactions = [UNASSIGNED_TX_A, UNASSIGNED_TX_B];
 
   await page.route('**/v1/**', async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const path = new URL(request.url()).pathname;
 
