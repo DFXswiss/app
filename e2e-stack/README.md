@@ -219,12 +219,14 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
 `specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
 `specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
-`specs/passkey-load-reload-pages.spec.ts`, `specs/passkey-business-history.spec.ts`,
-`specs/passkey-business-history-cases.spec.ts`, the link case of `specs/passkey-fiat-balances.spec.ts`,
-`specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`, `specs/passkey-transaction-confirmation.spec.ts`, which
-also runs the STG build and reads its wallet-api through `E2E_WALLET_API_STG_URL`, `specs/passkey-btc-amount.spec.ts`,
-`specs/passkey-fiat-values-cases.spec.ts`, `specs/passkey-custom-fee-cases.spec.ts` and
-`specs/passkey-cancel-cases.spec.ts`; the password wallet's helpers are in
+`specs/passkey-load-reload-pages.spec.ts`,
+`specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`,
+`specs/passkey-offline-kept.spec.ts`, `specs/passkey-offline-password.spec.ts`, the link case of
+`specs/passkey-fiat-balances.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`,
+`specs/passkey-transaction-confirmation.spec.ts`, which also runs the STG build and reads its wallet-api through
+`E2E_WALLET_API_STG_URL`, `specs/passkey-btc-amount.spec.ts`, `specs/passkey-fiat-values-cases.spec.ts`,
+`specs/passkey-custom-fee-cases.spec.ts` and `specs/passkey-cancel-cases.spec.ts`, and the password wallet cases of
+`specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`; the password wallet's helpers are in
 `specs/fixtures/password-wallet.ts`):
 
 | Service                              | What it is                                                                                                                                              |
@@ -236,6 +238,14 @@ also runs the STG build and reads its wallet-api through `E2E_WALLET_API_STG_URL
 | `wallet-link-dev`                    | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)  |
 | `frontend-stg`, `frontend-dev`       | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the test switch set `src/config/features/test.json` |
 | `tls-edge`                           | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                       |
+
+**The e-mail login** (`specs/passkey-email.spec.ts` and the e-mail cases of `specs/passkey-open.spec.ts`) runs on the
+DEV pair. wallet-api reports its feature `emailPasswordLogin` as its effective state and serves the e-mail routes only
+while its two keys are set as well; without them it answers them with 503 `EmailLoginNotConfigured`. `compose.yml`
+gives `wallet-api-dev` and `wallet-api-dev-unlinked`, which share its database, the same two throwaway values
+(`WALLET_EMAIL_LOOKUP_SECRET`, `WALLET_EMAIL_VERIFIER_SECRET`, at least 32 characters each and different from each
+other and from `WALLET_SESSION_SECRET`, as wallet-api requires). The e-mail login needs nothing else: no mail is sent
+and no code is confirmed.
 
 **The merged business history and the DFX link** (`specs/passkey-business-history.spec.ts`,
 `specs/passkey-business-history-cases.spec.ts`, helpers in `specs/fixtures/business-history.ts`) run on the DEV pair.

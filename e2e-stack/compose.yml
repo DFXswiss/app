@@ -499,10 +499,12 @@ services:
   # specs/passkey-tx-links.spec.ts, specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
   # specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts,
   # specs/passkey-business-history.spec.ts, specs/passkey-business-history-cases.spec.ts,
+  # specs/passkey-offline-kept.spec.ts, specs/passkey-offline-password.spec.ts,
   # specs/offline-start.spec.ts, specs/passkey-transaction-confirmation.spec.ts, specs/passkey-btc-amount.spec.ts,
   # specs/passkey-fiat-values-cases.spec.ts, specs/passkey-custom-fee-cases.spec.ts and
-  # specs/passkey-cancel-cases.spec.ts, whose send flow is specs/fixtures/passkey-send-flow.ts). Per environment:
-  # wallet-api in that environment with its own
+  # specs/passkey-cancel-cases.spec.ts, whose send flow is specs/fixtures/passkey-send-flow.ts, and the password wallet
+  # cases of specs/passkey-last-passkey.spec.ts and specs/passkey-exit.spec.ts). Per environment: wallet-api in that
+  # environment with its own
   # database, its own front-api, and the app built for that environment. tls-edge answers the
   # hosted names over HTTPS with a certificate of a certificate authority made for this run; the tests trust
   # that authority and map the four names onto tls-edge (images/playwright/entrypoint.sh). Nothing leaves the
@@ -603,6 +605,12 @@ services:
       MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-dev:5432/wallet
       # Throwaway secret of this harness (at least 32 characters), never used outside it.
       WALLET_SESSION_SECRET: e2e-wallet-dev-session-secret-not-for-production-use
+      # The e-mail login (wallet-api feature emailPasswordLogin; specs/passkey-email.spec.ts and the e-mail cases of
+      # specs/passkey-open.spec.ts): its two keys, throwaway secrets of this harness, never used outside it. wallet-api
+      # reports the feature and serves its routes only while both are set (else 503 EmailLoginNotConfigured); each has at
+      # least 32 characters and differs from the other and from WALLET_SESSION_SECRET, else wallet-api stops boot.
+      WALLET_EMAIL_LOOKUP_SECRET: e2e-wallet-dev-email-lookup-secret-not-for-production-use
+      WALLET_EMAIL_VERIFIER_SECRET: e2e-wallet-dev-email-verifier-secret-not-for-production-use
       PASSKEY_RP_ID: dev-app.dfx.swiss
       PASSKEY_ORIGIN: https://dev-app.dfx.swiss
       PASSKEY_LOCAL_ORIGIN: http://localhost:3003
@@ -621,7 +629,7 @@ services:
       start_period: 20s
     restart: "no"
 
-  # A second process of wallet-api in DEV on the same database and session secret, without
+  # A second process of wallet-api in DEV on the same database, session secret and e-mail login secrets, without
   # WALLET_DFX_CREDENTIAL_PUBLIC_KEY: a wallet-api whose DFX link is not configured, which answers the link with 503
   # DfxLinkNotConfigured. Only the case of that refusal in specs/passkey-business-history-cases.spec.ts points wallet-link-dev
   # here (images/wallet-link, control `upstream`), and back in a `finally`. It starts after wallet-api-dev, so its
@@ -636,6 +644,8 @@ services:
       DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db-dev:5432/wallet
       MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-dev:5432/wallet
       WALLET_SESSION_SECRET: e2e-wallet-dev-session-secret-not-for-production-use
+      WALLET_EMAIL_LOOKUP_SECRET: e2e-wallet-dev-email-lookup-secret-not-for-production-use
+      WALLET_EMAIL_VERIFIER_SECRET: e2e-wallet-dev-email-verifier-secret-not-for-production-use
       PASSKEY_RP_ID: dev-app.dfx.swiss
       PASSKEY_ORIGIN: https://dev-app.dfx.swiss
       PASSKEY_LOCAL_ORIGIN: http://localhost:3003
