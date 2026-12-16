@@ -79,7 +79,15 @@ describe('walletFeeRows', () => {
   });
 
   it('adds the minimum and the network start fee, sums a fixed and a variable bank fee, and leaves out what is missing', () => {
-    const fees = { ...FEES, min: 5, platform: undefined, bank: undefined, bankFixed: 1, bankVariable: 0.5, networkStart: 0.05 };
+    const fees = {
+      ...FEES,
+      min: 5,
+      platform: undefined,
+      bank: undefined,
+      bankFixed: 1,
+      bankVariable: 0.5,
+      networkStart: 0.05,
+    };
     expect(walletFeeRows(fees as never, CHF, TransactionType.BUY)).toEqual([
       { label: 'DFX fee', value: '0.99 CHF (0.99%, min. 5 CHF)' },
       { label: 'Bank fee', value: '1.5 CHF' },
@@ -88,8 +96,12 @@ describe('walletFeeRows', () => {
     ]);
     const noBank = { ...FEES, bank: undefined, bankFixed: undefined, bankVariable: undefined };
     expect(walletFeeRows(noBank as never, CHF, TransactionType.BUY).map((row) => row.label)).not.toContain('Bank fee');
-    expect(walletFeeRows({ ...fees, bankVariable: undefined } as never, CHF, TransactionType.BUY)[1].value).toBe('1 CHF');
-    expect(walletFeeRows({ ...fees, bankFixed: undefined } as never, CHF, TransactionType.BUY)[1].value).toBe('0.5 CHF');
+    expect(walletFeeRows({ ...fees, bankVariable: undefined } as never, CHF, TransactionType.BUY)[1].value).toBe(
+      '1 CHF',
+    );
+    expect(walletFeeRows({ ...fees, bankFixed: undefined } as never, CHF, TransactionType.BUY)[1].value).toBe(
+      '0.5 CHF',
+    );
     expect(walletFeeRows(FEES as never, CHF, TransactionType.SWAP).map((row) => row.label)).not.toContain('Bank fee');
   });
 
@@ -121,7 +133,9 @@ describe('wallet buy texts', () => {
     expect(quote.disclaimerShort).toBe('Rate not guaranteed, it applies on receipt at DFX.');
 
     const regtest = { name: 'BTC', blockchain: 'BitcoinRegtest' } as never;
-    expect(rateQuote({ exchangeRate: 1, fees: FEES as never, currency: CHF, asset: regtest }, translate).hint).toBeUndefined();
+    expect(
+      rateQuote({ exchangeRate: 1, fees: FEES as never, currency: CHF, asset: regtest }, translate).hint,
+    ).toBeUndefined();
   });
 });
 
@@ -143,7 +157,14 @@ describe('quote error actions', () => {
   });
 
   it('labels every action and runs it on the existing KYC path', () => {
-    expect(Object.keys(QUOTE_ERROR_ACTION_LABELS)).toEqual(['video', 'recommendation', 'email', 'userData', 'limit', 'kyc']);
+    expect(Object.keys(QUOTE_ERROR_ACTION_LABELS)).toEqual([
+      'video',
+      'recommendation',
+      'email',
+      'userData',
+      'limit',
+      'kyc',
+    ]);
     const { result } = renderHook(() => useQuoteErrorActions());
     act(() => result.current('video'));
     expect(mockStartStep).toHaveBeenCalledWith('Ident', 'SumsubVideo');
@@ -189,7 +210,9 @@ describe('IBAN switch', () => {
 
     expect(ibanSwitchLabelKey({ kind: 'personal' })).toBe('Show personal IBAN');
     expect(ibanSwitchLabelKey({ kind: 'collection' })).toBe('Show collection IBAN');
-    expect(ibanSwitchLabelKey({ kind: 'provider', provider: 'Yapeal' as never, onSwitch })).toBe('Show legacy Yapeal IBAN');
+    expect(ibanSwitchLabelKey({ kind: 'provider', provider: 'Yapeal' as never, onSwitch })).toBe(
+      'Show legacy Yapeal IBAN',
+    );
     expect(ibanSwitchLabelKey({ kind: 'provider', provider: 'Frick' as never, onSwitch })).toBe('Show Bank Frick IBAN');
   });
 });

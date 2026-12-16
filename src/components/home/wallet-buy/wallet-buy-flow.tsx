@@ -1,6 +1,6 @@
 import { Blockchain, Buy, Fiat, TransactionError, TransactionType, useUserContext, Utils } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import QRCode from 'react-qr-code';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useClipboard } from '../../../hooks/clipboard.hook';
@@ -456,7 +456,7 @@ function BuyTransfer({
             highlight: true,
           })
         : null}
-      {row('iban', p('IBAN'), shownIban ? Utils.formatIban(shownIban) : '', shownIban, {
+      {row('iban', p('IBAN'), shownIban ? <IbanText iban={shownIban} /> : '', shownIban, {
         mono: true,
         extra:
           ibanSwitch && ibanSwitchLabel ? (
@@ -608,6 +608,24 @@ function BuyTransfer({
         </>
       }
     />
+  );
+}
+
+// An IBAN in groups of four on one line, smaller where the line is short (not below 12px); still too long, it breaks
+// only between groups, balanced so the second line holds at least two (FitScreen, data-fit-wrap).
+function IbanText({ iban }: { iban: string }): JSX.Element {
+  // A text the formatter does not take as an IBAN shows as it came.
+  const groups = (Utils.formatIban(iban) ?? iban).split(' ');
+  return (
+    <span className="wtk-iban" data-fit-text data-fit-min="12" data-fit-wrap>
+      {/* The spaces between the groups are the only places a line may break. */}
+      {groups.map((group, index) => (
+        <Fragment key={index}>
+          {index > 0 ? ' ' : null}
+          <span className="wtk-iban-group">{group}</span>
+        </Fragment>
+      ))}
+    </span>
   );
 }
 

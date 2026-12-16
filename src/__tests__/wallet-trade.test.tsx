@@ -66,14 +66,17 @@ describe('WalletTrade', () => {
     expect(mockBuyProps).not.toHaveBeenCalled();
   });
 
-  it.each([true, false])('shows the app sell form in wallet mode on the mainnet chain it is given (switch walletBuyFlow %p)', async (on) => {
-    FeatureFlags.walletBuyFlow = on;
-    const onDone = jest.fn();
-    const onBusy = jest.fn();
-    render(<WalletTrade kind="sell" blockchain="Bitcoin" onDone={onDone} onBusy={onBusy} />);
-    expect(await screen.findByTestId('sell-screen')).toBeInTheDocument();
-    expect(mockSellProps).toHaveBeenLastCalledWith({ wallet: { blockchain: 'Bitcoin', onDone, onBusy } });
-    expect(mockBuyProps).not.toHaveBeenCalled();
-    expect(mockFlowProps).not.toHaveBeenCalled();
-  });
+  it.each([true, false])(
+    'shows the app sell form in wallet mode on the mainnet chain it is given (switch walletBuyFlow %p)',
+    async (on) => {
+      FeatureFlags.walletBuyFlow = on;
+      const onDone = jest.fn();
+      const onBusy = jest.fn();
+      render(<WalletTrade kind="sell" blockchain="Bitcoin" onDone={onDone} onBusy={onBusy} />);
+      expect(await screen.findByTestId('sell-screen')).toBeInTheDocument();
+      expect(mockSellProps).toHaveBeenLastCalledWith({ wallet: { blockchain: 'Bitcoin', onDone, onBusy } });
+      expect(mockBuyProps).not.toHaveBeenCalled();
+      expect(mockFlowProps).not.toHaveBeenCalled();
+    },
+  );
 });

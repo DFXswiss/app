@@ -8,7 +8,9 @@ import { openWalletBuy, type BuyScenario } from './helpers/wallet-buy-fixtures';
  *
  * The fit check runs every state on every size below. Counter-check: with WALLET_BUY_FIT_OFF=1 the spec holds the
  * screen at its loosest density step (the densification switched off), and the fit check must then fail for the states
- * that only fit dense (the count is in the pull request that added this spec). A run without the variable is the gate.
+ * that only fit dense (the count is in the pull request that added this spec). With WALLET_BUY_TOP_OFF=1 the space above
+the title bar is taken away, and the check that the title bar keeps its margin must fail. A run without either variable
+is the gate.
  */
 
 const SIZES: { width: number; height: number }[] = [
@@ -70,8 +72,29 @@ async function measure(page: Page): Promise<Fit> {
       const value = text instanceof HTMLInputElement ? text.value : (text.textContent ?? '');
       if (value && text.scrollWidth > text.clientWidth + 1) problems.push(`${name(element)} cut off`);
     });
+    // An IBAN shows on one line at 12px or more; broken, then only between its groups of four, with at least two
+    // groups on the last line.
+    document.querySelectorAll('.wtk-iban').forEach((element) => {
+      const size = parseFloat(window.getComputedStyle(element).fontSize);
+      if (size < 12) problems.push(`iban at ${size}px`);
+      const groups = Array.from(element.querySelectorAll('.wtk-iban-group'));
+      if (groups.some((group) => group.getClientRects().length !== 1)) problems.push('iban group broken');
+      const tops = groups.map((group) => Math.round(group.getBoundingClientRect().top));
+      const last = Math.max(...tops);
+      if (new Set(tops).size > 1 && tops.filter((top) => top === last).length < 2) problems.push('iban lone group');
+    });
     const root = document.querySelector('.wtk-fit') as HTMLElement | null;
-    return { fits: problems.length === 0, problems: problems.slice(0, 5), density: root?.dataset.density ?? '-' };
+    const density = root?.dataset.density ?? '-';
+    // The title bar keeps its distance from the top (no notch in the test): clamp(8px, 2.6dvh, 28px), 4px on the
+    // densest step, and its height clamp(44px, 6.5dvh, 60px).
+    const bar = document.querySelector('main.passkey-fit-main > section > div:first-child');
+    if (bar) {
+      const box = bar.getBoundingClientRect();
+      const margin = density === '3' ? 4 : Math.min(28, Math.max(8, 0.026 * height));
+      if (box.top < margin - 1) problems.push(`title bar at ${Math.round(box.top)}px, below its margin ${margin}px`);
+      if (box.height < Math.min(60, Math.max(44, 0.065 * height)) - 1) problems.push(`title bar ${box.height}px high`);
+    }
+    return { fits: problems.length === 0, problems: problems.slice(0, 5), density };
   });
 }
 
@@ -85,6 +108,16 @@ async function settle(page: Page): Promise<void> {
 // Counter-check only: keeps every screen at its loosest density step, so a test run shows what the densification
 // carries. A MutationObserver puts the step back to 0 after every fit.
 async function holdLoosest(page: Page): Promise<void> {
+  // Second counter-check (WALLET_BUY_TOP_OFF=1): the space above the title bar taken away.
+  if (process.env.WALLET_BUY_TOP_OFF === '1') {
+    await page.addInitScript(() => {
+      document.addEventListener('DOMContentLoaded', () => {
+        const style = document.createElement('style');
+        style.textContent = 'main.passkey-fit-main { padding-top: 0 !important; }';
+        document.head.appendChild(style);
+      });
+    });
+  }
   if (process.env.WALLET_BUY_FIT_OFF !== '1') return;
   await page.addInitScript(() => {
     new MutationObserver((records) => {

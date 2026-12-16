@@ -30,15 +30,21 @@ export function overflowOf(root: HTMLElement): number {
   return worst;
 }
 
-// Every text marked `data-fit-text` (an amount) gets smaller until it shows whole, never cut off.
+// Every text marked `data-fit-text` (an amount, an IBAN) gets smaller until it shows whole on one line, never cut off,
+// not below its `data-fit-min` (14px without). One marked `data-fit-wrap` that is still too long at that size may
+// break (`data-wrapped`, where its own CSS says how).
 export function fitTexts(root: HTMLElement): void {
   root.querySelectorAll<HTMLElement>('[data-fit-text]').forEach((element) => {
     element.style.fontSize = '';
+    delete element.dataset.wrapped;
+    const min = Number(element.dataset.fitMin ?? MIN_FIT_TEXT_PX);
     let size = parseFloat(window.getComputedStyle(element).fontSize);
-    while (element.scrollWidth > element.clientWidth + 1 && size > MIN_FIT_TEXT_PX) {
+    const overflows = () => element.scrollWidth > element.clientWidth + 1;
+    while (overflows() && size > min) {
       size -= 1;
       element.style.fontSize = `${size}px`;
     }
+    if (overflows() && element.dataset.fitWrap !== undefined) element.dataset.wrapped = 'true';
   });
 }
 

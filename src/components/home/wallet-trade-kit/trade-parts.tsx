@@ -1,10 +1,18 @@
 import { AssetIconSize, AssetIconVariant, DfxAssetIcon } from '@dfx.swiss/react-components';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
-import { ArrowDownIcon, CheckIcon, ChevronDownIcon, InfoIcon } from './trade-icons';
+import { ArrowDownIcon, CheckIcon, ChevronDownIcon, FiatFlag, FLAG_SYMBOLS, InfoIcon } from './trade-icons';
 
 // The round symbol of a currency or an asset from the app's icon set (the variants are named by the symbol, as the
 // asset selectors of the buy and sell pages use them); nothing for a symbol the set has no icon for.
 export function UnitIcon({ symbol }: { symbol: string }): JSX.Element | null {
+  // CHF and EUR as round flags, never the set's coin with letters in it.
+  if (FLAG_SYMBOLS.includes(symbol)) {
+    return (
+      <span className="wtk-unit-icon" aria-hidden="true" data-icon={symbol}>
+        <FiatFlag symbol={symbol} />
+      </span>
+    );
+  }
   if (!(Object.values(AssetIconVariant) as string[]).includes(symbol)) return null;
   return (
     <span className="wtk-unit-icon" aria-hidden="true" data-icon={symbol}>

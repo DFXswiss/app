@@ -23,7 +23,7 @@ jest.mock('@dfx.swiss/react', () => ({
   TransactionType: { BUY: 'Buy', SELL: 'Sell', SWAP: 'Swap' },
   Utils: {
     formatAmount: (value: number) => value.toFixed(2),
-    formatIban: (iban: string) => iban.replace(/(.{4})/g, '$1 ').trim(),
+    formatIban: (iban: string) => (iban.startsWith('XX') ? null : iban.replace(/(.{4})/g, '$1 ').trim()),
   },
   useUserContext: () => ({ user: mockUser }),
 }));
@@ -174,7 +174,9 @@ describe('WalletBuyFlow', () => {
 
     mockQuote.mockReturnValue(quote({ assets: [] }));
     rerender(<WalletBuyFlow blockchain={'Bitcoin' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
-    expect(screen.getByTestId('wallet-trade-unavailable')).toHaveTextContent('Buying into this wallet is not available yet.');
+    expect(screen.getByTestId('wallet-trade-unavailable')).toHaveTextContent(
+      'Buying into this wallet is not available yet.',
+    );
     expect(mockQuote).toHaveBeenLastCalledWith('Bitcoin');
   });
 
@@ -355,7 +357,12 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-buy-summary')).toHaveTextContent('100.00 CHF');
     expect(screen.getByTestId('wallet-buy-summary')).toHaveTextContent('for ≈ 0.00114047 BTC');
     expect(screen.getByTestId('wallet-buy-remittance')).toHaveClass('wtk-key');
-    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH00 0000');
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH00 0000 0000 0000 0000 0');
+    // The groups of four are the only places the IBAN may break; it shrinks to 12px first.
+    const iban = screen.getByTestId('wallet-buy-iban').querySelector('.wtk-iban') as HTMLElement;
+    expect(iban.querySelectorAll('.wtk-iban-group')).toHaveLength(6);
+    expect(iban).toHaveAttribute('data-fit-min', '12');
+    expect(iban).toHaveAttribute('data-fit-wrap');
     expect(screen.getByTestId('wallet-buy-recipient')).toHaveTextContent('Bahnhofstrasse 7, 6300 Zug, Switzerland');
     expect(screen.queryByTestId('wallet-buy-bank')).not.toBeInTheDocument();
     expect(screen.getByTestId('wallet-buy-instruction')).toHaveTextContent('The remittance info is important!');
@@ -364,7 +371,9 @@ describe('WalletBuyFlow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remittance info: Copy' }));
     expect(mockCopy).toHaveBeenCalledWith('8A6F-2C1D-94B7');
     expect(screen.getByRole('button', { name: 'Remittance info: Copied' })).toHaveAttribute('data-copied', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Amount in {{currency}}'.replace('{{currency}}', 'CHF') + ': Copy' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Amount in {{currency}}'.replace('{{currency}}', 'CHF') + ': Copy' }),
+    );
     expect(mockCopy).toHaveBeenCalledWith('100');
     act(() => {
       jest.advanceTimersByTime(COPIED_MS);
@@ -394,14 +403,19 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByText('Purchase confirmed')).toBeInTheDocument();
     expect(screen.getByText('≈ 0.00114047 BTC')).toBeInTheDocument();
     expect(screen.getByText('Waiting for the payment')).toBeInTheDocument();
-    expect(screen.getByTestId('wallet-buy-done')).toHaveTextContent('As soon as your 100.00 CHF arrive at DFX, the Bitcoin come');
+    expect(screen.getByTestId('wallet-buy-done')).toHaveTextContent(
+      'As soon as your 100.00 CHF arrive at DFX, the Bitcoin come',
+    );
     expect(mockSetBack).toHaveBeenLastCalledWith(onDone);
     fireEvent.click(screen.getByTestId('wallet-buy-to-wallet'));
     expect(onDone).toHaveBeenCalled();
   });
 
   it('returns from step 2 by Back of the page and of the screen, and stays on a failed confirmation', async () => {
-    const value = quote({ confirm: jest.fn().mockResolvedValue('failed'), confirmError: 'Transaction request is deactivated' });
+    const value = quote({
+      confirm: jest.fn().mockResolvedValue('failed'),
+      confirmError: 'Transaction request is deactivated',
+    });
     show(value);
     fireEvent.click(primary());
     expect(screen.getByTestId('wallet-buy-confirm-error')).toHaveTextContent('Transaction request is deactivated');
@@ -422,7 +436,16 @@ describe('WalletBuyFlow', () => {
     mockUser = { kyc: { level: 20 } };
     show(
       quote({
-        state: { kind: 'quote', buy: buy({ provisionalApproval: true, remittanceInfo: undefined, paymentRequest: undefined, bank: 'Bank Frick' }), final: true },
+        state: {
+          kind: 'quote',
+          buy: buy({
+            provisionalApproval: true,
+            remittanceInfo: undefined,
+            paymentRequest: undefined,
+            bank: 'Bank Frick',
+          }),
+          final: true,
+        },
         frickFallbackHint: true,
         personalIbanMismatch: true,
         showBank: true,
@@ -451,7 +474,19 @@ describe('WalletBuyFlow', () => {
           iban: 'LI0000000000000000000',
           street: '',
           number: '',
-          paymentRequest: ['BCD', '002', '1', 'SCT', 'XXXXLI22', 'DFX AG', 'LI0000000000000000000', 'EUR100', '', '', '8A6F-2C1D-94B7'].join('\n'),
+          paymentRequest: [
+            'BCD',
+            '002',
+            '1',
+            'SCT',
+            'XXXXLI22',
+            'DFX AG',
+            'LI0000000000000000000',
+            'EUR100',
+            '',
+            '',
+            '8A6F-2C1D-94B7',
+          ].join('\n'),
         }),
         final: true,
       },
@@ -476,6 +511,13 @@ describe('WalletBuyFlow', () => {
     fireEvent.click(primary());
     expect(screen.getByTestId('wallet-buy-iban')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'IBAN: Copy' })).not.toBeInTheDocument();
+  });
+
+  it('shows an IBAN the formatter does not take as it came', () => {
+    show(quote({ state: { kind: 'quote', buy: buy({ iban: 'XX12 345' }), final: true } }));
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('XX12 345');
+    expect(screen.getByTestId('wallet-buy-iban').querySelectorAll('.wtk-iban-group')).toHaveLength(2);
   });
 
   it('names an asset without a description by its symbol in the confirmation', async () => {

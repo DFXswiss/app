@@ -17,7 +17,11 @@ let mockSelection: {
   customerIdentity?: number;
   hasAuthenticatedCustomer: boolean;
 };
-let mockRows: { activePersonalIbans: unknown[] | undefined; personalIbanRowsSettled: boolean; userLoadTimedOut: boolean };
+let mockRows: {
+  activePersonalIbans: unknown[] | undefined;
+  personalIbanRowsSettled: boolean;
+  userLoadTimedOut: boolean;
+};
 let mockPrefCurrency: { name: string } | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -189,7 +193,12 @@ describe('useWalletBuyQuote', () => {
       paymentMethod: 'Bank',
     });
     expect(mockReceiveFor).toHaveBeenNthCalledWith(2, expect.objectContaining({ exactPrice: true }));
-    expect(result.current.state).toEqual({ kind: 'quote', buy: quoteOf({ exactPrice: true }), final: true, provider: undefined });
+    expect(result.current.state).toEqual({
+      kind: 'quote',
+      buy: quoteOf({ exactPrice: true }),
+      final: true,
+      provider: undefined,
+    });
     expect(result.current.needsPersonalIbanAcknowledgement).toBe(false);
     expect(result.current.showBank).toBe(false);
     expect(result.current.providerSwitchTarget).toBeUndefined();
@@ -269,7 +278,12 @@ describe('useWalletBuyQuote', () => {
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
     expect(mockReceiveEstimate).toHaveBeenCalledWith({ currency: CHF, asset: BTC, amount: 100, paymentMethod: 'Bank' });
-    expect(result.current.state).toEqual({ kind: 'kyc', error: 'KycRequired', message: undefined, estimate: { estimatedAmount: 0.002 } });
+    expect(result.current.state).toEqual({
+      kind: 'kyc',
+      error: 'KycRequired',
+      message: undefined,
+      estimate: { estimatedAmount: 0.002 },
+    });
   });
 
   it('loads no estimate with the switch off, for a restriction, after a failure or for an older amount', async () => {
@@ -313,7 +327,12 @@ describe('useWalletBuyQuote', () => {
     mockReceiveFor.mockRejectedValueOnce(apiError(undefined, undefined));
     act(() => result.current.retry());
     await settle();
-    expect(result.current.state).toEqual({ kind: 'error', message: 'Unknown error', providerUnavailable: false, unreachable: true });
+    expect(result.current.state).toEqual({
+      kind: 'error',
+      message: 'Unknown error',
+      providerUnavailable: false,
+      unreachable: true,
+    });
 
     mockReceiveFor.mockRejectedValueOnce(apiError('Service Unavailable', 503));
     act(() => result.current.retry());
@@ -323,7 +342,12 @@ describe('useWalletBuyQuote', () => {
     mockReceiveFor.mockRejectedValueOnce(apiError('Asset not found', 400));
     act(() => result.current.retry());
     await settle();
-    expect(result.current.state).toEqual({ kind: 'error', message: 'Asset not found', providerUnavailable: false, unreachable: false });
+    expect(result.current.state).toEqual({
+      kind: 'error',
+      message: 'Asset not found',
+      providerUnavailable: false,
+      unreachable: false,
+    });
 
     mockReceiveFor.mockRejectedValueOnce(apiError('LimitExceeded', 400));
     act(() => result.current.retry());
@@ -352,7 +376,12 @@ describe('useWalletBuyQuote', () => {
   });
 
   it('waits for the account of an explicit selector, refuses an unrecognized one and goes on without it', async () => {
-    mockSelection = { requestedPersonalIban: 'Frick', personalIban: 'Frick', customerIdentity: 7, hasAuthenticatedCustomer: false };
+    mockSelection = {
+      requestedPersonalIban: 'Frick',
+      personalIban: 'Frick',
+      customerIdentity: 7,
+      hasAuthenticatedCustomer: false,
+    };
     const { result, rerender } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
     expect(result.current.state).toEqual({ kind: 'loading' });
@@ -364,7 +393,12 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.state).toEqual({ kind: 'loading' });
 
     mockWalletInitialized = true;
-    mockSelection = { requestedPersonalIban: 'Revolut', personalIban: 'Revolut', customerIdentity: 7, hasAuthenticatedCustomer: true };
+    mockSelection = {
+      requestedPersonalIban: 'Revolut',
+      personalIban: 'Revolut',
+      customerIdentity: 7,
+      hasAuthenticatedCustomer: true,
+    };
     rerender();
     await settle();
     expect(result.current.state).toEqual({ kind: 'unrecognized' });
@@ -391,7 +425,11 @@ describe('useWalletBuyQuote', () => {
     act(() => result.current.switchProvider('Frick' as never));
     mockReceiveFor.mockImplementation((data: { personalIbanProvider?: string }) =>
       Promise.resolve(
-        quoteOf({ isPersonalIban: true, bank: data.personalIbanProvider === 'Frick' ? 'Bank Frick' : 'Yapeal', name: 'DFX AG' }),
+        quoteOf({
+          isPersonalIban: true,
+          bank: data.personalIbanProvider === 'Frick' ? 'Bank Frick' : 'Yapeal',
+          name: 'DFX AG',
+        }),
       ),
     );
     await settle();
@@ -415,11 +453,20 @@ describe('useWalletBuyQuote', () => {
   });
 
   it('asks for KYC with the personal IBAN sentence and names personal IBAN refusals', async () => {
-    mockSelection = { requestedPersonalIban: 'Frick', personalIban: 'Frick', customerIdentity: 7, hasAuthenticatedCustomer: true };
+    mockSelection = {
+      requestedPersonalIban: 'Frick',
+      personalIban: 'Frick',
+      customerIdentity: 7,
+      hasAuthenticatedCustomer: true,
+    };
     mockReceiveFor.mockRejectedValueOnce(apiError('KycRequired', 400));
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
-    expect(result.current.state).toMatchObject({ kind: 'kyc', error: 'KycRequired', message: 'Personal IBANs require KYC level 50.' });
+    expect(result.current.state).toMatchObject({
+      kind: 'kyc',
+      error: 'KycRequired',
+      message: 'Personal IBANs require KYC level 50.',
+    });
 
     mockReceiveFor.mockRejectedValueOnce(apiError('PersonalIbanProviderNotAvailable', 400));
     act(() => result.current.retry());
@@ -438,7 +485,12 @@ describe('useWalletBuyQuote', () => {
   });
 
   it('needs an acknowledgement for an unverifiable personal IBAN answer and drops it on continue', async () => {
-    mockSelection = { requestedPersonalIban: 'Frick', personalIban: 'Frick', customerIdentity: 7, hasAuthenticatedCustomer: true };
+    mockSelection = {
+      requestedPersonalIban: 'Frick',
+      personalIban: 'Frick',
+      customerIdentity: 7,
+      hasAuthenticatedCustomer: true,
+    };
     mockReceiveFor.mockImplementation((data: { personalIbanProvider?: string }) =>
       Promise.resolve(quoteOf({ isPersonalIban: data.personalIbanProvider === 'Frick' })),
     );
@@ -460,7 +512,12 @@ describe('useWalletBuyQuote', () => {
   it('needs an acknowledgement for a selector the currency does not apply to, and shows the mismatch', async () => {
     mockBuyCurrencies = [{ name: 'GBP', sellable: true }, CHF];
     mockFiatCurrencies = [CHF, EUR, { name: 'GBP' }];
-    mockSelection = { requestedPersonalIban: 'Frick', personalIban: 'Frick', customerIdentity: 7, hasAuthenticatedCustomer: true };
+    mockSelection = {
+      requestedPersonalIban: 'Frick',
+      personalIban: 'Frick',
+      customerIdentity: 7,
+      hasAuthenticatedCustomer: true,
+    };
     mockReceiveFor.mockImplementation(() => Promise.resolve(quoteOf({ currency: { name: 'GBP' } })));
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();

@@ -235,13 +235,16 @@
   }
 }
 
-/* Buttons: the primary action of the passkey screens (52px, radius 12) and the quiet one under it. */
+/* Buttons: the primary action of the passkey screens (52px, radius 12) and the quiet one under it. Colour, shadow and
+   hover are the wallet accent of wallet-design.css, as the send's "Continue" gets them there (its `bg-dfxBlue-800
+   text-white` in the wallet shell); disabled, the send's own disabled colours (dfxGray-400, dfxGray-800). */
 .wtk-primary {
   min-height: 52px;
   width: 100%;
   border-radius: 12px;
-  border: 1px solid transparent;
-  background: #072440; /* dfxBlue-800 */
+  border: 1px solid var(--wallet-accent, #1e6ef7);
+  background: var(--wallet-accent, #1e6ef7);
+  box-shadow: 0 8px 20px rgba(30, 110, 247, 0.2);
   color: #fff;
   font-size: 16px;
   font-weight: 600;
@@ -250,9 +253,15 @@
   cursor: pointer;
 }
 
+.wtk-primary:not(:disabled):hover {
+  border-color: var(--wallet-accent-hover, #0b57cf);
+  background: var(--wallet-accent-hover, #0b57cf);
+}
+
 .wtk-primary:disabled {
   border-color: #eaecf0; /* dfxGray-400 */
   background: #eaecf0;
+  box-shadow: none;
   color: #65728a; /* dfxGray-800 */
   cursor: not-allowed;
 }
@@ -791,6 +800,25 @@
   font-size: 13px;
   font-weight: 400;
   color: #124370; /* dfxBlue-400 */
+}
+
+/* An IBAN on one line (fitScreen shrinks it, not below 12px); still too long, it breaks only between its groups of
+   four, balanced, so the second line never holds a lone group. */
+.wtk-iban {
+  display: block;
+  overflow: hidden;
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+.wtk-iban[data-wrapped] {
+  overflow: visible;
+  white-space: normal;
+  text-wrap: balance;
+}
+
+.wtk-iban-group {
+  white-space: nowrap;
 }
 
 /* The remittance info: white surface, blue border. */

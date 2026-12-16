@@ -7,7 +7,13 @@ jest.mock('@dfx.swiss/react-components', () => ({
   DfxAssetIcon: ({ asset }: { asset: string }) => <svg data-testid={`icon-${asset}`} />,
 }));
 
-import { FitScreen, fitScreen, fitTexts, MAX_DENSITY, overflowOf } from '../components/home/wallet-trade-kit/fit-screen';
+import {
+  FitScreen,
+  fitScreen,
+  fitTexts,
+  MAX_DENSITY,
+  overflowOf,
+} from '../components/home/wallet-trade-kit/fit-screen';
 import { RateDisclosure } from '../components/home/wallet-trade-kit/rate-disclosure';
 import {
   ArrowDownIcon,
@@ -83,7 +89,9 @@ describe('fit-screen', () => {
     document.body.innerHTML = '<div id="root"><span id="a" data-fit-text style="font-size: 20px"></span></div>';
     const root = document.getElementById('root') as HTMLElement;
     const amount = document.getElementById('a') as HTMLElement;
-    const getComputed = jest.spyOn(window, 'getComputedStyle').mockReturnValue({ fontSize: '20px' } as CSSStyleDeclaration);
+    const getComputed = jest
+      .spyOn(window, 'getComputedStyle')
+      .mockReturnValue({ fontSize: '20px' } as CSSStyleDeclaration);
     size(amount, { clientWidth: 100, scrollWidth: () => (parseFloat(amount.style.fontSize || '20') > 17 ? 120 : 100) });
     fitTexts(root);
     expect(amount.style.fontSize).toBe('17px');
@@ -91,6 +99,31 @@ describe('fit-screen', () => {
     size(amount, { clientWidth: 100, scrollWidth: 400 });
     fitTexts(root);
     expect(amount.style.fontSize).toBe('14px');
+    getComputed.mockRestore();
+  });
+
+  it('shrinks a text to its own minimum and lets one marked to wrap break when it is still too long', () => {
+    document.body.innerHTML =
+      '<div id="root"><span id="iban" data-fit-text data-fit-min="12" data-fit-wrap></span><span id="plain" data-fit-text data-fit-min="12"></span></div>';
+    const root = document.getElementById('root') as HTMLElement;
+    const iban = document.getElementById('iban') as HTMLElement;
+    const plain = document.getElementById('plain') as HTMLElement;
+    const getComputed = jest
+      .spyOn(window, 'getComputedStyle')
+      .mockReturnValue({ fontSize: '14px' } as CSSStyleDeclaration);
+    // Too long at every size: the IBAN breaks at 12px, the other text stays cut at its minimum.
+    size(iban, { clientWidth: 100, scrollWidth: 300 });
+    size(plain, { clientWidth: 100, scrollWidth: 300 });
+    fitTexts(root);
+    expect(iban.style.fontSize).toBe('12px');
+    expect(iban.dataset.wrapped).toBe('true');
+    expect(plain.style.fontSize).toBe('12px');
+    expect(plain.dataset.wrapped).toBeUndefined();
+    // Fitting again starts unbroken: one that fits on a line breaks no more.
+    size(iban, { clientWidth: 100, scrollWidth: 90 });
+    fitTexts(root);
+    expect(iban.dataset.wrapped).toBeUndefined();
+    expect(iban.style.fontSize).toBe('');
     getComputed.mockRestore();
   });
 
@@ -227,6 +260,19 @@ describe('trade icons', () => {
 describe('trade parts', () => {
   const BTC = { value: 'Bitcoin/BTC', symbol: 'BTC', name: 'Bitcoin' };
   const ETH = { value: 'Ethereum/ETH', symbol: 'ETH', name: 'Ethereum', detail: 'Ethereum mainnet' };
+
+  it('draws CHF and EUR as round flags, never as the lettered coin of the icon set', () => {
+    const { container, rerender } = render(<UnitIcon symbol="CHF" />);
+    expect(container.querySelector('[data-flag="CHF"] circle')).toHaveAttribute('fill', '#D52B1E');
+    expect(container.querySelector('[data-flag="CHF"] path')).toHaveAttribute('fill', '#fff');
+    expect(screen.queryByTestId('icon-CHF')).not.toBeInTheDocument();
+    rerender(<UnitIcon symbol="EUR" />);
+    const dots = container.querySelectorAll('[data-flag="EUR"] circle[fill="#FFCC00"]');
+    expect(container.querySelector('[data-flag="EUR"] circle')).toHaveAttribute('fill', '#003399');
+    expect(dots).toHaveLength(12);
+    expect(dots[0]).toHaveAttribute('cx', '18.00');
+    expect(screen.queryByTestId('icon-EUR')).not.toBeInTheDocument();
+  });
 
   it('shows the round icon only for a symbol of the icon set', () => {
     const { container, rerender } = render(<UnitIcon symbol="BTC" />);

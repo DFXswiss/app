@@ -58,6 +58,36 @@ export function InfoIcon(): JSX.Element {
   );
 }
 
+// The currencies drawn as a round flag instead of the icon set's lettered coin.
+export const FLAG_SYMBOLS: readonly string[] = ['CHF', 'EUR'];
+
+// The twelve stars of the European flag as dots on a circle of radius 6 around the centre.
+const EU_DOTS = Array.from({ length: 12 }, (_, index) => {
+  const angle = (index * Math.PI) / 6;
+  return { cx: 12 + 6 * Math.cos(angle), cy: 12 + 6 * Math.sin(angle) };
+});
+
+// A round flag: Switzerland (white cross on red) for CHF, the European Union (twelve yellow dots on blue) for EUR.
+export function FiatFlag({ symbol }: { symbol: string }): JSX.Element {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" data-flag={symbol}>
+      {symbol === 'CHF' ? (
+        <>
+          <circle cx="12" cy="12" r="12" fill="#D52B1E" />
+          <path d="M10 6.5h4v3.5h3.5v4H14v3.5h-4V14H6.5v-4H10z" fill="#fff" />
+        </>
+      ) : (
+        <>
+          <circle cx="12" cy="12" r="12" fill="#003399" />
+          {EU_DOTS.map((dot, index) => (
+            <circle key={index} cx={dot.cx.toFixed(2)} cy={dot.cy.toFixed(2)} r="1" fill="#FFCC00" />
+          ))}
+        </>
+      )}
+    </svg>
+  );
+}
+
 export function SwapIcon(): JSX.Element {
   return (
     <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" {...STROKE} strokeWidth="1.75">

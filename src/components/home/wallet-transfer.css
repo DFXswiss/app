@@ -154,8 +154,20 @@ main.passkey-fit-main {
   margin-left: auto;
   margin-right: auto;
   overflow: hidden;
-  padding-top: env(safe-area-inset-top, 0px);
+  /* Space above the title bar: the notch or Dynamic Island plus a margin. It stays the same on every density step but
+     the densest (wtk-trade-kit), so the title never jumps when the details open. */
+  padding-top: calc(env(safe-area-inset-top, 0px) + clamp(8px, 2.6dvh, 28px));
   font-family: var(--passkey-font);
+}
+
+main.passkey-fit-main:has(.wtk-fit[data-density='3']) {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 4px);
+}
+
+/* The title bar of the page (PasskeyWalletPage): as high as the screen allows, between 44 and 60px. */
+main.passkey-fit-main > section > div:first-child {
+  height: clamp(44px, 6.5dvh, 60px);
+  min-height: clamp(44px, 6.5dvh, 60px);
 }
 
 /* The page padding below the page would let the app's scroll container scroll by its height (the selector outweighs
