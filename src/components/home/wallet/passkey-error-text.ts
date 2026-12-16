@@ -307,6 +307,21 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // Listed by @dfx.swiss/core of DFXswiss/packages#325: wallet-api's refusals of a descriptor wallet.
   DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
+  // wallet-api README "Sales": a `sale` of a prepare the app built wrongly (the Sell page never sends one); nothing was
+  // stored, so the general sentence shows and the code goes to the diagnostic.
+  SaleInvalid: null,
+  // Listed by @dfx.swiss/core up to 1.1.0-beta.2: the e-mail and password login and the key of the passkey
+  // confirmation. The app does not offer the e-mail login yet; its own texts come with that change. Until then the
+  // general sentence shows and the code goes to the diagnostic.
+  ConfirmationKeyMissing: null,
+  EmailInvalid: null,
+  EmailTaken: null,
+  EmailLoginFailed: null,
+  EmailLoginRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  EmailLoginNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
+  LoginProofInvalid: null,
+  ConfirmPublicKeyInvalid: null,
+  EmailAccountRequired: null,
   // wallet-api feature transactionPasskeyConfirmation: a signed submit without a confirmation (wallet-api switched the
   // feature on after this tab read it as off; the next payment reads it again) and one whose confirmation wallet-api
   // refused. Nothing was queued either way.
@@ -339,7 +354,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.0.0-beta.36 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 1.1.0-beta.2 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -517,6 +532,10 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // recognition), before anything is sent.
   'descriptor-checksum': PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   'descriptor-not-supported': PASSKEY_ERROR_DESCRIPTOR_KIND,
+  // Added up to @dfx.swiss/wallet 1.1.0-beta.2: a passkey confirmation the user declined reads like a declined passkey;
+  // the e-mail login, which the app does not offer yet, shows the general sentence and goes to the diagnostic.
+  'confirmation-cancelled': PASSKEY_ERROR_NOT_CONFIRMED,
+  'invalid-email': null,
   // Added in @dfx.swiss/wallet 1.0.0-beta.36. A name wallet-api cannot keep for this wallet (the wallet list sheet shows
   // its own text), and the device's checks of a speed-up, which the app does not offer yet.
   'wallet-name-not-supported': null,
