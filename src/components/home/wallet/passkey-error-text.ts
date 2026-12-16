@@ -134,12 +134,13 @@ export const PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD =
 // payment this app sent behind 50 newer ones. The sentence claims no origin.
 export const PASSKEY_ERROR_SPEED_UP_NOT_FOUND =
   'This transaction cannot be sped up here: it is not among the recent payments this wallet sent.';
-// AncestryUnknown of a child: the incoming transaction depends on unconfirmed transactions wallet-api does not store
-// (it stores only transactions of watched addresses), so it cannot compute what the package pays. Waiting for a sync
-// does not help; a confirmation of those transactions does. The sentence names no owner of those transactions: they
-// need not be the sender's. Follow-up for wallet-api: answer it on the history row.
+// AncestryUnknown (retryable): wallet-api cannot price the package yet. On develop the incoming route answers it while
+// an unconfirmed ancestor of the transaction has parents it does not store; with DFXswiss/wallet-api#204 also while the
+// fee of the transaction itself or of an unconfirmed ancestor is not stored yet, on a payment's route for an unconfirmed
+// ancestor of its inputs, and on the history row. A later sync or a confirmation may end it, so the sentence promises
+// neither. It names no owner of those transactions: they need not be the sender's.
 export const PASSKEY_ERROR_SPEED_UP_ANCESTRY =
-  'This transaction depends on unconfirmed transactions this wallet does not know, so it cannot be sped up now. It can be sped up once they are confirmed.';
+  'Not everything about this transaction or the unconfirmed transactions it depends on is known yet, so it cannot be sped up now. Please try again later.';
 // ParentIsOutgoingPayment: the transaction is a payment of the account (wallet-api asks account-wide, without a time
 // window: `isOutgoingOf`). That may be another wallet of the account, or this wallet itself when the account answer
 // lists no outgoing row for it (only the last 7 days and at most 50 rows: an older unconfirmed transfer to itself, child

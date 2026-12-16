@@ -51,7 +51,8 @@ export const SPEED_UP_EXPIRED = 'This speed-up has expired. Nothing was sent. Sp
 export const SPEED_UP_CHANGED = 'The figures of the speed-up changed. Check them and confirm again.';
 // A rate the customer applied below what a replacement must pay: wallet-api names the lowest one (`min` of FeeRateTooLow),
 // and the review prepares at it (the field shows it). The row «New fee rate» shows the rate wallet-api reports for the
-// prepared fee, which it rounds up to whole satoshis and the rate to 0.1 again, so it may be a step above: both are true.
+// prepared fee (newFeeRate), which it rounds up to whole satoshis and the rate to 0.1 again, so it may be a step above:
+// both are true.
 export const SPEED_UP_RATE_RAISED =
   'This speed-up needs at least {{rate}} sat/vB. The figures below are prepared at that rate. Because fees are whole satoshis, the new fee rate can be slightly higher.';
 // ParentFeeSufficient of a child: the incoming transaction with its unconfirmed ancestors already pays the rate asked
@@ -65,6 +66,10 @@ export const SPEED_UP_RATE_MIN = 'This speed-up needs at least {{rate}} sat/vB. 
 // InsufficientFunds (planSpeedUp): change and confirmed coins do not cover the fee at this rate; a lower rate costs less.
 export const SPEED_UP_RATE_FUNDS =
   'At {{rate}} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.';
+// The same at the lowest rate wallet-api named (`min` of FeeRateTooLow, DFXswiss/wallet-api#204): the rates from the one
+// asked for up to it are too low, so the sentence advises no lower rate.
+export const SPEED_UP_RATE_FUNDS_AT_MIN =
+  'This speed-up needs at least {{rate}} sat/vB, and at that rate the higher network fee cannot be paid from the confirmed coins of this wallet.';
 // SpeedUpSendsEverything: no change, and no confirmed coin worth more than its own network fee at this rate (wallet-api
 // leaves such coins out by the rate). Whether a lower rate helps depends on coins the customer cannot see: no advice.
 export const SPEED_UP_RATE_EVERYTHING =
@@ -72,6 +77,13 @@ export const SPEED_UP_RATE_EVERYTHING =
 // PsbtTooLarge of a payment's speed-up (planSpeedUp): the coins the fee at this rate needs do not fit one transaction.
 export const SPEED_UP_RATE_TOO_LARGE =
   'At {{rate}} sat/vB the speed-up would need more coins than fit into one transaction of this wallet. A lower fee rate may need fewer coins.';
+// The same at the lowest rate wallet-api named: no lower rate is advised (as SPEED_UP_RATE_FUNDS_AT_MIN).
+export const SPEED_UP_RATE_TOO_LARGE_AT_MIN =
+  'This speed-up needs at least {{rate}} sat/vB, and at that rate it would need more coins than fit into one transaction of this wallet.';
+// FeeRateTooLow whose `min` is above the highest custom fee rate (`custom.max` of GET fees): no rate the field accepts
+// can be enough, so the review ends with this sentence instead of offering a rate it would refuse.
+export const SPEED_UP_RATE_ABOVE_MAX =
+  'This speed-up needs a higher fee rate than the highest one this wallet accepts. It cannot be sped up now.';
 // OutputBelowCost of a child: the fee at this rate would leave less than the smallest output; a lower rate costs less.
 export const SPEED_UP_RATE_TOO_SMALL =
   'At {{rate}} sat/vB the network fee would use up this incoming amount. A lower fee rate, still above the rate it pays already, may speed it up.';
@@ -205,7 +217,7 @@ export function shownFigures(
   const fiat = speedUpFiat(prepared, currency);
   const rows: ShownFigure[] = [
     { label: SPEED_UP_CURRENT_RATE, kind: 'rate', value: String(p.currentFeeRate) },
-    { label: SPEED_UP_NEW_RATE, kind: 'rate', value: String(p.feeRate) },
+    { label: SPEED_UP_NEW_RATE, kind: 'rate', value: String(newFeeRate(prepared)) },
     { label: SPEED_UP_ADDITIONAL_FEE, kind: 'btc', value: String(p.additionalFee) },
     { label: SPEED_UP_TOTAL_FEE, kind: 'btc', value: String(p.fee), fiat: fiat?.fee },
   ];
@@ -215,6 +227,20 @@ export function shownFigures(
   }
   rows.push({ label: SPEED_UP_REMAINING, kind: 'btc', value: String(p.remaining) });
   return rows;
+}
+
+// The rate «New fee rate» shows next to «Current fee rate». For a payment that pays for unconfirmed ancestors
+// (DFXswiss/wallet-api#204) `currentFeeRate` is the live version's package rate and `feeRate` the replacement's own rate
+// (which the device checks against the PSBT, BitcoinSend), so the rate of the same kind is `packageFeeRate`, the
+// replacement's package rate (equal to `feeRate` without such ancestors). A wallet-api without the field, an incoming
+// speed-up (its `feeRate` is already the rate of child, parent and ancestors) and a value that is no positive finite
+// number show `feeRate`, as before.
+export function newFeeRate(prepared: PreparedBitcoinSpeedUp): number {
+  if (prepared.direction === 'outgoing') {
+    const value = (prepared.prepare as { packageFeeRate?: unknown }).packageFeeRate;
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+  }
+  return prepared.prepare.feeRate;
 }
 
 // The version a speed-up replaces or pays for: the payment's live version (outgoing) or the parent (incoming).
@@ -289,6 +315,9 @@ export function rateRefusal(
   rate: string,
   // The review of a sale's payment (passkey-sale.ts): a sentence that names the payment names the sale.
   sale = false,
+  // `rate` is the lowest rate wallet-api named (`min` of FeeRateTooLow): the rates below it, down to the one asked for,
+  // are too low, so no sentence advises a lower rate.
+  atMin = false,
 ): { text: string; values?: Record<string, string> } | undefined {
   const code = passkeyErrorCode(error);
   const min = lowestReplacementRate(error);
@@ -297,10 +326,12 @@ export function rateRefusal(
   if (code === 'FeeRateOutOfRange') return { text: PASSKEY_ERROR_FEE_RATE };
   const texts: Record<string, string> = {
     ParentFeeSufficient: SPEED_UP_RATE_PAID,
-    InsufficientFunds: SPEED_UP_RATE_FUNDS,
+    InsufficientFunds: atMin ? SPEED_UP_RATE_FUNDS_AT_MIN : SPEED_UP_RATE_FUNDS,
     SpeedUpSendsEverything: sale ? SALE_SPEED_UP_RATE_EVERYTHING : SPEED_UP_RATE_EVERYTHING,
     OutputBelowCost: SPEED_UP_RATE_TOO_SMALL,
-    ...(direction === 'outgoing' ? { PsbtTooLarge: SPEED_UP_RATE_TOO_LARGE } : {}),
+    ...(direction === 'outgoing'
+      ? { PsbtTooLarge: atMin ? SPEED_UP_RATE_TOO_LARGE_AT_MIN : SPEED_UP_RATE_TOO_LARGE }
+      : {}),
   };
   return code !== undefined && Object.prototype.hasOwnProperty.call(texts, code)
     ? { text: texts[code], values: { rate } }
@@ -375,6 +406,14 @@ export default function PasskeySpeedUp({
   // The shown preview, released when it is left, replaced or confirmed. A new prepare starts only from a shown review
   // or an answer, never while another one runs, so an answer is always that of the latest prepare.
   const preview = useRef<PreparedBitcoinSpeedUp>();
+  // The last lowest rate wallet-api named (`min` of FeeRateTooLow), as the field would send it: a refusal at exactly that
+  // rate says no lower rate helps (rateRefusal `atMin`).
+  const namedMin = useRef<number>();
+
+  // The highest rate the field accepts (`custom.max` of GET fees, speedUpRateBounds).
+  function maxRate(): number {
+    return speedUpRateBounds(undefined, context.current?.fees).max;
+  }
 
   function release(prepareId: string): Promise<void> {
     return sendRef.current.cancel(prepareId).catch(() => undefined);
@@ -412,10 +451,16 @@ export default function PasskeySpeedUp({
       setStep({ status: 'rate', rate });
       return;
     }
+    const min = lowestReplacementRate(error);
+    if (min !== undefined && sendableFeeRate(min) > maxRate()) {
+      // No rate the field accepts is enough: the review ends instead of asking for a rate it would refuse.
+      onEndedRef.current(SPEED_UP_RATE_ABOVE_MAX);
+      return;
+    }
     const shownRate = rate === undefined ? undefined : feeRateText(rate, separator);
-    const refusal = shownRate === undefined ? undefined : rateRefusal(error, target.direction, shownRate, sale);
+    const atMin = rate !== undefined && namedMin.current === rate;
+    const refusal = shownRate === undefined ? undefined : rateRefusal(error, target.direction, shownRate, sale, atMin);
     if (refusal && rate !== undefined) {
-      const min = lowestReplacementRate(error);
       const asked = min === undefined ? rate : sendableFeeRate(min);
       setEntry(feeRateText(asked, separator));
       setNote(min === undefined ? refusal : { ...refusal, values: { rate: feeRateText(asked, separator) } });
@@ -462,7 +507,8 @@ export default function PasskeySpeedUp({
         return;
       }
       const min = lowestReplacementRate(error);
-      if (raise && min !== undefined && min > rate) {
+      if (min !== undefined) namedMin.current = sendableFeeRate(min);
+      if (raise && min !== undefined && min > rate && sendableFeeRate(min) <= maxRate()) {
         const lowest = sendableFeeRate(min);
         await prepare(
           lowest,

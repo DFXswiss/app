@@ -2,6 +2,7 @@ import type { WalletBitcoinOutgoing, WalletBitcoinSpeedUpState, WalletConfig } f
 import { useSyncExternalStore } from 'react';
 import {
   PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
+  PASSKEY_ERROR_SPEED_UP_ANCESTRY,
   PASSKEY_ERROR_SPEED_UP_CHAIN,
   PASSKEY_ERROR_SPEED_UP_FUNDS,
   PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
@@ -188,11 +189,10 @@ export function childOwnText(outcome: Exclude<ChildOutcome, ChildCancelOutcome>,
 
 // Why wallet-api says a transaction cannot be sped up (`speedUp.reason` of an outgoing or a history row), as the
 // sentence the page shows instead of the button. The page asks for it only on an unconfirmed row that is no
-// cancellation and no child of this wallet (passkey-tx-detail.tsx). The reasons of such a row (wallet-api
-// speedUpRefusal, the version limit of outgoingView, historyWithSpeedUp) without a sentence are those the page already
-// shows: PaymentAlreadyConfirmed (a faster version is in a block: «Faster transaction»), PaymentCancelled (the
-// cancellation is in a block), CancelPending (the cancellation on its way) and PaymentNotBroadcast (the payment or its
-// speed-up is still being sent: «Sending…», «Speeding up…»); ParentConfirmed only comes with a confirmed row.
+// cancellation and no child of this wallet (passkey-tx-detail.tsx). Every reason wallet-api answers on such a row
+// (speedUpRefusal, the version limit of outgoingView and historyWithSpeedUp, on develop and with DFXswiss/wallet-api#204)
+// has a sentence here or is one the page already shows (SPEED_UP_REASONS_SHOWN); any other reason shows the general
+// sentence (speedUpReasonText), never nothing.
 export const SPEED_UP_REASON_TEXTS: Readonly<Record<string, string>> = {
   // A payment that is not broadcast (rejected or failed), or one with more than 25 versions.
   SpeedUpNotPossible: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
@@ -207,7 +207,22 @@ export const SPEED_UP_REASON_TEXTS: Readonly<Record<string, string>> = {
   ParentReplaced: PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
   // An incoming row whose unconfirmed outputs are all spent or reserved by live prepared payments (wallet-api#172).
   OutputAlreadySpent: PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
+  // DFXswiss/wallet-api#204: an incoming row whose fee, or the fee or chain of an unconfirmed ancestor, is not stored
+  // yet (retryable).
+  AncestryUnknown: PASSKEY_ERROR_SPEED_UP_ANCESTRY,
 };
+
+// The reasons without a sentence of their own: the page already says why. PaymentAlreadyConfirmed (a faster version is
+// in a block: «Faster transaction»), PaymentCancelled (the cancellation is in a block), CancelPending (the cancellation
+// on its way) and PaymentNotBroadcast (the payment or its speed-up is still being sent: «Sending…», «Speeding up…»);
+// ParentConfirmed only comes with a confirmed row.
+export const SPEED_UP_REASONS_SHOWN: readonly string[] = [
+  'PaymentAlreadyConfirmed',
+  'PaymentCancelled',
+  'CancelPending',
+  'PaymentNotBroadcast',
+  'ParentConfirmed',
+];
 
 type Row = Pick<WalletBitcoinOutgoing, 'replacesTxid' | 'replacementKind' | 'parentTxid'>;
 
@@ -233,17 +248,21 @@ export function offersSpeedUp(state: WalletBitcoinSpeedUpState | null | undefine
   return speedUpOn && state?.possible === true;
 }
 
-// The sentence the page shows instead of Speed up, or undefined (see SPEED_UP_REASON_TEXTS).
+// The sentence the page shows instead of Speed up, or undefined where the page says why itself (SPEED_UP_REASONS_SHOWN).
+// A reason this app does not know (a newer wallet-api) or none at all shows the general sentence: wallet-api said no.
 export function speedUpReasonText(
   state: WalletBitcoinSpeedUpState | null | undefined,
   // A sale's payment (passkey-sale.ts): the one reason that names the payment names the sale.
   sale = false,
 ): string | undefined {
-  if (!speedUpOn || !state || state.possible || !state.reason) return undefined;
-  if (sale && state.reason === 'SpeedUpSendsEverything') return SALE_SPEED_UP_NO_FUNDS;
-  return Object.prototype.hasOwnProperty.call(SPEED_UP_REASON_TEXTS, state.reason)
-    ? SPEED_UP_REASON_TEXTS[state.reason]
-    : undefined;
+  if (!speedUpOn || !state || state.possible) return undefined;
+  // No reason (or one that is no text) is in neither list: the general sentence.
+  const reason = state.reason as string;
+  if (SPEED_UP_REASONS_SHOWN.includes(reason)) return undefined;
+  if (sale && reason === 'SpeedUpSendsEverything') return SALE_SPEED_UP_NO_FUNDS;
+  return Object.prototype.hasOwnProperty.call(SPEED_UP_REASON_TEXTS, reason)
+    ? SPEED_UP_REASON_TEXTS[reason]
+    : PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE;
 }
 
 const OPEN: WalletBitcoinOutgoing['status'][] = ['queued', 'broadcast'];

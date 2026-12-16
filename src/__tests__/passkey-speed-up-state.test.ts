@@ -2,6 +2,7 @@ import type { WalletBitcoinOutgoing, WalletConfig } from '@dfx.swiss/core';
 import { act, renderHook } from '@testing-library/react';
 import {
   PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
+  PASSKEY_ERROR_SPEED_UP_ANCESTRY,
   PASSKEY_ERROR_SPEED_UP_CHAIN,
   PASSKEY_ERROR_SPEED_UP_FUNDS,
   PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
@@ -30,6 +31,8 @@ import {
   speedUpEnabled,
   speedUpOf,
   speedUpReasonText,
+  SPEED_UP_REASON_TEXTS,
+  SPEED_UP_REASONS_SHOWN,
   subscribeSpeedUp,
   useSpeedUpEnabled,
 } from '../components/home/wallet/passkey-speed-up-state';
@@ -181,20 +184,25 @@ describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
     // A payment that is not broadcast or has more than 25 versions, and one this app did not send.
     expect(text('SpeedUpNotPossible')).toBe(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE);
     expect(text('PaymentNotFound')).toBe(PASSKEY_ERROR_SPEED_UP_NOT_FOUND);
-    // Nothing where the page says why itself (confirmed, cancelled, a cancellation or the payment on its way), for an
-    // unknown reason and a property of every object.
+    // DFXswiss/wallet-api#204: a fee or ancestry not stored yet.
+    expect(text('AncestryUnknown')).toBe(PASSKEY_ERROR_SPEED_UP_ANCESTRY);
+    // Nothing where the page says why itself (confirmed, cancelled, a cancellation or the payment on its way).
     for (const reason of [
       'PaymentAlreadyConfirmed',
       'ParentConfirmed',
       'PaymentCancelled',
       'CancelPending',
       'PaymentNotBroadcast',
-      'Brand new',
-      'toString',
     ]) {
       expect(text(reason)).toBeUndefined();
     }
-    expect(speedUpReasonText({ possible: false })).toBeUndefined();
+    // A reason this app does not know (a later wallet-api), a property of every object and no reason at all: wallet-api
+    // said no, so the general sentence, never nothing.
+    for (const reason of ['Brand new', 'toString', 'hasOwnProperty', '']) {
+      expect(text(reason)).toBe(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE);
+    }
+    expect(speedUpReasonText({ possible: false })).toBe(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE);
+    expect(speedUpReasonText({ possible: false, reason: 7 } as never)).toBe(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE);
     expect(speedUpReasonText({ possible: true, reason: 'OutputBelowCost' })).toBeUndefined();
     expect(speedUpReasonText(undefined)).toBeUndefined();
     // wallet-api may send `speedUp: null`: no reason, no offer, no failure.
@@ -202,6 +210,43 @@ describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
     expect(offersSpeedUp(null)).toBe(false);
     setSpeedUp(false);
     expect(text('OutputBelowCost')).toBeUndefined();
+    expect(text('Brand new')).toBeUndefined();
+    expect(speedUpReasonText({ possible: false })).toBeUndefined();
+  });
+
+  // Every reason wallet-api answers on a row, copied literally: on an outgoing row speedUpRefusal and the version limit
+  // of outgoingView (src/bitcoin/bitcoin-speed-up.ts, bitcoin-send.service.ts), on a history row historyWithSpeedUp
+  // (src/bitcoin/bitcoin-speed-up.ts) - DFXswiss/wallet-api develop and the branch of DFXswiss/wallet-api#204, which adds
+  // ParentReplaced and AncestryUnknown to the history row. Each has its own sentence or is one the page shows itself, so a
+  // reason wallet-api adds fails here until the app knows it.
+  it('knows every reason wallet-api answers on a row', () => {
+    setSpeedUp(true);
+    const rowReasons = [
+      // speedUpRefusal and the version limit.
+      'SpeedUpNotPossible',
+      'PaymentAlreadyConfirmed',
+      'PaymentCancelled',
+      'PaymentNotBroadcast',
+      'CancelPending',
+      'PaymentSpentOnward',
+      'PaymentNotReplaceable',
+      // historyWithSpeedUp.
+      'ParentConfirmed',
+      'PaymentNotFound',
+      'OutputAlreadySpent',
+      'ParentReplaced',
+      'AncestryUnknown',
+    ];
+    const unknown = rowReasons.filter(
+      (reason) =>
+        !SPEED_UP_REASONS_SHOWN.includes(reason) &&
+        !Object.prototype.hasOwnProperty.call(SPEED_UP_REASON_TEXTS, reason),
+    );
+    expect(unknown).toEqual([]);
+    for (const reason of rowReasons) {
+      const shown = speedUpReasonText({ possible: false, reason });
+      expect([reason, shown === undefined]).toEqual([reason, SPEED_UP_REASONS_SHOWN.includes(reason)]);
+    }
   });
 });
 

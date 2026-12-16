@@ -159,7 +159,7 @@ describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wa
     // The speed-up routes (wallet-api's bitcoinSpeedUp): the texts of Speed up, which the review and the page show.
     [
       'AncestryUnknown',
-      'This transaction depends on unconfirmed transactions this wallet does not know, so it cannot be sped up now. It can be sped up once they are confirmed.',
+      'Not everything about this transaction or the unconfirmed transactions it depends on is known yet, so it cannot be sped up now. Please try again later.',
     ],
     ['FeeRateTooLow', 'The new fee rate must be higher than the current one. Choose a higher fee rate.'],
     [
