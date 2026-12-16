@@ -8,7 +8,9 @@ import { join, relative } from 'path';
 //   2. on a screen that switches the way back of the app header off (`backButton` anything but `true`, or `noHeader`),
 //      outside the files listed below with the reason;
 //   3. when one of the shared controls (app header, Modal, the passkey sheet, the passkey sign-in frame) no longer puts
-//      its way back first, at the top left.
+//      its way back first, at the top left;
+//   4. on a screen that clears its URL parameters by a push (`set…Params(new URLSearchParams())` without
+//      `{ replace: true }`): the pushed copy of the page would make its way back lead to the page itself.
 // The way back of every route itself is tested in app-routes.test.tsx ("the way back of every route").
 
 const SRC = join(__dirname, '..');
@@ -91,6 +93,11 @@ function headerWithoutWayBack(text: string): string[] {
   return found;
 }
 
+// `set…Params(new URLSearchParams())` without `{ replace: true }`: it pushes a new history entry of the same page.
+function clearsParamsByPush(text: string): boolean {
+  return /\bset(?:Url|Search)Params\(\s*new URLSearchParams\(\)\s*\)/.test(text);
+}
+
 describe('navigation rule', () => {
   it('reads src/ (the scan itself works)', () => {
     expect(files.length).toBeGreaterThan(100);
@@ -148,6 +155,22 @@ describe('navigation rule', () => {
   it('lists no header exception that keeps its way back', () => {
     const stale = Object.keys(HEADER_EXCEPTIONS).filter((path) => headerWithoutWayBack(source(path)).length === 0);
     expect(stale).toEqual([]);
+  });
+
+  // A screen that clears its URL parameters when it opens must replace its history entry: a pushed second entry of the
+  // same page made the way back lead to the page itself (/invoice on DEV, found by the DEV proof of the rule).
+  it('finds a page that pushes a copy of itself when it clears its URL parameters', () => {
+    expect(clearsParamsByPush('setUrlParams(new URLSearchParams());')).toBe(true);
+    expect(clearsParamsByPush('setSearchParams(new URLSearchParams())')).toBe(true);
+    expect(clearsParamsByPush('setUrlParams(new URLSearchParams(), { replace: true });')).toBe(false);
+  });
+
+  it('lets no screen push a copy of itself when it clears its URL parameters', () => {
+    const offending = files
+      .filter(({ path }) => path.startsWith('screens/'))
+      .filter(({ text }) => clearsParamsByPush(text))
+      .map(({ path }) => path);
+    expect(offending).toEqual([]);
   });
 
   it('puts the way back first in the shared controls: header, Modal, passkey sheet and sign-in frame', () => {
