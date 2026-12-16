@@ -88,8 +88,10 @@ export const PASSKEY_ERROR_CANCEL_DESCENDANTS =
 export const PASSKEY_ERROR_CANCEL_TOO_SMALL =
   'This payment is too small to cancel: the network fee would take all of it.';
 export const PASSKEY_ERROR_PAYMENT_CANCELLED = 'This payment was cancelled. The amount is back in your wallet.';
+// @dfx.swiss/wallet's `cancel-mismatch`: the prepared cancellation does not pay back to this wallet, or the payment it
+// replaces is not proven (another payment, other inputs, another fee, or not signed by this wallet; SEC-276).
 export const PASSKEY_ERROR_CANCEL_MISMATCH =
-  'The prepared cancellation does not pay back to this wallet. Nothing was signed.';
+  'The cancellation could not be verified on this device. Nothing was signed.';
 // The passkey confirmation of a transaction (wallet-api feature transactionPasskeyConfirmation): the texts the gate throws
 // (passkey-transaction-gate.ts, repeated here as above, a test pins them) and wallet-api's refusals at submit.
 export const PASSKEY_ERROR_CONFIRMATION_CANCELLED = 'Not confirmed with your passkey. Nothing was sent.';
