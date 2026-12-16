@@ -1187,6 +1187,27 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     );
   });
 
+  it("names no recipient in the review of a sale's payment: DFX's deposit address is never shown as one", async () => {
+    const sale = { currency: 'EUR', amount: '10.53', payoutAccount: 'CH…2957' };
+    mockReceiveAccount.mockResolvedValue(
+      account([{ ...outRow(), sale }], [payment({ sale } as Partial<WalletBitcoinOutgoing>)]),
+    );
+    await renderPage();
+    await openReview();
+    const review = screen.getByTestId('passkey-speed-up');
+    expect(within(review).queryByText(SPEED_UP_RECIPIENT)).not.toBeInTheDocument();
+    expect(within(review).queryByText(DEST)).not.toBeInTheDocument();
+    expect(within(review).getByText(SPEED_UP_AMOUNT).nextSibling?.textContent).toBe('0.0004 BTC');
+    // The confirmation still compares the proven destination: the same speed-up is signed.
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+    fireEvent.click(within(review).getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(mockSign).toHaveBeenCalledTimes(1);
+    expect(shownFigures(prepared() as never, undefined, true).map((figure) => figure.label)).not.toContain(
+      SPEED_UP_RECIPIENT,
+    );
+  });
+
   it('names a refused submit, offers Try again only when it may help, and reads the page again for stale data', async () => {
     const cases: [Record<string, unknown> | undefined, string, boolean][] = [
       [{ code: 'PrepareExpired', userMessage: 'x', retryable: false, statusCode: 410 }, SPEED_UP_EXPIRED, false],

@@ -20,6 +20,10 @@ services:
       # The API process with the switch hardwareKeyLogin off (compose.yml), for the switch-off cases of hardware-key.spec.ts.
       api-switch-off:
         condition: service_healthy
+      # The API process of the DEV pair with the dev login text (compose.yml), behind front-api-dev: the DFX sign-in of
+      # the DEV build (specs/passkey-business-history*.spec.ts, the trade pages of specs/passkey-reload-pages.spec.ts).
+      api-dev-login:
+        condition: service_healthy
       # Wait until nginx is actually accepting requests (healthcheck on `frontend` in compose.yml).
       # service_started alone can let tests hit the container before nginx is ready.
       frontend:

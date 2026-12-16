@@ -190,8 +190,14 @@ export interface ShownFigure {
 
 // The review's figures of a prepared speed-up: what is paid now, the new rate and fees, for a payment the recipient and
 // amount this device proved (`destination`, `amount` of the checked speed-up, never wallet-api's figures), and what
-// stays in the wallet; the new total fee and the amount also in the display currency (speedUpFiat).
-export function shownFigures(prepared: PreparedBitcoinSpeedUp, currency: WalletCurrency | undefined): ShownFigure[] {
+// stays in the wallet; the new total fee and the amount also in the display currency (speedUpFiat). The payment of a
+// sale (`sale`, passkey-sale.ts) names no recipient: DFX's deposit address is never shown as one (the confirmation still
+// compares it, sameSpeedUp, and the device proves it).
+export function shownFigures(
+  prepared: PreparedBitcoinSpeedUp,
+  currency: WalletCurrency | undefined,
+  sale = false,
+): ShownFigure[] {
   const p = prepared.prepare;
   const fiat = speedUpFiat(prepared, currency);
   const rows: ShownFigure[] = [
@@ -201,10 +207,8 @@ export function shownFigures(prepared: PreparedBitcoinSpeedUp, currency: WalletC
     { label: SPEED_UP_TOTAL_FEE, kind: 'btc', value: String(p.fee), fiat: fiat?.fee },
   ];
   if (prepared.direction === 'outgoing') {
-    rows.push(
-      { label: SPEED_UP_RECIPIENT, kind: 'address', value: prepared.destination },
-      { label: SPEED_UP_AMOUNT, kind: 'btc', value: prepared.amount.toString(), fiat: fiat?.amount },
-    );
+    if (!sale) rows.push({ label: SPEED_UP_RECIPIENT, kind: 'address', value: prepared.destination });
+    rows.push({ label: SPEED_UP_AMOUNT, kind: 'btc', value: prepared.amount.toString(), fiat: fiat?.amount });
   }
   rows.push({ label: SPEED_UP_REMAINING, kind: 'btc', value: String(p.remaining) });
   return rows;
@@ -326,6 +330,7 @@ export default function PasskeySpeedUp({
   onSent,
   onRefused,
   onEnded,
+  sale = false,
 }: {
   target: BitcoinSpeedUpTarget;
   send: BitcoinSend;
@@ -338,6 +343,8 @@ export default function PasskeySpeedUp({
   // The review ended with a refusal that no rate and no second try changes: the page shows the sentence in its place
   // (CONTRIBUTING.md, "Navigation: the way back": no Close at the bottom).
   onEnded: (message: string) => void;
+  // The payment pays a DFX sale (passkey-sale.ts): the review names no recipient.
+  sale?: boolean;
 }): JSX.Element {
   const [step, setStep] = useState<Step>({ status: 'preparing' });
   const [entry, setEntry] = useState('');
@@ -645,6 +652,7 @@ export default function PasskeySpeedUp({
       {shown && (
         <SpeedUpFigures
           prepared={shown.prepared}
+          sale={sale}
           rate={shown.rate}
           sending={step.status === 'sending'}
           online={online}
@@ -673,6 +681,7 @@ export default function PasskeySpeedUp({
 
 function SpeedUpFigures({
   prepared,
+  sale,
   rate,
   sending,
   online,
@@ -692,6 +701,7 @@ function SpeedUpFigures({
   onKeep,
 }: {
   prepared: PreparedBitcoinSpeedUp;
+  sale: boolean;
   rate: number;
   sending: boolean;
   online: boolean;
@@ -724,7 +734,7 @@ function SpeedUpFigures({
   const blocked = !online || !applied || (highFee.length > 0 && !highFeeChecked);
   // `address`: the value is an address that may break anywhere; an amount or a rate never breaks inside.
   // The rows of shownFigures, the same list the confirmation compares (sameSpeedUp).
-  const rows = shownFigures(prepared, context.currency).map((figure) => ({
+  const rows = shownFigures(prepared, context.currency, sale).map((figure) => ({
     label: figure.label,
     value:
       figure.kind === 'rate'

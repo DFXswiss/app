@@ -2,6 +2,7 @@ import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { formatBtc, HISTORY_TITLES } from './passkey-bitcoin';
 import { isChildRow, isSpeedUpRow, SPEEDING_UP_TITLE, speedingUp, speedUpEnabled } from './passkey-speed-up-state';
+import { SALE_CANCELLING, SALE_OUTGOING_TITLES, SALE_ROW_TITLE, saleOf, saleProceedsText } from './passkey-sale';
 import type { PasskeyTx } from './passkey-wallet-history';
 
 // The button of the transaction page (passkey-tx-detail.tsx); the home screen offers no Cancel payment of its own.
@@ -19,15 +20,19 @@ export const OUTGOING_TITLES: Record<WalletBitcoinOutgoing['status'], string> = 
 export const CANCELLING_TITLE = 'Cancelling…';
 
 // The title of a payment: wallet-api's status, or the state of its cancellation while one is pending or done
-// (`cancellation` of the account answer, feature walletBitcoinCancel).
+// (`cancellation` of the account answer, feature walletBitcoinCancel). A payment of a sale (`sale` of the outbox row,
+// passkey-sale.ts) is named as a sale in every state.
 // With wallet-api's bitcoinSpeedUp a faster version on its way reads «Speeding up…», and a payment replaced by its
-// faster version that is in a block (wallet-api's live version `currentTxid` is another transaction) reads «Confirmed».
+// faster version that is in a block (wallet-api's live version `currentTxid` is another transaction) reads «Confirmed»
+// (of a sale: its confirmed title).
 export function outgoingTitle(row: WalletBitcoinOutgoing): string {
-  if (row.cancellation?.state === 'cancelled') return OUTGOING_TITLES.replaced;
-  if (row.cancellation?.state === 'pending') return CANCELLING_TITLE;
+  const sale = saleOf(row) !== undefined;
+  if (row.cancellation?.state === 'cancelled') return sale ? SALE_OUTGOING_TITLES.replaced : OUTGOING_TITLES.replaced;
+  if (row.cancellation?.state === 'pending') return sale ? SALE_CANCELLING : CANCELLING_TITLE;
   if (speedingUp(row)) return SPEEDING_UP_TITLE;
-  if (row.status === 'replaced' && spedUp(row)) return OUTGOING_TITLES.confirmed;
-  return OUTGOING_TITLES[row.status];
+  const titles = sale ? SALE_OUTGOING_TITLES : OUTGOING_TITLES;
+  if (row.status === 'replaced' && spedUp(row)) return titles.confirmed;
+  return titles[row.status];
 }
 
 function spedUp(row: WalletBitcoinOutgoing): boolean {
@@ -128,22 +133,37 @@ function paymentState(row: WalletBitcoinOutgoing): Pick<PasskeyTx, 'pending' | '
 // The history row of a payment the history does not hold (yet): queued by wallet-api and not yet seen by the chain
 // sync, refused by the network, or not sent at all. `id` is the id its row opens (the payment's page id); without one
 // (with opaque links: no historyId) the row is shown without a link.
+// A payment of a sale is a row of a sale: «Sold», the coins sold and the proceeds DFX quoted, never «Sent».
 export function paymentRow(
   row: WalletBitcoinOutgoing,
   id: string | undefined,
   translate: (key: string) => string,
 ): PasskeyTx {
+  const sale = saleOf(row);
   return {
     txid: id,
     historyId: id,
-    type: 'send',
-    title: translate(HISTORY_TITLES.outgoing),
+    type: sale ? 'sell' : 'send',
+    title: translate(sale ? SALE_ROW_TITLE : HISTORY_TITLES.outgoing),
     date: '',
     amount: `-${formatBtc(row.amount)}`,
     direction: 'out',
-    fiatValue: '',
+    fiatValue: sale ? saleProceedsText(sale) : '',
     ...paymentState(row),
   };
+}
+
+// A pending row of the history that is the payment of a sale reads as a sale, whatever the row said (for example a row
+// of the Bitcoin history, or of a merged history matched before wallet-api knew the sale): «Sold», the sale icon, and
+// the quoted proceeds where the row shows no fiat side.
+function saleShape(
+  row: PasskeyTx,
+  payment: WalletBitcoinOutgoing,
+  translate: (key: string) => string,
+): Partial<PasskeyTx> {
+  const sale = saleOf(payment);
+  if (!sale) return {};
+  return { type: 'sell', title: translate(SALE_ROW_TITLE), fiatValue: row.fiatValue || saleProceedsText(sale) };
 }
 
 // What a row of the history names of its payment: its page id and the chain transactions it holds (the txid of a row
@@ -174,8 +194,9 @@ export function historyWithPayments(
     const names = (ref: HistoryRowRef) =>
       (id !== undefined && ref.id === id) || ref.txids.some((txid) => txids.includes(txid));
     const index = refs.findIndex((ref, i) => merged[i]?.pending === true && names(ref));
-    if (index >= 0) merged[index] = { ...merged[index], ...paymentState(payment) };
-    else if (!refs.some(names)) {
+    if (index >= 0) {
+      merged[index] = { ...merged[index], ...saleShape(merged[index], payment, translate), ...paymentState(payment) };
+    } else if (!refs.some(names)) {
       own.push(paymentRow(payment, id, translate));
     }
   }

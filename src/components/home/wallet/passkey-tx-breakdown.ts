@@ -2,6 +2,7 @@ import type { WalletBitcoinCancellation, WalletBitcoinCancellationState, WalletB
 import type { PasskeyBitcoinHistoryRow } from './passkey-bitcoin';
 import { CANCELLING_TITLE, OUTGOING_TITLES } from './passkey-outgoing';
 import { isCancellationRow, type ChildView, type SpeedUpView } from './passkey-speed-up-state';
+import { SALE_CANCELLING, SALE_OUTGOING_TITLES, saleOf } from './passkey-sale';
 
 // What the transaction page shows of a payment beyond its status: the payment amount, the network fee and the total as
 // rows of their own, the recipient with the exact amount it got, and for a cancelled payment both transactions. Every
@@ -80,6 +81,14 @@ const ORIGINAL_STATUS: Record<WalletBitcoinCancellationState, string | undefined
   failed: undefined,
 };
 
+// The same for the original payment of a sale.
+const SALE_ORIGINAL_STATUS: Record<WalletBitcoinCancellationState, string | undefined> = {
+  pending: SALE_CANCELLING,
+  cancelled: SALE_OUTGOING_TITLES.replaced,
+  confirmedFirst: SALE_OUTGOING_TITLES.confirmed,
+  failed: undefined,
+};
+
 // The status of the cancelling replacement per state: unconfirmed while it waits, confirmed in a block, never sent when
 // the payment was confirmed first, refused by the node.
 const REPLACEMENT_STATUS: Record<WalletBitcoinCancellationState, string> = {
@@ -144,18 +153,23 @@ export function cancelPair(
   }
   const state = shownState ?? cancellation.state;
   const first = faster ?? original;
+  // The original payment of a sale is named in the words of a sale (passkey-sale.ts).
+  const sale = saleOf(original) !== undefined;
+  const titles = sale ? SALE_OUTGOING_TITLES : OUTGOING_TITLES;
+  const own = sale ? SALE_ORIGINAL_STATUS[state] : ORIGINAL_STATUS[state];
   return {
     state,
     original: {
       txid: faster ? faster.txid : originalTxid,
       fee: first?.fee,
       // A refused cancellation leaves the first transaction as it is: wallet-api's status; next to the cards of a speed-up
-      // «Unconfirmed» while it is broadcast, as they call it, so one transaction never shows two states on one page.
+      // «Unconfirmed» while it is broadcast, as they call it, so one transaction never shows two states on one page. A
+      // sale's first transaction is named in the words of a sale.
       status:
-        ORIGINAL_STATUS[state] ??
+        own ??
         (spedUp && (first === undefined || first.status === 'broadcast')
           ? 'Unconfirmed'
-          : OUTGOING_TITLES[first?.status ?? 'broadcast']),
+          : titles[first?.status ?? 'broadcast']),
       sent: sentAt(first),
     },
     replacement: {

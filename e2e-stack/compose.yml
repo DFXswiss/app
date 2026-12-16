@@ -158,6 +158,48 @@ services:
       start_period: 60s
     restart: "no"
 
+  # A fourth process of the same API image on the same database, the DFX API of the DEV pair: front-api-dev forwards
+  # to it, so the DEV build (frontend-dev on https://dev-app.dfx.swiss and http://localhost:3003) and wallet-sync-dev
+  # reach this process. It runs the loc environment with every hook of the api service and hands out and verifies the
+  # `dev` login text (`[dev]_...`) instead of the `loc` one: LOC_LOGIN_MESSAGE_ENVIRONMENT=dev, which the API honours in
+  # loc only and ignores in dev, stg and prd (backend src/config/service-switches.ts, LocLoginMessageEnvironment;
+  # DFXswiss/backend#6964). The DEV build's passkey wallet signs its DFX login with LoginAutoSigner of
+  # @dfx.swiss/wallet, which signs only the login text of the build's environment (`dev`) and refused the loc text
+  # before POST /v1/auth (DFXswiss/app#2091); with this process its DFX sign-in, the history grant and the link of the
+  # merged business history work (specs/passkey-business-history*.spec.ts). An API image without that setting runs as
+  # loc and hands out the loc text, as before. CRON_ROLE=api and SQL_SYNCHRONIZE=false as for api-webauthn: it serves
+  # HTTP, runs only the jobs of an HTTP process through the cron lease, and keeps the schema of the api service.
+  # Started by up.sh after the api service is healthy and seeded.
+  api-dev-login:
+    image: ${E2E_API_IMAGE:-dfx-api:e2e}
+    env_file:
+      - env/api.env
+    environment:
+      CRON_ROLE: api
+      SQL_SYNCHRONIZE: "false"
+      LOC_LOGIN_MESSAGE_ENVIRONMENT: dev
+      LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
+      PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
+      # as for the api service
+      UV_THREADPOOL_SIZE: "64"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance"
+    # This process of the private API image keeps no container log until the list of published services (pull request
+    # #2138) is on this branch, so the shard artifact cannot carry its log; that pull request removes these two lines.
+    logging:
+      driver: none
+    networks:
+      - sandbox
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/version', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: "no"
+
   frontend:
     # Mirrors the E2E_API_IMAGE pattern on the api service above. Unset, `compose build` tags
     # the local build with the default name below, so `compose up` runs exactly what was just
@@ -720,15 +762,18 @@ services:
       start_period: 5s
     restart: "no"
 
+  # front-api of the DEV pair: the API is api-dev-login (the dev login text, see there), wallet-api is wallet-api-dev
+  # through wallet-link-dev.
   front-api-dev:
     image: ${E2E_FRONT_API_IMAGE:-dfx-front-api:e2e}
     networks:
       - sandbox
     environment:
       <<: *front-api-hosted-env
+      BACKEND_URL: http://api-dev-login:3000
       WALLET_API_URL: http://wallet-link-dev:3000
     depends_on:
-      api:
+      api-dev-login:
         condition: service_healthy
       wallet-link-dev:
         condition: service_healthy

@@ -3,6 +3,14 @@ import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState } from 'react';
 import { formatBtc } from './passkey-bitcoin';
 import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
+import {
+  SALE_CANCEL,
+  SALE_CANCEL_EXPIRED,
+  SALE_CANCEL_KEEP,
+  SALE_CANCEL_NOT_SENT,
+  SALE_CANCEL_REVIEW_BODY,
+  SALE_CANCEL_REVIEW_TITLE,
+} from './passkey-sale';
 import { retryKeptPayment } from './passkey-submit';
 
 export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
@@ -70,10 +78,12 @@ export function liveVersionOf(error: unknown): string | undefined {
   return named?.replacedBy as string | undefined;
 }
 
-function refusedText(error: unknown): string {
+// `sale`: the payment pays a DFX sale, so the texts speak of the sale (passkey-sale.ts).
+function refusedText(error: unknown, sale: boolean): string {
   const code = passkeyErrorCode(error);
   if (code !== undefined && CANCEL_CODES.includes(code)) return passkeyErrorMessage(error);
-  return code === 'PrepareExpired' || code === 'PrepareNotFound' ? CANCEL_EXPIRED : CANCEL_NOT_SENT;
+  if (code === 'PrepareExpired' || code === 'PrepareNotFound') return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
+  return sale ? SALE_CANCEL_NOT_SENT : CANCEL_NOT_SENT;
 }
 
 function submitFailure(error: unknown): SubmitFailure | undefined {
@@ -102,6 +112,7 @@ type Step =
 export default function PasskeyCancelPayment({
   txid,
   send,
+  sale,
   t,
   onClose,
   onSent,
@@ -109,6 +120,8 @@ export default function PasskeyCancelPayment({
 }: {
   txid: string;
   send: BitcoinSend;
+  // The payment pays a DFX sale (passkey-sale.ts): the review speaks of the sale, not of a payment.
+  sale: boolean;
   t: Translate;
   onClose: () => void;
   onSent: () => void;
@@ -137,7 +150,7 @@ export default function PasskeyCancelPayment({
       setStep({
         status: 'submit-failed',
         failure,
-        message: failure.code === 'submit-unknown' ? CANCEL_MAY_BE_SENT : refusedText(error),
+        message: failure.code === 'submit-unknown' ? CANCEL_MAY_BE_SENT : refusedText(error, sale),
         retry: failure.code === 'submit-unknown' || failure.refusal?.retryable === true,
       });
       return;
@@ -216,7 +229,7 @@ export default function PasskeyCancelPayment({
       data-testid="passkey-cancel-payment"
     >
       <h2 id="passkey-cancel-title" ref={heading} tabIndex={-1} className="text-[20px] font-bold focus:outline-none">
-        {t(CANCEL_REVIEW_TITLE)}
+        {t(sale ? SALE_CANCEL_REVIEW_TITLE : CANCEL_REVIEW_TITLE)}
       </h2>
       {step.status === 'preparing' && (
         <p role="status" className="py-3 text-dfxGray-700">
@@ -246,7 +259,7 @@ export default function PasskeyCancelPayment({
       )}
       {prepared && (
         <>
-          <p className="py-3 text-dfxGray-800">{t(CANCEL_REVIEW_BODY)}</p>
+          <p className="py-3 text-dfxGray-800">{t(sale ? SALE_CANCEL_REVIEW_BODY : CANCEL_REVIEW_BODY)}</p>
           <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
             {[
               [CANCEL_REFUND_LABEL, formatBtc(prepared.prepare.refund)],
@@ -269,10 +282,10 @@ export default function PasskeyCancelPayment({
           ) : (
             <div className="mt-4 grid gap-2">
               <button type="button" className={`${button} bg-dfxBlue-800 text-white`} onClick={() => confirm(prepared)}>
-                {t(CANCEL_CONFIRM)}
+                {t(sale ? SALE_CANCEL : CANCEL_CONFIRM)}
               </button>
               <button type="button" className={`${button} border border-dfxGray-500`} onClick={keep}>
-                {t(CANCEL_KEEP)}
+                {t(sale ? SALE_CANCEL_KEEP : CANCEL_KEEP)}
               </button>
             </div>
           )}
