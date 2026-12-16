@@ -202,8 +202,8 @@ test.describe('Passkey entry states', () => {
 });
 
 test.describe('Passkey wallet home states', () => {
-  // The switch walletPortfolio is on in test.json: the card shows the pre-computed portfolio chart at once, and
-  // the asset list follows the actions.
+  // wallet-api's feature portfolioHistory is on in the mocked config: the card shows the pre-computed portfolio chart
+  // at once, and the asset list follows the actions.
   test('shows the card, the chart and the assets while they load', async ({ page }) => {
     await page.setViewportSize(MOBILE);
     await openDesk(page, 'unlocked', true);
@@ -353,8 +353,8 @@ test.describe('Passkey wallet home states', () => {
   });
 });
 
-// The balance chart of a build with the switch walletPortfolio off. The visual gate builds
-// with test.json, where the switch is on, so these shots switch the portfolio off with the handbook flag of
+// The balance chart of a wallet-api with its feature portfolioHistory off. The mocked config has the feature
+// on, so these shots switch the portfolio off with the handbook flag of
 // passkey-desk.tsx, which exists only outside production builds and can only switch off.
 test.describe('Passkey wallet home states with the portfolio off', () => {
   test.beforeEach(async ({ page }) => {
@@ -842,6 +842,127 @@ test.describe('Passkey payments in the history', () => {
   });
 });
 
+type FiatState = 'ok' | 'stale' | 'notLinked' | 'notSynced';
+
+// GET /v1/wallet/fiat as wallet-api answers it (amounts as decimal strings with two places). The fixture shows a
+// reservation in EUR and pending sale proceeds in CHF; notLinked and notSynced come with syncedAt null and no balances.
+function fiatBalances(state: FiatState): Record<string, unknown> {
+  if (state === 'notLinked' || state === 'notSynced') return { state, syncedAt: null, balances: [] };
+  const syncedAt = '2026-12-08T08:00:00.000Z';
+  return {
+    state,
+    syncedAt,
+    balances: [
+      {
+        currency: 'EUR',
+        available: '1250.00',
+        reserved: '200.00',
+        pending: '0.00',
+        total: '1450.00',
+        state,
+        syncedAt,
+      },
+      {
+        currency: 'CHF',
+        available: '80.50',
+        reserved: '0.00',
+        pending: '120.00',
+        total: '80.50',
+        state,
+        syncedAt,
+      },
+    ],
+  };
+}
+
+const FIAT_NOTES: { state: Exclude<FiatState, 'ok'>; text: string; name: string }[] = [
+  { state: 'stale', text: 'These balances may not be up to date.', name: 'passkey-fiat-stale.png' },
+  {
+    state: 'notLinked',
+    text: 'Your DFX account is not linked to this wallet yet. An action below signs you in to DFX.',
+    name: 'passkey-fiat-not-linked.png',
+  },
+  { state: 'notSynced', text: 'Your balances are being loaded.', name: 'passkey-fiat-not-synced.png' },
+];
+
+test.describe('Passkey fiat balances', () => {
+  test('shows the EUR and CHF balances with their actions', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: fiatBalances('ok') });
+    const section = region(page, 'Cash balances');
+    await expect(section.getByTestId('passkey-fiat-available-CHF')).toHaveText('CHF 80.50');
+    const payOut = section.getByRole('button', { name: 'Pay out CHF' });
+    await expect(payOut).toBeVisible();
+    // The page scrolls inside its container: both rows and their actions are in the picture only once the last action
+    // of the section is scrolled into view.
+    await payOut.scrollIntoViewIfNeeded();
+    await shot(page, 'passkey-fiat-balances.png');
+  });
+
+  for (const note of FIAT_NOTES) {
+    test(`explains the state ${note.state}`, async ({ page }) => {
+      await openLoadedWallet(page, { fiatBalances: fiatBalances(note.state) });
+      const section = region(page, 'Cash balances');
+      await expect(section.getByTestId('passkey-fiat-state')).toHaveText(note.text);
+      const payOut = section.getByRole('button', { name: 'Pay out CHF' });
+      await expect(payOut).toBeVisible();
+      // The note, both rows and their actions in the picture.
+      await payOut.scrollIntoViewIfNeeded();
+      await shot(page, note.name);
+    });
+  }
+
+  test('shows the section while wallet-api has not answered', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: 'hold' });
+    await expect(region(page, 'Cash balances').getByText('Loading balances…', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-fiat-loading.png');
+  });
+
+  test('shows balances that wallet-api could not answer', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: 'fail' });
+    await expect(region(page, 'Cash balances').getByRole('alert')).toHaveText('Balances are not available right now.');
+    await shot(page, 'passkey-fiat-failed.png');
+  });
+
+  // The DFX sign-in of an action: the DFX API (every /v1 route outside /v1/wallet/, and /v2) never answers, so the
+  // clicked action stays in its pending state.
+  test('shows the action whose DFX sign-in runs', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: fiatBalances('ok') });
+    await page.route('**/v1/**', async (route) => {
+      if (new URL(route.request().url()).pathname.includes('/wallet/')) await route.fallback();
+      else await new Promise<void>(() => undefined);
+    });
+    await page.route('**/v2/**', async () => new Promise<void>(() => undefined));
+    const section = region(page, 'Cash balances');
+    const deposit = section.getByRole('button', { name: 'Deposit EUR', exact: true });
+    await deposit.click();
+    await expect(deposit).toHaveText('Opening…');
+    await expect(deposit).toHaveAttribute('aria-busy', 'true');
+    await expect(section.getByRole('button', { name: 'Buy EUR', exact: true })).toBeDisabled();
+    await shot(page, 'passkey-fiat-opening.png');
+  });
+
+  // The DFX API refuses the sign-in: the section says so, the wallet stays as it is, the actions can try again.
+  test('shows a failed DFX sign-in in the section', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: fiatBalances('ok') });
+    const refused = { statusCode: 400, code: 'PasskeyInvalid', message: 'DFX sign-in failed.' };
+    await page.route('**/v1/**', async (route) => {
+      if (new URL(route.request().url()).pathname.includes('/wallet/')) await route.fallback();
+      else await fulfillJson(route, refused, 400);
+    });
+    await page.route('**/v2/**', (route) => fulfillJson(route, refused, 400));
+    const section = region(page, 'Cash balances');
+    // The desk stays on the address it was opened at; no order page opens.
+    const deskUrl = page.url();
+    await section.getByRole('button', { name: 'Deposit EUR', exact: true }).click();
+    const notice = section.getByTestId('passkey-fiat-dfx');
+    await expect(notice).toContainText('DFX could not be reached');
+    await expect(notice).toContainText('Your wallet is fine. Try again in a moment.');
+    await expect(section.getByRole('button', { name: 'Deposit EUR', exact: true })).toBeEnabled();
+    await expect(page).toHaveURL(deskUrl);
+    await shot(page, 'passkey-fiat-dfx-error.png');
+  });
+});
+
 // The merged business history (switch walletBusinessHistory, on in test.json) through useWalletApi of @dfx.swiss/react:
 // page.route answers wallet-api's routes (GET wallet/dfx-link, wallet/history, history/:id, its receipt and the
 // CoinTracking export). `business.mode` per call: 'hold' keeps the request open, 'fail' answers 502, any other mode
@@ -1160,7 +1281,7 @@ async function openBusinessEntry(page: Page, name: RegExp, heading: string): Pro
 
 test.describe('Passkey business history', () => {
   // The business history shots are about the history, the exports and the entry pages, not the
-  // portfolio above them: they keep the balance-chart desk of the switch walletPortfolio off (switched
+  // portfolio above them: they keep the balance-chart desk of the portfolio off (switched
   // off with the handbook flag of passkey-desk.tsx, which exists only outside production builds and can only switch
   // off), so the history stays inside the 844 px of the phone shot.
   test.beforeEach(async ({ page }) => {
@@ -1728,7 +1849,7 @@ test.describe('Hardware wallets', () => {
 test.describe('Passkey wallet list', () => {
   // The wallet list shots are about the settings and the wallets sheet, not the desk behind them: like the
   // password shots of passkey-login.spec.ts they keep the balance chart of a build with the portfolio off
-  // (switch walletPortfolio off with the handbook flag of passkey-desk.tsx, which exists only outside
+  // (switched off with the handbook flag of passkey-desk.tsx, which exists only outside
   // production builds and can only switch off).
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {

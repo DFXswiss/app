@@ -8,7 +8,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { PropsWithChildren, type JSX } from 'react';
 import { createMemoryRouter, LoaderFunctionArgs, RouteObject, RouterProvider } from 'react-router-dom';
-import { WALLET_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
+import { WALLET_ROUTES, WALLET_SCREEN_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
 import { isOwnPage, useBackNavigation, useTrackAppHistory } from '../hooks/back-navigation.hook';
 
 type AppModule = typeof import('../App');
@@ -163,6 +163,11 @@ describe('App routes', () => {
     expect(response.headers.get('Location')).toBe('/account?code=xyz');
   });
 
+  // No app switch gates the fiat balance orders: the DFX API refuses its routes while its own switch is off.
+  it('opens the fiat balance orders without a loader of the app', () => {
+    expect(findRoute(Routes as RouteObject[], 'wallet/fiat-balance').loader).toBeUndefined();
+  });
+
   it('opens a passkey transaction page on the same home screen as /wallet', () => {
     const wallet = findRoute(Routes as RouteObject[], 'wallet');
     const transaction = findRoute(Routes as RouteObject[], 'wallet/tx/:txid');
@@ -177,8 +182,11 @@ describe('App routes', () => {
     );
     const wallet = findRoute(Routes as RouteObject[], 'wallet');
 
-    expect([...declared].sort()).toEqual(WALLET_ROUTES.map((route) => route.slice(1)).sort());
-    for (const path of declared) {
+    // The wallet pages with a screen of their own (WALLET_SCREEN_ROUTES) are wallet routes too, but not desk pages.
+    expect([...declared].sort()).toEqual(
+      [...WALLET_ROUTES, ...WALLET_SCREEN_ROUTES].map((route) => route.slice(1)).sort(),
+    );
+    for (const path of WALLET_ROUTES.map((route) => route.slice(1))) {
       expect((findRoute(Routes as RouteObject[], path).element as JSX.Element).type).toBe(
         (wallet.element as JSX.Element).type,
       );
