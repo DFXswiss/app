@@ -3512,7 +3512,8 @@ also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.sp
 `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
 `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`, `passkey-password-wallet.spec.ts`,
-`passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-business-history.spec.ts`,
+`passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-load-reload-pages.spec.ts`,
+`passkey-business-history.spec.ts`,
 `passkey-business-history-cases.spec.ts`, `offline-start.spec.ts` and `passkey-transaction-confirmation.spec.ts`,
 which also runs the STG build;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
