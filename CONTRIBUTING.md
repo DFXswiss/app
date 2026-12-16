@@ -1836,9 +1836,10 @@ redirect target and keeps the session.
 
 `/wallet` and every path below it lead nowhere into the main app (owner decision of 2026-12-10). On these paths the
 app shows no header, logo link or menu of the main app (`isWalletArea` in `passkey-wallet-routes.ts`, used by
-`src/components/layout.tsx`), the error page offers "Back to wallet" instead of Support, Cancel and Back start the
-passkey wallet over instead of showing the home grid (so Close shows there only while a passkey ceremony runs, not
-on a screen that would only show itself again), and the logo of the wallet card links to `/wallet`.
+`src/components/layout.tsx`), the error page offers "Back to wallet" instead of Support, Cancel of a running passkey
+ceremony starts the passkey wallet over instead of showing the home grid (so Cancel shows there only while a ceremony
+runs, not on a screen that would only show itself again), the Back of a sign-in card returns to the login card in
+place (see [Navigation: the way back](#navigation-the-way-back)), and the logo of the wallet card links to `/wallet`.
 `src/__tests__/wallet-no-main-app-links.test.ts` reads every wallet UI file and fails on a link or navigation that may
 leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: the Buy and Sell hand-off to `/buy`
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
@@ -2823,14 +2824,23 @@ content:
 - **`PasskeyWalletPage`** (`passkey-wallet-page.tsx`): the back arrow of every
   subpage of the passkey wallet (Receive, Send, Buy, Sell, hardware wallets).
 - **`PasskeyFlowFrame`** (`passkey-login-frame.tsx`): the steps of the wallet's
-  sign-in take their way back as `back` and show it at the top left.
+  sign-in take their way back as `back` and show it at the top left. On a
+  wallet page (no app header) every screen after the login card has it: the
+  welcome and password steps return to the step before, and the choice after a
+  dismissed passkey prompt and the error, unknown-passkey and open-elsewhere
+  cards return to the login card in place (no new start of the wallet, whose
+  restore of a kept session would show the same card again). The platform screens
+  are an exception (table below). On `/login` the arrow of the app header is
+  their way back.
 
 Allowed exceptions, each with its reason; the tests below refuse any other:
 
 | Where                                                                                     | What                       | Why                                                                                                                                                                               |
 | ----------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/` (start page)                                                                          | no way back                | Nothing comes before it; the menu at the top right leads everywhere. With a partner redirect it shows the way back to the partner.                                                |
-| `/wallet` (wallet home and the first step of its sign-in)                                 | no way back                | The start page of the wallet, a product of its own (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).                                               |
+| `/wallet` (wallet home and the login card; not the screens after it)                      | no way back                | The start page of the wallet, a product of its own (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).                                               |
+| wallet pages in a browser the wallet cannot use (system too old, wrong host, blocked)     | no way back                | The screen shows on every wallet page, so a way back inside the wallet would show it again, and an exit into the main app needs the owner's decision (see above).                 |
+| wallet pages in an in-app browser                                                         | no way back                | Same as the row above; the screen offers "Open in browser" and "Copy link" as its way out.                                                                                        |
 | `/pl`, `/pl/assign`, `/pl/result`                                                         | no way back                | The end point of a merchant QR code: no page of this app comes before it, and the payer returns with the wallet or browser that opened the link.                                  |
 | `/pl/pos`                                                                                 | no way back                | The merchant's point-of-sale terminal: a way back would lead the customer at the counter out of the terminal.                                                                     |
 | `headless=true` in a frame, a widget or with a partner redirect; embedded without a title | no header                  | The partner's frame or app draws the navigation; the buy and sell info pages show Close there (next row). `headless=true` in a tab of its own keeps the header with its way back. |
