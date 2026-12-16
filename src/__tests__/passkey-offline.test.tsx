@@ -64,6 +64,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
+  DfxReplaceNotConfirmed: class DfxReplaceNotConfirmed extends Error {},
   usePasskeyDfxAccount: () => ({
     connect: mockConnect,
     // no DFX session of another account is live, so no sign-in asks first

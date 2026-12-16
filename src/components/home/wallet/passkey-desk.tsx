@@ -47,7 +47,7 @@ import {
   type WalletChart,
   type WalletPeriod,
 } from './passkey-chart';
-import { usePasskeyDfxAccount } from './passkey-dfx-account';
+import { DfxReplaceNotConfirmed, usePasskeyDfxAccount } from './passkey-dfx-account';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from './passkey-error-text';
 import { exitDetails, type ExitDetails } from './passkey-exit';
 import PasskeyExitSheet from './passkey-exit-sheet';
@@ -575,13 +575,14 @@ export default function PasskeyDesk({
     });
   }
 
-  // The answer to that question. Leaving the page, another passkey and the end of the desk answer no: the action they
-  // left signs nothing in and opens nothing.
+  // The answer to that question. Leaving the page and another passkey answer no: the action they left signs nothing in
+  // and opens nothing. An unmounted desk takes its question with it: nothing can answer it any more, so its action
+  // never signs in.
   function answerReplace(yes: boolean): void {
     const resolve = replaceAnswer.current;
     replaceAnswer.current = undefined;
     replaceFor.current = undefined;
-    if (mounted.current) setReplaceAsked(false);
+    setReplaceAsked(false);
     resolve?.(yes);
   }
 
@@ -592,7 +593,14 @@ export default function PasskeyDesk({
   async function connectDfx(session: OpenPasskey & { keys: KeyRing }): Promise<boolean> {
     const replaces = dfxAccount.replacesSession(session.keys);
     if (replaces && !(await askReplace(session))) return false;
-    await dfxAccount.connect(session.keys, replaces);
+    try {
+      await dfxAccount.connect(session.keys, replaces);
+    } catch (caught) {
+      // connect found another account's session it was not allowed to replace (one signed in after the check above):
+      // it signed nothing in, so nothing opens, as after Cancel, and nothing is shown.
+      if (caught instanceof DfxReplaceNotConfirmed) return false;
+      throw caught;
+    }
     return true;
   }
 
@@ -625,7 +633,6 @@ export default function PasskeyDesk({
       clearToastTimer();
       clearAccountTimer();
       unsubscribe();
-      answerReplace(false);
     };
   }, []);
 

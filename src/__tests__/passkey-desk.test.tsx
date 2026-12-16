@@ -88,6 +88,7 @@ const mockDfxAccountInvitation = jest.fn();
 let mockOwnSession = false;
 const mockIsOwnSession = jest.fn();
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
+  DfxReplaceNotConfirmed: class DfxReplaceNotConfirmed extends Error {},
   usePasskeyDfxAccount: (invitation?: boolean) => {
     mockDfxAccountInvitation(invitation);
     return {
@@ -5749,7 +5750,7 @@ describe('PasskeyDesk', () => {
 
       expect(mockConnect).toHaveBeenCalledTimes(1);
       expect(mockConnect).toHaveBeenCalledWith(replaced?.keys, false);
-      expect(mockConnect).not.toHaveBeenCalledWith(first.keys);
+      expect(mockConnect).not.toHaveBeenCalledWith(first.keys, expect.anything());
     });
 
     it('signs in no passkey that the invitation run finds open without keys', async () => {

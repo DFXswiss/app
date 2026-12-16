@@ -2107,7 +2107,7 @@
       "id": "replace-session",
       "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-replace-session",
-      "description": "The question before the wallet's DFX sign-in replaces the live DFX session of another account (Bank purchase, To bank, /wallet/buy, /wallet/sell, an invitation): Cancel or Continue, on a phone"
+      "description": "The question before the wallet's DFX sign-in replaces the live DFX session of another account (Bank purchase, To bank, the actions of the EUR and CHF balances, /wallet/buy, /wallet/sell, an invitation), also one another tab signed in: Cancel or Continue, on a phone"
     },
     {
       "id": "replace-session-desktop",

@@ -11,6 +11,10 @@ const mockUseWalletApi = jest.fn();
 const mockLogin = jest.fn();
 const mockLogout = jest.fn();
 const mockSignerCreated = jest.fn();
+// The history grant reads the DFX token of the login: a grant asked for shows as a call of it.
+const mockGetAuthToken = jest.fn();
+// The wallet context's check of the token stored on this device (util/stored-session.ts).
+const mockReplacesStored = jest.fn();
 // The DFX session of this device as the SDK reports it.
 let mockLoggedIn = false;
 let mockActiveWallet: string | undefined;
@@ -28,7 +32,7 @@ jest.mock('@dfx.swiss/react', () => ({
   useApi: () => ({ call: jest.fn() }),
   useAuthContext: () => ({
     session: mockSessionAddress ? { address: mockSessionAddress } : undefined,
-    getAuthToken: () => undefined,
+    getAuthToken: () => mockGetAuthToken(),
   }),
   useSessionContext: () => ({ isLoggedIn: mockLoggedIn, logout: mockLogout }),
 }));
@@ -75,7 +79,11 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../contexts/wallet.context', () => ({
   WalletType: { PASSKEY: 'Passkey', MAIL: 'Mail', META_MASK: 'MetaMask' },
-  useWalletContext: () => ({ login: mockLogin, activeWallet: mockActiveWallet }),
+  useWalletContext: () => ({
+    login: mockLogin,
+    activeWallet: mockActiveWallet,
+    replacesStoredSession: (wallet: string, address: string) => mockReplacesStored(wallet, address),
+  }),
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('../components/home/wallet/passkey-payment', () => ({
@@ -209,6 +217,9 @@ describe('the passkey wallet asks before its DFX sign-in replaces another accoun
     mockLoggedIn = false;
     mockActiveWallet = undefined;
     mockSessionAddress = undefined;
+    mockGetAuthToken.mockReset();
+    mockReplacesStored.mockReset();
+    mockReplacesStored.mockReturnValue(false);
     mockUseWalletApi.mockImplementation(() => ({
       getConfig: mockGetConfig,
       getBitcoinAccount: mockGetAccount,
@@ -432,6 +443,50 @@ describe('the passkey wallet asks before its DFX sign-in replaces another accoun
     expect(question()).toBeNull();
     expect(mockLogin).not.toHaveBeenCalled();
     expect(routerLocation.pathname).toBe('/wallet/buy');
+  });
+
+  // Point 1 of the review: this tab's SDK has no session, another tab stored the mail account's.
+  it('asks before Bank purchase replaces a session another tab stored', async () => {
+    mockReplacesStored.mockReturnValue(true);
+    open();
+    await renderDesk('/wallet/receive');
+
+    await click('Bank purchase');
+
+    expect(question()).not.toBeNull();
+    expect(mockLogin).not.toHaveBeenCalled();
+    await click('Continue', question() as HTMLElement);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    expect(mockLogin.mock.calls[0][6]).toBe(true);
+  });
+
+  // Point 2 of the review: a session stored between the desk's check and the sign-in (another tab, the same moment).
+  // connect refuses it; the desk stops quietly: no sign-in, no history grant, no page, no message.
+  it('stops without a sign-in, a grant or a page when connect refuses a session stored after the check', async () => {
+    mockReplacesStored.mockReturnValueOnce(false).mockReturnValue(true);
+    open();
+    await renderDesk('/wallet/receive');
+
+    await click('Bank purchase');
+
+    expect(question()).toBeNull();
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockSignerCreated).not.toHaveBeenCalled();
+    expect(mockGetAuthToken).not.toHaveBeenCalled();
+    expect(routerLocation.pathname).toBe('/wallet/receive');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Bank purchase' })).toBeEnabled();
+  });
+
+  it('a trade page that signs in on its own goes back to its parent when connect refuses', async () => {
+    mockReplacesStored.mockReturnValueOnce(false).mockReturnValue(true);
+    open();
+    await renderDesk('/wallet/sell');
+
+    expect(question()).toBeNull();
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockGetAuthToken).not.toHaveBeenCalled();
+    expect(routerLocation.pathname).toBe('/wallet/send');
   });
 
   it('asks over the session of another crypto wallet as well', async () => {
