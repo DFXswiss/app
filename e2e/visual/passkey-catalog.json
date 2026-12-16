@@ -1975,7 +1975,7 @@
       "id": "fiat-after-link",
       "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-after-link",
-      "description": "Fiat balances shown without a reload once the DFX account was linked at the wallet's DFX sign-in"
+      "description": "Fiat balances read once more without a reload after the DFX link at the wallet's DFX sign-in, for an account wallet-api already reports as synced (a new link usually answers notSynced first)"
     },
     {
       "id": "fiat-not-synced",

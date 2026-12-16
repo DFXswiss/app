@@ -5883,6 +5883,67 @@ describe('PasskeyDesk', () => {
         await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
         expect(mockGetFiatBalances).toHaveBeenCalledTimes(2);
       });
+
+      // The link answers while no desk is mounted, before the config answer of the desk mounted next: the mark waits for
+      // that answer (the balances are neither known as offered nor as off yet) and then for its balances.
+      it('reads the balances once more in a desk whose config answers after the link', async () => {
+        offerFiat(true);
+        mockGetFiatBalances.mockResolvedValueOnce(notLinked);
+        let save: (value: unknown) => void = () => undefined;
+        const { saveDfxLink } = withLink('none', () => new Promise((resolve) => (save = resolve)));
+        openSession();
+        const desk = await renderDesk();
+        await buy();
+        await waitFor(() => expect(saveDfxLink).toHaveBeenCalledTimes(1));
+        desk.unmount();
+        await act(async () => save({ state: 'active' }));
+
+        let config: (value: unknown) => void = () => undefined;
+        mockGetConfig.mockImplementationOnce(() => new Promise((resolve) => (config = resolve)));
+        mockGetFiatBalances.mockResolvedValueOnce(notLinked).mockResolvedValue(fiat);
+        await renderDesk();
+        await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
+        expect(mockGetFiatBalances).toHaveBeenCalledTimes(1);
+
+        await act(async () =>
+          config({ families: { bitcoin: true, evm: false, spark: false }, features: { fiatBalances: true } }),
+        );
+        await waitFor(() => expect(mockGetFiatBalances).toHaveBeenCalledTimes(3));
+        await waitFor(() => expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00'));
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+        expect(mockGetFiatBalances).toHaveBeenCalledTimes(3);
+      });
+
+      // As wallet-api answers right after a new link (its sync service has not read the DFX account yet): the one read
+      // answers notSynced, the section says the balances are being loaded, and nothing asks again by itself; only a
+      // reload or the next session reads them once synced.
+      it('shows the loading text when the read after the link answers notSynced, and asks nothing more', async () => {
+        offerFiat(true);
+        mockGetFiatBalances
+          .mockResolvedValueOnce(notLinked)
+          .mockResolvedValue({ state: 'notSynced', syncedAt: null, balances: [] });
+        withLink('none');
+        openSession();
+        await renderDesk();
+
+        await buy();
+        await waitFor(() => expect(mockGetFiatBalances).toHaveBeenCalledTimes(2));
+        await browse('/wallet');
+        const section = screen.getByRole('region', { name: 'Cash balances' });
+        await waitFor(() =>
+          expect(within(section).getByTestId('passkey-fiat-state')).toHaveTextContent(
+            'Your balances are being loaded.',
+          ),
+        );
+        expect(within(section).queryByText(NOT_LINKED)).not.toBeInTheDocument();
+
+        // No poll: time passes and the next DFX login of the linked wallet reads nothing either.
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 200)));
+        await buy();
+        await browse('/wallet');
+        expect(mockGetFiatBalances).toHaveBeenCalledTimes(2);
+        expect(screen.getByTestId('passkey-fiat-state')).toHaveTextContent('Your balances are being loaded.');
+      });
     });
 
     // The section waits for the config answer: before it, nothing of the balances shows and nothing is asked.

@@ -1072,9 +1072,12 @@ test.describe('Passkey fiat balances', () => {
   });
 
   // #2149: the wallet's buy page signs in to DFX and links the DFX account to the wallet (POST /v1/historyGrant, PUT
-  // wallet/dfx-link); back on the home, without a reload, the section shows the balances of the linked account. The DFX
-  // sign-in, the grant, the link and the balances are fixtures; the shot proves no answer of the DFX API or wallet-api.
-  test('shows the balances after the DFX link without a reload', async ({ page }) => {
+  // wallet/dfx-link); back on the home, without a reload, the section reads the balances once more. The fixture answers
+  // that read as an account wallet-api already reports as synced (`ok`). In production the read right after a new link
+  // usually answers `notSynced` (wallet-api's sync service has not run yet), so the section shows "Your balances are being
+  // loaded." until a reload, as the shot of `fiat-not-synced` shows. The DFX sign-in, the grant, the link and the balances
+  // are fixtures; the shot proves no answer of the DFX API or wallet-api.
+  test('shows the balances of an already synced account after the DFX link without a reload', async ({ page }) => {
     await openLoadedWallet(page, { fiatBalances: fiatBalances('notLinked') });
     const section = region(page, 'Cash balances');
     await expect(section.getByTestId('passkey-fiat-state')).toHaveText(FIAT_NOTES[1].text);
