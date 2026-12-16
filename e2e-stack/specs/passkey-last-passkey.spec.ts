@@ -84,12 +84,16 @@ async function openBlockSheet(page: Page): Promise<CredentialRow[]> {
 
 /**
  * The switch `lastPasskeyWarning` off: the block sheet opens as the one without M-05, with no warning, no way to the
- * words and no request for the credential list; the sheet is closed again with Cancel and nothing is blocked.
+ * words and no request for the credential list; the sheet is closed again with Cancel, and no block reaches
+ * wallet-api.
  */
 async function expectNoWarning(page: Page): Promise<void> {
   const listed: string[] = [];
+  const blocks: string[] = [];
   page.on('request', (request) => {
-    if (new URL(request.url()).pathname.endsWith(CREDENTIALS)) listed.push(request.url());
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith(CREDENTIALS)) listed.push(request.url());
+    if (path.endsWith('/v1/wallet/revoke/finish')) blocks.push(request.url());
   });
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Danger zone' }).click();
@@ -105,6 +109,7 @@ async function expectNoWarning(page: Page): Promise<void> {
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
   expect(listed, 'requests for the credential list').toEqual([]);
+  expect(blocks, 'blocks sent to wallet-api').toEqual([]);
 }
 
 /**

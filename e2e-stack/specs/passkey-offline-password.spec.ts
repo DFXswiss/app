@@ -264,8 +264,8 @@ test.describe('Offline view of a password wallet', () => {
     }
     await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 60_000 });
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-    // The unlock step offers "Keep the wallet unlocked on this device" again, ticked; this visitor still does not keep it.
-    await page.getByRole('checkbox').uncheck();
+    // The unlock step offers "Keep the wallet unlocked on this device" again; this visitor still does not keep it.
+    await page.getByRole('checkbox', { name: /^Keep the wallet unlocked on this device/ }).uncheck();
     await page.getByRole('button', { name: 'Unlock' }).click();
     await expectDesk(page);
     await expect(notice).toHaveCount(0);
