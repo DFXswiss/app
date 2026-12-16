@@ -1555,7 +1555,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   not run in the harness with the DFX API. Those runs showed what the cases hold for: the suggested fast rate in the
   harness follows the node's estimate, which moves between the 1 sat/vB of the cases' own payments and the 20 sat/vB of
   the funding wallet's payments (`-fallbackfee=0.0002`), so a send that must leave little change keeps room for 20
-  sat/vB, and an incoming review may open without figures when the parent already pays the suggested rate (the cases
+  sat/vB, and an incoming review may open without figures when the suggested rate is not above the parent's (the cases
   then apply their own rate); the first prepare of a speed-up after
   the page opened can answer 409 AccountSyncPending (wallet-api starts watching the addresses the app sends on that
   request), which the review asks again by itself after 2 s, up to 3 times, so one click suffices and `clickSpeedUp`

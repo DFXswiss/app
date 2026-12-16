@@ -402,9 +402,13 @@ wallet-api auf ganze Satoshis aufrundet; sie kann deshalb einen Schritt über de
 Zahlung für unbestätigte Vorgänger mit, ist **Current fee rate** die Rate, zu der ein Miner die laufende Version mit
 ihnen nimmt, und **New fee rate** dieselbe Rate der Beschleunigung (`packageFeeRate` von wallet-api#204), nicht die viel
 höhere eigene Rate der Beschleunigung, die das Gerät prüft; sendet wallet-api das Feld auch für eine eingehende
-Zahlung, steht es dort ebenso; ohne dieses Feld steht wie bisher die Rate, die wallet-api sendet. Zahlt eine eingehende Zahlung die Rate schon, bleibt die Prüfung mit dem Feld der Rate offen: **This
-transaction already pays 3 sat/vB or more. Enter a higher fee rate to speed it up.**, und erst eine höhere Rate bereitet
-etwas vor), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
+Zahlung, steht es dort ebenso; ohne dieses Feld steht wie bisher die Rate, die wallet-api sendet. Liegt die Rate bei einer eingehenden Zahlung nicht über ihrer aktuellen Rate, auf 0,1 sat/vB aufgerundet (die
+Zahlung kann also etwas weniger zahlen als die gewählte Rate), bleibt die Prüfung mit dem Feld der Rate offen: **At 3
+sat/vB this transaction cannot be sped up: a speed-up needs a fee rate above its current one, rounded up to 0.1 sat/vB.
+Only a higher fee rate can speed it up.**, und erst eine höhere Rate bereitet etwas vor; gilt das sogar für die höchste
+Rate des Felds, endet die Prüfung mit **No fee rate this wallet accepts can speed up this transaction: a speed-up needs
+a fee rate above its current one, rounded up to 0.1 sat/vB.** Ist ein Kind vorbereitet, beginnen die Grenzen des Felds
+bei seiner aktuellen Rate plus 0,1 sat/vB), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
 **Amount**, wie das Gerät sie aus der geprüften Transaktion liest, und **Stays in your wallet**. Mit dem Schalter
 `walletFiatValues` stehen die neue Gesamtgebühr und der Betrag auch in der Anzeigewährung, aber nur, wenn die Werte von
 wallet-api genau zu den geprüften Sats passen; sonst steht keiner der beiden Werte. Bereitet wallet-api beim Bestätigen

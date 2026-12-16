@@ -126,7 +126,7 @@ async function expectRefused(
   // A refusal that ends the review shows in `end` as well. clickSpeedUp clicks once: while wallet-api asks to wait for
   // the sync of the account, the review prepares again by itself, and the sync sentence is never the answer. The review
   // may also open with the rate field alone: with figures at the suggested rate, or without them when the parent
-  // already pays that rate (ParentFeeSufficient; the suggested rate follows the node's estimate, 1 to 20 sat/vB in the
+  // is answered ParentFeeSufficient at that rate (it is not above the parent's current rate; the suggested rate follows the node's estimate, 1 to 20 sat/vB in the
   // harness). Then the rate asked for is applied. (No `role="alert"` shows in the review right after the click: a rate
   // refusal is a status note, `refusal` here.)
   await clickSpeedUp(page, field.or(refusal));
@@ -174,7 +174,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       const review = await openSpeedUpReview(page, reopenIncoming);
       await expect(review.getByRole('heading', { name: TEXT.titleIncoming })).toBeVisible();
       // The suggested fast rate follows the node's estimate, which in the harness moves between 1 and 20 sat/vB; at 1 the
-      // parent already pays it (ParentFeeSufficient: the rate field without figures). The hint belongs to the figures, so
+      // rate is not above the parent's (ParentFeeSufficient: the rate field without figures). The hint belongs to the figures, so
       // it is checked once the chosen rate is prepared.
       await applyReviewRate(review, 6);
       await expect(review.getByTestId('passkey-speed-up-hint')).toHaveText(TEXT.hint);
@@ -254,7 +254,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       expect(await livePrepares(accountId, parent)).toBe(0);
     });
 
-    test(`${kindName(kind)} wallet: a parent that already pays the rate keeps the rate field open for a higher one`, async ({
+    test(`${kindName(kind)} wallet: a rate not above the parent's keeps the rate field open for a higher one`, async ({
       page,
     }) => {
       test.setTimeout(480_000);
@@ -265,7 +265,9 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       // nothing is prepared.
       const review = await openSpeedUpReview(page, reopenIncoming);
       const field = review.getByLabel('Fee rate (sat/vB)');
-      const note = review.getByText(/^This transaction already pays \d+(?:\.\d)? sat\/vB or more\. /);
+      const note = review.getByText(
+        /^At \d+(?:\.\d)? sat\/vB this transaction cannot be sped up: a speed-up needs a fee rate above /,
+      );
       await expect(note.or(review.getByText('New fee rate', { exact: true }))).toBeVisible({ timeout: 30_000 });
       if (await note.isVisible()) {
         await expect(note).toHaveText(TEXT.ratePaidNote(await field.inputValue()));
@@ -273,7 +275,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
         await expect(review.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);
         expect(await livePrepares(accountId, parent)).toBe(0);
       }
-      // A rate the parent already pays: the same answer for that rate.
+      // Another rate not above the parent's: the same answer for that rate.
       await paceForPrepares(page, 1);
       await field.fill('5');
       await review.getByRole('button', { name: 'Apply' }).click();

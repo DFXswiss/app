@@ -169,7 +169,10 @@ describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wa
     ['OutputBelowCost', 'This incoming amount is too small to pay for a faster confirmation.'],
     ['OutputNotSpendable', NOT_POSSIBLE],
     ['ParentConfirmed', CONFIRMED],
-    ['ParentFeeSufficient', 'This transaction already pays this fee rate.'],
+    [
+      'ParentFeeSufficient',
+      'A speed-up of this transaction needs a fee rate above its current one, rounded up to 0.1 sat/vB.',
+    ],
     [
       'ParentIsOutgoingPayment',
       'This transaction is a payment your account sent. It cannot be sped up as an incoming transaction here.',

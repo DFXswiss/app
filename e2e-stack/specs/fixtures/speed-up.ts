@@ -82,9 +82,9 @@ export const TEXT = {
   alreadySpent: 'The amount of this transaction is already used by another payment, so it cannot be sped up now.',
   spentOnward: 'Another payment already spends part of this transaction, so it cannot be sped up now.',
   tooSmall: 'This incoming amount is too small to pay for a faster confirmation.',
-  ratePaid: 'This transaction already pays this fee rate.',
+  ratePaid: 'A speed-up of this transaction needs a fee rate above its current one, rounded up to 0.1 sat/vB.',
   ratePaidNote: (rate: string) =>
-    `This transaction already pays ${rate} sat/vB or more. Enter a higher fee rate to speed it up.`,
+    `At ${rate} sat/vB this transaction cannot be sped up: a speed-up needs a fee rate above its current one, rounded up to 0.1 sat/vB. Only a higher fee rate can speed it up.`,
   insufficientNote: 'The higher network fee cannot be paid from the confirmed coins of this wallet.',
   chain: 'This transaction depends on too many unconfirmed transactions. Please wait for a confirmation and try again.',
   rateRange: (min: string, max: string) => `Enter a fee rate from ${min} to ${max} sat/vB.`,

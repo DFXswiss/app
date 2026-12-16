@@ -2228,7 +2228,7 @@
       "id": "tx-speed-up-incoming-rate",
       "source": "src/components/home/wallet/passkey-speed-up.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-rate",
-      "description": "The review of an incoming payment that already pays the suggested rate: the rate field without figures, with the hint that the amount need not wait"
+      "description": "The review of an incoming payment whose current rate the suggested rate is not above (ParentFeeSufficient): the rate field without figures, with the hint that the amount need not wait"
     },
     {
       "id": "tx-speed-up-sent",

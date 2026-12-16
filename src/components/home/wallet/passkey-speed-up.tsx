@@ -55,10 +55,17 @@ export const SPEED_UP_CHANGED = 'The figures of the speed-up changed. Check them
 // both are true.
 export const SPEED_UP_RATE_RAISED =
   'This speed-up needs at least {{rate}} sat/vB. The figures below are prepared at that rate. Because fees are whole satoshis, the new fee rate can be slightly higher.';
-// ParentFeeSufficient of a child: the incoming transaction with its unconfirmed ancestors already pays the rate asked
-// for. The review stays open with the rate field and prepares nothing until a higher rate is applied.
+// ParentFeeSufficient of a child: the review stays open with the rate field and prepares nothing until a higher rate is
+// applied. wallet-api answers it for every rate up to `currentFeeRate`, the parent's package rate ROUNDED UP to 0.1 sat/vB
+// (DFXswiss/wallet-api#204), so the transaction may pay slightly less than the rate asked (300 sat / 141 vB is 2.13,
+// refused at 2.2): the sentence states the rule, never that the transaction already pays the rate. Every lower rate is
+// refused as well, so only a higher one can help; whether one within the bounds does is wallet-api's word.
 export const SPEED_UP_RATE_PAID =
-  'This transaction already pays {{rate}} sat/vB or more. Enter a higher fee rate to speed it up.';
+  'At {{rate}} sat/vB this transaction cannot be sped up: a speed-up needs a fee rate above its current one, rounded up to 0.1 sat/vB. Only a higher fee rate can speed it up.';
+// The same refusal at the highest rate the field accepts (`custom.max` of GET fees): no rate the field accepts helps,
+// so the review ends with this sentence instead of asking for a higher rate.
+export const SPEED_UP_RATE_PAID_AT_MAX =
+  'No fee rate this wallet accepts can speed up this transaction: a speed-up needs a fee rate above its current one, rounded up to 0.1 sat/vB.';
 // The refusals of a prepare that depend on the rate asked for (rateRefusal): the review stays open with the rate field
 // and the sentence, which names that rate. Each says a lower rate may help only where a lower rate can.
 // FeeRateTooLow a second time (the first prepares at wallet-api's `min` by itself): the lowest rate it names.
@@ -271,12 +278,19 @@ export function sameSpeedUp(
 
 // The rates the field accepts: wallet-api's limits of the prepare (`feeRateLimits`), else of `GET fees`. The lowest rate
 // a replacement may pay is wallet-api's word alone: it answers a lower one with FeeRateTooLow and names it (`min`), and
-// the review then prepares at that rate (no arithmetic of the app).
+// the review then prepares at that rate (no arithmetic of the app). A child's lowest rate is documented as
+// `currentFeeRate` plus 0.1 (DFXswiss/wallet-api#204; every rate up to `currentFeeRate` answers ParentFeeSufficient), so
+// once a prepared child shows `currentFeeRate` the field starts there and invites no rate certain to be refused: never
+// above the rate the child was prepared at (a wallet-api before #204 prices a child by another rule), which lies within
+// the bounds.
 export function speedUpRateBounds(
   prepared: PreparedBitcoinSpeedUp | undefined,
   fees: Pick<WalletBitcoinFees, 'custom'> | undefined,
 ): { min: number; max: number } {
-  return prepared?.prepare.feeRateLimits ?? fees?.custom ?? { min: 0.1, max: 1000 };
+  const bounds = prepared?.prepare.feeRateLimits ?? fees?.custom ?? { min: 0.1, max: 1000 };
+  if (prepared?.direction !== 'incoming') return bounds;
+  const lowest = Math.min((Math.round(prepared.prepare.currentFeeRate * 10) + 1) / 10, prepared.feeRate);
+  return { min: Math.max(bounds.min, lowest), max: bounds.max };
 }
 
 // The review's figures in the display currency: wallet-api's values of the prepare (`fiat`) only while they are the
@@ -458,6 +472,11 @@ export default function PasskeySpeedUp({
       // that names no lowest rate counts as 0 here.
       if (sendableFeeRate(min ?? 0) > maxRate()) {
         onEndedRef.current(SPEED_UP_RATE_ABOVE_MAX);
+        return;
+      }
+      // ParentFeeSufficient at the highest rate the field accepts: every rate up to it is refused the same way.
+      if (code === 'ParentFeeSufficient' && rate >= maxRate()) {
+        onEndedRef.current(SPEED_UP_RATE_PAID_AT_MAX);
         return;
       }
       const refusal = rateRefusal(
