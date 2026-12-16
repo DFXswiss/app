@@ -55,8 +55,10 @@ services:
       # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
       # specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts,
       # specs/passkey-business-history.spec.ts,
-      # specs/passkey-business-history-cases.spec.ts, specs/offline-start.spec.ts and
-      # specs/passkey-transaction-confirmation.spec.ts, which also runs the STG build):
+      # specs/passkey-business-history-cases.spec.ts, specs/passkey-offline-kept.spec.ts,
+      # specs/passkey-offline-password.spec.ts, specs/offline-start.spec.ts and
+      # specs/passkey-transaction-confirmation.spec.ts, which also runs the STG build, and the password wallet cases of
+      # specs/passkey-last-passkey.spec.ts and specs/passkey-exit.spec.ts):
       # tls-edge is
       # healthy once its certificate exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
       # are healthy only after their wallet-api.
@@ -86,7 +88,9 @@ services:
       # passkey-tx-links.spec.ts, passkey-password-wallet.spec.ts, passkey-password-functions.spec.ts,
       # passkey-reload-pages.spec.ts, passkey-load-reload-pages.spec.ts, passkey-business-history.spec.ts,
       # passkey-business-history-cases.spec.ts,
-      # offline-start.spec.ts and passkey-transaction-confirmation.spec.ts; fixtures/wallet-api.ts,
+      # passkey-offline-kept.spec.ts, passkey-offline-password.spec.ts, offline-start.spec.ts and
+      # passkey-transaction-confirmation.spec.ts, and the password wallet cases of passkey-last-passkey.spec.ts and
+      # passkey-exit.spec.ts; fixtures/wallet-api.ts,
       # env `dev`).
       E2E_WALLET_API_DEV_URL: ${E2E_WALLET_API_DEV_URL:-http://wallet-api-dev:3000}
       E2E_WALLET_LINK_DEV_CONTROL_URL: ${E2E_WALLET_LINK_DEV_CONTROL_URL:-http://wallet-link-dev:3999}

@@ -272,17 +272,17 @@ describe('the confirmation of an e-mail session', () => {
     const withoutSentence = { code: 'submit-refused', refusal: { code: 'TransactionConfirmationRequired' } };
     const other = { code: 'submit-refused', refusal: { code: 'PrepareExpired', userMessage: 'y' } };
     for (const error of [worded, withoutSentence, other]) markPasswordConfirmation(error);
-    // The refusal is an error the failure wraps (WRAPPED_ERROR_KEYS), so it carries the mark as well.
+    // wallet-api's refusal is its answer, not an error the app wraps: it gets the neutral sentence, never the mark.
     expect(worded.refusal).toEqual({
       code: 'TransactionConfirmationInvalid',
       userMessage: PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
-      passwordConfirmation: true,
     });
-    expect(withoutSentence.refusal).toEqual({ code: 'TransactionConfirmationRequired', passwordConfirmation: true });
-    expect(other.refusal).toEqual({ code: 'PrepareExpired', userMessage: 'y', passwordConfirmation: true });
-    // Read alone, as refusalDetail (passkey-submit.ts) reads the error a failure wraps, a marked refusal without
-    // wallet-api's sentence names no passkey either.
-    expect(passkeyErrorText(withoutSentence.refusal)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
+    expect(withoutSentence.refusal).toEqual({ code: 'TransactionConfirmationRequired' });
+    expect(other.refusal).toEqual({ code: 'PrepareExpired', userMessage: 'y' });
+    // The failure itself carries the mark, so read as the pages read it, a refusal without wallet-api's sentence names
+    // no passkey either.
+    expect(withoutSentence).toHaveProperty('passwordConfirmation', true);
+    expect(passkeyErrorText(withoutSentence)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
     // A marked error whose code speaks of no passkey keeps its text.
     expect(passkeyErrorText(other)).toBe(PASSKEY_ERROR_EXPIRED);
   });
