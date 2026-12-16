@@ -40,9 +40,9 @@ export function pdfText(pdf: Buffer): string {
  * A text-showing operator: `<hex> Tj` or `(literal) Tj` (group 1), or the array of `TJ` (group 2) with its strings and
  * its kerning numbers. A number is read in exactly one way (`-?(?:\d+(?:\.\d+)?|\.\d+)`, and no digit or dot may follow
  * it), so the repeated group cannot split a run of digits and dots in many ways: a malformed array such as `[` with many
- * dots fails in linear time instead of backtracking exponentially. Exported for its unit test (pdf-text.unit.spec.ts).
+ * dots fails in linear time instead of backtracking exponentially (pdf-text.unit.spec.ts).
  */
-export const TEXT_SHOWING =
+const TEXT_SHOWING =
   /(<[0-9A-Fa-f\s]*>|\((?:\\.|[^\\)])*\))\s*Tj|\[((?:\s*(?:<[0-9A-Fa-f\s]*>|\((?:\\.|[^\\)])*\)|-?(?:\d+(?:\.\d+)?|\.\d+)(?![\d.])))*)\s*\]\s*TJ/g;
 
 /** The texts one content stream draws, in drawing order. Exported for its unit test (pdf-text.unit.spec.ts). */

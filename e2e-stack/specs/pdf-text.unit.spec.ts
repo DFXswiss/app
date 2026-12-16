@@ -3,10 +3,11 @@
  * passkey-business-history.spec.ts and passkey-business-history-cases.spec.ts use. It needs no stack, no browser and no
  * page, so it runs in the project `coverage-gate` with the light checks (playwright.config.ts) as well as in a full run.
  *
- * Covered: the text-showing operators wallet-api's renderer writes (`<hex> Tj`, `(literal) Tj` with its escapes, and
- * the `TJ` array with kerning numbers in every form a number takes: whole, decimal, negative, leading dot), a
- * Flate-compressed content stream, and the bounded time of a malformed array (`[` followed by many dots, or by many
- * digit-and-dot runs), which the earlier number pattern `-?[\d.]+` matched in exponentially many ways.
+ * Covered: the operator wallet-api's renderer writes (pdf-lib's drawText with a standard font: `<hex> Tj` only), the
+ * forms the reader also accepts though the renderer does not write them (`(literal) Tj` with its escapes, and the `TJ`
+ * array with kerning numbers in every form a number takes: whole, decimal, negative, leading dot, and an array of
+ * numbers only), a Flate-compressed content stream, and the bounded time of a malformed array (`[` followed by many
+ * dots, or by many digit-and-dot runs), which the earlier number pattern `-?[\d.]+` matched in exponentially many ways.
  */
 
 import { test, expect } from '@playwright/test';
@@ -28,9 +29,10 @@ test.describe('PDF text reader', () => {
       '(Amount \\(CHF\\): 12\\05650) Tj',
       '[(Tot) -250 (al) 12.5 (:) -.5 ( 1) 3 <30> -1000.25 (0)] TJ',
       '[ (Spaced) ] TJ',
+      '[ -250 ] TJ',
       'ET',
     ].join('\n');
-    expect(streamTexts(content)).toEqual(['Receipt', 'Amount (CHF): 12.50', 'Total: 100', 'Spaced']);
+    expect(streamTexts(content)).toEqual(['Receipt', 'Amount (CHF): 12.50', 'Total: 100', 'Spaced', '']);
   });
 
   test('reads the texts of a plain and of a Flate-compressed content stream', () => {
