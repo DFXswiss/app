@@ -239,6 +239,17 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 | `wallet-link-stg`                    | passes front-api-stg's wallet requests to `wallet-api-stg`; its control port switches that link off (outage cases on the STG pair)                      |
 | `tls-edge`                           | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                       |
 
+**The e-mail login** (`specs/passkey-email.spec.ts` and the e-mail cases of `specs/passkey-open.spec.ts`) runs on the
+pair of the switch set of the run (the DEV pair with `test`, the STG pair with `prd`) and follows what its wallet-api
+reports (`emailLoginOn` of `specs/fixtures/email-login.ts`). wallet-api reports its feature `emailPasswordLogin` as its
+effective state and serves the e-mail routes only while its two keys are set as well; without them it answers them
+with 503 `EmailLoginNotConfigured`, while a switch of it is off with 403 `WalletFeatureDisabled`
+(`expectEmailRoutesRefused` accepts either and records which). `compose.yml` gives `wallet-api-dev` and
+`wallet-api-dev-unlinked`, which share its database, the same two throwaway values (`WALLET_EMAIL_LOOKUP_SECRET`,
+`WALLET_EMAIL_VERIFIER_SECRET`, at least 32 characters each and different from each other and from
+`WALLET_SESSION_SECRET`, as wallet-api requires); `wallet-api-stg` has none, and its environment has the feature off,
+as Production's has. The e-mail login needs nothing else: no mail is sent and no code is confirmed.
+
 **The merged business history and the DFX link** (`specs/passkey-business-history.spec.ts`,
 `specs/passkey-business-history-cases.spec.ts`, helpers in `specs/fixtures/business-history.ts`) run on the DEV pair.
 Every case follows the switches it depends on (`followBusinessHistory`): the app switch `walletBusinessHistory` and the

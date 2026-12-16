@@ -11,10 +11,15 @@
  * run and wallet-api's `emailPasswordLogin` of the pair, read at runtime from its GET /v1/wallet/config, both recorded on
  * the case (emailLoginOn of fixtures/email-login.ts). While both are on the case runs the e-mail account; otherwise it proves that the login form
  * offers no "Use e-mail and password" and the page sends nothing to wallet-api's e-mail routes, and, where wallet-api's
- * feature is off, that wallet-api refuses them with 403 WalletFeatureDisabled; then it ends. The payment follows
- * wallet-api's `transactionPasskeyConfirmation` of the pair the same way. A run proves only the positions its pair runs
- * with. A run of the function needs a wallet-api with the e-mail routes (DFXswiss/wallet-api#183; until it is merged,
- * the `wallet_api` input of the Full-stack E2E workflow names it).
+ * feature is off, that wallet-api refuses them (expectEmailRoutesRefused of fixtures/email-login.ts); then it ends.
+ * wallet-api reports `emailPasswordLogin` as its effective state: on only while its switches `emailPasswordLogin` and
+ * `passwordWallet` are on and the two secrets of the e-mail login are set as well (`WALLET_EMAIL_LOOKUP_SECRET` and
+ * `WALLET_EMAIL_VERIFIER_SECRET`, wallet-api README "Configuration"), which compose.yml gives `wallet-api-dev` as
+ * throwaway values of the harness. Off, its routes answer 403 WalletFeatureDisabled (a switch off) or 503
+ * EmailLoginNotConfigured (the secrets missing); the case records which. The payment follows wallet-api's
+ * `transactionPasskeyConfirmation` of the pair the same way. A run proves only the positions its pair runs with. A run
+ * of the function needs a wallet-api with the e-mail routes (DFXswiss/wallet-api#183; until it is merged, the
+ * `wallet_api` input of the Full-stack E2E workflow names it).
  *
  * Owns no route: the e-mail steps live on /wallet, whose routes auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -34,7 +39,7 @@
 import type { Browser, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { regtestReceiveAddress } from './fixtures/bip84';
-import { emailLoginOn as followEmailLogin } from './fixtures/email-login';
+import { expectEmailRoutesRefused, emailLoginOn as followEmailLogin } from './fixtures/email-login';
 import { followWalletApiFeature } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, featurePair, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
@@ -52,7 +57,6 @@ import {
   waitFor,
   waitForAccountSynced,
   waitForChainTip,
-  walletApiAsk,
   walletApiFeatures,
   walletApiPost,
   walletDb,
@@ -154,14 +158,12 @@ test.describe('Wallet with e-mail and password', () => {
   });
 
   test('wallet-api of the pair answers the e-mail routes in the position it runs', async () => {
-    // The routes check their switches first (403 WalletFeatureDisabled while one is off). The app offers the e-mail
-    // account only from GET /v1/wallet/config (the app has no switch of its own for it).
+    // The routes check their switches first (403 WalletFeatureDisabled while one is off), then the two secrets (503
+    // EmailLoginNotConfigured without them). The app offers the e-mail account only from GET /v1/wallet/config, which
+    // reports the effective state (the app has no switch of its own for it).
     const on = followWalletApiFeature(await walletApiFeatures(ENV), 'emailPasswordLogin');
     if (!on) {
-      expect(await walletApiAsk('POST', '/v1/wallet/email/prelogin', ENV)).toEqual({
-        status: 403,
-        code: 'WalletFeatureDisabled',
-      });
+      await expectEmailRoutesRefused(ENV);
       return;
     }
     // An unknown address gets parameters, so the answer does not tell whether it has an account.
