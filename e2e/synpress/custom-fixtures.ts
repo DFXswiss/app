@@ -129,7 +129,7 @@ export const test = base.extend<CustomFixtures>({
 
   // Create MetaMask instance with wallet already imported
   metamask: async ({ context, extensionId, metamaskPage }, use) => {
-    // Manual wallet setup (more robust than Synpress's importWallet)
+    // Manual wallet setup, bilingual (English and German MetaMask UI)
     await setupMetaMaskWallet(metamaskPage, TEST_SEED_PHRASE, WALLET_PASSWORD);
 
     // Now create MetaMask instance for further interactions

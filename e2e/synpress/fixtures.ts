@@ -1,5 +1,5 @@
 /**
- * Synpress Test Fixtures
+ * MetaMask Test Fixtures
  *
  * Reusable fixtures for EIP-5792 E2E tests with MetaMask.
  */

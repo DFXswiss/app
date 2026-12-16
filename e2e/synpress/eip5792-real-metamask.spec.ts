@@ -1,7 +1,7 @@
 /**
  * EIP-5792 E2E Tests with Real MetaMask Extension
  *
- * These tests use Synpress to interact with a real MetaMask extension.
+ * These tests use the MetaMask driver (metamask-driver.ts) to interact with a real MetaMask extension.
  * They verify the complete gasless transaction flow:
  *
  * 1. User connects MetaMask wallet
