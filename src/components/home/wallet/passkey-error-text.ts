@@ -97,6 +97,18 @@ export const PASSKEY_ERROR_CANCEL_TOO_SMALL =
 export const PASSKEY_ERROR_PAYMENT_CANCELLED = 'This payment was cancelled. The amount is back in your wallet.';
 export const PASSKEY_ERROR_CANCEL_MISMATCH =
   'The prepared cancellation does not pay back to this wallet. Nothing was signed.';
+// The confirmation of a payment (wallet-api#176, @dfx.swiss/wallet 1.1): wallet-api asks for one and the device gave
+// none or one it does not accept, the confirmation could not run or did not belong to this payment, or the person
+// closed the prompt. In every case nothing was signed or sent, and the prepared payment is released.
+export const PASSKEY_ERROR_CONFIRMATION_REQUIRED =
+  'This payment needs your confirmation. Nothing was sent. Please start it again.';
+export const PASSKEY_ERROR_CONFIRMATION_INVALID =
+  'The confirmation of this payment was not accepted. Nothing was sent. Please start it again.';
+export const PASSKEY_ERROR_CONFIRMATION_MISMATCH =
+  'The confirmation request does not match this payment. Nothing was signed.';
+export const PASSKEY_ERROR_CONFIRMATION_CANCELLED = 'The payment was not confirmed. Nothing was sent.';
+export const PASSKEY_ERROR_CONFIRMATION_UNAVAILABLE =
+  'The payment cannot be confirmed right now. Nothing was sent. Please try again in a moment.';
 
 // Texts the wallet modules throw as `new Error(text)` themselves. Only these messages reach the screen as they are.
 export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
@@ -120,7 +132,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed package). `null`: known, but the person can do nothing specific, so
+// test checks the installed 1.1.0-beta.2). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -310,10 +322,42 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   EmailLoginFailed: PASSKEY_ERROR_EMAIL_LOGIN_FAILED,
   EmailLoginRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   EmailTaken: PASSKEY_ERROR_EMAIL_TAKEN,
+  // Listed by @dfx.swiss/core 1.1.0-beta.2. The confirmation of a payment (wallet-api#176): submit without the
+  // confirmation wallet-api asks for, or with one it does not accept; nothing was sent.
+  TransactionConfirmationRequired: PASSKEY_ERROR_CONFIRMATION_REQUIRED,
+  TransactionConfirmationInvalid: PASSKEY_ERROR_CONFIRMATION_INVALID,
+  // The e-mail routes switched on without their configuration; the proof, the key or the account kind of a request
+  // the package built wrongly: nothing the person can fix.
+  EmailLoginNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
+  LoginProofInvalid: null,
+  ConfirmPublicKeyInvalid: null,
+  EmailAccountRequired: null,
+  // Wallet names on wallet-api (switch walletDataCentral) and the rate limit of its settings route.
+  WalletNameInvalid: PASSKEY_ERROR_WALLET_NAME,
+  WalletNameNotSupported: null,
+  WalletSettingsRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  // Speeding up a payment (replace-by-fee and child-pays-for-parent): the app does not offer it yet; its own texts come
+  // with that change. Until then the general sentence shows and the code goes to the diagnostic.
+  SpeedUpNotPossible: null,
+  PaymentAlreadyConfirmed: null,
+  PaymentSpentOnward: null,
+  PaymentNotReplaceable: null,
+  FeeRateTooLow: null,
+  SpeedUpSendsEverything: null,
+  ParentNotFound: null,
+  ParentConfirmed: null,
+  ParentReplaced: null,
+  ParentIsOutgoingPayment: null,
+  OutputNotSpendable: null,
+  OutputAlreadySpent: null,
+  OutputBelowCost: null,
+  AncestryUnknown: null,
+  ParentFeeSufficient: null,
+  PaymentSpedUp: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.0.0-beta.29 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 1.1.0-beta.2 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -482,6 +526,22 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'descriptor-not-supported': PASSKEY_ERROR_DESCRIPTOR_KIND,
   // Added in @dfx.swiss/wallet of DFXswiss/packages#356: an e-mail address the package refuses before any request.
   'invalid-email': PASSKEY_ERROR_EMAIL_INVALID,
+  // Added in @dfx.swiss/wallet 1.1.0-beta.2. The confirmation of a payment (wallet-api#176): a gate that gave none
+  // although wallet-api asks for one, a challenge not bound to this payment, a prompt the person closed, and a
+  // confirmation that could not run (the switch could not be read, or wallet-api refused the begin); nothing was signed.
+  'confirmation-required': PASSKEY_ERROR_CONFIRMATION_REQUIRED,
+  'confirmation-mismatch': PASSKEY_ERROR_CONFIRMATION_MISMATCH,
+  'confirmation-cancelled': PASSKEY_ERROR_CONFIRMATION_CANCELLED,
+  'confirmation-unavailable': PASSKEY_ERROR_CONFIRMATION_UNAVAILABLE,
+  // A passkey confirmation asked of a session without a passkey (an e-mail account confirms with its password):
+  // a mistake of the caller.
+  'credential-required': null,
+  // A prepare request with addresses the package refuses: built wrongly by the app.
+  'invalid-addresses': null,
+  // The prepared speed-up does not match the request (the app does not offer speed-ups yet); nothing was signed.
+  'speed-up-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  // A wallet name for a wallet kind that has none: a mistake of the caller.
+  'wallet-name-not-supported': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,
