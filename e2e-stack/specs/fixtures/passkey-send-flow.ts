@@ -25,12 +25,15 @@ import {
 
 /**
  * The send flow of the passkey wallet on the DEV build (http://localhost:3003) against wallet-api in DEV, whose features
- * `fiatValues`, `customFeeRate`, `bitcoinCancel` and `passwordWallet` the cases need; their positions are those of its
- * GET /v1/wallet/config (walletApiFeatureOn), and those of the app's switches come from src/config/features/
- * (followAppSwitch). The helpers: a funded wallet of a PRF account or of a password account (a passkey without PRF),
- * the review of a payment, the rows wallet-api keeps of prepared and sent payments, and the way to Cancel payment. Used
- * by passkey-btc-amount.spec.ts, passkey-fiat-values-cases.spec.ts, passkey-custom-fee-cases.spec.ts,
- * passkey-custom-fee-entry.spec.ts and passkey-cancel-cases.spec.ts.
+ * `fiatValues`, `customFeeRate`, `bitcoinCancel`, `passwordWallet` and `transactionPasskeyConfirmation` the cases need;
+ * their positions are those of its GET /v1/wallet/config (walletApiFeatureOn), and those of the app's switches come
+ * from src/config/features/ (followAppSwitch). While `transactionPasskeyConfirmation` is on, every payment and
+ * cancellation passes the app's passkey gate after its review and before the device signs
+ * (passkey-transaction-gate.ts), a ceremony the virtual authenticator answers. The helpers: a funded wallet of a PRF
+ * account or of a password account (a passkey without PRF), the review of a payment, the rows wallet-api keeps of
+ * prepared and sent payments, and the way to Cancel payment. Used by passkey-btc-amount.spec.ts,
+ * passkey-fiat-values-cases.spec.ts, passkey-custom-fee-cases.spec.ts, passkey-custom-fee-entry.spec.ts and
+ * passkey-cancel-cases.spec.ts.
  *
  * What the helpers plant: a payment from the funding wallet of the regtest chain to the wallet's receive address and the
  * block that confirms it. Everything else runs through the screen.
