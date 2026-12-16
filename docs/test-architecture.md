@@ -2190,6 +2190,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   sets a mail, and proves that Back returns to `/buy` with the amount after `KycRequired` or `KycDataRequired`. The
   KYC-30 case receives `KycRequired` and proves the link stays absent. A green run does not prove the mail form,
   merge mail or confirmation, or that trade approval was obtained through the product path.
+- **The full-stack Onramper cases of a signed-in customer start from an account set to KYC level 30 by SQL.** In
+  `e2e-stack/specs/auth.spec.ts`, the case that sends a signed-in customer from `/?mode=onramper` straight to
+  `/buy` (tag `onramper-signed-in`) and the case that keeps the wallet page for a session without the requested
+  blockchain (tag `onramper-other-chain`) take their customer from `createUser`. It signs
+  the wallet up and sets the mail and the language through the API, then sets `user_data.kycLevel` to 30 and the
+  personal data (account type, name, address, phone, country) by SQL. A green run proves where the Onramper link
+  leads for that session. It does not prove that a customer reaches KYC level 30 or that personal data through the
+  product path, or how `/buy` answers the skipped customer at another KYC level. The other three Onramper cases
+  write no starting row: they sign up the customer wallets 10 to 12 on the screen through the real API.
 - **The full-stack `/sell` merge case models the partner WebView and the mail app with two browser contexts.**
   The case in `e2e-stack/specs/sell-swap.spec.ts` that enters the mail of a verified account on `/link` signs up a
   fresh wallet without a mail as the KYC level 0 account and takes the verified account from `createUser`, which sets
