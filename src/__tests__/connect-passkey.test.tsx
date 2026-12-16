@@ -802,7 +802,7 @@ describe('ConnectPasskey', () => {
       await click('Copy link');
       expect(writeText).toHaveBeenCalledWith(window.location.href.split('#')[0]);
       expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
-      // Also announced: a live line under the buttons (DFXswiss/app#2111).
+      // Also announced: a live line above the buttons (DFXswiss/app#2111).
       expect(screen.getByTestId('passkey-copy-link-status')).toHaveAttribute('aria-live', 'polite');
       expect(screen.getByTestId('passkey-copy-link-status')).toHaveTextContent('Copied');
       await click('Copied');

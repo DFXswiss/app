@@ -260,7 +260,7 @@ export default function ConnectPasskey(
   const [entry, setEntry] = useState<CeremonyEntry>('login');
   const [sheetError, setSheetError] = useState<string>();
   const [copied, setCopied] = useState(false);
-  // Copy link was refused by the browser: said in the line under the buttons until the next copy.
+  // Copy link was refused by the browser: said in the line above the buttons until the next copy.
   const [copyFailed, setCopyFailed] = useState(false);
   const [walletName, setWalletName] = useState('');
   const [walletNameError, setWalletNameError] = useState<string>();

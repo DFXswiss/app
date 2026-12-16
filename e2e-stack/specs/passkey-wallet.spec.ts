@@ -1690,7 +1690,7 @@ test.describe('Passkey wallet through an invitation link', () => {
         .toMatch(INVITE_KEY_FORMAT);
       await inAppPage.getByRole('button', { name: 'Copy link' }).click();
       await expect(inAppPage.getByRole('button', { name: 'Copied' })).toBeVisible();
-      // Announced as well: the live line under the buttons (DFXswiss/app#2111).
+      // Announced as well: the live line above the buttons (DFXswiss/app#2111).
       const copyLinkStatus = inAppPage.getByTestId('passkey-copy-link-status');
       await expect(copyLinkStatus).toHaveText('Copied');
       await expect(copyLinkStatus).toHaveAttribute('aria-live', 'polite');
