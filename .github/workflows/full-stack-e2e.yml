@@ -440,11 +440,12 @@ jobs:
           mkdir -p shard-out
           docker cp dfx-e2e-stack-tests:/work/blob-report shard-out/blob-report
           docker cp dfx-e2e-stack-tests:/work/test-results shard-out/test-results
-          # Artifacts of a public repository are public: the logs of the private API and its database stay out, that is
-          # every process of the API image (api, api-webauthn, api-switch-off, api-dev-login) and db. The list must agree
-          # with the one of service_logs in e2e-stack/scripts/lib.sh.
+          # Artifacts of a public repository are public: only the services listed in e2e-stack/public-log-services.txt
+          # (the list service_logs of e2e-stack/scripts/lib.sh reads too) are published; the processes of the private
+          # API image and its database are never listed. A new service is not published until it is added there, and a
+          # listed name compose does not know is skipped.
           compose=(docker compose -p dfx-e2e-stack --env-file e2e-stack/.env.generated -f e2e-stack/compose.yml)
-          mapfile -t services < <("${compose[@]}" config --services | grep -vxE 'api|api-webauthn|api-switch-off|api-dev-login|db')
+          mapfile -t services < <("${compose[@]}" config --services | grep -Fx -f <(grep -vE '^[[:space:]]*(#|$)' e2e-stack/public-log-services.txt))
           # Without a service list there is no log: `logs` without names would include the API.
           if [ "${#services[@]}" -gt 0 ]; then
             "${compose[@]}" logs --no-color --timestamps "${services[@]}" > shard-out/services.log 2>&1
