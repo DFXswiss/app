@@ -61,7 +61,13 @@ import {
   WALLET_KINDS,
   type WalletKind,
 } from './fixtures/speed-up';
-import { setWalletApiReachable, waitFor, waitForAccountSynced } from './fixtures/wallet-api';
+import {
+  countPaymentConfirmations,
+  setWalletApiReachable,
+  waitFor,
+  waitForAccountSynced,
+  walletApiFeature,
+} from './fixtures/wallet-api';
 
 // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -127,6 +133,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       test.setTimeout(480_000);
       const { accountId, txid, fee, destination } = await walletWithSlowPayment(page, kind, `E2E speed-up ${kind}`);
       await openOutgoing(page);
+      const confirmations = countPaymentConfirmations(page);
 
       // The review shows what the device checked: the recipient and the amount of the payment, unchanged; the rate
       // paid now; the fast rate suggested; and wallet-api's bounds of the rate (the floor of a replacement is no bound:
@@ -165,7 +172,12 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       expect(satsOfShown(await reviewValue(review, 'Stays in your wallet').textContent())).toBe(
         FUNDING - PAYMENT_SATS - shownFee,
       );
+      // The speed-up is a transaction of its own: while wallet-api has transactionPasskeyConfirmation on, the passkey
+      // confirms it once, after the click and before the signature (the device's authenticator answers), as for a
+      // payment and a cancellation; the review's own prepares asked none.
+      expect(confirmations()).toBe(0);
       await confirmSpeedUp(page, review);
+      expect(confirmations()).toBe((await walletApiFeature('transactionPasskeyConfirmation', ENV)) ? 1 : 0);
 
       // wallet-api's outbox: the replacement replaces the payment as a speed-up, to the same recipient, the same amount.
       const replacement = await outboxRow(

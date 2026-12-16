@@ -38,7 +38,13 @@ import {
   WALLET_KINDS,
   type WalletKind,
 } from './fixtures/speed-up';
-import { setWalletApiReachable, waitFor } from './fixtures/wallet-api';
+import {
+  countPaymentConfirmations,
+  setWalletApiReachable,
+  waitFor,
+  walletApiFeature,
+  whileSubmitUnreachable,
+} from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
@@ -176,23 +182,25 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
       const { accountId, txid } = await walletWithSlowPayment(page, kind, `E2E speed-up retry ${kind}`);
       const review = await openSpeedUpReview(page, reopenOutgoing);
       await applyReviewRate(review, 5);
-      // wallet-api goes away once the confirmation prepared the speed-up again and the device signed it: front-api
-      // answers 503 to the signed speed-up, so nobody can tell whether it was sent. The link goes off when the browser
-      // sends the submit, not before.
-      await page.route('**/v1/wallet/bitcoin/*/submit', async (route) => {
-        await setWalletApiReachable(false, ENV);
-        await route.continue();
-      });
-      try {
-        await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
-        await expect(review.getByRole('alert')).toHaveText(TEXT.mayBeSent, { timeout: 120_000 });
-        expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
-      } finally {
-        await page.unroute('**/v1/wallet/bitcoin/*/submit');
-        await setWalletApiReachable(true, ENV);
-      }
+      // wallet-api goes away once the confirmation prepared the speed-up again, the passkey confirmed it (while
+      // wallet-api has transactionPasskeyConfirmation on) and the device signed it: front-api answers 503 to the signed
+      // speed-up, so nobody can tell whether it was sent. The link goes off when the browser sends the submit, not
+      // before (whileSubmitUnreachable, as for Cancel payment).
+      const confirmations = countPaymentConfirmations(page);
+      await whileSubmitUnreachable(
+        page,
+        async () => {
+          await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
+          await expect(review.getByRole('alert')).toHaveText(TEXT.mayBeSent, { timeout: 120_000 });
+          expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
+        },
+        ENV,
+      );
+      // Try again submits the same signed speed-up with the passkey confirmation it was signed after: no second
+      // ceremony.
       await review.getByRole('button', { name: 'Try again' }).click();
       await expect(page.getByText(TEXT.sent)).toBeVisible({ timeout: 60_000 });
+      expect(confirmations()).toBe((await walletApiFeature('transactionPasskeyConfirmation', ENV)) ? 1 : 0);
       const rows = await waitFor(
         'the speed-up to be broadcast',
         () => outbox(accountId),
