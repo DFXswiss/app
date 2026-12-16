@@ -23,6 +23,8 @@ export function storedSessionReplacedBy(wallet: string, address: string): boolea
   } catch {
     return true;
   }
+  // a payload that is no object (JSON null, a number, a string) is not readable either
+  if (claims === null || typeof claims !== 'object') return true;
   if (typeof claims.exp === 'number' && claims.exp * 1000 <= Date.now()) return false;
   return !(claims.address === address && storageGet('localStorage', ACTIVE_WALLET_KEY) === wallet);
 }

@@ -58,4 +58,17 @@ describe('storedSessionReplacedBy', () => {
     localStorage.setItem(SESSION_KEY, 'not-a-jwt');
     expect(storedSessionReplacedBy('Passkey', LOGIN_ADDRESS)).toBe(true);
   });
+
+  // A JWT whose payload is valid JSON but no object of claims: read as a session, never a TypeError.
+  it.each([
+    ['null', null],
+    ['a number', 42],
+    ['a string', 'claims'],
+    ['an array', [LOGIN_ADDRESS]],
+  ])('counts a token whose payload is %s as a session', (_name, payload) => {
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    localStorage.setItem(ACTIVE_WALLET_KEY, 'Passkey');
+    localStorage.setItem(SESSION_KEY, `${encode({ alg: 'none', typ: 'JWT' })}.${encode(payload)}.x`);
+    expect(storedSessionReplacedBy('Passkey', LOGIN_ADDRESS)).toBe(true);
+  });
 });
