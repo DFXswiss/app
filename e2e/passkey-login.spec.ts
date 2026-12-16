@@ -495,7 +495,7 @@ test.describe('Passkey login', () => {
     // 10:00 in the browser's time zone (Europe/Zurich, UTC+1 in December): the device line shows a fixed date.
     await page.clock.setFixedTime(new Date('2026-12-08T09:00:00Z'));
     // The password shots are about the password steps and sheets, not the desk behind them: they keep the balance
-    // chart of a build with the switch walletPortfolio off (as in passkey-wallet-states.spec.ts).
+    // chart of a wallet-api with its feature portfolioHistory off (as in passkey-wallet-states.spec.ts).
     await page.addInitScript(() => {
       (window as unknown as { __dfxHandbookPortfolioOff?: boolean }).__dfxHandbookPortfolioOff = true;
     });

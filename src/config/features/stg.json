@@ -6,7 +6,6 @@
   "debugQuery": true,
   "pwaAppShell": true,
   "ultra": false,
-  "walletPortfolio": true,
   "walletExit": true,
   "hardwareWallets": false,
   "walletCreateOnError": true,
