@@ -160,10 +160,12 @@ export const PASSKEY_ERROR_SPEED_UP_TOO_LARGE =
 export const PASSKEY_ERROR_SPEED_UP_CHAIN =
   'This transaction depends on too many unconfirmed transactions. Please wait for a confirmation and try again.';
 export const PASSKEY_ERROR_SPEED_UP_TOO_SMALL = 'This incoming amount is too small to pay for a faster confirmation.';
-// ParentFeeSufficient: refused for every rate up to the transaction's current rate rounded up to 0.1 sat/vB
-// (DFXswiss/wallet-api#204), so it may pay slightly less than the rate asked: the sentence states the rule.
+// ParentFeeSufficient: on wallet-api develop the parent and its unconfirmed ancestors already pay the rate asked;
+// DFXswiss/wallet-api#204 refuses every rate up to the transaction's current rate rounded up to 0.1 sat/vB, so there it
+// may pay slightly less than the rate asked. Under both rules every lower rate is refused too: the sentence says only
+// that, true for both (SPEED_UP_RATE_PAID).
 export const PASSKEY_ERROR_SPEED_UP_RATE_PAID =
-  'A speed-up of this transaction needs a fee rate above its current one, rounded up to 0.1 sat/vB.';
+  'This transaction cannot be sped up at this fee rate. Only a higher fee rate can speed it up.';
 // PaymentSpedUp: another version of the payment takes its place, in the mempool (a cancel request names an older
 // version) or in a block (a submit of a payment whose speed-up was mined); wallet-api names it in `replacedBy`.
 export const PASSKEY_ERROR_SPEED_UP_SPED_UP = 'A faster version of this transaction takes its place.';

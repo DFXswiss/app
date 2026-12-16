@@ -171,7 +171,7 @@ describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wa
     ['ParentConfirmed', CONFIRMED],
     [
       'ParentFeeSufficient',
-      'A speed-up of this transaction needs a fee rate above its current one, rounded up to 0.1 sat/vB.',
+      'This transaction cannot be sped up at this fee rate. Only a higher fee rate can speed it up.',
     ],
     [
       'ParentIsOutgoingPayment',

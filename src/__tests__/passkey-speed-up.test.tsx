@@ -2859,8 +2859,9 @@ describe('the states of a speed-up on the transaction page', () => {
   });
 
   // DFXswiss/wallet-api#204 refuses every rate up to `currentFeeRate`, the parent's package rate rounded UP to 0.1: a
-  // parent of 300 sat / 141 vB pays 2.13 sat/vB, `currentFeeRate` is 2.2, and 2.2 is refused. The sentence never says
-  // that the transaction already pays the rate asked.
+  // parent of 300 sat / 141 vB pays 2.13 sat/vB, `currentFeeRate` is 2.2, and 2.2 is refused. wallet-api develop refuses
+  // a rate the parent and its ancestors already pay. The sentence holds for both: it never says that the transaction
+  // already pays the rate asked, nor how its current rate is figured.
   const incomingRow = {
     txid: PARENT,
     confirmed: false,
@@ -2881,7 +2882,7 @@ describe('the states of a speed-up on the transaction page', () => {
     const review = screen.getByTestId('passkey-speed-up');
     expect(
       within(review).getByText(
-        'At 2.2 sat/vB this transaction cannot be sped up: a speed-up needs a fee rate above its current one, rounded up to 0.1 sat/vB. Only a higher fee rate can speed it up.',
+        'At 2.2 sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.',
       ),
     ).toBeInTheDocument();
     expect(within(review).queryByText(/already pays/)).not.toBeInTheDocument();
@@ -2902,7 +2903,7 @@ describe('the states of a speed-up on the transaction page', () => {
     await settle();
     expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
     expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(
-      'No fee rate this wallet accepts can speed up this transaction: a speed-up needs a fee rate above its current one, rounded up to 0.1 sat/vB.',
+      'No fee rate this wallet accepts can speed up this transaction.',
     );
     // Just below it the rate field stays.
     mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'ParentFeeSufficient'));
@@ -2926,35 +2927,57 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
   });
 
-  it('starts the rate field of a prepared child above its current rate, never above the rate prepared', () => {
-    const fees = { custom: { min: 1, max: 100 } };
-    // wallet-api#204: the lowest rate a child takes is currentFeeRate + 0.1.
-    expect(speedUpRateBounds(preparedChild({ currentFeeRate: 2.2, feeRate: 10 }) as never, fees)).toEqual({
-      min: 2.3,
-      max: 100,
-    });
-    // Below the bounds' own minimum the bounds' minimum stays.
-    expect(speedUpRateBounds(preparedChild({ currentFeeRate: 0.5 }) as never, fees)).toEqual({ min: 1, max: 100 });
-    // A child prepared at a rate up to its current rate (a wallet-api before DFXswiss/wallet-api#204): the field still accepts that rate.
-    expect(speedUpRateBounds({ ...preparedChild({ currentFeeRate: 9.9 }), feeRate: 9.9 } as never, fees)).toEqual({
-      min: 9.9,
-      max: 100,
-    });
-    // A payment's replacement: wallet-api's bounds as they are (its lowest rate is FeeRateTooLow's `min`).
-    expect(speedUpRateBounds(prepared({ currentFeeRate: 50 }) as never, fees)).toEqual({ min: 1, max: 100 });
+  // wallet-api develop: a child's `currentFeeRate` is the sum of the fees of the parent and its unconfirmed ancestors over
+  // their sizes, and ParentFeeSufficient comes only when they already pay the rate, so a child well below
+  // `currentFeeRate` is accepted (develop's planner on a grandparent of 5,000 sat / 100 vB and a parent of
+  // 200 sat / 100 vB plans 2.1, 10, 15, 22.9 and 23, each with `currentFeeRate` 26). The field keeps wallet-api's bounds.
+  it('sends a child rate below currentFeeRate to wallet-api as develop answers it, the field refusing nothing', async () => {
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ currentFeeRate: 26, feeRate: 10 }));
+    await renderPage(PARENT);
+    await openReview();
+    const review = screen.getByTestId('passkey-speed-up');
+    expect(within(review).getByText('1 to 100 sat/vB')).toBeInTheDocument();
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ currentFeeRate: 26, feeRate: 2.1 }, 'cp-2'));
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '2.1' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    expect(within(review).queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(review).queryByText(/Enter a fee rate from/)).not.toBeInTheDocument();
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 2.1 }),
+    );
+    expect(within(review).queryByText(/cannot be sped up/)).not.toBeInTheDocument();
   });
 
-  it('shows the lowest rate a child takes in the hint of a prepared incoming review and refuses a lower one there', async () => {
+  // DFXswiss/wallet-api#204: every rate up to `currentFeeRate` (2.2 here) answers ParentFeeSufficient. The field sends
+  // it all the same; wallet-api's refusal shows its sentence for that rate and the field stays.
+  it('sends a child rate at its current rate to wallet-api as #204 answers it and shows the refusal sentence', async () => {
     mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
     mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ currentFeeRate: 2.2 }));
     await renderPage(PARENT);
     await openReview();
     const review = screen.getByTestId('passkey-speed-up');
-    expect(within(review).getByText('2.3 to 100 sat/vB')).toBeInTheDocument();
+    expect(within(review).getByText('1 to 100 sat/vB')).toBeInTheDocument();
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'ParentFeeSufficient'));
     fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '2.2' } });
     fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
-    expect(within(review).getByRole('alert')).toHaveTextContent('Enter a fee rate from 2.3 to 100 sat/vB.');
-    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    expect(within(review).queryByRole('alert')).not.toBeInTheDocument();
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 2.2 }),
+    );
+    expect(
+      within(review).getByText(
+        'At 2.2 sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue('2.2');
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
   });
 
   it('closes the open rate field with Keep, having prepared nothing', async () => {
@@ -3004,8 +3027,8 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(screen.getByRole('heading', { name: SPEED_UP_TITLE_INCOMING })).toBeInTheDocument();
     expect(screen.getByTestId('passkey-speed-up-hint')).toHaveTextContent(SPEED_UP_INCOMING_HINT);
     expect(screen.queryByText(SPEED_UP_RECIPIENT)).not.toBeInTheDocument();
-    // A child's field starts above its current rate (1 sat/vB here; DFXswiss/wallet-api#204: currentFeeRate + 0.1).
-    expect(screen.getByText('1.1 to 100 sat/vB')).toBeInTheDocument();
+    // A child has no floor of a replacement: the bounds of wallet-api.
+    expect(screen.getByText('1 to 100 sat/vB')).toBeInTheDocument();
     reviewPage.unmount();
 
     // Sent on by the customer (or reserved by a prepared payment): the sentence instead of the button.
@@ -3282,7 +3305,7 @@ describe('the incoming review shows the hint in every step, and a refusal that a
     // Preparing.
     expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
     expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
-    // The rate-only step: the incoming payment already pays the suggested rate (ParentFeeSufficient).
+    // The rate-only step: wallet-api refuses the suggested rate with ParentFeeSufficient.
     await act(async () => answer(Promise.reject(refusal(422, 'ParentFeeSufficient'))));
     await settle();
     expect(screen.getByText(SPEED_UP_RATE_PAID.replace('{{rate}}', '10'))).toBeInTheDocument();
@@ -3579,7 +3602,7 @@ describe('the helpers of the review', () => {
     }
   });
 
-  it('bounds the rate by wallet-api’s limits or the fees, a payment without a floor of its own and a child above its current rate', () => {
+  it('bounds the rate by wallet-api’s limits, the fees, or the package limits, with no floor of its own', () => {
     // A replacement's floor (current rate + 0.1) is wallet-api's word (FeeRateTooLow), not the app's arithmetic.
     expect(speedUpRateBounds(prepared({ currentFeeRate: 50 }) as never, undefined)).toEqual({ min: 1, max: 100 });
     expect(speedUpRateBounds(prepared({ feeRateLimits: undefined }) as never, { custom: { min: 3, max: 50 } })).toEqual(
@@ -3592,8 +3615,13 @@ describe('the helpers of the review', () => {
       min: 0.1,
       max: 1000,
     });
-    // A child's lowest rate is its documented `currentFeeRate` + 0.1 (DFXswiss/wallet-api#204): 1 + 0.1.
-    expect(speedUpRateBounds(preparedChild() as never, undefined)).toEqual({ min: 1.1, max: 100 });
+    expect(speedUpRateBounds(preparedChild() as never, undefined)).toEqual({ min: 1, max: 100 });
+    // A child's lowest rate is wallet-api's word too (ParentFeeSufficient): none derived from its `currentFeeRate`,
+    // which on wallet-api develop may lie far above a rate it accepts.
+    expect(speedUpRateBounds(preparedChild({ currentFeeRate: 26, feeRate: 10 }) as never, undefined)).toEqual({
+      min: 1,
+      max: 100,
+    });
   });
 
   it('binds wallet-api’s values to the checked sats: the proven amount or the child’s output, and the new fee', () => {

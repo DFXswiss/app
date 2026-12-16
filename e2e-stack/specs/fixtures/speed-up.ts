@@ -82,9 +82,9 @@ export const TEXT = {
   alreadySpent: 'The amount of this transaction is already used by another payment, so it cannot be sped up now.',
   spentOnward: 'Another payment already spends part of this transaction, so it cannot be sped up now.',
   tooSmall: 'This incoming amount is too small to pay for a faster confirmation.',
-  ratePaid: 'A speed-up of this transaction needs a fee rate above its current one, rounded up to 0.1 sat/vB.',
+  ratePaid: 'This transaction cannot be sped up at this fee rate. Only a higher fee rate can speed it up.',
   ratePaidNote: (rate: string) =>
-    `At ${rate} sat/vB this transaction cannot be sped up: a speed-up needs a fee rate above its current one, rounded up to 0.1 sat/vB. Only a higher fee rate can speed it up.`,
+    `At ${rate} sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.`,
   insufficientNote: 'The higher network fee cannot be paid from the confirmed coins of this wallet.',
   chain: 'This transaction depends on too many unconfirmed transactions. Please wait for a confirmation and try again.',
   rateRange: (min: string, max: string) => `Enter a fee rate from ${min} to ${max} sat/vB.`,
@@ -467,8 +467,8 @@ export async function openSpeedUpReview(page: Page, reopen: (page: Page) => Prom
     }
   }).toPass({ timeout: 120_000 });
   const review = page.getByTestId('passkey-speed-up');
-  // The rate field shows once a prepare answered: with its figures, without them when the incoming payment already pays
-  // the rate, or with a refusal that depends on the rate (a `role="status"` note above the field). A refusal that ends
+  // The rate field shows once a prepare answered: with its figures, without them when wallet-api answers
+  // ParentFeeSufficient, or with a refusal that depends on the rate (a `role="status"` note above the field). A refusal that ends
   // the review shows the page's `passkey-speed-up-end` instead, which clickSpeedUp waits for as well.
   await clickSpeedUp(page, review.getByLabel('Fee rate (sat/vB)'));
   return review;
