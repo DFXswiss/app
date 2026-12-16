@@ -403,6 +403,7 @@ function takeFiatAfterLink(walletSession: string | undefined, shown: ShownFiatBa
     return false;
   }
   if (shown === undefined) return false;
+  fiatAfterLink = undefined;
   return typeof shown === 'object' && shown.state === 'notLinked';
 }
 
