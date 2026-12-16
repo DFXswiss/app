@@ -264,7 +264,11 @@ describe('the transaction page of a sale', () => {
     expect(screen.getByTestId('passkey-tx-original-status')).toHaveTextContent(SALE_CANCELLING);
   });
 
-  it('says that the cancellation of a sale was not sent when wallet-api refused its submit', async () => {
+  it.each<[string, Record<string, unknown>, string]>([
+    ['without a code', { retryable: false }, SALE_CANCEL_NOT_SENT],
+    ['PrepareExpired', { statusCode: 410, code: 'PrepareExpired', retryable: false }, SALE_CANCEL_EXPIRED],
+    ['PrepareNotFound', { statusCode: 404, code: 'PrepareNotFound', retryable: false }, SALE_CANCEL_EXPIRED],
+  ])('answers a submit of the cancellation of a sale refused %s in the words of a sale', async (_, refusal, text) => {
     const prepared = {
       blockchain: 'Bitcoin',
       prepare: { prepareId: 'cancel-prep', refund: 25_749, fee: 294, originalFee: 43 },
@@ -276,7 +280,7 @@ describe('the transaction page of a sale', () => {
         code: 'submit-refused',
         prepared,
         signed: { txid: 'c'.repeat(64), hex: '00' },
-        refusal: { retryable: false },
+        refusal,
       }),
     );
     await renderPage();
@@ -284,7 +288,21 @@ describe('the transaction page of a sale', () => {
     await settle();
     fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
     await settle();
-    expect(screen.getByRole('alert')).toHaveTextContent(SALE_CANCEL_NOT_SENT);
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
+  });
+
+  it('shows a sale without a payout account with its proceeds and without the payout account fact', async () => {
+    const sale = { currency: 'EUR', amount: '10.53' };
+    mockReceiveAccount.mockResolvedValue({
+      history: [chainRow({ sale })],
+      historyComplete: true,
+      outgoing: [payment({ sale })],
+    });
+    await renderPage();
+    expect(heading()).toHaveTextContent(SALE_TITLE);
+    expect(fact(SALE_PROCEEDS)).toHaveTextContent('about 10.53 EUR');
+    expect(screen.queryByText(SALE_PAYOUT_ACCOUNT)).not.toBeInTheDocument();
+    expectNoPaymentWords();
   });
 
   it('names a refused cancellation of a sale as one of a sale on the card of the original transaction', async () => {

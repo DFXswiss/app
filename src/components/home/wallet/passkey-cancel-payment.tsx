@@ -53,7 +53,7 @@ const CANCEL_CODES = [
 ];
 
 // `sale`: the payment pays a DFX sale, so the texts speak of the sale (passkey-sale.ts).
-function refusedText(error: unknown, sale = false): string {
+function refusedText(error: unknown, sale: boolean): string {
   const code = passkeyErrorCode(error);
   if (code !== undefined && CANCEL_CODES.includes(code)) return passkeyErrorMessage(error);
   if (code === 'PrepareExpired' || code === 'PrepareNotFound') return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
@@ -86,7 +86,7 @@ type Step =
 export default function PasskeyCancelPayment({
   txid,
   send,
-  sale = false,
+  sale,
   t,
   onClose,
   onSent,
@@ -95,7 +95,7 @@ export default function PasskeyCancelPayment({
   txid: string;
   send: BitcoinSend;
   // The payment pays a DFX sale (passkey-sale.ts): the review speaks of the sale, not of a payment.
-  sale?: boolean;
+  sale: boolean;
   t: Translate;
   onClose: () => void;
   onSent: () => void;
