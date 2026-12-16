@@ -13,7 +13,7 @@
  */
 
 import { test as base, chromium, BrowserContext, Page, expect } from '@playwright/test';
-import { MetaMask } from '@synthetixio/synpress/playwright';
+import { MetaMask } from './metamask-driver';
 import path from 'path';
 import fs from 'fs';
 
