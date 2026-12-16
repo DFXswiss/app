@@ -74,10 +74,9 @@ The harness builds with `test.json` only. Until a harness run is built with the 
 
 Harness facts the E2E column depends on:
 
-- Which build of the app and which wallet-api of the harness a case runs against is named in `CONTRIBUTING.md`, "The
-  passkey wallet in the harness": the STG and DEV builds for `passkey-wallet-hosted.spec.ts`, the DEV build of the app
-  against the harness's wallet-api in its `dev` environment for the specs that section lists, and the local build
-  against the harness's local wallet-api for the specs it does not name.
+- The harness serves the local build of the app against its local wallet-api, the DEV build against its wallet-api in
+  the `dev` environment, and the hosted STG and DEV builds. Some spec files mix builds from case to case;
+  `CONTRIBUTING.md`, "The passkey wallet in the harness", and the header of each spec name the build each case runs on.
 - The password wallet cases (`walletApiFeatureOn` of `fixtures/password-wallet.ts`) and the business history cases
   (`fixtures/business-history.ts`) read the wallet-api features they depend on from `GET /v1/wallet/config` and follow
   that answer.
