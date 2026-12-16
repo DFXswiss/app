@@ -476,6 +476,17 @@ test.describe('SEPA + misc e2e', () => {
     expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
   });
 
+  // The page clears ?route=… from its URL by a replace: a push left a second /stickers entry, so the first Back stayed
+  // on the page (navigation rule, CONTRIBUTING.md "Navigation: the way back").
+  test('/stickers?route=…: opened directly, the first Back leads to the start page', async ({ page }) => {
+    await page.goto('/stickers?route=e2e-unknown-route-does-not-exist');
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/stickers');
+    await expect.poll(() => new URL(page.url()).search, { timeout: 20000 }).toBe('');
+
+    await page.getByRole('button', { name: 'Back' }).first().click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/');
+  });
+
   test('/stickers valid Lightning payment route validates and enables Download', async ({ page }) => {
     // createPaymentLink inserts a Lightning deposit_route + payment_link (SQL factory).
     const user = await createUser({

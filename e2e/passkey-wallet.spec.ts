@@ -1181,7 +1181,7 @@ test.describe('Passkey wallet design', () => {
     await openWallet(page);
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.getByTestId('passkey-test-value')).toBeVisible();
-    // The portfolio chart (switch walletPortfolio, on in test.json) shows on the collapsed card.
+    // The portfolio chart (wallet-api feature portfolioHistory, on in the mocked config) shows on the collapsed card.
     await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
     await expect(page.getByRole('group', { name: 'Period' })).toBeVisible();
     // The card header sits inside main, so it has no banner role.
@@ -1688,7 +1688,10 @@ test.describe('Passkey wallet design', () => {
     await openDesk(page, 'unlocked', true);
     // Registered after the desk routes, so it answers GET /v1/wallet/config first.
     await page.route('**/v1/wallet/config', (route) =>
-      fulfillJson(route, { families: { bitcoin: true, evm: true, spark: false } }),
+      fulfillJson(route, {
+        families: { bitcoin: true, evm: true, spark: false },
+        features: { portfolioHistory: true },
+      }),
     );
     await registerThroughGuidance(page);
     await page.getByRole('button', { name: 'Settings' }).click();
