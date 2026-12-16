@@ -128,8 +128,8 @@ export const BITCOIN_ONLY: WalletConfigFixture = {
 
 // The config of the speed-up states (the desk routes answer BITCOIN_ONLY by default; a state passes this one to
 // openWallet): the launch configuration (with wallet-api's passkey confirmation on) and wallet-api's switch
-// bitcoinSpeedUp on, which the app follows (it has no switch of its own; before, test.json switched the app's speed-up
-// on for every state). A row without wallet-api's speed-up fields shows as without the feature.
+// bitcoinSpeedUp on, which the app follows (it has no switch of its own). A row without wallet-api's speed-up fields
+// shows as without the feature.
 export const DESK_CONFIG: WalletConfigFixture = {
   ...BITCOIN_ONLY,
   features: { ...BITCOIN_ONLY.features, bitcoinSpeedUp: true },

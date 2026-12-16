@@ -504,12 +504,16 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     fireEvent.click(within(review).getByRole('button', { name: SPEED_UP_CONFIRM }));
     expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
     await settle();
-    // The shown preview is released, the confirmation prepares again with the shown fee as the device's limit.
-    expect(mockRelease).toHaveBeenCalledWith('su-1');
+    // The confirmation prepares again with the shown fee as the device's limit; wallet-api supersedes the shown preview
+    // with that prepare. The preview is released when the review ends: here after the speed-up was sent.
     expect(mockSpeedUp).toHaveBeenCalledWith(
       { direction: 'outgoing', txid: P },
       { feeRateSatPerVb: 10, addresses: [OWN, 'bcrt1qother'], maxFee: 1_410 },
     );
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    const previewRelease = mockRelease.mock.calls.findIndex(([id]) => id === 'su-1');
+    expect(previewRelease).toBeGreaterThanOrEqual(0);
+    expect(mockRelease.mock.invocationCallOrder[previewRelease]).toBeGreaterThan(mockSign.mock.invocationCallOrder[0]);
     expect(mockSign).toHaveBeenCalledWith(
       expect.objectContaining({ prepare: expect.objectContaining({ prepareId: 'su-2' }) }),
     );
@@ -4137,7 +4141,7 @@ describe('the speed-up of a sale reads as the sale in every state', () => {
     },
   );
 
-  // Review 1 of a1ced5e: a refused cancellation next to the sale's speed-up named one transaction in two words.
+  // A refused cancellation next to the sale's speed-up: both card pairs name each transaction in one word, the sale's.
   const X_SALE = 'e'.repeat(64);
   const refusedCancel = { txid: X_SALE, state: 'failed' as const, fee: 2_000, refund: 38_000, reason: null };
   const cancelRow = payment({

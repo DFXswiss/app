@@ -1,16 +1,17 @@
 /**
  * wallet-api's switch `bitcoinSpeedUp` and the guard of the review against everything but the click, against the real
  * wallet-api (DFXswiss/wallet-api#172). The app has no switch of its own: it follows `features.bitcoinSpeedUp` of
- * wallet-api's `GET /v1/wallet/config` (the owner's rule of 2026-12-15, declared as a deviation in DFXswiss/app#2030),
- * and so does this case: it reads that answer of the harness's wallet-api in DEV and checks the position it finds.
+ * wallet-api's `GET /v1/wallet/config` (CONTRIBUTING.md, "A feature switch exists only once"), and so does this case:
+ * it reads that answer of the harness's wallet-api in DEV and checks the position it finds.
  *
  * - Off: the transaction page of a waiting payment shows no Speed up and sends no request to wallet-api's speed-up
  *   routes (`.../outgoing/:txid/speed-up`, `.../incoming/:txid/speed-up`).
  * - On: no link, query parameter, history state or stored value opens the review or prepares a speed-up; only the
  *   click on Speed up does, and nothing of it is stored on the device.
  *
- * The harness runs wallet-api in DEV with `bitcoinSpeedUp` on, and no wallet-api of the harness has it off, so the off
- * position (also absent, not read and a failed read) is tested by Jest only (src/__tests__/passkey-speed-up.test.tsx,
+ * The harness runs wallet-api in DEV with `bitcoinSpeedUp` on, so a run of the harness as committed checks the on
+ * position; the off position runs against a wallet-api built with the switch off, and the off position with an absent
+ * switch, a config not read and a failed read is tested by Jest only (src/__tests__/passkey-speed-up.test.tsx,
  * passkey-speed-up-state.test.ts, passkey-outgoing.test.tsx, passkey-desk.test.tsx; docs/test-architecture.md,
  * "Speed up"). Each case runs for a PRF wallet and for a password wallet. Setup: fixtures/speed-up.ts.
  *

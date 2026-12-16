@@ -315,8 +315,9 @@ interface Context {
 // speed-up at the fast rate (never below what a replacement must pay), which @dfx.swiss/wallet checks on this device,
 // and shows what is paid now, the new rate and fee, the recipient and amount (read from the checked transaction) and
 // what stays in the wallet. A changed rate prepares anew. Speed up signs only through BitcoinSend.speedUp, the
-// confirmation point of sending and cancelling, with the fee shown as maxFee: the shown preview is released, the
-// confirmation prepares again, and only the same speed-up is confirmed, so the device never signs more than shown.
+// confirmation point of sending and cancelling, with the fee shown as maxFee: the confirmation prepares again (wallet-api
+// supersedes the shown preview with it), and only the same speed-up is confirmed, so the device never signs more than
+// shown.
 // Between that confirmation and the signature the BitcoinSend of the page (wallet-client.ts, gatedSend) runs the passkey
 // gate of every transaction (passkey-transaction-gate.ts, wallet-api's transactionPasskeyConfirmation), exactly as for a
 // payment and a cancellation: no prompt of its own, none for a prepare (the review's prepares and the waits never ask
@@ -527,8 +528,9 @@ export default function PasskeySpeedUp({
     setNote(undefined);
     let changed = false;
     try {
-      // The shown preview is released first: a child's outputs stay reserved by it otherwise.
-      await releasePreview();
+      // The shown preview needs no release here: the confirmation's prepare supersedes it at wallet-api, which ends a
+      // prepared replacement or child of the same transaction first (endPreparedReplacements, endPreparedChildren). It
+      // is released when the review ends, as on Keep or when the page is left.
       await sendRef.current.speedUp(
         target,
         (next) => {
