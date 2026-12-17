@@ -7,22 +7,36 @@ const mockAuthSetup2fa = jest.fn();
 const mockAuthVerify2fa = jest.fn();
 const mockGoBack = jest.fn();
 const mockHandleMergedError = jest.fn(() => false);
+const mockCopy = jest.fn();
+let mockTokenValidator: ((value: string) => true | string) | undefined;
 
 let mockSearch = '?code=SLAVE_CODE';
 let mockFormData: { token: string } = { token: '123456' };
+let mockState: { sessionMode?: boolean; level?: string } | undefined;
+let mockUser: { kyc: { hash: string } } | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
   useKyc: () => ({ setup2fa: mockKycSetup2fa, verify2fa: mockKycVerify2fa }),
   useAuth: () => ({ setup2fa: mockAuthSetup2fa, verify2fa: mockAuthVerify2fa }),
-  useUserContext: () => ({ user: undefined }),
+  useUserContext: () => ({ user: mockUser }),
   TfaLevel: { BASIC: 'Basic', STRICT: 'Strict' },
   TfaType: { APP: 'App', MAIL: 'Mail' },
   Utils: { createRules: () => ({}) },
-  Validations: { Required: undefined, Custom: () => undefined },
+  Validations: {
+    Required: undefined,
+    Custom: (validator: (value: string) => true | string) => {
+      mockTokenValidator = validator;
+      return undefined;
+    },
+  },
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
-  CopyButton: () => null,
+  CopyButton: ({ onCopy }: any) => (
+    <button type="button" onClick={onCopy}>
+      Copy
+    </button>
+  ),
   Form: ({ children }: any) => <div>{children}</div>,
   SpinnerSize: { LG: 'lg' },
   StyledButton: ({ label, onClick, type, disabled }: any) => (
@@ -38,7 +52,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 }));
 
 jest.mock('react-router-dom', () => ({
-  useLocation: () => ({ search: mockSearch, state: undefined }),
+  useLocation: () => ({ search: mockSearch, state: mockState }),
 }));
 
 jest.mock('react-qr-code', () => ({
@@ -66,7 +80,7 @@ jest.mock('src/contexts/settings.context', () => ({
 }));
 
 jest.mock('src/hooks/clipboard.hook', () => ({
-  useClipboard: () => ({ copy: jest.fn() }),
+  useClipboard: () => ({ copy: mockCopy }),
 }));
 
 jest.mock('src/hooks/guard.hook', () => ({
@@ -103,6 +117,8 @@ describe('TfaScreen handleMergedError', () => {
     mockHandleMergedError.mockReturnValue(false);
     mockSearch = '?code=SLAVE_CODE';
     mockFormData = { token: '123456' };
+    mockState = undefined;
+    mockUser = undefined;
     mockKycSetup2fa.mockResolvedValue({ type: 'Mail', secret: '', uri: '' });
     mockKycVerify2fa.mockResolvedValue(undefined);
     mockAuthSetup2fa.mockResolvedValue({ type: 'Mail', secret: '', uri: '' });
@@ -289,5 +305,96 @@ describe('TfaScreen handleMergedError', () => {
     expect(await screen.findByTestId('token-error')).toHaveTextContent('Invalid or expired code');
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
     expect(mockHandleMergedError).toHaveBeenCalledWith(error);
+  });
+
+  it('verify2fa/onSubmit then: goes back after a verified token', async () => {
+    render(<TfaScreen />);
+    const next = await screen.findByRole('button', { name: 'Next' });
+
+    await act(async () => {
+      next.click();
+    });
+
+    await waitFor(() => expect(mockGoBack).toHaveBeenCalledTimes(1));
+    expect(mockKycVerify2fa).toHaveBeenCalledWith('SLAVE_CODE', '123456');
+  });
+
+  it('accepts only a six-digit token', async () => {
+    render(<TfaScreen />);
+    await screen.findByRole('button', { name: 'Next' });
+
+    expect(mockTokenValidator?.('123456')).toBe(true);
+    expect(mockTokenValidator?.('12345')).toBe('pattern');
+    expect(mockTokenValidator?.(undefined as unknown as string)).toBe('pattern');
+  });
+
+  it('copies the app secret', async () => {
+    mockKycSetup2fa.mockResolvedValue({ type: 'App', secret: 'APP_SECRET', uri: 'otpauth://app' });
+
+    render(<TfaScreen />);
+    const copy = await screen.findByRole('button', { name: 'Copy' });
+
+    await act(async () => {
+      copy.click();
+    });
+
+    expect(mockCopy).toHaveBeenCalledWith('APP_SECRET');
+  });
+
+  it('uses the session endpoints with the level of the navigation state', async () => {
+    mockState = { sessionMode: true, level: 'Strict' };
+    mockAuthSetup2fa.mockResolvedValue({ type: 'App', secret: 'S', uri: 'otpauth://s' });
+
+    render(<TfaScreen />);
+    const next = await screen.findByRole('button', { name: 'Next' });
+    expect(screen.getByText('Enter the 6-digit dynamic code from your authenticator app')).toBeInTheDocument();
+
+    await act(async () => {
+      next.click();
+    });
+
+    expect(mockAuthSetup2fa).toHaveBeenCalledWith('Strict');
+    expect(mockAuthVerify2fa).toHaveBeenCalledWith('123456');
+    expect(mockKycSetup2fa).not.toHaveBeenCalled();
+    expect(mockKycVerify2fa).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the signed-in user's KYC hash without a code in the URL", async () => {
+    mockSearch = '';
+    mockUser = { kyc: { hash: 'USER_HASH' } };
+
+    render(<TfaScreen />);
+    await screen.findByRole('button', { name: 'Next' });
+
+    expect(mockKycSetup2fa).toHaveBeenCalledWith('USER_HASH', undefined);
+  });
+
+  it('starts no setup without any KYC code', async () => {
+    mockSearch = '';
+
+    render(<TfaScreen />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockKycSetup2fa).not.toHaveBeenCalled();
+    expect(mockAuthSetup2fa).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['setup', () => mockKycSetup2fa.mockRejectedValue({ statusCode: 500 })],
+    ['verify', () => mockKycVerify2fa.mockRejectedValue({ statusCode: 500 })],
+  ])('shows Unknown error for a %s failure without a message', async (step, arrange) => {
+    arrange();
+
+    render(<TfaScreen />);
+    if (step === 'verify') {
+      const next = await screen.findByRole('button', { name: 'Next' });
+      await act(async () => {
+        next.click();
+      });
+    }
+
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Unknown error');
   });
 });

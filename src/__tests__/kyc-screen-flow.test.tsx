@@ -1281,7 +1281,10 @@ describe('KycScreen API error routing', () => {
   });
 
   it.each([
-    [{ statusCode: 409, code: AccountErrorCode.ACCOUNT_EXISTS, message: 'Account already exists' }, 'Account already exists'],
+    [
+      { statusCode: 409, code: AccountErrorCode.ACCOUNT_EXISTS, message: 'Account already exists' },
+      'Account already exists',
+    ],
     // the merge message without its code is no merge answer: no hint, the message is shown
     [
       { statusCode: 409, message: 'Account already exists - account merge request sent' },

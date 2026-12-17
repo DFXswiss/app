@@ -235,7 +235,10 @@ describe('MailEdit', () => {
   });
 
   it.each([
-    [{ statusCode: 409, code: AccountErrorCode.ACCOUNT_EXISTS, message: 'Account already exists' }, 'Account already exists'],
+    [
+      { statusCode: 409, code: AccountErrorCode.ACCOUNT_EXISTS, message: 'Account already exists' },
+      'Account already exists',
+    ],
     // the merge message without its code is no merge answer: it is shown like any other error
     [
       { statusCode: 409, message: 'Account already exists - account merge request sent' },
