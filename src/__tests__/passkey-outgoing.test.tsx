@@ -287,6 +287,11 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
     // Replaced by itself (no other live version): a cancellation, as before.
     expect(outgoingTitle({ ...original, status: 'replaced' as never, currentTxid: 'b' })).toBe('Cancelled');
     expect(outgoingTitle({ ...original, currentTxid: 'b' })).toBe('Sent, waiting for confirmation');
+    // A payment the network refused, or that could not be sent, while wallet-api still names its faster version as the
+    // live one (the broadcaster sends the payment again once it left the mempool, and the node may refuse it): its own
+    // state, never «Confirmed».
+    expect(outgoingTitle({ ...original, status: 'rejected' as never })).toBe('Refused by the Bitcoin network');
+    expect(outgoingTitle({ ...original, status: 'failed' as never })).toBe('Could not be sent');
     // A cancellation decides the title before a speed-up.
     expect(
       outgoingTitle({
@@ -369,6 +374,13 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
     );
     // The live version a merged entry names while it is on its way.
     expect(outgoingOfHistoryRow(undefined, [original], page, 'entry', ['s'])?.txid).toBe('b');
+    // Only a faster version on its way stands for its payment by the live version's txid: a payment that ended (refused,
+    // not sent) is found by its own txid, not by `currentTxid`.
+    for (const status of ['rejected', 'failed'] as const) {
+      const ended = { ...original, status };
+      expect(outgoingOfHistoryRow(undefined, [ended], page, 'entry', ['s'])).toBeUndefined();
+      expect(outgoingOfHistoryRow(undefined, [ended], page, 'entry', ['b'])?.txid).toBe('b');
+    }
     // A faster version whose payment is no longer listed (in a block) opens no payment.
     expect(outgoingOfHistoryRow(undefined, [speedUp], page, 'page-s')).toBeUndefined();
     // A row that is no speed-up names no payment through this path.

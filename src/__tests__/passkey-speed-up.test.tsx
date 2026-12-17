@@ -3045,6 +3045,19 @@ describe('the guards of the review', () => {
     expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeDisabled();
   });
 
+  // The review signs with the keys of the open wallet: once the wallet locks while it is open (no open wallet, no keys),
+  // the review is gone, and nothing is prepared again.
+  it('closes the review when the wallet locks while it is open', async () => {
+    await renderPage();
+    await openReview();
+    expect(screen.getByTestId('passkey-speed-up')).toBeInTheDocument();
+    const prepares = mockPrepareSpeedUp.mock.calls.length;
+    act(() => setOpenPasskey(undefined));
+    await settle();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(prepares);
+  });
+
   it('locks the rate field, Apply and the high-fee tick while the speed-up is sent', async () => {
     await renderPage();
     await openReview();
@@ -3079,6 +3092,12 @@ describe('the guards of the review', () => {
     await renderPage();
     await openReview();
     expect(screen.getByText(SPEED_UP_TOTAL_FEE).nextSibling).toHaveTextContent('1.02');
+    // The value in the display currency stands on its own line below the amount in BTC, in smaller grey type.
+    const fee = screen.getByText(SPEED_UP_TOTAL_FEE).nextSibling as HTMLElement;
+    const value = within(fee).getByText(/1\.02/);
+    expect(value.tagName).toBe('SPAN');
+    expect(value).toHaveClass('block', 'text-sm', 'font-normal', 'text-dfxGray-800');
+    expect(fee.firstChild?.textContent).toBe('0.0000141 BTC');
     // The confirmation's prepare has the same sats, but no value of the fee that fits them any more.
     mockPrepareSpeedUp
       .mockResolvedValueOnce(prepared(fiatPair('29.01', '9.99'), 'su-2'))
