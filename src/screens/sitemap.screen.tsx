@@ -23,7 +23,7 @@ const sections: PageSection[] = [
   {
     title: 'Auth & Account',
     pages: [
-      { path: '/', label: 'Home' },
+      { path: '/', label: 'Root' },
       { path: '/account', label: 'Account' },
       { path: '/account/mail', label: 'Edit Mail' },
       { path: '/settings', label: 'Settings' },

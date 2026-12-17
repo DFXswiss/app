@@ -193,13 +193,11 @@ describe('WalletReferral', () => {
       '7',
       '4',
     ]);
-    expect(within(details).getAllByRole('term').map((term) => term.textContent)).toEqual([
-      'Volume',
-      'Credit',
-      'Paid credit',
-      'User count',
-      'Active user count',
-    ]);
+    expect(
+      within(details)
+        .getAllByRole('term')
+        .map((term) => term.textContent),
+    ).toEqual(['Volume', 'Credit', 'Paid credit', 'User count', 'Active user count']);
     await click(stats);
     expect(stats).toHaveAttribute('aria-expanded', 'false');
   });
@@ -241,12 +239,11 @@ describe('WalletReferral', () => {
     await click(rows[0]);
     expect(rows[0]).toHaveAttribute('aria-expanded', 'true');
     const details = document.getElementById(rows[0].getAttribute('aria-controls') as string) as HTMLElement;
-    expect(within(details).getAllByRole('term').map((term) => term.textContent)).toEqual([
-      'Email',
-      'R:Code',
-      'Link',
-      'Expiry date',
-    ]);
+    expect(
+      within(details)
+        .getAllByRole('term')
+        .map((term) => term.textContent),
+    ).toEqual(['Email', 'R:Code', 'Link', 'Expiry date']);
     expect(within(details).getByText('erika@example.com')).toHaveAttribute('title', 'erika@example.com');
     expect(within(details).getByText(formatSwissDate(INVITATIONS[0].expirationDate))).toBeInTheDocument();
     await click(within(details).getByRole('button', { name: 'R:Copy code' }));
@@ -258,19 +255,25 @@ describe('WalletReferral', () => {
     await click(rows[1]);
     expect(rows[0]).toHaveAttribute('aria-expanded', 'false');
     const other = document.getElementById(rows[1].getAttribute('aria-controls') as string) as HTMLElement;
-    expect(within(other).getAllByRole('term').map((term) => term.textContent)).toEqual(['Expiry date']);
+    expect(
+      within(other)
+        .getAllByRole('term')
+        .map((term) => term.textContent),
+    ).toEqual(['Expiry date']);
   });
 
   it('leaves out the expiry of an invitation that has none and shows a nameless one without a name', async () => {
-    verified([
-      recommendation({ id: 1, expirationDate: undefined as unknown as Date, code: '000-000' }),
-    ]);
+    verified([recommendation({ id: 1, expirationDate: undefined as unknown as Date, code: '000-000' })]);
     await renderPage();
     const row = screen.getByRole('button', { name: /R:Created/ });
     expect(row.textContent).toBe('R:Created');
     await click(row);
     const details = document.getElementById(row.getAttribute('aria-controls') as string) as HTMLElement;
-    expect(within(details).getAllByRole('term').map((term) => term.textContent)).toEqual(['R:Code', 'Link']);
+    expect(
+      within(details)
+        .getAllByRole('term')
+        .map((term) => term.textContent),
+    ).toEqual(['R:Code', 'Link']);
   });
 
   it('confirms and rejects a pending request with its loading state and loads the list again', async () => {
@@ -429,10 +432,11 @@ describe('WalletReferral', () => {
       const dialog = sheet();
       expect(dialog).toHaveTextContent('R:Who would you like to invite?');
       // Only the X closes it: no Cancel at the bottom (CONTRIBUTING.md, "Navigation: the way back").
-      expect(within(dialog).getAllByRole('button').map((button) => button.textContent || button.getAttribute('aria-label'))).toEqual([
-        'Close',
-        'R:Create Invitation',
-      ]);
+      expect(
+        within(dialog)
+          .getAllByRole('button')
+          .map((button) => button.textContent || button.getAttribute('aria-label')),
+      ).toEqual(['Close', 'R:Create Invitation']);
       const submit = within(dialog).getByRole('button', { name: 'R:Create Invitation' });
       expect(submit).toBeDisabled();
       expect(within(dialog).getByLabelText('Name')).toHaveAttribute('placeholder', 'John Doe');

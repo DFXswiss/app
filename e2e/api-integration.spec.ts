@@ -10,7 +10,7 @@ test.describe('API Integration', () => {
       }
     });
 
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     // Should have made API calls
@@ -27,7 +27,7 @@ test.describe('API Integration', () => {
       }
     });
 
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     expect(apiCalls.length).toBeGreaterThan(0);
@@ -42,7 +42,7 @@ test.describe('API Integration', () => {
       }
     });
 
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     expect(apiCalls.length).toBeGreaterThan(0);
@@ -57,7 +57,7 @@ test.describe('API Integration', () => {
       }
     });
 
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     expect(apiCalls.length).toBeGreaterThan(0);
@@ -69,7 +69,7 @@ test.describe('API Integration', () => {
       route.abort('failed');
     });
 
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     // Page should still be functional
@@ -121,7 +121,7 @@ test.describe('External Resources', () => {
       }
     });
 
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
 
     expect(googleRequests).toEqual([]);
@@ -137,7 +137,7 @@ test.describe('External Resources', () => {
       }
     });
 
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     expect(imageRequests.length).toBeGreaterThan(0);
