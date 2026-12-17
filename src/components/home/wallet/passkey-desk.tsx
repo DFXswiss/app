@@ -1891,11 +1891,7 @@ export default function PasskeyDesk({
     return (
       <main
         className={`relative text-left text-dfxBlue-800 max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)] ${
-          receiveStage
-            ? 'passkey-receive-main'
-            : tradeFit
-              ? 'passkey-fit-main'
-              : 'mx-auto w-full max-w-[560px] pb-10'
+          receiveStage ? 'passkey-receive-main' : tradeFit ? 'passkey-fit-main' : 'mx-auto w-full max-w-[560px] pb-10'
         }`}
       >
         <PasskeyWalletPage

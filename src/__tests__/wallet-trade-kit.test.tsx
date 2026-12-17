@@ -148,6 +148,71 @@ describe('fit-screen', () => {
     expect(root.dataset.density).toBe('0');
   });
 
+  it('takes the compact step only for a screen that asks for it, and lets a low screen held across scroll', () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    const root = document.getElementById('root') as HTMLElement;
+    box(root, { bottom: 300, right: 600 });
+    const overflow = { value: 900 };
+    size(root, { clientHeight: 300, clientWidth: 600, scrollWidth: 600, scrollHeight: () => overflow.value });
+    const window_ = { innerWidth: window.innerWidth, innerHeight: window.innerHeight };
+    const viewport = (width: number, height: number) => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+    };
+    try {
+      // Without `compact` nothing beyond the densest step.
+      viewport(568, 300);
+      fitScreen(root);
+      expect(root.dataset.compact).toBeUndefined();
+      expect(root.dataset.scroll).toBeUndefined();
+
+      // Held across below 320px and still too long: compact, then the content area scrolls.
+      fitScreen(root, true);
+      expect(root.dataset.compact).toBe('true');
+      expect(root.dataset.scroll).toBe('true');
+
+      // Held upright: compact, never scrolling.
+      viewport(300, 568);
+      fitScreen(root, true);
+      expect(root.dataset.compact).toBe('true');
+      expect(root.dataset.scroll).toBeUndefined();
+
+      // Held across at 320px or more: compact, never scrolling.
+      viewport(640, 320);
+      fitScreen(root, true);
+      expect(root.dataset.scroll).toBeUndefined();
+
+      // Fitting on the compact step: no scrolling.
+      viewport(568, 300);
+      size(root, { scrollHeight: () => (root.dataset.compact ? 300 : 900) });
+      fitScreen(root, true);
+      expect(root.dataset.compact).toBe('true');
+      expect(root.dataset.scroll).toBeUndefined();
+
+      // Fitting without it: neither mark stays.
+      overflow.value = 200;
+      size(root, { scrollHeight: () => overflow.value });
+      fitScreen(root, true);
+      expect(root.dataset.compact).toBeUndefined();
+      expect(root.dataset.scroll).toBeUndefined();
+    } finally {
+      viewport(window_.innerWidth, window_.innerHeight);
+    }
+  });
+
+  it('marks a screen that asks for the compact step and reads the mark on a refit', async () => {
+    const view = render(<FitScreen main={<p>x</p>} actions={<button>go</button>} compact testId="compact" />);
+    const root = screen.getByTestId('compact');
+    expect(root).toHaveAttribute('data-allow-compact', 'true');
+    root.dataset.density = '2';
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    await waitFor(() => expect(root.dataset.density).toBe('0'));
+    view.rerender(<FitScreen main={<p>x</p>} actions={<button>go</button>} testId="compact" />);
+    expect(root).not.toHaveAttribute('data-allow-compact');
+  });
+
   it('lays out content, side and actions and fits again on resize, with and without ResizeObserver', async () => {
     const observed: Element[] = [];
     const disconnect = jest.fn();

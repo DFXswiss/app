@@ -203,7 +203,11 @@ export function useSellLists(ownAccounts: boolean): SellLists {
   const [accountsLoadFailed, setAccountsLoadFailed] = useState(false);
   const [currenciesLoadFailed, setCurrenciesLoadFailed] = useState(false);
   const usesOwnAccounts = ownAccounts || loadRound > 0;
-  const bankAccounts = usesOwnAccounts ? (own?.account === customerIdentity ? own?.list : undefined) : contextBankAccounts;
+  const bankAccounts = usesOwnAccounts
+    ? own?.account === customerIdentity
+      ? own?.list
+      : undefined
+    : contextBankAccounts;
   const currencies = contextCurrencies ?? ownCurrencies;
   const sellableCurrencies = useMemo(() => currencies?.filter((c) => c.sellable), [currencies]);
   const formLoadFailed =

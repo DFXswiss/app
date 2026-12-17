@@ -47,7 +47,12 @@ export type WalletSellQuoteState =
   // The account's quote; `final` once the exact price came back and passed every check (only a final quote is sold).
   | { kind: 'quote'; sell: Sell; final: boolean }
   // The amount is below the minimum or above the maximum.
-  | { kind: 'amount'; sell: Sell; error: TransactionError.AMOUNT_TOO_LOW | TransactionError.AMOUNT_TOO_HIGH; limit: number }
+  | {
+      kind: 'amount';
+      sell: Sell;
+      error: TransactionError.AMOUNT_TOO_LOW | TransactionError.AMOUNT_TOO_HIGH;
+      limit: number;
+    }
   // Verification, data, a limit or a restriction stands before the sale (the KYC path).
   | { kind: 'kyc'; error: TransactionError }
   // The account's personal data is incomplete.

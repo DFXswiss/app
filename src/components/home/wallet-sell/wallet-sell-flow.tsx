@@ -1,4 +1,12 @@
-import { BankAccount, Blockchain, Sell, TransactionError, TransactionType, useUserContext, Utils } from '@dfx.swiss/react';
+import {
+  BankAccount,
+  Blockchain,
+  Sell,
+  TransactionError,
+  TransactionType,
+  useUserContext,
+  Utils,
+} from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -111,7 +119,7 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
     return (
       <SellReview
         order={reviewed}
-        account={quote.account}
+        account={quote.account as BankAccount}
         busy={busy}
         error={payment.walletError ?? payError}
         onSell={() => void sell(reviewed)}
@@ -191,7 +199,7 @@ function SellForm({
   const order = state.kind === 'quote' || state.kind === 'amount' ? state.sell : undefined;
   const received = state.kind === 'quote' ? state.sell.estimatedAmount : undefined;
   const ready = state.kind === 'quote' && state.final && !quote.overBalance && account !== undefined;
-  const noAccount = quote.accounts?.length === 0;
+  const noAccount = (quote.accounts as BankAccount[]).length === 0;
 
   let side: ReactNode;
   let primary: { label: string; onClick?: () => void; disabled?: boolean } = {
@@ -286,7 +294,9 @@ function SellForm({
           }
         : undefined;
 
-  const currencyName = currency?.name ?? '';
+  // The asset's name for a screen reader: its description where it has one.
+  const assetLabel = (asset as NonNullable<typeof asset>).description || assetName;
+  const changeLabel = (option: { name: string }) => b('{{name}}, change', { name: option.name });
   const segmentCurrencies = quote.currencies.length <= SEGMENT_CURRENCIES;
 
   return (
@@ -309,10 +319,10 @@ function SellForm({
                   onChange={(event) => quote.setAmount(event.target.value)}
                 />
                 <TradeUnit
-                  options={[{ value: assetName, symbol: assetName, name: asset?.description || assetName }]}
+                  options={[{ value: assetName, symbol: assetName, name: assetLabel }]}
                   value={assetName}
                   menuLabel={b('Choose an asset')}
-                  changeLabel={(option) => b('{{name}}, change', { name: option.name })}
+                  changeLabel={changeLabel}
                 />
               </div>
               {amountLine ? (
@@ -336,19 +346,22 @@ function SellForm({
                 >
                   {received === undefined ? '0' : fiatAmount(received)}
                 </output>
-                <TradeUnit
-                  options={quote.currencies.map((item) => ({ value: item.name, symbol: item.name, name: item.name }))}
-                  value={currencyName}
-                  onChange={segmentCurrencies ? undefined : quote.setCurrency}
-                  menuLabel={b('Choose a currency')}
-                  changeLabel={(option) => b('{{name}}, change', { name: option.name })}
-                />
+                {/* No unit while DFX names no payout currency (no sellable one): the proceeds stay empty. */}
+                {currency ? (
+                  <TradeUnit
+                    options={quote.currencies.map((item) => ({ value: item.name, symbol: item.name, name: item.name }))}
+                    value={currency.name}
+                    onChange={segmentCurrencies ? undefined : quote.setCurrency}
+                    menuLabel={b('Choose a currency')}
+                    changeLabel={changeLabel}
+                  />
+                ) : null}
               </div>
-              {segmentCurrencies && quote.currencies.length > 1 ? (
+              {currency && segmentCurrencies && quote.currencies.length > 1 ? (
                 <Segment
                   label={s('Pay out in')}
                   options={quote.currencies.map((item) => ({ value: item.name, label: item.name, symbol: item.name }))}
-                  value={currencyName}
+                  value={(currency as NonNullable<typeof currency>).name}
                   onChange={quote.setCurrency}
                   testId="wallet-sell-currency"
                 />
@@ -360,7 +373,7 @@ function SellForm({
           <>
             {noAccount ? null : (
               <AccountRow
-                accounts={quote.accounts ?? []}
+                accounts={quote.accounts as BankAccount[]}
                 account={account}
                 onChoose={quote.setAccount}
                 onAdd={() => setAdding(true)}
@@ -563,7 +576,7 @@ function SellReview({
   onSell,
 }: {
   order: Sell;
-  account?: BankAccount;
+  account: BankAccount;
   busy: boolean;
   error?: string;
   onSell: () => void;
@@ -618,9 +631,9 @@ function SellReview({
               'payout',
               s('Payout to'),
               <span className="wtk-iban" data-fit-text data-fit-min="12">
-                {Utils.formatIban(account?.iban) ?? account?.iban ?? ''}
+                {Utils.formatIban(account.iban) ?? account.iban}
               </span>,
-              account?.label,
+              account.label,
               true,
             )}
             {row(
@@ -631,7 +644,7 @@ function SellReview({
             {row(
               'fees',
               s('DFX and bank fees'),
-              dfxFee?.value ?? '',
+              (dfxFee as { value: string }).value,
               bankFee ? `${translate('screens/payment', 'Bank fee')} ${bankFee.value}` : undefined,
             )}
             {row(
@@ -824,7 +837,15 @@ function BankIcon(): JSX.Element {
 
 function PlusIcon(): JSX.Element {
   return (
-    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <svg
+      aria-hidden="true"
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
       <path d="M12 5v14M5 12h14" strokeLinecap="round" />
     </svg>
   );

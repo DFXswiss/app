@@ -122,7 +122,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   useAddressGuard('/login', wallet === undefined);
 
   const { translate, translateError, currency: prefCurrency } = useSettingsContext();
-  const { isInitialized, handOff, isHandingOff } = useAppHandlingContext();
+  const { isInitialized, isHandingOff } = useAppHandlingContext();
   const { logout } = useSessionContext();
   const { session, isLoggedIn } = useAuthContext();
   const { user, isUserLoading } = useUserContext();
