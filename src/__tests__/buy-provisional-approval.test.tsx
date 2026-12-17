@@ -13,8 +13,11 @@ const mockCurrencies = [
   { name: 'CHF', sellable: true },
   { name: 'USD', sellable: true },
 ];
-const mockFiatCurrencies = [{ name: 'EUR' }, { name: 'CHF' }];
-const mockPrefCurrency = { name: 'CHF' };
+const mockFiatCurrencies = [
+  { name: 'EUR', personalIbanAvailable: true },
+  { name: 'CHF', personalIbanAvailable: true },
+];
+const mockPrefCurrency = { name: 'CHF', personalIbanAvailable: true };
 const mockAssetsMap = new Map([['Ethereum', mockAssets]]);
 const mockUser = { accountId: 1, kyc: { level: 0 } };
 const mockGetAssets = () => mockAssets;
@@ -256,7 +259,7 @@ function offer(overrides: Record<string, unknown> = {}) {
   return {
     id: 88001,
     amount: 100,
-    currency: { name: 'USD' },
+    currency: { name: 'USD', personalIbanAvailable: true },
     estimatedAmount: 0.01,
     asset: { name: 'BTC', uniqueName: 'Bitcoin', category: 'Public' },
     minVolume: 1,

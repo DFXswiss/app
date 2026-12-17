@@ -17,7 +17,7 @@ const mockEmptyPersonalIbans: never[] = [];
 const mockTranslate = (_ns: string, key: string) => key;
 const mockTranslateError = (key: string) => key;
 let mockSession: { address: string } | undefined;
-let mockUser: { kyc: { level: number }; accountId: number } | undefined = { kyc: { level: 0 }, accountId: 1 };
+let mockUser: { kyc: { level: number }; accountId: number; capabilities?: object } | undefined = { kyc: { level: 0 }, accountId: 1 };
 let mockIsUserLoading = false;
 let mockIsInitialized = true;
 let mockPersonalIbanRows = {
@@ -55,11 +55,14 @@ let mockCurrencies = [
   { name: 'CHF', sellable: true },
   { name: 'USD', sellable: true },
 ];
-const mockFiatCurrencies = [{ name: 'EUR' }, { name: 'CHF' }];
+const mockFiatCurrencies = [
+  { name: 'EUR', personalIbanAvailable: true },
+  { name: 'CHF', personalIbanAvailable: true },
+];
 let mockRejectAsset = false;
 const mockAssetRules = { asset: { validate: () => (mockRejectAsset ? 'required' : true) } };
 // Stable reference: buy.screen currency-selection effect depends on prefCurrency by identity.
-let mockPrefCurrency: { name: string } | undefined = { name: 'CHF' };
+let mockPrefCurrency: { name: string; personalIbanAvailable?: boolean } | undefined = { name: 'CHF', personalIbanAvailable: true };
 
 jest.mock('@dfx.swiss/react', () => {
   const buyInterface = {
@@ -441,7 +444,7 @@ describe('BuyScreen quote race protection', () => {
     mockRejectAsset = false;
     jest.clearAllMocks();
     mockSession = undefined;
-    mockPrefCurrency = { name: 'CHF' };
+    mockPrefCurrency = { name: 'CHF', personalIbanAvailable: true };
     mockCurrencies = [
       { name: 'EUR', sellable: true },
       { name: 'CHF', sellable: true },
@@ -466,7 +469,7 @@ describe('BuyScreen quote race protection', () => {
       return {
         id: provider === undefined ? 1 : 2,
         amount: provider === undefined ? 111 : 222,
-        currency: { name: 'EUR' },
+        currency: { name: 'EUR', personalIbanAvailable: true },
         estimatedAmount: 0.01,
         asset: { name: 'BTC', uniqueName: 'Bitcoin' },
         minVolume: 1,
@@ -528,7 +531,7 @@ describe('BuyScreen quote race protection', () => {
     const offer = {
       id: 3,
       amount: 333,
-      currency: { name: 'USD' },
+      currency: { name: 'USD', personalIbanAvailable: true },
       estimatedAmount: 0.03,
       asset: { name: 'BTC', uniqueName: 'Bitcoin' },
       minVolume: 1,
@@ -590,7 +593,7 @@ describe('BuyScreen cleared amount protection', () => {
     mockUser = { kyc: { level: 0 }, accountId: 1 };
     mockIsUserLoading = false;
     mockIsInitialized = true;
-    mockPrefCurrency = { name: 'CHF' };
+    mockPrefCurrency = { name: 'CHF', personalIbanAvailable: true };
     mockCurrencies = [
       { name: 'EUR', sellable: true },
       { name: 'CHF', sellable: true },
@@ -663,7 +666,7 @@ describe('BuyScreen cleared amount protection', () => {
   });
 
   it('hides the existing-customer action for a completed active customer', async () => {
-    mockUser = { kyc: { level: 50 }, accountId: 1 };
+    mockUser = { kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true }, accountId: 1 };
     mockPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue(baseAppParams());
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
@@ -2009,7 +2012,7 @@ describe('BuyScreen cleared amount protection', () => {
 
   it('suppresses automatic Frick after a KYC rejection when a Yapeal row exists', async () => {
     mockPersonalIban.mockReturnValue(undefined);
-    mockUser = { kyc: { level: 50 }, accountId: 1 };
+    mockUser = { kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true }, accountId: 1 };
     mockPersonalIbanRows = {
       activePersonalIbans: [{ bank: 'Yapeal', currency: 'CHF', active: true, acceptsPayments: true }],
       personalIbanRowsSettled: true,
@@ -2051,7 +2054,7 @@ describe('BuyScreen cleared amount protection', () => {
 
   it('switches personal IBAN provider on a verified Frick quote', async () => {
     mockPersonalIban.mockReturnValue('Frick');
-    mockUser = { kyc: { level: 50 }, accountId: 1 };
+    mockUser = { kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true }, accountId: 1 };
     mockPersonalIbanRows = {
       activePersonalIbans: [{ bank: 'Yapeal', currency: 'CHF', active: true, acceptsPayments: true }],
       personalIbanRowsSettled: true,
@@ -2105,7 +2108,7 @@ describe('BuyScreen cleared amount protection', () => {
 
   it('treats a user with a different account id as not the active customer', async () => {
     mockPersonalIban.mockReturnValue(undefined);
-    mockUser = { kyc: { level: 50 }, accountId: 99 };
+    mockUser = { kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true }, accountId: 99 };
     mockUseAppParams.mockReturnValue(baseAppParams());
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve(quoteFor(req)));
     render(<BuyScreen />);
@@ -2180,7 +2183,7 @@ describe('BuyScreen cleared amount protection', () => {
 
   it('switches from a verified Yapeal quote to Frick', async () => {
     mockPersonalIban.mockReturnValue('Yapeal');
-    mockUser = { kyc: { level: 50 }, accountId: 1 };
+    mockUser = { kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true }, accountId: 1 };
     mockPersonalIbanRows = {
       activePersonalIbans: [{ bank: 'Yapeal', currency: 'CHF', active: true, acceptsPayments: true }],
       personalIbanRowsSettled: true,

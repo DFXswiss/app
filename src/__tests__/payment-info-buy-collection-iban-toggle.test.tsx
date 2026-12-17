@@ -194,7 +194,10 @@ describe('PaymentInformationContent collection-account toggle', () => {
     ['the named account has no BIC', { collectionAccount: collectionAccount({ bic: '' }) }],
     ['the named account is no object', { collectionAccount: 'LI00000000000000K000X' }],
     ['the named account is null', { collectionAccount: null }],
-    ['the named IBAN is the personal IBAN', { collectionAccount: collectionAccount({ iban: 'li21 0881 1010 2979 k002 e' }) }],
+    [
+      'the named IBAN is the personal IBAN',
+      { collectionAccount: collectionAccount({ iban: 'li21 0881 1010 2979 k002 e' }) },
+    ],
     ['the quote has no IBAN', { iban: undefined }],
   ])('offers no collection account when %s', (_, overrides) => {
     render(<PaymentInformationContent info={baseInfo(overrides)} />);
@@ -283,7 +286,11 @@ describe('PaymentInformationContent collection-account toggle', () => {
 
     rerender(
       <PaymentInformationContent
-        info={baseInfo({ paymentRequest: PERSONAL_PAYLOAD, collectionAccount: undefined, collectionPaymentRequest: undefined })}
+        info={baseInfo({
+          paymentRequest: PERSONAL_PAYLOAD,
+          collectionAccount: undefined,
+          collectionPaymentRequest: undefined,
+        })}
       />,
     );
 

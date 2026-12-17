@@ -24,10 +24,8 @@ export const YAPEAL_BANK_NAME = 'Yapeal';
 
 /** The two currencies of the original copy, whose sentences have their own translations. */
 const LEGACY_COPY_CURRENCIES: readonly string[] = ['EUR', 'CHF'];
-const LEGACY_PERSONAL_IBAN_ERROR =
-  'Bank Frick personal IBANs are currently only available for EUR and CHF.';
-const PERSONAL_IBAN_ERROR_TEMPLATE =
-  'Bank Frick personal IBANs are currently only available for {{currencies}}.';
+const LEGACY_PERSONAL_IBAN_ERROR = 'Bank Frick personal IBANs are currently only available for EUR and CHF.';
+const PERSONAL_IBAN_ERROR_TEMPLATE = 'Bank Frick personal IBANs are currently only available for {{currencies}}.';
 const LEGACY_PERSONAL_IBAN_MISMATCH =
   'Your requested personal IBAN is only available for EUR and CHF bank transfers, so it was not used for this offer.';
 const PERSONAL_IBAN_MISMATCH_TEMPLATE =
@@ -83,9 +81,7 @@ export function normalizePersonalIban(value: string | undefined): string | undef
 
 /** Parses a personal-IBAN provider selector case-insensitively. */
 export function parsePersonalIbanProvider(value: string): PersonalIbanProvider | undefined {
-  return Object.values(PersonalIbanProvider).find(
-    (provider) => provider.toLowerCase() === value.toLowerCase(),
-  );
+  return Object.values(PersonalIbanProvider).find((provider) => provider.toLowerCase() === value.toLowerCase());
 }
 
 /** True when normalizing the selector yields a recognized PersonalIbanProvider member. */
@@ -94,9 +90,9 @@ export function isExplicitPersonalIbanRequest(value: string | undefined): boolea
 }
 
 /** Builds the personalIbanProvider request fragment for any recognized provider, empty otherwise. */
-export function toPersonalIbanProviderRequest(
-  value: string | undefined,
-): { personalIbanProvider?: PersonalIbanProvider } {
+export function toPersonalIbanProviderRequest(value: string | undefined): {
+  personalIbanProvider?: PersonalIbanProvider;
+} {
   if (value === undefined) return {};
   const provider = parsePersonalIbanProvider(value);
   return provider === undefined ? {} : { personalIbanProvider: provider };
@@ -173,11 +169,7 @@ export function isVerifiedFrickPersonalIbanResponse(info: {
   bank?: string;
   name?: string;
 }): boolean {
-  return (
-    info.isPersonalIban === true &&
-    info.bank === FRICK_BANK_NAME &&
-    info.name === FRICK_ACCOUNT_HOLDER_NAME
-  );
+  return info.isPersonalIban === true && info.bank === FRICK_BANK_NAME && info.name === FRICK_ACCOUNT_HOLDER_NAME;
 }
 
 /**
@@ -240,9 +232,7 @@ export function getOfferableCollectionAccount(info: {
   if (!info.remittanceInfo || !info.remittanceInfo.trim()) return undefined;
 
   const account = info.collectionAccount as
-    | { iban?: unknown; bic?: unknown; bank?: unknown; sepaInstant?: unknown }
-    | null
-    | undefined;
+    { iban?: unknown; bic?: unknown; bank?: unknown; sepaInstant?: unknown } | null | undefined;
   if (typeof account !== 'object' || account === null) return undefined;
   if (typeof account.iban !== 'string' || typeof account.bic !== 'string') return undefined;
 
