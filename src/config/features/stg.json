@@ -39,5 +39,6 @@
   "rootLoginRedirect": true,
   "realUnitStaffRoleAccess": true,
   "walletLoginResilience": false,
-  "walletLoginMetrics": false
+  "walletLoginMetrics": false,
+  "walletNewEntry": false
 }
