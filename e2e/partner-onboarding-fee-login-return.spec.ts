@@ -20,6 +20,10 @@ import { installDeskAuthenticator } from './passkey-desk-authenticator';
  * The DFX API and wallet-api are answered by the test (fixtures of helpers/passkey-wallet.ts and the synthetic
  * routes below): the DFX user grants canManagePartnerOnboardingFee, the tokens are unsigned JWTs. A green run does
  * not prove a real signature check or a real mail; e2e-stack/specs/partner.spec.ts runs the page against the real API.
+ *
+ * It takes no screenshot, so it runs in the Playwright project `local` (by hand, no backend needed: every call is
+ * answered here): `npx playwright test e2e/partner-onboarding-fee-login-return.spec.ts --project=local` with the dev
+ * server of playwright.config.ts (test switch set).
  */
 
 const PAGE = '/partner/onboarding-fee';
@@ -173,7 +177,7 @@ test.describe('partner onboarding fee: sign in from the signed-out link and retu
     await setup(page);
     await openSignedOut(page);
     expect(new URL(page.url()).search).toBe('');
-    await expect(page).toHaveScreenshot('partner-onboarding-fee-login.png');
+    expect(await page.evaluate(() => sessionStorage.getItem('dfx.login.return'))).toContain(PAGE);
   });
 
   test('Passkey: one tap, the passkey prompt, and back on the page', async ({ page }) => {
