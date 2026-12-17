@@ -9,6 +9,8 @@
 // focus/blur bubble to the wrapper div that gates non-positive hints.
 
 const mockCheckReceiveIban = jest.fn();
+let mockBankAccounts: { iban: string }[] | undefined;
+let mockLayoutOptions: { onBack?: () => void } | undefined;
 const mockCreateSupportIssue = jest.fn();
 const mockNavigate = jest.fn();
 const mockClearParams = jest.fn();
@@ -119,7 +121,7 @@ jest.mock('@dfx.swiss/react', () => {
     Utils,
     Validations,
     useBank: () => ({ checkReceiveIban: mockCheckReceiveIban }),
-    useBankAccountContext: () => ({ bankAccounts: undefined }),
+    useBankAccountContext: () => ({ bankAccounts: mockBankAccounts }),
     useSessionContext: () => mockUseSessionContext(),
     useSupportChatContext: () => ({
       createSupportIssue: mockCreateSupportIssue,
@@ -298,7 +300,9 @@ jest.mock('src/hooks/guard.hook', () => ({
 }));
 
 jest.mock('src/hooks/layout-config.hook', () => ({
-  useLayoutOptions: () => undefined,
+  useLayoutOptions: (options: { onBack?: () => void }) => {
+    mockLayoutOptions = options;
+  },
 }));
 
 jest.mock('src/hooks/navigation.hook', () => ({
@@ -311,11 +315,19 @@ jest.mock('src/hooks/navigation.hook', () => ({
 }));
 
 jest.mock('src/components/payment/add-bank-account', () => ({
-  AddBankAccount: () => null,
+  AddBankAccount: ({ onSubmit }: { onSubmit: (account: { iban: string }) => void }) =>
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    require('react').createElement(
+      'button',
+      { type: 'button', 'data-testid': 'add-bank-account', onClick: () => onSubmit({ iban: 'CH5604835012345678009' }) },
+      'Save bank account',
+    ),
 }));
 
 jest.mock('src/screens/transaction.screen', () => ({
-  TransactionList: () => null,
+  TransactionList: () =>
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    require('react').createElement('div', { 'data-testid': 'transaction-list' }),
 }));
 
 jest.mock('src/components/support-issue/limit-request-fields', () => ({
@@ -1209,6 +1221,95 @@ describe('SupportIssueScreen mail gate', () => {
 
     expect(mockNavigate).not.toHaveBeenCalledWith('/account/mail', expect.anything());
     expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+  });
+});
+
+// The other branches of the screen: notification of changes, the transaction list with its way back, the sender
+// IBAN of an account with bank accounts and the add-account form, and a failed submission.
+describe('SupportIssueScreen form branches', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockBankAccounts = undefined;
+    mockLayoutOptions = undefined;
+    mockTranslate.mockImplementation((_ns: string, key: string) => key);
+    mockCreateSupportIssue.mockReset();
+    mockCreateSupportIssue.mockResolvedValue('issue-uid-1');
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: false, logout: jest.fn() });
+    mockUseUserContext.mockReturnValue({ user: undefined });
+  });
+
+  function signIn() {
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: 'a@b.c', kyc: { level: 50 }, capabilities: WITH_MAIL },
+      isUserLoading: false,
+    });
+  }
+
+  it('shows the contact data hint for a notification of changes', () => {
+    renderScreen('');
+    chooseDropdownOption(/Select\.\.\./i, /^Notification of changes$/i);
+
+    expect(screen.getByText(/can be changed directly in your/)).toBeInTheDocument();
+  });
+
+  it('opens the transaction list from the transaction dropdown and returns to the form with the back button', () => {
+    renderScreen(FUNDS_PATH);
+    const transactionLabel = screen.getByText('Transaction');
+    const dropdown = transactionLabel.parentElement?.querySelector('button');
+    if (!dropdown) throw new Error('transaction dropdown not found');
+    fireEvent.click(dropdown);
+    fireEvent.click(screen.getByRole('button', { name: 'Select transaction' }));
+
+    expect(screen.getByTestId('transaction-list')).toBeInTheDocument();
+    expect(screen.queryByText('Issue type', { selector: 'label' })).not.toBeInTheDocument();
+
+    act(() => mockLayoutOptions?.onBack?.());
+
+    expect(screen.queryByTestId('transaction-list')).not.toBeInTheDocument();
+    expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+    expect(mockLayoutOptions?.onBack).toBeUndefined();
+  });
+
+  it('offers the bank accounts of a signed-in account as sender IBAN and opens the add-account form', () => {
+    signIn();
+    mockBankAccounts = [{ iban: 'CH9300762011623852957' }];
+    renderScreen(MISSING_PATH);
+
+    chooseDropdownOption(/Select\.\.\./i, /^Add bank account$/i);
+    expect(screen.getByTestId('add-bank-account')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('add-bank-account'));
+
+    expect(screen.queryByTestId('add-bank-account')).not.toBeInTheDocument();
+    expect(screen.getByText('Sender IBAN', { selector: 'label' })).toBeInTheDocument();
+  });
+
+  it('shows the error of a failed submission', async () => {
+    jest.useFakeTimers();
+    try {
+      mockCreateSupportIssue.mockRejectedValue({ message: 'boom' });
+      renderScreen('');
+      selectTransactionMissingViaUi();
+      fillTransactionMissingForm('not-a-valid-iban!!');
+      fireEvent.blur(getReceiverIbanInput());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(getNextButton()).not.toBeDisabled();
+
+      await act(async () => {
+        fireEvent.click(getNextButton());
+      });
+      await act(async () => {
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      });
+
+      expect(mockCreateSupportIssue).toHaveBeenCalled();
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('boom');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 
