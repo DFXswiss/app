@@ -20,8 +20,7 @@
  * row whose `sellAmount` is its fee, without a fee column (a transfer to the wallet itself that costs its fee), next to
  * the `Deposit` of the incoming amount, also without a fee (the sender paid it); its receipt is a transfer between own
  * addresses of the incoming amount less its fee, with that fee as network fee and net change, and the incoming
- * payment's receipt names the amount received and no fee. Amounts are compared in satoshis. The
- * receipt values an entry at a price wallet-api stored (`price-quotes`). The same holds for a payment sped up twice in
+ * payment's receipt names the amount received and no fee. Amounts are compared in satoshis. The same holds for a payment sped up twice in
  * a row (only the second version) and for a speed-up that added a further input (its fee includes that input's part).
  */
 

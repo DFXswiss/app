@@ -140,6 +140,35 @@ async function expectRefused(
 }
 
 /**
+ * A refusal that one wallet-api contract puts on the row and the other answers only on the click: the page shows
+ * either `text` as the row's reason without Speed up, or Speed up whose click wallet-api refuses with `text`
+ * ({@link expectRefused}). Until one of them shows, the page is opened again with `reopen`.
+ */
+async function expectReasonOrRefused(
+  page: Page,
+  text: string,
+  reopen: (page: Page) => Promise<void>,
+  rate: number,
+): Promise<void> {
+  const reason = page.getByTestId('passkey-speed-up-reason');
+  const button = page.getByRole('button', { name: TEXT.speedUp, exact: true });
+  await expect(async () => {
+    try {
+      await expect(reason.or(button)).toBeVisible({ timeout: 10_000 });
+    } catch (error) {
+      await reopen(page);
+      throw error;
+    }
+  }).toPass({ timeout: 120_000 });
+  if (await reason.isVisible()) {
+    await expect(reason).toHaveText(text);
+    await expect(button).toHaveCount(0);
+  } else {
+    await expectRefused(page, text, reopen, rate);
+  }
+}
+
+/**
  * Opens the page of the unconfirmed incoming payment whose row shows `amount` (BTC) in the history of the desk. The
  * history may hold more than five entries (the chain case holds 25 pending ones): it is expanded until the row shows.
  */
@@ -303,7 +332,10 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       // addresses) and knows the chain: mempoolAncestors finds the incoming transaction and its 24 ancestors, and
       // packageFeeDeficit refuses 25 + 1 > MAX_ANCESTOR_COUNT (25) with TooManyUnconfirmedAncestors (the first link spends
       // a confirmed coin: Electrum's height 0, unconfirmed_parents false, so no ancestry is unknown). The node itself
-      // would take the child (see mempool.ts).
+      // would take the child (see mempool.ts). wallet-api develop offers Speed up on the row (historyWithSpeedUp knows
+      // nothing of the ancestors) and refuses the click; DFXswiss/wallet-api#204 puts the reason
+      // TooManyUnconfirmedAncestors on the row itself, so no button shows. The case holds under both: the chain sentence
+      // as the row's reason, or as the refusal of the click, and nothing prepared.
       await buildUnconfirmedChain({
         length: 25,
         feeRate: 1,
@@ -313,7 +345,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       await waitForAccountSynced(accountId, 90_000, ENV);
       await openIncomingOf(page, '0.002');
       // The account holds about 26 pending incoming payments: a retry opens this one again, never the first row.
-      await expectRefused(page, TEXT.chain, reopenIncomingOf('0.002'), 6);
+      await expectReasonOrRefused(page, TEXT.chain, reopenIncomingOf('0.002'), 6);
       expect(await outbox(accountId)).toEqual([]);
     });
 
@@ -334,22 +366,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       await waitForAccountSynced(accountId, 90_000, ENV);
       await openIncoming(page);
       // Of the sender's two transactions only the second pays the wallet: the one pending incoming payment.
-      const reason = page.getByTestId('passkey-speed-up-reason');
-      const button = page.getByRole('button', { name: TEXT.speedUp, exact: true });
-      await expect(async () => {
-        try {
-          await expect(reason.or(button)).toBeVisible({ timeout: 10_000 });
-        } catch (error) {
-          await reopenIncoming(page);
-          throw error;
-        }
-      }).toPass({ timeout: 120_000 });
-      if (await reason.isVisible()) {
-        await expect(reason).toHaveText(TEXT.ancestry);
-        await expect(button).toHaveCount(0);
-      } else {
-        await expectRefused(page, TEXT.ancestry, reopenIncoming, 6);
-      }
+      await expectReasonOrRefused(page, TEXT.ancestry, reopenIncoming, 6);
       expect(await outbox(accountId)).toEqual([]);
     });
 

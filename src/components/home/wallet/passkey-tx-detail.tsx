@@ -491,7 +491,7 @@ export default function PasskeyTxDetail({
       // A capped history cannot say an entry is not this wallet's, only that it is not among the loaded rows.
       setView({ status: 'missing', capped: answer.historyComplete === false });
     })()
-      // Whether this attempt's read succeeded is kept with it (`answered` above decides what that offers).
+      // Whether this attempt's read succeeded is kept with it (`readAfterClose` above decides what that offers).
       .then(() => {
         if (!cancelled) setLoaded({ attempt, read: true });
       })

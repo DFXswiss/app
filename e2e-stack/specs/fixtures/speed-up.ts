@@ -82,15 +82,11 @@ export const TEXT = {
     'This transaction was replaced, or is being replaced, by another transaction, or the Bitcoin network dropped it. It cannot be sped up.',
   alreadySpent: 'The amount of this transaction is already used by another payment, so it cannot be sped up now.',
   spentOnward: 'Another payment already spends part of this transaction, so it cannot be sped up now.',
-  tooSmall: 'This incoming amount is too small to pay for a faster confirmation.',
-  ratePaid: 'This transaction cannot be sped up at this fee rate. Only a higher fee rate can speed it up.',
   ratePaidNote: (rate: string) =>
     `At ${rate} sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.`,
-  insufficientNote: 'The higher network fee cannot be paid from the confirmed coins of this wallet.',
   chain: 'This transaction depends on too many unconfirmed transactions. Please wait for a confirmation and try again.',
   rateRange: (min: string, max: string) => `Enter a fee rate from ${min} to ${max} sat/vB.`,
   highFeeConfirm: 'I have checked the network fee and want to pay it.',
-  notPossible: 'This transaction cannot be sped up.',
 } as const;
 
 /**
@@ -568,9 +564,11 @@ export async function reviewBounds(review: Locator): Promise<{ min: number; max:
  * is `rate` or a step above it, or until the field refuses the typed rate (its `role="alert"` below the field, a rate
  * outside the shown bounds). A refusal of wallet-api at that rate (a `role="status"` note above the field, without
  * figures) is not waited for: the wait then fails after 30 s. «New fee rate» is the rate wallet-api reports for the
- * prepared fee: the fee is rounded up to whole satoshis and the rate to 0.1 again (`feeRateOf(fee, vsize)`), and a child
- * reports the rate of the child, the parent and its unconfirmed ancestors together (wallet-api's `feeRate` of the
- * incoming prepare), so it is never below the requested rate but may be above it.
+ * prepared fee, which is a whole number of satoshis that reaches the requested rate: on `develop` that fee's rate
+ * rounded up to 0.1 (`feeRateOf(fee, vsize)`; for a child the rate of the child, the parent and its unconfirmed
+ * ancestors together), with DFXswiss/wallet-api#204 the package rate rounded down to 0.1 (`packageFeeRate` of a
+ * payment, `feeRate` of a child), which the requested rate on the 0.1 grid bounds from below. So under both it is never
+ * below the requested rate but may be above it.
  */
 export async function expectPreparedAt(review: Locator, rate: number): Promise<void> {
   await expect(async () => {

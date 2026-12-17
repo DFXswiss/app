@@ -1521,7 +1521,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `passkey-speed-up-history.spec.ts` against wallet-api in DEV, whose `dfxHistory`, `businessReceipts` and
   `chainReceipts` are on; its merged history holds the wallet's own chain transactions without any DFX transaction. A
   run needs wallet-api at DFXswiss/wallet-api#172 and an app build with the released packages of DFXswiss/packages#350
-  (pinned since `d90823a`). `e2e-stack/specs/passkey-unconfirmed-forward.spec.ts` sends an unconfirmed incoming amount
+  (the versions `package.json` of `develop` pins). `e2e-stack/specs/passkey-unconfirmed-forward.spec.ts` sends an unconfirmed incoming amount
   on without a speed-up (the payment's own package fee, `includeUnconfirmed`) on the same build against the same
   wallet-api. The history, the receipt and both exports are also checked after a payment sped up twice in a row (one
   entry and one `Withdrawal` under the second version, no row of the payment or the first one) and after a speed-up
@@ -1548,8 +1548,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   every other spec. Further limits of these specs: a reload and going offline are covered only while the review is open; no
   rate below wallet-api's bound of 0.1 sat/vB is typed (the field refuses it like any rate outside the bounds); no
   full-stack case has a faster version or a child that wallet-api could not send (`failed`, «could not be sent»; Jest
-  covers it). The speed-up specs and `passkey-unconfirmed-forward.spec.ts` ran outside CI up to commit e6c610d of
-  DFXswiss/app#2030 (the last run), in a work VM with every service of the harness they use (wallet-api `develop` in DEV with its sync service,
+  covers it). The speed-up specs and `passkey-unconfirmed-forward.spec.ts` ran outside CI during DFXswiss/app#2030
+  (the last run on an earlier state of that pull request), in a work VM with every service of the harness they use (wallet-api `develop` in DEV with its sync service,
   bitcoind, electrs, front-api, the DEV build, tls-edge) and a stand-in for the DFX API that answered only what
   front-api's health and the app's start need (`/version`, the public lists, the languages and currencies); they have
   not run in the harness with the DFX API. Those runs showed what the cases hold for: the suggested fast rate in the
@@ -1564,12 +1564,13 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   window (`paceForPrepares`); and the send review's fee carries its value in CHF next to the sats. It also confirmed
   `prioritisetransaction` (a refused replacement, a payment kept out of a block), the 503 of front-api classed
   `submit-unknown` (Try again submits the same speed-up once), the cancellation after a speed-up by `currentTxid`, and
-  the merged-history entries and CoinTracking export rows as the specs asserted them at e6c610d. Never run, because
-  they came after that run: the reads of the receipts' contents (b384961), the off position of the switch on the STG
-  pair (0678a29) and the pages the STG build opens (db48c4c), the corrections of the specs in 5f3786d, 94d6d3d and
-  ca20f7c, the row reasons of 3bbaabc, the `ParentFeeSufficient` case and its fixture as changed in d226c8d and
-  72f2238, the sentence locators derived from the texts and the ancestry case that holds under both wallet-api
-  contracts (this pull request's last changes), and any case against DFXswiss/wallet-api#204. A reload that keeps the wallet (switch
+  the merged-history entries and CoinTracking export rows as the specs asserted them then. Never run, because
+  they came after that run (the pull request text lists the commits): the reads of the receipts' contents, the off
+  position of the switch on the STG pair and the pages the STG build opens, later corrections of the specs, the row
+  reasons, the `ParentFeeSufficient` case and its fixture, the sentence locators derived from the texts, the ancestry
+  case and the chain case that hold under both wallet-api contracts, the `ParentReplaced` sentence the sender case
+  asserts, what `clickSpeedUp` waits for when the review opens (the rate field alone), the removal of unused fixture code, and any case against
+  DFXswiss/wallet-api#204. A reload that keeps the wallet (switch
   `walletReload`) runs in
   `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV. Each reload case of a PRF wallet
   there follows the app switch `walletReload` and wallet-api's feature `sessionReloadSecret` as that wallet-api's

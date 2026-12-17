@@ -5,9 +5,9 @@
  * Like regtest.ts, these helpers stand in for the Bitcoin network and its other users; the wallet never talks to
  * bitcoind, only wallet-api's sync service reads the chain, through electrs.
  *
- * What Bitcoin Core 31.3 of the harness enforces (read from `getmempoolinfo` and `bitcoind -help-debug` of the image
- * and options of compose.yml, and tried with these helpers against that image; {@link mempoolPolicy} reads the values
- * at run time):
+ * What Bitcoin Core 31.3 of the harness enforces (read once from `getmempoolinfo` and `bitcoind -help-debug` of the
+ * image and options of compose.yml, and tried with these helpers against that image; the cases do not read them at run
+ * time):
  *
  * - Cluster mempool: a transaction is refused when its cluster (every unconfirmed transaction connected to it through
  *   parents or children) would hold more than 64 transactions (`limitclustercount`) or more than 101 000 vB
@@ -41,11 +41,6 @@ function btcOfSats(sats: number): string {
   return (sats / SATS_PER_BTC).toFixed(8);
 }
 
-/** A rate in sat/vB from a rate in BTC/kvB, as bitcoind reports relay rates. */
-function satPerVbOfBtcPerKvb(btcPerKvb: number): number {
-  return Math.round(btcPerKvb * SATS_PER_BTC) / 1000;
-}
-
 async function loadWallet(name: string): Promise<void> {
   const loaded = await bitcoinRpc<string[]>('listwallets');
   if (loaded.includes(name)) return;
@@ -56,37 +51,6 @@ async function loadWallet(name: string): Promise<void> {
     if (!(error instanceof BitcoinRpcError) || error.code !== -18) throw error;
     await bitcoinRpc('createwallet', [name]);
   }
-}
-
-export type MempoolPolicy = {
-  /** At most this many unconfirmed transactions in one cluster. */
-  clusterCount: number;
-  /** At most this many vB in one cluster. */
-  clusterVsize: number;
-  /** Relay minimum in sat/vB. */
-  minRelayRate: number;
-  /** What a replacement pays on its own size on top of what it evicts, in sat/vB. */
-  incrementalRate: number;
-  /** Every unconfirmed transaction can be replaced, signal or not. */
-  fullRbf: boolean;
-};
-
-/** The mempool limits the node of the harness enforces now (see the header of this file). */
-export async function mempoolPolicy(): Promise<MempoolPolicy> {
-  const info = await bitcoinRpc<{
-    limitclustercount: number;
-    limitclustersize: number;
-    minrelaytxfee: number;
-    incrementalrelayfee: number;
-    fullrbf: boolean;
-  }>('getmempoolinfo');
-  return {
-    clusterCount: info.limitclustercount,
-    clusterVsize: info.limitclustersize,
-    minRelayRate: satPerVbOfBtcPerKvb(info.minrelaytxfee),
-    incrementalRate: satPerVbOfBtcPerKvb(info.incrementalrelayfee),
-    fullRbf: info.fullrbf,
-  };
 }
 
 type WalletCoin = { txid: string; vout: number; amount: number; spendable: boolean; safe: boolean };
@@ -315,13 +279,6 @@ export async function keepOutOfBlocks(txid: string, deltaSats = 100_000_000): Pr
   };
 }
 
-/** The txids of the transactions of the newest block. */
-export async function newestBlockTxids(): Promise<string[]> {
-  const hash = await bitcoinRpc<string>('getbestblockhash');
-  const block = await bitcoinRpc<{ tx: string[] }>('getblock', [hash, 1]);
-  return block.tx;
-}
-
 /**
  * The sender replaces its payment `txid` of the funding wallet with one at `feeRate` sat/vB (`bumpfee`): the same
  * recipient and amount, a higher fee from the sender's change. The node takes it whether the payment signalled BIP-125
@@ -369,16 +326,6 @@ export type UnconfirmedChain = {
   paid?: { txid: string; vout: number };
 };
 
-/** A refusal of the node while {@link buildUnconfirmedChain} ran, with the transactions it had sent until then. */
-export class ChainRefusedError extends Error {
-  constructor(
-    readonly refusal: BitcoinRpcError,
-    readonly chain: string[],
-  ) {
-    super(`${refusal.message} after ${chain.length} transactions of the chain`);
-  }
-}
-
 /**
  * Builds a chain of `length` unconfirmed transactions of the funding wallet, each spending the change output (0) of the
  * one before it (the first spends a confirmed coin), each signalling BIP-125 and paying `feeRate` sat/vB on its largest
@@ -388,7 +335,7 @@ export class ChainRefusedError extends Error {
  * stores every link (wallet-api's chain sync stores only transactions of watched addresses), so it knows the whole
  * chain; without it, the links before the last are foreign to the wallet. The
  * node refuses a transaction beyond its cluster limits (`too-large-cluster`, see the header); the builder then throws
- * a {@link ChainRefusedError} with the transactions sent so far. It signs raw transactions, because the node's own
+ * the node's refusal and the number of transactions sent so far. It signs raw transactions, because the node's own
  * wallet stops at its deprecated limit of 25 in its coin selection.
  */
 export async function buildUnconfirmedChain(options: {
@@ -433,7 +380,9 @@ export async function buildUnconfirmedChain(options: {
     try {
       txid = await signAndSend(hex);
     } catch (error) {
-      if (error instanceof BitcoinRpcError) throw new ChainRefusedError(error, [...txids]);
+      if (error instanceof BitcoinRpcError) {
+        throw new Error(`${error.message} after ${txids.length} transactions of the chain`);
+      }
       throw error;
     }
     txids.push(txid);

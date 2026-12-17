@@ -88,11 +88,12 @@ const FASTER = 5;
 const BOUNDS = { min: 0.1, max: 1000 };
 
 /**
- * Types `rate` into the review, below the replacement's floor: wallet-api answers `FeeRateTooLow` with the lowest rate
- * (`minimumSpeedUpRate`: the rate paid now, rounded up to 0.1, plus 0.1), and the review prepares at that rate, shows
- * it in the field and says so, without an alert. «New fee rate» is the rate wallet-api reports for the prepared fee: the
- * floor or a step above it (fees are whole satoshis; with 141 vB at 1.1 sat/vB the fee of 156 sat reports 1.2). Returns
- * the floor.
+ * Types `rate` into the review, below the replacement's floor: wallet-api answers `FeeRateTooLow` with a rate to try
+ * (`develop`: `minimumSpeedUpRate`, the rate paid now, rounded up to 0.1, plus 0.1; DFXswiss/wallet-api#204: the first
+ * rate on the 0.1 grid from the requested one upward that its rules accept), always above the requested one, and the
+ * review prepares at that rate, shows it in the field and says so, without an alert. «New fee rate» is the rate
+ * wallet-api reports for the prepared fee: that rate or a step above it (fees are whole satoshis; with 141 vB at 1.1
+ * sat/vB the fee of 156 sat reports 1.2). Returns that rate.
  */
 async function applyBelowFloor(review: Locator, rate: number): Promise<number> {
   // Two prepares: the one wallet-api refuses below the floor and the one at the floor (wallet-api's prepare window,
@@ -206,8 +207,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       expect(entry.fee).toBe(shownFee);
       expect(entry.fee / entry.vsize).toBeGreaterThanOrEqual(FASTER - 0.1);
 
-      // The page shows the speed-up under way, once, with both transactions; Cancel payment stays where wallet-api
-      // allows it.
+      // The page shows the speed-up under way, once, with both transactions.
       await expect(async () => {
         await reopenOutgoing(page);
         await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(TEXT.pending, { timeout: 10_000 });
