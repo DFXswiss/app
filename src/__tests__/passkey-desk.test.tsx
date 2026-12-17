@@ -2384,17 +2384,7 @@ describe('PasskeyDesk', () => {
       expect(within(page('Recommendations')).getByRole('status').closest('main')).toHaveClass('passkey-page-top');
       await act(async () => finish());
       expect(screen.getByTestId('referral-content').closest('main')).toHaveClass('passkey-page-top');
-      // The class carries the distance of the bank purchase page, below sm only (desktop keeps its frame).
-      const { readFileSync } = jest.requireActual<typeof import('fs')>('fs');
-      const { join } = jest.requireActual<typeof import('path')>('path');
-      const css = readFileSync(join(__dirname, '../components/home/wallet-transfer.css'), 'utf8').replace(
-        /\/\*[\s\S]*?\*\//g,
-        '',
-      );
-      expect(css).toMatch(
-        /@media \(max-width: 639px\) \{\s*main\.passkey-page-top \{\s*padding-top: calc\(env\(safe-area-inset-top, 0px\) \+ clamp\(8px, 2\.6dvh, 28px\)\);\s*\}\s*\}/,
-      );
-      expect(css.match(/passkey-page-top/g)).toHaveLength(1);
+      // The rule behind the class is pinned in css-layer-order.test.ts, which reads the CSS.
 
       // The other pages keep their frame in this change.
       await browse('/wallet/receive');
