@@ -149,6 +149,15 @@ jobs:
           node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/translation-catalogs.mjs' scripts/checks/translation-catalogs.test.mjs
           node scripts/checks/translation-catalogs.mjs
 
+      # The app holds no authority (CONTRIBUTING.md, "The app holds no authority"): a new role check, switch-gated
+      # role, authority switch, KYC level threshold, control flow on an error text, fee or amount limit constant, or
+      # secret in browser code fails here. What existed when the check came is listed in
+      # scripts/checks/frontend-authority-debt.json, which only shrinks.
+      - name: Check the frontend authority boundary
+        run: |
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/frontend-authority.mjs' scripts/checks/frontend-authority.test.mjs
+          node scripts/checks/frontend-authority.mjs
+
       # The review bot (pr-review-bot.yml) builds its comment with pr-review-bot-comment.mjs and
       # reports high and critical npm audit findings with npm-audit-report.mjs, minus the accepted
       # exceptions of .github/npm-audit-exceptions.json. See CONTRIBUTING.md, "npm audit findings".

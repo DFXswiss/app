@@ -2,7 +2,21 @@
 
 Reviews of pull requests in this repository follow A38, the central quality rules of DFX: see
 [docs/a38.md in DFXswiss/agent](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md). This file adds only the
-review rule below.
+review rules below.
+
+## The app holds no authority
+
+See [CONTRIBUTING.md](CONTRIBUTING.md#the-app-holds-no-authority).
+
+- New code in which the app decides a role, access, an entitlement, eligibility, a fee or limit, transaction or
+  compliance policy, holds a secret of a server or orchestrates server calls into one business operation is a defect,
+  also when the check `scripts/checks/frontend-authority.mjs` does not find it.
+- A feature switch that grants or widens a role, access, a permission or eligibility, or that mirrors a server switch to
+  decide what the server decides (the shape of DFXswiss/app#2184), is a defect.
+- An action shown without a capability of the API, or shown when the capability is missing, unknown or not loaded (not
+  failing closed), is a defect.
+- A pull request that adds a file, a rule, a text or a higher count to `scripts/checks/frontend-authority-debt.json` is a
+  defect. Lowering or removing an entry with the code it counts is correct.
 
 ## Switching a feature on or off is a one-line change
 
