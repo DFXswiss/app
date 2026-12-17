@@ -406,16 +406,26 @@ describe('one wallet', () => {
     expect(metrics()[0]).toMatchObject({ outcome: K.NETWORK_CHANGED, phase: P.CHAIN_READ });
   });
 
-  it('explains a declined network change', async () => {
-    const rabby = simulatedWallet('0x89');
-    rabby.answer('wallet_switchEthereumChain', () => {
-      throw { code: 4001, message: 'User rejected' };
+  // A rejection in the wallet is the user's cancel, as on the earlier screen (e2e-stack/specs/auth.spec.ts): back to
+  // the wallet selection without an error and without a report, counted as rejected in its phase.
+  it.each([
+    ['eth_requestAccounts', '0x1', P.PERMISSION],
+    ['wallet_switchEthereumChain', '0x89', P.CHAIN_SWITCH],
+    ['personal_sign', '0x1', P.SIGNING],
+  ])('goes back to the wallet selection when %s is declined', async (method, chainId, phase) => {
+    const rabby = simulatedWallet(chainId);
+    rabby.answer(method, () => {
+      throw { code: 4001, message: 'User rejected the request.', data: { cause: 'rejectAllApprovals' } };
     });
     announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: rabby });
 
     renderScreen();
 
-    expect(await screen.findByText('You declined the network change in Rabby Wallet.')).toBeInTheDocument();
+    await waitFor(() => expect(mockOnCancel).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('User rejected the request.')).not.toBeInTheDocument();
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    expect(metrics()).toEqual([expect.objectContaining({ outcome: K.REJECTED, phase })]);
   });
 
   it('falls back to the first chain of the wallet for a chain the wallet does not support', async () => {
@@ -474,22 +484,19 @@ describe('one wallet', () => {
 
   it('replaces a live session (SEC-275), also on the retry after a failed sign-in', async () => {
     mockLoggedIn = true;
-    const rabby = simulatedWallet();
-    rabby.answer('personal_sign', () => {
-      throw { code: 4001, message: 'User rejected' };
-    });
-    announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: rabby });
+    loginRunsSteps(() => Promise.reject({ statusCode: 500, message: 'Internal server error' }));
+    announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: simulatedWallet() });
 
     renderScreen();
-    await screen.findByText('You declined the signature in Rabby Wallet.');
+    await screen.findByText('Internal server error');
     act(() => setLoggedIn(false));
-    rabby.answer('personal_sign', () => '0xsig');
+    loginRunsSteps();
     fireEvent.click(screen.getByText('Try again'));
 
     await waitFor(() => expect(mockOnLogin).toHaveBeenCalled());
     expect(mockLogin.mock.calls.map((call) => call[6])).toEqual([true, true]);
     expect(metrics().map((m) => [m.outcome, m.retry])).toEqual([
-      [K.REJECTED, 0],
+      [K.API, 0],
       ['success', 1],
     ]);
   });
@@ -573,15 +580,15 @@ describe('several wallets', () => {
     ]);
   });
 
-  it('offers the change of wallet after an error and searches again with only one wallet known', async () => {
+  it('offers no change of wallet after an error when only one wallet is known', async () => {
     const rabby = simulatedWallet();
     rabby.answer('eth_requestAccounts', () => {
-      throw { code: 4001, message: 'User rejected' };
+      throw new Error('Internal JSON-RPC error.');
     });
     announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: rabby });
 
     renderScreen();
-    expect(await screen.findByText('You declined the connection in Rabby Wallet.')).toBeInTheDocument();
+    expect(await screen.findByText('Internal JSON-RPC error.')).toBeInTheDocument();
     // one wallet: nothing to change to
     expect(screen.queryByText('Change wallet')).not.toBeInTheDocument();
   });
@@ -645,11 +652,10 @@ describe('deadlines, errors and retry', () => {
     fireEvent.click(screen.getByText('Try again'));
     await advance(0);
 
-    expect(
-      screen.getByText(
-        'A request is still open in Rabby Wallet. Open Rabby Wallet, confirm or close it, then try again.',
-      ),
-    ).toBeInTheDocument();
+    // the pending-request hint of the earlier screen, shown and reported through ConnectError, with a retry
+    expect(screen.getByText('Please confirm or close the pending request in your wallet.')).toBeInTheDocument();
+    expect(screen.queryByText('Request of type eth_requestAccounts already pending')).not.toBeInTheDocument();
+    expect(screen.getByText('Try again')).toBeInTheDocument();
     expect(metrics()[1]).toMatchObject({ outcome: K.PENDING, retry: 1 });
     expect(mockLogin).not.toHaveBeenCalled();
     expect(rabby.methods().filter((m) => m === 'eth_requestAccounts')).toHaveLength(2);
@@ -775,7 +781,7 @@ describe('deadlines, errors and retry', () => {
   it('starts a retry only once for a double click: the button is gone once the new attempt runs', async () => {
     const rabby = simulatedWallet();
     rabby.answer('eth_requestAccounts', () => {
-      throw { code: 4001 };
+      throw new Error('Internal JSON-RPC error.');
     });
     announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: rabby });
 
@@ -787,7 +793,7 @@ describe('deadlines, errors and retry', () => {
 
     await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
     expect(mockLogin).toHaveBeenCalledTimes(1);
-    expect(metrics().map((m) => m.outcome)).toEqual([K.REJECTED, 'success']);
+    expect(metrics().map((m) => m.outcome)).toEqual([K.UNKNOWN, 'success']);
     expect(rabby.methods().filter((m) => m === 'personal_sign')).toHaveLength(1);
   });
 });
@@ -916,7 +922,9 @@ describe('errorText', () => {
   const text = (kind: WalletLoginErrorKind, phase: WalletLoginPhase) => errorText(new WalletLoginError(kind, phase));
 
   it('explains every typed error by its phase', () => {
-    expect(text(K.REJECTED, P.CHAIN_ADD)).toBe('You declined the network change in {{wallet}}.');
+    // a rejection goes back to the wallet selection; a pending request shows the reported hint of ConnectError
+    expect(text(K.REJECTED, P.CHAIN_ADD)).toBeUndefined();
+    expect(text(K.PENDING, P.PERMISSION)).toBeUndefined();
     expect(text(K.TIMEOUT, P.DISCOVERY)).toBe('No wallet answered. Check that your wallet extension is on.');
     expect(text(K.TIMEOUT, P.CHAIN_SWITCH)).toContain('did not answer in time');
     expect(text(K.TIMEOUT, P.LOGOUT)).toBe('DFX did not answer in time. Please try again.');

@@ -14,6 +14,7 @@ import { WalletBlockchains, WalletType, supportsBlockchain, useWalletContext } f
 import { useWeb3 } from '../../../hooks/web3.hook';
 import { pinInjectedWallet, pinnedInjectedWallet, unpinInjectedWallet } from '../../../hooks/wallets/injected-provider';
 import { getChainId, personalSign, requestAccounts } from '../../../hooks/wallets/injected-rpc';
+import { PENDING_WALLET_REQUEST_HINT } from '../../../util/pending-wallet-request';
 import { InjectedWallet, discoverInjectedWallets } from '../../../util/wallet-login/injected-wallets';
 import { DriftWatch, watchWalletDrift } from '../../../util/wallet-login/wallet-drift';
 import { WalletLoginAttempt } from '../../../util/wallet-login/wallet-login-attempt';
@@ -67,20 +68,15 @@ const PHASE_TEXT: Record<WalletLoginPhase, string> = {
   [WalletLoginPhase.SESSION]: 'Loading your account …',
 };
 
-/** The text that explains an error, as a translation key; `undefined` shows the API's or wallet's own text. */
+/**
+ * The text that explains an error, as a translation key; `undefined` shows the error through ConnectError, which
+ * reports it: the API's or wallet's own text, and for a request still open in the wallet the pending-request hint.
+ * A rejection in the wallet shows nothing: the screen goes back to the wallet selection, as a cancel does.
+ */
 export function errorText(error: WalletLoginError): string | undefined {
   const isWalletPhase = WALLET_PHASES.includes(error.phase);
-  const isNetworkPhase = [WalletLoginPhase.CHAIN_SWITCH, WalletLoginPhase.CHAIN_ADD].includes(error.phase);
 
   switch (error.kind) {
-    case WalletLoginErrorKind.REJECTED:
-      if (error.phase === WalletLoginPhase.SIGNING) return 'You declined the signature in {{wallet}}.';
-      if (isNetworkPhase) return 'You declined the network change in {{wallet}}.';
-      return 'You declined the connection in {{wallet}}.';
-
-    case WalletLoginErrorKind.PENDING:
-      return 'A request is still open in {{wallet}}. Open {{wallet}}, confirm or close it, then try again.';
-
     case WalletLoginErrorKind.TIMEOUT:
       if (error.phase === WalletLoginPhase.DISCOVERY)
         return 'No wallet answered. Check that your wallet extension is on.';
@@ -318,6 +314,11 @@ export default function ConnectInjected({
       if (error.kind === WalletLoginErrorKind.CANCELLED) return;
 
       report(attempt, error.kind, error.code);
+      // a rejection in the wallet is the user's cancel: back to the wallet selection, no error and no report
+      if (error.kind === WalletLoginErrorKind.REJECTED) {
+        onCancel();
+        return;
+      }
       if (error.kind === WalletLoginErrorKind.NO_WALLET) {
         if (isMobile) onSwitch(WalletType.WALLET_CONNECT);
         else setView({ kind: 'install' });
@@ -421,7 +422,13 @@ export default function ConnectInjected({
             </div>
           ) : (
             <div role="alert">
-              <ConnectError error={view.error.detail ?? 'An unexpected error occurred.'} />
+              <ConnectError
+                error={
+                  view.error.kind === WalletLoginErrorKind.PENDING
+                    ? PENDING_WALLET_REQUEST_HINT
+                    : (view.error.detail ?? 'An unexpected error occurred.')
+                }
+              />
             </div>
           )}
           <div className="flex flex-wrap justify-center gap-2">
