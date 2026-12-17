@@ -479,7 +479,11 @@ export default function WalletReferral(): JSX.Element {
       {inviting && (
         <PasskeySheet
           title={r('Create Invitation')}
-          onClose={closeInvite}
+          // While the DFX API creates the invitation the sheet stays open: Escape and a tap beside it do nothing, as the
+          // X is held, so the answer, a refusal too, shows in the sheet.
+          onClose={() => {
+            if (!list.creating) closeInvite();
+          }}
           busy={list.creating}
           returnFocus={createButton.current}
         >

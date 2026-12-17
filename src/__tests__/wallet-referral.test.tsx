@@ -588,6 +588,36 @@ describe('WalletReferral', () => {
       expect(screen.getByRole('button', { name: 'R:Create Invitation' })).toHaveFocus();
     });
 
+    it('stays open while the invitation is created, so a later refusal shows in the sheet', async () => {
+      verified([]);
+      await renderPage();
+      await click(screen.getByRole('button', { name: 'R:Create Invitation' }));
+      await type('Name', 'Erika Example');
+      const answer = deferred<Recommendation>();
+      mockCreateRecommendation.mockReturnValueOnce(answer.promise);
+      await click(within(sheet()).getByRole('button', { name: 'R:Create Invitation' }));
+      await waitFor(() => expect(mockCreateRecommendation).toHaveBeenCalledTimes(1));
+
+      // Neither Escape nor a tap beside the sheet closes it while the DFX API works.
+      await act(async () => {
+        fireEvent.keyDown(document, { key: 'Escape' });
+      });
+      expect(sheet()).toBeInTheDocument();
+      const backdrop = sheet().parentElement as HTMLElement;
+      await act(async () => {
+        fireEvent.mouseDown(backdrop);
+      });
+      expect(sheet()).toBeInTheDocument();
+
+      await act(async () => answer.reject({ statusCode: 400, message: 'Something new' }));
+      expect(within(sheet()).getByRole('alert')).toHaveTextContent('Something new');
+      // Once the answer is in, Escape closes the sheet again.
+      await act(async () => {
+        fireEvent.keyDown(document, { key: 'Escape' });
+      });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
     it('sends an e-mail address that was given', async () => {
       verified([]);
       await renderPage();

@@ -1311,10 +1311,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   Confirm, Reject and Create Invitation without and with an e-mail address run on the screen, and their outcome is read
   on the screen, in the clipboard and in the `recommendation` table. The password case runs on the build of the password
   pair, reads the hint of the unverified account, goes Back and finds Settings focused. A green run does not prove how an
-  account reaches KYC level 50,
-  its trade approval or its trade history (they are written), the other refusals of `POST /v1/recommendation` (Jest shows
-  each known message), the invitation mail, the page while the DFX API does not answer, or the page with the switch
-  `walletReferral` off (the harness builds with every switch on; Jest covers that position).
+  account reaches KYC level 50, its trade approval or its trade history (they are written), the other refusals of
+  `POST /v1/recommendation` (Jest shows each known message), the invitation mail, the page while the DFX API does not
+  answer, or the page with the switch `walletReferral` off (the harness builds with every switch on; Jest covers that
+  position).
 - **`e2e-stack/specs/passkey-fiat-balances.spec.ts`: the link case accepts notSynced or the balances; skipped while
   wallet-api does not offer them.**
   The cases register a new passkey wallet through the screen and plant nothing. The first two run on the local build:

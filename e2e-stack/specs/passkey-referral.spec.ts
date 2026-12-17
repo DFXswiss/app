@@ -278,7 +278,7 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
     await expect(referral.getByRole('button', { name: 'Copied' })).toBeVisible();
     expect(await clipboardText(page)).toBe(created.code);
 
-    // An invitation with an e-mail address: the DFX API creates and confirms it at once for the new address.
+    // An invitation with an e-mail address: the DFX API keeps it as an invitation by mail to the new address.
     const invitedName = `Lea Example ${Date.now().toString(36)}`;
     const invitedMail = exampleMail('invite');
     await referral.getByRole('button', { name: 'Create Invitation' }).click();
