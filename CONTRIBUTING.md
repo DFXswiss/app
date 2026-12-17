@@ -285,7 +285,7 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-five runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+six runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
@@ -293,7 +293,9 @@ outside production builds and in a build of the test switch set `test.json`, whi
 gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them; and
 `window.__dfxWalletPasskeyOnOpenOff` (`passkeyOnOpen` in `src/components/home/wallet/passkey-opening.ts`) switches
 `walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off;
-and `window.__dfxWalletPasskeyTilePromptOff` (`passkeyTilePromptOn` in
+`window.__dfxRealUnitStaffRoleAccessOff` (`realUnitStaffRoleAccessOn` in `src/config/realunit-dashboard-roles.ts`)
+switches `realUnitStaffRoleAccess` off under the same condition, so a full-stack case runs the RealUnit role as a build
+with the switch off has it; and `window.__dfxWalletPasskeyTilePromptOff` (`passkeyTilePromptOn` in
 `src/components/home/wallet/passkey-login-start.ts`) switches `walletPasskeyTilePrompt` off under the same condition.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
@@ -439,6 +441,20 @@ and `window.__dfxWalletPasskeyTilePromptOff` (`passkeyTilePromptOn` in
   download with HTTP 503 `TRANSACTIONS_PAUSED`, whose message the panel shows (`e2e-stack/specs/realunit.spec.ts`
   pauses the process on purpose). The handbook and the visual gate switch the panel off with
   `window.__dfxHandbookCustomerExportOff`.
+- `realUnitStaffRoleAccess`: when it is off, the RealUnit dashboard admits DFX internal staff only: the RealUnit role
+  is sent away from every `/realunit` route, has no RealUnit menu entry and no section tabs, and the staff sign-in
+  sends it to the root (`/`), which follows `rootLoginRedirect`. When it is on, the RealUnit role is one of the dashboard roles
+  (`realunitDashboardRoles()` in `src/config/realunit-dashboard-roles.ts`, the one accessor every guard, menu entry,
+  tab and the staff sign-in read), but in either position the payment confirmation of a quote and the manual prize of
+  a relation stay with Admin and Compliance (`REALUNIT_PRIVILEGED_ROLES`). The API has its own service switch of the
+  same name, which admits the RealUnit role on its staff routes except confirm-payment, manual-prize and payout retry.
+  `src/__tests__/realunit-dashboard-roles.test.ts` (also the runtime override
+  `window.__dfxRealUnitStaffRoleAccessOff`), `support-staff-guard.test.tsx`, `realunit-section-nav.test.tsx`,
+  `navigation.test.tsx` and `hardware-key-screen.test.tsx` test both positions. `e2e-stack/specs/realunit.spec.ts`
+  and `e2e-stack/specs/hardware-key.spec.ts` run the position on as `test.json` holds it and switch the app off with
+  that override for the cases of the position off (routes, menu entry, detail screens and the staff sign-in); the API
+  of the harness keeps its own switch on in both, so its refusal of the RealUnit role with that switch off is covered
+  by the API's tests, not here.
 - `walletTradePages`: when it is off, the passkey wallet's Bank purchase and To bank tiles keep the earlier hand-off:
   after the DFX sign-in they push the app's `/buy` and `/sell`, and `/wallet/buy` and `/wallet/sell` replace
   themselves with them after their sign-in, so the wallet's own buy and sell pages show no form. Neither position has
@@ -2008,7 +2024,11 @@ and password steps their Back, and the open wallet has no way into the main app.
 offers no entry into the wallet at all (home Wallet tile, menu entry Wallet, DFX Wallet of the wallet selection,
 passkey tile of `/login`), since the wallet never returns there. A `/wallet` link typed by hand with a `redirect-uri`
 still opens the wallet, and its "Back to DFX" keeps the partner's return of that visit, so `/` then shows the way
-back to the partner. A new
+back to the partner. One exit follows a sign-in the main app asked for (owner order of 2026-12-17): when a page of
+`LOGIN_RETURN_PATHS` (`src/util/login-return.ts`, today only `/partner/onboarding-fee`) sent a signed-out visitor to
+`/login` and its Passkey tile opened the wallet there (`loginReturn` of `passkey-desk.tsx`), the open wallet signs in
+to DFX and the tab returns to that page; the target is a constant of that list, kept for this tab only and for at most
+30 minutes. The wallet opened on its own pages (`/wallet`) never takes this exit, also while a target waits. A new
 exit into the main app needs the owner's decision.
 
 The buy and sell forms on `/wallet/buy` and `/wallet/sell` are the app's own forms (`src/screens/buy.screen.tsx`,
@@ -3251,6 +3271,13 @@ translation is empty or not a string, or when the placeholders of one text diffe
 languages or drop a placeholder of an English key. Run it locally before you
 push a catalog change. Whether each text is really translated, and not copied
 from another language, is still checked in review.
+
+Each catalog is a chunk of its own that loads on demand (`languageCatalogs` in
+`src/translations/index.ts`, #1181): app code loads catalogs only through
+`languageCatalogs`. A static import from a module the entry chunk reaches puts
+that catalog in the entry chunk again. English needs no catalog,
+its keys are the texts. `LanguageGate` in `App.tsx` shows the loader until the
+visitor's catalog is there, and a new language is added to `languageCatalogs`.
 
 ## Overlays
 

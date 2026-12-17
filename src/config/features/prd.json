@@ -37,5 +37,6 @@
   "walletAssetIcons": false,
   "walletOnchainIcon": false,
   "walletPasskeyTilePrompt": false,
-  "rootLoginRedirect": true
+  "rootLoginRedirect": true,
+  "realUnitStaffRoleAccess": true
 }

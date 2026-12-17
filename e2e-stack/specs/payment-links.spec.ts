@@ -386,6 +386,8 @@ interface InAppWallet {
   chainId: string;
   /** the wallet's account (default PAYER, which the stand-in funds) */
   account?: string;
+  /** what eth_requestAccounts answers instead of the account (a request the wallet is still processing) */
+  accountAnswer?: () => WalletAnswer;
   /** what eth_sendTransaction answers, also later (a wallet dialog the visitor leaves open) */
   sendAnswer: () => WalletAnswer | Promise<WalletAnswer>;
   /** the transactions the page asked the wallet to send */
@@ -400,8 +402,9 @@ interface InAppWallet {
 async function injectInAppWallet(page: Page, wallet: InAppWallet): Promise<void> {
   await injectWallet(page, (method, params) => {
     switch (method) {
-      case 'eth_accounts':
       case 'eth_requestAccounts':
+        return wallet.accountAnswer?.() ?? { result: [wallet.account ?? PAYER] };
+      case 'eth_accounts':
         return { result: [wallet.account ?? PAYER] };
       case 'eth_chainId':
         return { result: wallet.chainId };
@@ -822,6 +825,59 @@ test.describe('Payment links: EVM payment to the own address of the quote', () =
       await expect(page.getByRole('button', { name: 'Pay', exact: true })).toBeVisible();
       await expect(walletError).toHaveCount(0);
       expect(wallet.sent).toHaveLength(1);
+    });
+
+    // A wallet rejects a second request while an earlier one is still open in it, with English text only: the page shows
+    // the hint to confirm or close that request instead of the wallet's text.
+    const PENDING_HINT = 'Please confirm or close the pending request in your wallet.';
+
+    test('shows the pending-request hint when the wallet is still processing the account request, without Pay', async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      const wallet: InAppWallet = {
+        chainId: '0x1',
+        sent: [],
+        accountAnswer: () => ({ error: { code: -32603, message: 'Already processing unlock. Please wait.' } }),
+        sendAnswer: () => ({ result: SENT_TX_HASH }),
+      };
+      const checks: string[] = [];
+      page.on('request', (request) => {
+        if (request.url().includes('/v1/lnurlp/wallet/')) checks.push(request.url());
+      });
+      await openPayPage(page, 'pl-inapp-pending-account', wallet, false);
+
+      await expect(page.getByText(PENDING_HINT, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText('Already processing unlock. Please wait.')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Pay', exact: true })).toHaveCount(0);
+      // without an account the page asks the API nothing for the wallet
+      expect(checks).toHaveLength(0);
+      expect(wallet.sent).toHaveLength(0);
+    });
+
+    test('shows the pending-request hint of a tap with Pay while the wallet is still processing a transfer', async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      const wallet: InAppWallet = {
+        chainId: '0x1',
+        sent: [],
+        sendAnswer: () => ({
+          error: { code: -32603, message: 'Already processing eth_sendTransaction. Please wait.' },
+        }),
+      };
+      const link = await openPayPage(page, 'pl-inapp-pending-send', wallet);
+      const pay = page.getByRole('button', { name: 'Pay', exact: true });
+
+      await pay.click();
+
+      await expect(page.getByText(PENDING_HINT, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText('Already processing eth_sendTransaction. Please wait.')).toHaveCount(0);
+      // nothing was sent: Pay stays for the next tap, and nothing is reported or held
+      await expect(pay).toBeEnabled();
+      expect(wallet.sent).toHaveLength(1);
+      expect(await heldReport(page)).toBeNull();
+      expect(await walletReportsOfPayment(link.paymentId)).toBe(0);
     });
 
     test('shows that a wallet without funds cannot pay, and offers Pay once the wallet switches to a funded account', async ({

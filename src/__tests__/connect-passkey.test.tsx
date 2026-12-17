@@ -350,6 +350,92 @@ describe('ConnectPasskey', () => {
     mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
   });
 
+  // The visitor chose Passkey on /login for a page that asked for a sign-in (LOGIN_RETURN_PATHS): the prompt opens at
+  // once, without the login card's Log in.
+  describe('autoLogin', () => {
+    async function renderAuto(report: unknown = READY, autoLogin = true) {
+      mockCheckPasskeyPlatform.mockResolvedValue(report);
+      const view = render(
+        <ConnectPasskey
+          rootRef={createRef<HTMLDivElement>()}
+          scrollRef={createRef<HTMLDivElement>()}
+          wallet={'Passkey' as never}
+          isConnect={false}
+          autoLogin={autoLogin}
+          onLogin={mockOnLogin}
+          onCancel={mockOnCancel}
+          onSwitch={mockOnSwitch}
+        />,
+      );
+      await act(async () => undefined);
+      return view;
+    }
+
+    it('opens the passkey prompt at once and the wallet after it, without a click', async () => {
+      mockLogin.mockResolvedValue(session());
+      await renderAuto();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('desk')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+      // the wallet opened for the page that asked for the sign-in: it signs in to DFX and returns there
+      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ loginReturn: true }));
+    });
+
+    it('gives the wallet no return without autoLogin, and none on a wallet page', async () => {
+      mockLogin.mockResolvedValue(session());
+      const plain = await renderAuto(READY, false);
+      await click('Log in');
+      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ loginReturn: false }));
+      plain.unmount();
+      setOpenPasskey(undefined);
+
+      mockPathname = '/wallet';
+      try {
+        await renderAuto();
+        expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ loginReturn: false }));
+      } finally {
+        mockPathname = '/login';
+      }
+    });
+
+    it('opens the prompt only once: a dismissed prompt ends on its choice card', async () => {
+      mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+      await renderAuto();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
+      await act(async () => undefined);
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for the platform check and opens nothing on a platform without passkeys', async () => {
+      mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
+      render(
+        <ConnectPasskey
+          rootRef={createRef<HTMLDivElement>()}
+          wallet={'Passkey' as never}
+          isConnect={false}
+          autoLogin
+          onLogin={mockOnLogin}
+          onCancel={mockOnCancel}
+          onSwitch={mockOnSwitch}
+        />,
+      );
+      await act(async () => undefined);
+      expect(mockLogin).not.toHaveBeenCalled();
+    });
+
+    it('opens nothing on a platform that blocks passkeys', async () => {
+      await renderAuto({ available: false, prf: 'no' });
+      expect(mockLogin).not.toHaveBeenCalled();
+    });
+
+    it('keeps the login card and its Log in without autoLogin', async () => {
+      await renderAuto(READY, false);
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    });
+  });
+
   describe('the hand-off of a payment from the home screen', () => {
     beforeEach(() => {
       mockParams = { txid: 'abc' };
