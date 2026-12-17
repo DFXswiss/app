@@ -86,6 +86,7 @@ import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import type { BitcoinSpeedUpTarget } from '@dfx.swiss/wallet';
 import { ApiException } from '@dfx.swiss/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import {
   PASSKEY_ERROR_FEE_RATE,
   PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
@@ -251,7 +252,7 @@ const PARENT = 'c'.repeat(64);
 const CHILD = 'd'.repeat(64);
 const DEST = 'bcrt1qdestination';
 // Every refusal wallet-api marks `retryable: true` in its error catalog, all 13 (src/common/wallet-error-catalog.ts of
-// DFXswiss/wallet-api develop and of DFXswiss/wallet-api#204 at 2d0c187, the same list); the codes it does not list
+// DFXswiss/wallet-api develop and of DFXswiss/wallet-api#204, the same list); the codes it does not list
 // there carry no `retryable`.
 const WALLET_API_RETRYABLE = new Set([
   'AccountRateLimited',
@@ -7070,5 +7071,147 @@ describe('the translations of every text of the speed-up', () => {
       return [];
     });
     expect(faults).toEqual([]);
+  });
+});
+
+describe('the guards of the review the mutant pass names', () => {
+  function standalone(target: BitcoinSpeedUpTarget = { direction: 'outgoing', txid: P }) {
+    const send = (createWalletClient() as unknown as { bitcoinSend: () => unknown }).bitcoinSend();
+    const callbacks = { onClose: jest.fn(), onSent: jest.fn(), onRefused: jest.fn(), onEnded: jest.fn() };
+    const element = (props: Partial<typeof callbacks> & { send?: unknown } = {}) => (
+      <PasskeySpeedUp
+        target={target}
+        send={(props.send ?? send) as never}
+        t={(text) => text}
+        locale="en-US"
+        online
+        {...callbacks}
+        {...props}
+      />
+    );
+    const view = render(element());
+    return { view, element, ...callbacks };
+  }
+
+  it('waits 2 s before it asks again, at most 3 times', () => {
+    expect(SPEED_UP_WAIT_MS).toBe(2_000);
+    expect(SPEED_UP_WAIT_RETRIES).toBe(3);
+    expect(isWaitRefusal(null)).toBe(false);
+    expect(isWaitRefusal(undefined)).toBe(false);
+  });
+
+  it('reads a package rate below 1 sat/vB as the rate it is', () => {
+    expect(newFeeRate({ ...prepared(), prepare: { ...prepared().prepare, packageFeeRate: 0.5 } } as never)).toBe(0.5);
+  });
+
+  it('asks for the confirmation of a high fee with one reason, as with both', async () => {
+    await renderPage();
+    await openReview();
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ rate: 25 }, 'su-2'));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: HIGH_FEE_CONFIRM }));
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeEnabled();
+  });
+
+  it('calls the callbacks and the send of the newest render', async () => {
+    const { view, element, onSent, onEnded, onRefused } = standalone();
+    await settle();
+    const newer = { onSent: jest.fn(), onEnded: jest.fn(), onRefused: jest.fn(), onClose: jest.fn() };
+    // A send of a newer render: its speed-up is the one that signs.
+    const newerSign = jest.fn().mockResolvedValue({ txid: S, prepareId: 'su-2', alreadySubmitted: false });
+    const base = (createWalletClient() as unknown as { bitcoinSend: () => Record<string, unknown> }).bitcoinSend();
+    const newerSend = {
+      ...base,
+      speedUp: async (target: unknown, confirm: (prepared: unknown) => Promise<boolean>, options: object) => {
+        const next = await mockCheckedPrepare(target, options);
+        await confirm(next);
+        return newerSign(next);
+      },
+    };
+    view.rerender(element({ ...newer, send: newerSend }));
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(newerSign).toHaveBeenCalledTimes(1);
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(newer.onSent).toHaveBeenCalledTimes(1);
+    expect(onSent).not.toHaveBeenCalled();
+
+    // A refusal that reads wallet-api again and ends the review reaches the newest callbacks too.
+    view.unmount();
+    const second = standalone();
+    await settle();
+    const newest = { onSent: jest.fn(), onEnded: jest.fn(), onRefused: jest.fn(), onClose: jest.fn() };
+    second.view.rerender(second.element(newest));
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'PaymentAlreadyConfirmed'));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(newest.onRefused).toHaveBeenCalledTimes(1);
+    expect(newest.onEnded).toHaveBeenCalledWith(PASSKEY_ERROR_SPEED_UP_CONFIRMED);
+    expect([onEnded, onRefused, second.onEnded, second.onRefused].map((spy) => spy.mock.calls.length)).toEqual([
+      0, 0, 0, 0,
+    ]);
+  });
+
+  it('shows the prepared speed-up when React runs its effect twice (StrictMode)', async () => {
+    const send = (createWalletClient() as unknown as { bitcoinSend: () => unknown }).bitcoinSend();
+    render(
+      <StrictMode>
+        <PasskeySpeedUp
+          target={{ direction: 'outgoing', txid: P }}
+          send={send as never}
+          t={(text) => text}
+          locale="en-US"
+          online
+          onClose={jest.fn()}
+          onSent={jest.fn()}
+          onRefused={jest.fn()}
+          onEnded={jest.fn()}
+        />
+      </StrictMode>,
+    );
+    await settle();
+    expect(screen.getByText(SPEED_UP_NEW_RATE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeInTheDocument();
+  });
+
+  it('releases a shown speed-up once, on Keep, and not again when the review is left', async () => {
+    const { view, onClose } = standalone();
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_KEEP }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await settle();
+    expect(mockRelease.mock.calls.filter(([id]) => id === 'su-1')).toHaveLength(1);
+  });
+
+  // A refusal that ends the review hands its sentence to the page and shows nothing more of the review itself.
+  // The parent pays 85.1 sat/vB on its own and spends an output of G (2,000 vB paying 200 sat): a child at 10 sat/vB
+  // pays for G as well; once G is in a block the parent pays every rate up to 85 by itself.
+  const G3 = '4'.repeat(64);
+  it.each([
+    ['a lowest rate above the highest one', () => refusedAt({ live: liveAt(21_135) })],
+    ['ParentFeeSufficient at the highest rate', () => refusedAt({ rate: 50, parent: parentPaying(12_000) })],
+  ] as const)('ends the review at %s without a rate step of its own', async (name, answer) => {
+    const incoming = name.startsWith('ParentFeeSufficient');
+    if (incoming) {
+      mockPrepareSpeedUp.mockResolvedValue(
+        preparedChild({ parent: parentPaying(12_000, [unconfirmed(G3, 2_000, 200)]) }),
+      );
+    }
+    const { onEnded } = standalone(incoming ? { direction: 'incoming', txid: PARENT } : undefined);
+    if (!incoming) mockPrepareSpeedUp.mockReset().mockRejectedValueOnce(answer());
+    await settle();
+    if (incoming) {
+      mockPrepareSpeedUp.mockRejectedValueOnce(answer());
+      fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '50' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      await settle();
+    }
+    expect(onEnded).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText('Fee rate (sat/vB)')).not.toBeInTheDocument();
   });
 });

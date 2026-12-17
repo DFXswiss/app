@@ -84,7 +84,8 @@ const CUSTOM_FEE_RATE_MAX_FLOOR = 10;
  * of the step (within float precision, as wallet-api compares it).
  */
 export function feeRateSteps(rate: unknown): number | undefined {
-  if (typeof rate !== 'number' || !Number.isFinite(rate)) return undefined;
+  // wallet-api also refuses a number that is not finite first; here NaN and ±Infinity fail the step test below.
+  if (typeof rate !== 'number') return undefined;
   const steps = Math.round(rate * 10);
   return Math.abs(rate * 10 - steps) < 1e-6 && Number.isSafeInteger(steps) ? steps : undefined;
 }

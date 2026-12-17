@@ -2325,6 +2325,9 @@ describe("the rate check of both routes (wallet-api's speedUpRate before either 
       undefined,
       undefined,
     ]);
+    // Within float precision of a step (1e-6 of a step): 0.10000005 and 0.09999995 are one step, 0.1000002 is none; a
+    // rate beyond the safe integers is none either.
+    expect([0.10000005, 0.09999995, 0.1000002, 1e300].map(feeRateSteps)).toEqual([1, 1, undefined, undefined]);
     expect([0.1, 1000, 50].map(isValidFeeRate)).toEqual([true, true, true]);
     expect([0, 0.05, 1000.1, 2_000, 12.34].map(isValidFeeRate)).toEqual([false, false, false, false, false]);
   });
@@ -2349,6 +2352,9 @@ describe("the rate check of both routes (wallet-api's speedUpRate before either 
       min: 0.1,
       max: 50,
     });
+    // Both bounds belong to the range: at 0.1 the replacement's floor refuses, at 50 it plans.
+    expect(expectedOf(replacement('develop', 0.1, LIVE_P))).toEqual({ refused: 'FeeRateTooLow', min: 2.1 });
+    expect(expectedOf(replacement('develop', 50, LIVE_P))).toMatchObject({ fee: 7_050 });
     // The same rate within wider bounds plans, and the answer names them.
     expect(expectedOf(replacement('develop', 60, LIVE_P, WIDE))).toMatchObject({
       feeRateLimits: { min: 0.1, max: 1000 },
@@ -2469,9 +2475,31 @@ describe('the guard checks refusals and the rate asked', () => {
     ]);
   });
 
-  it('fails a parent of fewer bytes than any transaction', () => {
-    expect(faultsOf(answer(child('develop', 10, { ...parentPaying(141), bytes: 10 })))).toEqual([
-      expect.stringContaining('a parent of 10 bytes'),
+  it('fails a parent of fewer bytes than any transaction, or of no whole bytes, and an output of no whole sats', () => {
+    expect(faultsOf(answer(child('develop', 10, { ...parentPaying(141), bytes: 60 })))).toEqual([]);
+    for (const bytes of [59, 10, 141.5]) {
+      expect(faultsOf(answer(child('develop', 10, { ...parentPaying(141), bytes })))).toEqual([
+        expect.stringContaining(`a parent of ${bytes} bytes`),
+      ]);
+    }
+    expect(faultsOf(answer(child('develop', 10, parentPaying(141, { outputs: [60_000.5] }))))).toEqual([
+      expect.stringContaining('a parent output without value'),
     ]);
+  });
+
+  it('judges no refusal without an error, a code or a rate option, and forgets the chain on reset', () => {
+    const guard = new AnswerGuard();
+    const target = { direction: 'outgoing', txid: P };
+    guard.checkRefusal(null, { feeRateSatPerVb: 10 }, target);
+    guard.checkRefusal(new Error('no code'), { feeRateSatPerVb: 12.34 }, target);
+    guard.checkRefusal(Object.assign(new Error('x'), { code: 'TooManyAddresses' }), undefined, target);
+    expect(guard.faults).toEqual(['a prepare at NaN sat/vB, a rate the app never sends']);
+    // An unconfirmed ancestor keeps its fee within a test; reset starts the next test afresh.
+    const live = (fee: number): Live => ({ ...LIVE_P, ancestors: [tx(A, 1_000, fee)] });
+    guard.reset();
+    guard.check(answer(replacement('develop', 10, live(100))), { feeRateSatPerVb: 10 }, target);
+    guard.reset();
+    guard.check(answer(replacement('develop', 10, live(200))), { feeRateSatPerVb: 10 }, target);
+    expect(guard.faults).toEqual([]);
   });
 });

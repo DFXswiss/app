@@ -329,6 +329,9 @@ describe('the state of a speed-up', () => {
     // A transaction that is no version of this payment decides nothing.
     expect(confirmedVersion(row(), versions, [{ txid: S2, confirmed: true }])).toBeUndefined();
     expect(confirmedVersion(undefined, versions, [{ txid: P, confirmed: true }])).toBeUndefined();
+    // The payment's cancellation in a block is no version of it: the cancellation decides, not a version.
+    const cancel = row({ txid: S2, replacesTxid: P, replacementKind: 'cancel' });
+    expect(confirmedVersion(row(), [row(), cancel], [{ txid: S2, confirmed: true }])).toBeUndefined();
   });
 
   it('stays pending while an earlier faster version waits and a newer one was refused', () => {

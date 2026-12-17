@@ -167,7 +167,8 @@ export function isWaitRefusal(error: unknown): boolean {
   return (
     code !== undefined &&
     SPEED_UP_WAIT_CODES.includes(code) &&
-    (error as { retryable?: unknown } | null)?.retryable === true
+    // A code implies an error object (passkeyErrorCode).
+    (error as { retryable?: unknown }).retryable === true
   );
 }
 
@@ -555,7 +556,6 @@ export default function PasskeySpeedUp({
   async function prepare(rate: number, suggested: boolean, shownNote?: Note, raise = true, attempt = 0): Promise<void> {
     const ctx = context.current as Context;
     setStep({ status: 'preparing', waiting: attempt > 0 });
-    setEntryError(false);
     setNote(undefined);
     await releasePreview();
     try {
