@@ -6,7 +6,6 @@ import { FilePreviewPanel } from 'src/components/compliance/file-preview-panel';
 import { ErrorHint } from 'src/components/error-hint';
 import { InfoPanel, InfoRow, SupportMessageList } from 'src/components/support/info-panel';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useRealunitSupport } from 'src/hooks/realunit-support.hook';
@@ -22,8 +21,6 @@ import { reasonLabel, typeLabel } from 'src/util/support-helpers';
 import { saveBufferedFile, toBase64 } from 'src/util/utils';
 
 export default function RealunitSupportIssueScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { id } = useParams();
   const { translate } = useSettingsContext();
   const { getIssueData, updateIssue, createMessage, getIssueMessages, getFile, getClerks } = useRealunitSupport();
@@ -450,10 +447,7 @@ export default function RealunitSupportIssueScreen(): JSX.Element {
               className="px-4 py-2 bg-dfxBlue-400 text-white rounded text-sm hover:bg-dfxBlue-800 transition-colors disabled:opacity-50"
               onClick={() => handleSendMessage()}
               disabled={
-                isSending ||
-                isLoadingAuthor ||
-                !messageAuthor ||
-                (!messageText.trim() && selectedFiles.length === 0)
+                isSending || isLoadingAuthor || !messageAuthor || (!messageText.trim() && selectedFiles.length === 0)
               }
             >
               {isSending ? '...' : 'Send'}

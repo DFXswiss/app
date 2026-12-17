@@ -54,9 +54,6 @@ jest.mock('src/components/support/info-panel', () => ({
     </div>
   ),
 }));
-jest.mock('src/hooks/guard.hook', () => ({
-  useRealunitGuard: () => undefined,
-}));
 jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
 }));
@@ -281,22 +278,20 @@ describe('RealunitComplianceUserScreen insider mark', () => {
 
   it('ignores a stale setInsider result after the id changes', async () => {
     let resolveSet: (value: RealUnitCustomerDetailDto) => void = () => undefined;
-    mockGetCustomer
-      .mockResolvedValueOnce(minimalCustomer({ realUnitInsider: false }))
-      .mockResolvedValueOnce(
-        minimalCustomer({
-          id: 8,
-          realUnitInsider: false,
-          addresses: [
-            {
-              id: 22,
-              address: '0xcurrent',
-              status: 'Active',
-              created: '2024-01-02T00:00:00.000Z',
-            },
-          ],
-        }),
-      );
+    mockGetCustomer.mockResolvedValueOnce(minimalCustomer({ realUnitInsider: false })).mockResolvedValueOnce(
+      minimalCustomer({
+        id: 8,
+        realUnitInsider: false,
+        addresses: [
+          {
+            id: 22,
+            address: '0xcurrent',
+            status: 'Active',
+            created: '2024-01-02T00:00:00.000Z',
+          },
+        ],
+      }),
+    );
     mockSetInsider.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -335,7 +330,9 @@ describe('RealunitComplianceUserScreen insider mark', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Mark as insider' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByText('Mark this shareholder as an insider? The 20 REALU referral prize will be withheld.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Mark this shareholder as an insider? The 20 REALU referral prize will be withheld.'),
+    ).not.toBeInTheDocument();
     expect(mockSetInsider).not.toHaveBeenCalled();
   });
 });
@@ -363,7 +360,12 @@ describe('RealunitComplianceUserScreen load, downloads, checks, and collections'
             rejectFirst = reject;
           }),
       )
-      .mockResolvedValueOnce(minimalCustomer({ id: 8, addresses: [{ id: 22, address: '0xcurrent', status: 'Active', created: '2024-01-02T00:00:00.000Z' }] }));
+      .mockResolvedValueOnce(
+        minimalCustomer({
+          id: 8,
+          addresses: [{ id: 22, address: '0xcurrent', status: 'Active', created: '2024-01-02T00:00:00.000Z' }],
+        }),
+      );
 
     const { rerender } = render(<RealunitComplianceUserScreen />);
     (useParams as jest.Mock).mockReturnValue({ id: '8' });
@@ -445,14 +447,12 @@ describe('RealunitComplianceUserScreen load, downloads, checks, and collections'
 
   it('ignores a stale setInsider rejection after the id changes', async () => {
     let rejectSet: (reason: Error) => void = () => undefined;
-    mockGetCustomer
-      .mockResolvedValueOnce(minimalCustomer({ realUnitInsider: false }))
-      .mockResolvedValueOnce(
-        minimalCustomer({
-          id: 8,
-          addresses: [{ id: 22, address: '0xcurrent', status: 'Active', created: '2024-01-02T00:00:00.000Z' }],
-        }),
-      );
+    mockGetCustomer.mockResolvedValueOnce(minimalCustomer({ realUnitInsider: false })).mockResolvedValueOnce(
+      minimalCustomer({
+        id: 8,
+        addresses: [{ id: 22, address: '0xcurrent', status: 'Active', created: '2024-01-02T00:00:00.000Z' }],
+      }),
+    );
     mockSetInsider.mockImplementationOnce(
       () =>
         new Promise((_resolve, reject) => {
@@ -499,7 +499,9 @@ describe('RealunitComplianceUserScreen load, downloads, checks, and collections'
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL });
     mockGetCustomer.mockResolvedValue(
       minimalCustomer({
-        kycFiles: [{ uid: 'file-1', type: 'Identification', name: 'passport.pdf', created: '2024-01-02T00:00:00.000Z' }],
+        kycFiles: [
+          { uid: 'file-1', type: 'Identification', name: 'passport.pdf', created: '2024-01-02T00:00:00.000Z' },
+        ],
       }),
     );
     mockDownloadFile
@@ -642,7 +644,14 @@ describe('RealunitComplianceUserScreen load, downloads, checks, and collections'
         },
         kycFiles: [{ uid: 'f1', type: 'Ident', name: 'id.pdf', created: '2024-01-02T00:00:00.000Z' }],
         kycSteps: [
-          { id: 1, name: 'Ident', type: 'SumsubAuto', status: 'Completed', sequenceNumber: 1, created: '2024-01-02T00:00:00.000Z' },
+          {
+            id: 1,
+            name: 'Ident',
+            type: 'SumsubAuto',
+            status: 'Completed',
+            sequenceNumber: 1,
+            created: '2024-01-02T00:00:00.000Z',
+          },
         ],
         transactions: [
           {
@@ -778,7 +787,9 @@ describe('RealunitComplianceUserScreen load, downloads, checks, and collections'
             created: '2024-01-04T00:00:00.000Z',
           },
         ],
-        kycSteps: [{ id: 1, name: 'Ident', status: 'InProgress', sequenceNumber: 1, created: '2024-01-02T00:00:00.000Z' }],
+        kycSteps: [
+          { id: 1, name: 'Ident', status: 'InProgress', sequenceNumber: 1, created: '2024-01-02T00:00:00.000Z' },
+        ],
         buyRoutes: [
           {
             id: 5,

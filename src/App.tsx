@@ -8,6 +8,7 @@ import PasskeyConfirmHost from './components/home/wallet/passkey-confirm-host';
 import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
+import { RealunitAccessGate } from './components/realunit/realunit-access-gate';
 import { RealunitWorkspace } from './components/realunit/workspace';
 import RootRoute from './components/root-route';
 import { AppHandlingContextProvider, AppParams, CloseMessageData } from './contexts/app-handling.context';
@@ -24,6 +25,7 @@ import ComplianceUserScreen from './screens/compliance-user.screen';
 import ErrorScreen from './screens/error.screen';
 import HomeScreen from './screens/home.screen';
 import { setupLanguages } from './translations';
+import { RealunitArea } from './util/realunit-capability.util';
 
 type ScreenImport = () => Promise<{ default: ComponentType }>;
 
@@ -657,71 +659,71 @@ export const Routes = [
         children: [
           {
             index: true,
-            element: withSuspense(<RealunitScreen />),
+            element: withRealunitArea('dashboard', <RealunitScreen />),
           },
           {
             path: 'treasury',
-            element: withSuspense(<RealunitTreasuryScreen />),
+            element: withRealunitArea('dashboard', <RealunitTreasuryScreen />),
           },
           {
             path: 'insights',
-            element: withSuspense(<RealunitInsightsScreen />),
+            element: withRealunitArea('dashboard', <RealunitInsightsScreen />),
           },
           {
             path: 'holders',
-            element: withSuspense(<RealunitHoldersScreen />),
+            element: withRealunitArea('dashboard', <RealunitHoldersScreen />),
           },
           {
             path: 'quotes',
-            element: withSuspense(<RealunitQuotesScreen />),
+            element: withRealunitArea('quotes', <RealunitQuotesScreen />),
           },
           {
             path: 'quotes/:id',
-            element: withSuspense(<RealunitQuoteDetailScreen />),
+            element: withRealunitArea('quotes', <RealunitQuoteDetailScreen />),
           },
           {
             path: 'transactions',
-            element: withSuspense(<RealunitTransactionsScreen />),
+            element: withRealunitArea('dashboard', <RealunitTransactionsScreen />),
           },
           {
             path: 'transactions/:id',
-            element: withSuspense(<RealunitTransactionDetailScreen />),
+            element: withRealunitArea('dashboard', <RealunitTransactionDetailScreen />),
           },
           {
             path: 'user/:address',
-            element: withSuspense(<RealunitUserScreen />),
+            element: withRealunitArea('dashboard', <RealunitUserScreen />),
           },
           {
             path: 'support',
-            element: withSuspense(<RealunitSupportScreen />),
+            element: withRealunitArea('dashboard', <RealunitSupportScreen />),
           },
           {
             path: 'support/issue/:id',
-            element: withSuspense(<RealunitSupportIssueScreen />),
+            element: withRealunitArea('dashboard', <RealunitSupportIssueScreen />),
           },
           {
             path: 'compliance',
-            element: withSuspense(<RealunitComplianceScreen />),
+            element: withRealunitArea('dashboard', <RealunitComplianceScreen />),
           },
           {
             path: 'compliance/user/:id',
-            element: withSuspense(<RealunitComplianceUserScreen />),
+            element: withRealunitArea('dashboard', <RealunitComplianceUserScreen />),
           },
           {
             path: 'promo',
-            element: withSuspense(<RealunitPromoScreen />),
+            element: withRealunitArea('dashboard', <RealunitPromoScreen />),
           },
           {
             path: 'promo/:id',
-            element: withSuspense(<RealunitReferralDetailScreen />),
+            element: withRealunitArea('dashboard', <RealunitReferralDetailScreen />),
           },
           {
             path: 'referral',
-            element: withSuspense(<RealunitReferralScreen />),
+            element: withRealunitArea('dashboard', <RealunitReferralScreen />),
           },
           {
             path: 'referral/:id',
-            element: withSuspense(<RealunitReferralDetailScreen />),
+            element: withRealunitArea('dashboard', <RealunitReferralDetailScreen />),
           },
         ],
       },
@@ -869,6 +871,12 @@ export function featureRoute(feature: Feature): null {
 
 function withSuspense(WrappedComponent: JSX.Element): JSX.Element {
   return <Suspense fallback={<SuspenseFallback />}>{WrappedComponent}</Suspense>;
+}
+
+// A RealUnit staff screen: it opens only for a session the API granted its area (RealunitAccessGate, from the
+// capabilities of GET /v2/user); the app holds no role list for it.
+function withRealunitArea(area: RealunitArea, WrappedComponent: JSX.Element): JSX.Element {
+  return <RealunitAccessGate area={area}>{withSuspense(WrappedComponent)}</RealunitAccessGate>;
 }
 
 // A staff screen behind HardwareKeyGate (its header says when the proof, the status request or the session-expired

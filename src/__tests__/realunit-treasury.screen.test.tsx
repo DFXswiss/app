@@ -1,4 +1,3 @@
-const mockUseRealunitGuard = jest.fn();
 const mockGetPrizeWallet = jest.fn();
 const mockListPrizeWalletAlerts = jest.fn();
 const mockCreatePrizeWalletAlert = jest.fn();
@@ -33,10 +32,6 @@ jest.mock('src/components/realunit/payouts-panel', () => ({
 
 jest.mock('src/components/payment/qr-code', () => ({
   QrCopy: ({ data }: { data: string }) => <div data-testid="prize-qr">{data}</div>,
-}));
-
-jest.mock('src/hooks/guard.hook', () => ({
-  useRealunitGuard: (...args: unknown[]) => mockUseRealunitGuard(...args),
 }));
 
 jest.mock('src/hooks/realunit-referral.hook', () => ({
@@ -100,11 +95,6 @@ describe('RealunitTreasuryScreen', () => {
       created: '2026-09-10T00:00:00.000Z',
     });
     mockDeletePrizeWalletAlert.mockResolvedValue(undefined);
-  });
-
-  it('calls the realunit guard on render', async () => {
-    await renderScreen();
-    expect(mockUseRealunitGuard).toHaveBeenCalledWith();
   });
 
   it('shows the prize wallet address, QR, ETH and REALU', async () => {

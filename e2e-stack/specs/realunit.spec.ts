@@ -1,13 +1,12 @@
 /**
  * RealUnit area screens.
  *
- * Quotes screens use useRealunitQuotesGuard (the dashboard roles and Support).
- * All other RealUnit routes use useRealunitGuard (the dashboard roles): Admin and Compliance, and the RealUnit role
- * while the app switch `realUnitStaffRoleAccess` is on (realunitDashboardRoles()). The harness builds the app with
- * the test switch set test.json, where the switch is on; the cases of the position off switch it off themselves with
- * the runtime override `window.__dfxRealUnitStaffRoleAccessOff` (switchRealUnitStaffRoleAccessOff), which switches the
- * app alone. The payment confirmation of a quote and the manual prize of a relation stay with Admin and Compliance in
- * either position.
+ * Every RealUnit route opens through RealunitAccessGate on the capabilities the API returns in GET /v2/user
+ * (realUnitStaffDashboard, realUnitQuotes for the quotes screens); the payment confirmation of a quote and the manual
+ * prize of a relation follow canConfirmRealUnitPayment and canGrantRealUnitManualPrize. The app holds no role list or
+ * switch for them. The cases where the API does not grant the RealUnit role its area (its service switch
+ * realUnitStaffRoleAccess off) withhold the capabilities themselves (withholdRealUnitStaffCapabilities): they answer
+ * GET /v2/user without them, while the e2e API keeps its switch on.
  *
  * The e2e API runs ENVIRONMENT=loc, where the product switch `realUnit` is off and the service switches
  * `realUnitStaffDashboard` and `realUnitStaffRoleAccess` must be on (DFXswiss/backend#6979): DFXswiss/backend mounts
@@ -44,6 +43,7 @@ import {
 } from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
+import { withholdRealUnitStaffCapabilities } from './fixtures/realunit-capabilities';
 
 /** Routes owned by this lane's RealUnit half (17 paths). */
 const REALUNIT_ROUTES = [
@@ -177,19 +177,6 @@ async function clearedRealUnitJwt(): Promise<string> {
   return jwt;
 }
 
-/**
- * Runs every page of `page` as a build with the app switch realUnitStaffRoleAccess off: the runtime override
- * `window.__dfxRealUnitStaffRoleAccessOff`, set before the first load of each document, which only a development build
- * and a build of the test switch set read (realUnitStaffRoleAccessOn in src/config/realunit-dashboard-roles.ts). It
- * can only switch off, never on. It switches the app alone: the e2e API keeps its own service switch of that name on,
- * so the API's answers to the RealUnit role are the same in both positions of the app switch.
- */
-async function switchRealUnitStaffRoleAccessOff(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    (window as unknown as { __dfxRealUnitStaffRoleAccessOff?: boolean }).__dfxRealUnitStaffRoleAccessOff = true;
-  });
-}
-
 /** Opens the navigation menu of the current page and returns it once an entry shows. */
 async function openNavigationMenu(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'Open menu' }).click();
@@ -236,9 +223,9 @@ test.describe('RealUnit area', () => {
     }
   });
 
-  // The position on of the app switch realUnitStaffRoleAccess, as the test switch set test.json holds it: the RealUnit
-  // role stays on every route, the menu offers the dashboard and the section tabs show.
-  test('RealUnit role reaches every RealUnit route and the menu entry while realUnitStaffRoleAccess is on', async ({
+  // The e2e API grants the RealUnit role its staff areas (its service switch realUnitStaffRoleAccess is on): the role
+  // stays on every route, the menu offers the dashboard and the section tabs show.
+  test('RealUnit role reaches every RealUnit route and the menu entry when the API grants the capabilities', async ({
     page,
   }) => {
     const jwt = await clearedRealUnitJwt();
@@ -263,12 +250,12 @@ test.describe('RealUnit area', () => {
     await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(1);
   });
 
-  // The position off, switched off by the case itself (switchRealUnitStaffRoleAccessOff): every route sends the role
-  // away and the menu has no RealUnit entry for it. Only the app is off here; the API keeps its own switch on.
-  test('RealUnit role is sent away from every RealUnit route and sees no menu entry while realUnitStaffRoleAccess is off', async ({
+  // The API withholds the capabilities (withholdRealUnitStaffCapabilities): every route sends the role away and the
+  // menu has no RealUnit entry for it, whatever the role.
+  test('RealUnit role is sent away from every RealUnit route and sees no menu entry without the capabilities', async ({
     page,
   }) => {
-    await switchRealUnitStaffRoleAccessOff(page);
+    await withholdRealUnitStaffCapabilities(page);
     const jwt = await clearedRealUnitJwt();
 
     for (const route of REALUNIT_ROUTES) {
@@ -540,12 +527,12 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
-  // The position off of the app switch, switched off by the case itself: the relation detail sends the RealUnit role
-  // away before it shows anything, while Compliance keeps it with the manual prize.
-  test('the RealUnit role is sent away from a relation detail while realUnitStaffRoleAccess is off', async ({
+  // Without the capabilities the relation detail sends the RealUnit role away before it shows anything, while
+  // Compliance keeps it with the manual prize.
+  test('the RealUnit role is sent away from a relation detail without the capabilities', async ({
     page,
   }) => {
-    await switchRealUnitStaffRoleAccessOff(page);
+    await withholdRealUnitStaffCapabilities(page);
     const approvedId = await seedUncreditedPromoRelation('Approved');
     const target = `/realunit/promo/${approvedId}`;
 
@@ -856,7 +843,7 @@ test.describe('RealUnit area', () => {
     await ensureStaffKycClearance(userRow.userDataId, 'Support');
 
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
-    // useRealunitQuotesGuard lets Support in (unlike useRealunitGuard), so the screen stays on the quote's path.
+    // the API grants Support the quotes (realUnitQuotes) but not the dashboard, so the screen stays on the quote's path.
     await openScreen(page, `/realunit/quotes/${quoteId}`, jwt);
 
     await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
@@ -868,9 +855,9 @@ test.describe('RealUnit area', () => {
   });
 
   // The payment confirmation stays with Admin and Compliance: the API refuses it to the RealUnit role without a change
-  // or an audit row. In the position on of the app switch, as test.json holds it, the RealUnit role opens the quote,
+  // or an audit row, and its GET /v2/user carries no canConfirmRealUnitPayment. The RealUnit role opens the quote,
   // sees Deactivate and not Confirm Payment, and deactivates the quote.
-  test('the RealUnit role gets no payment confirmation and deactivates a quote while realUnitStaffRoleAccess is on', async ({
+  test('the RealUnit role gets no payment confirmation and deactivates a quote', async ({
     page,
   }) => {
     const quoteId = await seedWaitingForPaymentBuyQuote();
@@ -903,10 +890,10 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
-  // The position off of the app switch, switched off by the case itself: the quote detail sends the RealUnit role away,
-  // so it cannot deactivate the quote through the screen, which stays unchanged.
-  test('the RealUnit role is sent away from a quote detail while realUnitStaffRoleAccess is off', async ({ page }) => {
-    await switchRealUnitStaffRoleAccessOff(page);
+  // Without the capabilities the quote detail sends the RealUnit role away, so it cannot deactivate the quote through
+  // the screen, which stays unchanged.
+  test('the RealUnit role is sent away from a quote detail without the capabilities', async ({ page }) => {
+    await withholdRealUnitStaffCapabilities(page);
     const quoteId = await seedWaitingForPaymentBuyQuote();
     const target = `/realunit/quotes/${quoteId}`;
 
@@ -922,7 +909,7 @@ test.describe('RealUnit area', () => {
     expect(required(row, 'the seeded quote must still exist').deactivatedAt).toBeNull();
   });
 
-  test('Support is denied non-quotes RealUnit routes that use useRealunitGuard', async ({ page }) => {
+  test('Support is denied the RealUnit routes outside the quotes (no realUnitStaffDashboard)', async ({ page }) => {
     const { jwt, wallet } = await loginAs('Support');
     const userRow = await queryOne<{ userDataId: number }>('SELECT "userDataId" FROM "user" WHERE address = $1', [
       wallet.address,

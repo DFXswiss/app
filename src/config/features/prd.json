@@ -36,6 +36,5 @@
   "walletPullToRefresh": false,
   "walletAssetIcons": false,
   "walletOnchainIcon": false,
-  "rootLoginRedirect": true,
-  "realUnitStaffRoleAccess": true
+  "rootLoginRedirect": true
 }

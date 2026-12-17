@@ -2,7 +2,6 @@
 // activity poll and error paths. Heavy deps are mocked so the screen renders under
 // @testing-library/react without the full app shell.
 
-const mockUseRealunitGuard = jest.fn();
 const mockNavigate = jest.fn();
 const mockGetIssueList = jest.fn();
 const mockGetIssueCounts = jest.fn();
@@ -33,10 +32,6 @@ jest.mock('@dfx.swiss/react-components', () => ({
 
 jest.mock('src/components/error-hint', () => ({
   ErrorHint: ({ message }: { message: string }) => <div data-testid="error-hint">{message}</div>,
-}));
-
-jest.mock('src/hooks/guard.hook', () => ({
-  useRealunitGuard: (...args: unknown[]) => mockUseRealunitGuard(...args),
 }));
 
 jest.mock('src/hooks/realunit-support.hook', () => ({
@@ -134,9 +129,8 @@ describe('RealunitSupportScreen', () => {
     jest.useRealTimers();
   });
 
-  it('guards the screen, loads counts and the open list after the debounce', async () => {
+  it('loads counts and the open list after the debounce', async () => {
     render(<RealunitSupportScreen />);
-    expect(mockUseRealunitGuard).toHaveBeenCalledWith();
     expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
 
     await flushDebounce();

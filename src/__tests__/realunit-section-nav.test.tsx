@@ -1,13 +1,23 @@
-const mockAuth: { role: string | null; signedIn: boolean } = { role: 'Admin', signedIn: true };
+// The RealUnit section tabs follow the RealUnit staff capabilities the API returns for the session (GET /v2/user), never
+// a role of the app.
 
-jest.mock('@dfx.swiss/react', () => ({
-  useAuthContext: () => ({ session: mockAuth.signedIn ? { role: mockAuth.role } : null }),
-  UserRole: {
-    ADMIN: 'Admin',
-    REALUNIT: 'RealUnit',
-    COMPLIANCE: 'Compliance',
-    SUPPORT: 'Support',
-  },
+type Area = { available: boolean; missingPrerequisite?: string };
+const mockAccess: { state: string; dashboard: Area; quotes: Area } = {
+  state: 'ready',
+  dashboard: { available: true },
+  quotes: { available: true },
+};
+
+jest.mock('src/hooks/realunit-access.hook', () => ({
+  useRealunitAccess: () => ({
+    state: mockAccess.state,
+    capabilities: {
+      dashboard: mockAccess.dashboard,
+      quotes: mockAccess.quotes,
+      canConfirmPayment: false,
+      canGrantManualPrize: false,
+    },
+  }),
 }));
 
 jest.mock('src/contexts/settings.context', () => ({
@@ -17,7 +27,6 @@ jest.mock('src/contexts/settings.context', () => ({
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { RealunitWorkspace } from 'src/components/realunit/workspace';
-import { FeatureFlags } from 'src/config/feature-flags';
 
 function renderAt(path: string) {
   return render(
@@ -34,16 +43,10 @@ function renderAt(path: string) {
 }
 
 describe('RealunitSectionNav', () => {
-  const originalStaffRoleAccess = FeatureFlags.realUnitStaffRoleAccess;
-
   beforeEach(() => {
-    mockAuth.role = 'Admin';
-    mockAuth.signedIn = true;
-    FeatureFlags.realUnitStaffRoleAccess = false;
-  });
-
-  afterAll(() => {
-    FeatureFlags.realUnitStaffRoleAccess = originalStaffRoleAccess;
+    mockAccess.state = 'ready';
+    mockAccess.dashboard = { available: true };
+    mockAccess.quotes = { available: true };
   });
 
   it('renders ten section links and marks Overview current on /realunit', () => {
@@ -63,51 +66,31 @@ describe('RealunitSectionNav', () => {
     expect(screen.getByRole('link', { name: 'Treasury' })).toHaveAttribute('href', '/realunit/treasury');
   });
 
-  it('shows a support user only the quotes link', () => {
-    mockAuth.role = 'Support';
+  it('shows only the quotes link to a session the API grants the quotes alone (Support)', () => {
+    mockAccess.dashboard = { available: false };
     renderAt('/realunit/quotes/42');
     expect(screen.getByRole('link', { name: 'Pending Transactions' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.queryByRole('link', { name: 'Overview' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Treasury' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'RealUnit Support' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Promo codes' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Referrals' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link')).toHaveLength(1);
   });
 
-  it('hides every link when there is no session', () => {
-    mockAuth.signedIn = false;
+  it('shows every dashboard link but the quotes when the API grants the dashboard alone', () => {
+    mockAccess.quotes = { available: false };
     renderAt('/realunit');
+    expect(screen.getAllByRole('link')).toHaveLength(9);
     expect(screen.queryByRole('link', { name: 'Pending Transactions' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Overview' })).not.toBeInTheDocument();
   });
 
-  it.each([true, false])('hides every link for the User role, which cannot open RealUnit (switch on: %p)', (on) => {
-    FeatureFlags.realUnitStaffRoleAccess = on;
-    mockAuth.role = 'User';
+  it.each([
+    ['while the capabilities load', 'loading', { available: true }],
+    ['signed out', 'loggedOut', { available: true }],
+    ['without the capabilities (an older API, a denied role)', 'ready', { available: false }],
+    ['while only the staff KYC clearance is missing', 'ready', { available: false, missingPrerequisite: 'StaffKyc' }],
+  ])('hides every link %s', (_case, state, area) => {
+    mockAccess.state = state;
+    mockAccess.dashboard = area;
+    mockAccess.quotes = area;
     renderAt('/realunit');
     expect(screen.queryAllByRole('link')).toHaveLength(0);
-  });
-
-  it('hides every link for the RealUnit role while realUnitStaffRoleAccess is off', () => {
-    FeatureFlags.realUnitStaffRoleAccess = false;
-    mockAuth.role = 'RealUnit';
-    renderAt('/realunit');
-    expect(screen.queryAllByRole('link')).toHaveLength(0);
-  });
-
-  it('shows the RealUnit role every section link while realUnitStaffRoleAccess is on', () => {
-    FeatureFlags.realUnitStaffRoleAccess = true;
-    mockAuth.role = 'RealUnit';
-    renderAt('/realunit');
-    expect(screen.getAllByRole('link')).toHaveLength(10);
-    expect(screen.getByRole('link', { name: 'Pending Transactions' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Referrals' })).toBeInTheDocument();
-  });
-
-  it('shows Compliance every section link', () => {
-    mockAuth.role = 'Compliance';
-    renderAt('/realunit');
-    expect(screen.getAllByRole('link')).toHaveLength(10);
   });
 
   it('marks Promo codes, not Referrals, current on a promo redemption detail', () => {

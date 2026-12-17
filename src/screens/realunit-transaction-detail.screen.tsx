@@ -4,14 +4,11 @@ import { useParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { useRealunitContext } from 'src/contexts/realunit.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { blankedAddress, formatSwissDateTimeWithSeconds } from 'src/util/utils';
 
 export default function RealunitTransactionDetailScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { id } = useParams<{ id: string }>();
@@ -66,9 +63,7 @@ export default function RealunitTransactionDetailScreen(): JSX.Element {
         </thead>
         <tbody>
           <tr className="border-b border-dfxGray-300 transition-colors hover:bg-dfxGray-300">
-            <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">
-              {translate('screens/realunit', 'Type')}
-            </td>
+            <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">{translate('screens/realunit', 'Type')}</td>
             <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">{displayType(transaction.type)}</td>
           </tr>
           <tr className="border-b border-dfxGray-300 transition-colors hover:bg-dfxGray-300">
@@ -80,15 +75,11 @@ export default function RealunitTransactionDetailScreen(): JSX.Element {
             </td>
           </tr>
           <tr className="border-b border-dfxGray-300 transition-colors hover:bg-dfxGray-300">
-            <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">
-              {translate('screens/realunit', 'Assets')}
-            </td>
+            <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">{translate('screens/realunit', 'Assets')}</td>
             <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">{transaction.assets}</td>
           </tr>
           <tr className="border-b border-dfxGray-300 transition-colors hover:bg-dfxGray-300">
-            <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">
-              {translate('screens/realunit', 'Address')}
-            </td>
+            <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">{translate('screens/realunit', 'Address')}</td>
             <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">
               {transaction.userAddress ? (
                 <button
@@ -104,9 +95,7 @@ export default function RealunitTransactionDetailScreen(): JSX.Element {
             </td>
           </tr>
           <tr className="transition-colors hover:bg-dfxGray-300">
-            <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">
-              {translate('screens/realunit', 'Date')}
-            </td>
+            <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">{translate('screens/realunit', 'Date')}</td>
             <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">
               {formatSwissDateTimeWithSeconds(transaction.outputDate ?? transaction.created)}
             </td>
