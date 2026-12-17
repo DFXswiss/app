@@ -177,7 +177,8 @@ jest.mock('../components/home/wallet/connect-passkey', () => ({
 
 import { Suspense, createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { ConnectWrapper, walletTrade } from '../components/home/connect-wrapper';
+import { ConnectWrapper, walletKyc, walletTrade } from '../components/home/connect-wrapper';
+import { WalletKyc } from '../components/home/wallet-kyc';
 import { WalletTrade } from '../components/home/wallet-trade';
 import { setInviteSwitches } from '../util/invite-switches';
 import { WalletType } from '../contexts/wallet.context';
@@ -414,6 +415,17 @@ require(path);`,
     const form = walletTrade('sell', { blockchain: 'BitcoinRegtest', onDone, onBusy });
     expect(form.type).toBe(WalletTrade);
     expect(form.props).toEqual({ kind: 'sell', blockchain: 'BitcoinRegtest', onDone, onBusy });
+  });
+
+  it('hands the KYC flow to the passkey connector for the wallet page /wallet/kyc', async () => {
+    renderConnect(WalletType.PASSKEY);
+
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ kyc: walletKyc }));
+    const onDone = jest.fn();
+    const flow = walletKyc({ returnTo: 'buy', onDone });
+    expect(flow.type).toBe(WalletKyc);
+    expect(flow.props).toEqual({ returnTo: 'buy', onDone });
   });
 
   it('hands the invite to the passkey connector for a link to another browser', async () => {

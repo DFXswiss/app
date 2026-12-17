@@ -250,6 +250,7 @@ describe('checkedFeatureFlags', () => {
       walletAssetIcons: true,
       walletOnchainIcon: true,
       walletSettingsGroups: false,
+      walletKyc: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -290,6 +291,7 @@ describe('checkedFeatureFlags', () => {
       walletAssetIcons: true,
       walletOnchainIcon: true,
       walletSettingsGroups: false,
+      walletKyc: true,
     });
     expect(flags).not.toBe(config);
   });

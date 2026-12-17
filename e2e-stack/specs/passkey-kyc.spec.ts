@@ -1,0 +1,230 @@
+/**
+ * Identity verification inside the passkey wallet (/wallet/kyc, switch `walletKyc`) against the real DFX API and
+ * wallet-api — owns: /wallet/kyc
+ *
+ * The page frames the app's KYC flow (src/screens/kyc.screen.tsx) with the wallet's own header and Back; it is opened
+ * with the wallet page it returns to (`?return=buy`, the position of the hint "Identity needed" of the wallet's buy
+ * page, which links here once this page is merged). Each case runs for a PRF account (the virtual authenticator with
+ * PRF) and for a password account (without PRF; CONTRIBUTING.md, "Password wallets are equal to PRF wallets"), both on
+ * the loc build against the wallet-api of that build, whose DFX login the harness's `api` accepts (the `loc` login
+ * text), as PW-TR-006 of passkey-wallet.spec.ts does for the trade pages.
+ *
+ * What a case proves, through the browser and Postgres:
+ * - the route opens the page in the wallet, under its own title, and signs in to DFX with the wallet's own login
+ *   address (one POST /v1/auth with that address);
+ * - the flow starts on the page and its contact step sends the page itself (`/wallet/kyc?return=buy` on this origin)
+ *   as the return page of the confirmation mail; with the mail of a verified account the API sends the merge mail,
+ *   whose `/account-merge` link carries exactly that page as `return-url`;
+ * - Back returns to the buy page, and the page opened again continues with the state the API keeps;
+ * - after the merge is confirmed (in another browser, as a mail app opens the link) OK on the page ends the merged-away
+ *   DFX session, the wallet signs in again with its own address, which now belongs to the verified account, the page
+ *   shows that account's completed status, and Continue returns to the buy page — nothing leads into the main app.
+ *
+ * Follows the switches it depends on (recorded on the case): `walletKyc` (off: the route answers like an unknown path,
+ * and the case ends), and for the password account the password wallet on both sides of the loc build
+ * (passwordWalletOn with target `loc`).
+ *
+ * What the tests plant: the verified account the mail belongs to (createUser, KYC level 50, with personal data), as
+ * the merge cases of sell-swap.spec.ts do; nothing in wallet-api. The mail is a generated placeholder address
+ * (testEmail); the harness sends no mail out, the case reads the stored notification.
+ *
+ * Not covered here:
+ * - the identification (Sumsub or IDnow) and every step after the contact step: the providers are not reachable from
+ *   the harness (docs/test-architecture.md, reality declaration); kyc-screen-wallet.test.tsx covers what the wallet
+ *   page changes in them (no link into the main app);
+ * - the return of the mail link itself into a signed-in wallet tab: the link opens /account-merge, whose "My account"
+ *   continues to the return page only with an access token of the signed-in browser; the wallet then asks for the
+ *   passkey of a new opening, which the virtual authenticator of another tab does not hold;
+ * - the two-factor step: no customer account of the harness is asked for it on the KYC path.
+ */
+
+import type { Page, Request } from '@playwright/test';
+import { decryptPii, expect, isolateFromExternalHosts, required, test, testEmail, waitForMatchingRow, waitForRow } from './fixtures';
+import { cleanupCreatedData, createUser } from './fixtures/factories';
+import {
+  backToDesk,
+  installPrfAuthenticator,
+  openReceiveAddress,
+  openWallet,
+  registerPasswordWallet,
+  registerWallet,
+  walletPage,
+} from './fixtures/passkey-wallet';
+import { passwordWalletOn, switchOn } from './fixtures/password-wallet';
+import { setWalletApiReachable } from './fixtures/wallet-api';
+
+const TITLE = 'Verify identity';
+const PASSWORD = 'correct horse battery kyc';
+
+type Kind = 'prf' | 'password';
+
+/** The `/account-merge?otp=…` link in a decrypted notification, wherever the mail data carries it. */
+function accountMergeLink(data: string): URL | undefined {
+  const links: URL[] = [];
+  const visit = (value: unknown): void => {
+    if (typeof value === 'string') {
+      if (!value.includes('/account-merge?')) return;
+      try {
+        links.push(new URL(value, process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test'));
+      } catch {
+        // not a URL on its own
+      }
+    } else if (value && typeof value === 'object') {
+      Object.values(value).forEach(visit);
+    }
+  };
+  visit(JSON.parse(data));
+  return links.find((link) => link.pathname === '/account-merge' && link.searchParams.get('otp'));
+}
+
+/** Records the DFX sign-ins of the page (POST /v1/auth) by the address they sign in with. */
+function recordSignIns(page: Page): string[] {
+  const signIns: string[] = [];
+  page.on('request', (request: Request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
+      signIns.push((request.postDataJSON() as { address: string }).address);
+  });
+  return signIns;
+}
+
+/** The passkey (and for a password account its password) of a new opening of the wallet, as a visitor answers them. */
+async function reopen(page: Page, kind: Kind): Promise<void> {
+  const login = page.getByText('Log in with your passkey');
+  const unlock = page.getByRole('heading', { name: 'Unlock your wallet' });
+  const kyc = walletPage(page, TITLE);
+  await expect(login.or(unlock).or(kyc)).toBeVisible({ timeout: 30_000 });
+  if (await login.isVisible()) await page.getByRole('button', { name: 'Log in' }).click();
+  if (kind === 'password') {
+    await expect(unlock.or(kyc)).toBeVisible({ timeout: 30_000 });
+    if (await unlock.isVisible()) {
+      await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+      await page.getByRole('button', { name: 'Unlock' }).click();
+    }
+  }
+  await expect(kyc).toBeVisible({ timeout: 30_000 });
+}
+
+/** /wallet/kyc opened through its route with the buy page as its return target, as the buy page's hint opens it. */
+async function openKyc(page: Page, kind: Kind): Promise<void> {
+  await page.goto(`${new URL(page.url()).origin}/wallet/kyc?return=buy&lang=en`);
+  await reopen(page, kind);
+  await expect(walletPage(page, TITLE).getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
+}
+
+test.describe('Identity verification inside the passkey wallet', () => {
+  test.afterEach(async () => {
+    await cleanupCreatedData();
+  });
+
+  for (const kind of ['prf', 'password'] as const) {
+    test(`${kind}: /wallet/kyc signs in with the wallet address, sends itself as the return page of the merge mail, returns with Back and after the merge to /wallet/buy`, async ({
+      page,
+      browser,
+    }) => {
+      test.setTimeout(420_000);
+      await setWalletApiReachable(true);
+      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E kyc password switched off', 'loc'))) return;
+      const pageOn = switchOn('walletKyc');
+      await installPrfAuthenticator(page, { prf: kind === 'prf' });
+      await openWallet(page);
+      if (kind === 'prf') await registerWallet(page, 'E2E kyc wallet');
+      else await registerPasswordWallet(page, 'E2E kyc password wallet', PASSWORD);
+      // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
+      const address = await openReceiveAddress(page);
+      await backToDesk(page, 'Receive');
+      const origin = new URL(page.url()).origin;
+
+      if (!pageOn) {
+        // walletKyc off: the route answers like a path the app does not know.
+        await page.goto(`${origin}/wallet/kyc?return=buy&lang=en`);
+        await expect(page.getByText(/not found|404/i).first()).toBeVisible({ timeout: 30_000 });
+        await expect(walletPage(page, TITLE)).toHaveCount(0);
+        return;
+      }
+
+      const signIns = recordSignIns(page);
+      await openKyc(page, kind);
+      const kyc = walletPage(page, TITLE);
+      await expect.poll(() => signIns.length, { timeout: 60_000 }).toBeGreaterThan(0);
+      expect(new Set(signIns)).toEqual(new Set([address]));
+      const wallet = required(
+        await waitForRow<{ userDataId: number }>(
+          `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1 LIMIT 1`,
+          [address],
+          20000,
+        ),
+        'the DFX account of the wallet address',
+      );
+      await expect(kyc.getByRole('button', { name: 'Start' })).toBeVisible({ timeout: 30_000 });
+
+      // Back returns to the page that opened the KYC page, inside the wallet.
+      await kyc.getByRole('button', { name: 'Back' }).click();
+      await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 30_000 });
+
+      // Opened again, the flow starts with the contact step and sends this page as the return page of the mail.
+      await openKyc(page, kind);
+      const master = await createUser({ tag: `wallet-kyc-${kind}`, kycLevel: 50, completePersonalData: true, language: 'EN' });
+      const masterMail = required(master.mail, 'createUser returns the mail it set');
+      await walletPage(page, TITLE).getByRole('button', { name: 'Start' }).click();
+      const mailInput = walletPage(page, TITLE).getByPlaceholder('example@mail.com');
+      await expect(mailInput).toBeVisible({ timeout: 30_000 });
+      await mailInput.fill(masterMail);
+      await walletPage(page, TITLE).getByRole('button', { name: 'Next' }).click();
+      const contactPut = page.waitForResponse((response) => {
+        const request = response.request();
+        return request.method() === 'PUT' && (request.postData() ?? '').includes(masterMail);
+      });
+      await walletPage(page, TITLE).getByRole('button', { name: 'Confirm' }).click();
+      const contactResponse = await contactPut;
+      expect(contactResponse.ok(), `contact data PUT returned ${contactResponse.status()}`).toBe(true);
+      const sent = contactResponse.request().postDataJSON() as { redirectUri?: string };
+      expect(sent.redirectUri).toBe(`${origin}/wallet/kyc?return=buy`);
+
+      // The mail of a verified account: the API sends the merge mail; its link returns to this page.
+      await expect(walletPage(page, TITLE).getByText(/It looks like you already have an account with DFX\./)).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(page).toHaveURL(/\/wallet\/kyc\?return=buy/);
+      const mail = await waitForMatchingRow<{ data: string }>(
+        `SELECT n.data FROM notification n WHERE n."userDataId" IN ($1, $2) ORDER BY n.id DESC`,
+        [master.userDataId, wallet.userDataId],
+        (row) => accountMergeLink(decryptPii(row.data)) !== undefined,
+        30000,
+      );
+      const mergeLink = required(accountMergeLink(decryptPii(mail.data)), 'the /account-merge link in the merge mail');
+      expect(mergeLink.searchParams.get('return-url')).toBe(sent.redirectUri);
+
+      // The merge confirmed in another browser, as a mail app opens the link.
+      const mailBrowser = await browser.newContext();
+      try {
+        const mailPage = await mailBrowser.newPage();
+        await isolateFromExternalHosts(mailPage);
+        await mailPage.goto(mergeLink.href);
+        const add = mailPage.getByRole('button', { name: 'Add wallet address', exact: true });
+        await expect(add).toBeEnabled({ timeout: 30_000 });
+        await add.click();
+        await expect(mailPage.getByText('Wallet address added', { exact: true })).toBeVisible({ timeout: 30_000 });
+      } finally {
+        await mailBrowser.close();
+      }
+      await waitForRow(
+        `SELECT id FROM account_merge WHERE "masterId" = $1 AND "slaveId" = $2 AND "isCompleted" = true LIMIT 1`,
+        [master.userDataId, wallet.userDataId],
+        20000,
+      );
+
+      // OK on the page: the merged-away session ends, the wallet signs in again with its own address (now an address of
+      // the verified account) and shows that account's completed status; Continue returns to the buy page.
+      const before = signIns.length;
+      await walletPage(page, TITLE).getByRole('button', { name: 'OK', exact: true }).click();
+      await expect.poll(() => signIns.length, { timeout: 60_000 }).toBeGreaterThan(before);
+      expect(new Set(signIns)).toEqual(new Set([address]));
+      const merged = walletPage(page, TITLE);
+      await expect(merged.getByRole('button', { name: 'Continue' })).toBeVisible({ timeout: 60_000 });
+      await expect(page).toHaveURL(/\/wallet\/kyc\?return=buy/);
+      await merged.getByRole('button', { name: 'Continue' }).click();
+      await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 30_000 });
+      expect(new URL(page.url()).searchParams.has('return')).toBe(false);
+    });
+  }
+});
