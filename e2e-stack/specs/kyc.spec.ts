@@ -260,8 +260,8 @@ test.describe('KYC area e2e', () => {
   // carry a token in their Authorization header, which front-api always forwards to the API, so this case runs
   // without a session (the header is then empty).
   // fixme until DFXswiss/front-api#86 is merged: front-api's develop, which the full-stack E2E builds by default, still
-  // forwards a request with an empty Authorization header to the API and has no database routes, so the answers carry
-  // no `x-front-api: db`. Change test.fixme back to test once #86 is merged into front-api's develop.
+  // forwards a request with an empty Authorization header to the API, so the answers carry no `x-front-api: db`.
+  // Change test.fixme back to test once #86 is merged into front-api's develop.
   test.fixme('/kyc without session loads countries and languages from front-api database routes', async ({ page }) => {
     const answerOf = (path: string) =>
       page.waitForResponse(
