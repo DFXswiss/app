@@ -14,7 +14,7 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { useResizeObserver } from '../../../hooks/resize-observer.hook';
 import { DeepWallet, useWalletConnect } from '../../../hooks/wallets/wallet-connect.hook';
 import { QrCopy } from '../../payment/qr-code';
-import { ConnectBase } from '../connect-base';
+import { ConnectBase, USER_PACED_DEADLINE } from '../connect-base';
 import { Account, ConnectContentProps, ConnectError, ConnectProps } from '../connect-shared';
 
 export default function ConnectWalletConnect(props: ConnectProps): JSX.Element {
@@ -39,6 +39,7 @@ export default function ConnectWalletConnect(props: ConnectProps): JSX.Element {
       signMessage={(msg, addr, chain) => signMessage(msg, addr, chain)}
       renderContent={(p) => <Content connectUri={connectUri} wallets={wallets} {...p} />}
       autoConnect
+      accountDeadline={USER_PACED_DEADLINE}
       {...props}
     />
   );

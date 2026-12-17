@@ -1,13 +1,28 @@
 import { Blockchain, useAuthContext, useSessionContext } from '@dfx.swiss/react';
-import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import {
+  SpinnerSize,
+  StyledButton,
+  StyledButtonColor,
+  StyledButtonWidth,
+  StyledLoadingSpinner,
+} from '@dfx.swiss/react-components';
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { WalletSwitchError } from 'src/util/wallet-switch-error';
+import { FeatureFlags } from '../../config/feature-flags';
 import { BitcoinAddressType } from '../../config/key-path';
+import { useSettingsContext } from '../../contexts/settings.context';
 import { WalletBlockchains, WalletType, supportsBlockchain, useWalletContext } from '../../contexts/wallet.context';
 import { AbortError } from '../../util/abort-error';
+import { WalletLoginAttempt } from '../../util/wallet-login/wallet-login-attempt';
+import { WalletLoginError, WalletLoginErrorKind } from '../../util/wallet-login/wallet-login-error';
+import { WALLET_PHASES, WalletLoginPhase, walletLoginDeadlines } from '../../util/wallet-login/wallet-login-phase';
 import { Account, ConnectContentProps, ConnectProps } from './connect-shared';
 import { InstallHint } from './install-hint';
 import { SignHint } from './sign-hint';
+
+// The longest wait of a step the user paces outside the app, such as scanning a QR code with another device
+// (WalletConnect) or confirming an LNURL login in a wallet app (DFX Taro, whose challenge itself expires earlier).
+export const USER_PACED_DEADLINE = 600_000;
 
 interface Props extends ConnectProps {
   isSupported: () => boolean | Promise<boolean>;
@@ -23,6 +38,24 @@ interface Props extends ConnectProps {
   ) => Promise<string>;
   renderContent: (props: ConnectContentProps) => JSX.Element;
   autoConnect?: boolean;
+  /** With walletLoginResilience: the deadline of the account step in ms (default: the permission deadline). */
+  accountDeadline?: number;
+}
+
+/** The text of an error that ended a bounded step (walletLoginResilience); the other errors keep their own text. */
+export function boundedErrorText(error: WalletLoginError): string | undefined {
+  switch (error.kind) {
+    case WalletLoginErrorKind.TIMEOUT:
+      return WALLET_PHASES.includes(error.phase)
+        ? 'Your wallet did not answer in time. Check your wallet and try again.'
+        : 'DFX did not answer in time. Please try again.';
+    case WalletLoginErrorKind.OFFLINE:
+      return 'You are offline. Check your internet connection and try again.';
+    case WalletLoginErrorKind.EXPIRED:
+      return 'The sign-in request has expired. Please try again.';
+    default:
+      return undefined;
+  }
 }
 
 export function ConnectBase({
@@ -39,6 +72,7 @@ export function ConnectBase({
   onCancel,
   onSwitch,
   autoConnect,
+  accountDeadline,
 }: Props): JSX.Element {
   const { login, setSession, switchBlockchain, activeWallet } = useWalletContext();
   const { logout, isLoggedIn } = useSessionContext();
@@ -54,6 +88,13 @@ export function ConnectBase({
   // SEC-275: set once a sign-in of this connect step logged out a live session; a retry after a failed sign-in finds no
   // session any more and still replaces it, until a sign-in succeeds
   const replacedSession = useRef(false);
+  // walletLoginResilience: the attempt on screen; a new connect, a cancel or the closing screen ends it
+  const attemptRef = useRef<WalletLoginAttempt>();
+
+  const deadlines = useMemo(() => {
+    const configured = walletLoginDeadlines(process.env.REACT_APP_WALLET_LOGIN_DEADLINES);
+    return accountDeadline ? { ...configured, [WalletLoginPhase.PERMISSION]: accountDeadline } : configured;
+  }, [accountDeadline]);
 
   useEffect(() => {
     isMounted.current = true;
@@ -61,6 +102,7 @@ export function ConnectBase({
 
     return () => {
       isMounted.current = false;
+      attemptRef.current?.cancel();
     };
   }, []);
 
@@ -82,6 +124,11 @@ export function ConnectBase({
     if (autoConnect && supported) connect();
   }
 
+  function cancel() {
+    attemptRef.current?.cancel();
+    onCancel();
+  }
+
   async function connect(chain?: Blockchain) {
     setIsConnecting(true);
     setConnectError(undefined);
@@ -91,19 +138,46 @@ export function ConnectBase({
 
     if (!usedChain) throw new Error('No blockchain');
 
-    await getAccount(wallet, usedChain, activeWallet === wallet)
-      .then((a) => (isMounted.current ? doLogin({ ...a, blockchain: usedChain }) : undefined))
+    // walletLoginResilience: each step is bounded by the deadline of its phase and ends with the attempt; the error a
+    // step itself threw is kept, so a rejection, a switch of the wallet and every wallet text stay as they were
+    attemptRef.current?.cancel();
+    const attempt = FeatureFlags.walletLoginResilience ? new WalletLoginAttempt({ deadlines, win: window }) : undefined;
+    attemptRef.current = attempt;
+    let stepError: unknown;
+    const step = <T,>(phase: WalletLoginPhase, task: () => Promise<T>): Promise<T> =>
+      attempt
+        ? attempt.run(phase, () =>
+            task().catch((e) => {
+              stepError = e;
+              throw e;
+            }),
+          )
+        : task();
+    const isCurrent = () => isMounted.current && (!attempt || attempt.isActive);
+
+    await step(WalletLoginPhase.PERMISSION, () => getAccount(wallet, usedChain, activeWallet === wallet))
+      .then((a) => (isCurrent() ? doLogin({ ...a, blockchain: usedChain }, step, attempt) : undefined))
       .then(() => {
+        if (!isCurrent()) return;
+        attempt?.end();
         // the replacement ends with the sign-in that succeeded: a later one in this step replaces nothing it did not see
         replacedSession.current = false;
-        if (isMounted.current) onLogin();
+        onLogin();
       })
-      .catch((e) => {
-        if (!isMounted.current) return;
+      .catch((caught) => {
+        if (!isMounted.current || (attempt && attemptRef.current !== attempt)) return;
+
+        const typed = caught instanceof WalletLoginError ? caught : undefined;
+        if (typed?.kind === WalletLoginErrorKind.CANCELLED) return;
+        const text = typed && boundedErrorText(typed);
+        const e = text || !typed ? caught : (stepError ?? caught);
+        attempt?.end();
 
         setIsConnecting(false);
 
-        if (e instanceof AbortError) {
+        if (text) {
+          setConnectError(text);
+        } else if (e instanceof AbortError) {
           onCancel();
         } else if (e instanceof WalletSwitchError) {
           onSwitch(e.wallet);
@@ -114,7 +188,11 @@ export function ConnectBase({
       });
   }
 
-  async function doLogin(account: Account & { blockchain: Blockchain }) {
+  async function doLogin(
+    account: Account & { blockchain: Blockchain },
+    step: <T>(phase: WalletLoginPhase, task: () => Promise<T>) => Promise<T>,
+    attempt: WalletLoginAttempt | undefined,
+  ) {
     const isSwitchingBlockchain =
       activeWallet === wallet &&
       'address' in account &&
@@ -132,7 +210,7 @@ export function ConnectBase({
     if (!isConnect && isLoggedIn) replacedSession.current = true;
     const replacesSession = replacedSession.current;
     if (!isConnect) {
-      await logout();
+      await step(WalletLoginPhase.LOGOUT, () => logout());
     }
 
     if ('session' in account) {
@@ -150,6 +228,7 @@ export function ConnectBase({
       account.key,
       account.signInfo,
       replacesSession,
+      attempt && { run: step, isCurrent: () => attempt.isActive },
     );
   }
 
@@ -173,15 +252,40 @@ export function ConnectBase({
   ) : showInstallHint ? (
     <InstallHint type={wallet} onConfirm={onCancel} />
   ) : showSignHint ? (
-    <SignHint />
+    <>
+      <SignHint />
+      {FeatureFlags.walletLoginResilience && <CancelButton onClick={cancel} />}
+    </>
   ) : undefined;
 
   return (
     <>
       {contentOverride}
       <span className={'w-full flex flex-col items-center' + (contentOverride ? ' hidden' : '')}>
-        {renderContent({ rootRef, back: onCancel, connect, isConnecting, error: connectError, onSwitch })}
+        {renderContent({
+          rootRef,
+          back: FeatureFlags.walletLoginResilience ? cancel : onCancel,
+          connect,
+          isConnecting,
+          error: connectError,
+          onSwitch,
+        })}
       </span>
     </>
+  );
+}
+
+// The way out of a signature the wallet does not answer: ends the attempt and goes back to the wallet selection.
+function CancelButton({ onClick }: { onClick: () => void }): JSX.Element {
+  const { translate } = useSettingsContext();
+
+  return (
+    <StyledButton
+      className="mt-4"
+      label={translate('general/actions', 'Cancel')}
+      onClick={onClick}
+      color={StyledButtonColor.GRAY_OUTLINE}
+      width={StyledButtonWidth.MIN}
+    />
   );
 }
