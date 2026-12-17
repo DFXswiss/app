@@ -461,6 +461,109 @@ test.describe('Compliance area (cases)', () => {
     await expect(page.getByText(/Reset hilft hier nicht: Der Empfehler blockiert die Zahlung/)).toBeVisible();
   });
 
+  test('/compliance/user/:id/kyc shows the Scorechain-unavailable row and the name-check hint from the API holds', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-hold-unavailable', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-hold-unavailable',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Pending',
+      amlReason: 'ManualCheck',
+    });
+    expect(tx.buyCryptoId).toBeDefined();
+    const comment = 'ScorechainUnavailable;NameCheckUnavailable';
+    await queryRows(`UPDATE buy_crypto SET comment = $1 WHERE id = $2`, [comment, tx.buyCryptoId]);
+
+    const supportResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname === `/v1/support/${customer.userDataId}`,
+    );
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    const body = (await (await supportResponse).json()) as {
+      transactions: { buyCryptoId?: number; amlHolds?: string[] }[];
+    };
+    expect(body.transactions.find((t) => t.buyCryptoId === tx.buyCryptoId)?.amlHolds).toEqual([
+      'ScorechainUnavailable',
+      'NameCheckUnavailable',
+    ]);
+
+    await page.getByRole('button', { name: /AML Pending/ }).click();
+    await expect(page.getByText('AmlCheck', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(
+      page.getByText('Der Namenscheck konnte nicht ausgeführt werden. Das ist kein Treffer. Reset wiederholt ihn.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText('Scorechain-Prüfung ohne Ergebnis', { exact: true })).toBeVisible();
+    await expect(page.getByText('Scorechain-Warnung blockiert die Zahlung', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Scorechain quittieren', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Monatslimit quittieren', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Empfehler-Check aufheben', exact: true })).toHaveCount(0);
+    // Only the high-risk hold links the comment to the screening.
+    await expect(page.getByText(comment, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: comment, exact: true })).toHaveCount(0);
+
+    // Reset resolves both holds: no "Reset hilft hier nicht" hint, neither for Scorechain nor for the name check.
+    await page.getByText('AmlCheck', { exact: true }).locator('xpath=following-sibling::select').selectOption('Reset');
+    await expect(page.getByText(/Reset entfernt AmlCheck, AmlReason und priceDefinitionAllowedDate/)).toBeVisible();
+    await expect(page.getByText(/Reset hilft hier nicht/)).toHaveCount(0);
+  });
+
+  test('/compliance/user/:id links the comment of an expanded transaction to its Scorechain screening', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-tx-scorechain', kycLevel: 30, completePersonalData: true });
+    const seed = (tag: string) =>
+      createTransaction({
+        tag,
+        state: 'pending_buy',
+        userId: customer.userId,
+        userDataId: customer.userDataId,
+        jwt: customer.jwt,
+        amlCheck: 'Pending',
+        amlReason: 'ManualCheck',
+      });
+    const held = await seed('cmp-tx-scorechain-held');
+    const plain = await seed('cmp-tx-scorechain-plain');
+    expect(held.buyCryptoId).toBeDefined();
+    expect(plain.buyCryptoId).toBeDefined();
+    await queryRows(`UPDATE buy_crypto SET comment = $1 WHERE id = $2`, [
+      'KycLevelTooLow;ScorechainHighRisk',
+      held.buyCryptoId,
+    ]);
+    await queryRows(`UPDATE buy_crypto SET comment = $1 WHERE id = $2`, ['KycLevelTooLow', plain.buyCryptoId]);
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByRole('button', { name: /Transactions \(/ }).click();
+
+    // Without the hold the comment of the expanded detail is plain text.
+    await page.getByText(plain.uid, { exact: true }).click();
+    const commentLabel = page.getByText('Comment:', { exact: true });
+    await expect(commentLabel).toBeVisible({ timeout: 20000 });
+    const plainComment = commentLabel.locator('xpath=following-sibling::td[1]');
+    await expect(plainComment).toHaveText('KycLevelTooLow');
+    await expect(plainComment.getByRole('button')).toHaveCount(0);
+
+    // With the hold the comment links to the screening of this transaction.
+    await page.getByText(held.uid, { exact: true }).click();
+    const heldComment = page.getByRole('button', { name: 'KycLevelTooLow;ScorechainHighRisk', exact: true });
+    await expect(heldComment).toBeVisible({ timeout: 20000 });
+    await heldComment.click();
+    await expect
+      .poll(() => new URL(page.url()).pathname, { timeout: 15000 })
+      .toBe(`/compliance/scorechain/user/${customer.userDataId}`);
+    expect(new URL(page.url()).searchParams.get('highlight')).toBe(`buyCrypto:${held.buyCryptoId}`);
+  });
+
   test('/compliance/user/:id/kyc shows no referrer hold for the comment InvalidKycStatus', async ({ page }) => {
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffReady(userId);

@@ -660,13 +660,18 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
 - **The full-stack AML hold specs SQL-write the AML comment.**
   `e2e-stack/specs/compliance-cases.spec.ts`
   (`shows the Scorechain hold, its Reset hint and link from the API holds`,
-  `shows the monthly-limit and referrer holds of a BuyFiat from the API holds` and
+  `shows the monthly-limit and referrer holds of a BuyFiat from the API holds`,
+  `shows the Scorechain-unavailable row and the name-check hint from the API holds`,
+  `links the comment of an expanded transaction to its Scorechain screening` and
   `shows no referrer hold for the comment InvalidKycStatus`) seeds a pending `buy_crypto` or `buy_fiat` with
   `amlCheck` `Pending` and `amlReason` `ManualCheck` through `createTransaction` and SQL-writes its
   `comment` (`KycLevelTooLow;ScorechainHighRisk`, `InvalidKycStatusRefUser ; MonthlyLimitReached`,
-  `InvalidKycStatus`). A green run proves that the API derives `amlHolds` from that comment and that the
-  review screen shows the hold rows, Reset hints and Scorechain link from it. It does **not** prove that
-  the AML pipeline or Scorechain writes those tokens, because the AML processes are off during the run.
+  `ScorechainUnavailable;NameCheckUnavailable`, `KycLevelTooLow`, `InvalidKycStatus`). A green run proves
+  that the API derives `amlHolds` from that comment, that the review screen shows the hold rows, the
+  name-check hint, the Reset hints (none for `ScorechainUnavailable` and `NameCheckUnavailable`) and the
+  Scorechain link from it, and that the expanded transaction detail of the Transactions tab links the
+  comment to the screening only for `ScorechainHighRisk`. It does **not** prove that the AML pipeline or
+  Scorechain writes those tokens, because the AML processes are off during the run.
 - **Full-stack guest assign/refund specs SQL-write `transaction.actionSecretHash`.**
   `e2e-stack/specs/transactions.spec.ts` (`seedActionSecret`) updates the hash directly. A green run
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.
