@@ -584,11 +584,11 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   accepts that name, not that the API returns the logged-in staff member's `verifiedName`.
   The spec covers the resettable AML-reset path, the pending ManualCheck decision form
   in the Fail (AmlReason visible, priceDefinitionAllowedDate hidden) and Reset (hint, both
-  hidden) variants, and three synthetic transactions whose `amlHolds` (with the same token as
-  `comment`) are `ScorechainHighRisk`, `ScorechainUnavailable` and `NameCheckUnavailable`,
-  placeholder holds rather than a screening result. A green run does not prove live API
-  payloads, that the API derives `amlHolds` from the comment, that Scorechain or the API
-  produced those holds, that the API wrote `NameCheckUnavailable`,
+  hidden) variants, and five synthetic transactions whose `amlHolds` (with the same token as
+  `comment`) are `InvalidKycStatusRefUser`, `ScorechainHighRisk`, `MonthlyLimitReached`,
+  `ScorechainUnavailable` and `NameCheckUnavailable`, placeholder holds rather than a screening
+  result. A green run does not prove live API payloads, that the API derives `amlHolds` from the
+  comment (the full-stack AML hold specs cover that), that Scorechain or the API produced those holds, that the API wrote `NameCheckUnavailable`,
   or that a name-check refresh failed, or that the Editor label is the logged-in staff
   member's `verifiedName`. The spec also answers a synthetic level-0 account without an account
   type that has a `Statutes` step in `ManualReview`. A green run proves that the Statuten tab and
@@ -657,6 +657,16 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `amlReason` `HighRiskKycNeeded` as the starting state. A green run does **not** prove that the AML
   pipeline fails a sale with that reason, nor that it re-runs the check after the reset, because the
   AML processes are off during the run.
+- **The full-stack AML hold specs SQL-write the AML comment.**
+  `e2e-stack/specs/compliance-cases.spec.ts`
+  (`shows the Scorechain hold, its Reset hint and link from the API holds`,
+  `shows the monthly-limit and referrer holds of a BuyFiat from the API holds` and
+  `shows no referrer hold for the comment InvalidKycStatus`) seeds a pending `buy_crypto` or `buy_fiat` with
+  `amlCheck` `Pending` and `amlReason` `ManualCheck` through `createTransaction` and SQL-writes its
+  `comment` (`KycLevelTooLow;ScorechainHighRisk`, `InvalidKycStatusRefUser ; MonthlyLimitReached`,
+  `InvalidKycStatus`). A green run proves that the API derives `amlHolds` from that comment and that the
+  review screen shows the hold rows, Reset hints and Scorechain link from it. It does **not** prove that
+  the AML pipeline or Scorechain writes those tokens, because the AML processes are off during the run.
 - **Full-stack guest assign/refund specs SQL-write `transaction.actionSecretHash`.**
   `e2e-stack/specs/transactions.spec.ts` (`seedActionSecret`) updates the hash directly. A green run
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.
