@@ -1646,8 +1646,10 @@ comments excluded) and fails on every finding that the debt list does not hold:
 - The debt list matches the findings exactly: a finding above its count fails; a count above the findings fails as
   well, so the pull request that removes a finding lowers its entry.
 - The debt list only shrinks, and the check enforces it for a pull request: the step fetches the pull request's base
-  and runs with `--base-ref`, which fails on every file, rule, text or count the list holds above the base's list. A
-  push run of `develop`, `staging` or `main` has no base and compares the findings with the list only. Moving existing
+  branch and runs with `--base-ref` set to the commit the branch forked from (`git merge-base`), which fails on every
+  file, rule, text or count the list holds above that commit's list. Debt that the base paid after the fork point does
+  not count against the branch, so no branch has to take in the base for it. A push run of `develop`, `staging` or
+  `main`, and a dispatch by hand without a base, have no base and compare the findings with the list only. Moving existing
   authority to another file is a change of it and a declared deviation as above, and still fails the check.
 - The check finds shapes, not intent. A finding that is really one of the allowed kinds above is fixed in the check (a
   narrower rule with a test of that case, in a pull request of its own), never with an entry in the debt list or a

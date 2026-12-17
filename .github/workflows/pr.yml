@@ -153,16 +153,19 @@ jobs:
       # role, authority switch, KYC level threshold, control flow on an error text, fee or amount limit constant, or
       # secret in browser code fails here. What existed when the check came is listed in
       # scripts/checks/frontend-authority-debt.json, which only shrinks: for a pull request (the gate's dispatch passes
-      # its base, a release pull request has base_ref) the list is compared with the list of the base, and an added
-      # entry or a higher count fails. A push run has no base and checks the findings against the list only.
+      # its base, a release pull request has base_ref) the list is compared with the list of the commit the branch
+      # forked from (the merge base with the base branch, so debt paid on the base later does not count against the
+      # branch), and an added entry or a higher count fails. A push run has no base and checks the findings against
+      # the list only.
       - name: Check the frontend authority boundary
         env:
           BASE: ${{ github.base_ref || inputs.base }}
         run: |
           node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/frontend-authority.mjs' scripts/checks/frontend-authority.test.mjs
           if [ -n "$BASE" ]; then
-            git fetch --no-tags --depth=1 origin "refs/heads/$BASE"
-            node scripts/checks/frontend-authority.mjs --base-ref FETCH_HEAD
+            git fetch --no-tags --unshallow origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+            fork_point=$(git merge-base HEAD "refs/remotes/origin/$BASE")
+            node scripts/checks/frontend-authority.mjs --base-ref "$fork_point"
           else
             node scripts/checks/frontend-authority.mjs
           fi

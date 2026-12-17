@@ -73,8 +73,12 @@ test('the PR workflow runs this check and its tests at full coverage in the lint
   assert.match(stepText, /--test-coverage-include='scripts\/checks\/frontend-authority\.mjs'/);
   assert.match(stepText, /scripts\/checks\/frontend-authority\.test\.mjs/);
   assert.match(stepText, /\n {10}BASE: \$\{\{ github\.base_ref \|\| inputs\.base \}\}\n/);
-  assert.match(stepText, /\n {12}git fetch --no-tags --depth=1 origin "refs\/heads\/\$BASE"\n/);
-  assert.match(stepText, /\n {12}node scripts\/checks\/frontend-authority\.mjs --base-ref FETCH_HEAD\n/);
+  assert.match(
+    stepText,
+    /\n {12}git fetch --no-tags --unshallow origin "\+refs\/heads\/\$BASE:refs\/remotes\/origin\/\$BASE"\n/,
+  );
+  assert.match(stepText, /\n {12}fork_point=\$\(git merge-base HEAD "refs\/remotes\/origin\/\$BASE"\)\n/);
+  assert.match(stepText, /\n {12}node scripts\/checks\/frontend-authority\.mjs --base-ref "\$fork_point"\n/);
   assert.match(stepText, /\n {12}node scripts\/checks\/frontend-authority\.mjs\n/);
 });
 
@@ -507,6 +511,36 @@ test('main with --base-ref fails a debt list that grew against the base and pass
     // The same change without --base-ref only compares the findings with the list (a push run).
     out = collect();
     assert.equal(main({ root, log: out.log, error: out.error }), 0);
+  });
+});
+
+test('debt paid on the base after the fork point does not fail a branch that kept the older list', () => {
+  const role = 'if (session.role === UserRole.ADMIN) a();\n';
+  const files = { [FEATURE_FLAGS_FILE]: FLAGS(['walletCustomFee']), 'src/a.tsx': role, 'src/b.tsx': role };
+  const owed = (withB) => ({
+    debt: {
+      'src/a.tsx': { 'client-role-check': { 'UserRole.ADMIN': 1 } },
+      ...(withB ? { 'src/b.tsx': { 'client-role-check': { 'UserRole.ADMIN': 1 } } } : {}),
+    },
+  });
+  withRepo(files, owed(true), (root) => {
+    git(root, 'init', '-q', '-b', 'develop');
+    commitAll(root, 'fork point');
+    git(root, 'checkout', '-q', '-b', 'feature');
+    fs.writeFileSync(path.join(root, 'README.md'), 'docs only\n');
+    const head = commitAll(root, 'feature changes docs only');
+    git(root, 'checkout', '-q', 'develop');
+    fs.writeFileSync(path.join(root, 'src/b.tsx'), 'b();\n');
+    fs.writeFileSync(path.join(root, DEBT_FILE), JSON.stringify(owed(false)));
+    const tip = commitAll(root, 'develop pays the debt of b.tsx');
+    git(root, 'checkout', '-q', 'feature');
+    const forkPoint = git(root, 'merge-base', head, tip).trim();
+    let out = collect();
+    assert.equal(main({ root, log: out.log, error: out.error, baseRef: forkPoint }), 0, out.lines.error.join('\n'));
+    // Against the tip of the base the untouched list would read as grown; the step therefore passes the merge base.
+    out = collect();
+    assert.equal(main({ root, log: out.log, error: out.error, baseRef: tip }), 1);
+    assert.match(out.lines.error[1], /grown: src\/b\.tsx client-role-check "UserRole\.ADMIN" has debt 1, the base 0/);
   });
 });
 
