@@ -197,13 +197,19 @@ test('a KYC level threshold is a finding on either side of the comparison', () =
       'const ONBOARDING_COMPLETE_KYC_LEVEL = 50;',
       'const shown = `${user.kyc.level}`;',
       'const levelText = t(`kyc/level/${user.kyc?.level}`);',
+      'if (activeUser.kyc.level === 0) f();',
+      'if (KycLevel.Link !== info.kycLevel) g();',
+      'if (user.kyc?.level != null && user.kycLevel !== undefined) h();',
+      'if (null == user.kycLevel) i();',
     ].join('\n'),
   );
   assert.deepEqual(rulesOf(findings), [
     'kyc-level-threshold kycLevel >= KycLevel.Completed',
     'kyc-level-threshold kyc.level >= 50',
     'kyc-level-threshold kyc?.level < KycLevel.Completed',
+    'kyc-level-threshold kyc.level === 0',
     'kyc-level-threshold 30 < user.kycLevel',
+    'kyc-level-threshold KycLevel.Link !== info.kycLevel',
     'kyc-level-threshold ONBOARDING_COMPLETE_KYC_LEVEL',
   ]);
 });
@@ -372,6 +378,18 @@ test('listFiles and collectFindings walk src and read the feature switch names',
       'authority-switch-name partnerAccess',
       'client-role-check UserRole.ADMIN',
     ]);
+  });
+});
+
+test('a missing feature switch file fails closed instead of silencing authority-switch-name', () => {
+  withRepo({ 'src/screens/a.screen.tsx': 'a();' }, { debt: {} }, (root) => {
+    assert.deepEqual(rulesOf(collectFindings(root)), ['authority-switch-name FEATURE_FLAG_NAMES not found']);
+    const out = collect();
+    assert.equal(main({ root, log: out.log, error: out.error }), 1);
+    assert.match(
+      out.lines.error[1],
+      /new: src\/config\/feature-flags\.ts:1 authority-switch-name "FEATURE_FLAG_NAMES not found"/,
+    );
   });
 });
 

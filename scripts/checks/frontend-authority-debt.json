@@ -165,7 +165,8 @@
     },
     "src/screens/buy.screen.tsx": {
       "kyc-level-threshold": {
-        "kyc.level >= 50": 1
+        "kyc.level >= 50": 1,
+        "kyc.level === 0": 1
       },
       "error-text-control-flow": {
         ".message?.includes('PersonalIbanProviderNotAvailable'": 1,
@@ -214,6 +215,7 @@
     "src/screens/link.screen.tsx": {
       "kyc-level-threshold": {
         "kycLevel > 0": 1,
+        "kycLevel === KycLevel.Link": 1,
         "kycLevel > KycLevel.Link": 1
       }
     },
@@ -223,6 +225,9 @@
       }
     },
     "src/screens/sell.screen.tsx": {
+      "kyc-level-threshold": {
+        "kyc.level === 0": 1
+      },
       "error-text-control-flow": {
         ".message === 'Ident data incomplete'": 1
       }
@@ -244,6 +249,9 @@
       }
     },
     "src/screens/swap.screen.tsx": {
+      "kyc-level-threshold": {
+        "kyc.level === 0": 1
+      },
       "error-text-control-flow": {
         ".message === 'Ident data incomplete'": 1
       }

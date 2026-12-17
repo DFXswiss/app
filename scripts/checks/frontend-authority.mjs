@@ -11,7 +11,8 @@
 //   the app decides who may do what (#2184);
 // - authority-switch-name: a feature switch in src/config/feature-flags.ts whose name says it grants a role, access,
 //   a permission, an entitlement or eligibility;
-// - kyc-level-threshold: the KYC level (`kycLevel`, `kyc.level`) is compared, or a numeric constant names a KYC level;
+// - kyc-level-threshold: the KYC level (`kycLevel`, `kyc.level`) is compared (ordered or equal, not with null or
+//   undefined), or a numeric constant names a KYC level;
 // - error-text-control-flow: control flow on the text of an error message instead of a typed error code;
 // - fee-or-limit-constant: a numeric constant named for a fee or an amount limit, a fee or limit policy of the client;
 // - secret-in-bundle: an environment variable of the build that names a secret, or a private key, in browser code.
@@ -55,8 +56,8 @@ const SOURCE_PATTERNS = {
     /\.includes\(\s*[\w?.]*\brole\b(?:\s+as\s+\w+|\s*\?\?\s*(?:'[^'\n]*'|"[^"\n]*"))?\s*\)/g,
   ],
   'kyc-level-threshold': [
-    /\b(?:kycLevel|kyc\??\.level)\s*(?:>=|<=|>|<)\s*[\w?.[\]]+/g,
-    /[\w?.[\]]+\s*(?:>=|<=|(?<![=-])>|<)\s*[\w?.]*\b(?:kycLevel|kyc\??\.level)\b/g,
+    /\b(?:kycLevel|kyc\??\.level)\s*(?:>=|<=|[!=]==?|>|<)\s*(?!(?:null|undefined)\b)[\w?.[\]]+/g,
+    /(?<![\w?.[\]])(?!(?:null|undefined)\b)[\w?.[\]]+\s*(?:>=|<=|[!=]==?|(?<![=-])>|<)\s*[\w?.]*\b(?:kycLevel|kyc\??\.level)\b/g,
     /\b(?:const|let|var)\s+(?<key>[A-Z0-9_]*KYC_LEVEL[A-Z0-9_]*)\s*(?::\s*number\s*)?=\s*\d/g,
   ],
   'error-text-control-flow': [
@@ -222,11 +223,20 @@ export function listFiles(root, directory) {
 /** The findings of the repository below root. */
 export function collectFindings(root) {
   const findings = [];
-  for (const file of listFiles(root, SOURCE_DIR).filter(isScanned)) {
+  const files = listFiles(root, SOURCE_DIR).filter(isScanned);
+  for (const file of files) {
     const text = fs.readFileSync(path.join(root, file), 'utf8');
     findings.push(...scanSource(file, text));
     if (file === FEATURE_FLAGS_FILE) findings.push(...scanFeatureNames(file, text));
   }
+  // Fail closed: without the file of the switch names the rule authority-switch-name would go silent.
+  if (!files.includes(FEATURE_FLAGS_FILE))
+    findings.push({
+      file: FEATURE_FLAGS_FILE,
+      rule: 'authority-switch-name',
+      key: 'FEATURE_FLAG_NAMES not found',
+      line: 1,
+    });
   return findings;
 }
 
