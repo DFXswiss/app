@@ -300,6 +300,11 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/App.tsx`), so neither the screen nor a device SDK loads and no wallet-api request is made, and the wallet
   settings show no entry; `src/__tests__/app-routes.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test
   both positions.
+- `rootLoginRedirect`: when it is off, the root shows the home screen for every visitor; it has no route, menu entry or
+  request of its own. For a visitor who is not signed in, Back on the first page of `/login`, `/login/wallet` or
+  `/connect` opens the home screen at `/`; a signed-in visitor on `/connect` goes back to the redirect target or
+  `/account`. `src/__tests__/root-route.test.tsx` tests both positions, and `src/__tests__/home-screen.test.tsx` tests
+  Back with the home-screen state.
 - `passwordWallet`: when it is off, a passkey wallet session without keys gets the old answer "This passkey did not
   unlock the wallet" without the app asking `GET /v1/wallet/seed`, a registration does not ask wallet-api for a
   password account, and no password step shows; `src/__tests__/connect-passkey.test.tsx` tests both positions. When
@@ -1980,7 +1985,8 @@ exit guide on docs.dfx.swiss of "Open your wallet outside DFX" and the DFX FAQ o
 Support row; and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
 have no way out of `/wallet` at all (the platform check, a browser without passkey support, an in-app browser, an
 operating system too old, a host that is not the passkey host, and the login card with its notices: signed out,
-revoked, locked), which opens the start of the main app (no page the customer cannot get out of: a decision of
+revoked, locked), which opens the root of the main app, which follows `rootLoginRedirect` (no page the customer
+cannot get out of: a decision of
 2026-12-15 under the owner's mandate, reversible by the owner). The screens after the login card (another tab that
 holds the wallet, the choice after a dismissed passkey prompt, the unknown passkey and the error card) follow the
 navigation rule of the sign-in instead (decision of 2026-12-15 under the owner's mandate, reversible by the owner): their Back at the top left returns to the login card in place (no new start of the wallet), whose "Back

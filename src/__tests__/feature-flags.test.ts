@@ -484,6 +484,7 @@ describe('checkedFeatureFlags', () => {
         lastPasskeyWarning: true,
         optionalMails: true,
         complianceCustomerBankData: true,
+        rootLoginRedirect: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',
