@@ -2368,6 +2368,49 @@ describe('PasskeyDesk', () => {
       }
     });
 
+    it('keeps the title bar of the referral page away from the top edge in every state, and only there', async () => {
+      let finish: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = () => {
+              mockOwnSession = true;
+              resolve();
+            };
+          }),
+      );
+      open();
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      expect(within(page('Recommendations')).getByRole('status').closest('main')).toHaveClass('passkey-page-top');
+      await act(async () => finish());
+      expect(screen.getByTestId('referral-content').closest('main')).toHaveClass('passkey-page-top');
+      // The class carries the distance of the bank purchase page, below sm only (desktop keeps its frame).
+      const { readFileSync } = jest.requireActual<typeof import('fs')>('fs');
+      const { join } = jest.requireActual<typeof import('path')>('path');
+      const css = readFileSync(join(__dirname, '../components/home/wallet-transfer.css'), 'utf8').replace(
+        /\/\*[\s\S]*?\*\//g,
+        '',
+      );
+      expect(css).toMatch(
+        /@media \(max-width: 639px\) \{\s*main\.passkey-page-top \{\s*padding-top: calc\(env\(safe-area-inset-top, 0px\) \+ clamp\(8px, 2\.6dvh, 28px\)\);\s*\}\s*\}/,
+      );
+      expect(css.match(/passkey-page-top/g)).toHaveLength(1);
+
+      // The other pages keep their frame in this change.
+      await browse('/wallet/receive');
+      expect(page('Receive').closest('main')).not.toHaveClass('passkey-page-top');
+      await browse('/wallet/send');
+      expect(page('Send').closest('main')).not.toHaveClass('passkey-page-top');
+      const ultra = FeatureFlags.ultra;
+      FeatureFlags.ultra = true;
+      try {
+        await browse('/wallet/ultra');
+        expect(page('DFX Ultra').closest('main')).not.toHaveClass('passkey-page-top');
+      } finally {
+        FeatureFlags.ultra = ultra;
+      }
+    });
+
     it('frames nothing on the page without its content', async () => {
       mockOwnSession = true;
       open();

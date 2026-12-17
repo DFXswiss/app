@@ -120,6 +120,13 @@ async function click(element: HTMLElement): Promise<void> {
   });
 }
 
+// The group headings and the button Create Invitation of the page, in the order of the DOM.
+function order(): string[] {
+  return Array.from(screen.getByTestId('wallet-referral').querySelectorAll('h2, button'))
+    .filter((element) => element.tagName === 'H2' || element.textContent === 'R:Create Invitation')
+    .map((element) => (element.tagName === 'H2' ? (element.textContent ?? '') : 'button'));
+}
+
 function sheet(): HTMLElement {
   return screen.getByRole('dialog', { name: 'R:Create Invitation' });
 }
@@ -146,13 +153,22 @@ afterEach(() => {
 });
 
 describe('WalletReferral', () => {
-  it('shows the skeleton while the account loads, then the groups in the order of the account page', async () => {
+  it('shows the skeleton in the order of the page while the account loads, then the groups', async () => {
     const answer = deferred<typeof REFERRAL>();
     mockGetUser.mockResolvedValue(user(50));
     mockGetRef.mockReturnValue(answer.promise);
     mockGetRecommendations.mockResolvedValue([REQUEST, ...INVITATIONS]);
     render(<WalletReferral />);
-    expect(screen.getByRole('status', { name: 'Loading…' })).toBeInTheDocument();
+    const skeleton = screen.getByRole('status', { name: 'Loading…' });
+    // The outline in the order of the page: a group, the button, a group.
+    expect(Array.from(skeleton.children).map((part) => part.className.split(' ')[0])).toEqual([
+      'mb-2',
+      'h-[182px]',
+      'mt-5',
+      'mb-2',
+      'h-[182px]',
+    ]);
+    expect(skeleton.children[2]).toHaveClass('h-[52px]', 'rounded-[12px]');
     expect(mockGetRecommendations).not.toHaveBeenCalled();
 
     await act(async () => answer.resolve(REFERRAL));
@@ -402,10 +418,44 @@ describe('WalletReferral', () => {
     expect(screen.queryByRole('heading', { name: 'Referral' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'R:Pending Requests' })).toHaveClass('mt-3');
 
+    // Without a ref code and requests the button comes first, at the distance of a first group.
     mockGetRecommendations.mockResolvedValue(INVITATIONS);
     await click(screen.getByRole('button', { name: 'Confirm' }));
-    expect(screen.getByRole('heading', { name: 'R:Your Invitations' })).toHaveClass('mt-3');
+    expect(order()).toEqual(['button', 'R:Your Invitations']);
+    expect(screen.getByRole('button', { name: 'R:Create Invitation' })).toHaveClass('mt-3');
+    expect(screen.getByRole('button', { name: 'R:Create Invitation' })).not.toHaveClass('mt-5');
+    expect(screen.getByRole('heading', { name: 'R:Your Invitations' })).toHaveClass('mt-6');
   });
+
+  it.each([
+    ['all groups', true, [REQUEST, ...INVITATIONS], ['Referral', 'R:Pending Requests', 'button', 'R:Your Invitations']],
+    ['no requests', true, INVITATIONS, ['Referral', 'button', 'R:Your Invitations']],
+    ['no invitations', true, [REQUEST], ['Referral', 'R:Pending Requests', 'button']],
+    ['no ref code', false, [REQUEST, ...INVITATIONS], ['R:Pending Requests', 'button', 'R:Your Invitations']],
+  ])(
+    'puts Create Invitation after the requests and above the invitations (%s)',
+    async (_case, withCode, recommendations, expected) => {
+      mockGetUser.mockResolvedValue(user(50));
+      mockGetRef.mockResolvedValue(withCode ? REFERRAL : { ...REFERRAL, code: undefined });
+      mockGetRecommendations.mockImplementation(async () => [...recommendations]);
+      await renderPage();
+      expect(order()).toEqual(expected);
+      const create = screen.getByRole('button', { name: 'R:Create Invitation' });
+      // 20 px below the group before it, the heading of the invitations 24 px below it.
+      expect(create).toHaveClass('mt-5');
+      expect(create).not.toHaveClass('mt-3');
+      const invitations = screen.queryByRole('heading', { name: 'R:Your Invitations' });
+      if (invitations) {
+        expect(invitations).toHaveClass('mt-6');
+        // The list of the invitations follows the button too.
+        const list = invitations.nextElementSibling as HTMLElement;
+        expect(create.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      } else {
+        // Without invitations the button ends the page, as before.
+        expect(create.nextElementSibling).toBeNull();
+      }
+    },
+  );
 
   it.each([
     ['the user', () => mockGetUser.mockRejectedValue(new Error('offline'))],
@@ -523,6 +573,8 @@ describe('WalletReferral', () => {
       await act(async () => answer.resolve(INVITATIONS[0]));
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Erika Example/ })).toBeInTheDocument();
+      // The focus is back on the button that opened the sheet (a click in the test does not focus it).
+      expect(screen.getByRole('button', { name: 'R:Create Invitation' })).toHaveFocus();
     });
 
     it('sends an e-mail address that was given', async () => {

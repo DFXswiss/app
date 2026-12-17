@@ -943,15 +943,17 @@ Kontoseite `/account` in der Wallet: dieselben Felder, Wörter, Links und Anfrag
 wie Kaufen und Verkaufen mit der eigenen DFX-Anmeldung der Wallet an (bei der DFX-Sitzung eines anderen Kontos fragt
 sie zuerst) und zeigt ihre Daten erst, wenn die DFX-Sitzung zur offenen Wallet gehört.
 
-In der Reihenfolge der Kontoseite stehen **Referral** mit dem Ref-Code und Kopieren des Referral-Links, der Provision
-und den aufklappbaren Statistiken, dann die ausstehenden Anfragen mit **Confirm** und **Reject**, dann **Your
-Invitations** mit dem Status jeder Einladung als Farbfeld; eine Einladung klappt mit E-Mail, Code, Link und
-Ablaufdatum auf. **Create Invitation** öffnet ein Fenster mit Name und freiwilliger E-Mail; es hat keinen Abbrechen-Knopf
-und schliesst mit dem X oben links, mit Escape oder einem Tipp neben das Fenster, und eine Ablehnung der DFX API steht
-übersetzt darin. Hat das Konto noch keinen Ref-Code und KYC-Stufe 50
-nicht erreicht, steht nur der Hinweis, dass Einladungen und Referral-Link nach der Verifizierung kommen. Lädt etwas
-nicht, steht **DFX could not be reached** mit **Try again**. **Back** führt zur Wallet zurück, wie bei DFX Ultra. Die
-Seite speichert nichts auf dem Gerät.
+Oben steht **Referral** mit dem Ref-Code und Kopieren des Referral-Links, der Provision und den aufklappbaren
+Statistiken, dann die ausstehenden Anfragen mit **Confirm** und **Reject**, dann der Knopf **Create Invitation** und
+darunter **Your Invitations** mit dem Status jeder Einladung als Farbfeld; eine Einladung klappt mit E-Mail, Code, Link
+und Ablaufdatum auf. Der Knopf steht über den Einladungen, damit er auch bei vielen Einladungen ohne Scrollen erreichbar
+bleibt. **Create Invitation** öffnet ein Fenster mit Name und freiwilliger E-Mail; es hat keinen Abbrechen-Knopf und
+schliesst mit dem X oben links, mit Escape oder einem Tipp neben das Fenster, und eine Ablehnung der DFX API steht
+übersetzt darin. Nach einer neuen Einladung steht sie in der Liste, und der Fokus liegt wieder auf dem Knopf. Hat das
+Konto noch keinen Ref-Code und KYC-Stufe 50 nicht erreicht, steht nur der Hinweis, dass Einladungen und Referral-Link
+nach der Verifizierung kommen. Lädt etwas nicht, steht **DFX could not be reached** mit **Try again**. **Back** führt
+zur Wallet zurück, wie bei DFX Ultra. Auf dem Telefon hält die Titelleiste in jedem Zustand der Seite Abstand zum
+oberen Rand, wie die Banküberweisung beim Kauf. Die Seite speichert nichts auf dem Gerät.
 
 ![Empfehlungen in der Wallet auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-referral-page-chromium-linux.png)
 

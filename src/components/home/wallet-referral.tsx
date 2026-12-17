@@ -239,6 +239,8 @@ export default function WalletReferral(): JSX.Element {
   const [open, setOpen] = useState<string>();
   const [inviting, setInviting] = useState(false);
   const attempt = useRef(0);
+  // The sheet gives the focus back to the button that opened it, also where a tap does not focus a button.
+  const createButton = useRef<HTMLButtonElement>(null);
 
   const t = (key: string) => translate('screens/home', key);
   const r = (key: string) => translate('screens/recommendation', key);
@@ -395,9 +397,21 @@ export default function WalletReferral(): JSX.Element {
             </>
           )}
 
+          {/* Above the invitations, so it stays in reach however many there are; the first thing on the page without a
+              ref code and requests, at the distance of a first group. */}
+          <button
+            ref={createButton}
+            type="button"
+            className={`${primary} ${!code && list.pendingRequests.length === 0 ? 'mt-3' : 'mt-5'}`}
+            onClick={openInvite}
+            disabled={list.processingId !== undefined}
+          >
+            {r('Create Invitation')}
+          </button>
+
           {list.invitations.length > 0 && (
             <>
-              <h2 className={groupHeading(!code && list.pendingRequests.length === 0)}>{r('Your Invitations')}</h2>
+              <h2 className={groupHeading(false)}>{r('Your Invitations')}</h2>
               <div className={card}>
                 {list.invitations.map((invitation) => {
                   const id = `invitation-${invitation.id}`;
@@ -460,20 +474,16 @@ export default function WalletReferral(): JSX.Element {
               </div>
             </>
           )}
-
-          <button
-            type="button"
-            className={`${primary} mt-5`}
-            onClick={openInvite}
-            disabled={list.processingId !== undefined}
-          >
-            {r('Create Invitation')}
-          </button>
         </>
       )}
 
       {inviting && (
-        <PasskeySheet title={r('Create Invitation')} onClose={closeInvite} busy={list.creating}>
+        <PasskeySheet
+          title={r('Create Invitation')}
+          onClose={closeInvite}
+          busy={list.creating}
+          returnFocus={createButton.current}
+        >
           <form noValidate onSubmit={handleSubmit(submitInvite)}>
             <p className="text-base leading-[1.5] text-dfxGray-800">{r('Who would you like to invite?')}</p>
             <InviteField
