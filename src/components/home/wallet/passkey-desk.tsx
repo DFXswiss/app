@@ -1798,6 +1798,9 @@ export default function PasskeyDesk({
   function dfxPage(current: TradePage | SupportPage): JSX.Element {
     // ownDfx needs the open wallet's keys; `open` is checked again because this hoisted function is not narrowed.
     if (ownDfx && open && canUseKeys(open) && isSupportPage(current)) return supportContent(current, open);
+    // A support page reaches the screen edges (wallet-transfer.css) and keeps its content 20px from them, as the design;
+    // buy and sell stay inside the page padding with 16px.
+    const inset = isSupportPage(current) ? 'px-5' : 'px-4';
     // With the switch walletTradePages off the page shows no form: it hands off to /buy or /sell after its sign-in.
     if (ownDfx && open && isTradePage(current) && FeatureFlags.walletTradePages) {
       return trade ? (
@@ -1813,7 +1816,7 @@ export default function PasskeyDesk({
     // A passkey without keys cannot sign in to DFX: the page says so instead of waiting.
     if (!open || !canUseKeys(open)) {
       return (
-        <p role="alert" className="px-4 pt-4 text-dfxRed-150" data-testid="passkey-trade-locked">
+        <p role="alert" className={`${inset} pt-4 text-dfxRed-150`} data-testid="passkey-trade-locked">
           {t(PASSKEY_LOCKED)}
         </p>
       );
@@ -1832,7 +1835,7 @@ export default function PasskeyDesk({
       );
     }
     return (
-      <div className="grid gap-4 px-4 pt-4" data-testid="passkey-trade-dfx">
+      <div className={`grid gap-4 ${inset} pt-4`} data-testid="passkey-trade-dfx">
         <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
           <strong className="mb-1 block text-base font-semibold leading-[24px]">{t('DFX could not be reached')}</strong>
           <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">

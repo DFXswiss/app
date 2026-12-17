@@ -4,7 +4,6 @@ import { IssueTypeLabels } from '../../config/labels';
 import { useSettingsContext } from '../../contexts/settings.context';
 import {
   SUPPORT_FILE_ACCEPT,
-  HeldTicketNotSent,
   SUPPORT_MESSAGE_MAX_LENGTH,
   supportAttachments,
   ticketJoinedBy,
@@ -117,22 +116,13 @@ function SupportForm({ actions }: { actions: WalletSupportActions }): JSX.Elemen
       const uid = await createTicket(
         { type, reason: SupportIssueReason.OTHER, name: IssueTypeLabels[type], message: text },
         file,
-        // The list this page loaded for the signed-in account; none while it is not loaded.
-        ticketsLoaded ? tickets : undefined,
       );
       if (!mounted.current) return;
       chooseTicket(actions.account, uid, true);
       // The chat takes this page's place: Back from it returns to the list, not to the form.
       actions.replace('support-ticket', true);
-    } catch (caught) {
+    } catch {
       if (!mounted.current) return;
-      // The message joined the ticket the chat holds and waits there as not sent: its chat shows it with Try again,
-      // so it is never sent twice.
-      if (caught instanceof HeldTicketNotSent) {
-        chooseTicket(actions.account, caught.uid);
-        actions.replace('support-ticket', true);
-        return;
-      }
       // Text and file stay, so the customer sends them again.
       setSendError(true);
     } finally {

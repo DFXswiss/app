@@ -8,12 +8,13 @@ const mockChat = {
   supportIssue: undefined as unknown,
   loadTickets: jest.fn(),
   loadSupportIssue: jest.fn(),
-  createSupportIssue: jest.fn(),
   submitMessage: jest.fn(),
   retryMessage: jest.fn(),
   loadFileData: jest.fn(),
   setSync: jest.fn(),
 };
+// The SDK's plain request of a new ticket (useSupportChat().createIssue); the test's mock answers the ticket's uid.
+const mockSupportChat = { createIssue: jest.fn() };
 const mockUserContext = {
   user: undefined as { mail?: string } | undefined,
   updateMail: jest.fn(),
@@ -49,7 +50,7 @@ jest.mock('@dfx.swiss/react', () => {
     // A new ticket goes through the SDK's plain request, answered with the ticket; the test's mock answers its uid.
     useSupportChat: () => ({
       createIssue: (request: unknown) =>
-        Promise.resolve(mockChat.createSupportIssue(request)).then((uid: unknown) => ({ uid })),
+        Promise.resolve(mockSupportChat.createIssue(request)).then((uid: unknown) => ({ uid })),
     }),
     useUserContext: () => mockUserContext,
     useUser: () => ({ getUser: mockGetUser }),
@@ -183,12 +184,12 @@ beforeEach(() => {
   forgetChosenTicket();
   endMailCheck();
   onBack.mockReset();
+  mockSupportChat.createIssue = jest.fn();
   Object.assign(mockChat, {
     tickets: [],
     supportIssue: undefined,
     loadTickets: jest.fn().mockResolvedValue(undefined),
     loadSupportIssue: jest.fn().mockResolvedValue(undefined),
-    createSupportIssue: jest.fn(),
     submitMessage: jest.fn().mockResolvedValue(undefined),
     retryMessage: jest.fn().mockResolvedValue(undefined),
     loadFileData: jest.fn().mockResolvedValue(undefined),
@@ -377,61 +378,22 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(screen.queryByText(note)).not.toBeInTheDocument();
   });
 
-  // The SDK holds ticket g of this account, and the list this page loaded names it as the ticket the message joins: the
-  // form creates through the chat context (called with request and file), so the chat of g shows the message at once.
-  // Before the list is loaded it uses the plain request (called with the request alone).
-  it('hands the list it loaded, so a message that joins the held ticket goes through the chat context', async () => {
-    const held = ticket({ uid: 'g', type: 'GenericIssue' });
-    mockChat.supportIssue = held;
-    mockChat.tickets = [held];
-    const load = deferred();
-    mockChat.loadTickets = jest.fn(() => load.promise);
-    mockChat.createSupportIssue = jest.fn().mockResolvedValue('g');
+  // A message that the DFX API adds to a ticket of the list goes as the plain request too (the chat context of the form
+  // offers no other way here): the chat then loads that ticket by the uid the request answers.
+  it('sends a message that joins a ticket of the list as the plain request', async () => {
+    mockChat.tickets = [ticket({ uid: 'g', type: 'GenericIssue' })];
+    mockSupportChat.createIssue = jest.fn().mockResolvedValue('g');
     const given = await show('support-new');
-    fireEvent.change(textarea(), { target: { value: 'Before the list' } });
-    await click('Send');
-    await waitFor(() => expect(given.replace).toHaveBeenCalledTimes(1));
-    expect(mockChat.createSupportIssue.mock.calls[0]).toHaveLength(1);
-
-    await act(async () => load.resolve());
-    fireEvent.change(textarea(), { target: { value: 'After the list' } });
-    await click('Send');
-    await waitFor(() => expect(given.replace).toHaveBeenCalledTimes(2));
-    expect(mockChat.createSupportIssue.mock.calls[1]).toEqual([
-      expect.objectContaining({ message: 'After the list', type: 'GenericIssue' }),
-      undefined,
-    ]);
-  });
-
-  // A refused message that joined the held ticket stays there as not sent (the SDK's createSupportIssue): the form opens
-  // that chat, whose Try again sends it, instead of a second send from the form that would send it twice.
-  it('opens the chat of the held ticket when a message that joins it is refused', async () => {
-    const held = ticket({ uid: 'g', type: 'GenericIssue' });
-    mockChat.supportIssue = held;
-    mockChat.tickets = [held];
-    mockChat.createSupportIssue = jest.fn().mockRejectedValue(new Error('500'));
-    const given = await show('support-new');
-    fireEvent.change(textarea(), { target: { value: 'Refused' } });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'You already have a ticket about this. Your message will be added to it.',
+    );
+    fireEvent.change(textarea(), { target: { value: 'One more question' } });
     await click('Send');
     await waitFor(() => expect(given.replace).toHaveBeenCalledWith('support-ticket', true));
-    expect(chosenTicket('account-1')).toEqual({ uid: 'g', sent: false });
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(mockChat.createSupportIssue).toHaveBeenCalledTimes(1);
-  });
-
-  it('changes nothing on a refusal of the held ticket after the page was left', async () => {
-    const held = ticket({ uid: 'g', type: 'GenericIssue' });
-    mockChat.supportIssue = held;
-    mockChat.tickets = [held];
-    const created = deferred<string>();
-    mockChat.createSupportIssue = jest.fn(() => created.promise);
-    const given = await show('support-new');
-    fireEvent.change(textarea(), { target: { value: 'Late' } });
-    await click('Send');
-    view.unmount();
-    await act(async () => created.reject(new Error('late')));
-    expect(given.replace).not.toHaveBeenCalled();
-    expect(chosenTicket('account-1')).toBeUndefined();
+    expect(mockSupportChat.createIssue).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'One more question', type: 'GenericIssue' }),
+    );
+    expect(chosenTicket('account-1')).toEqual({ uid: 'g', sent: true });
   });
 
   it('takes no list that arrives after the page was left', async () => {
@@ -452,7 +414,7 @@ describe('a new ticket (/wallet/support/new)', () => {
 
   it('sends the ticket with its kind as the name and the file, then the chat takes the place of the form', async () => {
     const created = deferred<string>();
-    mockChat.createSupportIssue = jest.fn(() => created.promise);
+    mockSupportChat.createIssue = jest.fn(() => created.promise);
     const given = await show('support-new');
     expect(sendButton()).toBeDisabled();
     fireEvent.change(textarea(), { target: { value: '   ' } });
@@ -471,10 +433,10 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(screen.getByRole('button', { name: 'Remove attachment' })).toBeDisabled();
     // A second click while it sends sends nothing.
     fireEvent.click(sendButton());
-    await waitFor(() => expect(mockChat.createSupportIssue).toHaveBeenCalled());
+    await waitFor(() => expect(mockSupportChat.createIssue).toHaveBeenCalled());
     fireEvent.click(sendButton());
-    expect(mockChat.createSupportIssue).toHaveBeenCalledTimes(1);
-    const [request] = mockChat.createSupportIssue.mock.calls[0];
+    expect(mockSupportChat.createIssue).toHaveBeenCalledTimes(1);
+    const [request] = mockSupportChat.createIssue.mock.calls[0];
     expect(request).toEqual({
       type: 'BugReport',
       reason: 'Other',
@@ -489,7 +451,7 @@ describe('a new ticket (/wallet/support/new)', () => {
   });
 
   it('keeps text and file after a failure and sends them again', async () => {
-    mockChat.createSupportIssue = jest.fn().mockRejectedValueOnce(new Error('500')).mockResolvedValue('uid-2');
+    mockSupportChat.createIssue = jest.fn().mockRejectedValueOnce(new Error('500')).mockResolvedValue('uid-2');
     const given = await show('support-new');
     fireEvent.change(textarea(), { target: { value: 'Hello' } });
     await choose(fileInput(), [png('beleg.png')]);
@@ -501,7 +463,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(screen.getByText('beleg.png')).toBeInTheDocument();
     await click('Send');
     await waitFor(() => expect(given.replace).toHaveBeenCalledWith('support-ticket', true));
-    expect(mockChat.createSupportIssue).toHaveBeenCalledTimes(2);
+    expect(mockSupportChat.createIssue).toHaveBeenCalledTimes(2);
   });
 
   it('refuses a file that is no PDF, JPG or PNG, and removes a file', async () => {
@@ -526,7 +488,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     ['a refusal', 'reject'],
   ])('changes nothing on %s of the send after the page was left', async (_label, how) => {
     const created = deferred<string>();
-    mockChat.createSupportIssue = jest.fn(() => created.promise);
+    mockSupportChat.createIssue = jest.fn(() => created.promise);
     const given = await show('support-new');
     fireEvent.change(textarea(), { target: { value: 'Hello' } });
     await click('Send');
@@ -954,18 +916,21 @@ describe('the chat (/wallet/support/ticket)', () => {
     expect(link).toHaveAttribute('href', 'blob:http://localhost/123');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('download', 'shot.png');
-    expect(link).toHaveTextContent('Open file');
+    // At rest only the symbol and the name show; the action is named for a screen reader only.
+    expect(link).toHaveAccessibleName('shot.png Open file');
+    expect(within(link).getByText('Open file')).toHaveClass('sr-only');
 
-    const load = screen.getByRole('button', { name: /Beleg\.pdf/ });
-    expect(load).toHaveTextContent('Load');
+    const load = screen.getByRole('button', { name: 'Beleg.pdf Load' });
+    expect(within(load).getByText('Load')).toHaveClass('sr-only');
     await act(async () => fireEvent.click(load));
     expect(mockChat.loadFileData).toHaveBeenCalledWith(1);
-    expect(load).toHaveTextContent('Loading…');
+    expect(within(load).getByText('Loading…')).not.toHaveClass('sr-only');
     expect(load).toBeDisabled();
     await act(async () => loadFile.reject(new Error('404')));
-    expect(load).toHaveTextContent('Download failed');
+    expect(within(load).getByText('Download failed')).not.toHaveClass('sr-only');
+    expect(load).not.toHaveTextContent('Load');
     await act(async () => fireEvent.click(load));
-    expect(load).toHaveTextContent('Load');
+    expect(within(load).getByText('Load')).toHaveClass('sr-only');
   });
 
   it('announces a new message of the support and follows the end unless the customer reads further up', async () => {

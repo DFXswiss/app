@@ -339,12 +339,14 @@ function SupportAttachment({
   const look =
     'mb-[6px] flex min-h-11 w-full min-w-0 items-center gap-2 rounded-[12px] text-left font-semibold text-inherit no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-current';
   const name = <span className="min-w-0 flex-1 truncate">{message.fileName}</span>;
+  // At rest the attachment shows its symbol and name only, as in the design; a screen reader still hears the action.
+  const status = 'shrink-0 text-xs font-normal opacity-80';
   if (message.file) {
     return (
       <a className={look} href={message.file.url} target="_blank" rel="noopener noreferrer" download={message.fileName}>
         <SupportSvg path={SUPPORT_ICONS.file} size={18} />
         {name}
-        <span className="shrink-0 text-xs font-normal opacity-80">{t('Open file')}</span>
+        <span className="sr-only">{t('Open file')}</span>
       </a>
     );
   }
@@ -363,9 +365,11 @@ function SupportAttachment({
     >
       <SupportSvg path={SUPPORT_ICONS.file} size={18} />
       {name}
-      <span className="shrink-0 text-xs font-normal opacity-80">
-        {t(state === 'loading' ? 'Loading…' : state === 'failed' ? 'Download failed' : 'Load')}
-      </span>
+      {state === 'idle' ? (
+        <span className="sr-only">{t('Load')}</span>
+      ) : (
+        <span className={status}>{t(state === 'loading' ? 'Loading…' : 'Download failed')}</span>
+      )}
     </button>
   );
 }

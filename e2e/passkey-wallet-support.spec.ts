@@ -199,6 +199,10 @@ function region(page: Page, title: string | RegExp): Locator {
 
 async function shot(page: Page, name: string): Promise<void> {
   expect(UNEXPECTED.get(page) ?? [], 'DFX API calls without a fixture').toEqual([]);
+  // The pointer leaves the control it last clicked (to the top right corner, where nothing reacts to it), so every
+  // shot shows the controls at rest, not in their hover colour.
+  const viewport = page.viewportSize();
+  if (viewport) await page.mouse.move(viewport.width - 1, 0);
   await expect(page).toHaveScreenshot(name, { fullPage: true });
 }
 

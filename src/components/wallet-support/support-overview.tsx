@@ -94,8 +94,9 @@ export default function SupportOverview({ actions }: { actions: WalletSupportAct
             >
               <span className={SUPPORT_ROW_TEXT}>
                 <span className="block truncate">{ts(IssueTypeLabels[ticket.type])}</span>
-                <small className={`${SUPPORT_ROW_SUB} truncate`}>
-                  {ts('Created on')} {formatSwissDate(ticket.created)}
+                {/* The date is never cut: on a narrow screen it moves to a line of its own, in one piece. */}
+                <small className={SUPPORT_ROW_SUB}>
+                  {ts('Created on')} <span className="whitespace-nowrap">{formatSwissDate(ticket.created)}</span>
                 </small>
               </span>
               <SupportBadge closed={closed} label={t(closed ? 'Completed' : 'Open')} />

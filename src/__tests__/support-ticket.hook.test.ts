@@ -4,7 +4,6 @@
 
 import { act, renderHook } from '@testing-library/react';
 import {
-  HeldTicketNotSent,
   SUPPORT_FILE_ACCEPT,
   SUPPORT_MESSAGE_MAX_LENGTH,
   isClosedTicket,
@@ -15,15 +14,11 @@ import {
 } from '../hooks/support-ticket.hook';
 
 const mockCreateSupportIssue = jest.fn();
-const mockContextCreate = jest.fn();
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let mockHeld: any;
 
 jest.mock('@dfx.swiss/react', () => ({
   SupportIssueState: { CREATED: 'Created', PENDING: 'Pending', COMPLETED: 'Completed', CANCELED: 'Canceled' },
-  // The plain request of the SDK, and the chat context with the ticket it holds.
+  // The plain request of the SDK, the only way the hook creates a ticket.
   useSupportChat: () => ({ createIssue: mockCreateSupportIssue }),
-  useSupportChatContext: () => ({ supportIssue: mockHeld, createSupportIssue: mockContextCreate }),
 }));
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00];
@@ -47,8 +42,6 @@ function ticket(fields: Record<string, unknown>): any {
 
 beforeEach(() => {
   mockCreateSupportIssue.mockReset();
-  mockContextCreate.mockReset();
-  mockHeld = undefined;
 });
 
 describe('support ticket logic', () => {
@@ -156,53 +149,6 @@ describe('support ticket logic', () => {
       file: undefined,
       fileName: undefined,
     });
-  });
-
-  // The chat context holds ticket G: a message the DFX API adds to G goes through the context, so the open chat of G
-  // shows it at once; any other ticket leaves G untouched.
-  it('creates through the chat context exactly when the DFX API adds the message to the ticket it holds', async () => {
-    mockHeld = ticket({ uid: 'held', type: 'GenericIssue', reason: 'Other' });
-    mockContextCreate.mockResolvedValue('held');
-    mockCreateSupportIssue.mockResolvedValue({ uid: 'other', messages: [] });
-    const attachment = file(PNG, 'shot.png', 'image/png');
-    const { result } = renderHook(() => useSupportTicket());
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const generic = { reason: 'Other', name: 'x', message: 'y', type: 'GenericIssue' } as any;
-    const own = [ticket({ uid: 'kyc', type: 'KycIssue' }), mockHeld];
-
-    await expect(result.current.createTicket(generic, attachment, own)).resolves.toBe('held');
-    expect(mockContextCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'GenericIssue', fileName: 'shot.png' }),
-      attachment,
-    );
-    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
-
-    // The plain request: another kind; a request with a transaction (always a ticket of its own); no list of the
-    // signed-in account; a list without the held ticket (one of another account); a list naming another ticket.
-    await expect(result.current.createTicket({ ...generic, type: 'KycIssue' }, undefined, own)).resolves.toBe('other');
-    await expect(result.current.createTicket({ ...generic, transaction: { uid: 't' } }, undefined, own)).resolves.toBe(
-      'other',
-    );
-    await expect(result.current.createTicket(generic)).resolves.toBe('other');
-    await expect(result.current.createTicket(generic, undefined, [own[0]])).resolves.toBe('other');
-    await expect(
-      result.current.createTicket(generic, undefined, [ticket({ uid: 'older', type: 'GenericIssue' }), mockHeld]),
-    ).resolves.toBe('other');
-    expect(mockContextCreate).toHaveBeenCalledTimes(1);
-    expect(mockCreateSupportIssue).toHaveBeenCalledTimes(5);
-  });
-
-  it('names the held ticket when a message that joins it is refused, since the message waits there', async () => {
-    mockHeld = ticket({ uid: 'held', type: 'GenericIssue', reason: 'Other' });
-    const refusal = new Error('500');
-    mockContextCreate.mockRejectedValue(refusal);
-    const { result } = renderHook(() => useSupportTicket());
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const generic = { reason: 'Other', name: 'x', message: 'y', type: 'GenericIssue' } as any;
-    const failure = await result.current.createTicket(generic, undefined, [mockHeld]).catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(HeldTicketNotSent);
-    expect(failure).toMatchObject({ uid: 'held', cause: refusal, name: 'HeldTicketNotSent' });
-    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
   });
 
   it('hands a refusal of the DFX API on', async () => {

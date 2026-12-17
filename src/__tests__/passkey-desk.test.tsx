@@ -191,6 +191,8 @@ import PasskeyDesk, {
   ADDRESS_REUSE_HINT,
   enabledFamilies,
   followPortfolio,
+  type SupportPage,
+  type WalletSupportActions,
 } from '../components/home/wallet/passkey-desk';
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
@@ -2171,6 +2173,8 @@ describe('PasskeyDesk', () => {
       open();
       await renderDesk({}, '/wallet/sell');
       expect(within(page('Sell')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      // Buy and sell keep the 16px inset inside the page padding.
+      expect(screen.getByTestId('passkey-trade-dfx')).toHaveClass('px-4');
       expect(mockTradeCalls).not.toHaveBeenCalled();
       await click('Try again', page('Sell'));
       expect(mockNavigate).toHaveBeenLastCalledWith('/sell', { replace: true });
@@ -2238,15 +2242,7 @@ describe('PasskeyDesk', () => {
   describe('support pages', () => {
     const original = FeatureFlags.walletSupport;
     const mockSupportCalls = jest.fn();
-    function mockSupport(
-      current: string,
-      actions: {
-        account: string;
-        open: (page: string) => void;
-        replace: (page: string, keepParent: boolean) => void;
-        renewSignIn: () => Promise<void>;
-      },
-    ): JSX.Element {
+    function mockSupport(current: SupportPage, actions: WalletSupportActions): JSX.Element {
       mockSupportCalls(current, actions);
       return (
         <div data-testid={`support-${current}`}>
@@ -2373,6 +2369,8 @@ describe('PasskeyDesk', () => {
       open();
       await renderDesk({ support: mockSupport }, '/wallet/support');
       expect(within(page('Support')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      // A support page reaches the screen edges and keeps the design's 20px.
+      expect(screen.getByTestId('passkey-trade-dfx')).toHaveClass('px-5');
       expect(mockSupportCalls).not.toHaveBeenCalled();
       await browse('/wallet/support/new');
       expect(mockConnect).toHaveBeenCalledTimes(2);
@@ -2398,7 +2396,7 @@ describe('PasskeyDesk', () => {
     it('says that a passkey without keys cannot open the support', async () => {
       open(ring(), { keys: undefined });
       await renderDesk({ support: mockSupport }, '/wallet/support');
-      expect(screen.getByTestId('passkey-trade-locked')).toBeInTheDocument();
+      expect(screen.getByTestId('passkey-trade-locked')).toHaveClass('px-5');
       expect(mockConnect).not.toHaveBeenCalled();
     });
 
