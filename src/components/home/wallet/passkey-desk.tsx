@@ -178,19 +178,31 @@ export interface WalletTradeActions {
 }
 export type WalletTradeSlot = (page: TradePage, actions: WalletTradeActions) => JSX.Element;
 
+// /wallet/referral (switch walletReferral): the DFX referral link and invitations of the account page, framed like the
+// trade forms and handed in from outside the wallet folder (`referral`), because they are data of the DFX account on
+// the DFX API. It shows once the DFX session is the wallet's own, like a trade page, so it never shows another account.
+export type WalletReferralSlot = () => JSX.Element;
+
+// The wallet pages whose content runs on the wallet's own DFX session: the trade pages and the referral page.
+type DfxPage = TradePage | 'referral';
+
 // Where a sign-in for a trade page started: the bank tile pushes the page after it; the page itself (a reload, a deep
 // link, browser history) stays where it is.
 type DfxOrigin = 'tile' | 'page';
 
-// What a DFX sign-in of the desk opens: a trade page, or the order page of a fiat balance action, which is a wallet
-// page (WALLET_FIAT_BALANCE) opened from the desk like a tile.
-type DfxTarget = TradePage | FiatPendingAction;
+// What a DFX sign-in of the desk opens: a trade page, the referral page (only on the page itself), or the order page of
+// a fiat balance action, which is a wallet page (WALLET_FIAT_BALANCE) opened from the desk like a tile.
+type DfxTarget = DfxPage | FiatPendingAction;
 
 // The app's own buy and sell screens: the tiles' target only while the switch walletTradePages is off.
 const LEGACY_TRADE_PATHS: Record<TradePage, '/buy' | '/sell'> = { buy: '/buy', sell: '/sell' };
 
 function isTradePage(page: WalletPage): page is TradePage {
   return page === 'buy' || page === 'sell';
+}
+
+function isDfxPage(page: WalletPage): page is DfxPage {
+  return isTradePage(page) || page === 'referral';
 }
 
 export const DFX_CONNECTING = 'Connecting to your DFX account…';
@@ -323,6 +335,8 @@ export interface PasskeyDeskProps {
   invitation?: boolean;
   // The DFX buy or sell form of /wallet/buy and /wallet/sell (connect-wrapper.tsx). Without it those pages stay empty.
   trade?: WalletTradeSlot;
+  // The referral link and invitations of /wallet/referral (connect-wrapper.tsx). Without it that page stays empty.
+  referral?: WalletReferralSlot;
   onCancel: () => void;
   onHome?: () => void;
   onRevoked: () => void;
@@ -425,6 +439,7 @@ export default function PasskeyDesk({
   receiveError,
   send: handbookSend,
   trade,
+  referral,
 }: PasskeyDeskProps): JSX.Element {
   const { translate, locale, language } = useSettingsContext();
   const { navigate } = useNavigation();
@@ -932,7 +947,7 @@ export default function PasskeyDesk({
           // Cancel opens nothing. A trade page that signs in on its own (only a trade page has the origin page) leads
           // back to its parent instead of waiting for a sign-in that does not come; a page left meanwhile is not left
           // twice.
-          if (origin === 'page' && isCurrent()) leavePage(target as TradePage);
+          if (origin === 'page' && isCurrent()) leavePage(target as DfxPage);
           return;
         }
         if (!isCurrent()) return;
@@ -960,6 +975,8 @@ export default function PasskeyDesk({
           navigate({ pathname: WALLET_FIAT_BALANCE, search: fiatOrderSearch(target.action, target.currency) });
           return;
         }
+        // The referral page signs in only on the page itself, which then shows its content; it has no hand-off.
+        if (target === 'referral') return;
         // Switch walletTradePages off (src/config/features/): the earlier hand-off to the app's /buy and /sell; a tile
         // pushes it, a wallet page replaces itself with it.
         if (!FeatureFlags.walletTradePages) {
@@ -1109,13 +1126,15 @@ export default function PasskeyDesk({
   // has changed gets another turn, deskSend so a page waits out a confirmed wallet payment. busyRef, not busy, is what
   // startDfx reads: the replacement renders before busy=true does. An own session ends the attempt, so a session that
   // later stops being the wallet's own on the same page (expired, another account signed in) gets a new sign-in.
+  // The referral page signs in the same way; it shows its content over the wallet's own session whatever
+  // walletTradePages is.
   useEffect(() => {
-    if (!isTradePage(page)) {
+    if (!isDfxPage(page)) {
       pageAttempt.current = undefined;
       return;
     }
-    // With the switch off a page always hands off, also over the wallet's own session.
-    if (ownDfx && FeatureFlags.walletTradePages) {
+    // With the switch off a trade page always hands off, also over the wallet's own session.
+    if (ownDfx && (page === 'referral' || FeatureFlags.walletTradePages)) {
       pageAttempt.current = undefined;
       return;
     }
@@ -1730,11 +1749,13 @@ export default function PasskeyDesk({
   }
 
   // /wallet/buy and /wallet/sell: the DFX form once the DFX session is the wallet's own, until then the sign-in. No
-  // blockchain address is shown here; the form gets none to show either (see WalletTradeSlot).
-  function tradePage(current: TradePage): JSX.Element {
+  // blockchain address is shown here; the form gets none to show either (see WalletTradeSlot). /wallet/referral: the
+  // referral link and invitations in the same way (see WalletReferralSlot).
+  function tradePage(current: DfxPage): JSX.Element {
+    if (current === 'referral' && ownDfx && open) return referral ? referral() : <></>;
     // ownDfx needs the open wallet's keys; `open` is checked again because this hoisted function is not narrowed.
     // With the switch walletTradePages off the page shows no form: it hands off to /buy or /sell after its sign-in.
-    if (ownDfx && open && FeatureFlags.walletTradePages) {
+    if (current !== 'referral' && ownDfx && open && FeatureFlags.walletTradePages) {
       return trade ? (
         trade(current, {
           blockchain: bitcoinBlockchain(open.bitcoinNetwork),
@@ -1788,7 +1809,7 @@ export default function PasskeyDesk({
 
   function subpage(current: WalletSubpage): JSX.Element {
     if (current === 'ultra') return <PasskeyUltra />;
-    if (isTradePage(current)) return tradePage(current);
+    if (isDfxPage(current)) return tradePage(current);
     if (current === 'receive' || current === 'receive-address') {
       return (
         <>
@@ -1967,8 +1988,8 @@ export default function PasskeyDesk({
         // With the asset list there are no details to show: its rows hold the addresses, the chart shows anyway.
         collapsible={!assetListShown}
         onSettings={() => openSheet('settings')}
-        // DFX Ultra opens from the settings; coming back from it focuses Settings again.
-        focusSettings={leftPage === 'ultra'}
+        // DFX Ultra and the referral page open from the settings; coming back from them focuses Settings again.
+        focusSettings={leftPage === 'ultra' || leftPage === 'referral'}
         onReload={homeReload ? refreshHome : undefined}
         reloading={refreshing}
       />
@@ -2177,6 +2198,15 @@ export default function PasskeyDesk({
               ? () => {
                   closeSheet();
                   openPage('ultra');
+                }
+              : undefined
+          }
+          // The switch walletReferral decides whether the row exists at all; off, the page has no route either.
+          onReferral={
+            FeatureFlags.walletReferral
+              ? () => {
+                  closeSheet();
+                  openPage('referral');
                 }
               : undefined
           }

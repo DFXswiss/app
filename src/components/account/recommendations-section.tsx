@@ -1,4 +1,3 @@
-import { ApiError, Utils, Validations } from '@dfx.swiss/react';
 import {
   AlignContent,
   Form,
@@ -12,20 +11,19 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { Modal } from 'src/components/modal';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWindowContext } from 'src/contexts/window.context';
+import { CreateRecommendation, Recommendation } from 'src/dto/recommendation.dto';
 import {
-  CreateRecommendation,
-  Recommendation,
-  RecommendationStatus,
-  RecommendationType,
-} from 'src/dto/recommendation.dto';
-import useRecommendation from 'src/hooks/recommendation.hook';
-import { blankedAddress, formatSwissDate, partition, url } from 'src/util/utils';
+  recommendationRules as createRecommendationRules,
+  useRecommendationList,
+} from 'src/hooks/recommendation-list.hook';
+import { invitationLink } from 'src/util/referral-link';
+import { blankedAddress, formatSwissDate } from 'src/util/utils';
 
 interface RecommendationFormData {
   recommendedAlias: string;
@@ -41,24 +39,20 @@ export function RecommendationsSection({
   showRecommendationModal,
   setShowRecommendationModal,
 }: RecommendationsSectionProps): JSX.Element {
-  const { getRecommendations, createRecommendation, confirmRecommendation, rejectRecommendation } = useRecommendation();
+  const {
+    pendingRequests,
+    invitations,
+    error: recommendationError,
+    processingId: processingRecommendationId,
+    confirming: isConfirmingRecommendation,
+    creating: isCreatingRecommendation,
+    load: loadRecommendations,
+    create,
+    act,
+    clearError,
+  } = useRecommendationList();
   const { width } = useWindowContext();
   const { translate, translateError } = useSettingsContext();
-
-  const [recommendations, setRecommendations] = useState<Recommendation[]>();
-  const [isCreatingRecommendation, setIsCreatingRecommendation] = useState(false);
-  const [recommendationError, setRecommendationError] = useState<string>();
-  const [processingRecommendationId, setProcessingRecommendationId] = useState<number>();
-  const [isConfirmingRecommendation, setIsConfirmingRecommendation] = useState(false);
-
-  const [pendingRequests, invitations] = useMemo(
-    () =>
-      partition(
-        recommendations,
-        (r) => r.type === RecommendationType.REQUEST && r.status === RecommendationStatus.PENDING,
-      ),
-    [recommendations],
-  );
 
   const {
     control: recommendationControl,
@@ -67,62 +61,33 @@ export function RecommendationsSection({
     reset: resetRecommendationForm,
   } = useForm<RecommendationFormData>({ mode: 'onTouched' });
 
-  const recommendationRules = Utils.createRules({
-    recommendedAlias: Validations.Required,
-    recommendedMail: Validations.Mail,
-  });
+  const recommendationRules = createRecommendationRules();
 
+  // A failed load shows nothing on this page: the sections keep what they showed.
   useEffect(() => {
-    loadRecommendations();
+    void loadRecommendations();
   }, []);
 
-  async function loadRecommendations(): Promise<void> {
-    return getRecommendations()
-      .then((r) => setRecommendations(r.sort((a, b) => b.id - a.id)))
-      .catch(() => {
-        // ignore errors
-      });
-  }
-
   function openRecommendationModal(): void {
-    setRecommendationError(undefined);
+    clearError();
     setShowRecommendationModal(true);
   }
 
   function closeRecommendationModal(): void {
     setShowRecommendationModal(false);
     resetRecommendationForm();
-    setRecommendationError(undefined);
+    clearError();
   }
 
   function onRecommendationSubmit(data: CreateRecommendation): void {
-    setIsCreatingRecommendation(true);
-    setRecommendationError(undefined);
-
-    createRecommendation(data)
-      .then(() => {
-        resetRecommendationForm();
-        closeRecommendationModal();
-        return loadRecommendations();
-      })
-      .catch((error: ApiError) => setRecommendationError(error.message ?? 'Unknown error'))
-      .finally(() => setIsCreatingRecommendation(false));
+    void create(data, () => {
+      resetRecommendationForm();
+      closeRecommendationModal();
+    });
   }
 
   function handleRecommendationAction(recommendation: Recommendation, confirm: boolean): void {
-    setRecommendationError(undefined);
-    setProcessingRecommendationId(recommendation.id);
-    setIsConfirmingRecommendation(confirm);
-
-    const action = confirm ? confirmRecommendation : rejectRecommendation;
-
-    action(recommendation)
-      .then(() => loadRecommendations())
-      .catch((error: ApiError) => setRecommendationError(error.message ?? 'Unknown error'))
-      .finally(() => {
-        setProcessingRecommendationId(undefined);
-        setIsConfirmingRecommendation(false);
-      });
+    void act(recommendation, confirm);
   }
 
   return (
@@ -180,10 +145,7 @@ export function RecommendationsSection({
               });
 
             if (recommendation.code) {
-              const link = url({
-                path: 'login',
-                params: new URLSearchParams({ 'recommendation-code': recommendation.code }),
-              });
+              const link = invitationLink(recommendation.code);
 
               items.push(
                 ...[

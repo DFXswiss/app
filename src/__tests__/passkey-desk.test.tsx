@@ -192,6 +192,7 @@ import PasskeyDesk, {
   enabledFamilies,
   followPortfolio,
 } from '../components/home/wallet/passkey-desk';
+import { DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-account';
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
@@ -239,6 +240,8 @@ beforeEach(() => {
   FeatureFlags.walletSeedImport = true;
   // The home's reload button and pull to reload: the block "the reload of the home" switches them on.
   FeatureFlags.walletPullToRefresh = false;
+  // The referral row of the settings: the block "referral page (switch walletReferral)" switches it on.
+  FeatureFlags.walletReferral = false;
 });
 afterAll(() => {
   Object.assign(FeatureFlags, configuredFlags);
@@ -2228,6 +2231,131 @@ describe('PasskeyDesk', () => {
       expect(within(settings).queryByRole('button', { name: 'DFX Ultra' })).not.toBeInTheDocument();
       await click('Export', settings);
       expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
+    });
+  });
+
+  describe('referral page (switch walletReferral)', () => {
+    const passwordSession = { password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']> };
+    function referralSlot(): JSX.Element {
+      return <div data-testid="referral-content">referral of the wallet's own DFX account</div>;
+    }
+    const referralRow = /^Recommendations/;
+
+    beforeEach(() => {
+      FeatureFlags.walletReferral = true;
+    });
+
+    it.each([
+      ['a PRF session', {}],
+      ['a password session', passwordSession],
+    ])(
+      'opens the referral page from the settings of %s, signs in to DFX there and Back returns to the wallet',
+      async (_kind, patch) => {
+        const session = open(ring(), patch);
+        await renderDesk({ referral: referralSlot });
+        await click('Settings');
+        const settings = screen.getByRole('dialog', { name: 'Settings' });
+        // The row sits right below the passkey tile, before every group.
+        const row = within(settings).getByRole('button', { name: referralRow });
+        expect(row).toHaveTextContent('Referral link and invitations');
+        expect(within(settings).getAllByRole('button')[1]).toBe(row);
+        await click(referralRow, settings);
+
+        expect(mockNavigate).toHaveBeenLastCalledWith('/wallet/referral', { state: { walletParent: '/wallet' } });
+        expect(pathname()).toBe('/wallet/referral');
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 1, name: 'Recommendations' })).toHaveFocus();
+        expect(document.title).toBe('Recommendations · DFX Wallet');
+        // The page signs in with the wallet's own login, the existing way of buy and sell, and only then shows its content.
+        expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
+        expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+        expect(mockIsOwnSession).toHaveBeenLastCalledWith(session.keys);
+        expect(screen.queryByRole('navigation', { name: 'Actions' })).not.toBeInTheDocument();
+
+        await click('Back', page('Recommendations'));
+        expect(mockNavigate).toHaveBeenLastCalledWith(-1);
+        expect(pathname()).toBe('/wallet');
+        // Settings opened the page, so it takes the focus again, as after DFX Ultra.
+        expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+      },
+    );
+
+    it('shows nothing of the page over another account DFX session until the wallet own sign-in', async () => {
+      let finish: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = () => {
+              mockOwnSession = true;
+              resolve();
+            };
+          }),
+      );
+      open();
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      const referral = page('Recommendations');
+      expect(within(referral).getByRole('status')).toHaveTextContent('Connecting to your DFX account…');
+      expect(screen.queryByTestId('referral-content')).not.toBeInTheDocument();
+      await act(async () => finish());
+      expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+    });
+
+    it('opens by a deep link, shows a failed sign-in with Try again and Back returns to the wallet in place', async () => {
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      open();
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      const referral = page('Recommendations');
+      expect(within(referral).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      expect(screen.queryByTestId('referral-content')).not.toBeInTheDocument();
+      // No hand-off: a sign-in of this page never leaves the wallet.
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      await click('Try again', referral);
+      expect(mockConnect).toHaveBeenCalledTimes(2);
+      expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+
+      await click('Back', page('Recommendations'));
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet', { replace: true });
+      expect(pathname()).toBe('/wallet');
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+    });
+
+    it('leaves the page when the sign-in is not confirmed over another account', async () => {
+      mockConnect.mockRejectedValueOnce(new DfxReplaceNotConfirmed());
+      open();
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet', { replace: true });
+      expect(pathname()).toBe('/wallet');
+      expect(screen.queryByTestId('referral-content')).not.toBeInTheDocument();
+    });
+
+    it('shows its content over the wallet own session also while walletTradePages is off', async () => {
+      FeatureFlags.walletTradePages = false;
+      open();
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+      // The hand-off of buy and sell never applies to this page.
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('frames nothing on the page without its content', async () => {
+      mockOwnSession = true;
+      open();
+      await renderDesk({ referral: undefined }, '/wallet/referral');
+      expect(page('Recommendations')).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    it('shows no referral row in the settings while the switch is off', async () => {
+      FeatureFlags.walletReferral = false;
+      open();
+      await renderDesk({ referral: referralSlot });
+      await click('Settings');
+      const settings = screen.getByRole('dialog', { name: 'Settings' });
+      expect(within(settings).queryByRole('button', { name: referralRow })).not.toBeInTheDocument();
+      expect(mockConnect).not.toHaveBeenCalled();
     });
   });
 

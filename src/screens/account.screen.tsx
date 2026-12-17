@@ -40,7 +40,6 @@ import { RecommendationsSection } from 'src/components/account/recommendations-s
 import { KycStatus } from 'src/components/kyc-status';
 import { Modal } from 'src/components/modal';
 import { addressLabel } from 'src/config/labels';
-import { Urls } from 'src/config/urls';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useAnchor } from 'src/hooks/anchor.hook';
@@ -50,12 +49,8 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { usePendingHardwareKeySession } from 'src/hooks/pending-hardware-key-session.hook';
 import { displayWalletAddress } from 'src/util/lnurl';
-import {
-  downloadPdfFromString,
-  formatSwissDateTimeWithSeconds,
-  sortAddressesByBlockchain,
-  url,
-} from 'src/util/utils';
+import { referralLink } from 'src/util/referral-link';
+import { downloadPdfFromString, formatSwissDateTimeWithSeconds, sortAddressesByBlockchain } from 'src/util/utils';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
@@ -502,16 +497,7 @@ export default function AccountScreen(): JSX.Element {
                 >
                   <StyledDataTableRow label={translate('screens/home', 'Referral link')}>
                     {referral.code}
-                    <CopyButton
-                      onCopy={() =>
-                        copy(
-                          url({
-                            base: Urls.referral,
-                            params: new URLSearchParams({ code: referralCode }),
-                          }),
-                        )
-                      }
-                    />
+                    <CopyButton onCopy={() => copy(referralLink(referralCode))} />
                   </StyledDataTableRow>
                   <StyledDataTableRow label={translate('screens/home', 'Referral commission')}>
                     {(referral.commission * 100).toFixed(2)}%

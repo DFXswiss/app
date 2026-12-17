@@ -52,6 +52,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletAssetIcons', // passkey wallet "Your assets": the asset's icon in its row and in place of the label over its address, no subtitle that repeats the name
   'walletOnchainIcon', // passkey wallet: a small chain icon marks on-chain addresses and transactions; off means no icon
   'walletSettingsGroups', // passkey wallet settings: Security and Help collapsed like Export and the danger zone, and a Support row; off means open groups, no row
+  'walletReferral', // passkey wallet: the DFX referral link and invitations on /wallet/referral with its Settings row; off means no row, no route and no request
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

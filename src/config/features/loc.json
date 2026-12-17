@@ -34,5 +34,6 @@
   "buyPriceEstimate": true,
   "walletPullToRefresh": true,
   "walletAssetIcons": true,
-  "walletOnchainIcon": true
+  "walletOnchainIcon": true,
+  "walletReferral": true
 }

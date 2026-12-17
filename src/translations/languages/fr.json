@@ -1495,7 +1495,9 @@
     "This sale was confirmed before its cancellation. It was not cancelled.": "Cette vente a été confirmée avant son annulation. Elle n’a pas été annulée.",
     "The Bitcoin network refused the cancellation. The sale is still waiting for confirmation.": "Le réseau Bitcoin a refusé l’annulation. La vente attend toujours la confirmation.",
     "This cancellation has expired. Nothing was sent. Cancel sale prepares a new one.": "Cette annulation a expiré. Rien n’a été envoyé. Annuler la vente en prépare une nouvelle.",
-    "The cancellation was not sent. The sale is still waiting for confirmation.": "L’annulation n’a pas été envoyée. La vente attend toujours la confirmation."
+    "The cancellation was not sent. The sale is still waiting for confirmation.": "L’annulation n’a pas été envoyée. La vente attend toujours la confirmation.",
+    "Recommendations": "Recommandations",
+    "Referral link and invitations": "Lien de parrainage et invitations"
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'achat dans ce wallet n'est pas encore disponible.",
@@ -1972,7 +1974,17 @@
     "Pending": "En attente",
     "Expired": "Expiré",
     "Completed": "Terminé",
-    "Rejected": "Rejeté"
+    "Rejected": "Rejeté",
+    "Invitations and your referral link are available once your account is verified.": "Les invitations et votre lien de parrainage sont disponibles dès que votre compte est vérifié.",
+    "Copy referral link": "Copier le lien de parrainage",
+    "Copy code": "Copier le code",
+    "For an invitation, your account must be verified first.": "Pour une invitation, votre compte doit d’abord être vérifié.",
+    "For an invitation, your account must be approved for trading first.": "Pour une invitation, votre compte doit d’abord être autorisé à négocier.",
+    "For an invitation, you first need a purchase or sale with DFX.": "Pour une invitation, vous devez d’abord effectuer un achat ou une vente chez DFX.",
+    "This account is already approved.": "Ce compte est déjà autorisé.",
+    "There is already an active invitation for this account.": "Il existe déjà une invitation active pour ce compte.",
+    "There is already an active invitation for this e-mail address.": "Il existe déjà une invitation active pour cette adresse e-mail.",
+    "This e-mail address has reached the maximum number of invitations.": "Cette adresse e-mail a atteint le nombre maximal d’invitations."
   },
   "screens/settings": {
     "Settings": "Paramètres",
