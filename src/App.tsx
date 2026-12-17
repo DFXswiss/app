@@ -4,10 +4,13 @@ import type { DataRouter as Router } from 'react-router-dom';
 import { ComponentType, Suspense, lazy, useRef, type JSX } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
+import PasskeyConfirmHost from './components/home/wallet/passkey-confirm-host';
 import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
+import { LanguageGate } from './components/language-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
 import { RealunitWorkspace } from './components/realunit/workspace';
+import RootRoute from './components/root-route';
 import { AppHandlingContextProvider, AppParams, CloseMessageData } from './contexts/app-handling.context';
 import { BalanceContextProvider } from './contexts/balance.context';
 import { OrderUIContextProvider } from './contexts/order-ui.context';
@@ -18,7 +21,6 @@ import { SessionUserProvider } from './contexts/session-user.context';
 import { SettingsContextProvider } from './contexts/settings.context';
 import { WalletContextProvider } from './contexts/wallet.context';
 import { WindowContextProvider } from './contexts/window.context';
-import ComplianceUserScreen from './screens/compliance-user.screen';
 import ErrorScreen from './screens/error.screen';
 import HomeScreen from './screens/home.screen';
 import { setupLanguages } from './translations';
@@ -70,6 +72,7 @@ const BlockchainTransactionScreen = lazyScreen(() => import('./screens/blockchai
 const EditMailScreen = lazyScreen(() => import('./screens/edit-mail.screen'));
 const SafeScreen = lazyScreen(() => import('./screens/safe.screen'));
 const ComplianceScreen = lazyScreen(() => import('./screens/compliance.screen'));
+const ComplianceUserScreen = lazyScreen(() => import('./screens/compliance-user.screen'));
 const ComplianceBankTxScreen = lazyScreen(() => import('./screens/compliance-bank-tx.screen'));
 const ComplianceBankTxUnassignedScreen = lazyScreen(() => import('./screens/compliance-bank-tx-unassigned.screen'));
 const ComplianceBankTxRecallScreen = lazyScreen(() => import('./screens/compliance-bank-tx-recall.screen'));
@@ -165,7 +168,7 @@ export const Routes = [
     children: [
       {
         index: true,
-        element: <HomeScreen />,
+        element: <RootRoute />,
       },
       {
         path: 'account',
@@ -824,7 +827,8 @@ function App({ routerFactory, params }: AppProps) {
   }
 
   return (
-    <WindowContextProvider>
+    <LanguageGate fallback={<SuspenseFallback />}>
+      <WindowContextProvider>
       <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
         <SessionUserProvider>
           <BalanceContextProvider>
@@ -844,6 +848,9 @@ function App({ routerFactory, params }: AppProps) {
                         false keeps the behaviour of version 6. */}
                       <RouterProvider router={router} useTransitions={false} />
                     </DeletedAddressGate>
+                    {/* The password prompt of an e-mail wallet's payment confirmation, once for every screen that pays
+                      with the open wallet (the wallet and /sell); it shows only while the gate asks. */}
+                    <PasskeyConfirmHost />
                   </WalletContextProvider>
                 </SettingsContextProvider>
               </AppHandlingContextProvider>
@@ -851,7 +858,8 @@ function App({ routerFactory, params }: AppProps) {
           </BalanceContextProvider>
         </SessionUserProvider>
       </DfxContextProvider>
-    </WindowContextProvider>
+      </WindowContextProvider>
+    </LanguageGate>
   );
 }
 

@@ -29,6 +29,18 @@ export function requireSwitches(): void {
   expect(testSwitch('walletReload'), 'test.json sets walletReload on').toBe(true);
 }
 
+/**
+ * Switches `walletPasskeyOnOpen` off for every page of `context`, before its first load: the runtime switch-off
+ * `window.__dfxWalletPasskeyOnOpenOff` (passkey-opening.ts), which only a development build and a build of the test switch
+ * set read, so the app runs as a build with the switch off. For the variant with the switch off of a case whose step is
+ * an opening with the switch on (a load of a wallet page, a new tab; CONTRIBUTING.md, "Passkey on every opening").
+ */
+export async function switchPasskeyOnOpenOff(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    (window as unknown as { __dfxWalletPasskeyOnOpenOff?: boolean }).__dfxWalletPasskeyOnOpenOff = true;
+  });
+}
+
 export const ENV = 'dev';
 export const RELOAD_MARKER = 'dfx.wallet.reload.v1';
 export const LOGIN = 'Log in with your passkey';
@@ -87,7 +99,7 @@ const clocked = new WeakSet<BrowserContext>();
  * `runFor('02:01')`, and a two-minute timer still runs forward). No source file of the app under `src/` but
  * passkey-opening.ts reads the time origin or `performance.now`. Installed once per context: a second install would come after that answer.
  */
-async function installClock(context: BrowserContext): Promise<void> {
+export async function installClock(context: BrowserContext): Promise<void> {
   if (clocked.has(context)) return;
   clocked.add(context);
   await context.addInitScript(() => {
@@ -210,7 +222,7 @@ export async function expectAsksForPasskey(
  * (the closed tab's) is not ended at once; the page ends it REPLACED_SESSION_DELAY_MS (two minutes) later, run forward
  * with the page clock, unless a tab keeps it by then.
  */
-async function endedLater(page: Page, accountId: string): Promise<void> {
+export async function endedLater(page: Page, accountId: string): Promise<void> {
   // The removal schedules the delayed end right after it removed the entry.
   await page.waitForTimeout(1_000);
   expect(await liveSessions(accountId)).toBe(1);

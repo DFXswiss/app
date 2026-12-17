@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ReactNode } from 'react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
-import { CustodyAssets } from '../components/home/wallet/connect-address';
+import { CustodyAssets } from '../components/home/wallet/custody-assets';
 import { WalletDesignProvider } from '../contexts/wallet-design.context';
 import HomeScreen, { getMode, SpecialMode } from '../screens/home.screen';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -121,7 +121,7 @@ jest.mock('../components/home/connect-wrapper', () => ({
   },
 }));
 
-jest.mock('../components/home/wallet/connect-address', () => ({
+jest.mock('../components/home/wallet/custody-assets', () => ({
   CustodyAssets: [],
 }));
 

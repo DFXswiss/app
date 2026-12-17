@@ -1,6 +1,7 @@
 import { ApiError, Blockchain, Buy, Sell, Swap, useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import type { DataRouter as Router } from 'react-router-dom';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { pendingLoginReturn, rememberLoginReturn } from '../util/login-return';
 import { useChange } from 'src/hooks/change.hook';
 import { Service } from '../App';
 import { useIframe } from '../hooks/iframe.hook';
@@ -384,14 +385,23 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   const [isHandingOff, setIsHandingOff] = useState(false);
   const handOffTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [params, setParams] = useState<AppParams>({});
-  const [redirectPath, setRedirectPath] = useState<string | undefined>(() => {
+  // A page load keeps the KYC return, or else the sign-in target a page of LOGIN_RETURN_PATHS left in this tab (a reload
+  // of /login, the passkey wallet, the return of an external wallet).
+  const [redirectPath, setRedirectPathState] = useState<string | undefined>(() => {
     try {
       const stored = sessionStorage.getItem('dfx.kyc.redirect');
-      return stored?.startsWith('/kyc?') ? stored : undefined;
+      if (stored?.startsWith('/kyc?')) return stored;
     } catch {
-      return undefined;
+      // ignore unavailable sessionStorage
     }
+    return pendingLoginReturn();
   });
+  // Every new target replaces the stored sign-in target: an allowlisted page is kept for the next page load, any other
+  // target or none (consumed, cancelled) removes it.
+  const setRedirectPath = useRef((path?: string) => {
+    rememberLoginReturn(path);
+    setRedirectPathState(path);
+  }).current;
   // the address bar of the standalone app; a widget's address bar is the host page's and is not read
   const [launchSearch] = useState(() => (window as Window).location.search);
   // Init waits for the switches of the DFX API only on a start with an invitation (startsWithInvitation); every other

@@ -12,8 +12,9 @@ import {
 } from 'react';
 import { Trans } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
-import { CustodyAssets } from 'src/components/home/wallet/connect-address';
+import { CustodyAssets } from 'src/components/home/wallet/custody-assets';
 import PasskeyFrameNote from 'src/components/home/passkey-frame-note';
+import { PasskeyGlyph } from 'src/components/home/wallet/passkey-glyph';
 import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { WalletChoice } from 'src/components/home/wallet/passkey-wallet-choice';
 import { isWalletPath } from 'src/components/home/wallet/passkey-wallet-routes';
@@ -30,7 +31,9 @@ import { PASSKEY_FLAG } from '../hooks/feature-flag.hook';
 import { isWallet, Tile, useFeatureTree, Wallet } from '../hooks/feature-tree.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
+import { HOME_SCREEN_STATE } from '../util/home-screen-state';
 import { loginTarget } from '../util/login-redirect';
+import { loginReturnPath, pendingLoginReturn } from '../util/login-return';
 import { Stack } from '../util/stack';
 
 export default function HomeScreen(): JSX.Element {
@@ -87,13 +90,14 @@ function startPages(specialMode: SpecialMode | undefined, mode: string | undefin
   return page ? new Stack([{ page, allowedTiles: undefined }]) : new Stack<Page>();
 }
 
-// The passkey login tile of /login: a link to /wallet that keeps the picture it had as a wallet tile.
+// The passkey login tile of /login: a link to /wallet. In the sign-in card it shows the passkey icon in the same field
+// as the signs of its neighbours; the older layout without the card keeps its picture (TileComponent).
 const PASSKEY_LOGIN_TILE = 'login-with-passkey';
 
 const AuthTileLabelOverrides: Record<string, string> = {
   'login-with-crypto-wallet': 'Crypto wallet',
   'login-with-mail': 'Email',
-  'login-with-passkey': 'DFX Wallet',
+  'login-with-passkey': 'Passkey',
   'dfx-wallet': 'DFX Bitcoin Wallet',
   'dfx-passkey-wallet': 'DFX Bitcoin Wallet',
   metamask: 'MetaMask or Rabby',
@@ -142,7 +146,8 @@ function HomeScreenContent(): JSX.Element {
   const { isLoggedIn, isInitialized: isSessionInitialized } = useSessionContext();
   const { session } = useAuthContext();
   const { user, isUserLoading, hasAddress } = useUserContext();
-  const { hasSession, canClose, service, isEmbedded, redirectPath, closeServices } = useAppHandlingContext();
+  const { hasSession, canClose, service, isEmbedded, redirectPath, setRedirectPath, closeServices } =
+    useAppHandlingContext();
   const { isInitialized, activeWallet } = useWalletContext();
   const { navigate, goBack } = useNavigation();
   const { pathname } = useLocation();
@@ -245,7 +250,14 @@ function HomeScreenContent(): JSX.Element {
 
   // tile handling
   function handleNext(tile: Tile) {
-    if (isWallet(tile)) {
+    if (tile.link && tile.walletType === WalletType.PASSKEY && passkeyLoginReturn()) {
+      // A page of LOGIN_RETURN_PATHS asked for this sign-in: the passkey signs in here and its prompt opens at once
+      // (loginReturn), instead of the link to the wallet's own login card; the wallet then signs in to DFX and returns
+      // to that page (passkey-desk.tsx).
+      const wallet = { type: WalletType.PASSKEY };
+      connectToRef.current = wallet;
+      setConnectTo(wallet);
+    } else if (isWallet(tile)) {
       const wallet = getWallet(tile, appParams);
       connectToRef.current = wallet;
       setConnectTo(wallet);
@@ -277,16 +289,33 @@ function HomeScreenContent(): JSX.Element {
         ? goBack()
         : setConnectTo({ type: WalletType.ADDRESS });
     } else if (specialMode && pages.size === 1) {
-      // Back on the first page of a sign-in route (/login, /login/wallet, /connect) leaves the route for /.
-      // Emptying the stack here would show the home service grid (Buy, Sell, Swap) inside the sign-in card,
-      // titled by the route, and every page tapped from there as well.
-      navigate('/', { replace: true });
+      // Leaving the sign-in cancels the return to the page that asked for it (LOGIN_RETURN_PATHS).
+      if (loginReturnPath(redirectPath)) setRedirectPath(undefined);
+      // The state keeps the home screen at / while a bare / otherwise redirects to the login.
+      navigate('/', { replace: true, state: HOME_SCREEN_STATE });
     } else if (currentPageId) {
       setPages((p) => p.pop((i) => getPage(i.page, i.allowedTiles)?.tiles.length === 1));
     }
   }
 
+  // The page the in-place passkey sign-in returns to: the waiting target of this screen, while this tab still keeps it
+  // fresh (pendingLoginReturn: at most 30 minutes, not consumed or replaced). The wallet gets it as a prop and reads no
+  // target itself.
+  function passkeyLoginReturn(): string | undefined {
+    const target = loginReturnPath(redirectPath);
+    return target !== undefined && target === pendingLoginReturn() ? target : undefined;
+  }
+
   function start() {
+    // The page of LOGIN_RETURN_PATHS that sent the visitor to sign in opens directly, in place of the sign-in in the
+    // history and without the start page in between; its target is consumed here.
+    const loginReturn = loginReturnPath(redirectPath);
+    if (loginReturn) {
+      setRedirectPath(undefined);
+      navigate(loginReturn, { replace: true });
+      return;
+    }
+
     switch (specialMode) {
       case SpecialMode.LOGIN:
       case SpecialMode.LOGIN_MAIL:
@@ -362,6 +391,7 @@ function HomeScreenContent(): JSX.Element {
         wallet={connectTo.type}
         blockchain={selectedBlockchain}
         isConnect={specialMode === SpecialMode.CONNECT}
+        loginReturn={!walletOnly && connectTo.type === WalletType.PASSKEY ? passkeyLoginReturn() : undefined}
         onLogin={() => setLoginSuccessful(true)}
         onCancel={() => (walletOnly ? restartWallet() : setConnectTo(undefined))}
         // A wallet page keeps the passkey wallet: it never switches to a sign-in of the main app.
@@ -484,6 +514,7 @@ function AuthChoiceIcon({ tile }: { tile: Tile }): JSX.Element {
   const logos = WalletChoiceLogos[tile.id];
 
   if (tile.id === 'login-with-mail') return <span className="dfx-wallet-auth-choice-fallback">@</span>;
+  if (tile.id === PASSKEY_LOGIN_TILE) return <PasskeyGlyph className="dfx-wallet-auth-choice-glyph" strokeWidth={2} />;
   if (tile.id === 'cli') return <span className="dfx-wallet-auth-choice-terminal">&gt;_</span>;
   if (logos != null && !imageFailed) {
     if (logos.length > 1) {
@@ -503,7 +534,7 @@ function AuthChoiceIcon({ tile }: { tile: Tile }): JSX.Element {
     }
     return <img className="dfx-wallet-auth-choice-logo" src={logos[0]} alt="" onError={() => setImageFailed(true)} />;
   }
-  if ((isWallet(tile) || tile.id === PASSKEY_LOGIN_TILE) && !imageFailed) {
+  if (isWallet(tile) && !imageFailed) {
     return <img src={tile.img} alt="" onError={() => setImageFailed(true)} />;
   }
   return (

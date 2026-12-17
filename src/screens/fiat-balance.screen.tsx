@@ -14,7 +14,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useId, useRef, useState } from 'react';
+import { type JSX, useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ErrorHint } from '../components/error-hint';
 import { resubmitSellPayment } from '../components/home/wallet/passkey-payment';
@@ -40,6 +40,7 @@ import {
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
+import { mapWalletErrorMessage, PENDING_WALLET_REQUEST_HINT } from '../util/pending-wallet-request';
 
 // The DFX order pages of the EUR and CHF balances (/wallet/fiat-balance?action=…&currency=…). The passkey wallet shows
 // the balances from wallet-api and opens this page after the DFX login. Each action is one order on the DFX API; the API
@@ -195,6 +196,10 @@ export function walletPaymentText(error: unknown, translate: (namespace: string,
   if (submitFailureCode(error)) return translate('screens/home', paymentFailure(error).text);
   if (fiatErrorCode(error) === WALLET_INSUFFICIENT_FUNDS) {
     return translate(SCREEN, 'Your wallet does not hold enough for this payment and its network fee.');
+  }
+  // a request the wallet is still processing stays the key: ErrorHint translates it once and reports the key
+  if (error instanceof Error && mapWalletErrorMessage(error.message) === PENDING_WALLET_REQUEST_HINT) {
+    return PENDING_WALLET_REQUEST_HINT;
   }
   if (error instanceof Error && error.message.trim() !== '') return translate('screens/home', error.message);
   return translate(SCREEN, UNKNOWN_ERROR);

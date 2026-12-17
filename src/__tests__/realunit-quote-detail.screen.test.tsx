@@ -98,6 +98,7 @@ jest.mock('src/contexts/realunit.context', () => ({
 }));
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { FeatureFlags } from 'src/config/feature-flags';
 import RealunitQuoteDetailScreen from 'src/screens/realunit-quote-detail.screen';
 
 const BASE_QUOTE = {
@@ -201,16 +202,39 @@ describe('RealunitQuoteDetailScreen', () => {
     expect(screen.getByRole('button', { name: 'Confirm Payment Received' })).toBeInTheDocument();
   });
 
-  // The payment confirmation follows REALUNIT_DASHBOARD_ROLES: RealUnit's own role is not among them.
-  it('shows Confirm Payment for COMPLIANCE and hides it for REALUNIT', () => {
-    mockRole = 'Compliance';
-    const { unmount } = render(<RealunitQuoteDetailScreen />);
-    expect(screen.getByRole('button', { name: 'Confirm Payment Received' })).toBeInTheDocument();
-    unmount();
+  // The payment confirmation follows REALUNIT_PRIVILEGED_ROLES, which never hold RealUnit's own role, whatever the
+  // switch realUnitStaffRoleAccess admits to the dashboard: the API refuses that role on confirm-payment.
+  it.each([true, false])(
+    'shows Confirm Payment for COMPLIANCE and hides it for REALUNIT, which still deactivates (switch on: %p)',
+    (on) => {
+      const original = FeatureFlags.realUnitStaffRoleAccess;
+      FeatureFlags.realUnitStaffRoleAccess = on;
+      try {
+        mockRole = 'Compliance';
+        const { unmount } = render(<RealunitQuoteDetailScreen />);
+        expect(screen.getByRole('button', { name: 'Confirm Payment Received' })).toBeInTheDocument();
+        unmount();
 
+        mockRole = 'RealUnit';
+        render(<RealunitQuoteDetailScreen />);
+        expect(screen.queryByRole('button', { name: 'Confirm Payment Received' })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Deactivate Quote' })).toBeInTheDocument();
+      } finally {
+        FeatureFlags.realUnitStaffRoleAccess = original;
+      }
+    },
+  );
+
+  it('lets the RealUnit role deactivate a quote', async () => {
     mockRole = 'RealUnit';
+    mockDeactivateQuote.mockResolvedValue(undefined);
     render(<RealunitQuoteDetailScreen />);
-    expect(screen.queryByRole('button', { name: 'Confirm Payment Received' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate Quote' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() => expect(mockDeactivateQuote).toHaveBeenCalledWith(1));
+    expect(mockConfirmPayment).not.toHaveBeenCalled();
   });
 
   it('hides Confirm Payment for SUPPORT even when WaitingForPayment and not deactivated', () => {
