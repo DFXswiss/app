@@ -260,6 +260,94 @@ describe('the provider of every request (injectedProvider)', () => {
   });
 });
 
+describe('the stand-in provider while the restore runs or a choice is required', () => {
+  const pending = () => new Promise<never>(() => undefined);
+
+  it('shows the wallet flags of window.ethereum and nothing else, and none without window.ethereum', () => {
+    beginInjectedWalletRestore(pending());
+    expect(injectedProvider()?.isMetaMask).toBeUndefined();
+
+    win.ethereum = fake(() => undefined, { isMetaMask: true, isRabby: false, chainId: '0x1' });
+    const provider = injectedProvider();
+    expect(provider?.isMetaMask).toBe(true);
+    expect(provider?.isRabby).toBe(false);
+    expect(provider?.chainId).toBeUndefined();
+    expect(provider?.[Symbol.iterator as unknown as string]).toBeUndefined();
+  });
+
+  it('passes events of window.ethereum during the restore and of the restored wallet after it', async () => {
+    const legacy = sharing();
+    const restored = sharing(ADDRESS);
+    win.ethereum = legacy;
+    let finish!: (w: InjectedWallet) => void;
+    const restore = new Promise<InjectedWallet>((resolve) => (finish = resolve));
+    beginInjectedWalletRestore(restore);
+    const provider = injectedProvider();
+    const first = jest.fn();
+    const second = jest.fn();
+
+    provider?.on?.('chainChanged', first);
+    provider?.on?.('accountsChanged', second);
+    expect(legacy.on).toHaveBeenCalledWith('chainChanged', first);
+    expect(legacy.on).toHaveBeenCalledWith('accountsChanged', second);
+
+    finish(wallet(restored));
+    await restore;
+    expect(legacy.removeListener).toHaveBeenCalledWith('chainChanged', first);
+    expect(legacy.removeListener).toHaveBeenCalledWith('accountsChanged', second);
+    expect(restored.on).toHaveBeenCalledWith('chainChanged', first);
+    expect(restored.on).toHaveBeenCalledWith('accountsChanged', second);
+
+    // a listener that was never added changes nothing; the last one removed leaves no wallet listened to
+    provider?.removeListener?.('chainChanged', jest.fn());
+    provider?.removeListener?.('chainChanged', first);
+    provider?.removeListener?.('accountsChanged', second);
+    expect(restored.removeListener).toHaveBeenCalledTimes(2);
+    provider?.on?.('chainChanged', first);
+    expect(restored.on).toHaveBeenCalledTimes(3);
+  });
+
+  it('passes no event while only the user can choose, then those of the chosen wallet, and drops them on reset', async () => {
+    const legacy = sharing();
+    const chosen = sharing(ADDRESS);
+    win.ethereum = legacy;
+    const restore = Promise.resolve<'ambiguous'>('ambiguous');
+    beginInjectedWalletRestore(restore);
+    await restore;
+    expect(isWalletChoiceRequired()).toBe(true);
+    const listener = jest.fn();
+
+    injectedProvider()?.on?.('chainChanged', listener);
+    expect(legacy.on).not.toHaveBeenCalled();
+
+    pinInjectedWallet(wallet(chosen));
+    expect(chosen.on).toHaveBeenCalledWith('chainChanged', listener);
+
+    // without a choice again, the stand-in's listener hears window.ethereum
+    unpinInjectedWallet();
+    expect(chosen.removeListener).toHaveBeenCalledWith('chainChanged', listener);
+    expect(legacy.on).toHaveBeenCalledWith('chainChanged', listener);
+
+    resetInjectedWallet();
+    expect(legacy.removeListener).toHaveBeenCalledWith('chainChanged', listener);
+  });
+
+  it('works with a window.ethereum that has no events', async () => {
+    win.ethereum = { request: jest.fn() };
+    const chosen = { request: jest.fn() };
+    beginInjectedWalletRestore(pending());
+    const listener = jest.fn();
+
+    injectedProvider()?.on?.('chainChanged', listener);
+    pinInjectedWallet(wallet(chosen as unknown as Fake));
+    injectedProvider();
+    unpinInjectedWallet();
+    resetInjectedWallet();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
 describe('restoreInjectedWallet', () => {
   const abort = () => new AbortController().signal;
 

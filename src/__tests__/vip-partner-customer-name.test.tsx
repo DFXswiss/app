@@ -167,10 +167,11 @@ describe('PartnerCustomerOverview with customer names', () => {
     expect(names('0xabsent')).toEqual([]);
     expect(names('0xlong')).toEqual([`${LONG_NAME} ${LONG_NAME}`, LONG_ORGANIZATION]);
 
-    // The names stand in the customer cell of the collapsed row, between the address and the registration date.
-    const address = screen.getByText('0xfull', { selector: 'p' });
+    // The names stand in the customer cell of the collapsed row, between the address line (address and copy button)
+    // and the line with the ref and the registration date.
+    const addressLine = screen.getByText('0xfull', { selector: 'p' }).closest('div') as HTMLElement;
     const block = within(item('0xfull')).getByTestId('vip-partner-customer-name');
-    expect(address.nextElementSibling).toBe(block);
+    expect(addressLine.nextElementSibling).toBe(block);
     expect(block.nextElementSibling).toHaveTextContent('Registered on');
 
     // The names come with the list; nothing else is requested for them.

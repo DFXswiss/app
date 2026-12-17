@@ -446,12 +446,15 @@ with the switch off has it.
   `window.ethereum.providers`, else `window.ethereum`), several of them are chosen explicitly, the chosen one is kept in
   the memory of the tab for every later request of `useMetaMask` and chosen again after a reload only when it is the
   one wallet that shares the session address (`src/hooks/wallets/injected-provider.ts`, `injected-wallet-restore.hook.ts`;
-  when several could be, every request is refused until the user chooses), each phase ends by its deadline, and the
-  screen offers Cancel, Try again and Change wallet. The common connect path of every other wallet
+  when several could be, every request is refused until the user chooses; while that restore runs, the wallet flags and
+  events are those of `window.ethereum` and move to the restored wallet afterwards), each phase ends by its deadline, and
+  the screen offers Cancel, Try again and Change wallet. The common connect path of every other wallet
   (`src/components/home/connect-base.tsx`: Ledger, Trezor, BitBox, WalletConnect, DFX Taro, Phantom, the Tron wallets
   and the command line) bounds its account step, logout and login steps by their deadlines (the account step of
-  WalletConnect and DFX Taro ten minutes), ends the attempt on Back, a new connect or the closing screen so that no late
-  answer signs in, and shows Cancel under the signing hint. When it is off, the earlier MetaMask screen and the earlier
+  WalletConnect and DFX Taro ten minutes; that of Ledger, Trezor and BitBox, which ends with the user's choice of an
+  address on DFX's own screen, has no deadline, as before), ends the attempt on Back, a new connect or the closing
+  screen so that no late answer signs in, and shows Cancel under the signing hint. When it is off, the earlier
+  MetaMask screen and the earlier
   common path run unchanged, every request goes to `window.ethereum` and nothing searches for wallets after a reload.
   Neither position has a backend request of its own. `src/__tests__/connect-metamask.test.tsx`,
   `connect-base.test.tsx`, `metamask-calls.hook.test.ts` and `injected-wallet-restore.hook.test.tsx` test both
@@ -471,6 +474,12 @@ with the switch off has it.
 - `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
+- `walletNewEntry`: when it is on, `/wallet/new` (with or without `?invite=`) opens the welcome step of a new passkey
+  wallet at once, without a login or a passkey prompt before Create wallet, and asks first about a wallet already on the
+  device. When it is off, `/wallet/new` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`), no screen
+  or request runs for it, and `/wallet` is the same in both positions. Neither position has a backend request of its
+  own; `src/__tests__/app-routes.test.tsx`, `src/__tests__/connect-passkey-new-entry.test.tsx` and
+  `src/__tests__/wallet-entry.test.tsx` test both positions.
 - `walletReload` (a reload keeps the open passkey wallet, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)):
   when it is off, nothing is kept, `/wallet` starts no restore and loads nothing of the wallet for it, no request goes
   to `POST /v1/wallet/session/reload-secret`, and an entry an earlier build kept is removed at the start of the app;

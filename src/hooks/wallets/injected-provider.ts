@@ -25,10 +25,12 @@ export function pinInjectedWallet(wallet: InjectedWallet): void {
   pinned = wallet;
   restoring = undefined;
   isChoiceRequired = false;
+  moveStandInListeners();
 }
 
 export function unpinInjectedWallet(): void {
   pinned = undefined;
+  moveStandInListeners();
 }
 
 export function pinnedInjectedWallet(): InjectedWallet | undefined {
@@ -49,6 +51,7 @@ export function beginInjectedWalletRestore(result: Promise<RestoreResult>): void
       restoring = undefined;
       if (wallet === 'ambiguous') isChoiceRequired = true;
       else if (wallet && !pinned) pinned = wallet;
+      moveStandInListeners();
     },
     () => {
       if (restoring === result) restoring = undefined;
@@ -56,30 +59,70 @@ export function beginInjectedWalletRestore(result: Promise<RestoreResult>): void
   );
 }
 
-// Neither stand-in sends events: a listener added to it waits for nothing (the callers subscribe with `on` and
-// `removeListener` and expect both to exist).
-const noEvents = { on: () => undefined, removeListener: () => undefined };
+function legacyProvider(): Eip1193Provider | undefined {
+  return (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
+}
 
-const choiceRequiredProvider: Eip1193Provider = {
-  ...noEvents,
-  request: () => Promise.reject(new TranslatedError(WALLET_CHOICE_REQUIRED)),
-};
+// The listeners added to a stand-in. They hear the wallet the stand-in stands for: `window.ethereum` while the restore
+// runs, the wallet it or the user chose once there is one, and no wallet while only the user's choice can settle it
+// (the events of a wallet nobody chose are not passed on). They move along when that changes, so a subscription made
+// during the restore keeps hearing the session's wallet afterwards.
+type Listener = (...args: unknown[]) => void;
+const standInListeners: { event: string; listener: Listener }[] = [];
+let listenedTo: Eip1193Provider | undefined;
+
+function eventSource(): Eip1193Provider | undefined {
+  if (pinned) return pinned.provider;
+  if (isChoiceRequired) return undefined;
+  return legacyProvider();
+}
+
+function moveStandInListeners(): void {
+  const source = standInListeners.length ? eventSource() : undefined;
+  if (source === listenedTo) return;
+  standInListeners.forEach(({ event, listener }) => listenedTo?.removeListener?.(event, listener));
+  standInListeners.forEach(({ event, listener }) => source?.on?.(event, listener));
+  listenedTo = source;
+}
+
+// The wallet flags (isMetaMask, isRabby, ...) of a stand-in are those of `window.ethereum`: they say which wallet the
+// browser offers, as they did before the switch, while the requests wait for the session's wallet or are refused.
+function standIn(request: Eip1193Provider['request']): Eip1193Provider {
+  return new Proxy({} as Eip1193Provider, {
+    get(_target, key) {
+      if (key === 'request') return request;
+      if (key === 'on')
+        return (event: string, listener: Listener) => {
+          standInListeners.push({ event, listener });
+          if (listenedTo) listenedTo.on?.(event, listener);
+          else moveStandInListeners();
+        };
+      if (key === 'removeListener')
+        return (event: string, listener: Listener) => {
+          const index = standInListeners.findIndex((entry) => entry.event === event && entry.listener === listener);
+          if (index < 0) return;
+          standInListeners.splice(index, 1);
+          listenedTo?.removeListener?.(event, listener);
+          moveStandInListeners();
+        };
+      const legacy = legacyProvider() as unknown as Record<PropertyKey, unknown> | undefined;
+      return typeof key === 'string' && key.startsWith('is') ? legacy?.[key] : undefined;
+    },
+  });
+}
+
+const choiceRequiredProvider = standIn(() => Promise.reject(new TranslatedError(WALLET_CHOICE_REQUIRED)));
 
 // A request asked while the restore runs is sent once it has ended, to the wallet it chose or as refused.
-const waitingProvider: Eip1193Provider = {
-  ...noEvents,
-  request: (args) => {
-    const pending = restoring ?? Promise.resolve(undefined);
-    return pending.then(
-      () => injectedProvider()?.request(args) ?? Promise.reject(new Error('Provider not set or invalid')),
-      () => injectedProvider()?.request(args) ?? Promise.reject(new Error('Provider not set or invalid')),
-    );
-  },
-};
+const waitingProvider = standIn((args) => {
+  const pending = restoring ?? Promise.resolve(undefined);
+  const send = () => injectedProvider()?.request(args) ?? Promise.reject(new Error('Provider not set or invalid'));
+  return pending.then(send, send);
+});
 
 /** The provider every request to an injected wallet uses. */
 export function injectedProvider(): Eip1193Provider | undefined {
-  const legacy = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
+  const legacy = legacyProvider();
   if (!FeatureFlags.walletLoginResilience) return legacy;
   if (pinned) return pinned.provider;
   if (isChoiceRequired) return choiceRequiredProvider;
@@ -92,4 +135,7 @@ export function resetInjectedWallet(): void {
   pinned = undefined;
   restoring = undefined;
   isChoiceRequired = false;
+  standInListeners.forEach(({ event, listener }) => listenedTo?.removeListener?.(event, listener));
+  standInListeners.length = 0;
+  listenedTo = undefined;
 }

@@ -27,6 +27,18 @@ export const USER_PACED_DEADLINE = 600_000;
 // The wallets whose account step the user paces outside the app.
 export const USER_PACED_WALLETS: readonly WalletType[] = [WalletType.WALLET_CONNECT, WalletType.DFX_TARO];
 
+// The hardware wallets, whose account step ends with the user's choice of an address on DFX's own screen. No deadline
+// cuts that choice off (a timeout would leave the address list on screen with nothing waiting for it): the step stays
+// unbounded as before, and the user leaves it with Back, which ends the attempt, so its late answer changes nothing.
+export const ADDRESS_CHOICE_WALLETS: readonly WalletType[] = [
+  WalletType.LEDGER_BTC,
+  WalletType.LEDGER_ETH,
+  WalletType.TREZOR_BTC,
+  WalletType.TREZOR_ETH,
+  WalletType.BITBOX_BTC,
+  WalletType.BITBOX_ETH,
+];
+
 interface Props extends ConnectProps {
   isSupported: () => boolean | Promise<boolean>;
   fallback?: WalletType;
@@ -157,7 +169,8 @@ export function ConnectBase({
         : task();
     const isCurrent = () => isMounted.current && (!attempt || attempt.isActive);
 
-    await step(WalletLoginPhase.PERMISSION, () => getAccount(wallet, usedChain, activeWallet === wallet))
+    const accountTask = () => getAccount(wallet, usedChain, activeWallet === wallet);
+    await (ADDRESS_CHOICE_WALLETS.includes(wallet) ? accountTask() : step(WalletLoginPhase.PERMISSION, accountTask))
       .then((a) => (isCurrent() ? doLogin({ ...a, blockchain: usedChain }, step, attempt) : undefined))
       .then(() => {
         if (!isCurrent()) return;

@@ -1485,6 +1485,14 @@
     "Keep the wallet unlocked on this device for {{days}} days.": "Garder le wallet déverrouillé sur cet appareil pendant {{days}} jours.",
     "Enter the password of your e-mail wallet.": "Saisissez le mot de passe de votre wallet e-mail.",
     "Use e-mail and password instead": "Utiliser plutôt e-mail et mot de passe",
+    "Your wallet is open on this device": "Votre wallet est ouvert sur cet appareil",
+    "There is already a wallet on this device": "Il y a déjà un wallet sur cet appareil",
+    "You can open this wallet, or create a new wallet instead.": "Vous pouvez ouvrir ce wallet ou créer un nouveau wallet à la place.",
+    "Open my wallet": "Ouvrir mon wallet",
+    "Sign out of this wallet first": "D’abord se déconnecter de ce wallet",
+    "To create a new wallet, the wallet on this device is signed out first. It is not deleted: you open it again with its passkey or password, and its 12 recovery words stay under Settings → Export.": "Pour créer un nouveau wallet, le wallet de cet appareil est d’abord déconnecté. Il n’est pas supprimé : vous l’ouvrez à nouveau avec sa clé d’accès ou son mot de passe, et ses 12 mots de récupération restent sous Paramètres → Exportation.",
+    "Sign out and create a new wallet": "Se déconnecter et créer un nouveau wallet",
+    "A payment of this wallet is still being sent. Wait until it is done, then try again.": "Un paiement de ce wallet est encore en cours d’envoi. Attendez qu’il soit terminé, puis réessayez.",
     "E-mail and password": "E-mail et mot de passe",
     "Locks the wallet. Your e-mail address and password open it again.": "Verrouille le wallet. Votre adresse e-mail et votre mot de passe l'ouvrent à nouveau.",
     "Confirm the payment": "Confirmer le paiement",
@@ -2378,7 +2386,12 @@
     "Remove by address": "Supprimer par adresse",
     "Dismiss": "Masquer",
     "Manage by wallet address": "Gérer par adresse de wallet",
-    "Assign the onboarding fee to a customer wallet, or remove it again. You need the wallet address of the customer.": "Attribuez les frais d'onboarding au wallet d'un client ou supprimez-les. Vous avez besoin de l'adresse du wallet du client."
+    "Assign the onboarding fee to a customer wallet, or remove it again. You need the wallet address of the customer.": "Attribuez les frais d'onboarding au wallet d'un client ou supprimez-les. Vous avez besoin de l'adresse du wallet du client.",
+    "Charged {{count}} times": "Prélevés {{count}} fois",
+    "Managed via ref": "Gérés via le code de parrainage",
+    "Copy address": "Copier l'adresse",
+    "Address copied": "Adresse copiée",
+    "Wallet address": "Adresse du wallet"
   },
   "components/service-notice": {
     "All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.": "Toutes les fonctionnalités principales de DFX sont de nouveau disponibles. N'envoyez pas de tokens crypto aux adresses de dépôt que vous avez reçues de DFX avant le 18 novembre 2026.",
