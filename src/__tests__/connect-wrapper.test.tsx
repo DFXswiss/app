@@ -423,9 +423,10 @@ require(path);`,
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
     expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ kyc: walletKyc }));
     const onDone = jest.fn();
-    const flow = walletKyc({ returnTo: 'buy', onDone });
+    const setBack = jest.fn();
+    const flow = walletKyc({ returnTo: 'buy', onDone, setBack });
     expect(flow.type).toBe(WalletKyc);
-    expect(flow.props).toEqual({ returnTo: 'buy', onDone });
+    expect(flow.props).toEqual({ returnTo: 'buy', onDone, setBack });
   });
 
   it('hands the invite to the passkey connector for a link to another browser', async () => {

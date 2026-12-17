@@ -39,8 +39,16 @@ export function walletTrade(
 }
 
 // The KYC flow of the passkey wallet's own page /wallet/kyc, handed to the wallet from here for the same reason.
-export function walletKyc({ returnTo, onDone }: { returnTo: WalletPage; onDone: () => void }): JSX.Element {
-  return <WalletKyc returnTo={returnTo} onDone={onDone} />;
+export function walletKyc({
+  returnTo,
+  onDone,
+  setBack,
+}: {
+  returnTo: WalletPage;
+  onDone: () => void;
+  setBack: (handler: (() => void) | undefined) => void;
+}): JSX.Element {
+  return <WalletKyc returnTo={returnTo} onDone={onDone} setBack={setBack} />;
 }
 
 export function ConnectWrapper(props: ConnectProps): JSX.Element {

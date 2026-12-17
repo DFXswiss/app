@@ -706,6 +706,16 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
     !wallet,
   );
 
+  // On the wallet's page the same way back goes to the wallet page's Back, which takes it before it leaves the page.
+  const innerBack = Boolean(stepInProgress || showLinkHint || consentClient);
+  const handleBackRef = useRef(handleBack);
+  handleBackRef.current = handleBack;
+  useEffect(() => {
+    if (!wallet) return;
+    wallet.setBack(innerBack ? () => handleBackRef.current() : undefined);
+    return () => wallet.setBack(undefined);
+  }, [innerBack]);
+
   // The limit request after the last step is a support issue of the main app; the wallet's page offers none.
   const onLimitIncrease = canContinue && !(wallet && allStepsCompleted) ? onContinue : undefined;
 

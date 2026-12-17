@@ -2839,19 +2839,50 @@ describe('PasskeyDesk', () => {
   // /wallet/kyc (switch walletKyc): the app's KYC flow, framed by the wallet like the trade forms.
   describe('the KYC page', () => {
     const mockKycCalls = jest.fn();
-    function mockKycSlot(actions: { returnTo: string; onDone: () => void }): JSX.Element {
+    const mockInnerBack = jest.fn();
+    function mockKycSlot(actions: {
+      returnTo: string;
+      onDone: () => void;
+      setBack: (handler: (() => void) | undefined) => void;
+    }): JSX.Element {
       mockKycCalls(actions);
       return (
         <div data-testid="wallet-kyc">
           <button type="button" onClick={actions.onDone}>
             Verification done
           </button>
+          <button type="button" onClick={() => actions.setBack(mockInnerBack)}>
+            Open a step
+          </button>
+          <button type="button" onClick={() => actions.setBack(undefined)}>
+            Show the overview
+          </button>
         </div>
       );
     }
     const tradePages = FeatureFlags.walletTradePages;
 
-    beforeEach(() => mockKycCalls.mockReset());
+    beforeEach(() => {
+      mockKycCalls.mockReset();
+      mockInnerBack.mockReset();
+    });
+
+    it('takes the inner way back of the flow before it leaves the page', async () => {
+      mockOwnSession = true;
+      open();
+      await renderDesk({ kyc: mockKycSlot }, '/wallet/kyc?return=buy');
+      const kyc = page('Verify identity');
+      await click('Open a step', kyc);
+      await click('Back', page('Verify identity'));
+      expect(mockInnerBack).toHaveBeenCalledTimes(1);
+      expect(pathname()).toBe('/wallet/kyc');
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      await click('Show the overview', page('Verify identity'));
+      await click('Back', page('Verify identity'));
+      expect(mockInnerBack).toHaveBeenCalledTimes(1);
+      expect(pathname()).toBe('/wallet/buy');
+    });
     afterEach(() => {
       FeatureFlags.walletTradePages = tradePages;
     });

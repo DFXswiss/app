@@ -184,9 +184,12 @@ export type WalletTradeSlot = (page: TradePage, actions: WalletTradeActions) => 
 // folder (`kyc`), because it runs on the DFX API. It shows once the DFX session is the wallet's own, like a trade page.
 // returnTo: the wallet page that opened it (walletKycReturn), which the confirmation mail returns to as well. onDone:
 // the verification is complete, back to that page.
+// setBack: the flow names the way back of its own inner view (a step, the mail hint, the consent), which the page's
+// Back takes before it leaves the page; undefined when the flow shows its overview.
 export interface WalletKycActions {
   returnTo: WalletPage;
   onDone: () => void;
+  setBack: (handler: (() => void) | undefined) => void;
 }
 export type WalletKycSlot = (actions: WalletKycActions) => JSX.Element;
 
@@ -561,6 +564,11 @@ export default function PasskeyDesk({
   const currentPage = useRef(page);
   // The sign-in a trade page started on its own for this page and passkey; a tile click is not recorded.
   const pageAttempt = useRef<string | undefined>(undefined);
+  // The way back of the KYC flow's inner view (WalletKycActions.setBack); the setter keeps its identity.
+  const kycBack = useRef<(() => void) | undefined>(undefined);
+  const setKycBack = useRef((handler: (() => void) | undefined) => {
+    kycBack.current = handler;
+  }).current;
   // The buy or sell form of a trade page runs a payment (reported by the form through onBusy).
   const [tradeBusy, setTradeBusy] = useState(false);
   // The trade page whose form held the wallet during this visit of it: it shows that payment's result until it is left.
@@ -1765,7 +1773,11 @@ export default function PasskeyDesk({
   // flow in the same way (see WalletKycSlot).
   function tradePage(current: DfxPage): JSX.Element {
     if (current === 'kyc' && ownDfx && open) {
-      return kyc ? kyc({ returnTo: walletKycReturn(location.search), onDone: () => leavePage('kyc') }) : <></>;
+      return kyc ? (
+        kyc({ returnTo: walletKycReturn(location.search), onDone: () => leavePage('kyc'), setBack: setKycBack })
+      ) : (
+        <></>
+      );
     }
     // ownDfx needs the open wallet's keys; `open` is checked again because this hoisted function is not narrowed.
     // With the switch walletTradePages off the page shows no form: it hands off to /buy or /sell after its sign-in.
@@ -1929,7 +1941,8 @@ export default function PasskeyDesk({
           heading={receiveStage ? t('Receive') : undefined}
           busy={busy || sendBusy}
           fit={receiveStage}
-          onBack={() => leavePage(current)}
+          // On the KYC page Back first leaves the flow's inner view (a step, the mail hint), as on the app's /kyc.
+          onBack={() => (current === 'kyc' && kycBack.current ? kycBack.current() : leavePage(current))}
         >
           {subpage(current)}
         </PasskeyWalletPage>

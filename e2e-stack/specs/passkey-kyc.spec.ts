@@ -38,18 +38,23 @@
  * - the two-factor step: no customer account of the harness is asked for it on the KYC path.
  */
 
+import { lookup } from 'node:dns/promises';
+import { isIPv4 } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import type { Page, Request } from '@playwright/test';
 import {
   decryptPii,
   expect,
   isolateFromExternalHosts,
+  queryOne,
   required,
   test,
   testEmail,
   waitForMatchingRow,
   waitForRow,
+  withDb,
 } from './fixtures';
-import { cleanupCreatedData, createUser } from './fixtures/factories';
+import { cleanupCreatedData, createKycStep, createUser, ensurePersonalDataComplete } from './fixtures/factories';
 import {
   backToDesk,
   installPrfAuthenticator,
@@ -120,6 +125,160 @@ async function openKyc(page: Page, kind: Kind): Promise<void> {
   await expect(walletPage(page, TITLE).getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
 }
 
+/**
+ * A new wallet of `kind` on the loc build, open on the desk: its DFX login address (index 0) and the page's origin. A
+ * password account follows the password wallet on both sides first (passwordWalletOn); undefined ends the case there.
+ * The page needs the switch walletKyc, which the harness builds on (test.json); its position off is proven by
+ * app-routes.test.tsx ("wallet KYC route"), since no harness build has it off.
+ */
+async function openNewWallet(
+  page: Page,
+  kind: Kind,
+  name: string,
+): Promise<{ address: string; origin: string } | undefined> {
+  await setWalletApiReachable(true);
+  if (kind === 'password' && !(await passwordWalletOn(page, `${name} password switched off`, 'loc'))) return undefined;
+  expect(switchOn('walletKyc'), 'the harness builds the switch walletKyc on').toBe(true);
+  await installPrfAuthenticator(page, { prf: kind === 'prf' });
+  await openWallet(page);
+  if (kind === 'prf') await registerWallet(page, `${name} wallet`);
+  else await registerPasswordWallet(page, `${name} password wallet`, PASSWORD);
+  // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
+  const address = await openReceiveAddress(page);
+  await backToDesk(page, 'Receive');
+  return { address, origin: new URL(page.url()).origin };
+}
+
+/** The DFX account the wallet's first DFX sign-in on /wallet/kyc created, and its KYC code. */
+async function walletAccount(page: Page, kind: Kind, address: string): Promise<{ userDataId: number; kycHash: string }> {
+  const signIns = recordSignIns(page);
+  await openKyc(page, kind);
+  await expect.poll(() => signIns.length, { timeout: 60_000 }).toBeGreaterThan(0);
+  const user = required(
+    await waitForRow<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1 LIMIT 1`,
+      [address],
+      20000,
+    ),
+    'the DFX account of the wallet address',
+  );
+  const row = required(
+    await queryOne<{ kycHash: string }>(`SELECT "kycHash" AS "kycHash" FROM user_data WHERE id = $1`, [
+      user.userDataId,
+    ]),
+    'the KYC code of the wallet account',
+  );
+  return { userDataId: user.userDataId, kycHash: row.kycHash };
+}
+
+async function completedStep(userDataId: number, name: string, extra: { type?: string; result?: string } = {}) {
+  const existing = await queryOne<{ id: number }>(
+    `SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = $2 ORDER BY id LIMIT 1`,
+    [userDataId, name],
+  );
+  if (existing) {
+    await withDb((client) =>
+      client.query(`UPDATE kyc_step SET status = 'Completed', result = COALESCE($2, result) WHERE id = $1`, [
+        existing.id,
+        extra.result ?? null,
+      ]),
+    );
+    return;
+  }
+  await createKycStep(userDataId, { name, status: 'Completed', sequenceNumber: 0, ...extra });
+}
+
+/**
+ * The starting state of the steps after the identification, as kyc-continue-race.spec.ts plants it: the wallet account
+ * with a mail, complete personal data, KYC level 30, its contact, personal, nationality and identification steps
+ * completed and a trade approval (no recommendation step), so the next step the API starts is the financial data.
+ */
+async function plantIdentDone(userDataId: number): Promise<void> {
+  await ensurePersonalDataComplete(userDataId, { country: 'CH' });
+  await withDb((client) =>
+    client.query(
+      `UPDATE user_data SET mail = $2, "kycLevel" = 30, "tradeApprovalDate" = NOW() WHERE id = $1`,
+      [userDataId, testEmail('wallet-kyc-financial')],
+    ),
+  );
+  await completedStep(userDataId, 'ContactData');
+  await completedStep(userDataId, 'PersonalData');
+  await completedStep(userDataId, 'NationalityData', { result: JSON.stringify({ nationality: { symbol: 'CH' } }) });
+  await completedStep(userDataId, 'Ident', { type: 'SumsubAuto' });
+}
+
+/**
+ * The IPs the API may know the browser's requests by: the addresses of this container (the browser runs in it; the
+ * step URLs reach the API through its local forwarder) and of front-api and the proxy (the API base of the app), in case
+ * the API does not take the client address from their forwarding headers.
+ */
+async function browserIps(): Promise<string[]> {
+  const own = Object.values(networkInterfaces())
+    .flatMap((list) => list ?? [])
+    .map((entry) => entry.address);
+  const hops: string[] = [];
+  for (const host of ['front-api', 'proxy']) {
+    const found = await lookup(host, { all: true }).catch(() => []);
+    hops.push(...found.map((entry) => entry.address));
+  }
+  const ips = [...own, ...hops];
+  return [...new Set([...ips, ...ips.filter((ip) => isIPv4(ip)).map((ip) => `::ffff:${ip}`)])];
+}
+
+/** A strict two-factor log for those IPs, which the API asks for before it continues into the financial data. */
+async function markStrictTfa(userDataId: number): Promise<void> {
+  const ips = await browserIps();
+  await withDb(async (client) => {
+    for (const ip of ips) {
+      await client.query(
+        `INSERT INTO kyc_log (type, comment, "userDataId", "ipAddress", created, updated)
+         VALUES ('TfaLog', 'Strict (App)', $1, $2, NOW(), NOW())`,
+        [userDataId, ip],
+      );
+    }
+  });
+}
+
+type FinancialQuestion = {
+  key: string;
+  type: string;
+  options?: { key: string }[];
+  conditions?: { question: string; response: string }[];
+};
+
+/**
+ * Starts the financial data step with the API (PUT /v2/kyc with the account's KYC code) and answers every question
+ * except the change notice through its step URL, so the page shows that notice as the last open question.
+ */
+async function answerAllButNotice(kycHash: string): Promise<void> {
+  const headers = { Accept: 'application/json', 'Content-Type': 'application/json', 'x-kyc-code': kycHash };
+  const started = await fetch(`${apiBase()}/v2/kyc`, { method: 'PUT', headers });
+  expect(started.ok, `PUT /v2/kyc answered ${started.status}`).toBe(true);
+  const session = (await started.json()) as { currentStep?: { name: string; session?: { url: string } } };
+  expect(session.currentStep?.name).toBe('FinancialData');
+  const stepUrl = new URL(required(session.currentStep?.session?.url, 'the URL of the financial data step'));
+  const path = `${apiBase()}${stepUrl.pathname}`;
+  const read = await fetch(`${path}?lang=EN`, { headers });
+  expect(read.ok, `GET of the financial data answered ${read.status}`).toBe(true);
+  const { questions } = (await read.json()) as { questions: FinancialQuestion[] };
+  expect(questions.map((question) => question.key)).toContain('notification_of_changes');
+  const responses: { key: string; value: string }[] = [];
+  for (const question of questions) {
+    if (question.key === 'notification_of_changes') continue;
+    const shown =
+      !question.conditions?.length ||
+      question.conditions.some((c) => responses.some((r) => r.key === c.question && r.value === c.response));
+    if (!shown) continue;
+    responses.push({ key: question.key, value: question.options?.length ? question.options[0].key : 'E2E' });
+  }
+  const saved = await fetch(path, { method: 'PUT', headers, body: JSON.stringify({ responses }) });
+  expect(saved.ok, `PUT of the financial data answered ${saved.status}`).toBe(true);
+}
+
+function apiBase(): string {
+  return process.env.E2E_API_URL ?? 'http://api:3000';
+}
+
 test.describe('Identity verification inside the passkey wallet', () => {
   test.afterEach(async () => {
     await cleanupCreatedData();
@@ -132,24 +291,9 @@ test.describe('Identity verification inside the passkey wallet', () => {
     }) => {
       test.setTimeout(420_000);
       await setWalletApiReachable(true);
-      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E kyc password switched off', 'loc'))) return;
-      const pageOn = switchOn('walletKyc');
-      await installPrfAuthenticator(page, { prf: kind === 'prf' });
-      await openWallet(page);
-      if (kind === 'prf') await registerWallet(page, 'E2E kyc wallet');
-      else await registerPasswordWallet(page, 'E2E kyc password wallet', PASSWORD);
-      // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
-      const address = await openReceiveAddress(page);
-      await backToDesk(page, 'Receive');
-      const origin = new URL(page.url()).origin;
-
-      if (!pageOn) {
-        // walletKyc off: the route answers like a path the app does not know.
-        await page.goto(`${origin}/wallet/kyc?return=buy&lang=en`);
-        await expect(page.getByText(/not found|404/i).first()).toBeVisible({ timeout: 30_000 });
-        await expect(walletPage(page, TITLE)).toHaveCount(0);
-        return;
-      }
+      const opened = await openNewWallet(page, kind, 'E2E kyc');
+      if (!opened) return;
+      const { address, origin } = opened;
 
       const signIns = recordSignIns(page);
       await openKyc(page, kind);
@@ -240,6 +384,72 @@ test.describe('Identity verification inside the passkey wallet', () => {
       await expect(page).toHaveURL(/\/wallet\/kyc\?return=buy/);
       await merged.getByRole('button', { name: 'Continue' }).click();
       await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 30_000 });
+      expect(new URL(page.url()).searchParams.has('return')).toBe(false);
+    });
+
+    // The API asks for a strict two-factor log before it continues into the financial data (kyc-continue-race.spec.ts).
+    // The wallet offers no two-factor page: the page says so in place and leads nowhere into the main app.
+    test(`${kind}: after the identification the step that needs two-factor authentication shows the hint, without /2fa`, async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      const opened = await openNewWallet(page, kind, 'E2E kyc tfa');
+      if (!opened) return;
+      const account = await walletAccount(page, kind, opened.address);
+      await plantIdentDone(account.userDataId);
+      await openKyc(page, kind);
+      const kyc = walletPage(page, TITLE);
+      await kyc.getByRole('button', { name: 'Continue' }).click({ timeout: 30_000 });
+      await expect(kyc.getByTestId('wallet-kyc-tfa')).toBeVisible({ timeout: 30_000 });
+      await expect(page).toHaveURL(/\/wallet\/kyc\?return=buy/);
+      expect(new URL(page.url()).pathname).not.toBe('/2fa');
+      // nothing was started past the two-factor check
+      expect(
+        await queryOne<{ id: number }>(`SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'FinancialData'`, [
+          account.userDataId,
+        ]),
+      ).toBeUndefined();
+      await kyc.getByRole('button', { name: 'Back' }).click();
+      await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 30_000 });
+    });
+
+    // The last open step done on the page: the financial data with its change notice as plain text; the API completes
+    // the step, the page returns by itself to the page that opened it.
+    test(`${kind}: the last open step done on /wallet/kyc completes it and returns to /wallet/buy by itself`, async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      const opened = await openNewWallet(page, kind, 'E2E kyc last step');
+      if (!opened) return;
+      const account = await walletAccount(page, kind, opened.address);
+      await plantIdentDone(account.userDataId);
+      await markStrictTfa(account.userDataId);
+      await answerAllButNotice(account.kycHash);
+
+      await openKyc(page, kind);
+      const kyc = walletPage(page, TITLE);
+      await kyc.getByRole('button', { name: 'Continue' }).click({ timeout: 30_000 });
+      const notice = kyc.getByText(/app\.dfx\.swiss\/support\/issue/);
+      await expect(notice).toBeVisible({ timeout: 30_000 });
+      // the change notice names the support page as text only: no link into the main app
+      await expect(kyc.getByRole('link')).toHaveCount(0);
+      await expect(kyc.locator('a[href*="support"]')).toHaveCount(0);
+
+      // Back inside the step returns to the overview of the page, not out of it
+      await kyc.getByRole('button', { name: 'Back' }).click();
+      await expect(kyc.getByRole('button', { name: 'Continue' })).toBeVisible({ timeout: 30_000 });
+      await expect(page).toHaveURL(/\/wallet\/kyc\?return=buy/);
+      await kyc.getByRole('button', { name: 'Continue' }).click();
+      await expect(notice).toBeVisible({ timeout: 30_000 });
+
+      await notice.click();
+      await kyc.getByRole('button', { name: 'Next' }).click();
+      await waitForRow(
+        `SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'FinancialData' AND status IN ('Completed', 'InReview') LIMIT 1`,
+        [account.userDataId],
+        30000,
+      );
+      await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
       expect(new URL(page.url()).searchParams.has('return')).toBe(false);
     });
   }

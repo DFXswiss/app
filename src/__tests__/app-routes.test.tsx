@@ -285,6 +285,45 @@ describe('App routes', () => {
     });
   });
 
+  describe('wallet KYC route (switch walletKyc)', () => {
+    const original = FeatureFlags.walletKyc;
+
+    afterEach(() => {
+      FeatureFlags.walletKyc = original;
+    });
+
+    function loadKycRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/kyc').loader as (args: LoaderFunctionArgs) => unknown;
+      const url = 'https://app.example/wallet/kyc?return=buy';
+      return loader({
+        request: new Request(url),
+        url: new URL(url),
+        params: {},
+        pattern: 'wallet/kyc',
+        context: undefined,
+      });
+    }
+
+    it('opens /wallet/kyc while the switch is on', () => {
+      FeatureFlags.walletKyc = true;
+
+      expect(loadKycRoute()).toBeNull();
+    });
+
+    it('answers /wallet/kyc like an unknown path while the switch is off', () => {
+      FeatureFlags.walletKyc = false;
+      let thrown: unknown;
+      try {
+        loadKycRoute();
+      } catch (caught) {
+        thrown = caught;
+      }
+
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
   describe('hardware-key gate', () => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { HardwareKeyGate } = require('../components/hardware-key/hardware-key-gate');

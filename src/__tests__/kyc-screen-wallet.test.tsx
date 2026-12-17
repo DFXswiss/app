@@ -366,6 +366,12 @@ afterEach(() => {
 // The KYC flow on the passkey wallet's page /wallet/kyc (wallet-kyc.tsx): the same flow as /kyc, inside the wallet.
 const REDIRECT_URI = 'https://app.example/wallet/kyc?return=buy';
 const mockOnDone = jest.fn();
+// The wallet page's Back registration: the last handler the flow named, as the desk keeps it.
+const mockSetBack = jest.fn();
+function registeredBack(): (() => void) | undefined {
+  const calls = mockSetBack.mock.calls;
+  return calls.length ? (calls[calls.length - 1][0] as (() => void) | undefined) : undefined;
+}
 
 function walletTree(path: Entry) {
   return (
@@ -375,7 +381,7 @@ function walletTree(path: Entry) {
           path="*"
           element={
             <>
-              <KycScreen wallet={{ redirectUri: REDIRECT_URI, onDone: mockOnDone }} />
+              <KycScreen wallet={{ redirectUri: REDIRECT_URI, onDone: mockOnDone, setBack: mockSetBack }} />
             </>
           }
         />
@@ -489,6 +495,43 @@ describe('KycScreen on the wallet page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(mockOnDone).toHaveBeenCalledTimes(1);
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('names its inner way back to the wallet page: a step and the mail hint go back to the overview', async () => {
+    await walletOverview(info({ kycSteps: [step('ContactData', { status: 'NotStarted' })] }));
+    // the overview has no inner way back: the wallet page's Back leaves the page
+    expect(registeredBack()).toBeUndefined();
+
+    mockContinueKyc.mockResolvedValueOnce(session(step('ContactData')));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await screen.findByTestId('field-mail', undefined, { timeout: 10000 });
+    const back = registeredBack();
+    expect(back).toBeDefined();
+    await act(async () => back?.());
+    expect(await screen.findByTestId('kyc-status', undefined, { timeout: 10000 })).toBeInTheDocument();
+    expect(registeredBack()).toBeUndefined();
+
+    // the mail hint: its way back reads the state again in place
+    mockContinueKyc.mockResolvedValueOnce(session(step('ContactData')));
+    mockKyc.setContactData.mockResolvedValueOnce({ status: 'Failed', reason: 'AccountMergeRequested' });
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    fireEvent.submit((await screen.findByTestId('field-mail')).closest('form') as HTMLFormElement);
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+    await screen.findByText(/We have just sent you an email/, undefined, { timeout: 10000 });
+    const reads = mockGetKycInfo.mock.calls.length;
+    await act(async () => registeredBack()?.());
+    await waitFor(() => expect(mockGetKycInfo.mock.calls.length).toBeGreaterThan(reads));
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('removes its inner way back when it leaves the wallet page', async () => {
+    mockStartStep.mockResolvedValueOnce(session(step('ContactData')));
+    const view = render(walletTree('/wallet/kyc?return=buy&step=ContactData'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start' }, { timeout: 10000 }));
+    await screen.findByTestId('field-mail', undefined, { timeout: 10000 });
+    expect(registeredBack()).toBeDefined();
+    view.unmount();
+    expect(registeredBack()).toBeUndefined();
   });
 
   it('keeps the limit increase while steps are open', async () => {
