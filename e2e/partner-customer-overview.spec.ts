@@ -405,7 +405,13 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
       await expect(page.getByRole('button', { name: 'Show more', exact: true })).toBeVisible();
       // The table and the cards are one list: every customer once, whatever the width.
       await expect(page.getByTestId('partner-customer')).toHaveCount(4);
-      if (viewport === 'desktop') await expectActionsBesideValues(page);
+      if (viewport === 'desktop') {
+        await expectActionsBesideValues(page);
+        // The longest English fee state stays one line in its pill (a text-xs line is about 16 px, the pill 20 px).
+        const badge = await page.getByText('Assigned, not yet charged', { exact: true }).boundingBox();
+        if (!badge) throw new Error('the badge of the assigned fee is not shown');
+        expect(badge.height).toBeLessThan(26);
+      }
       // Nothing is wider than the page.
       const overflow = await page.locator('.dfx-wallet-scroll').evaluate((node) => node.scrollWidth - node.clientWidth);
       expect(overflow).toBeLessThanOrEqual(0);
@@ -417,26 +423,32 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
   }
 
   // Italian has the longest action labels ("Assegna commissione", "Rimuovi commissione"): at the smallest table width
-  // and on a wide desktop they wrap inside their column instead of covering the Bonus and Commission values.
-  for (const width of [1024, 1280]) {
-    test(`1b. the row actions stay inside their column in Italian (${width} px)`, async ({ page }) => {
-      const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
+  // and on a wide desktop they wrap inside their column instead of covering the Bonus and Commission values. The
+  // browser speaks Italian too: a visit language other than the browser's can leave texts in the browser language
+  // (#2212), which would make this case depend on timing.
+  test.describe('in Italian', () => {
+    test.use({ locale: 'it-IT' });
 
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(`/partner/onboarding-fee?session=${jwt()}&lang=it`);
-      await page.waitForLoadState('networkidle');
-      await expect(page.getByRole('button', { name: 'Assegna commissione', exact: true }).first()).toBeVisible({
-        timeout: 20000,
+    for (const width of [1024, 1280]) {
+      test(`1b. the row actions stay inside their column (${width} px)`, async ({ page }) => {
+        const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
+
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto(`/partner/onboarding-fee?session=${jwt()}&lang=it`);
+        await page.waitForLoadState('networkidle');
+        await expect(page.getByRole('button', { name: 'Assegna commissione', exact: true }).first()).toBeVisible({
+          timeout: 20000,
+        });
+        await expect(page.getByRole('button', { name: 'Rimuovi commissione', exact: true }).first()).toBeVisible();
+
+        await expectActionsBesideValues(page);
+        if (width === 1024)
+          await expectRegionScreenshot(page, overview(page), 'partner-onboarding-fee-20-row-actions-it-1024.png');
+
+        expect(api.unexpectedRequests).toEqual([]);
       });
-      await expect(page.getByRole('button', { name: 'Rimuovi commissione', exact: true }).first()).toBeVisible();
-
-      await expectActionsBesideValues(page);
-      if (width === 1024)
-        await expectRegionScreenshot(page, overview(page), 'partner-onboarding-fee-20-row-actions-it-1024.png');
-
-      expect(api.unexpectedRequests).toEqual([]);
-    });
-  }
+    }
+  });
 
   test('2. the details of a customer and the search', async ({ page }) => {
     const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
