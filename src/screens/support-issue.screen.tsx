@@ -232,8 +232,8 @@ export default function SupportIssueScreen(): JSX.Element {
     setIsKycComplete(limitIncreaseAvailable);
   }, [user, selectedType]);
 
-  // Only the account's own ticket waits for the mail the API asks for; a ticket about a quote or a transaction keeps
-  // its own path, as before.
+  // Only the account's own ticket waits for the mail the API asks for; a ticket about a quote or a transaction goes
+  // its own path.
   useEffect(() => {
     if (!isQuotePath && isLoggedIn && !isUserLoading && ticketNeedsMail) {
       navigate('/account/mail', { setRedirect: true });

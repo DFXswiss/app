@@ -1155,7 +1155,7 @@ describe('SupportIssueScreen mail gate', () => {
   });
 
   // The API decides the mail gate (capability createSupportTicket); the account's mail field and KYC level decide
-  // nothing in the app any more.
+  // nothing in the app.
   it('follows the API, not the mail field: a user with mail the API asks a mail for is sent to /account/mail', () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
     mockUseUserContext.mockReturnValue({
@@ -1168,7 +1168,7 @@ describe('SupportIssueScreen mail gate', () => {
     expect(screen.queryByText('Issue type', { selector: 'label' })).not.toBeInTheDocument();
   });
 
-  // Intended change: the app no longer sends an account below KYC level 10 to /contact. The API accepts a ticket of
+  // The ticket form is open to every account the API allows a ticket for, whatever its KYC level. The API accepts a ticket of
   // every account with a mail (support-issue.service), so a rejected or terminated account with a mail reaches the
   // ticket form instead of a KYC step it cannot complete.
   it.each([

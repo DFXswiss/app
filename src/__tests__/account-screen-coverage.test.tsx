@@ -489,7 +489,7 @@ describe('layout states', () => {
     expect(screen.queryByText('Recommendations')).toBeNull();
   });
 
-  // The app holds no KYC threshold any more: the level alone shows nothing, and an API without the capability hides
+  // The section follows the capability only: the level alone shows nothing, and an API without the capability hides
   // the section (it would refuse the recommendation anyway).
   it('does not render recommendations from the KYC level alone', async () => {
     mockUserState = { user: makeUser({ kyc: { level: 50 } }), isUserLoading: false, userAddresses: [] };
