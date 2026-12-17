@@ -98,7 +98,10 @@ test.describe('wallet login metrics', () => {
 
     const response = await answered;
     expect(response.status()).toBe(204);
-    expect(JSON.parse(response.request().postData() ?? '{}')).toMatchObject({ outcome: 'rejected', phase: 'permission' });
+    expect(JSON.parse(response.request().postData() ?? '{}')).toMatchObject({
+      outcome: 'rejected',
+      phase: 'permission',
+    });
     await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
   });
 });

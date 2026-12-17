@@ -600,7 +600,13 @@ describe('ConnectBase with walletLoginResilience', () => {
   // the login of the wallet context, as it runs its steps: the challenge, then the signature, then the sign-in
   function loginRunsSteps(auth: () => Promise<unknown> = () => Promise.resolve('token')) {
     mockLogin.mockImplementation(
-      async (_w: string, address: string, _c: string, sign: (a: string, m: string) => Promise<string>, ...rest: unknown[]) => {
+      async (
+        _w: string,
+        address: string,
+        _c: string,
+        sign: (a: string, m: string) => Promise<string>,
+        ...rest: unknown[]
+      ) => {
         const steps = rest[3] as Steps;
         await steps.run('challenge', () => Promise.resolve());
         await steps.run('signing', () => sign(address, 'message'));
@@ -647,7 +653,9 @@ describe('ConnectBase with walletLoginResilience', () => {
     expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
     await advance(1);
 
-    expect(screen.getByText('error: Your wallet did not answer in time. Check your wallet and try again.')).toBeInTheDocument();
+    expect(
+      screen.getByText('error: Your wallet did not answer in time. Check your wallet and try again.'),
+    ).toBeInTheDocument();
     await act(async () => late.resolve({ address: '0xabc' }));
     expect(mockLogout).not.toHaveBeenCalled();
     expect(mockLogin).not.toHaveBeenCalled();
@@ -666,7 +674,9 @@ describe('ConnectBase with walletLoginResilience', () => {
     expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
     await advance(USER_PACED_DEADLINE - 120_000);
 
-    expect(screen.getByText('error: Your wallet did not answer in time. Check your wallet and try again.')).toBeInTheDocument();
+    expect(
+      screen.getByText('error: Your wallet did not answer in time. Check your wallet and try again.'),
+    ).toBeInTheDocument();
   });
 
   it('ends a logout that never answers by its deadline', async () => {
@@ -697,7 +707,9 @@ describe('ConnectBase with walletLoginResilience', () => {
     await advance(120_000);
     await advance(600_000);
 
-    expect(screen.getByText('error: Your wallet did not answer in time. Check your wallet and try again.')).toBeInTheDocument();
+    expect(
+      screen.getByText('error: Your wallet did not answer in time. Check your wallet and try again.'),
+    ).toBeInTheDocument();
     expect(mockSignMessage).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('sign hint')).toBeInTheDocument();
   });
@@ -706,10 +718,18 @@ describe('ConnectBase with walletLoginResilience', () => {
     const signature = deferred<string>();
     mockSignMessage.mockReturnValue(signature.promise);
     let steps: Steps | undefined;
-    mockLogin.mockImplementation(async (_w: string, address: string, _c: string, sign: (a: string, m: string) => Promise<string>, ...rest: unknown[]) => {
-      steps = rest[3] as Steps;
-      await steps.run('signing', () => sign(address, 'message'));
-    });
+    mockLogin.mockImplementation(
+      async (
+        _w: string,
+        address: string,
+        _c: string,
+        sign: (a: string, m: string) => Promise<string>,
+        ...rest: unknown[]
+      ) => {
+        steps = rest[3] as Steps;
+        await steps.run('signing', () => sign(address, 'message'));
+      },
+    );
     await renderReady();
 
     act(() => {
@@ -800,7 +820,9 @@ describe('ConnectBase with walletLoginResilience', () => {
       window.dispatchEvent(new Event('offline'));
     });
 
-    expect(await screen.findByText('error: You are offline. Check your internet connection and try again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('error: You are offline. Check your internet connection and try again.'),
+    ).toBeInTheDocument();
   });
 
   it('keeps the wallet-specific answers: a rejection goes back, a switch of the wallet switches, a text shows', async () => {
@@ -849,7 +871,8 @@ describe('ConnectBase with walletLoginResilience', () => {
 });
 
 describe('boundedErrorText', () => {
-  const text = (kind: WalletLoginErrorKind, phase: WalletLoginPhase) => boundedErrorText(new WalletLoginError(kind, phase));
+  const text = (kind: WalletLoginErrorKind, phase: WalletLoginPhase) =>
+    boundedErrorText(new WalletLoginError(kind, phase));
 
   it('explains a deadline by the side that did not answer, the loss of the network and an expiry, nothing else', () => {
     expect(text(WalletLoginErrorKind.TIMEOUT, WalletLoginPhase.SIGNING)).toContain('Your wallet did not answer');
