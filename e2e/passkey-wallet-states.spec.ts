@@ -3120,6 +3120,25 @@ for (const [suffix, size] of [
       await shot(page, `passkey-referral-no-code${suffix}.png`);
     });
 
+    test('shows the page with invitations and no requests', async ({ page }) => {
+      const referral = await openReferral(page, size, { recommendations: REFERRAL_INVITATIONS });
+      await expect(referral.getByRole('heading', { name: 'Your Invitations' })).toBeVisible();
+      await expect(referral.getByRole('heading', { name: 'Pending Requests' })).toHaveCount(0);
+      await expect(referral.getByText('Referral commission')).toBeVisible();
+      await shot(page, `passkey-referral-no-requests${suffix}.png`);
+    });
+
+    test('shows the requests first on a page without ref code', async ({ page }) => {
+      const referral = await openReferral(page, size, {
+        code: false,
+        recommendations: [REFERRAL_REQUEST, ...REFERRAL_INVITATIONS],
+      });
+      await expect(referral.getByRole('heading', { name: 'Pending Requests' })).toBeVisible();
+      await expect(referral.getByText('Referral link')).toHaveCount(0);
+      await expect(referral.getByRole('button', { name: 'Create Invitation' })).toBeVisible();
+      await shot(page, `passkey-referral-no-code-requests${suffix}.png`);
+    });
+
     test('shows the referral group alone for a ref code below KYC level 50', async ({ page }) => {
       const referral = await openReferral(page, size, { level: 20 });
       await expect(referral.getByText('Referral commission')).toBeVisible();

@@ -3042,6 +3042,30 @@
       "description": "/wallet/referral without ref code and requests: Create Invitation first, at the distance of a first group, then the invitations (desktop)"
     },
     {
+      "id": "referral-no-requests",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-requests",
+      "description": "/wallet/referral with a ref code and invitations but no requests: Referral, Create Invitation, then the invitations (390 px)"
+    },
+    {
+      "id": "referral-no-requests-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-requests-desktop",
+      "description": "/wallet/referral with a ref code and invitations but no requests: Referral, Create Invitation, then the invitations (desktop)"
+    },
+    {
+      "id": "referral-no-code-requests",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-code-requests",
+      "description": "/wallet/referral without ref code, with requests: Pending Requests first at the distance of a first group, then Create Invitation and the invitations (390 px)"
+    },
+    {
+      "id": "referral-no-code-requests-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-code-requests-desktop",
+      "description": "/wallet/referral without ref code, with requests: Pending Requests first at the distance of a first group, then Create Invitation and the invitations (desktop)"
+    },
+    {
       "id": "referral-code-only",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-code-only",
