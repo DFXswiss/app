@@ -44,6 +44,14 @@ export function personalIbanCurrencies(fiats: readonly object[] | null | undefin
     .filter((name): name is string => typeof name === 'string');
 }
 
+/**
+ * True only when the API says explicitly that the currency (an entry of GET /fiat) offers no personal IBAN. A
+ * currency without the flag (an older API) is unknown and not declined, so nothing is offered for it either way.
+ */
+export function isPersonalIbanDeclined(fiat: object | undefined): boolean {
+  return (fiat as { personalIbanAvailable?: unknown } | undefined)?.personalIbanAvailable === false;
+}
+
 /** Whether the account may request a personal IBAN (capability canRequestPersonalIban of /v2/user). */
 export function canRequestPersonalIban(user: object | undefined): boolean {
   const capabilities = (user as { capabilities?: { canRequestPersonalIban?: unknown } } | undefined)?.capabilities;
@@ -51,8 +59,8 @@ export function canRequestPersonalIban(user: object | undefined): boolean {
 }
 
 // The copy only, it decides nothing: the original sentences name EUR and CHF literally and keep their translations,
-// so they are shown when the API offers exactly these two, and as before while its list has not loaded (the template
-// would have no currencies to name); every other set uses the template with the API's list.
+// so they are shown when the API offers exactly these two, and while its list has not loaded (the template would
+// have no currencies to name); every other set uses the template with the API's list.
 function usesLegacyCopy(currencies: readonly string[] | undefined): boolean {
   return (
     currencies === undefined ||

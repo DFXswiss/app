@@ -27,10 +27,10 @@ const mockIsSameAsset = () => false;
 const mockGetCurrency = (list: any[], name: string) => (list ?? []).find((c: any) => c.name === name);
 const mockGetDefaultCurrency = (list: any[]) => list?.[0];
 const mockCurrencies = [
-  { name: 'EUR', sellable: true },
-  { name: 'CHF', sellable: true },
-  { name: 'USD', sellable: true },
-  { name: 'GBP', sellable: true },
+  { name: 'EUR', sellable: true, personalIbanAvailable: true },
+  { name: 'CHF', sellable: true, personalIbanAvailable: true },
+  { name: 'USD', sellable: true, personalIbanAvailable: false },
+  { name: 'GBP', sellable: true, personalIbanAvailable: false },
 ];
 let mockFiatCurrencies: { name: string; personalIbanAvailable?: boolean }[] | undefined = [
   { name: 'EUR', personalIbanAvailable: true },
@@ -679,6 +679,27 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     await settle();
     expect(screen.getByText('New: Personal IBAN in your own name!')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Generate personal IBAN' })).toBeInTheDocument();
+  });
+
+  // The promo needs the API's explicit answer: a currency without the flag (an older API) shows no promo.
+  it('shows no personal-IBAN promo for a currency the API does not flag', async () => {
+    const usd = mockCurrencies[2] as { personalIbanAvailable?: boolean };
+    delete usd.personalIbanAvailable;
+    try {
+      mockPersonalIban.mockReturnValue(undefined);
+      mockRequestedPersonalIban.mockReturnValue(undefined);
+      mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'USD' }));
+      mockReceiveFor.mockResolvedValue(usdOffer());
+
+      render(<BuyScreen />);
+
+      await waitFor(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+      await settle();
+      expect(screen.queryByText('New: Personal IBAN in your own name!')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Generate personal IBAN' })).not.toBeInTheDocument();
+    } finally {
+      usd.personalIbanAvailable = false;
+    }
   });
 
   it('does not delay a selector-free quote while wallet initialization is unsettled', async () => {

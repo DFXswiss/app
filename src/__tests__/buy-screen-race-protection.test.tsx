@@ -17,7 +17,10 @@ const mockEmptyPersonalIbans: never[] = [];
 const mockTranslate = (_ns: string, key: string) => key;
 const mockTranslateError = (key: string) => key;
 let mockSession: { address: string } | undefined;
-let mockUser: { kyc: { level: number }; accountId: number; capabilities?: object } | undefined = { kyc: { level: 0 }, accountId: 1 };
+let mockUser: { kyc: { level: number }; accountId: number; capabilities?: object } | undefined = {
+  kyc: { level: 0 },
+  accountId: 1,
+};
 let mockIsUserLoading = false;
 let mockIsInitialized = true;
 let mockPersonalIbanRows = {
@@ -51,9 +54,9 @@ const mockIsSameAsset = (asset: any, filter: string) => asset.name === filter ||
 const mockGetCurrency = (list: any[], name: string) => (list ?? []).find((c: any) => c.name === name);
 const mockGetDefaultCurrency = (list: any[]) => list?.[0];
 let mockCurrencies = [
-  { name: 'EUR', sellable: true },
-  { name: 'CHF', sellable: true },
-  { name: 'USD', sellable: true },
+  { name: 'EUR', sellable: true, personalIbanAvailable: true },
+  { name: 'CHF', sellable: true, personalIbanAvailable: true },
+  { name: 'USD', sellable: true, personalIbanAvailable: false },
 ];
 const mockFiatCurrencies = [
   { name: 'EUR', personalIbanAvailable: true },
@@ -62,7 +65,10 @@ const mockFiatCurrencies = [
 let mockRejectAsset = false;
 const mockAssetRules = { asset: { validate: () => (mockRejectAsset ? 'required' : true) } };
 // Stable reference: buy.screen currency-selection effect depends on prefCurrency by identity.
-let mockPrefCurrency: { name: string; personalIbanAvailable?: boolean } | undefined = { name: 'CHF', personalIbanAvailable: true };
+let mockPrefCurrency: { name: string; personalIbanAvailable?: boolean } | undefined = {
+  name: 'CHF',
+  personalIbanAvailable: true,
+};
 
 jest.mock('@dfx.swiss/react', () => {
   const buyInterface = {
@@ -446,9 +452,9 @@ describe('BuyScreen quote race protection', () => {
     mockSession = undefined;
     mockPrefCurrency = { name: 'CHF', personalIbanAvailable: true };
     mockCurrencies = [
-      { name: 'EUR', sellable: true },
-      { name: 'CHF', sellable: true },
-      { name: 'USD', sellable: true },
+      { name: 'EUR', sellable: true, personalIbanAvailable: true },
+      { name: 'CHF', sellable: true, personalIbanAvailable: true },
+      { name: 'USD', sellable: true, personalIbanAvailable: false },
     ];
   });
 
@@ -595,9 +601,9 @@ describe('BuyScreen cleared amount protection', () => {
     mockIsInitialized = true;
     mockPrefCurrency = { name: 'CHF', personalIbanAvailable: true };
     mockCurrencies = [
-      { name: 'EUR', sellable: true },
-      { name: 'CHF', sellable: true },
-      { name: 'USD', sellable: true },
+      { name: 'EUR', sellable: true, personalIbanAvailable: true },
+      { name: 'CHF', sellable: true, personalIbanAvailable: true },
+      { name: 'USD', sellable: true, personalIbanAvailable: false },
     ];
     mockPersonalIbanRows = {
       activePersonalIbans: undefined,

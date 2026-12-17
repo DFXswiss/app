@@ -39,6 +39,7 @@ import {
   isExplicitPersonalIbanRequest,
   isKycRequiredMessage,
   isPersonalIbanApplicable,
+  isPersonalIbanDeclined,
   isUnrecognizedPersonalIbanSelector,
   isVerifiedFrickPersonalIbanResponse,
   isVerifiedYapealPersonalIbanResponse,
@@ -161,6 +162,21 @@ describe('personalIbanCurrencies', () => {
 
   it.each([undefined, null])('is unknown while the list has not loaded (%s)', (fiats) => {
     expect(personalIbanCurrencies(fiats)).toBeUndefined();
+  });
+});
+
+describe('isPersonalIbanDeclined', () => {
+  it('is true only for a currency the API flags without a personal IBAN', () => {
+    expect(isPersonalIbanDeclined({ name: 'GBP', personalIbanAvailable: false })).toBe(true);
+    expect(isPersonalIbanDeclined({ name: 'EUR', personalIbanAvailable: true })).toBe(false);
+  });
+
+  it.each([
+    ['an older API without the flag', { name: 'GBP' }],
+    ['a flag that is no boolean', { name: 'GBP', personalIbanAvailable: 'false' }],
+    ['no currency', undefined],
+  ])('is false for %s', (_, fiat) => {
+    expect(isPersonalIbanDeclined(fiat)).toBe(false);
   });
 });
 

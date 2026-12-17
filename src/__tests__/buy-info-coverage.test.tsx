@@ -9,7 +9,7 @@ let mockPersonalIbanApplicable = true;
 let mockPersonalIbanErrorText: string | undefined;
 
 const mockAssets = [{ name: 'BTC', uniqueName: 'Bitcoin', category: 'Public' }];
-const mockCurrencies = [{ name: 'EUR', sellable: true }];
+const mockCurrencies = [{ name: 'EUR', sellable: true, personalIbanAvailable: true }];
 const mockFiatCurrencies = [
   { name: 'EUR', personalIbanAvailable: true },
   { name: 'CHF', personalIbanAvailable: true },

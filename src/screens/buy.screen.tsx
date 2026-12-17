@@ -83,6 +83,7 @@ import {
   isPersonalIbanApplicable,
   isUnrecognizedPersonalIbanSelector,
   isVerifiedFrickPersonalIbanResponse,
+  isPersonalIbanDeclined,
   isVerifiedYapealPersonalIbanResponse,
   personalIbanCurrencies,
   personalIbanMismatchSentence,
@@ -1439,8 +1440,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
                             )}
                           {!isProvisionalApproval(paymentInfo) &&
                             !paymentInfo.isPersonalIban &&
-                            (selectedCurrency?.name === undefined ||
-                              !(personalIbanCurrencyNames ?? []).includes(selectedCurrency.name)) &&
+                            (selectedCurrency?.name === undefined || isPersonalIbanDeclined(selectedCurrency)) &&
                             effectivePersonalIban === undefined && (
                               <StyledVerticalStack gap={4}>
                                 <h2 className="text-dfxBlue-800 text-center">
