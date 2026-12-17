@@ -61,6 +61,7 @@ import {
   waitForRow,
 } from './fixtures';
 import { cleanupCreatedData, createTransaction, createUser, trackRow } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -1009,9 +1010,9 @@ test.describe('Partner onboarding fee', () => {
 
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'User role must be redirected away from /partner/onboarding-fee (usePartnerOnboardingFeeGuard)',
+        message: 'User role must be sent through the root from /partner/onboarding-fee (usePartnerOnboardingFeeGuard)',
         timeout: 15000,
       })
-      .not.toBe(normPath('/partner/onboarding-fee'));
+      .toBe(testSwitch('rootLoginRedirect') ? '/account' : '/');
   });
 });

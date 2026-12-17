@@ -67,6 +67,7 @@ jest.mock('../components/hardware-key/hardware-key-gate', () => ({
 jest.mock('../components/realunit/workspace', () => ({
   RealunitWorkspace: ({ children }: PropsWithChildren) => children,
 }));
+jest.mock('../components/root-route', () => ({ __esModule: true, default: () => <div>root route</div> }));
 jest.mock('../screens/home.screen', () => ({ __esModule: true, default: () => null }));
 jest.mock('../screens/error.screen', () => ({ __esModule: true, default: () => null }));
 jest.mock('../screens/compliance-user.screen', () => ({ __esModule: true, default: () => null }));
@@ -123,6 +124,15 @@ async function load(path: string, url: string): Promise<Response> {
 }
 
 describe('App routes', () => {
+  it('renders the root route at the index', () => {
+    const root = (Routes as RouteObject[])[0].children?.find((route) => route.index);
+
+    expect(root).toBeDefined();
+    const { unmount } = render(<>{root?.element}</>);
+    expect(screen.getByText('root route')).toBeInTheDocument();
+    unmount();
+  });
+
   it('loads the intended export for every lazily loaded screen', async () => {
     expect(lazyScreenLoads.length).toBeGreaterThan(0);
     expect(lazyScreenImports).toHaveLength(lazyScreenLoads.length);
@@ -541,7 +551,9 @@ describe('the way back of every route', () => {
 
   it('finds every route of the app (the scan itself works)', () => {
     expect(paths.length).toBeGreaterThan(100);
-    expect(paths).toEqual(expect.arrayContaining(['/buy/info', '/compliance/user/p1/kyc-step/p1', '/realunit/quotes/p1']));
+    expect(paths).toEqual(
+      expect.arrayContaining(['/buy/info', '/compliance/user/p1/kyc-step/p1', '/realunit/quotes/p1']),
+    );
   });
 
   it.each(paths)('opened directly, %s leads back to a parent page of the app', async (path) => {

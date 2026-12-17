@@ -502,7 +502,8 @@ describe('KycScreen on the wallet page', () => {
     // the overview has no inner way back: the wallet page's Back leaves the page
     expect(registeredBack()).toBeUndefined();
 
-    mockContinueKyc.mockResolvedValueOnce(session(step('ContactData')));
+    const started = { kycSteps: [step('ContactData')] };
+    mockContinueKyc.mockResolvedValueOnce(session(step('ContactData'), started));
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
     await screen.findByTestId('field-mail', undefined, { timeout: 10000 });
     const back = registeredBack();
@@ -512,9 +513,11 @@ describe('KycScreen on the wallet page', () => {
     expect(registeredBack()).toBeUndefined();
 
     // the mail hint: its way back reads the state again in place
-    mockContinueKyc.mockResolvedValueOnce(session(step('ContactData')));
+    // the started step makes the overview offer Continue, and the verification is not complete
+    expect(mockOnDone).not.toHaveBeenCalled();
+    mockContinueKyc.mockResolvedValueOnce(session(step('ContactData'), started));
     mockKyc.setContactData.mockResolvedValueOnce({ status: 'Failed', reason: 'AccountMergeRequested' });
-    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     fireEvent.submit((await screen.findByTestId('field-mail')).closest('form') as HTMLFormElement);
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
     await screen.findByText(/We have just sent you an email/, undefined, { timeout: 10000 });

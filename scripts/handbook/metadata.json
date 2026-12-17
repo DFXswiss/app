@@ -263,6 +263,10 @@
     "title": "Startseite: Wallet-Kachel",
     "description": "Die vierte Kachel «Wallet» nach Swap hängt am Schalter walletEntryPoints (sein Wert je Umgebung steht in src/config/features/): eingeschaltet erscheint sie für alle Besucher, ausgeschaltet nur mit ?feature=Passkey; ohne sie zeigt die Toolbox der Startseite nur Kaufen, Verkaufen und Swap. Die Kachel zeigt das eigene Bild mit der Aufschrift «WALLET» und öffnet /wallet mit der Passkey-Anmeldung. Die Bilder sind mit ausgeschaltetem Schalter aufgenommen: einmal ohne und einmal mit ?feature=Passkey. Auf /wallet selbst und in einem Iframe einer anderen Website erscheint die Kachel nie. Nur die Kachel hängt am Schalter und am Parameter: /wallet selbst ist auch ohne sie direkt erreichbar."
   },
+  "root-redirect": {
+    "title": "app.dfx.swiss öffnen",
+    "description": "Öffnet jemand die nackte Adresse ohne Parameter, entscheidet der Schalter rootLoginRedirect: eingeschaltet sieht man ohne Anmeldung die Login-Seite und angemeldet das Konto, ausgeschaltet bleibt die Startseite mit den Service-Kacheln. Mit Parametern, mit einer Rücksprungadresse eines Partners, im Widget oder in einem Frame bleibt die Startseite in beiden Stellungen."
+  },
   "special-code-confirmation": {
     "title": "Spezialcode aus einem Link",
     "description": "Öffnet eine angemeldete Kundin einen Link mit ?special-code=…, erscheint über dem Bildschirm die Bestätigung «Special code» mit dem Hinweis, den Code nur bei vertrauenswürdigem Absender hinzuzufügen, und dem Code selbst. Erst «Add special code» fügt ihn dem Konto hinzu; während des Hinzufügens lädt die Schaltfläche, nach einer Ablehnung steht der Fehler der API in der Bestätigung. «Dismiss» verwirft den Code, ohne etwas zu senden. Der Code wird nie gespeichert und beim Login nicht mitgesendet."

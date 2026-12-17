@@ -150,7 +150,11 @@ async function openNewWallet(
 }
 
 /** The DFX account the wallet's first DFX sign-in on /wallet/kyc created, and its KYC code. */
-async function walletAccount(page: Page, kind: Kind, address: string): Promise<{ userDataId: number; kycHash: string }> {
+async function walletAccount(
+  page: Page,
+  kind: Kind,
+  address: string,
+): Promise<{ userDataId: number; kycHash: string }> {
   const signIns = recordSignIns(page);
   await openKyc(page, kind);
   await expect.poll(() => signIns.length, { timeout: 60_000 }).toBeGreaterThan(0);
@@ -196,10 +200,10 @@ async function completedStep(userDataId: number, name: string, extra: { type?: s
 async function plantIdentDone(userDataId: number): Promise<void> {
   await ensurePersonalDataComplete(userDataId, { country: 'CH' });
   await withDb((client) =>
-    client.query(
-      `UPDATE user_data SET mail = $2, "kycLevel" = 30, "tradeApprovalDate" = NOW() WHERE id = $1`,
-      [userDataId, testEmail('wallet-kyc-financial')],
-    ),
+    client.query(`UPDATE user_data SET mail = $2, "kycLevel" = 30, "tradeApprovalDate" = NOW() WHERE id = $1`, [
+      userDataId,
+      testEmail('wallet-kyc-financial'),
+    ]),
   );
   await completedStep(userDataId, 'ContactData');
   await completedStep(userDataId, 'PersonalData');
