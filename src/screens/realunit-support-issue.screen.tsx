@@ -54,6 +54,11 @@ export default function RealunitSupportIssueScreen(): JSX.Element {
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // empties the file input, so the same file can be chosen again; the input is gone once the screen left
+  function clearFileInput(): void {
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  }
+
   // File preview state
   const [filePreview, setFilePreview] = useState<{
     url: string;
@@ -198,7 +203,7 @@ export default function RealunitSupportIssueScreen(): JSX.Element {
 
       if (idRef.current === sendIssueId) {
         setSelectedFiles([]);
-        if (fileInputRef.current) fileInputRef.current.value = '';
+        clearFileInput();
         loadMessages();
       }
     } catch (e: unknown) {
@@ -398,7 +403,7 @@ export default function RealunitSupportIssueScreen(): JSX.Element {
                     className="text-dfxGray-700 hover:text-dfxRed-100"
                     onClick={() => {
                       setSelectedFiles((prev) => prev.filter((_, idx) => idx !== i));
-                      if (fileInputRef.current) fileInputRef.current.value = '';
+                      clearFileInput();
                     }}
                   >
                     &times;

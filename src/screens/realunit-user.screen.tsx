@@ -140,7 +140,7 @@ export default function RealunitUserScreen(): JSX.Element {
                       </div>
                       <div className="absolute inset-0">
                         <BalanceChart
-                          historicalBalances={accountSummary.historicalBalances ?? []}
+                          historicalBalances={accountSummary.historicalBalances}
                           metric={metric}
                           isLoading={false}
                         />
@@ -228,7 +228,7 @@ export default function RealunitUserScreen(): JSX.Element {
                               {event.txHash ? (
                                 <div className="flex items-center gap-2">
                                   <span>{blankedAddress(event.txHash, { displayLength: 22 })}</span>
-                                  <CopyButton color={IconColor.GRAY} onCopy={() => copy(event.txHash ?? '')} />
+                                  <CopyButton color={IconColor.GRAY} onCopy={() => copy(String(event.txHash))} />
                                 </div>
                               ) : (
                                 '-'
