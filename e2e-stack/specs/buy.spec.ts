@@ -1303,13 +1303,22 @@ test.describe('Buy flow', () => {
     const requests = recordQuoteRequests(page);
 
     await openScreen(page, '/buy', user.jwt);
+    const answer = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/v1/buy/paymentInfos' && response.request().method() === 'PUT',
+      { timeout: 45000 },
+    );
     await page.goto(
       `/buy/info?asset-in=${unflagged.name}&asset-out=ETH&amount-in=100&blockchain=Ethereum&personal-iban=frick`,
     );
-    await expect.poll(() => requests.length, { timeout: 45000 }).toBeGreaterThan(0);
+    const response = await answer;
 
     for (const request of requests) expect(request).not.toHaveProperty('personalIbanProvider');
-    await expect(page.getByText(/^Your requested personal IBAN is /).first()).toBeVisible({ timeout: 45000 });
+    // The API names no account for a bank transfer in a currency without a personal IBAN, so the screen shows no
+    // payment details at all rather than an account of another currency.
+    expect(response.status()).toBe(400);
+    expect(JSON.stringify(await response.json())).toContain('PersonalIbanCurrencyNotSupported');
+    await expect(page.getByText('IBAN', { exact: true })).toHaveCount(0);
   });
 
   /** An active personal IBAN of the account at the named bank for CHF, as the issuance would store it. */
