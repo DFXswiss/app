@@ -16,10 +16,10 @@ export const STAFF_HOME: Record<string, string> = {
   RealUnit: '/realunit',
 };
 
-// The staff sign-in: the hardware-key gate on its own, for a person who signed in on the home page, and where the app
+// The staff sign-in: the hardware-key gate on its own, for a person who signed in at the root (/), and where the app
 // sends every pending staff session (usePendingHardwareKeyRedirect). A staff session proves its key here even while the
 // API does not require it yet. After the proof it opens the page the pending session wanted to open (location state
-// HardwareKeyProofState), else the staff area of the role; without a staff role it goes back to the home page.
+// HardwareKeyProofState), else the staff area of the role; without a staff role it goes back to the root (/).
 export default function HardwareKeyScreen(): JSX.Element {
   return (
     <HardwareKeyGate proofFor={HARDWARE_KEY_ROLES}>
@@ -49,7 +49,7 @@ function StaffHomeRedirect(): null {
 }
 
 // The RealUnit dashboard follows realunitDashboardRoles(): a role it leaves out (RealUnit's own while the switch
-// realUnitStaffRoleAccess is off) gets the home page instead of a dashboard that would send it away.
+// realUnitStaffRoleAccess is off) gets the root (/) instead of a dashboard that would send it away.
 function staffHome(role: string | undefined): string {
   if (!role) return '/';
   const path = STAFF_HOME[role] ?? '/';

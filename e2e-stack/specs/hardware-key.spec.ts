@@ -71,6 +71,7 @@ import {
   test,
 } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 import {
   createFakeHardwareKey,
   FakeHelperState,
@@ -90,6 +91,8 @@ import {
 import { loginStaffSwitchOff, switchOffStatus, useSwitchOffApi } from './fixtures/hardware-key-switch-off';
 import type { HardwareKeyStaffWallet } from './fixtures/test-data';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
+
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 // the WebAuthn cases need a secure context: the staff sign-in through the loopback forwarder (see the header)
 const SECURE_SIGN_IN = `${PASSKEY_PAGE_ORIGIN}/hardware-key?lang=en`;
@@ -270,12 +273,16 @@ test.describe('Staff hardware-key login', () => {
     await cleanupCreatedData();
   });
 
-  test('/hardware-key sends a customer back to the home page', async ({ page }) => {
+  test('/hardware-key sends a customer through the root according to rootLoginRedirect', async ({ page }) => {
     const customer = await createUser({ tag: 'hwkey-customer', language: 'EN' });
 
     await gotoWithSession(page, '/hardware-key', customer.jwt);
 
-    await waitForPath(page, '/', 'a customer has no staff area to open');
+    if (ROOT_LOGIN_REDIRECT) {
+      await waitForPath(page, '/account', 'a customer has no staff area to open');
+    } else {
+      await waitForPath(page, '/', 'a customer has no staff area to open');
+    }
   });
 
   // A bookmark of the staff sign-in, or a session that ran out: the page sends the visitor to the login, and the login
@@ -308,9 +315,9 @@ test.describe('Staff hardware-key login', () => {
 
   // The position off of the app switch realUnitStaffRoleAccess, switched off by the case itself with the runtime
   // override `window.__dfxRealUnitStaffRoleAccessOff` (read only by a development build and a build of the test switch
-  // set): the staff sign-in sends the RealUnit role to the home page, not to the dashboard. The position on, as test.json
-  // holds it, is the RealUnit row of "first YubiKey of every staff role" below, which ends on /realunit.
-  test('/hardware-key sends the RealUnit role to the home page while realUnitStaffRoleAccess is off', async ({
+  // set): the staff sign-in sends the RealUnit role through the root, not to the dashboard. The position on, as
+  // test.json holds it, is the RealUnit row of "first YubiKey of every staff role" below, which ends on /realunit.
+  test('/hardware-key sends the RealUnit role through the root while realUnitStaffRoleAccess is off', async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -324,11 +331,19 @@ test.describe('Staff hardware-key login', () => {
 
     await gotoWithSession(page, '/hardware-key', staff.jwt);
 
-    await waitForPath(page, '/', 'the RealUnit role has no staff area while the dashboard leaves it out');
+    if (ROOT_LOGIN_REDIRECT) {
+      await waitForPath(page, '/account', 'the RealUnit role has no staff area while the dashboard leaves it out');
+    } else {
+      await waitForPath(page, '/', 'the RealUnit role has no staff area while the dashboard leaves it out');
+    }
     expect(staff.signed).toEqual(['login@api.dfx.swiss']);
     await page.waitForTimeout(1000);
-    expect(normPath(new URL(page.url()).pathname)).toBe('/');
-    // the guard of /realunit would send it home as well; the proof must not open the dashboard on the way
+    if (ROOT_LOGIN_REDIRECT) {
+      expect(normPath(new URL(page.url()).pathname)).toBe('/account');
+    } else {
+      expect(normPath(new URL(page.url()).pathname)).toBe('/');
+    }
+    // the guard of /realunit would send it through the root as well; the proof must not open the dashboard on the way
     expect(visited.filter((path) => path.startsWith('/realunit'))).toEqual([]);
   });
 
@@ -1627,8 +1642,8 @@ test.describe('Staff hardware-key login', () => {
   test.describe('first YubiKey of every staff role', () => {
     // the first page of each role after the proof from the home page (STAFF_HOME in src/screens/hardware-key.screen.tsx;
     // SuperAdmin has none and stays on the home page; the RealUnit role gets the RealUnit dashboard, as the app switch
-    // realUnitStaffRoleAccess is on in test.json; its position off is the case "/hardware-key sends the RealUnit role to
-    // the home page while realUnitStaffRoleAccess is off" above)
+    // realUnitStaffRoleAccess is on in test.json; its position off is the case "/hardware-key sends the RealUnit role
+    // through the root while realUnitStaffRoleAccess is off" above)
     const ROLES: { role: string; helper: HardwareKeyStaffWallet; webAuthn: HardwareKeyStaffWallet; home: string }[] = [
       { role: 'Admin', helper: 20, webAuthn: 26, home: '/sitemap' },
       { role: 'SuperAdmin', helper: 21, webAuthn: 27, home: '/' },
@@ -1782,7 +1797,11 @@ test.describe('Staff hardware-key login', () => {
     await gotoWithSession(page, '/admin/hardware-keys', staff.jwt);
     // while the API requires the proof, the gate proves first (by itself); the page's role check follows the proof
 
-    await waitForPath(page, '/', 'only Admin may open the hardware-key administration');
+    if (ROOT_LOGIN_REDIRECT) {
+      await waitForPath(page, '/account', 'only Admin may open the hardware-key administration');
+    } else {
+      await waitForPath(page, '/', 'only Admin may open the hardware-key administration');
+    }
   });
 
   test.describe('admin page', () => {

@@ -1,9 +1,12 @@
 import { useState } from 'react';
+import type { JSX } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { PasskeyGlyph } from '../components/home/wallet/passkey-glyph';
 import { FeatureTree } from '../config/feature-tree';
 import { WalletDesignProvider } from '../contexts/wallet-design.context';
 import HomeScreen from '../screens/home.screen';
+import { HOME_SCREEN_STATE } from '../util/home-screen-state';
 
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
@@ -383,6 +386,27 @@ function redraw(): void {
   });
 }
 
+// The outline of PasskeyGlyph as the component itself draws it, so the check fails for any other icon.
+function passkeyGlyphOutline(): string | null {
+  const { container, unmount } = render(<PasskeyGlyph className="reference" strokeWidth={1.75} />);
+  const outline = container.querySelector('path')?.getAttribute('d') ?? null;
+  unmount();
+  return outline;
+}
+
+// The passkey icon in the icon field of a choice: a line icon in the accent colour of the field, no picture, no fill.
+function expectPasskeyGlyph(choice: HTMLElement): void {
+  expect(choice.querySelector('img')).toBeNull();
+  expect(choice.querySelector('[data-testid="icon-wallet"]')).toBeNull();
+  const glyph = choice.querySelector('.dfx-wallet-auth-choice-icon > svg');
+  if (glyph == null) throw new Error('passkey icon missing');
+  expect(glyph).toHaveClass('dfx-wallet-auth-choice-glyph');
+  expect(glyph).toHaveAttribute('fill', 'none');
+  expect(glyph).toHaveAttribute('stroke', 'currentColor');
+  expect(glyph).toHaveAttribute('stroke-width', '2');
+  expect(glyph.querySelector('path')?.getAttribute('d')).toBe(passkeyGlyphOutline());
+}
+
 function image(container: HTMLElement, src: string): HTMLImageElement | null {
   const found = container.querySelector(`img[src="${src}"]`);
   return found instanceof HTMLImageElement ? found : null;
@@ -690,14 +714,13 @@ describe('HomeScreen', () => {
 
     const root = setup('/', true);
 
-    const passkeyChoice = screen.getByRole('button', { name: 'DFX Wallet' });
+    const passkeyChoice = screen.getByRole('button', { name: 'Passkey' });
     expect(passkeyChoice).toHaveAttribute('data-dfx-tile', 'login-with-passkey');
-    // The link tile keeps the picture it had as a wallet tile, and the wallet icon when the picture fails.
-    const passkeyImage = image(root.container, '/images/login-passkey.jpg');
-    if (passkeyImage == null) throw new Error('passkey image missing');
-    fireEvent.error(passkeyImage);
+    expect(root.container.querySelectorAll('[data-dfx-tile]')).toHaveLength(3);
+    expect(root.container.querySelectorAll('[data-dfx-tile]')[2]).toBe(passkeyChoice);
+    // The passkey icon in the field of its neighbours instead of the tile's picture.
+    expectPasskeyGlyph(passkeyChoice);
     expect(image(root.container, '/images/login-passkey.jpg')).toBeNull();
-    expect(passkeyChoice.querySelector('[data-testid="icon-wallet"]')).not.toBeNull();
 
     fireEvent.click(passkeyChoice);
     expect(navigatedTo()).toEqual(['/wallet']);
@@ -713,9 +736,11 @@ describe('HomeScreen', () => {
     mockState.appParams = { mode: 'login' };
     mockState.canClose = true;
 
-    setup('/', true);
+    const root = setup('/', true);
 
-    expect(screen.queryByRole('button', { name: 'DFX Wallet' })).not.toBeInTheDocument();
+    // By the tile's id, not by its name: a check of a name would pass for any name.
+    expect(root.container.querySelector('[data-dfx-tile="login-with-passkey"]')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Passkey' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Crypto wallet' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
   });
@@ -785,7 +810,9 @@ describe('HomeScreen', () => {
     expect(root.container.querySelectorAll('img[src="/images/wallets/trust-wallet.svg"]')).toHaveLength(2);
     expect(root.container.querySelectorAll('img[src="/images/wallets/dfx.svg"]')).toHaveLength(1);
     expect(image(root.container, 'passkey-wallet.jpg')).not.toBeNull();
-    expect(image(root.container, 'login-passkey.jpg')).not.toBeNull();
+    // In the sign-in card the passkey login tile shows the passkey icon, never its picture.
+    expect(image(root.container, 'login-passkey.jpg')).toBeNull();
+    expectPasskeyGlyph(screen.getByRole('button', { name: 'Passkey' }));
     expect(screen.getByRole('button', { name: 'Command line wallet' })).toHaveTextContent('>_');
     expect(image(root.container, 'old.jpg')).toBeNull();
 
@@ -852,8 +879,8 @@ describe('HomeScreen', () => {
 
       pressBack();
 
-      // Back goes to /, where the grid and every page tapped from it follow the rules of /.
-      expect(mockNavigate.mock.calls).toEqual([['/', { replace: true }]]);
+      // Back goes to / with the state that keeps the home grid there.
+      expect(mockNavigate.mock.calls).toEqual([['/', { replace: true, state: HOME_SCREEN_STATE }]]);
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
       expect(screen.getByText(subtitle)).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'To Child' })).not.toBeInTheDocument();
@@ -894,7 +921,7 @@ describe('HomeScreen', () => {
     expect(screen.getByText('Choose how to continue')).toBeInTheDocument();
 
     pressBack();
-    expect(mockNavigate.mock.calls).toEqual([['/', { replace: true }]]);
+    expect(mockNavigate.mock.calls).toEqual([['/', { replace: true, state: HOME_SCREEN_STATE }]]);
   });
 
   it('keeps wallet filtering and source order in the labelled auth choices', () => {
@@ -1055,7 +1082,7 @@ describe('HomeScreen', () => {
     expect(screen.queryByText(/wallet:/)).not.toBeInTheDocument();
     pressBack();
     expect(mockGoBack).not.toHaveBeenCalled();
-    expect(mockNavigate.mock.calls).toEqual([['/', { replace: true }]]);
+    expect(mockNavigate.mock.calls).toEqual([['/', { replace: true, state: HOME_SCREEN_STATE }]]);
     expect(image(container, 'mm.jpg')).not.toBeNull();
   });
 

@@ -29,6 +29,7 @@ import { CreateRecallDto, RecallListEntry } from 'src/dto/recall.dto';
 import { buildKycLogMessage, KycLogResult } from 'src/util/compliance-helpers';
 import { downloadFile, downloadPdfFromString, filenameDateFormat } from 'src/util/utils';
 import { DecisionQueue, effectiveCallQueue } from 'src/util/call-queue.util';
+import { requireUserDataId } from 'src/util/user-data-id';
 import { useGuardedApi } from './guarded-api.hook';
 
 export interface RefundFeeData {
@@ -800,7 +801,7 @@ export function useCompliance() {
 
   async function getUserData(userDataId: number): Promise<ComplianceUserData> {
     return call<ComplianceUserData>({
-      url: `support/${userDataId}`,
+      url: `support/${requireUserDataId(userDataId)}`,
       method: 'GET',
     });
   }
@@ -889,7 +890,7 @@ export function useCompliance() {
 
   async function downloadIpLogPdf(userDataId: number): Promise<void> {
     const response = await call<{ pdfData: string }>({
-      url: `support/${userDataId}/ip-log-pdf`,
+      url: `support/${requireUserDataId(userDataId)}/ip-log-pdf`,
       method: 'GET',
     });
     downloadPdfFromString(response.pdfData, `DFX_IP_Logs_${userDataId}_${filenameDateFormat()}.pdf`);
@@ -897,7 +898,7 @@ export function useCompliance() {
 
   async function downloadTransactionPdf(userDataId: number): Promise<void> {
     const response = await call<{ pdfData: string }>({
-      url: `support/${userDataId}/transaction-pdf`,
+      url: `support/${requireUserDataId(userDataId)}/transaction-pdf`,
       method: 'GET',
     });
     downloadPdfFromString(response.pdfData, `DFX_Transactions_${userDataId}_${filenameDateFormat()}.pdf`);
@@ -918,7 +919,7 @@ export function useCompliance() {
     },
   ): Promise<{ pdfData: string; fileName: string }> {
     return call<{ pdfData: string; fileName: string }>({
-      url: `support/${userDataId}/onboarding-pdf`,
+      url: `support/${requireUserDataId(userDataId)}/onboarding-pdf`,
       method: 'POST',
       data,
     });
@@ -938,7 +939,7 @@ export function useCompliance() {
     },
   ): Promise<{ pdfData: string; fileName: string }> {
     return call<{ pdfData: string; fileName: string }>({
-      url: `support/${userDataId}/limit-request-pdf`,
+      url: `support/${requireUserDataId(userDataId)}/limit-request-pdf`,
       method: 'POST',
       data,
     });

@@ -24,9 +24,27 @@
   "states": [
     {
       "id": "entry-tile",
-      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-tiles",
       "description": "The passkey tile on /login"
+    },
+    {
+      "id": "entry-tile-phone",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-tiles-phone",
+      "description": "The passkey tile on /login (phone)"
+    },
+    {
+      "id": "entry-tile-fr",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-tiles-fr",
+      "description": "The passkey tile on /login in French"
+    },
+    {
+      "id": "entry-tile-fr-phone",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-tiles-fr-phone",
+      "description": "The passkey tile on /login in French (phone)"
     },
     {
       "id": "entry-loading",
@@ -2901,12 +2919,6 @@
       "source": "src/components/home/wallet/passkey-confirm-password.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-confirm-password-address",
       "description": "The password prompt of a payment with the address field: a reopened account signs in again after 409 ConfirmationKeyMissing"
-    },
-    {
-      "id": "email-confirm-host",
-      "source": "src/components/home/wallet/passkey-confirm-host.tsx",
-      "baseline": "passkey-email.spec.ts-passkey-email-confirm-password",
-      "description": "The host of the payment confirmation prompt (mounted once in App): while a request is open it shows the password prompt of passkey-confirm-password.tsx, otherwise nothing"
     },
     {
       "id": "email-start",

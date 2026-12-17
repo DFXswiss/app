@@ -522,7 +522,21 @@
     "Callback": "Callback",
     "Marked": "Contrassegnato",
     "Deadline": "Scadenza",
-    "Returned to sender": "Restituito al mittente"
+    "Returned to sender": "Restituito al mittente",
+    "Sender": "Mittente",
+    "Code in reference": "Codice nel riferimento",
+    "Sender IBAN": "IBAN del mittente",
+    "Sender IBAN, similar code": "IBAN del mittente, codice simile",
+    "Unassigned Bank Transactions": "Transazioni bancarie non assegnate",
+    "Buy ID must be a whole number": "L'ID di acquisto deve essere un numero intero",
+    "No unassigned bank transactions": "Nessuna transazione bancaria non assegnata",
+    "Id": "ID",
+    "Booking date": "Data di registrazione",
+    "Direction": "Direzione",
+    "Remittance info": "Scopo del pagamento",
+    "Buy candidate": "Acquisto proposto",
+    "Buy ID": "ID di acquisto",
+    "Assign": "Assegna"
   },
   "screens/2fa": {
     "2FA": "2FA",
@@ -989,6 +1003,7 @@
     "Choose how to continue": "Scegli come continuare",
     "Choose a wallet to continue": "Scegli un portafoglio per continuare",
     "Crypto wallet": "Portafoglio crypto",
+    "Passkey": "Passkey",
     "DFX Bitcoin Wallet": "Portafoglio Bitcoin DFX",
     "MetaMask or Rabby": "MetaMask o Rabby",
     "Hardware wallet": "Portafoglio hardware",
@@ -2315,7 +2330,14 @@
     "Commission": "Provvigione",
     "Failed to load your customers": "Impossibile caricare i tuoi clienti.",
     "Failed to load your commission": "Impossibile caricare la tua provvigione.",
-    "Failed to load the customer details": "Impossibile caricare i dettagli del cliente."
+    "Failed to load the customer details": "Impossibile caricare i dettagli del cliente.",
+    "Ref: {{ref}}": "Codice di referenza: {{ref}}",
+    "Wallets: {{wallets}}, customer accounts: {{accounts}}": "Wallet: {{wallets}}, conti clienti: {{accounts}}",
+    "The onboarding fee of this customer is managed through its ref.": "La commissione di onboarding di questo cliente è gestita tramite il suo codice di referenza.",
+    "Commission per ref": "Commissione per codice di referenza",
+    "{{ref}}: total {{total}}, credit not yet paid out {{credit}}": "{{ref}}: totale {{total}}, credito non ancora pagato {{credit}}",
+    "Show more commissions": "Mostra altre commissioni",
+    "Show more history": "Mostra altra cronologia"
   },
   "components/service-notice": {
     "All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.": "Tutte le funzionalità principali di DFX sono di nuovo disponibili. Non inviare token crypto agli indirizzi di deposito ricevuti da DFX prima del 18 novembre 2026.",

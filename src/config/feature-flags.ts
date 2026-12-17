@@ -45,6 +45,7 @@ export const FEATURE_FLAG_NAMES = [
   'optionalMails', // Emails section of /settings (GET/PUT /v1/mailPreference) — needs the backend endpoint deployed
   'complianceOrganizationEdit', // compliance dossier: "Edit organization data" of a linked organization; off means read only, no request
   'complianceCustomerBankData', // compliance BankData Review: approve or reject a customer-entered bank data row without status
+  'complianceBankTxStaffAssign', // unassigned bank transactions: Support and Compliance assign to a buy route (PUT bankTx/:id/assign), suggestion shown
   'walletEntryPoints', // passkey wallet entry points (menu Wallet, home Wallet tile, DFX Wallet and passkey login tiles) without ?feature=Passkey
   'walletLiveUpdates', // passkey wallet: new events show at once (wallet-api event stream liveUpdates), refresh on focus; off means no stream and no refresh
   'buyPriceEstimate', // buy page: a quote refused until verification still shows amount, rate and fees (standard fee, PUT /v1/buy/quote)
@@ -52,6 +53,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletAssetIcons', // passkey wallet "Your assets": the asset's icon in its row and in place of the label over its address, no subtitle that repeats the name
   'walletOnchainIcon', // passkey wallet: a small chain icon marks on-chain addresses and transactions; off means no icon
   'walletSettingsGroups', // passkey wallet settings: Security and Help collapsed like Export and the danger zone, and a Support row; off means open groups, no row
+  'rootLoginRedirect', // app root: bare / opens /login signed out or /account signed in; home remains for embedded/frame, a query, a launch begun with a query, Back from /login, /login/wallet or /connect, or a redirect target
   'realUnitStaffRoleAccess', // RealUnit dashboard: the RealUnit role sees /realunit, its menu entry and tabs, without payment confirmation and manual prize; off means DFX staff only
 ] as const;
 
