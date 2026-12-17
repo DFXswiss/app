@@ -272,8 +272,15 @@ function shownCancellation(
   payments: WalletBitcoinOutgoing[],
   history: ShownRow[],
   row?: PasskeyBitcoinHistoryRow,
+  // On the page of a cancellation: the row the payment's own page would show (its chain row, else its outbox row), read
+  // only for a payment with a faster version, so both pages decide alike; a payment never sped up reads as on develop.
+  paymentRow?: PasskeyBitcoinHistoryRow,
 ): ShownCancellation {
-  const versionInBlock = confirmedVersion(payment, payments, history) ?? (row?.confirmed ? row.txid : undefined);
+  const hasFaster =
+    payment !== undefined &&
+    (isChildRow(payment) || payments.some((r) => isSpeedUpRow(r) && r.replacesTxid === payment.txid));
+  const seen = row ?? (hasFaster ? paymentRow : undefined);
+  const versionInBlock = confirmedVersion(payment, payments, history) ?? (seen?.confirmed ? seen.txid : undefined);
   // The shown state of the cancellation: a chain row in a block decides before wallet-api's outbox, which may lag
   // behind it (the two are updated by separate jobs), as for a child (liveChild). The cancellation in a block is
   // `cancelled`; a version of the payment in a block (the payment or a faster version) beats a cancellation that waits,
@@ -285,9 +292,6 @@ function shownCancellation(
   // only the payment's own chain row in a block while the cancellation waits says `confirmedFirst`.
   // A child of this wallet (its rows exist only while wallet-api's switch is on) follows the same rules: the chain row
   // of a version in a block decides for it as well, so its page never says confirmed next to a refused cancellation.
-  const hasFaster =
-    payment !== undefined &&
-    (isChildRow(payment) || payments.some((r) => isSpeedUpRow(r) && r.replacesTxid === payment.txid));
   // Every chain row has a txid, so a payment without a cancellation has none in a block.
   const cancelTxidOf = payment?.cancellation?.txid;
   const cancelInBlock = history.some((r) => r.confirmed && r.txid === cancelTxidOf);
@@ -542,7 +546,13 @@ export default function PasskeyTxDetail({
       ? payments.find((candidate) => candidate.cancellation?.txid === payment.txid)
       : undefined;
   const pairOf = cancelled
-    ? shownCancellation(cancelled, payments, history)
+    ? shownCancellation(
+        cancelled,
+        payments,
+        history,
+        undefined,
+        history.find((candidate) => candidate.txid === cancelled.txid) ?? outgoingRow(cancelled, isChildRow(cancelled)),
+      )
     : { hasFaster, shown: shownCancel, live: liveVersion };
   // A faster version of a child pays the wallet itself, as the child does. A page opened by the id of a version that is
   // neither the live nor the winning one (a faster version typed into the address bar) shows the payment itself, so
@@ -659,6 +669,19 @@ export default function PasskeyTxDetail({
           history,
         )
       : undefined;
+  // The page of a cancellation of a payment with a faster version, opened while the chain view does not list it: its
+  // title and status are its card's (cancelPair), which knows the version that won, so the page and the payment's page
+  // name it alike. A cancellation of a payment never sped up keeps the title of its outbox status, as on develop.
+  const ownCancellation =
+    view.status === 'found' &&
+    view.sending !== undefined &&
+    payment !== undefined &&
+    isCancellationRow(payment) &&
+    pairOf.hasFaster &&
+    pair?.replacement.txid === payment.txid
+      ? pair.replacement.status
+      : undefined;
+  const shown = entry && ownCancellation ? { ...entry, title: ownCancellation, status: ownCancellation } : entry;
   // The send of the open wallet that prepares, signs and submits the cancellation (only while the review is open).
   const cancelSend = useMemo(
     () => (reviewing && open?.keys ? createWalletClient().bitcoinSend(open, open.keys) : undefined),
@@ -687,7 +710,7 @@ export default function PasskeyTxDetail({
   const network = open?.bitcoinNetwork ?? 'mainnet';
   const button =
     'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
-  const title = entry ? t(entry.title) : view.status === 'missing' ? t(TX_NOT_FOUND) : t('Transaction');
+  const title = shown ? t(shown.title) : view.status === 'missing' ? t(TX_NOT_FOUND) : t('Transaction');
 
   return (
     <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
@@ -721,11 +744,11 @@ export default function PasskeyTxDetail({
           </button>
         </div>
       )}
-      {entry && (
+      {shown && (
         <TxFacts
-          row={entry.row}
-          status={entry.status}
-          waiting={entry.waiting}
+          row={shown.row}
+          status={shown.status}
+          waiting={shown.waiting}
           network={network}
           locale={locale}
           t={t}

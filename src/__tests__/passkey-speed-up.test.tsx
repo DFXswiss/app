@@ -7984,10 +7984,13 @@ describe('one state per transaction on every page, for every combination of the 
         mockReceiveAccount.mockResolvedValue(answerOf(combo));
         const shown: [string, string | undefined, string][] = [];
         const listed = listedOf(combo);
+        // The cancellation's own page also opened by its id while the chain view does not list it (a typed address), for
+        // a payment with a faster version and for a child (a payment never sped up reads as on develop: developLag).
+        const spedUp = combo.s !== 'none' || combo.kind === 'child';
         const pages = [
           P,
           ...(listed.includes('S') ? [S] : []),
-          ...(listed.includes('X') ? [X] : []),
+          ...(listed.includes('X') || (spedUp && combo.x !== 'none') ? [X] : []),
           ...(combo.parent === 'none' ? [] : [PARENT]),
         ];
         for (const page of pages) {

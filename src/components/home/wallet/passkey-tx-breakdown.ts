@@ -121,6 +121,17 @@ function beingSent(tx: WalletBitcoinOutgoing | undefined, chain: readonly { txid
   return tx?.status === 'queued' && !chain.some((row) => row.txid === tx.txid);
 }
 
+// The cancellation's card next to a payment with a faster version (cancelPair).
+function spedUpReplacementStatus(
+  state: WalletBitcoinCancellationState,
+  replacement: WalletBitcoinOutgoing | undefined,
+  chain: readonly { txid: string }[],
+): string {
+  if (state === 'pending' && beingSent(replacement, chain)) return OUTGOING_TITLES.queued;
+  if (state === 'failed' && replacement?.status === 'failed') return OUTGOING_TITLES.failed;
+  return REPLACEMENT_STATUS[state];
+}
+
 // The original payment and its cancelling replacement, for a page of either: the payment with its `cancellation`, or
 // the replacement (`replacesTxid`) with the payment it cancels. `payments` are every outbox row of the answer
 // (`unresolvedPayment` and `outgoing`). Undefined for a payment without a cancellation. `shownState` replaces the state
@@ -189,7 +200,10 @@ export function cancelPair(
     replacement: {
       txid: cancellation.txid,
       fee: cancellation.fee,
-      status: REPLACEMENT_STATUS[state],
+      // Of a payment with a faster version, a cancellation wallet-api still has to send reads «Being sent» (beingSent),
+      // and one that ended without being sent «Could not be sent», as its own outbox status says (its own page takes
+      // this card's status, passkey-tx-detail.tsx); of a payment never sped up it reads as on develop.
+      status: spedUp ? spedUpReplacementStatus(state, replacement, chain) : REPLACEMENT_STATUS[state],
       sent: sentAt(replacement),
     },
     // Only a cancellation that waits or is in a block pays anything back; a refused one or one the payment beat does not.

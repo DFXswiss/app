@@ -121,6 +121,27 @@ describe('cancelPair: the faster version standing first', () => {
     const pair = cancelPair(waiting, [waiting, faster, replacement({ status: 'broadcast' })], 'pending', faster, true);
     expect(pair?.original).toMatchObject({ txid: faster.txid, fee: 1_410, sent: at('2026-12-08T10:10:04.000Z') });
   });
+
+  // The second card: next to a faster version a cancellation the outbox has queued and the chain view does not list
+  // reads «Being sent», one that ended without being sent «Could not be sent», as its own page; a payment never sped up
+  // keeps develop's card («Unconfirmed», «Refused by the Bitcoin network»).
+  it.each([
+    ['queued, not listed', 'pending', 'queued', [], 'Being sent', 'Unconfirmed'],
+    ['queued, listed', 'pending', 'queued', [{ txid: REPLACEMENT_TXID }], 'Unconfirmed', 'Unconfirmed'],
+    ['broadcast', 'pending', 'broadcast', [], 'Unconfirmed', 'Unconfirmed'],
+    ['not sent', 'failed', 'failed', [], 'Could not be sent', 'Refused by the Bitcoin network'],
+    ['refused', 'failed', 'rejected', [], 'Refused by the Bitcoin network', 'Refused by the Bitcoin network'],
+    ['beaten, still queued', 'confirmedFirst', 'queued', [], 'Could not be sent', 'Could not be sent'],
+  ] as const)('names a cancellation %s on its card', (_name, state, status, chain, spedUp, never) => {
+    const paid = payment({
+      status: 'broadcast',
+      cancellation: { txid: REPLACEMENT_TXID, state, fee: 251, refund: 38_181, reason: null },
+    });
+    const rows = [paid, replacement({ status })];
+    expect(cancelPair(paid, rows, state, undefined, true, chain)?.replacement.status).toBe(spedUp);
+    expect(cancelPair(paid, rows, state, undefined, false, chain)?.replacement.status).toBe(never);
+    expect(cancelPair(paid, rows, state)?.replacement.status).toBe(never);
+  });
 });
 
 describe('cancelPair: the original and the cancellation transaction of a cancelled payment', () => {
