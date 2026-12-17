@@ -5,17 +5,17 @@ A violation stays listed until its repair is merged.
 
 ## Known violations and calls at the bound
 
-| What                                              | Figures                                                                             | Cause                                                                                      |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `GET /v1/sell/address-check`                      | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms | calls the screening provider inside the request (`SellAddressCheckService`, deadline 15 s) |
-| Page `/dashboard/financial/history` (staff)       | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                | the browser's work after its data is there; its requests take 2 to 9 ms                    |
-| `GET /v1/transaction/detail`, waited for by `/tx` | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)             | over the 50 ms of a request a page waits for                                               |
-| Page `/account`                                   | median 63.1 to 66.8 ms, slowest 97.2 ms                                             | 3 ms under the bound at its slowest visit                                                  |
+| What                                              | Figures                                                                             | Cause                                                                   |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `GET /v1/sell/address-check`                      | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms | calls the screening provider inside the request (deadline 15 s)         |
+| Page `/dashboard/financial/history` (staff)       | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                | the browser's work after its data is there; its requests take 2 to 9 ms |
+| `GET /v1/transaction/detail`, waited for by `/tx` | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)             | over the 50 ms of a request a page waits for                            |
+| Page `/account`                                   | median 63.1 to 66.8 ms, slowest 97.2 ms                                             | 3 ms under the bound at its slowest visit                               |
 
 ## How it was measured
 
-Measured 2026-12-17 on `develop` of DFXswiss/app (d9564fe), DFXswiss/backend (d63cb08), DFXswiss/wallet-api (b1b46a3)
-and DFXswiss/front-api (bcad163), in the full-stack harness (`e2e-stack/`, a work machine of 8 ARM cores) with the data
+Measured 2026-12-17 on `develop` of this app (d9564fe), the DFX API (d63cb08), DFXswiss/wallet-api (b1b46a3) and
+DFXswiss/front-api (bcad163), in the full-stack harness (`e2e-stack/`, a work machine of 8 ARM cores) with the data
 the harness creates, which is far below production's volume. Three runs; the tables are run 3, the violations above
 include runs 1 and 2.
 
@@ -23,7 +23,7 @@ include runs 1 and 2.
   staff KYC clearance) open each page by an in-app navigation (the router's history), five times after one warm-up
   visit. A visit lasts from the navigation to the first moment at which no API request the visit started is open and
   no loading spinner is shown, stable for 150 ms. "Landed on" names the page the app redirected to.
-- **API calls, backend:** the backend's access line (`registerAccessLog`), which ends when the headers are written, so
+- **API calls, backend:** the access line of the DFX API, which ends when the headers are written, so
   it is a lower bound of the rule's measure.
 - **API calls, browser:** the browser's Resource Timing duration of each request to `api.dfx.swiss` (here front-api on
   the same machine), from the start of the request to its last byte: an upper bound of the server's time.

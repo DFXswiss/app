@@ -27,8 +27,9 @@ needs longer than 100 ms breaks the rule, also when the call answers in time by 
 
 The measure starts when the server that answers the call has received the request line and the headers, and ends
 when it has handed the last byte of the answer to the transport; every wait inside the server (for a worker, a
-database connection, a lock, a call to another service) counts. For a call that front-api forwards, the 100 ms hold
-at front-api, forwarding included.
+database connection, a lock, a call to another service) counts. A call front-api answers itself holds the bound at
+front-api (its README); a call it forwards holds the bound at the backend or wallet-api that answers it, and front-api
+does not cut a forwarded request (its CONTRIBUTING.md, "This process").
 
 ### 2. Every page within 100 ms
 
@@ -53,8 +54,8 @@ Not allowed: raising the bound for a route, a client or an environment; a list o
 the owner fills; measuring something narrower than section 1 (only the handler, only the time to the first byte, a
 percentile); dropping data or cutting an answer below what the visitor needs.
 
-A wait endpoint (front-api README, "Wait-endpoint exception"; DFXswiss/backend CONTRIBUTING.md, "Long-Polling Endpoints
-Must Be Named `wait`") holds its request on purpose; its opening and its answer once the awaited event is there hold
+A wait endpoint (front-api README, "Wait-endpoint exception"; in the DFX API a route with the path segment `wait`)
+holds its request on purpose; its opening and its answer once the awaited event is there hold
 the bound, the time it waits does not count. No other call is exempt, and only the owner adds one.
 
 ### 4. A violation is a product defect
