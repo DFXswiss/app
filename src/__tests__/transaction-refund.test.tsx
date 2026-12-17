@@ -954,7 +954,7 @@ describe('TransactionRefund onSubmit', () => {
     mockGetTransactionByUid.mockResolvedValue(makeTx({ type: 'Buy', inputPaymentMethod: 'Bank', state: 'Failed' }));
     mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: undefined }));
     mockSetGuestRefund.mockRejectedValue({
-      code: 'MultiAccountIban',
+      code: 'MULTI_ACCOUNT_IBAN',
       message: 'MultiAccountIban not allowed',
     });
 
@@ -1014,10 +1014,10 @@ describe('TransactionRefund onSubmit', () => {
     mockGetTransactionByUid.mockResolvedValue(makeTx({ type: 'Buy', inputPaymentMethod: 'Bank', state: 'Failed' }));
     mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: undefined }));
     mockSetGuestRefund
-      .mockRejectedValueOnce({ code: 'BicNotAllowed', message: 'BIC not allowed' })
-      .mockRejectedValueOnce({ code: 'BicNotAllowed', message: 'BIC not allowed' })
-      .mockRejectedValueOnce({ code: 'MultiAccountIban', message: 'MultiAccountIban not allowed' })
-      .mockRejectedValueOnce({ code: 'BicNotAllowed', message: 'BIC not allowed' });
+      .mockRejectedValueOnce({ code: 'BIC_NOT_ALLOWED', message: 'BIC not allowed' })
+      .mockRejectedValueOnce({ code: 'BIC_NOT_ALLOWED', message: 'BIC not allowed' })
+      .mockRejectedValueOnce({ code: 'MULTI_ACCOUNT_IBAN', message: 'MultiAccountIban not allowed' })
+      .mockRejectedValueOnce({ code: 'BIC_NOT_ALLOWED', message: 'BIC not allowed' });
     const bankHint = 'This bank is not supported by DFX. Please use an account at a different bank.';
     const multiAccountHint = 'This IBAN cannot be used for refunds. Please select a personal bank account.';
 
@@ -1050,8 +1050,8 @@ describe('TransactionRefund onSubmit', () => {
   });
 
   it.each([
-    ['MultiAccountIban', 'This IBAN cannot be used for refunds. Please select a personal bank account.'],
-    ['BicNotAllowed', 'This bank is not supported by DFX. Please use an account at a different bank.'],
+    ['MULTI_ACCOUNT_IBAN', 'This IBAN cannot be used for refunds. Please select a personal bank account.'],
+    ['BIC_NOT_ALLOWED', 'This bank is not supported by DFX. Please use an account at a different bank.'],
   ])('keeps the form and shows the hint of the code %s, whatever the message says', async (code, hint) => {
     mockGetTransactionByUid.mockResolvedValue(makeTx({ type: 'Buy', inputPaymentMethod: 'Bank', state: 'Failed' }));
     mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: undefined }));

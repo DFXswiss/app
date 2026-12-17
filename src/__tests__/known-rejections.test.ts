@@ -20,8 +20,8 @@ describe('findKnownRejection', () => {
     expect(findKnownRejection('beneficiaryIban BIC not allowed')).toBe(BlockedBankRejection);
   });
 
-  it('matches the blocked bank by the code BicNotAllowed, whatever the message says', () => {
-    expect(findKnownRejection('reworded', 'BicNotAllowed')).toBe(BlockedBankRejection);
+  it('matches the blocked bank by the code BIC_NOT_ALLOWED, whatever the message says', () => {
+    expect(findKnownRejection('reworded', 'BIC_NOT_ALLOWED')).toBe(BlockedBankRejection);
   });
 
   it('does not match the coded blocked-bank refusal by its message when the code is missing', () => {
@@ -29,7 +29,7 @@ describe('findKnownRejection', () => {
   });
 
   it('does not match a validation text when the refusal has a code', () => {
-    expect(findKnownRejection('iban BIC not allowed', 'MultiAccountIban')).toBeUndefined();
+    expect(findKnownRejection('iban BIC not allowed', 'MULTI_ACCOUNT_IBAN')).toBeUndefined();
     expect(
       findKnownRejection('name must only contain characters permitted in Swiss payment systems', 'Other'),
     ).toBeUndefined();
@@ -63,9 +63,9 @@ describe('isApiRejection', () => {
 
   it('names the codes of the API', () => {
     expect(BankAccountRejectionCode).toEqual({
-      MULTI_ACCOUNT_IBAN: 'MultiAccountIban',
-      KYC_ONLY_ACCOUNT: 'KycOnlyAccount',
-      BIC_NOT_ALLOWED: 'BicNotAllowed',
+      MULTI_ACCOUNT_IBAN: 'MULTI_ACCOUNT_IBAN',
+      KYC_ONLY_ACCOUNT: 'KYC_ONLY_ACCOUNT',
+      BIC_NOT_ALLOWED: 'BIC_NOT_ALLOWED',
     });
   });
 });

@@ -113,8 +113,8 @@ describe('ErrorHint reporting', () => {
       expect(mockReportClientError.mock.calls[0][1]).toBe('/buy');
     });
 
-    it('shows the bank hint for the code BicNotAllowed, whatever the message says', async () => {
-      renderHint(<ErrorHint message="reworded" code="BicNotAllowed" />);
+    it('shows the bank hint for the code BIC_NOT_ALLOWED, whatever the message says', async () => {
+      renderHint(<ErrorHint message="reworded" code="BIC_NOT_ALLOWED" />);
 
       expect(screen.getByText(bankHint)).toBeInTheDocument();
       expect(screen.queryByText(genericSentence)).not.toBeInTheDocument();
@@ -139,7 +139,7 @@ describe('ErrorHint reporting', () => {
 
     it('keeps the Back button for a known rejection', async () => {
       const onBack = jest.fn();
-      renderHint(<ErrorHint message="reworded" code="BicNotAllowed" onBack={onBack} />);
+      renderHint(<ErrorHint message="reworded" code="BIC_NOT_ALLOWED" onBack={onBack} />);
 
       await userEvent.click(screen.getByRole('button', { name: 'Back' }));
       expect(onBack).toHaveBeenCalledTimes(1);

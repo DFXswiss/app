@@ -2,9 +2,9 @@ export const KnownRejectionType = 'KnownRejection';
 
 // The stable `code` the DFX API adds to its refusals of a bank account (DFXswiss/backend, BankAccountErrorCode).
 export const BankAccountRejectionCode = {
-  MULTI_ACCOUNT_IBAN: 'MultiAccountIban',
-  KYC_ONLY_ACCOUNT: 'KycOnlyAccount',
-  BIC_NOT_ALLOWED: 'BicNotAllowed',
+  MULTI_ACCOUNT_IBAN: 'MULTI_ACCOUNT_IBAN',
+  KYC_ONLY_ACCOUNT: 'KYC_ONLY_ACCOUNT',
+  BIC_NOT_ALLOWED: 'BIC_NOT_ALLOWED',
 } as const;
 
 // What the app reads of an API refusal.

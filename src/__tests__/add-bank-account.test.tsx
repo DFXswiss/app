@@ -98,7 +98,7 @@ describe('AddBankAccount', () => {
   it('shows the wallet hint for a KYC-only account instead of the generic error', async () => {
     mockCreateAccount.mockRejectedValue({
       statusCode: 400,
-      code: 'KycOnlyAccount',
+      code: 'KYC_ONLY_ACCOUNT',
       message: 'You cannot add an IBAN to a KYC only account',
     });
     render(<AddBankAccount onSubmit={jest.fn()} />);
@@ -116,7 +116,7 @@ describe('AddBankAccount', () => {
   it('navigates to /connect with a redirect back when the KYC-only hint link is clicked', async () => {
     mockCreateAccount.mockRejectedValue({
       statusCode: 400,
-      code: 'KycOnlyAccount',
+      code: 'KYC_ONLY_ACCOUNT',
       message: 'You cannot add an IBAN to a KYC only account',
     });
     render(<AddBankAccount onSubmit={jest.fn()} />);
@@ -131,7 +131,7 @@ describe('AddBankAccount', () => {
     process.env.REACT_APP_PUBLIC_URL = 'https://app.example.com';
     mockCreateAccount.mockRejectedValue({
       statusCode: 400,
-      code: 'MultiAccountIban',
+      code: 'MULTI_ACCOUNT_IBAN',
       message: 'Multi-account IBANs not allowed',
     });
     render(<AddBankAccount onSubmit={jest.fn()} />);
@@ -160,7 +160,7 @@ describe('AddBankAccount', () => {
   });
 
   it('does not treat a non-400 KYC-only code as the wallet hint', async () => {
-    mockCreateAccount.mockRejectedValue({ statusCode: 500, code: 'KycOnlyAccount', message: 'KYC only account' });
+    mockCreateAccount.mockRejectedValue({ statusCode: 500, code: 'KYC_ONLY_ACCOUNT', message: 'KYC only account' });
     render(<AddBankAccount onSubmit={jest.fn()} />);
 
     submit();
@@ -187,8 +187,8 @@ describe('AddBankAccount', () => {
   });
 
   describe('with the stable code of the API', () => {
-    it('shows the wallet hint for the code KycOnlyAccount, whatever the message says', async () => {
-      mockCreateAccount.mockRejectedValue({ statusCode: 400, code: 'KycOnlyAccount', message: 'reworded' });
+    it('shows the wallet hint for the code KYC_ONLY_ACCOUNT, whatever the message says', async () => {
+      mockCreateAccount.mockRejectedValue({ statusCode: 400, code: 'KYC_ONLY_ACCOUNT', message: 'reworded' });
       render(<AddBankAccount onSubmit={jest.fn()} />);
 
       submit();
@@ -199,9 +199,9 @@ describe('AddBankAccount', () => {
       expect(reportedMessages()).toEqual([]);
     });
 
-    it('shows the support hint for the code MultiAccountIban, whatever the message says', async () => {
+    it('shows the support hint for the code MULTI_ACCOUNT_IBAN, whatever the message says', async () => {
       process.env.REACT_APP_PUBLIC_URL = 'https://app.example.com';
-      mockCreateAccount.mockRejectedValue({ statusCode: 400, code: 'MultiAccountIban', message: 'reworded' });
+      mockCreateAccount.mockRejectedValue({ statusCode: 400, code: 'MULTI_ACCOUNT_IBAN', message: 'reworded' });
       render(<AddBankAccount onSubmit={jest.fn()} />);
 
       submit();
@@ -223,7 +223,7 @@ describe('AddBankAccount', () => {
     });
 
     it('passes the code of another refusal on to the error hint', async () => {
-      mockCreateAccount.mockRejectedValue({ statusCode: 400, code: 'BicNotAllowed', message: 'reworded' });
+      mockCreateAccount.mockRejectedValue({ statusCode: 400, code: 'BIC_NOT_ALLOWED', message: 'reworded' });
       render(<AddBankAccount onSubmit={jest.fn()} />);
 
       submit();
