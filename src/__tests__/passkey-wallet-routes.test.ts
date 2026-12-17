@@ -21,6 +21,9 @@ describe('passkey wallet routes', () => {
       'send-address': '/wallet/send/address',
       sell: '/wallet/sell',
       ultra: '/wallet/ultra',
+      support: '/wallet/support',
+      'support-new': '/wallet/support/new',
+      'support-ticket': '/wallet/support/ticket',
     });
     expect(new Set(Object.values(WALLET_PATHS)).size).toBe(Object.keys(WALLET_PATHS).length);
   });
@@ -34,8 +37,15 @@ describe('passkey wallet routes', () => {
       'send-address': 'send',
       sell: 'send',
       ultra: 'home',
+      support: 'home',
+      'support-new': 'support',
+      'support-ticket': 'support',
     });
     expect(WALLET_TITLES.ultra).toBe('DFX Ultra');
+    // The support pages: the list, a new ticket, and the chat (named after its ticket once loaded).
+    expect(WALLET_TITLES.support).toBe('Support');
+    expect(WALLET_TITLES['support-new']).toBe('Create ticket');
+    expect(WALLET_TITLES['support-ticket']).toBe('Support ticket');
     expect(
       new Set([
         WALLET_TITLES.receive,

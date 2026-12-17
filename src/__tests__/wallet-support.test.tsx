@@ -39,6 +39,11 @@ jest.mock('@dfx.swiss/react', () => ({
     },
   },
   useSupportChatContext: () => mockChat,
+  // A new ticket goes through the SDK's plain request, answered with the ticket; the test's mock answers its uid.
+  useSupportChat: () => ({
+    createIssue: (request: unknown) =>
+      Promise.resolve(mockChat.createSupportIssue(request)).then((uid: unknown) => ({ uid })),
+  }),
   useUserContext: () => mockUserContext,
   useUser: () => ({ getUser: mockGetUser }),
 }));
@@ -374,7 +379,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     await waitFor(() => expect(mockChat.createSupportIssue).toHaveBeenCalled());
     fireEvent.click(sendButton());
     expect(mockChat.createSupportIssue).toHaveBeenCalledTimes(1);
-    const [request, sent] = mockChat.createSupportIssue.mock.calls[0];
+    const [request] = mockChat.createSupportIssue.mock.calls[0];
     expect(request).toEqual({
       type: 'BugReport',
       reason: 'Other',
@@ -383,8 +388,6 @@ describe('a new ticket (/wallet/support/new)', () => {
       file: expect.stringMatching(/^data:image\/png;base64,/),
       fileName: 'shot.png',
     });
-    expect(sent.name).toBe('shot.png');
-
     await act(async () => created.resolve('uid-new'));
     expect(chosenTicket('account-1')).toEqual({ uid: 'uid-new', sent: true });
     expect(given.replace).toHaveBeenCalledWith('support-ticket', true);

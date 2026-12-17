@@ -71,8 +71,10 @@ jest.mock('@dfx.swiss/react', () => ({
   useBank: () => ({ checkReceiveIban: jest.fn() }),
   useBankAccountContext: () => ({ bankAccounts: mockBankAccounts }),
   useSessionContext: () => ({ isLoggedIn: mockLoggedIn, logout: mockLogout }),
+  useSupportChat: () => ({
+    createIssue: (request: unknown) => mockCreateSupportIssue(request).then((uid: unknown) => ({ uid })),
+  }),
   useSupportChatContext: () => ({
-    createSupportIssue: mockCreateSupportIssue,
     loadSupportIssue: mockLoadSupportIssue,
     ...mockChatState,
   }),

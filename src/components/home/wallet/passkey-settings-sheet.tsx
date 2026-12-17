@@ -143,7 +143,8 @@ function SettingsGroup({ id, title, toggle, className, children }: SettingsGroup
     return (
       <>
         <h3 className={groupHeading}>{title}</h3>
-        {className ? <div className={className}>{children}</div> : children}
+        {/* Only Security and Help are ever open groups, and both hold their entries in a card. */}
+        <div className={className}>{children}</div>
       </>
     );
   }

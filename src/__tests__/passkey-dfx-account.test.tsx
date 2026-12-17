@@ -188,6 +188,21 @@ describe('usePasskeyDfxAccount', () => {
     expect(mockSignerCreated).not.toHaveBeenCalled();
   });
 
+  // The support pages after the merge of the DFX account: the address may belong to another account now, so the wallet
+  // signs in again over its own session, without asking (no other account's session is replaced).
+  it('signs in again over its own session when asked to renew it', async () => {
+    mockLoggedIn = true;
+    mockActiveWallet = 'Passkey';
+    mockSessionAddress = LOGIN_ADDRESS;
+    const { result } = renderHook(() => usePasskeyDfxAccount());
+
+    await result.current.connect(keys, false, true);
+
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    expect(mockLogin.mock.calls[0][1]).toBe(LOGIN_ADDRESS);
+    expect(mockLogin.mock.calls[0][6]).toBe(false);
+  });
+
   // SEC-275: over the live session of another account the sign-in replaces it, so the wallet context sends only what
   // this page load's own link brought; without a live session it replaces nothing. Replacing needs the customer's yes.
   it.each([

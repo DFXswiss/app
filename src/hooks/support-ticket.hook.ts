@@ -4,7 +4,7 @@ import {
   SupportIssueReason,
   SupportIssueState,
   SupportIssueType,
-  useSupportChatContext,
+  useSupportChat,
 } from '@dfx.swiss/react';
 import { toAttachment } from '../util/attachment-type';
 import { toBase64 } from '../util/utils';
@@ -59,8 +59,11 @@ export interface SupportTicket {
   createTicket: (request: Omit<CreateSupportIssue, 'file' | 'fileName'>, file?: File) => Promise<string>;
 }
 
+// The ticket is created with the SDK's plain request (useSupportChat), not with createSupportIssue of the chat context:
+// that one adds the new message to whatever ticket the context still holds (another ticket seen before), where it
+// stays, also marked as not sent after a refusal. The chat loads the new ticket by its uid instead.
 export function useSupportTicket(): SupportTicket {
-  const { createSupportIssue } = useSupportChatContext();
+  const { createIssue } = useSupportChat();
 
   async function createTicket(request: Omit<CreateSupportIssue, 'file' | 'fileName'>, file?: File): Promise<string> {
     const withFile: CreateSupportIssue = {
@@ -68,7 +71,7 @@ export function useSupportTicket(): SupportTicket {
       file: file && (await toBase64(file)),
       fileName: file?.name,
     };
-    return createSupportIssue(withFile, file);
+    return (await createIssue(withFile)).uid;
   }
 
   return { createTicket };

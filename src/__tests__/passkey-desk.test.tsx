@@ -2402,6 +2402,36 @@ describe('PasskeyDesk', () => {
       expect(mockConnect).not.toHaveBeenCalled();
     });
 
+    // The hand-off of the switch walletTradePages belongs to buy and sell only: the support pages show their content in
+    // both positions and stay where they are after their sign-in.
+    it('shows the support with the switch walletTradePages off, after one sign-in and without a hand-off', async () => {
+      FeatureFlags.walletTradePages = false;
+      open();
+      await renderDesk({ support: mockSupport }, '/wallet/support');
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(pathname()).toBe('/wallet/support');
+      expect(screen.getByTestId('support-support')).toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      // Over the wallet's own session no page signs in again.
+      await browse('/wallet/support/new');
+      expect(screen.getByTestId('support-support-new')).toBeInTheDocument();
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+    });
+
+    // The feature needs no key and no factor: a password wallet and an e-mail account get it like a PRF wallet.
+    it.each([
+      ['a password wallet', { password: {} }],
+      ['an e-mail account', { password: {}, email: 'name@example.com' }],
+    ])('opens the support of %s from its settings', async (_kind, patch) => {
+      const session = open(ring(), { accountId: 'account-2', ...(patch as Partial<OpenPasskey>) });
+      await renderDesk({ support: mockSupport });
+      await click('Settings');
+      await click(/Contact support/, screen.getByRole('dialog', { name: 'Settings' }));
+      expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
+      expect(screen.getByTestId('support-support')).toBeInTheDocument();
+      expect(lastActions().account).toBe('account-2');
+    });
+
     it('frames nothing when the app hands no support pages', async () => {
       mockOwnSession = true;
       open();

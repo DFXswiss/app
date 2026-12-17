@@ -17,7 +17,8 @@ const mockCreateSupportIssue = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   SupportIssueState: { CREATED: 'Created', PENDING: 'Pending', COMPLETED: 'Completed', CANCELED: 'Canceled' },
-  useSupportChatContext: () => ({ createSupportIssue: mockCreateSupportIssue }),
+  // The plain request of the SDK: the chat context's state is never touched by a new ticket.
+  useSupportChat: () => ({ createIssue: mockCreateSupportIssue }),
 }));
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00];
@@ -103,7 +104,7 @@ describe('support ticket logic', () => {
   });
 
   it('creates a ticket with the file as a data URL and its name', async () => {
-    mockCreateSupportIssue.mockResolvedValue('uid-1');
+    mockCreateSupportIssue.mockResolvedValue({ uid: 'uid-1', messages: [] });
     const { result } = renderHook(() => useSupportTicket());
     const attachment = file(PNG, 'shot.png', 'image/png');
     let uid: string | undefined;
@@ -115,8 +116,7 @@ describe('support ticket logic', () => {
       );
     });
     expect(uid).toBe('uid-1');
-    const [request, sentFile] = mockCreateSupportIssue.mock.calls[0];
-    expect(request).toEqual({
+    expect(mockCreateSupportIssue).toHaveBeenCalledWith({
       type: 'GenericIssue',
       reason: 'Other',
       name: 'Generic issue',
@@ -124,11 +124,10 @@ describe('support ticket logic', () => {
       file: expect.stringMatching(/^data:image\/png;base64,/),
       fileName: 'shot.png',
     });
-    expect(sentFile).toBe(attachment);
   });
 
   it('creates a ticket without a file', async () => {
-    mockCreateSupportIssue.mockResolvedValue('uid-2');
+    mockCreateSupportIssue.mockResolvedValue({ uid: 'uid-2', messages: [] });
     const { result } = renderHook(() => useSupportTicket());
     await act(async () => {
       await result.current.createTicket({
@@ -140,17 +139,14 @@ describe('support ticket logic', () => {
         message: 'Broken',
       });
     });
-    expect(mockCreateSupportIssue).toHaveBeenCalledWith(
-      {
-        type: 'BugReport',
-        reason: 'Other',
-        name: 'Bug report',
-        message: 'Broken',
-        file: undefined,
-        fileName: undefined,
-      },
-      undefined,
-    );
+    expect(mockCreateSupportIssue).toHaveBeenCalledWith({
+      type: 'BugReport',
+      reason: 'Other',
+      name: 'Bug report',
+      message: 'Broken',
+      file: undefined,
+      fileName: undefined,
+    });
   });
 
   it('hands a refusal of the DFX API on', async () => {
