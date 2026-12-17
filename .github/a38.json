@@ -172,7 +172,7 @@
     {
       "workflow": ".github/workflows/release-gate-main.yml",
       "job": "evaluate",
-      "reason": "Release gate into main (stage 3 of the A38 test and review protocol): reads the heavy runs and the release records of the release pull request's head through the API and sets the commit statuses release gate and release gate / <item>; while the gate is pending the release pull request's own run cancels itself. Checks out nothing; not a code or test suite."
+      "reason": "Release gate into main (stage 3 of the A38 test and review protocol): reads the heavy runs and the release records of the release pull request's head through the API and sets the commit statuses release gate and release gate / <item>; while the gate is pending its run publishes the pending statuses and ends normally. Checks out nothing; not a code or test suite."
     },
     {
       "workflow": ".github/workflows/auto-release-pr.yaml",

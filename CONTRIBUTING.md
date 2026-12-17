@@ -879,9 +879,9 @@ tests the script. A38 does not apply to the release pull requests (`.github/pr-g
 `staging` (today none) and the required check `Release source branch` on `staging` and `main` (today `main` requires
 no check), both without force pushes. Until then, nothing but this rule keeps other heads out of `staging` and
 `main`. A second open point for an admin, of the [Test and review protocol](#test-and-review-protocol): the required
-checks of `main` `release gate` (a commit status, never skipped, source GitHub Actions), `Lint and Markdown format`
-and `Build and test`, a ruleset "Require workflows to pass" with the release gate of the default branch, and
-the repository variable `A38_RELEASE_RECORDERS`.
+checks of `main` `release gate` (a commit status, never skipped, source GitHub Actions, beside `Release source
+branch`), `Lint and Markdown format` and `Build and test`, and the repository variable `A38_RELEASE_RECORDERS`; no
+ruleset "Require workflows to pass" with the release gate, whose run ends green while the gate is pending.
 
 ### Production rollout
 
@@ -2472,22 +2472,24 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   - `release gate`, the required status: `success` only when every item is `success` (the same conditions as
     before), `failure` naming the failed items when one is `failure`, `pending` naming the items it waits for
     otherwise, and `error` when a run stops on an error while it judges.
-  - `Release gate (main)`, the status the gate set before `release gate`: until an admin requires `release gate`
-    instead, `main` still requires the old status, and a `success` of it on the judged head would let the merge
-    through whatever the gate judges now. So when the judged head carries it with any state but `error`, the gate sets
-    it once to `error` "replaced by release gate"; the head then stays unmergeable until the admin switches to
-    `release gate`.
+  - `Release gate (main)`, the status the gate set before `release gate`: no setting may require it any more, but a
+    `success` of it left on the judged head could still read as a pass. So only when the judged head carries it as
+    `success` the gate sets it once to `error` "replaced by release gate"; any other state of it stays as it is, so a
+    pending or failed legacy status is never turned red.
 
   Every description is fixed text or built from checked numbers, file names and GitHub's own conclusion words, cut to
   the 140 characters GitHub keeps, and a status is posted only when its state, that text or its own link (the run that
   decides a heavy suite; a link to the gate's own run changes with every run and is not compared) differs from the
   newest status of its context on the commit, so the sweep never re-posts the same verdict (GitHub keeps at most 1000
-  statuses per commit) and a heavy suite's status never keeps the link of a run that no longer decides it. On a `pull_request` event the job never ends green without a passing judgement: it fails when
-  the gate fails, when the head moved since the event, and when the pull request is closed, not into `main` or no
-  release pull request by a case-sensitive comparison; while the gate is pending it cancels its own run, so that run
-  shows `cancelled`, never `success` (and fails if the cancellation does not take effect within 300 s, or if judging
-  took more than 60 s, so that judging and the wait fit into the 7 minutes of `evaluate`, which with the 2 of
-  `resolve` keep the run within 9 minutes). A person re-runs it once every item is in. It judges
+  statuses per commit) and a heavy suite's status never keeps the link of a run that no longer decides it. The verdict
+  is the status `release gate` alone, never the result of a run of the workflow: a green run says only that it judged
+  without a failure or an error. While the gate is pending a run publishes the pending statuses (the overall one and
+  one per item) and ends normally, on every event: it does not cancel itself, wait or fail, so a pending gate shows no
+  red check on the release pull request, and the pending required status keeps the merge out. The job has no right
+  on runs (`actions`). On a `pull_request` event the run fails when the gate fails, when the head moved since the
+  event, and when the pull request is closed, not into `main` or no release pull request by a case-sensitive
+  comparison; a run that stops on an error sets `error` and fails, on every event. The 7 minutes of `evaluate` with
+  the 2 of `resolve` keep the run within 9 minutes. It judges
   again when the release pull request gets a new head, when a comment that holds a record, or held one before an edit,
   is posted, edited or deleted, when a heavy suite started by hand on `staging` completes (its pull request, or else the
   open release pull request found through the API), every 15 minutes in a sweep that catches every other change, and by
@@ -2506,40 +2508,33 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
 - **Forged statuses.** Any account that can push a branch to this repository can add a workflow on that branch (with a
   `pull_request` or `push` trigger) that posts the status `release gate` as `success` with the token of GitHub
   Actions, so with the same source as the gate. `scripts/checks/ci-start-rule.test.mjs` fails every workflow but the
-  gate and the pinned `dfx pr guard` that can write commit statuses, but it sees only the files of the branch it runs on. Against a forged status the
-  admin settings below require, besides the status with the source GitHub Actions, a ruleset "Require workflows to pass"
-  pinned to `.github/workflows/release-gate-main.yml` on the default branch: on every `pull_request` event of the release
-  pull request into `main` (release pull requests keep their checks without Review 1) that run judges from the reviewed
-  file, and its job fails, or cancels itself while the gate is pending, so it never ends `success` while stage 3 does
-  not hold, and the verdict is carried by that run, not by a status anyone could post. Where that ruleset is not available, the gate does not hold against a forged status. One gap stays: on a
-  pull request into `main` that is no release pull request the gate's jobs are skipped (the CI start rule allows no
-  runner there before Review 1), and a required workflow whose jobs are all skipped counts as passed, so such a pull
-  request with a forged status is held only by the rule that only a person merges into `main`. `Release source branch`
-  does not close it either: its job runs only for the release pull requests and is skipped, so counts as passed, on
-  every other pull request into `main` (see [Branches and environments](#branches-and-environments)). Closing it needs the
-  owner's narrow exception named under [Branches and environments](#branches-and-environments): a fail-closed run of
-  seconds for every pull request into `main`. The one exception is a branch of this repository named like `staging` in
-  another case (`Staging`): GitHub's job conditions compare case-insensitively, so the gate's jobs run for its pull
-  request into `main`, and the job `evaluate`, which compares case-sensitively, fails that run instead of ending green.
-  A second gap: the required run judges at its `pull_request` event (and
-  fails when the head moved since). A change after that run passed - a `fail` record, an edited record of a recorder,
-  a deleted record - turns the head red only through the status, which is forgeable as above; the gate starts no
-  workflow and so does not re-run the required run. Before merging, the person who merges re-runs the required run of
-  the head, or checks its records and status.
+  gate and the pinned `dfx pr guard` that can write commit statuses, but it sees only the files of the branch it runs on.
+  A run of the gate is no defence against a forged status: it ends green while the gate is pending, so a ruleset
+  "Require workflows to pass" with `.github/workflows/release-gate-main.yml` would pass a pending head and never
+  carries the verdict, and nothing may rely on the success of a run of the gate for a release. Against a forged status
+  only the rule that only a person merges into `main` holds: before merging, that person opens the link of the
+  `release gate` status on the head, checks that it is a run of `.github/workflows/release-gate-main.yml` in this
+  repository, and judges the head's item statuses, heavy runs and records themselves. `Release source branch` does not
+  close the gap either: its job runs only for the release pull requests and is skipped, so counts as passed, on every
+  other pull request into `main` (see [Branches and environments](#branches-and-environments)). A branch of this
+  repository named like `staging` in another case (`Staging`) runs the gate's jobs (GitHub's job conditions compare
+  case-insensitively), and the job `evaluate`, which compares case-sensitively, fails that run and sets no status.
 - **Admin settings of `main`** (an admin of the repository sets them; the A38 standard lists them per repository):
-  the required checks `release gate` (source GitHub Actions; it replaces `Release gate (main)`), `Lint and Markdown
-format` and `Build and test`;
-  a ruleset "Require workflows to pass" with `.github/workflows/release-gate-main.yml` of the default branch; a pull
+  the required checks `release gate` (the commit status, source GitHub Actions; it replaces `Release gate (main)`, which
+  no setting requires any more), `Release source branch`, `Lint and Markdown format` and `Build and test`; a pull
   request before every merge, without bypass and without force pushes; and the repository variable
-  `A38_RELEASE_RECORDERS` with the people who may record a release review or a Cloudflare security review. The
-  release automation opens the release pull request with `GITHUB_TOKEN`, and neither that nor a push made with
-  `GITHUB_TOKEN` starts a workflow: the first head of a release pull request, and every head the automation pushes, has
-  no `pull_request` run of the gate, neither its own nor the one the ruleset requires, and so nothing to re-run. A
-  person therefore first closes and reopens the release pull request (or pushes a new commit to `staging` as a
-  person), which starts that run: a workflow that a ruleset requires runs only on `opened`, `synchronize` and
-  `reopened`, so an edit of the title or the text does not start it. After the heavy runs and the records of the head
-  are in, the person re-runs that run (while an item is pending the run cancels itself and shows `cancelled`). The
-  statuses themselves follow by the other triggers above (comments, heavy runs, the sweep).
+  `A38_RELEASE_RECORDERS` with the people who may record a release review or a Cloudflare security review. No ruleset
+  "Require workflows to pass" with the gate's workflow and no required check named after a job of it: a run of the gate
+  ends green while the gate is pending, so it carries no verdict.
+  **Prerequisite before rollout:** as reported for #2213 (the branch protection itself can only be read by an admin),
+  `main` requires only `Release source branch` today. Before this pending behaviour
+  reaches `main`'s releases, an admin requires the status `release gate` with the source GitHub Actions on `main`
+  beside `Release source branch` (and removes a ruleset "Require workflows to pass" with the gate's workflow, where one
+  exists). Until then nothing technical holds a pending or failed head, and the person who merges checks the status
+  `release gate` of the head and its items themselves; no one relies on a green run of the gate. The release
+  automation opens the release pull request with `GITHUB_TOKEN`, and neither that nor a push made with `GITHUB_TOKEN`
+  starts a workflow, so the first head of a release pull request has no `pull_request` run of the gate; its statuses
+  follow by the other triggers above (comments, heavy runs, the sweep every 15 minutes, and by hand).
 - **Limits.** CodeQL and the review bot end green even with findings: `codeql.yml` uploads its alerts to code
   scanning and does not fail on them, and `pr-review-bot.yml` runs its checks with `continue-on-error` and only posts
   them as a comment. A green run of either shows that it ran on the head, not that the head is clean, and the gate

@@ -86,9 +86,9 @@ export const RELEASE_GATE_EVALUATE_IF = "needs.resolve.outputs.numbers != '' && 
 export const RELEASE_GATE_GROUP =
   "${{ matrix.number && format('release-gate-main-pr-{0}', matrix.number) || format('release-gate-main-none-{0}', github.run_id) }}";
 export const RELEASE_GATE_RESOLVE_PERMISSIONS = { 'pull-requests': 'read' };
-// actions: write only so that the release pull request's own pull_request run cancels itself while the gate is pending.
+// No right on runs (actions): the gate cancels, starts and re-runs no run, its own included; a pending gate ends its run
+// normally and the status `release gate` carries the verdict.
 export const RELEASE_GATE_JOB_PERMISSIONS = {
-  actions: 'write',
   contents: 'read',
   issues: 'read',
   'pull-requests': 'read',
@@ -4770,10 +4770,10 @@ export const MUTATIONS = [
     ['l', 'z'],
   ],
   [
-    'G22 release gate without the right to cancel its own pending run',
+    'G22 release gate with a right on runs (a self-cancel)',
     'release-gate-main.yml',
-    '      actions: write\n      contents: read',
-    '      actions: read\n      contents: read',
+    '    permissions:\n      contents: read\n      issues: read',
+    '    permissions:\n      actions: write\n      contents: read\n      issues: read',
     ['l', 'z'],
   ],
   [

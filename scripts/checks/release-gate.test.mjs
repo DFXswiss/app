@@ -76,7 +76,7 @@ echo "gh: Not Found (HTTP 404) $target" >&2
 exit 1
 `;
 const keyOf = (target) => target.replace(/[^A-Za-z0-9]/g, '_');
-// `sleep` only records that it was called: a run that cancels itself waits for the cancellation, which never comes here.
+// `sleep` only records that it was called: no run of the gate may wait, so a recorded sleep fails every case.
 const STUB_SLEEP = `#!/usr/bin/env bash
 printf 'SLEEP\\t%s\\t\\n' "$1" >> "$GH_LOG"
 `;
@@ -156,15 +156,6 @@ function prepareRun(world, env) {
   fs.mkdirSync(fixtures);
   fs.writeFileSync(path.join(bin, 'gh'), STUB_GH, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'sleep'), STUB_SLEEP, { mode: 0o755 });
-  // A world with a clock answers `date +%s` with its times in turn (the last one again and again).
-  if (world.clock) {
-    fs.writeFileSync(path.join(dir, 'clock'), world.clock.join('\n') + '\n');
-    fs.writeFileSync(
-      path.join(bin, 'date'),
-      `#!/usr/bin/env bash\nclock="$GH_FIXTURES/../clock"\nhead -n 1 "$clock"\n[ "$(wc -l < "$clock")" -gt 1 ] && sed -i '1d' "$clock"\nexit 0\n`,
-      { mode: 0o755 },
-    );
-  }
   const put = (target, value) => fs.writeFileSync(path.join(fixtures, keyOf(target)), JSON.stringify(value));
   put(LIST, world.list);
   put(`repos/${REPO}/pulls/${PR}`, world.pull);
@@ -312,9 +303,9 @@ const passingStatuses = () => [
 // of the overall status `release gate` on HEAD (`none` when no status may be set at all, `unchanged` when the overall
 // status may not be posted), `exit` the exit status, `missing` the item that is not success (a heavy suite by file, a
 // review kind, `<kind> failed` for a fail record, `<kind>: <reason>` for a blocked entry), `items` exact expectations of
-// item statuses ({context, state, description, target_url}), `cancel` whether the run must cancel itself, `posts` the
-// number of statuses it may post, `retire` whether it must set the old status `Release gate (main)` to error (once;
-// without `retire` it may not post that status at all).
+// item statuses ({context, state, description, target_url}), `posts` the number of statuses it may post, `retire`
+// whether it must set the old status `Release gate (main)` to error (once; without `retire` it may not post that status
+// at all). No case may cancel a run, wait or write anything but a commit status.
 export const CASES = [
   { name: 'everything recorded on the head passes', world: passingWorld(), final: 'success' },
   { name: 'it passes on a pull_request event too', world: passingWorld(), event: 'pull_request', final: 'success' },
@@ -1160,74 +1151,80 @@ export const CASES = [
     missing: `release-review: ${MALFORMED_TEXT}`,
   },
   { name: 'a release pull request without records is pending', world: withComments(), final: 'pending' },
-  // The release pull request's own pull_request run (the one a ruleset may require): success only on overall success,
-  // failure only on a real failure, and while the gate is pending it cancels itself, so it never ends green.
+  // The release pull request's own pull_request run: it fails on a real failure of the gate and on an error; pending
+  // and success end it normally. The verdict is the status `release gate`, never the run: a pending gate publishes its
+  // pending statuses and ends without cancelling itself, waiting or failing, so it shows no false red (#2213).
   {
-    name: 'a failing gate fails the job on a pull_request event and does not cancel it',
+    name: 'a failing gate fails the job on a pull_request event',
     world: withComments(...passRecords, comment('alice', record('release-review', 'fail'))),
     event: 'pull_request',
     final: 'failure',
     exit: 1,
-    cancel: false,
   },
   {
-    name: 'a pending gate cancels its own pull_request run and fails if the cancellation does not take effect',
-    world: withComments(),
-    event: 'pull_request',
-    final: 'pending',
-    exit: 1,
-    cancel: true,
-  },
-  {
-    name: 'a pending gate that judged for more than 60 s fails its pull_request run instead of waiting',
+    name: 'mixed: a pending item next to a failed one fails the pull_request run with the overall status failure',
     world: change((w) => {
-      w.comments = [];
-      w.clock = ['1000', '1061'];
+      w.runs['visual.yml'] = [];
+      w.runs['codeql.yml'] = [run(102, { conclusion: 'failure' })];
     }),
     event: 'pull_request',
-    final: 'pending',
+    final: 'failure',
     exit: 1,
-    cancel: false,
+    items: [
+      status('pending', startText('visual.yml'), itemContext('visual.yml')),
+      status('failure', 'failed: failure; start a new run by hand', itemContext('codeql.yml'), runUrl(102)),
+    ],
   },
-  {
-    name: 'a pending gate that judged for 60 s still cancels its pull_request run',
-    world: change((w) => {
-      w.comments = [];
-      w.clock = ['1000', '1060'];
-    }),
-    event: 'pull_request',
-    final: 'pending',
-    exit: 1,
-    cancel: true,
-  },
-  {
-    name: 'a heavy suite still running cancels the pull_request run too',
-    world: withRun('visual.yml', [run(101, { status: 'in_progress', conclusion: null })]),
-    event: 'pull_request',
-    final: 'pending',
-    exit: 1,
-    cancel: true,
-  },
-  {
-    name: 'a passing gate ends the pull_request run green without cancelling it',
-    world: passingWorld(),
-    event: 'pull_request',
-    final: 'success',
-    cancel: false,
-  },
-  ...['issue_comment', 'workflow_run', 'schedule', 'workflow_dispatch'].map((event) => ({
-    name: `a pending gate on ${event} only posts statuses: no cancel, exit 0`,
+  ...['issue_comment', 'workflow_run', 'schedule', 'workflow_dispatch', 'pull_request'].map((event) => ({
+    name: `a pending gate on ${event} publishes its pending statuses and ends normally: exit 0`,
     world: withComments(),
     event,
     final: 'pending',
-    cancel: false,
+    description: 'waiting for: release review, Cloudflare security review',
+    items: [
+      status('pending', NOT_RECORDED_TEXT, itemContext('release-review')),
+      status('pending', NOT_RECORDED_TEXT, itemContext('cloudflare-security-review')),
+    ],
   })),
+  {
+    name: 'a pending gate with every item pending publishes every status on its pull_request run and ends normally',
+    world: change((w) => {
+      w.runs = {};
+      w.comments = [];
+    }),
+    event: 'pull_request',
+    final: 'pending',
+    posts: 1 + ITEM_CONTEXTS.length,
+    items: [
+      ...HEAVY.map((file) => status('pending', startText(file), itemContext(file))),
+      ...Object.keys(KIND_NAMES).map((kind) => status('pending', NOT_RECORDED_TEXT, itemContext(kind))),
+    ],
+  },
+  {
+    name: 'a heavy suite still running ends the pull_request run normally too',
+    world: withRun('visual.yml', [run(101, { status: 'in_progress', conclusion: null })]),
+    event: 'pull_request',
+    final: 'pending',
+    items: [status('pending', 'running (attempt 1)', itemContext('visual.yml'), runUrl(101))],
+  },
+  {
+    name: 'a passing gate ends the pull_request run green',
+    world: passingWorld(),
+    event: 'pull_request',
+    final: 'success',
+  },
+  {
+    name: 'an error while judging on a pull_request event sets the status error and fails the run',
+    world: change((w) => w.fail.push(`repos/${REPO}/issues/${PR}/comments?per_page=100`)),
+    event: 'pull_request',
+    final: 'error',
+    exit: 1,
+  },
   ...['issue_comment', 'schedule'].map((event) => ({
     name: `a failing gate on ${event} only posts statuses: exit 0`,
     world: withComments(...passRecords, comment('alice', record('release-review', 'fail'))),
     event,
     final: 'failure',
-    cancel: false,
   })),
   {
     name: 'a run whose RUN_ID is no number judges nothing',
@@ -1444,8 +1441,9 @@ export const CASES = [
     final: 'error',
     exit: 1,
   },
-  // The old required status `Release gate (main)`: main requires it until an admin switches to `release gate`, so a
-  // judged head that carries it with any state but error gets it once as error, whatever the gate judges now.
+  // The old status `Release gate (main)`: no rule may require it any more, but a success of it left on the judged head
+  // could still read as a pass, so only a success gets it once as error, whatever the gate judges now. Any other state
+  // stays as it is: a pending or failed legacy status is never turned red (no legacy false red).
   {
     name: 'an old Release gate (main) = success on the head is set to error once',
     world: change((w) => (w.statuses = [status('success', SUCCESS_TEXT, OLD_CONTEXT)])),
@@ -1453,14 +1451,24 @@ export const CASES = [
     retire: true,
   },
   {
-    name: 'an old Release gate (main) = pending behind a newer status of another context is set to error',
+    name: 'an old Release gate (main) = success behind a newer status of another context is set to error',
     world: change((w) => {
       w.comments = [];
-      w.statuses = [status('error', ERROR_TEXT), status('pending', 'waiting for: x', OLD_CONTEXT)];
+      w.statuses = [status('error', ERROR_TEXT), status('success', SUCCESS_TEXT, OLD_CONTEXT)];
     }),
     final: 'pending',
     retire: true,
   },
+  ...['pending', 'failure'].map((state) => ({
+    name: `an old Release gate (main) = ${state} is left as it is: no legacy false red`,
+    world: change((w) => {
+      w.comments = [];
+      w.statuses = [status(state, 'set before', OLD_CONTEXT)];
+    }),
+    event: 'pull_request',
+    final: 'pending',
+    notPosted: [OLD_CONTEXT],
+  })),
   {
     name: 'an old Release gate (main) that is already error is not posted again, whatever its text',
     world: change((w) => (w.statuses = [status('error', 'set by hand', OLD_CONTEXT)])),
@@ -1500,7 +1508,6 @@ const caseOptions = (c, script) => ({
 });
 export const check = (c, script) => judge(c, runGate(c.world, caseOptions(c, script)));
 const checkAsync = async (c, script) => judge(c, await runGateAsync(c.world, caseOptions(c, script)));
-const CANCEL = `repos/${REPO}/actions/runs/${RUN_ID}/cancel`;
 // `missing` of a case: the item that is not success, and what it must say when that is fixed.
 function missingItem(missing) {
   if (missing in SUITE_NAMES) return { context: itemContext(missing), name: SUITE_NAMES[missing] };
@@ -1596,23 +1603,15 @@ function judge(c, got) {
   if (c.posts !== undefined && got.statuses.length !== c.posts) {
     problems.push(`${got.statuses.length} statuses posted, expected ${c.posts}`);
   }
-  // The only other request that writes is the self-cancel of a pending pull_request run, after the overall status and
-  // followed by the wait for the cancellation.
-  const posts = got.requests.filter(([method]) => method === 'POST');
-  if (posts.some(([, target]) => target !== CANCEL && !/^repos\/[^/]+\/[^/]+\/statuses\//.test(target))) {
-    problems.push(`a POST that is no status and no self-cancel: ${JSON.stringify(posts)}`);
+  // The only request that writes is a commit status: no run cancels itself (or any run) and none waits.
+  const posts = got.requests.filter(([method]) => method !== 'GET');
+  if (posts.some(([method, target]) => method !== 'POST' || !/^repos\/[^/]+\/[^/]+\/statuses\//.test(target))) {
+    problems.push(`a request that writes no status, or a wait: ${JSON.stringify(posts)}`);
   }
-  const cancelAt = got.requests.findIndex(([method, target]) => method === 'POST' && target === CANCEL);
-  const sleepAt = got.requests.findIndex(([method]) => method === 'SLEEP');
-  if (c.cancel) {
-    const overallAt = got.requests.findIndex(
-      ([method, , fields]) => method === 'POST' && fields?.includes(`|context=${CONTEXT}|`),
-    );
-    if (cancelAt < 0) problems.push('the run did not cancel itself');
-    if (sleepAt < cancelAt) problems.push('the run did not wait for its cancellation');
-    if (overall && overallAt > cancelAt) problems.push('the run cancelled itself before it posted the overall status');
-  } else if (cancelAt >= 0 || sleepAt >= 0) {
-    problems.push('the run cancelled itself or waited');
+  if (got.requests.some(([, target]) => /\/cancel\b/.test(target))) problems.push('the run cancelled a run');
+  // The overall status is the last status the run posts: every item is published before it.
+  if (overall && got.statuses.at(-1)?.context !== CONTEXT) {
+    problems.push(`the overall status was not the last status posted: ${JSON.stringify(got.statuses.at(-1))}`);
   }
   if (c.requests !== undefined && got.requests.length !== c.requests) {
     problems.push(`${got.requests.length} requests, expected ${c.requests}`);
@@ -1724,13 +1723,20 @@ test('release gate: it starts no workflow, checks out nothing and reads the reco
       script,
       /gh\s+workflow\s+run|\/dispatches|gh\s+run\s+(rerun|cancel)|git\s+(clone|checkout|fetch)/,
     );
-    // The only run this job may cancel is its own.
-    for (const line of script.split('\n').filter((l) => /\/cancel\b/.test(l))) {
-      assert.equal(line.trim(), 'gh api -X POST "repos/${REPO}/actions/runs/${RUN_ID}/cancel" > /dev/null');
-    }
+    // No run cancels itself or any other run, and none waits or times itself (#2213).
+    assert.doesNotMatch(script, /\/cancel\b|\/force-cancel\b|\brerun\b|\bsleep\b|date \+%s/);
     assert.doesNotMatch(script, /recorders\.(json|txt|ya?ml)|GITHUB_WORKSPACE|\.github\//);
   }
   const workflow = parse(GATE_YML);
+  // It reads and writes commit statuses only: no right on runs (actions), which only a self-cancel needed.
+  assert.deepEqual(workflow.permissions, {});
+  assert.deepEqual(workflow.jobs.resolve.permissions, { 'pull-requests': 'read' });
+  assert.deepEqual(workflow.jobs.evaluate.permissions, {
+    contents: 'read',
+    issues: 'read',
+    'pull-requests': 'read',
+    statuses: 'write',
+  });
   assert.equal(workflow.jobs.evaluate.steps[0].env.RECORDERS, '${{ vars.A38_RELEASE_RECORDERS }}');
   assert.equal(workflow.jobs.resolve.steps.length, 1);
   assert.equal(workflow.jobs.evaluate.steps.length, 1);
@@ -1855,8 +1861,12 @@ export const MUTATIONS = [
     `post "$head" "$old_context" error 'replaced by release gate' "$RUN_URL"`,
     'true',
   ],
-  ['only an old status that exists', `[ "$old_state" != 'none' ] && `, ''],
-  ['only an old status that is not error', ` && [ "$old_state" != 'error' ]`, ''],
+  [
+    'only an old success',
+    `if [ "$old_state" = 'success' ]; then`,
+    `if [ "$old_state" != 'none' ] && [ "$old_state" != 'error' ]; then`,
+  ],
+  ['only an old status that exists', `if [ "$old_state" = 'success' ]; then`, 'if true; then'],
   ['the context of the old status', ' | map(select(.context == $context))', ''],
   // The item statuses.
   ['not started is pending', `item "$head" "$name" pending "not started`, `item "$head" "$name" failure "not started`],
@@ -1988,25 +1998,14 @@ export const MUTATIONS = [
     `echo "#\${NUMBER} \${head}: the release gate is`,
   ],
   // The release pull request's own pull_request run.
-  ['the failed job on a pull_request event', 'failure) exit 1 ;;', 'failure) ;;'],
+  ['the failed job on a pull_request event', ` && [ "$overall" = 'failure' ]; then`, ' && false; then'],
   [
-    'a green job only on overall success',
-    'case "$overall" in\n    success) ;;',
-    'case "$overall" in\n    success | pending) ;;',
+    'only a failure fails the job (no false red on pending)',
+    `[ "$overall" = 'failure' ]; then\n  echo "::error::`,
+    `[ "$overall" != 'success' ]; then\n  echo "::error::`,
   ],
-  [
-    'the self-cancel of a pending run',
-    'gh api -X POST "repos/${REPO}/actions/runs/${RUN_ID}/cancel" > /dev/null',
-    'true',
-  ],
-  ['the wait for the cancellation', 'sleep 300\n', ''],
-  ['the limit of judging before the wait', 'if [ "$(($(date +%s) - started))" -gt 60 ]; then', 'if false; then'],
-  ['the 60 s of judging', '"$(($(date +%s) - started))" -gt 60', '"$(($(date +%s) - started))" -gt 61'],
-  [
-    'the failure when the cancellation does not take effect',
-    'ending green."\n      exit 1',
-    'ending green."\n      exit 0',
-  ],
+  ['the exit of a failed job', 'this run fails."\n  exit 1', 'this run fails."\n  exit 0'],
+  ['only the pull_request run fails', `if [ "$EVENT" = 'pull_request' ] && [ "$overall" = 'failure' ]`, `if [ "$overall" = 'failure' ]`],
   [
     'the failed job of a case variant of the release pull request',
     `if [ "$EVENT" = 'pull_request' ]; then\n    echo "::error::#\${NUMBER}: a pull request into main`,
@@ -2050,11 +2049,10 @@ export const CAUGHT_BY = {
   'the success of the newest heavy run': 'a failed heavy run fails',
   // The old required status.
   'the replacement of the old status': 'an old Release gate (main) = success on the head is set to error once',
+  'only an old success': 'an old Release gate (main) = pending is left as it is: no legacy false red',
   'only an old status that exists': 'everything recorded on the head passes',
-  'only an old status that is not error':
-    'an old Release gate (main) that is already error is not posted again, whatever its text',
   'the context of the old status':
-    'an old Release gate (main) = pending behind a newer status of another context is set to error',
+    'an old Release gate (main) = success behind a newer status of another context is set to error',
   // The item statuses.
   'not started is pending': 'no run of full-stack-e2e.yml is pending, never failure',
   'running is pending': 'a queued run is pending with its attempt and link',
@@ -2118,22 +2116,13 @@ export const CAUGHT_BY = {
   'the own link of a status': 'an item with the same state and text but the link of another run is posted again',
   'only an own link is compared': 'statuses that link an earlier run of the gate are not posted again',
   'an own link': 'an item with the same state and text but the link of another run is posted again',
-  'the end of judging after the overall status':
-    'a failing gate fails the job on a pull_request event and does not cancel it',
+  'the end of judging after the overall status': 'a failing gate fails the job on a pull_request event',
   // The release pull request's own pull_request run.
-  'the failed job on a pull_request event':
-    'a failing gate fails the job on a pull_request event and does not cancel it',
-  'a green job only on overall success':
-    'a pending gate cancels its own pull_request run and fails if the cancellation does not take effect',
-  'the self-cancel of a pending run':
-    'a pending gate cancels its own pull_request run and fails if the cancellation does not take effect',
-  'the wait for the cancellation':
-    'a pending gate cancels its own pull_request run and fails if the cancellation does not take effect',
-  'the limit of judging before the wait':
-    'a pending gate that judged for more than 60 s fails its pull_request run instead of waiting',
-  'the 60 s of judging': 'a pending gate that judged for more than 60 s fails its pull_request run instead of waiting',
-  'the failure when the cancellation does not take effect':
-    'a pending gate cancels its own pull_request run and fails if the cancellation does not take effect',
+  'the failed job on a pull_request event': 'a failing gate fails the job on a pull_request event',
+  'only a failure fails the job (no false red on pending)':
+    'a pending gate on pull_request publishes its pending statuses and ends normally: exit 0',
+  'the exit of a failed job': 'a failing gate fails the job on a pull_request event',
+  'only the pull_request run fails': 'a failing gate on issue_comment only posts statuses: exit 0',
   'the failed job of a case variant of the release pull request':
     'a same-repository branch Staging into main fails its pull_request run without a status',
   'the status context': 'everything recorded on the head passes',
