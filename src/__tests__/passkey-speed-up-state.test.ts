@@ -289,6 +289,16 @@ describe('the state of a speed-up', () => {
   });
 
   // After a reorg the outbox may still name the version of before in a block: the chain row shown decides.
+  it('offers nothing and says nothing of the switch before a config is read', () => {
+    jest.isolateModules(() => {
+      // A fresh module, as when the app starts: no config read yet.
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const fresh = require('../components/home/wallet/passkey-speed-up-state');
+      expect(fresh.speedUpEnabled()).toBe(false);
+      expect(fresh.speedUpReadAsOff()).toBe(false);
+    });
+  });
+
   it('follows the chain row in a block over an outbox that names another version in one', () => {
     const outboxWinner = speedUp(S1, 'confirmed', '2026-12-15T00:01:00.000Z');
     const chainWinner = speedUp(S2, 'replaced', '2026-12-15T00:02:00.000Z');

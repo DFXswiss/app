@@ -516,6 +516,11 @@ describe('Cancel payment on the transaction page', () => {
       // Only a text is a txid: a list holding one, or an object that writes itself as one, is none.
       expect(liveVersionOf({ replacedBy: [LIVE] })).toBeUndefined();
       expect(liveVersionOf({ replacedBy: { toString: () => LIVE } })).toBeUndefined();
+      // Every hex digit of a txid counts, 0 and upper case as well; 63 or 65 of them, or another letter, are none.
+      for (const txid of ['0'.repeat(64), `${'A'.repeat(63)}f`]) expect(liveVersionOf({ replacedBy: txid })).toBe(txid);
+      for (const txid of ['0'.repeat(63), '0'.repeat(65), `${'0'.repeat(63)}g`]) {
+        expect(liveVersionOf({ replacedBy: txid })).toBeUndefined();
+      }
     });
 
     it('uses a version a refusal named only for the payment it named it for', async () => {
