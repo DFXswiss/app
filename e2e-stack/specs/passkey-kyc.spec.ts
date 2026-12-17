@@ -39,7 +39,16 @@
  */
 
 import type { Page, Request } from '@playwright/test';
-import { decryptPii, expect, isolateFromExternalHosts, required, test, testEmail, waitForMatchingRow, waitForRow } from './fixtures';
+import {
+  decryptPii,
+  expect,
+  isolateFromExternalHosts,
+  required,
+  test,
+  testEmail,
+  waitForMatchingRow,
+  waitForRow,
+} from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import {
   backToDesk,
@@ -163,7 +172,12 @@ test.describe('Identity verification inside the passkey wallet', () => {
 
       // Opened again, the flow starts with the contact step and sends this page as the return page of the mail.
       await openKyc(page, kind);
-      const master = await createUser({ tag: `wallet-kyc-${kind}`, kycLevel: 50, completePersonalData: true, language: 'EN' });
+      const master = await createUser({
+        tag: `wallet-kyc-${kind}`,
+        kycLevel: 50,
+        completePersonalData: true,
+        language: 'EN',
+      });
       const masterMail = required(master.mail, 'createUser returns the mail it set');
       await walletPage(page, TITLE).getByRole('button', { name: 'Start' }).click();
       const mailInput = walletPage(page, TITLE).getByPlaceholder('example@mail.com');
@@ -181,7 +195,9 @@ test.describe('Identity verification inside the passkey wallet', () => {
       expect(sent.redirectUri).toBe(`${origin}/wallet/kyc?return=buy`);
 
       // The mail of a verified account: the API sends the merge mail; its link returns to this page.
-      await expect(walletPage(page, TITLE).getByText(/It looks like you already have an account with DFX\./)).toBeVisible({
+      await expect(
+        walletPage(page, TITLE).getByText(/It looks like you already have an account with DFX\./),
+      ).toBeVisible({
         timeout: 30_000,
       });
       await expect(page).toHaveURL(/\/wallet\/kyc\?return=buy/);

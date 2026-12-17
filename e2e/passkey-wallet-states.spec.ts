@@ -2936,3 +2936,170 @@ test.describe('Passkey wallet list', () => {
     await shot(page, 'passkey-wallets-add-paste-empty.png');
   });
 });
+
+// The wallet's own identity verification page /wallet/kyc (switch walletKyc, on in test.json): the frame while the wallet
+// signs in to DFX and after that sign-in failed, and the app's KYC flow inside it in each state a visitor sees there: the
+// status with Start, the contact step, the question whether the mail is right, the hint of the confirmation mail of an
+// account merge, the hint of a step that needs two-factor authentication, and the completed status with Continue. The
+// DFX API answers are synthetic fixtures (the sign-in, the user, the KYC info and session, the contact data and its
+// refusal); these shots prove no answer of the DFX API, e2e-stack/specs/passkey-kyc.spec.ts runs the page against it.
+type WalletKycState = 'overview' | 'complete' | 'tfa';
+
+const KYC_MAIL = 'wallet.kyc@example.com';
+const KYC_LANGUAGE = { id: 2, name: 'English', symbol: 'EN', foreignName: 'English', enable: true };
+
+function walletKycInfo(state: WalletKycState): Record<string, unknown> {
+  const done = state === 'complete';
+  return {
+    kycLevel: done ? 50 : 0,
+    tradingLimit: { limit: done ? 100000 : 1000, period: 'Year' },
+    language: KYC_LANGUAGE,
+    kycClients: [],
+    kycSteps: [
+      { name: 'ContactData', status: done ? 'Completed' : 'NotStarted', sequenceNumber: 0, isCurrent: !done },
+      { name: 'PersonalData', status: done ? 'Completed' : 'NotStarted', sequenceNumber: 0, isCurrent: false },
+      { name: 'NationalityData', status: done ? 'Completed' : 'NotStarted', sequenceNumber: 0, isCurrent: false },
+      { name: 'Ident', status: done ? 'Completed' : 'NotStarted', sequenceNumber: 0, isCurrent: false },
+    ],
+  };
+}
+
+// The DFX sign-in of the KYC page and the KYC calls of its flow (x-kyc-code). `signIn`: how the login text answers
+// (`hold`: never, the page keeps connecting; `fail`: 503). Every other DFX API call answers 404 and is recorded.
+async function installWalletKyc(
+  page: Page,
+  state: WalletKycState,
+  signIn: 'ok' | 'hold' | 'fail' = 'ok',
+): Promise<string[]> {
+  const unexpected: string[] = [];
+  let address = '';
+  await page.route(/\/v[12]\//, async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const method = request.method();
+    if (path.startsWith('/v1/wallet/')) {
+      if (path.endsWith('/wallet/dfx-link'))
+        return fulfillJson(route, { state: 'active', linkedAt: null, lastSyncAt: null, lastError: null });
+      return route.fallback();
+    }
+    if (method === 'GET' && path === '/v1/auth/signMessage') {
+      if (signIn === 'hold') return;
+      if (signIn === 'fail') return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
+      address = url.searchParams.get('address') ?? '';
+      return fulfillJson(route, { message: `${DFX_LOGIN_TEXT}${address}`, blockchains: ['BitcoinRegtest'] });
+    }
+    if (method === 'POST' && path === '/v1/auth') {
+      const body = (request.postDataJSON() ?? {}) as { address?: string };
+      return fulfillJson(route, { accessToken: unsignedDfxToken(body.address ?? address) }, 201);
+    }
+    if (method === 'GET' && path === '/v2/user') {
+      return fulfillJson(route, {
+        ...dfxUser(address),
+        mail: undefined,
+        kyc: { level: 0, status: 'NA', hash: 'WALLETKYC' },
+      });
+    }
+    if (method === 'POST' && path === '/v1/historyGrant') {
+      return fulfillJson(route, { id: 1, token: `dfxh_${'C'.repeat(43)}`, created: '2026-12-08T08:00:00.000Z' }, 201);
+    }
+    // What the app loads once a DFX session is open, as the trade-page fixture answers it.
+    if (method === 'GET' && path === '/v1/asset') return fulfillJson(route, []);
+    if (method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
+    if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
+    if (method === 'GET' && path === '/v2/kyc') return fulfillJson(route, walletKycInfo(state));
+    if (method === 'PUT' && path === '/v2/kyc') {
+      if (state === 'tfa') {
+        return fulfillJson(route, { statusCode: 403, message: '2FA required', code: 'TFA_REQUIRED' }, 403);
+      }
+      return fulfillJson(route, {
+        ...walletKycInfo(state),
+        currentStep: {
+          name: 'ContactData',
+          status: 'InProgress',
+          sequenceNumber: 0,
+          isCurrent: true,
+          session: { url: `${url.origin}/v2/kyc/data/contact/1`, type: 'API' },
+        },
+      });
+    }
+    // The mail of a verified account: the API sends the merge mail and fails the step with AccountMergeRequested.
+    if (method === 'PUT' && path === '/v2/kyc/data/contact/1') {
+      return fulfillJson(route, {
+        name: 'ContactData',
+        status: 'Failed',
+        sequenceNumber: 0,
+        reason: 'AccountMergeRequested',
+      });
+    }
+    if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
+    unexpected.push(`${method} ${path}`);
+    return fulfillJson(route, { statusCode: 404, message: 'Not found' }, 404);
+  });
+  return unexpected;
+}
+
+async function openWalletKyc(page: Page, state: WalletKycState, signIn: 'ok' | 'hold' | 'fail' = 'ok') {
+  await openWallet(page);
+  const unexpected = await installWalletKyc(page, state, signIn);
+  await navigateInApp(page, '/wallet/kyc?return=buy');
+  return { kyc: region(page, 'Verify identity'), unexpected };
+}
+
+test.describe('Passkey KYC page states', () => {
+  test('shows the KYC page while the wallet signs in to DFX', async ({ page }) => {
+    const { kyc } = await openWalletKyc(page, 'overview', 'hold');
+    await expect(kyc.getByTestId('passkey-trade-pending')).toBeVisible();
+    await shot(page, 'passkey-kyc-connecting.png');
+  });
+
+  test('shows the KYC page after the DFX sign-in failed', async ({ page }) => {
+    const { kyc } = await openWalletKyc(page, 'overview', 'fail');
+    await expect(kyc.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    await shot(page, 'passkey-kyc-dfx-error.png');
+  });
+
+  test('shows the status, the contact step, the mail question and the merge mail hint', async ({ page }) => {
+    const { kyc, unexpected } = await openWalletKyc(page, 'overview');
+    const start = kyc.getByRole('button', { name: 'Start' });
+    await expect(start).toBeVisible({ timeout: 30_000 });
+    await shot(page, 'passkey-kyc-overview.png');
+
+    await start.click();
+    const mail = kyc.getByPlaceholder('example@mail.com');
+    await expect(mail).toBeVisible();
+    await mail.fill(KYC_MAIL);
+    await shot(page, 'passkey-kyc-contact.png');
+
+    await kyc.getByRole('button', { name: 'Next' }).click();
+    await expect(kyc.getByText('Is this email address correct?')).toBeVisible();
+    await shot(page, 'passkey-kyc-contact-confirm.png');
+
+    await kyc.getByRole('button', { name: 'Confirm' }).click();
+    await expect(kyc.getByText(/We have just sent you an email/)).toBeVisible();
+    await shot(page, 'passkey-kyc-mail-sent.png');
+    expect(unexpected).toEqual([]);
+  });
+
+  test('shows the contact step on a small phone with its header below the notch', async ({ page }) => {
+    const { kyc } = await openWalletKyc(page, 'overview');
+    await page.setViewportSize({ width: 320, height: 568 });
+    await kyc.getByRole('button', { name: 'Start' }).click();
+    await expect(kyc.getByPlaceholder('example@mail.com')).toBeVisible();
+    await expect(kyc.getByRole('button', { name: 'Back' })).toBeInViewport();
+    await shot(page, 'passkey-kyc-contact-small.png');
+  });
+
+  test('shows the hint of a step that needs two-factor authentication', async ({ page }) => {
+    const { kyc } = await openWalletKyc(page, 'tfa');
+    await kyc.getByRole('button', { name: 'Start' }).click();
+    await expect(kyc.getByTestId('wallet-kyc-tfa')).toBeVisible();
+    await shot(page, 'passkey-kyc-tfa.png');
+  });
+
+  test('shows the completed status with Continue back to the wallet', async ({ page }) => {
+    const { kyc } = await openWalletKyc(page, 'complete');
+    await expect(kyc.getByRole('button', { name: 'Continue' })).toBeVisible({ timeout: 30_000 });
+    await shot(page, 'passkey-kyc-complete.png');
+  });
+});
