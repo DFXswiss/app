@@ -12,6 +12,7 @@
 
 import type { Page, Request } from '@playwright/test';
 import { ethers } from 'ethers';
+import { followSwitch } from './fixtures/feature-switches';
 import { emitWalletEvent, injectWallet, type WalletAnswer } from './fixtures/injected-wallet';
 import {
   apiDelete,
@@ -33,6 +34,11 @@ import {
   trackRow,
   waitForRow,
 } from './fixtures';
+
+/** The switch rootLoginRedirect in the switch set of the run, followed and recorded for the running case. */
+function rootLoginRedirect(): boolean {
+  return followSwitch('rootLoginRedirect');
+}
 
 // ---------------------------------------------------------------------------
 // Types & helpers
@@ -1207,15 +1213,24 @@ test.describe('Payment links / routes / invoice', () => {
   // /pl
   // =========================================================================
 
-  test('/pl: missing params redirect to /', async ({ page }) => {
+  test('/pl: missing params follow rootLoginRedirect for a signed-out visitor', async ({ page }) => {
     await page.goto('/pl');
     await page.waitForLoadState('networkidle');
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'PaymentLinkProvider without lightning/invoice/session should replace-navigate to /',
-        timeout: 15000,
-      })
-      .toBe('/');
+    if (rootLoginRedirect()) {
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: 'PaymentLinkProvider without lightning/invoice/session should lead to /login',
+          timeout: 15000,
+        })
+        .toBe('/login');
+    } else {
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: 'PaymentLinkProvider without lightning/invoice/session should replace-navigate to /',
+          timeout: 15000,
+        })
+        .toBe('/');
+    }
   });
 
   test('/pl: valid lightning param renders merchant display from a real payment link', async ({ page }) => {
@@ -1433,19 +1448,28 @@ test.describe('Payment links / routes / invoice', () => {
   // /pl/assign
   // =========================================================================
 
-  test('/pl/assign: direct visit without a pending payRequest redirects to /', async ({ page }) => {
+  test('/pl/assign: direct visit without a pending payRequest follows rootLoginRedirect', async ({ page }) => {
     // PaymentLinkAssignScreen's own guard: `useEffect(() => { if (!payRequest) navigate('/'); ... })`
     // (src/screens/payment-link-assign.screen.tsx). Visiting the route directly, with no prior
     // fetchPayRequest call having populated PaymentLinkContext, is a real, reachable case (e.g. a
     // bookmarked or hand-typed /pl/assign URL) and exercises that guard without any backend state.
     await page.goto('/pl/assign');
     await page.waitForLoadState('networkidle');
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: '/pl/assign with no payRequest in context should redirect to /',
-        timeout: 15000,
-      })
-      .toBe('/');
+    if (rootLoginRedirect()) {
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: '/pl/assign with no payRequest in context should lead to /login',
+          timeout: 15000,
+        })
+        .toBe('/login');
+    } else {
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: '/pl/assign with no payRequest in context should redirect to /',
+          timeout: 15000,
+        })
+        .toBe('/');
+    }
   });
 
   // SEC-068 (DFXswiss/backend#6701): the anonymous PUT /v1/paymentLink/assign identifies the blank by the

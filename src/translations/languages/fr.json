@@ -2315,7 +2315,14 @@
     "Commission": "Commission",
     "Failed to load your customers": "Vos clients n'ont pas pu être chargés.",
     "Failed to load your commission": "Votre commission n'a pas pu être chargée.",
-    "Failed to load the customer details": "Les détails du client n'ont pas pu être chargés."
+    "Failed to load the customer details": "Les détails du client n'ont pas pu être chargés.",
+    "Ref: {{ref}}": "Code de parrainage : {{ref}}",
+    "Wallets: {{wallets}}, customer accounts: {{accounts}}": "Wallets : {{wallets}}, comptes clients : {{accounts}}",
+    "The onboarding fee of this customer is managed through its ref.": "Les frais d'onboarding de ce client sont gérés via son code de parrainage.",
+    "Commission per ref": "Commission par code de parrainage",
+    "{{ref}}: total {{total}}, credit not yet paid out {{credit}}": "{{ref}} : total {{total}}, crédit pas encore versé {{credit}}",
+    "Show more commissions": "Afficher plus de commissions",
+    "Show more history": "Afficher plus d'historique"
   },
   "components/service-notice": {
     "All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.": "Toutes les fonctionnalités principales de DFX sont de nouveau disponibles. N'envoyez pas de tokens crypto aux adresses de dépôt que vous avez reçues de DFX avant le 18 novembre 2026.",

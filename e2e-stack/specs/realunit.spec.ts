@@ -186,10 +186,10 @@ test.describe('RealUnit area', () => {
       await page.waitForLoadState('networkidle');
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `User must be redirected away from ${target}`,
+          message: `User must be sent through the root from ${target}`,
           timeout: 15000,
         })
-        .not.toBe(normPath(target));
+        .toBe(followSwitch('rootLoginRedirect') ? '/account' : '/');
     }
   });
 
@@ -714,10 +714,10 @@ test.describe('RealUnit area', () => {
       await page.waitForLoadState('networkidle');
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `Marketing must be redirected away from ${target}`,
+          message: `Marketing must be sent through the root from ${target}`,
           timeout: 15000,
         })
-        .not.toBe(normPath(target));
+        .toBe(followSwitch('rootLoginRedirect') ? '/account' : '/');
     }
   });
 

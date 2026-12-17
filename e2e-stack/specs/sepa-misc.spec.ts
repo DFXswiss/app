@@ -17,6 +17,7 @@ import {
   TEST_COUNTERPARTY_IBAN,
   TEST_IBAN,
 } from './fixtures/factories';
+import { followSwitch } from './fixtures/feature-switches';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an
 // in-process counter starting at FACTORY_WALLET_INDEX_BASE (100) unless `walletIndex` is
@@ -202,10 +203,10 @@ test.describe('SEPA + misc e2e', () => {
       await page.waitForLoadState('networkidle');
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `User role must be redirected away from ${target} (useAdminGuard)`,
+          message: `User role must be sent through the root from ${target} (useAdminGuard)`,
           timeout: 15000,
         })
-        .not.toBe(normPath(target));
+        .toBe(followSwitch('rootLoginRedirect') ? '/account' : '/');
     }
   });
 
@@ -229,10 +230,10 @@ test.describe('SEPA + misc e2e', () => {
       await page.waitForLoadState('networkidle');
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `unauthenticated visit must leave ${target}`,
+          message: `unauthenticated visit must go through the root from ${target}`,
           timeout: 15000,
         })
-        .not.toBe(normPath(target));
+        .toBe(followSwitch('rootLoginRedirect') ? '/login' : '/');
     }
   });
 
@@ -477,14 +478,17 @@ test.describe('SEPA + misc e2e', () => {
   });
 
   // The page clears ?route=… from its URL by a replace: a push left a second /stickers entry, so the first Back stayed
-  // on the page (navigation rule, CONTRIBUTING.md "Navigation: the way back").
-  test('/stickers?route=…: opened directly, the first Back leads to the start page', async ({ page }) => {
+  // on the page (navigation rule, CONTRIBUTING.md "Navigation: the way back"). The first Back leads to the root, which
+  // follows rootLoginRedirect: signed out, it goes on to /login, or stays at `/` when the switch is off.
+  test('/stickers?route=…: opened directly, the first Back leads to the root', async ({ page }) => {
     await page.goto('/stickers?route=e2e-unknown-route-does-not-exist');
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/stickers');
     await expect.poll(() => new URL(page.url()).search, { timeout: 20000 }).toBe('');
 
     await page.getByRole('button', { name: 'Back' }).first().click();
-    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/');
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 })
+      .toBe(followSwitch('rootLoginRedirect') ? '/login' : '/');
   });
 
   test('/stickers valid Lightning payment route validates and enables Download', async ({ page }) => {

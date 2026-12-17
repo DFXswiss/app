@@ -29,6 +29,11 @@ import { expectUnknownPage } from './fixtures/switch-off';
 
 const PATH = '/support/debug';
 
+/** The switch rootLoginRedirect in the switch set of the run, followed and recorded for the running case. */
+function rootLoginRedirect(): boolean {
+  return followSwitch('rootLoginRedirect');
+}
+
 function isDebugRequest(url: string, method: string): boolean {
   return method === 'POST' && new URL(url).pathname.endsWith('/v1/support/debug');
 }
@@ -37,8 +42,12 @@ async function run(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Run' }).click();
 }
 
-async function expectRedirectedHome(page: Page, message: string): Promise<void> {
-  await expect.poll(() => normPath(new URL(page.url()).pathname), { message, timeout: 15000 }).toBe('/');
+async function expectRedirectedFromRoot(page: Page, message: string): Promise<void> {
+  if (rootLoginRedirect()) {
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { message, timeout: 15000 }).toBe('/account');
+  } else {
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { message, timeout: 15000 }).toBe('/');
+  }
 }
 
 /** The answer of the API to a query, sent directly; polls while the process map is changing. */
@@ -103,21 +112,23 @@ if (DEBUG_QUERY)
       await cleanupCreatedData();
     });
 
-    test('/support/debug sends a customer back to the home page', async ({ page }) => {
+    test('/support/debug sends a customer through the root according to rootLoginRedirect', async ({ page }) => {
       const customer = await createUser({ tag: 'debug-query-customer', language: 'EN' });
 
       await gotoWithSession(page, PATH, customer.jwt);
 
-      await expectRedirectedHome(page, 'a customer may not open the debug query');
+      await expectRedirectedFromRoot(page, 'a customer may not open the debug query');
     });
 
-    test('/support/debug sends a RealUnit staff member back to the home page', async ({ page }) => {
+    test('/support/debug sends a RealUnit staff member through the root according to rootLoginRedirect', async ({
+      page,
+    }) => {
       // RealUnit is staff, but not above Debug in the API's role hierarchy
       const { jwt } = await loginAs('RealUnit');
 
       await gotoWithSession(page, PATH, jwt);
 
-      await expectRedirectedHome(page, 'RealUnit may not open the debug query');
+      await expectRedirectedFromRoot(page, 'RealUnit may not open the debug query');
     });
 
     for (const role of ['Debug', 'Support', 'Compliance', 'Admin'] as TestRole[]) {

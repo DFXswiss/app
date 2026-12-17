@@ -26,6 +26,11 @@ import {
 import { followSwitch } from './fixtures/feature-switches';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 
+/** The switch rootLoginRedirect in the switch set of the run, followed and recorded for the running case. */
+function rootLoginRedirect(): boolean {
+  return followSwitch('rootLoginRedirect');
+}
+
 test.describe.configure({ mode: 'serial' });
 
 // ---------------------------------------------------------------------------
@@ -305,8 +310,9 @@ test.describe('Cross-cutting', () => {
     });
 
     // languageFromAccount (followed in the switch set of the run) on: the link's lang for its visit, else the account's
-    // language, else the
-    // browser's (en-US here); nothing of it is kept on the device. The home tiles show the language in their image.
+    // language, else the browser's (en-US here); nothing of it is kept on the device. At a bare `/`, rootLoginRedirect
+    // (followed as well) selects the login card or home tiles, which both show the browser's language; a link's
+    // language appears on the home tiles.
     test.describe('from the account', () => {
       test.use({ locale: 'en-US' });
 
@@ -315,9 +321,17 @@ test.describe('Cross-cutting', () => {
       }) => {
         const user = await createUser({ tag: 'cc-lang-account', language: 'FR' });
         const homeTile = (language: string) => page.locator(`img[src$="/kaufen_${language}.jpg"]`);
+        const loginCard = (name: string) => page.getByRole('heading', { name, exact: true });
 
         // A language an earlier version stored is removed at the start and does not apply.
         await page.goto('/');
+        if (rootLoginRedirect()) {
+          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
+          await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
+        } else {
+          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/');
+          await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        }
         await page.evaluate(() => {
           window.localStorage.setItem('dfx.srv.language', 'DE');
           window.localStorage.setItem('i18nextLng', 'de');
@@ -327,11 +341,21 @@ test.describe('Cross-cutting', () => {
         // Switch languageFromAccount off: the language the device kept applies and stays, as before the switch; the
         // account's language and the clean-up of the device are the switch's, which is then unreachable.
         if (!followSwitch('languageFromAccount')) {
-          await expect(homeTile('de')).toBeVisible({ timeout: 20000 });
+          if (rootLoginRedirect()) {
+            await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
+            await expect(loginCard('Bei DFX anmelden')).toBeVisible({ timeout: 20000 });
+          } else {
+            await expect(homeTile('de')).toBeVisible({ timeout: 20000 });
+          }
           expect((await storedLanguage(page)).language).toBe('DE');
           return;
         }
-        await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        if (rootLoginRedirect()) {
+          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
+          await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
+        } else {
+          await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        }
         await expect.poll(() => storedLanguage(page), { timeout: 15000 }).toEqual(NO_STORED_LANGUAGE);
 
         // The link's language applies to its visit and is not kept for the next one.
@@ -340,7 +364,12 @@ test.describe('Cross-cutting', () => {
         await expectParamStripped(page, 'lang');
         expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
         await page.goto('/');
-        await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        if (rootLoginRedirect()) {
+          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
+          await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
+        } else {
+          await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        }
 
         // Signed in, the account's language applies; after logout the browser's applies again.
         await openScreen(page, '/settings', user.jwt);
@@ -369,7 +398,12 @@ test.describe('Cross-cutting', () => {
         await page.getByRole('button', { name: 'Logout' }).click();
         await expect.poll(async () => await authToken(page), { timeout: 15000 }).toBeFalsy();
         await page.goto('/');
-        await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        if (rootLoginRedirect()) {
+          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
+          await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
+        } else {
+          await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        }
         expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
       });
     });
@@ -452,6 +486,34 @@ test.describe('Cross-cutting', () => {
         expect(signIns, 'Keep sends no sign-in').toEqual([]);
       });
 
+      test('a root session link of another account keeps the home screen with the current account', async ({
+        page,
+      }) => {
+        const visitor = await createUser({ tag: 'cc-root-link-keep-visitor', language: 'EN' });
+        const author = await createUser({ tag: 'cc-root-link-keep-author', language: 'EN' });
+        await gotoWithSession(page, '/', visitor.jwt);
+
+        await page.goto(`/?session=${encodeURIComponent(author.jwt)}`);
+
+        await expect(page.getByRole('heading', SWITCH_PROMPT)).toBeVisible({ timeout: 15000 });
+        await expect(page.getByText(exactly(visitor.address))).toBeVisible();
+        await expect(page.getByText(exactly(author.address))).toBeVisible();
+        expect(await authToken(page), 'the prompt must not replace the session').toBe(visitor.jwt);
+        await expectParamStripped(page, 'session');
+        const signIns = recordSignIns(page);
+
+        await page.getByRole('button', { name: 'Keep current account' }).click();
+
+        await expect(page.getByRole('heading', SWITCH_PROMPT)).toHaveCount(0);
+        await page.waitForLoadState('networkidle');
+        expect(await authToken(page), 'Keep must leave the session of the visitor').toBe(visitor.jwt);
+        expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.srv.launchCredentials'))).toBeNull();
+        expect(signIns, 'Keep sends no sign-in').toEqual([]);
+        expect(normPath(new URL(page.url()).pathname)).toBe('/');
+        await expect(page.locator('img[src*="dfx.swiss/images/app/"]').first()).toBeAttached({ timeout: 15000 });
+        await expect(page.getByText('Account', { exact: true })).toHaveCount(0);
+      });
+
       test('a session link of another account switches after the visitor confirms', async ({ page }) => {
         const visitor = await createUser({ tag: 'cc-link-switch-visitor', language: 'EN' });
         const author = await createUser({ tag: 'cc-link-switch-author', language: 'EN' });
@@ -513,6 +575,8 @@ test.describe('Cross-cutting', () => {
           await expectParamStripped(page, 'session');
           await expect(page.getByRole('heading', SWITCH_PROMPT)).toHaveCount(0);
           expect(await authToken(page), `the link "${session}" must not end the session`).toBe(visitor.jwt);
+          expect(normPath(new URL(page.url()).pathname)).toBe('/');
+          await expect(page.locator('img[src*="dfx.swiss/images/app/"]').first()).toBeAttached({ timeout: 15000 });
         }
       });
 
@@ -975,8 +1039,13 @@ test.describe('Cross-cutting', () => {
         .first()
         .isVisible()
         .catch(() => false);
-      const loggedOutUi = path === '/login' || path === '/' || path.startsWith('/login') || loginBtn || loginText;
-      expect(loggedOutUi, `after 401 expected logged-out UI; path=${path}`).toBe(true);
+      if (rootLoginRedirect()) {
+        const loggedOutUi = path === '/login' || path.startsWith('/login') || loginBtn || loginText;
+        expect(loggedOutUi, `after 401 expected logged-out UI; path=${path}`).toBe(true);
+      } else {
+        const loggedOutUi = path === '/login' || path === '/' || path.startsWith('/login') || loginBtn || loginText;
+        expect(loggedOutUi, `after 401 expected logged-out UI; path=${path}`).toBe(true);
+      }
     });
   });
 
@@ -1005,14 +1074,23 @@ test.describe('Cross-cutting', () => {
       // Previously reachable protected screen is no longer authenticated.
       await page.goto('/tx');
       await page.waitForLoadState('networkidle');
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname), {
-          message: 'after logout, /tx should redirect to login/home',
-          timeout: 15000,
-        })
-        .not.toBe('/tx');
-      const afterPath = normPath(new URL(page.url()).pathname);
-      expect(['/login', '/'].includes(afterPath) || afterPath.startsWith('/login')).toBe(true);
+      if (rootLoginRedirect()) {
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: 'after logout, /tx should redirect to login',
+            timeout: 15000,
+          })
+          .toMatch(/^\/login(?:\/|$)/);
+      } else {
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: 'after logout, /tx should redirect to login/home',
+            timeout: 15000,
+          })
+          .not.toBe('/tx');
+        const afterPath = normPath(new URL(page.url()).pathname);
+        expect(['/login', '/'].includes(afterPath) || afterPath.startsWith('/login')).toBe(true);
+      }
     });
 
     test('expired JWT payload is not treated as an active session', async ({ page }) => {

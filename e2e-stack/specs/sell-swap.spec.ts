@@ -1002,15 +1002,15 @@ test.describe('Sell + Swap e2e', () => {
       .toBe('/login');
   });
 
-  test('unauthenticated /sell/info redirects away (useAddressGuard default /)', async ({ page }) => {
+  test('unauthenticated /sell/info follows rootLoginRedirect (useAddressGuard default /)', async ({ page }) => {
     await page.goto('/sell/info');
     await page.waitForLoadState('networkidle');
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'useAddressGuard() must redirect unauthenticated /sell/info',
+        message: 'useAddressGuard() must send unauthenticated /sell/info through the root',
         timeout: 15000,
       })
-      .not.toBe('/sell/info');
+      .toBe(followSwitch('rootLoginRedirect') ? '/login' : '/');
   });
 
   test('unauthenticated /swap redirects to /login', async ({ page }) => {
@@ -1882,9 +1882,15 @@ test.describe('Sell + Swap e2e', () => {
       await expect(next.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
       expect(normPath(new URL(next.url()).pathname)).toBe('/buy');
 
+      // A bare `/` follows rootLoginRedirect: signed in it goes to /account, with the switch off it is the home screen.
+      // Either way the redirect URI of the first page is not offered here.
       await next.goto('/');
-      await expect(next.getByRole('img', { name: 'DFX' })).toBeVisible({ timeout: 15000 });
-      await expect(headerBackButton(next)).toHaveCount(0);
+      if (followSwitch('rootLoginRedirect')) {
+        await expect.poll(() => normPath(new URL(next.url()).pathname), { timeout: 20000 }).toBe('/account');
+      } else {
+        await expect(next.getByRole('img', { name: 'DFX' })).toBeVisible({ timeout: 15000 });
+        await expect(headerBackButton(next)).toHaveCount(0);
+      }
 
       expect(await next.evaluate((key) => window.sessionStorage.getItem(key), REDIRECT_URI_KEY)).toBeNull();
       expect(await redirectUriInLocalStorage(next)).toEqual({ key: null, queryParams: undefined });
