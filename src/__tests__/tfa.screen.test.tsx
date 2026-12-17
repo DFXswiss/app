@@ -95,6 +95,7 @@ jest.mock('react-hook-form', () => ({
 
 import { act, render, screen, waitFor } from '@testing-library/react';
 import TfaScreen from 'src/screens/tfa.screen';
+import { AccountErrorCode } from 'src/util/account-error-code';
 
 describe('TfaScreen handleMergedError', () => {
   beforeEach(() => {
@@ -132,8 +133,8 @@ describe('TfaScreen handleMergedError', () => {
     expect(mockHandleMergedError).toHaveBeenCalledWith(error);
   });
 
-  it('setup2fa/load catch: handleMergedError false with the "2FA already set up" message does not set error', async () => {
-    const error = { statusCode: 401, switchToCode: 'MASTER', message: '2FA already set up' };
+  it('setup2fa/load catch: the code TFA_ALREADY_SET_UP does not set error', async () => {
+    const error = { statusCode: 409, code: AccountErrorCode.TFA_ALREADY_SET_UP, message: '2FA already set up' };
     mockKycSetup2fa.mockRejectedValue(error);
 
     render(<TfaScreen />);
@@ -143,6 +144,24 @@ describe('TfaScreen handleMergedError', () => {
     });
     await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument());
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('setup2fa/load catch: the code TFA_ALREADY_SET_UP does not set error whatever the message says', async () => {
+    mockKycSetup2fa.mockRejectedValue({ statusCode: 409, code: AccountErrorCode.TFA_ALREADY_SET_UP, message: 'x' });
+
+    render(<TfaScreen />);
+
+    await waitFor(() => expect(mockKycSetup2fa).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('setup2fa/load catch: the "2FA already set up" message without its code sets error', async () => {
+    mockKycSetup2fa.mockRejectedValue({ statusCode: 409, message: '2FA already set up' });
+
+    render(<TfaScreen />);
+
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent('2FA already set up');
   });
 
   it('setup2fa/load catch: does not call handleMergedError for a response that arrives after unmount', async () => {
