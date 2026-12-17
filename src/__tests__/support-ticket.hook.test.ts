@@ -14,11 +14,15 @@ import {
 } from '../hooks/support-ticket.hook';
 
 const mockCreateSupportIssue = jest.fn();
+const mockContextCreate = jest.fn();
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let mockHeld: any;
 
 jest.mock('@dfx.swiss/react', () => ({
   SupportIssueState: { CREATED: 'Created', PENDING: 'Pending', COMPLETED: 'Completed', CANCELED: 'Canceled' },
-  // The plain request of the SDK: the chat context's state is never touched by a new ticket.
+  // The plain request of the SDK, and the chat context with the ticket it holds.
   useSupportChat: () => ({ createIssue: mockCreateSupportIssue }),
+  useSupportChatContext: () => ({ supportIssue: mockHeld, createSupportIssue: mockContextCreate }),
 }));
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00];
@@ -40,7 +44,11 @@ function ticket(fields: Record<string, unknown>): any {
   };
 }
 
-beforeEach(() => mockCreateSupportIssue.mockReset());
+beforeEach(() => {
+  mockCreateSupportIssue.mockReset();
+  mockContextCreate.mockReset();
+  mockHeld = undefined;
+});
 
 describe('support ticket logic', () => {
   it('names the limits the DFX API sets', () => {
@@ -147,6 +155,37 @@ describe('support ticket logic', () => {
       file: undefined,
       fileName: undefined,
     });
+  });
+
+  // The chat context holds ticket G: a message the DFX API adds to G goes through the context, so the open chat of G
+  // shows it at once; any other ticket leaves G untouched.
+  it('creates through the chat context exactly when the DFX API adds the message to the ticket it holds', async () => {
+    mockHeld = ticket({ uid: 'held', type: 'GenericIssue', reason: 'Other' });
+    mockContextCreate.mockResolvedValue('held');
+    mockCreateSupportIssue.mockResolvedValue({ uid: 'other', messages: [] });
+    const attachment = file(PNG, 'shot.png', 'image/png');
+    const { result } = renderHook(() => useSupportTicket());
+    const base = { reason: 'Other', name: 'x', message: 'y' };
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await expect(result.current.createTicket({ ...base, type: 'GenericIssue' } as any, attachment)).resolves.toBe(
+      'held',
+    );
+    expect(mockContextCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'GenericIssue', fileName: 'shot.png' }),
+      attachment,
+    );
+    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
+
+    // Another kind, and a request with a transaction (always a ticket of its own), use the plain request.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await expect(result.current.createTicket({ ...base, type: 'KycIssue' } as any)).resolves.toBe('other');
+    await expect(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      result.current.createTicket({ ...base, type: 'GenericIssue', transaction: { uid: 't' } } as any),
+    ).resolves.toBe('other');
+    expect(mockContextCreate).toHaveBeenCalledTimes(1);
+    expect(mockCreateSupportIssue).toHaveBeenCalledTimes(2);
   });
 
   it('hands a refusal of the DFX API on', async () => {

@@ -333,6 +333,15 @@ describe('PasskeySettingsSheet', () => {
       for (const entry of ['DFX Ultra', 'Reload data', 'Sign out']) {
         expect(screen.getByRole('button', { name: entry })).toBeVisible();
       }
+      // The entries of an open group sit in its card, right after its heading.
+      for (const [heading, entry] of [
+        ['Security', 'DFX Ultra'],
+        ['Help', 'Reload data'],
+      ]) {
+        const card = screen.getByRole('button', { name: entry }).parentElement as HTMLElement;
+        expect(card).toHaveClass('rounded-[16px]', 'bg-dfxGray-300');
+        expect(screen.getByRole('heading', { name: heading }).nextElementSibling).toBe(card);
+      }
       expect(screen.queryByRole('heading', { name: 'Support' })).not.toBeInTheDocument();
       expect(screen.queryByRole('link', { name: /Support for your questions/ })).not.toBeInTheDocument();
       // Export and the danger zone open in place in both positions.

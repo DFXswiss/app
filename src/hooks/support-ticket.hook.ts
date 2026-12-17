@@ -5,6 +5,7 @@ import {
   SupportIssueState,
   SupportIssueType,
   useSupportChat,
+  useSupportChatContext,
 } from '@dfx.swiss/react';
 import { toAttachment } from '../util/attachment-type';
 import { toBase64 } from '../util/utils';
@@ -59,11 +60,14 @@ export interface SupportTicket {
   createTicket: (request: Omit<CreateSupportIssue, 'file' | 'fileName'>, file?: File) => Promise<string>;
 }
 
-// The ticket is created with the SDK's plain request (useSupportChat), not with createSupportIssue of the chat context:
-// that one adds the new message to whatever ticket the context still holds (another ticket seen before), where it
-// stays, also marked as not sent after a refusal. The chat loads the new ticket by its uid instead.
+// createSupportIssue of the chat context adds the new message to whatever ticket the context still holds. That is right
+// only when the DFX API adds the message to exactly that ticket (ticketJoinedBy): the chat then shows it at once, since
+// the SDK does not load a ticket it holds again. For every other ticket the SDK's plain request (useSupportChat) is
+// used, which leaves the held ticket as it is (otherwise the message would stay there, also marked as not sent after a
+// refusal), and the chat loads the new ticket by its uid.
 export function useSupportTicket(): SupportTicket {
   const { createIssue } = useSupportChat();
+  const { supportIssue, createSupportIssue } = useSupportChatContext();
 
   async function createTicket(request: Omit<CreateSupportIssue, 'file' | 'fileName'>, file?: File): Promise<string> {
     const withFile: CreateSupportIssue = {
@@ -71,6 +75,11 @@ export function useSupportTicket(): SupportTicket {
       file: file && (await toBase64(file)),
       fileName: file?.name,
     };
+    const joinsHeld =
+      supportIssue !== undefined &&
+      !request.transaction &&
+      ticketJoinedBy([supportIssue], request.type, request.reason) !== undefined;
+    if (joinsHeld) return createSupportIssue(withFile, file);
     return (await createIssue(withFile)).uid;
   }
 
