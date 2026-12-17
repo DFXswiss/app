@@ -714,7 +714,7 @@ describe('HomeScreen', () => {
 
     const root = setup('/', true);
 
-    const passkeyChoice = screen.getByRole('button', { name: 'Log in with passkey' });
+    const passkeyChoice = screen.getByRole('button', { name: 'Passkey' });
     expect(passkeyChoice).toHaveAttribute('data-dfx-tile', 'login-with-passkey');
     expect(root.container.querySelectorAll('[data-dfx-tile]')).toHaveLength(3);
     expect(root.container.querySelectorAll('[data-dfx-tile]')[2]).toBe(passkeyChoice);
@@ -740,7 +740,7 @@ describe('HomeScreen', () => {
 
     // By the tile's id, not by its name: a check of a name would pass for any name.
     expect(root.container.querySelector('[data-dfx-tile="login-with-passkey"]')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Log in with passkey' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Passkey' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Crypto wallet' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
   });
@@ -812,7 +812,7 @@ describe('HomeScreen', () => {
     expect(image(root.container, 'passkey-wallet.jpg')).not.toBeNull();
     // The passkey login tile shows the passkey icon wherever it is listed, never its picture.
     expect(image(root.container, 'login-passkey.jpg')).toBeNull();
-    expectPasskeyGlyph(screen.getByRole('button', { name: 'Log in with passkey' }));
+    expectPasskeyGlyph(screen.getByRole('button', { name: 'Passkey' }));
     expect(screen.getByRole('button', { name: 'Command line wallet' })).toHaveTextContent('>_');
     expect(image(root.container, 'old.jpg')).toBeNull();
 

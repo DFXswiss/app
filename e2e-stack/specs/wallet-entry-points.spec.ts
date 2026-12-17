@@ -142,8 +142,8 @@ test.describe('Passkey wallet entry points', () => {
         const tile = page.locator('[data-dfx-tile="login-with-passkey"]');
         await expect(tile).toBeVisible();
         // The name the visitor reads on the tile.
-        await expect(tile.locator('.dfx-wallet-auth-choice-label strong')).toHaveText('Log in with passkey');
-        await expect(tile).toHaveAccessibleName('Log in with passkey');
+        await expect(tile.locator('.dfx-wallet-auth-choice-label strong')).toHaveText(/^Passkey$/);
+        await expect(tile).toHaveAccessibleName(/^Passkey$/);
         await tile.click();
 
         // A link like the other entries: the wallet opens on its own page, never as a sign-in in place on /login.

@@ -96,7 +96,7 @@ const PASSKEY_LOGIN_TILE = 'login-with-passkey';
 const AuthTileLabelOverrides: Record<string, string> = {
   'login-with-crypto-wallet': 'Crypto wallet',
   'login-with-mail': 'Email',
-  'login-with-passkey': 'Log in with passkey',
+  'login-with-passkey': 'Passkey',
   'dfx-wallet': 'DFX Bitcoin Wallet',
   'dfx-passkey-wallet': 'DFX Bitcoin Wallet',
   metamask: 'MetaMask or Rabby',

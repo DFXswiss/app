@@ -2,7 +2,7 @@
 
 ## Wallet öffnen
 
-Wähle beim DFX-Login **Anmelden mit Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
+Wähle beim DFX-Login **Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
 
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in

@@ -27,14 +27,14 @@ test.describe.configure({ mode: 'parallel' });
 
 installPasskeySpecHooks();
 
-// The third tile of the sign-in card: "Log in with passkey" with the blue passkey line icon in the same field as the
-// icons of Crypto wallet and Email, its name in full and the page without a horizontal scroll bar.
+// The third tile of the sign-in card: "Passkey" with the blue passkey line icon in the same field as the icons of
+// Crypto wallet and Email, its name in full and the page without a horizontal scroll bar.
 async function expectPasskeyLoginTile(page: Page): Promise<Locator> {
   const tiles = page.locator('.dfx-wallet-auth-choices > button');
   await expect(tiles).toHaveCount(3);
   const passkeyTile = tiles.nth(2);
   await expect(passkeyTile).toHaveAttribute('data-dfx-tile', 'login-with-passkey');
-  await expect(passkeyTile).toHaveAccessibleName('Log in with passkey');
+  await expect(passkeyTile).toHaveAccessibleName(/^Passkey$/);
   await expect(passkeyTile.locator('img')).toHaveCount(0);
   const glyph = passkeyTile.locator('.dfx-wallet-auth-choice-icon > svg.dfx-wallet-auth-choice-glyph');
   await expect(glyph).toBeVisible();
@@ -85,16 +85,16 @@ test.describe('Passkey login', () => {
     await page.setViewportSize({ width: 320, height: 640 });
     await installLoginRoutes(page);
     const names = [
-      ['de', 'Anmelden mit Passkey'],
-      ['en', 'Log in with passkey'],
-      ['fr', 'Se connecter avec une clé d’accès'],
-      ['it', 'Accedere con la passkey'],
+      ['de', 'Passkey'],
+      ['en', 'Passkey'],
+      ['fr', 'Clé d’accès'],
+      ['it', 'Passkey'],
     ] as const;
     for (const [lang, name] of names) {
       await page.goto(`/login?feature=Passkey&lang=${lang}`);
       const label = page.locator('[data-dfx-tile="login-with-passkey"] .dfx-wallet-auth-choice-label strong');
-      await expect(label).toHaveText(name);
-      // Wrapped onto a second line where it needs one, never cut with an ellipsis.
+      await expect(label).toHaveText(new RegExp(`^${name}$`));
+      // Never cut with an ellipsis.
       expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth), lang).toBe(true);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
