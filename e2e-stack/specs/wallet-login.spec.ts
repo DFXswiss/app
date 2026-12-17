@@ -189,13 +189,17 @@ test.describe('the chosen wallet after a reload', () => {
   // A sell-ready account (KYC 50 with a bank account) whose address Rabby holds; MetaMask holds the same address or
   // another one. Signs in with Rabby out of the two announced wallets, reloads the page, opens the sell form and clicks
   // "Complete transaction in your wallet", which asks the wallet the session's choice now names. Returns the methods
-  // each wallet was asked after the reload.
-  async function sellAfterReload(page: Page, tag: string, metaMaskShares: boolean): Promise<Record<string, string[]>> {
-    const walletIndex = metaMaskShares ? 8100002 : 8100001;
+  // each wallet was asked after the reload, read live. Wallet indices of this file: 8600000+ (see wallet-connect.spec.ts).
+  async function sellAfterReload(
+    page: Page,
+    tag: string,
+    metaMaskShares: boolean,
+  ): Promise<{ after: (uuid: 'mm' | 'rb') => string[] }> {
+    const walletIndex = metaMaskShares ? 8600002 : 8600001;
     const user = await createUser({ walletIndex, tag, kycLevel: 50, completePersonalData: true, language: 'EN' });
     await createBankAccount(user.jwt, { iban: TEST_IBAN, label: 'Wallet login reload BA' });
     const rabby = testWallet(walletIndex);
-    const metaMask = metaMaskShares ? rabby : testWallet(8100003);
+    const metaMask = metaMaskShares ? rabby : testWallet(8600003);
     const sending = (wallet: Wallet) => ({
       eth_sendTransaction: () => ({ result: SENT_TX_HASH }),
       eth_getTransactionReceipt: () => minedReceipt(SENT_TX_HASH, wallet.address),
@@ -218,21 +222,20 @@ test.describe('the chosen wallet after a reload', () => {
     const complete = page.getByRole('button', { name: 'Complete transaction in your wallet' });
     await expect(complete).toBeEnabled({ timeout: 30000 });
     await complete.click();
-    await page.waitForTimeout(3000);
-    return { mm: calls.mm.slice(before.mm), rb: calls.rb.slice(before.rb) };
+    return { after: (uuid) => calls[uuid].slice(before[uuid]) };
   }
 
   test('the one wallet that shares the session address is chosen again and gets the transaction', async ({ page }) => {
     test.setTimeout(150000);
 
-    const after = await sellAfterReload(page, 'wallet-login-reload-one', false);
+    const { after } = await sellAfterReload(page, 'wallet-login-reload-one', false);
 
-    await expect.poll(() => after.rb.includes('eth_sendTransaction'), { timeout: 15000 }).toBe(true);
-    // MetaMask was only read silently by the restore: no window, no transaction
-    expect(after.mm.every((method) => method === 'eth_accounts')).toBe(true);
+    await expect.poll(() => after('rb').includes('eth_sendTransaction'), { timeout: 30000 }).toBe(true);
     await expect(page.getByText('Nice! You are all set! Give us a minute to handle your transaction.')).toBeVisible({
       timeout: 15000,
     });
+    // MetaMask was only read silently by the restore: no window, no transaction
+    expect(after('mm').every((method) => method === 'eth_accounts')).toBe(true);
   });
 
   test('two wallets that share the session address: no wallet is taken, the visitor is asked to choose', async ({
@@ -240,15 +243,15 @@ test.describe('the chosen wallet after a reload', () => {
   }) => {
     test.setTimeout(150000);
 
-    const after = await sellAfterReload(page, 'wallet-login-reload-both', true);
+    const { after } = await sellAfterReload(page, 'wallet-login-reload-both', true);
 
     await expect(
       page.getByText(
         'Several wallets in this browser could belong to this session. Sign in again and choose your wallet.',
       ),
-    ).toBeVisible({ timeout: 15000 });
-    expect(after.mm.every((method) => method === 'eth_accounts')).toBe(true);
-    expect(after.rb.every((method) => method === 'eth_accounts')).toBe(true);
+    ).toBeVisible({ timeout: 30000 });
+    expect(after('mm').every((method) => method === 'eth_accounts')).toBe(true);
+    expect(after('rb').every((method) => method === 'eth_accounts')).toBe(true);
   });
 });
 
