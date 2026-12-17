@@ -1286,10 +1286,33 @@ test.describe('Buy flow', () => {
     }
   });
 
-  test('/buy/info: the collection account shown is the one the quote names, with its own BIC', async ({ page }) => {
+  /** An active personal IBAN of the account at the named bank for CHF, as the issuance would store it. */
+  async function seedPersonalIban(userDataId: number, bankName: string, iban: string): Promise<void> {
+    const bank = required(
+      await queryOne<{ id: number }>(`SELECT id FROM bank WHERE name = $1 AND currency = 'CHF' ORDER BY id LIMIT 1`, [
+        bankName,
+      ]),
+      `a ${bankName} CHF bank row in the seed`,
+    );
+    const chf = required(await queryOne<{ id: number }>(`SELECT id FROM fiat WHERE name = 'CHF'`), 'CHF in fiat');
+    const row = required(
+      await queryOne<{ id: number }>(
+        `INSERT INTO virtual_iban (iban, "currencyId", active, status, "userDataId", "bankId", "activatedAt")
+         VALUES ($1, $2, true, 'Active', $3, $4, now()) RETURNING id`,
+        [iban, chf.id, userDataId, bank.id],
+      ),
+      'the seeded virtual_iban row',
+    );
+    trackRow('virtual_iban', row.id);
+  }
+
+  test('/buy/info: next to a personal IBAN DFX holds, the collection account and BIC shown are the ones the quote names', async ({
+    page,
+  }) => {
     test.setTimeout(90000);
     const user = await createUser({ tag: 'buy-collection', kycLevel: 50, completePersonalData: true });
     await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+    await seedPersonalIban(user.userDataId, 'Bank Frick', `LI21088110${String(user.userDataId).padStart(11, '0')}`);
     const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
 
     await openScreen(page, '/buy', user.jwt);
@@ -1298,50 +1321,74 @@ test.describe('Buy flow', () => {
     expect(state, `expected Payment Information for CHF/ETH/100 with kycLevel 50 (got ${state})`).toBe('payment');
 
     const quote = required(capture.get(), 'the PUT /buy/paymentInfos answer') as PaymentInfoPayload & {
-      bic?: string;
       isPersonalIban?: boolean;
       collectionAccount?: { iban: string; bic: string };
     };
-    const toggle = page.getByRole('button', { name: 'Show collection IBAN' });
-    if (!quote.collectionAccount) {
-      // The API offers no alternative account for this quote: the screen offers none either.
-      await expect(toggle).toHaveCount(0);
-      return;
-    }
-
-    // The API names a collection account only next to a personal IBAN; the screen shows exactly that account.
     expect(quote.isPersonalIban).toBe(true);
-    await toggle.click();
+    const collectionAccount = required(quote.collectionAccount, 'the collection account of the quote');
+
+    await page.getByRole('button', { name: 'Show collection IBAN' }).click();
     await expect
       .poll(async () => stripIban(await dataTableValue(page, 'IBAN').innerText()))
-      .toContain(stripIban(quote.collectionAccount.iban));
-    await expect(dataTableValue(page, 'BIC')).toContainText(quote.collectionAccount.bic);
+      .toBe(stripIban(collectionAccount.iban));
+    await expect(dataTableValue(page, 'BIC')).toContainText(collectionAccount.bic);
   });
 
-  test('/buy: the API decides who may hold a personal IBAN, and only such an account gets the automatic Frick default', async ({
+  test('/buy/info: the screen offers a collection account exactly when the quote names one', async ({ page }) => {
+    test.setTimeout(90000);
+    const user = await createUser({ tag: 'buy-collection-none', kycLevel: 50, completePersonalData: true });
+    await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+    const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
+
+    await openScreen(page, '/buy', user.jwt);
+    await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum');
+    const state = await waitForQuoteUi(page, 45000);
+    expect(state, `expected Payment Information for CHF/ETH/100 with kycLevel 50 (got ${state})`).toBe('payment');
+
+    const quote = required(capture.get(), 'the PUT /buy/paymentInfos answer') as PaymentInfoPayload & {
+      isPersonalIban?: boolean;
+      collectionAccount?: unknown;
+    };
+    // The API names a collection account only next to a personal IBAN.
+    if (quote.isPersonalIban !== true) expect(quote.collectionAccount).toBeUndefined();
+    await expect(page.getByRole('button', { name: 'Show collection IBAN' })).toHaveCount(
+      quote.collectionAccount ? 1 : 0,
+    );
+  });
+
+  test('/buy/info: the automatic Frick default for a legacy Yapeal holder follows canRequestPersonalIban', async ({
     page,
   }) => {
-    test.setTimeout(90000);
-    const allowed = await createUser({ tag: 'buy-piban-cap50', kycLevel: 50, completePersonalData: true });
-    const denied = await createUser({ tag: 'buy-piban-cap30', kycLevel: 30, completePersonalData: true });
-    const capabilityOf = async (jwt: string) =>
-      (await apiGet<{ capabilities?: { canRequestPersonalIban?: unknown } }>('user', { jwt, version: 'v2' }))
-        .capabilities?.canRequestPersonalIban;
-    expect(await capabilityOf(allowed.jwt)).toBe(true);
-    expect(await capabilityOf(denied.jwt)).toBe(false);
-
-    // Without a selector and without a capability the screen never asks for a personal IBAN on its own.
+    test.setTimeout(120000);
     const requests: Record<string, unknown>[] = [];
     page.on('request', (request) => {
       if (new URL(request.url()).pathname === '/v1/buy/paymentInfos' && request.method() === 'PUT') {
         requests.push(request.postDataJSON() as Record<string, unknown>);
       }
     });
-    await openScreen(page, '/buy', denied.jwt);
-    await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum');
-    await expect.poll(() => requests.length, { timeout: 45000 }).toBeGreaterThan(0);
-    for (const request of requests) expect(request).not.toHaveProperty('personalIbanProvider');
-    await expect(page.getByRole('button', { name: 'Show Bank Frick IBAN' })).toHaveCount(0);
+
+    for (const kycLevel of [50, 30] as const) {
+      const user = await createUser({ tag: `buy-piban-cap${kycLevel}`, kycLevel, completePersonalData: true });
+      await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+      await seedPersonalIban(user.userDataId, 'Yapeal', `CH9300762${String(user.userDataId).padStart(12, '0')}`);
+      const { capabilities } = await apiGet<{ capabilities?: { canRequestPersonalIban?: unknown } }>('user', {
+        jwt: user.jwt,
+        version: 'v2',
+      });
+      expect(capabilities?.canRequestPersonalIban, `level ${kycLevel}`).toBe(kycLevel >= 50);
+
+      requests.length = 0;
+      await openScreen(page, '/buy', user.jwt);
+      await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum');
+      await expect.poll(() => requests.length, { timeout: 45000 }).toBeGreaterThan(0);
+
+      if (capabilities?.canRequestPersonalIban === true) {
+        expect(requests[0].personalIbanProvider).toBe('Frick');
+      } else {
+        for (const request of requests) expect(request).not.toHaveProperty('personalIbanProvider');
+        await expect(page.getByRole('button', { name: 'Show Bank Frick IBAN' })).toHaveCount(0);
+      }
+    }
   });
 
   // =========================================================================
