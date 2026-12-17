@@ -5,7 +5,7 @@
  * UI writes are proven with waitForRow against Postgres where applicable.
  */
 
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Request, Response } from '@playwright/test';
 import {
   expect,
   gotoWithSession,
@@ -1258,15 +1258,28 @@ test.describe('Buy flow', () => {
   // capabilities.canRequestPersonalIban, quote collectionAccount and collectionPaymentRequest)
   // =========================================================================
 
-  /** The PUT /buy/paymentInfos request bodies the page sends. */
-  function recordQuoteRequests(page: Page): Record<string, unknown>[] {
+  /**
+   * Whether a request is a PUT /buy/paymentInfos for the named currency. /buy sends a quote of its own default currency
+   * before the case opens /buy/info, so the cases look only at the quotes of their own currency.
+   */
+  function isQuoteRequestFor(request: Request, currency: string): boolean {
+    if (new URL(request.url()).pathname !== '/v1/buy/paymentInfos' || request.method() !== 'PUT') return false;
+    const body = request.postDataJSON() as { currency?: { name?: unknown } } | null;
+    return body?.currency?.name === currency;
+  }
+
+  /** The PUT /buy/paymentInfos request bodies the page sends for the named currency. */
+  function recordQuoteRequests(page: Page, currency: string): Record<string, unknown>[] {
     const requests: Record<string, unknown>[] = [];
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname === '/v1/buy/paymentInfos' && request.method() === 'PUT') {
-        requests.push(request.postDataJSON() as Record<string, unknown>);
-      }
+      if (isQuoteRequestFor(request, currency)) requests.push(request.postDataJSON() as Record<string, unknown>);
     });
     return requests;
+  }
+
+  /** The answer to the first PUT /buy/paymentInfos the page sends for the named currency. */
+  function quoteResponseFor(page: Page, currency: string): Promise<Response> {
+    return page.waitForResponse((response) => isQuoteRequestFor(response.request(), currency), { timeout: 45000 });
   }
 
   test('/buy/info: a personal IBAN is requested for a currency GET /fiat flags', async ({ page }) => {
@@ -1279,12 +1292,14 @@ test.describe('Buy flow', () => {
       'CHF in GET /fiat',
     );
     expect(chf.personalIbanAvailable, 'GET /fiat offers a personal IBAN for CHF').toBe(true);
-    const requests = recordQuoteRequests(page);
 
     await openScreen(page, '/buy', user.jwt);
+    const requests = recordQuoteRequests(page, 'CHF');
+    const answer = quoteResponseFor(page, 'CHF');
     await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum&personal-iban=frick');
-    await expect.poll(() => requests.length, { timeout: 45000 }).toBeGreaterThan(0);
+    await answer;
 
+    expect(requests.length).toBeGreaterThan(0);
     for (const request of requests) expect(request.personalIbanProvider).toBe('Frick');
   });
 
@@ -1300,24 +1315,22 @@ test.describe('Buy flow', () => {
     );
     expect(unflagged.sellable, 'GET /fiat offers AED on the buy screen').toBe(true);
     expect(unflagged.personalIbanAvailable, 'GET /fiat offers no personal IBAN for AED').toBe(false);
-    const requests = recordQuoteRequests(page);
 
     await openScreen(page, '/buy', user.jwt);
-    const answer = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === '/v1/buy/paymentInfos' && response.request().method() === 'PUT',
-      { timeout: 45000 },
-    );
+    const requests = recordQuoteRequests(page, 'AED');
+    const answer = quoteResponseFor(page, 'AED');
     await page.goto(
       `/buy/info?asset-in=${unflagged.name}&asset-out=ETH&amount-in=100&blockchain=Ethereum&personal-iban=frick`,
     );
     const response = await answer;
 
+    expect(requests.length).toBeGreaterThan(0);
     for (const request of requests) expect(request).not.toHaveProperty('personalIbanProvider');
     // The API names no account for a bank transfer in a currency without a personal IBAN, so the screen shows no
     // payment details at all rather than an account of another currency.
     expect(response.status()).toBe(400);
     expect(JSON.stringify(await response.json())).toContain('PersonalIbanCurrencyNotSupported');
+    await expect(page.getByText('PersonalIbanCurrencyNotSupported').first()).toBeVisible({ timeout: 45000 });
     await expect(page.getByText('IBAN', { exact: true })).toHaveCount(0);
   });
 
