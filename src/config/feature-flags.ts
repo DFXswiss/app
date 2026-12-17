@@ -55,6 +55,8 @@ export const FEATURE_FLAG_NAMES = [
   'walletSettingsGroups', // passkey wallet settings: Security and Help collapsed like Export and the danger zone, and a Support row; off means open groups, no row
   'rootLoginRedirect', // app root: bare / opens /login signed out or /account signed in; home remains for embedded/frame, a query, a launch begun with a query, Back from /login, /login/wallet or /connect, or a redirect target
   'realUnitStaffRoleAccess', // RealUnit dashboard: the RealUnit role sees /realunit, its menu entry and tabs, without payment confirmation and manual prize; off means DFX staff only
+  'walletLoginResilience', // browser wallet login: EIP-6963 wallet choice, the chosen wallet kept for the tab, bounded phases with typed errors, cancel and retry; off means the earlier MetaMask screen
+  'walletLoginMetrics', // with walletLoginResilience: one privacy-safe outcome record per login attempt to POST /v1/telemetry/wallet-login; off means no request
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

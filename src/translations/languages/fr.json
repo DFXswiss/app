@@ -62,7 +62,8 @@
     "Authenticate": "Authentifier",
     "Confirm": "Confirmer",
     "Reject": "Rejeter",
-    "Change": "Modifier"
+    "Change": "Modifier",
+    "Try again": "Réessayer"
   },
   "general/errors": {
     "Mandatory field": "Champ obligatoire",
@@ -83,7 +84,8 @@
     "Your login has expired. Please sign in again.": "Votre connexion a expiré. Veuillez vous reconnecter.",
     "invoice": "DFX ne reconnaît pas un destinataire nommé <strong>{{recipient}}</strong>. Ce service ne peut être utilisé que pour des destinataires ayant un compte actif chez DFX et activés pour le service de facturation. Si vous souhaitez vous inscrire en tant que destinataire chez DFX, veuillez contacter le support à <link>{{supportLink}}</link>.",
     "iban": "Il s'agit d'un IBAN multi-comptes qui ne peut pas être ajouté en tant que compte personnel. Veuillez ouvrir un ticket de support sur <1></1> et joindre la confirmation de la transaction bancaire au format PDF.",
-    "ibanKycOnly": "Un compte bancaire ne peut être ajouté qu'une fois qu'un portefeuille est lié à ce compte. <1></1>"
+    "ibanKycOnly": "Un compte bancaire ne peut être ajouté qu'une fois qu'un portefeuille est lié à ce compte. <1></1>",
+    "Several wallets in this browser could belong to this session. Sign in again and choose your wallet.": "Plusieurs portefeuilles de ce navigateur pourraient appartenir à cette session. Reconnectez-vous et choisissez votre portefeuille."
   },
   "screens/kyc": {
     "Identification required": "Identification requise",
@@ -1511,7 +1513,34 @@
     "This sale was confirmed before its cancellation. It was not cancelled.": "Cette vente a été confirmée avant son annulation. Elle n’a pas été annulée.",
     "The Bitcoin network refused the cancellation. The sale is still waiting for confirmation.": "Le réseau Bitcoin a refusé l’annulation. La vente attend toujours la confirmation.",
     "This cancellation has expired. Nothing was sent. Cancel sale prepares a new one.": "Cette annulation a expiré. Rien n’a été envoyé. Annuler la vente en prépare une nouvelle.",
-    "The cancellation was not sent. The sale is still waiting for confirmation.": "L’annulation n’a pas été envoyée. La vente attend toujours la confirmation."
+    "The cancellation was not sent. The sale is still waiting for confirmation.": "L’annulation n’a pas été envoyée. La vente attend toujours la confirmation.",
+    "Looking for wallets in your browser …": "Recherche de portefeuilles dans votre navigateur …",
+    "Please confirm the connection in {{wallet}}.": "Veuillez confirmer la connexion dans {{wallet}}.",
+    "Checking the network in {{wallet}} …": "Vérification du réseau dans {{wallet}} …",
+    "Please confirm the switch to {{network}} in {{wallet}}.": "Veuillez confirmer le passage à {{network}} dans {{wallet}}.",
+    "Please confirm adding {{network}} in {{wallet}}.": "Veuillez confirmer l'ajout de {{network}} dans {{wallet}}.",
+    "Ending the previous session …": "Fin de la session précédente …",
+    "Preparing the sign-in …": "Préparation de la connexion …",
+    "Please sign the message in {{wallet}}.": "Veuillez signer le message dans {{wallet}}.",
+    "Signing in to DFX …": "Connexion à DFX …",
+    "Loading your account …": "Chargement de votre compte …",
+    "You declined the signature in {{wallet}}.": "Vous avez refusé la signature dans {{wallet}}.",
+    "You declined the network change in {{wallet}}.": "Vous avez refusé le changement de réseau dans {{wallet}}.",
+    "You declined the connection in {{wallet}}.": "Vous avez refusé la connexion dans {{wallet}}.",
+    "A request is still open in {{wallet}}. Open {{wallet}}, confirm or close it, then try again.": "Une demande est encore ouverte dans {{wallet}}. Ouvrez {{wallet}}, confirmez-la ou fermez-la, puis réessayez.",
+    "No wallet answered. Check that your wallet extension is on.": "Aucun portefeuille n'a répondu. Vérifiez que votre extension de portefeuille est activée.",
+    "{{wallet}} did not answer in time. Open {{wallet}}, check that it is unlocked, then try again.": "{{wallet}} n'a pas répondu à temps. Ouvrez {{wallet}}, vérifiez qu'il est déverrouillé, puis réessayez.",
+    "DFX did not answer in time. Please try again.": "DFX n'a pas répondu à temps. Veuillez réessayer.",
+    "You are offline. Check your internet connection and try again.": "Vous êtes hors ligne. Vérifiez votre connexion internet et réessayez.",
+    "The sign-in request has expired. Please try again.": "La demande de connexion a expiré. Veuillez réessayer.",
+    "The account in {{wallet}} changed during the sign-in. Please try again with the account you want to use.": "Le compte dans {{wallet}} a changé pendant la connexion. Veuillez réessayer avec le compte souhaité.",
+    "The network in {{wallet}} is not {{network}}. Please try again.": "Le réseau dans {{wallet}} n'est pas {{network}}. Veuillez réessayer.",
+    "{{wallet}} shared no account. Unlock {{wallet}} and try again.": "{{wallet}} n'a partagé aucun compte. Déverrouillez {{wallet}} et réessayez.",
+    "your wallet": "votre portefeuille",
+    "Change wallet": "Changer de portefeuille",
+    "Choose your wallet": "Choisissez votre portefeuille",
+    "Several wallets are installed in this browser. Choose the one to sign in with.": "Plusieurs portefeuilles sont installés dans ce navigateur. Choisissez celui avec lequel vous connecter.",
+    "No window opened? Click the {{wallet}} icon in the toolbar of your browser and check that {{wallet}} is unlocked.": "Aucune fenêtre ouverte ? Cliquez sur l'icône de {{wallet}} dans la barre d'outils de votre navigateur et vérifiez que {{wallet}} est déverrouillé."
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'achat dans ce wallet n'est pas encore disponible.",
