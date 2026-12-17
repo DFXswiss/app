@@ -77,7 +77,7 @@ jest.mock('src/hooks/realunit-compliance.hook', () => ({
   }),
 }));
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useParams } from 'react-router-dom';
 import { RealUnitCustomerDetailDto } from 'src/dto/realunit-compliance.dto';
 import RealunitComplianceUserScreen from 'src/screens/realunit-compliance-user.screen';
@@ -825,5 +825,47 @@ describe('RealunitComplianceUserScreen load, downloads, checks, and collections'
       expect(screen.getByText('CH99')).toBeInTheDocument();
       expect(screen.getAllByText('-').length).toBeGreaterThan(0);
     });
+  });
+
+  it('shows amounts without an asset and dashes for routes the API sends without a volume', async () => {
+    mockGetCustomer.mockResolvedValue(
+      minimalCustomer({
+        transactions: [
+          {
+            id: 34,
+            uid: 'tx-3',
+            sourceType: 'Bank',
+            inputAmount: 12.5,
+            outputAmount: 8.25,
+            isCompleted: false,
+            created: '2024-01-03T00:00:00.000Z',
+          },
+        ],
+        buyRoutes: [
+          {
+            id: 51,
+            bankUsage: 'buy',
+            assetName: 'BUY-ASSET',
+            blockchain: 'Ethereum',
+            active: true,
+            created: '2024-01-05T00:00:00.000Z',
+          },
+        ],
+        sellRoutes: [{ id: 61, iban: 'CH-SELL', active: true, created: '2024-01-06T00:00:00.000Z' }],
+        swapRoutes: [{ id: 71, assetName: 'SWAP-ASSET', active: true, created: '2024-01-07T00:00:00.000Z' }],
+      }),
+    );
+    render(<RealunitComplianceUserScreen />);
+
+    // the amount is shown even when the API leaves the asset out
+    expect(await screen.findByText('12.5')).toBeInTheDocument();
+    expect(screen.getByText('8.25')).toBeInTheDocument();
+
+    // each route row shows '-' in its volume cell instead of an empty cell
+    for (const marker of ['BUY-ASSET', 'CH-SELL', 'SWAP-ASSET']) {
+      const row = screen.getByText(marker).closest('tr');
+      expect(row).not.toBeNull();
+      expect(within(row as HTMLElement).getAllByText('-').length).toBeGreaterThan(0);
+    }
   });
 });
