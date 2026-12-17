@@ -6050,7 +6050,6 @@ describe('PasskeyDesk', () => {
     });
   });
 
-  // The Passkey tile of /login opened the wallet for a sign-in /partner/onboarding-fee asked for (LOGIN_RETURN_PATHS).
   // The Passkey tile of /login opened the wallet for a sign-in /partner/onboarding-fee asked for: the screen hands the
   // page down as `returnTo` (the wallet reads no target itself, passkey-wallet-api-only.test.ts).
   describe('return to the page that asked for the sign-in', () => {

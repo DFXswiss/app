@@ -350,9 +350,9 @@ describe('ConnectPasskey', () => {
 
   // The visitor chose Passkey on /login for a page that asked for a sign-in (LOGIN_RETURN_PATHS): the prompt opens at
   // once, without the login card's Log in.
-  describe('autoLogin', () => {
-    async function renderAuto(report: unknown = READY, autoLogin = true) {
-      const loginReturn = autoLogin ? '/partner/onboarding-fee' : undefined;
+  describe('the in-place passkey prompt (loginReturn)', () => {
+    async function renderAuto(report: unknown = READY, withReturn = true) {
+      const loginReturn = withReturn ? '/partner/onboarding-fee' : undefined;
       mockCheckPasskeyPlatform.mockResolvedValue(report);
       const view = render(
         <ConnectPasskey
@@ -380,7 +380,7 @@ describe('ConnectPasskey', () => {
       expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: '/partner/onboarding-fee' }));
     });
 
-    it('gives the wallet no return without autoLogin, and none on a wallet page', async () => {
+    it('gives the wallet no return without loginReturn, and none on a wallet page', async () => {
       mockLogin.mockResolvedValue(session());
       const plain = await renderAuto(READY, false);
       await click('Log in');
@@ -428,7 +428,7 @@ describe('ConnectPasskey', () => {
       expect(mockLogin).not.toHaveBeenCalled();
     });
 
-    it('keeps the login card and its Log in without autoLogin', async () => {
+    it('keeps the login card and its Log in without loginReturn', async () => {
       await renderAuto(READY, false);
       expect(mockLogin).not.toHaveBeenCalled();
       expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();

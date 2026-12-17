@@ -681,7 +681,7 @@ describe('HomeScreen', () => {
       expect(navigatedTo()).toEqual(['/']);
     });
 
-    // The owner's flow: Passkey on /login signs in here with its prompt at once (autoLogin), no link to /wallet.
+    // The owner's flow: Passkey on /login signs in here with its prompt at once (loginReturn), no link to /wallet.
     it('signs in with the passkey in place and opens its prompt at once while the target waits', () => {
       const login = FeatureTree.find((candidate) => candidate.id === 'login');
       if (login == null) throw new Error('real login page missing');
@@ -765,7 +765,7 @@ describe('HomeScreen', () => {
     });
 
     // The wallet's own page keeps the passkey wallet: no prompt at once for a waiting target, and Back starts it over.
-    it('opens the passkey wallet of /wallet without autoLogin while the target waits, and Back restarts it', () => {
+    it('opens the passkey wallet of /wallet without the in-place passkey prompt while the target waits, and Back restarts it', () => {
       mockState.isSessionInitialized = true;
       mockState.homeFallback = true;
       mockState.redirectPath = PAGE;
