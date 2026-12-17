@@ -1,6 +1,7 @@
-import { useAuthContext } from '@dfx.swiss/react';
+import { jwtDecode } from 'jwt-decode';
 import { useEffect } from 'react';
 import { FeatureFlags } from '../../config/feature-flags';
+import { storageGet } from '../../util/safe-storage';
 import { discoverInjectedWallets, InjectedWallet } from '../../util/wallet-login/injected-wallets';
 import { getAccounts } from './injected-rpc';
 import { beginInjectedWalletRestore, pinnedInjectedWallet, RestoreResult } from './injected-provider';
@@ -8,6 +9,7 @@ import { beginInjectedWalletRestore, pinnedInjectedWallet, RestoreResult } from 
 // How long a wallet may take to name the accounts it already shares with this page (no window opens for that).
 export const RESTORE_READ_MS = 10_000;
 const DISCOVERY_MS = 5_000;
+const SESSION_KEY = 'dfx.authenticationToken';
 
 function sharedAccounts(wallet: InjectedWallet): Promise<string[]> {
   return new Promise((resolve) => {
@@ -42,15 +44,25 @@ export async function restoreInjectedWallet(address: string, signal: AbortSignal
   return wallets.length > 1 ? 'ambiguous' : undefined;
 }
 
-export function useInjectedWalletRestore(isActive: boolean): void {
-  const { session } = useAuthContext();
-  const address = session?.address;
+// The address of the stored DFX session: the `address` claim of the access token the SDK keeps (dfx.authenticationToken).
+export function sessionAddress(): string | undefined {
+  const token = storageGet('localStorage', SESSION_KEY);
+  if (!token) return undefined;
+  try {
+    const address = jwtDecode<{ address?: unknown }>(token).address;
+    return typeof address === 'string' && address ? address : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
+export function useInjectedWalletRestore(isActive: boolean): void {
   useEffect(() => {
+    const address = sessionAddress();
     if (!FeatureFlags.walletLoginResilience || !isActive || !address || pinnedInjectedWallet()) return;
 
     const controller = new AbortController();
     beginInjectedWalletRestore(restoreInjectedWallet(address, controller.signal));
     return () => controller.abort();
-  }, [isActive, address]);
+  }, [isActive]);
 }

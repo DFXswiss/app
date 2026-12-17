@@ -39,7 +39,10 @@ import BigNumber from 'bignumber.js';
 import { AbortError } from '../../../util/abort-error';
 import { TranslatedError } from '../../../util/translated-error';
 import { UserRejectedError } from '../../../util/user-rejection';
-import { Eip7702AuthorizationData, useMetaMask } from '../metamask.hook';
+import { FeatureFlags } from '../../../config/feature-flags';
+import { WalletFamily, WalletSource } from '../../../util/wallet-login/injected-wallets';
+import { pinInjectedWallet, resetInjectedWallet } from '../injected-provider';
+import { Eip7702AuthorizationData, WalletType, useMetaMask } from '../metamask.hook';
 
 const ADDRESS = '0x52908400098527886E0F7030069857D2E4169EE7';
 const LOWER = ADDRESS.toLowerCase();
@@ -104,6 +107,63 @@ beforeEach(() => {
 
 afterEach(() => {
   delete (window as any).ethereum;
+  resetInjectedWallet();
+});
+
+// walletLoginResilience: every request after the login goes to the wallet the user chose, not to window.ethereum
+describe('the chosen wallet', () => {
+  const resilience = FeatureFlags.walletLoginResilience;
+  afterEach(() => {
+    FeatureFlags.walletLoginResilience = resilience;
+  });
+
+  function choose(provider: object): void {
+    pinInjectedWallet({
+      key: 'k',
+      name: 'Wallet',
+      family: WalletFamily.OTHER,
+      source: WalletSource.EIP6963,
+      provider: provider as never,
+    });
+  }
+
+  it('takes every request, also listeners, and counts as installed without the flags of a known wallet', async () => {
+    FeatureFlags.walletLoginResilience = true;
+    const chosen = {
+      request: jest.fn(async ({ method }: { method: string }) => (method === 'eth_chainId' ? '0x89' : [LOWER])),
+      on: jest.fn(),
+      removeListener: jest.fn(),
+    };
+    choose(chosen);
+    const hook = setup();
+
+    expect(hook.isInstalled()).toBe(true);
+    await expect(hook.getAccount()).resolves.toBe(ADDRESS);
+    await expect(hook.requestChainId()).resolves.toBe(137);
+    hook.onWalletChange(jest.fn())();
+
+    expect(chosen.on).toHaveBeenCalledWith('accountsChanged', expect.any(Function));
+    expect(chosen.removeListener).toHaveBeenCalledWith('chainChanged', expect.any(Function));
+    expect(ethereum.request).not.toHaveBeenCalled();
+    expect(ethereum.on).not.toHaveBeenCalled();
+  });
+
+  it('reads the type of the wallet from the chosen provider', () => {
+    FeatureFlags.walletLoginResilience = true;
+    choose({ request: jest.fn(), isRabby: true, isMetaMask: true });
+
+    expect(setup().getWalletType()).toBe(WalletType.RABBY);
+  });
+
+  it('is ignored with walletLoginResilience off', async () => {
+    FeatureFlags.walletLoginResilience = false;
+    const chosen = { request: jest.fn() };
+    choose(chosen);
+
+    expect(setup().isInstalled()).toBe(false);
+    await expect(setup().getAccount()).resolves.toBe(ADDRESS);
+    expect(chosen.request).not.toHaveBeenCalled();
+  });
 });
 
 describe('getWalletType', () => {
@@ -228,15 +288,36 @@ describe('requestAccount', () => {
     ]);
   });
 
-  it('reloads the page when the wallet does not answer in time', async () => {
+  it('reloads the page when the wallet does not answer in time, with walletLoginResilience off', async () => {
     const reload = jest.fn();
     Object.defineProperty(window, 'location', { configurable: true, value: { reload } });
     mockTimeout.mockRejectedValue(new Error('Timeout'));
+    const resilience = FeatureFlags.walletLoginResilience;
+    FeatureFlags.walletLoginResilience = false;
 
     try {
       await expect(setup().requestAccount()).resolves.toBe(ADDRESS);
       expect(reload).toHaveBeenCalled();
     } finally {
+      FeatureFlags.walletLoginResilience = resilience;
+      Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
+    }
+  });
+
+  // walletLoginResilience: a slow wallet never reloads the page, which could repeat on every load
+  it('never reloads with walletLoginResilience on and still asks for the connection', async () => {
+    const reload = jest.fn();
+    Object.defineProperty(window, 'location', { configurable: true, value: { reload } });
+    mockTimeout.mockRejectedValue(new Error('Timeout'));
+    const resilience = FeatureFlags.walletLoginResilience;
+    FeatureFlags.walletLoginResilience = true;
+
+    try {
+      await expect(setup().requestAccount()).resolves.toBe(ADDRESS);
+      expect(reload).not.toHaveBeenCalled();
+      expect(ethereum.request).toHaveBeenCalledWith(expect.objectContaining({ method: 'eth_requestAccounts' }));
+    } finally {
+      FeatureFlags.walletLoginResilience = resilience;
       Object.defineProperty(window, 'location', { configurable: true, value: originalLocation });
     }
   });

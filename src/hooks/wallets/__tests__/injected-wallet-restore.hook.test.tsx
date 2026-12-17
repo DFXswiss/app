@@ -3,11 +3,15 @@
 // extensions), or several are installed and none shares it, no wallet is taken by the order of the announcements or
 // by window.ethereum, and every request is refused until the user chooses on the login screen.
 
-let mockSession: { address?: string } | undefined;
-
-jest.mock('@dfx.swiss/react', () => ({
-  useAuthContext: () => ({ session: mockSession }),
-}));
+// the DFX session the SDK keeps: an access token with the address claim (no signature check on the device)
+function storeSession(address: string | undefined): void {
+  if (!address) return localStorage.removeItem('dfx.authenticationToken');
+  const payload = btoa(JSON.stringify({ address, account: 1 }))
+    .replace(/=+$/, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+  localStorage.setItem('dfx.authenticationToken', `eyJhbGciOiJIUzI1NiJ9.${payload}.signature`);
+}
 
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { FeatureFlags } from '../../../config/feature-flags';
@@ -23,7 +27,12 @@ import {
   resetInjectedWallet,
   unpinInjectedWallet,
 } from '../injected-provider';
-import { RESTORE_READ_MS, restoreInjectedWallet, useInjectedWalletRestore } from '../injected-wallet-restore.hook';
+import {
+  RESTORE_READ_MS,
+  restoreInjectedWallet,
+  sessionAddress,
+  useInjectedWalletRestore,
+} from '../injected-wallet-restore.hook';
 
 const ADDRESS = '0x1234567890AbcdEF1234567890aBcdef12345678';
 const OTHER = '0x9999999999999999999999999999999999999999';
@@ -95,7 +104,7 @@ const resilience = FeatureFlags.walletLoginResilience;
 beforeEach(() => {
   FeatureFlags.walletLoginResilience = true;
   resetInjectedWallet();
-  mockSession = { address: ADDRESS };
+  storeSession(ADDRESS);
   delete win.ethereum;
 });
 
@@ -381,6 +390,21 @@ describe('restoreInjectedWallet', () => {
   });
 });
 
+describe('sessionAddress', () => {
+  it('reads the address claim of the stored session, and nothing from a broken token or one without it', () => {
+    expect(sessionAddress()).toBe(ADDRESS);
+
+    localStorage.setItem('dfx.authenticationToken', 'not a token');
+    expect(sessionAddress()).toBeUndefined();
+
+    localStorage.setItem('dfx.authenticationToken', `eyJhbGciOiJIUzI1NiJ9.${btoa('{"account":1}')}.s`);
+    expect(sessionAddress()).toBeUndefined();
+
+    storeSession(undefined);
+    expect(sessionAddress()).toBeUndefined();
+  });
+});
+
 describe('useInjectedWalletRestore', () => {
   it('restores nothing with the switch off, while inactive, without a session address or with a chosen wallet', async () => {
     const provider = sharing(ADDRESS);
@@ -392,9 +416,9 @@ describe('useInjectedWalletRestore', () => {
 
     renderHook(() => useInjectedWalletRestore(false)).unmount();
 
-    mockSession = undefined;
+    storeSession(undefined);
     renderHook(() => useInjectedWalletRestore(true)).unmount();
-    mockSession = { address: ADDRESS };
+    storeSession(ADDRESS);
 
     const chosen = sharing(OTHER);
     pinInjectedWallet(wallet(chosen));

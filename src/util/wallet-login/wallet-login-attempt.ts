@@ -17,9 +17,7 @@ export interface WalletLoginAttemptOptions {
  * A random id of 16 hex characters. It names one attempt in the metrics and nothing else, so it needs no secret
  * randomness: without the browser's crypto API it is made with Math.random.
  */
-export function newAttemptId(
-  cryptoApi: Pick<Crypto, 'getRandomValues'> | undefined = globalThis.crypto,
-): string {
+export function newAttemptId(cryptoApi: Pick<Crypto, 'getRandomValues'> | undefined = globalThis.crypto): string {
   const bytes = new Uint8Array(8);
   if (cryptoApi?.getRandomValues) cryptoApi.getRandomValues(bytes);
   else bytes.forEach((_, i) => (bytes[i] = Math.floor(Math.random() * 256)));
@@ -64,9 +62,9 @@ export class WalletLoginAttempt {
     return !this.ended && !this.controller.signal.aborted;
   }
 
-  /** The last phase the attempt entered. */
-  get phase(): WalletLoginPhase | undefined {
-    return this.lastPhase;
+  /** The last phase the attempt entered; discovery before its first step. */
+  get phase(): WalletLoginPhase {
+    return this.lastPhase ?? WalletLoginPhase.DISCOVERY;
   }
 
   /** Ends the attempt: every step that still runs rejects with `cancelled`, and no later step starts. */

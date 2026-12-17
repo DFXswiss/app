@@ -114,7 +114,11 @@ describe('toWalletLoginError', () => {
   });
 
   it('keeps the message and a well-formed code of an API error', () => {
-    const error = toWalletLoginError({ statusCode: 401, message: 'Invalid credentials', code: 'INVALID_CREDENTIALS' }, P.AUTH, true);
+    const error = toWalletLoginError(
+      { statusCode: 401, message: 'Invalid credentials', code: 'INVALID_CREDENTIALS' },
+      P.AUTH,
+      true,
+    );
 
     expect(error).toMatchObject({ kind: K.API, detail: 'Invalid credentials', code: 'INVALID_CREDENTIALS' });
     expect(error.isRetryable).toBe(true);
@@ -137,7 +141,10 @@ describe('toWalletLoginError', () => {
   );
 
   it('types anything else as unknown with its text', () => {
-    expect(toWalletLoginError(new Error('boom'), P.CHAIN_READ, true)).toMatchObject({ kind: K.UNKNOWN, detail: 'boom' });
+    expect(toWalletLoginError(new Error('boom'), P.CHAIN_READ, true)).toMatchObject({
+      kind: K.UNKNOWN,
+      detail: 'boom',
+    });
     expect(toWalletLoginError({ message: 'plain' }, P.CHAIN_READ, true).detail).toBe('plain');
     expect(toWalletLoginError(undefined, P.CHAIN_READ, true)).toMatchObject({ kind: K.UNKNOWN, detail: undefined });
     expect(toWalletLoginError('text', P.CHAIN_READ, true).detail).toBeUndefined();
@@ -171,6 +178,7 @@ describe('WalletLoginAttempt', () => {
   it('runs a step, reports its phase and adds up the time of each phase', async () => {
     const { attempt: a, clock, onPhase } = attempt();
     const answer = deferred<string>();
+    expect(a.phase).toBe(P.DISCOVERY);
 
     const step = a.run(P.CHAIN_READ, () => answer.promise);
     clock.tick(30);
@@ -391,7 +399,8 @@ describe('discoverInjectedWallets', () => {
 
   function announce(details: unknown[], later = false) {
     const onRequest = () => {
-      const send = () => details.forEach((detail) => window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail })));
+      const send = () =>
+        details.forEach((detail) => window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail })));
       if (later) setTimeout(send, 1_000);
       else send();
     };
@@ -410,8 +419,14 @@ describe('discoverInjectedWallets', () => {
     const legacyOnly = provider({ isCoinbaseWallet: true });
     win.ethereum = { ...provider(), providers: [metaMask, legacyOnly, 'no provider'] };
     announce([
-      { info: { uuid: 'r', name: 'Rabby Wallet', rdns: 'io.rabby', icon: 'data:image/svg+xml;base64,AAA' }, provider: rabby },
-      { info: { uuid: 'm', name: 'MetaMask', rdns: 'io.metamask', icon: 'https://evil.example/x.png' }, provider: metaMask },
+      {
+        info: { uuid: 'r', name: 'Rabby Wallet', rdns: 'io.rabby', icon: 'data:image/svg+xml;base64,AAA' },
+        provider: rabby,
+      },
+      {
+        info: { uuid: 'm', name: 'MetaMask', rdns: 'io.metamask', icon: 'https://evil.example/x.png' },
+        provider: metaMask,
+      },
       { info: { uuid: 'm', name: 'MetaMask again', rdns: 'io.metamask' }, provider: provider() },
       { info: { uuid: 'x', name: 'Copy', rdns: 'io.metamask' }, provider: rabby },
       { info: { uuid: '', name: 'No id' }, provider: provider() },
@@ -431,7 +446,10 @@ describe('discoverInjectedWallets', () => {
 
   it('cleans the name and rdns a wallet gives itself', async () => {
     announce([
-      { info: { uuid: 'u', name: ` \u0000Evil\u001fName${'x'.repeat(60)}`, rdns: 'com.example.wallet' }, provider: provider() },
+      {
+        info: { uuid: 'u', name: ` \u0000Evil\u001fName${'x'.repeat(60)}`, rdns: 'com.example.wallet' },
+        provider: provider(),
+      },
       { info: { uuid: 'v', name: '\u0007', rdns: '' }, provider: provider({ isPhantom: true }) },
       { info: { uuid: 'w', name: 7 }, provider: provider() },
     ]);
@@ -452,7 +470,13 @@ describe('discoverInjectedWallets', () => {
     const wallets = await discoverInjectedWallets({ waitMs: 4_000 });
 
     expect(wallets).toEqual([
-      { key: 'legacy-0', name: 'Trust Wallet', family: WalletFamily.TRUST, source: WalletSource.LEGACY, provider: legacy },
+      {
+        key: 'legacy-0',
+        name: 'Trust Wallet',
+        family: WalletFamily.TRUST,
+        source: WalletSource.LEGACY,
+        provider: legacy,
+      },
     ]);
   });
 
@@ -595,14 +619,26 @@ describe('the metrics record', () => {
   });
 
   it.each([
-    ['Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SamsungBrowser/25.0 Chrome/121.0 Mobile Safari/537.36', BrowserFamily.SAMSUNG, 25],
+    [
+      'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SamsungBrowser/25.0 Chrome/121.0 Mobile Safari/537.36',
+      BrowserFamily.SAMSUNG,
+      25,
+    ],
     [`${CHROME} Edg/131.0.0.0`, BrowserFamily.EDGE, 131],
     [`${CHROME} OPR/115.0.0.0`, BrowserFamily.OPERA, 115],
     [`${CHROME} Brave/131`, BrowserFamily.BRAVE, 131],
     ['Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0', BrowserFamily.FIREFOX, 133],
     [CHROME, BrowserFamily.CHROME, 131],
-    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15', BrowserFamily.SAFARI, 18],
-    ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1', BrowserFamily.SAFARI, 18],
+    [
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+      BrowserFamily.SAFARI,
+      18,
+    ],
+    [
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+      BrowserFamily.SAFARI,
+      18,
+    ],
     ['Chrome/12345', BrowserFamily.CHROME, 999],
     ['curl/8.5.0', BrowserFamily.OTHER, 0],
   ])('reads the family and major version of %s', (userAgent, family, version) => {

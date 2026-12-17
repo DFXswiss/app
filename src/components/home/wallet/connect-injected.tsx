@@ -132,7 +132,6 @@ export default function ConnectInjected({
   const isMounted = useRef(true);
   const attemptRef = useRef<WalletLoginAttempt>();
   const contextRef = useRef<AttemptContext>({});
-  const reported = useRef(new WeakSet<WalletLoginAttempt>());
   const discovered = useRef<InjectedWallet[]>([]);
   const discoveryMs = useRef<number>();
   const retries = useRef(0);
@@ -167,9 +166,8 @@ export default function ConnectInjected({
     return () => clearTimeout(timer);
   }, [busyPhase]);
 
+  // Called once per attempt: for the attempt that runs (endCurrent), or by the attempt itself when it ends.
   function report(attempt: WalletLoginAttempt, outcome: WalletLoginOutcome, apiCode?: string): void {
-    if (reported.current.has(attempt)) return;
-    reported.current.add(attempt);
     attempt.end();
 
     if (!FeatureFlags.walletLoginMetrics) return;
@@ -177,7 +175,7 @@ export default function ConnectInjected({
     const metric = buildWalletLoginMetric({
       attemptId: attempt.id,
       outcome,
-      phase: attempt.phase ?? WalletLoginPhase.DISCOVERY,
+      phase: attempt.phase,
       timings: attempt.timings,
       walletFamily: context.wallet?.family,
       walletSource: context.wallet?.source,
@@ -216,9 +214,8 @@ export default function ConnectInjected({
     const attempt = new WalletLoginAttempt({
       deadlines,
       win: window,
-      onPhase: (phase) => {
-        if (attemptRef.current === attempt && isMounted.current) setView({ kind: 'busy', phase });
-      },
+      // only an active attempt enters a phase, and only the current one on a mounted screen is active
+      onPhase: (phase) => setView({ kind: 'busy', phase }),
     });
     attemptRef.current = attempt;
     const context: AttemptContext = { wallet: choice, chain: usedChain() };
@@ -244,7 +241,6 @@ export default function ConnectInjected({
         if (!selected) {
           // several wallets and none chosen yet: the user chooses, and the attempt with that wallet starts then
           attempt.end();
-          reported.current.add(attempt);
           setView({ kind: 'choose', wallets });
           return;
         }
@@ -313,12 +309,12 @@ export default function ConnectInjected({
       }
 
       report(attempt, 'success');
-      if (isMounted.current) onLogin();
+      onLogin();
     } catch (e) {
       // an attempt that a cancel, a retry or the closing screen ended is counted by whoever ended it
       if (attemptRef.current !== attempt || !isMounted.current) return;
 
-      const error = toWalletLoginError(e, attempt.phase ?? WalletLoginPhase.DISCOVERY, window.navigator.onLine);
+      const error = toWalletLoginError(e, attempt.phase, window.navigator.onLine);
       if (error.kind === WalletLoginErrorKind.CANCELLED) return;
 
       report(attempt, error.kind, error.code);
@@ -338,12 +334,12 @@ export default function ConnectInjected({
     start(contextRef.current.wallet);
   }
 
+  // offered only while the last search found more than one wallet
   function changeWallet(): void {
     endCurrent(WalletLoginErrorKind.CANCELLED);
     unpinInjectedWallet();
     retries.current = 0;
-    if (discovered.current.length > 1) setView({ kind: 'choose', wallets: discovered.current });
-    else start();
+    setView({ kind: 'choose', wallets: discovered.current });
   }
 
   function cancel(): void {
