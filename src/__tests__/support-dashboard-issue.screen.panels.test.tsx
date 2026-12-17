@@ -899,9 +899,9 @@ describe('SupportDashboardIssueScreen composer', () => {
   });
 
   // The composer check of 'costs $5' fails once; the send then checks the text again.
-  async function renderWithFailedCheck(): Promise<ReturnType<typeof render>> {
+  async function renderWithFailedCheck(failure: unknown = new Error('check down')): Promise<ReturnType<typeof render>> {
     mockDraftText = 'costs $5';
-    mockCheckPlaceholders.mockRejectedValueOnce(new Error('check down'));
+    mockCheckPlaceholders.mockRejectedValueOnce(failure);
     const view = await renderLoaded();
     await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledWith('costs $5'));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
@@ -923,15 +923,18 @@ describe('SupportDashboardIssueScreen composer', () => {
     expect(mockClearDraft).not.toHaveBeenCalled();
   });
 
-  it('sends once the check on send succeeds after a failed check', async () => {
-    await renderWithFailedCheck();
+  it.each([[new Error('check down')], ['broken']])(
+    'sends once the check on send succeeds after a failed check (%p)',
+    async (failure) => {
+      await renderWithFailedCheck(failure);
 
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
 
-    expect(mockCheckPlaceholders).toHaveBeenCalledTimes(2);
-    expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'costs $5' });
-    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
-  });
+      expect(mockCheckPlaceholders).toHaveBeenCalledTimes(2);
+      expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'costs $5' });
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    },
+  );
 
   it('refuses to send when the check on send finds placeholders', async () => {
     await renderWithFailedCheck();

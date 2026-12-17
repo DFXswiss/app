@@ -193,9 +193,8 @@ export default function SupportDashboardScreen(): JSX.Element {
       else loadPaged(activeTab, 0, searchQuery, false);
     }, 300);
 
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
+    // the effect has always just set the timer, so the cleanup clears it without a check
+    return () => clearTimeout(debounceRef.current);
   }, [searchQuery, activeTab, loadPaged, loadOpenIssues, loadLimitIssues]);
 
   useEffect(() => {

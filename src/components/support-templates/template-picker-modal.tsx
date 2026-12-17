@@ -259,8 +259,7 @@ export function TemplatePickerModal({
   }
 
   const copyButtonLabel = checkError ? 'Erneut prüfen' : canPickArray && !inEditMode ? 'Ausfüllen' : 'Kopieren';
-  const copyButtonDisabled =
-    !checkError && (isPending || (!(canPickArray && !inEditMode) && openTokens.length > 0));
+  const copyButtonDisabled = !checkError && (isPending || (!(canPickArray && !inEditMode) && openTokens.length > 0));
   const insertButtonLabel = actionLabel ?? (needsArraySelection ? 'Ausfüllen' : 'Einfügen');
   const finalButtonLabel = copyMode ? copyButtonLabel : insertButtonLabel;
   const finalButtonDisabled = !selected || (copyMode && copyButtonDisabled);

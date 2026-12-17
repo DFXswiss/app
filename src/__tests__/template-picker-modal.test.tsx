@@ -416,7 +416,7 @@ describe('TemplatePickerModal', () => {
   it.each([
     [new Error('down'), 'down'],
     ['nope', 'Placeholder check failed'],
-  ])('names a failed check of the edited text (%p), checks again on request and copies after success', async (failure, text) => {
+  ])('names a failed check of the edited text (%p), checks again and copies after success', async (failure, text) => {
     fakeApi({}, TXS);
     const onInsert = jest.fn();
     mockCheckPlaceholders = jest
