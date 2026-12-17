@@ -1,99 +1,60 @@
-import { Utils, Validations } from '@dfx.swiss/react';
-import {
-  Form,
-  StyledButton,
-  StyledButtonColor,
-  StyledButtonWidth,
-  StyledInput,
-  StyledVerticalStack,
-} from '@dfx.swiss/react-components';
 import { useEffect, useRef, useState, type JSX } from 'react';
-import { useForm } from 'react-hook-form';
-import { ErrorHint } from 'src/components/error-hint';
+import { MdCheckCircle, MdOutlineClose } from 'react-icons/md';
+import { AssignTarget, OnboardingFeeAssignDialog } from 'src/components/partner/onboarding-fee-assign-dialog';
+import { OnboardingFeeRemoveDialog, RemoveTarget } from 'src/components/partner/onboarding-fee-remove-dialog';
 import { PartnerCustomerOverview } from 'src/components/partner/partner-customer-overview';
+import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON } from 'src/components/partner/partner-ui';
 import { useSessionUser } from 'src/contexts/session-user.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { usePartnerOnboardingFeeGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useOnboardingFee } from 'src/hooks/onboarding-fee.hook';
+import { PartnerCustomer } from 'src/hooks/partner-customer.hook';
 import { onboardingFeeCapabilities } from 'src/util/onboarding-fee-capability.util';
 import { partnerCustomerOverviewCapability } from 'src/util/partner-customer-overview-capability.util';
-import {
-  ONBOARDING_FEE_API_OFF,
-  ONBOARDING_FEE_MAX_AMOUNT,
-  ONBOARDING_FEE_MIN_AMOUNT,
-  formatChf,
-  onboardingFeeFailureMessage,
-  parseOnboardingFeeAmount,
-} from 'src/util/onboarding-fee.util';
-import { formatChf as formatSwissNumber } from 'src/util/utils';
+import { ONBOARDING_FEE_API_OFF, formatChf, onboardingFeeFailureMessage } from 'src/util/onboarding-fee.util';
 
-interface AssignFormData {
-  address: string;
-  // The raw input; parseOnboardingFeeAmount turns it into the number the API receives.
-  amount: string;
-}
-
-interface RemoveFormData {
-  address: string;
-}
-
-// Validation key of an amount outside the whole-CHF range. The shared error translator only knows
-// the generic keys, so the assign form maps this one to its own sentence that names the range.
-const AMOUNT_INVALID = 'onboarding_fee_amount_invalid';
-
-// Whoever the API grants canManagePartnerOnboardingFee assigns an onboarding fee of any whole CHF
-// amount within the API's range to a customer wallet and can remove it again. Whether an assignment
-// also attributes the customer to the caller's ref is the API's decision, returned as
-// partnerOnboardingFeeAttributesToCaller; the screen only asks for the address and the fee and tells
-// the caller what the API will do. Both actions are audited server-side.
+// Whoever the API grants canManagePartnerOnboardingFee assigns an onboarding fee of any whole CHF amount within the
+// API's range to a customer wallet and can remove it again. Whether an assignment also attributes the customer to the
+// caller's ref is the API's decision, returned as partnerOnboardingFeeAttributesToCaller; the screen tells the caller
+// what the API will do. Both actions are audited server-side.
+//
+// With canViewPartnerCustomerOverview the caller's customers are the centre of the page: each row assigns or removes
+// its fee through the same two dialogs. Without it the overview is not mounted, so no customer data is requested, and
+// the page offers the dialogs by wallet address only. The actions by address stay next to the overview as well, for a
+// customer the list does not show.
 export default function PartnerOnboardingFeeScreen(): JSX.Element {
   usePartnerOnboardingFeeGuard();
 
   const { user } = useSessionUser();
   const { partnerOnboardingFeeAttributesToCaller } = onboardingFeeCapabilities(user);
   const canViewPartnerCustomerOverview = partnerCustomerOverviewCapability(user);
-  const { translate, translateError } = useSettingsContext();
+  const { translate } = useSettingsContext();
   const { setPartnerOnboardingFee, removePartnerOnboardingFee } = useOnboardingFee();
 
   const [isSaving, setIsSaving] = useState(false);
-  const [assignError, setAssignError] = useState<string>();
-  const [assignNotice, setAssignNotice] = useState<string>();
-  const [removeError, setRemoveError] = useState<string>();
-  const [removeNotice, setRemoveNotice] = useState<string>();
-  const [pendingRemove, setPendingRemove] = useState<string>();
+  const [assignTarget, setAssignTarget] = useState<AssignTarget>();
+  const [removeTarget, setRemoveTarget] = useState<RemoveTarget>();
+  const [dialogError, setDialogError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
   // Raised after every successful assignment or removal, so the customer overview reloads.
   const [overviewKey, setOverviewKey] = useState(0);
-  const assignSectionRef = useRef<HTMLElement>(null);
-  const removeSectionRef = useRef<HTMLElement>(null);
 
-  // Sync guard: isSaving only disables the button after re-render; a second click in the same tick
-  // must not start another update. mountedRef keeps a late answer from touching a gone screen.
+  // Sync guard: isSaving only disables the buttons after re-render; a second click in the same tick must not start
+  // another update. mountedRef keeps a late answer from touching a gone screen.
   const savingRef = useRef(false);
   const mountedRef = useRef(true);
+  // Every opening gets its own id, so a dialog opened again starts with fresh fields.
+  const openingRef = useRef(0);
+  // Where the focus was when a dialog opened; it returns there when the dialog is left without a change. After a change
+  // it goes to the notice, which names the result: the overview reloads its rows then, so the row's button is gone.
+  const returnFocusRef = useRef<HTMLElement>(document.body);
+  const changedRef = useRef(false);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const dialogOpen = !!assignTarget || !!removeTarget;
+  const wasOpenRef = useRef(false);
 
-  const {
-    control: assignControl,
-    handleSubmit: handleAssignSubmit,
-    watch: watchAssign,
-    reset: resetAssign,
-    setValue: setAssignValue,
-    formState: { errors: assignErrors },
-  } = useForm<AssignFormData>({
-    mode: 'onTouched',
-    defaultValues: { address: '', amount: '' },
-  });
-
-  const {
-    control: removeControl,
-    handleSubmit: handleRemoveSubmit,
-    watch: watchRemove,
-    reset: resetRemove,
-    formState: { errors: removeErrors },
-  } = useForm<RemoveFormData>({
-    mode: 'onTouched',
-    defaultValues: { address: '' },
-  });
+  useLayoutOptions({ title: translate('screens/partner', 'Onboarding fee'), noMaxWidth: true, textStart: true });
 
   useEffect(() => {
     mountedRef.current = true;
@@ -102,249 +63,179 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
     };
   }, []);
 
-  // Both forms carry default values, so watch returns the string even before the fields mount. Any
-  // whole CHF amount within the API's range enables Assign.
-  const assignAddress = watchAssign('address');
-  const assignAmount = parseOnboardingFeeAmount(watchAssign('amount'));
-  const removeAddress = watchRemove('address');
+  useEffect(() => {
+    if (dialogOpen) {
+      wasOpenRef.current = true;
+      return;
+    }
+    if (!wasOpenRef.current) return;
+    wasOpenRef.current = false;
+    const previous = returnFocusRef.current;
+    if (!changedRef.current && previous.isConnected && previous !== document.body) previous.focus();
+    else (noticeRef.current as HTMLDivElement).focus();
+    changedRef.current = false;
+  }, [dialogOpen]);
 
-  const canAssign = !!assignAddress.trim() && assignAmount !== undefined && !isSaving;
-  const canRemove = !!removeAddress.trim();
-
-  // Blank input is rejected here as well as by the disabled button, so a stray submit cannot reach
-  // the API with an empty address.
-  const addressRule = Validations.Custom((value) => (value && value.trim() ? true : 'required'));
-
-  const assignRules = Utils.createRules({
-    address: addressRule,
-    amount: [
-      Validations.Required,
-      Validations.Custom((value) => (parseOnboardingFeeAmount(value) !== undefined ? true : AMOUNT_INVALID)),
-    ],
-  });
-
-  const removeRules = Utils.createRules({
-    address: addressRule,
-  });
-
-  useLayoutOptions({ title: translate('screens/partner', 'Onboarding fee') });
-
-  // The shared helper returns the API-off constant as-is. That text is ours, so it is translated
-  // here; real API messages stay verbatim.
+  // The shared helper returns the API-off constant as-is. That text is ours, so it is translated here; real API
+  // messages stay verbatim.
   function failureMessage(e: unknown, fallback: string): string {
     const message = onboardingFeeFailureMessage(e, fallback);
     return message === ONBOARDING_FEE_API_OFF ? translate('screens/partner', ONBOARDING_FEE_API_OFF) : message;
   }
 
-  // The range sentence is ours and carries the bounds, so it is translated here; every other key goes
-  // through the shared translator like on the remove form. Both bounds come from the shared constants
-  // so the sentence cannot drift from the rule that enforces them.
-  function translateAssignError(key: string): string {
-    if (key !== AMOUNT_INVALID) return translateError(key);
-    const min = formatSwissNumber(ONBOARDING_FEE_MIN_AMOUNT);
-    const max = formatSwissNumber(ONBOARDING_FEE_MAX_AMOUNT);
-    return translate('screens/partner', 'Enter a whole CHF amount between {{min}} and {{max}}.', { min, max });
+  function beginDialog(): number {
+    returnFocusRef.current = document.activeElement as HTMLElement;
+    setDialogError(undefined);
+    setNotice(undefined);
+    return ++openingRef.current;
   }
 
-  async function handleAssign(data: AssignFormData): Promise<void> {
-    // The submit only runs after the amount rule passed; the check keeps an unparsed amount from
-    // ever reaching the API without asserting the type away.
-    const amount = parseOnboardingFeeAmount(data.amount);
-    if (savingRef.current || amount === undefined) return;
-    savingRef.current = true;
-
-    setIsSaving(true);
-    setAssignError(undefined);
-    setAssignNotice(undefined);
-    const address = data.address.trim();
-    try {
-      await setPartnerOnboardingFee({ address, amount });
-      if (!mountedRef.current) return;
-      setAssignNotice(
-        translate('screens/partner', 'Onboarding fee of {{amount}} assigned to {{address}}.', {
-          amount: formatChf(amount),
-          address,
-        }),
-      );
-      resetAssign();
-      setOverviewKey((key) => key + 1);
-    } catch (e: unknown) {
-      if (mountedRef.current)
-        setAssignError(failureMessage(e, translate('screens/partner', 'Failed to assign the onboarding fee')));
-    } finally {
-      savingRef.current = false;
-      if (mountedRef.current) setIsSaving(false);
-    }
+  // A listed customer: the dialog starts with its address and, when it has one, the fee it has now.
+  function openAssign(customer?: PartnerCustomer): void {
+    setAssignTarget({
+      id: beginDialog(),
+      address: customer?.address ?? '',
+      amount: customer?.onboardingFee.amount,
+    });
   }
 
-  // Ask for confirmation first: removing takes the fee off the customer's account, so it is not a
-  // single-click action. Removing touches only the fee: an attribution to a referral code that the
-  // assignment made stays.
-  function requestRemove(data: RemoveFormData): void {
-    setRemoveError(undefined);
-    setRemoveNotice(undefined);
-    setPendingRemove(data.address.trim());
+  function openRemove(address = ''): void {
+    setRemoveTarget({ id: beginDialog(), address });
   }
 
-  // "Set fee" in the customer overview fills the assign form with the customer's address and brings the
-  // form into view; the partner enters the amount and assigns as usual, with every check of the form.
-  function assignFromOverview(address: string): void {
-    setAssignError(undefined);
-    setAssignNotice(undefined);
-    setAssignValue('address', address, { shouldValidate: true, shouldDirty: true, shouldTouch: true });
-    assignSectionRef.current?.scrollIntoView?.();
+  // Closing is refused while a request runs (the dialogs are not closable then), so an answer always finds its dialog.
+  function closeDialogs(): void {
+    setAssignTarget(undefined);
+    setRemoveTarget(undefined);
+    setDialogError(undefined);
   }
 
-  // "Remove fee" in the customer overview opens the confirmation of the remove form and brings it into view.
-  function removeFromOverview(address: string): void {
-    requestRemove({ address });
-    removeSectionRef.current?.scrollIntoView?.();
-  }
-
-  function cancelRemove(): void {
-    setPendingRemove(undefined);
-    setRemoveError(undefined);
-  }
-
-  // Only reachable through the Remove button in the inline confirmation.
-  async function handleRemove(address: string): Promise<void> {
+  async function run(action: () => Promise<void>, success: string, fallback: string): Promise<void> {
     if (savingRef.current) return;
     savingRef.current = true;
-
     setIsSaving(true);
-    setRemoveError(undefined);
-    setRemoveNotice(undefined);
+    setDialogError(undefined);
     try {
-      await removePartnerOnboardingFee(address);
+      await action();
       if (!mountedRef.current) return;
-      setPendingRemove(undefined);
-      setRemoveNotice(translate('screens/partner', 'Onboarding fee of {{address}} removed.', { address }));
-      resetRemove();
+      changedRef.current = true;
+      setNotice(success);
+      closeDialogs();
       setOverviewKey((key) => key + 1);
     } catch (e: unknown) {
-      if (mountedRef.current)
-        setRemoveError(failureMessage(e, translate('screens/partner', 'Failed to remove the onboarding fee')));
+      if (mountedRef.current) setDialogError(failureMessage(e, fallback));
     } finally {
       savingRef.current = false;
       if (mountedRef.current) setIsSaving(false);
     }
   }
 
-  const addressToRemove = pendingRemove;
+  function assign(address: string, amount: number): Promise<void> {
+    return run(
+      () => setPartnerOnboardingFee({ address, amount }),
+      translate('screens/partner', 'Onboarding fee of {{amount}} assigned to {{address}}.', {
+        amount: formatChf(amount),
+        address,
+      }),
+      translate('screens/partner', 'Failed to assign the onboarding fee'),
+    );
+  }
+
+  // Removing touches only the fee: an attribution to a referral code that an assignment made stays.
+  function remove(address: string): Promise<void> {
+    return run(
+      () => removePartnerOnboardingFee(address),
+      translate('screens/partner', 'Onboarding fee of {{address}} removed.', { address }),
+      translate('screens/partner', 'Failed to remove the onboarding fee'),
+    );
+  }
+
+  const byAddress = (
+    <>
+      <button type="button" className={PRIMARY_BUTTON} onClick={() => openAssign()} disabled={isSaving}>
+        {translate('screens/partner', 'Assign by address')}
+      </button>
+      <button type="button" className={SECONDARY_BUTTON} onClick={() => openRemove()} disabled={isSaving}>
+        {translate('screens/partner', 'Remove by address')}
+      </button>
+    </>
+  );
 
   return (
-    <StyledVerticalStack gap={6} full>
-      <p className="text-dfxGray-700">
-        {translate('screens/partner', 'Enter the wallet address of your customer and the onboarding fee.')}
-        {partnerOnboardingFeeAttributesToCaller &&
-          ` ${translate('screens/partner', 'The customer is attributed to your referral code.')}`}
-      </p>
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 text-left text-dfxBlue-800">
+      <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+        <p className="max-w-2xl text-base text-dfxGray-800">
+          {translate('screens/partner', 'Enter the wallet address of your customer and the onboarding fee.')}
+          {partnerOnboardingFeeAttributesToCaller &&
+            ` ${translate('screens/partner', 'The customer is attributed to your referral code.')}`}
+        </p>
+        {canViewPartnerCustomerOverview && <div className="flex shrink-0 flex-wrap gap-2">{byAddress}</div>}
+      </div>
 
-      <section ref={assignSectionRef} className="w-full flex flex-col gap-4">
-        <h2 className="text-dfxBlue-800 font-semibold text-base">
-          {translate('screens/partner', 'Assign onboarding fee')}
-        </h2>
-        <Form
-          control={assignControl}
-          rules={assignRules}
-          errors={assignErrors}
-          onSubmit={handleAssignSubmit(handleAssign)}
-          translate={translateAssignError}
-        >
-          <StyledVerticalStack gap={4} full>
-            <StyledInput name="address" label={translate('screens/partner', 'Customer address')} full smallLabel />
-
-            {/* A text field, not type="number": the browser reports a partly typed number such as "1."
-                as an empty value, which would show "required" instead of the range sentence. */}
-            <StyledInput
-              name="amount"
-              type="text"
-              label={translate('screens/partner', 'Onboarding fee (CHF)')}
-              full
-              smallLabel
-            />
-
-            <StyledButton
-              type="submit"
-              label={translate('screens/partner', 'Assign')}
-              onClick={handleAssignSubmit(handleAssign)}
-              width={StyledButtonWidth.FULL}
-              disabled={!canAssign}
-              isLoading={isSaving}
-            />
-
-            {assignError && <ErrorHint message={assignError} />}
-            {assignNotice && <p className="text-dfxGreen-100">{assignNotice}</p>}
-          </StyledVerticalStack>
-        </Form>
-      </section>
-
-      <section ref={removeSectionRef} className="w-full flex flex-col gap-4">
-        <h2 className="text-dfxBlue-800 font-semibold text-base">
-          {translate('screens/partner', 'Remove onboarding fee')}
-        </h2>
-
-        {addressToRemove ? (
-          <StyledVerticalStack gap={4} full>
-            <p className="text-dfxGray-700">
-              {translate('screens/partner', 'Remove the onboarding fee of {{address}}?', {
-                address: addressToRemove,
-              })}
-            </p>
-
-            {removeError && <ErrorHint message={removeError} />}
-
-            <StyledButton
-              label={translate('general/actions', 'Cancel')}
-              onClick={cancelRemove}
-              width={StyledButtonWidth.FULL}
-              color={StyledButtonColor.WHITE}
-              disabled={isSaving}
-            />
-
-            <StyledButton
-              label={isSaving ? translate('screens/partner', 'Removing…') : translate('screens/partner', 'Remove')}
-              onClick={() => handleRemove(addressToRemove)}
-              width={StyledButtonWidth.FULL}
-              disabled={isSaving}
-              isLoading={isSaving}
-            />
-          </StyledVerticalStack>
-        ) : (
-          <Form
-            control={removeControl}
-            rules={removeRules}
-            errors={removeErrors}
-            onSubmit={handleRemoveSubmit(requestRemove)}
-            translate={translateError}
-          >
-            <StyledVerticalStack gap={4} full>
-              <StyledInput name="address" label={translate('screens/partner', 'Customer address')} full smallLabel />
-
-              <StyledButton
-                type="submit"
-                label={translate('screens/partner', 'Remove')}
-                onClick={handleRemoveSubmit(requestRemove)}
-                width={StyledButtonWidth.FULL}
-                disabled={!canRemove || isSaving}
-              />
-            </StyledVerticalStack>
-          </Form>
+      {/* Always present, so a screen reader announces the notice it receives; out of the flow while it is empty.
+          Focusable without being a tab stop, so the focus has a place to go after a change. */}
+      <div ref={noticeRef} tabIndex={-1} role="status" className={notice ? 'outline-none' : 'sr-only'}>
+        {notice && (
+          <div className="flex items-start gap-3 rounded-md border border-dfxGreen-100 bg-dfxGreen-50 px-4 py-3 text-sm text-dfxGreen-300">
+            <MdCheckCircle aria-hidden="true" className="mt-0.5 shrink-0 text-lg" />
+            <p className="min-w-0 flex-1 break-all">{notice}</p>
+            <button
+              type="button"
+              className="-m-1 grid h-7 w-7 shrink-0 place-items-center rounded-md hover:bg-dfxGreen-100/10"
+              aria-label={translate('screens/partner', 'Dismiss')}
+              onClick={() => setNotice(undefined)}
+            >
+              <MdOutlineClose aria-hidden="true" />
+            </button>
+          </div>
         )}
+      </div>
 
-        {removeNotice && <p className="text-dfxGreen-100">{removeNotice}</p>}
-      </section>
-
-      {/* Only when the API grants canViewPartnerCustomerOverview: without it the list is not mounted, so it sends no
-          request and its "Set fee" and "Remove fee" do not exist; the two forms above work the same either way. */}
-      {canViewPartnerCustomerOverview && (
+      {canViewPartnerCustomerOverview ? (
         <PartnerCustomerOverview
           reloadKey={overviewKey}
           isSaving={isSaving}
-          onAssign={assignFromOverview}
-          onRemove={removeFromOverview}
+          onAssign={openAssign}
+          onRemove={openRemove}
         />
+      ) : !user ? (
+        // Until the session user is known, neither branch is shown: a partner with the overview would otherwise see the
+        // card by address first, and a caller the guard sends away could click its actions.
+        <div role="status" className="h-40 w-full animate-pulse rounded-lg bg-dfxGray-300">
+          <span className="sr-only">{translate('general/actions', 'Loading')}</span>
+        </div>
+      ) : (
+        <section aria-labelledby="partner-onboarding-fee-manual" className={`${CARD} flex flex-col gap-4 p-5 sm:p-6`}>
+          <div className="flex flex-col gap-1">
+            <h2 id="partner-onboarding-fee-manual" className="text-lg font-semibold">
+              {translate('screens/partner', 'Manage by wallet address')}
+            </h2>
+            <p className="text-sm text-dfxGray-800">
+              {translate(
+                'screens/partner',
+                'Assign the onboarding fee to a customer wallet, or remove it again. You need the wallet address of the customer.',
+              )}
+            </p>
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row">{byAddress}</div>
+        </section>
       )}
-    </StyledVerticalStack>
+
+      <OnboardingFeeAssignDialog
+        target={assignTarget}
+        isSaving={isSaving}
+        error={assignTarget ? dialogError : undefined}
+        attributesToCaller={partnerOnboardingFeeAttributesToCaller}
+        onClose={closeDialogs}
+        onSubmit={assign}
+      />
+      <OnboardingFeeRemoveDialog
+        target={removeTarget}
+        isSaving={isSaving}
+        error={removeTarget ? dialogError : undefined}
+        onClose={closeDialogs}
+        onConfirm={remove}
+      />
+    </div>
   );
 }
