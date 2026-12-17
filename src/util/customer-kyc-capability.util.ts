@@ -62,10 +62,8 @@ export function isMissing(capability: DiscoverableCapability, prerequisite: Miss
 export interface KycDataFacts {
   /** The contact data step is completed (contact completion; an account link has nothing to do). */
   contactDataComplete: boolean;
-  /** The personal data step is completed (an account link reached it through a merge). */
+  /** The personal data step is completed (profile completion; an account link reached it through a merge). */
   personalDataComplete: boolean;
-  /** The identification is completed (profile completion). */
-  identificationComplete: boolean;
 }
 
 // A missing value counts as not complete: the contact and profile completion then go on with the KYC flow, which
@@ -75,6 +73,5 @@ export function kycDataFacts(info: object | undefined): KycDataFacts {
   return {
     contactDataComplete: facts?.contactDataComplete === true,
     personalDataComplete: facts?.personalDataComplete === true,
-    identificationComplete: facts?.identificationComplete === true,
   };
 }

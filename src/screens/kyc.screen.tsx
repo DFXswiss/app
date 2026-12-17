@@ -123,7 +123,7 @@ enum Mode {
 // and session answers); the app compares no KYC level for it.
 function isModeComplete(mode: Mode.CONTACT | Mode.PROFILE, info: object): boolean {
   const facts = kycDataFacts(info);
-  return mode === Mode.CONTACT ? facts.contactDataComplete : facts.identificationComplete;
+  return mode === Mode.CONTACT ? facts.contactDataComplete : facts.personalDataComplete;
 }
 
 function readRequestedKycAddress(search: string, address?: string | null): string | undefined {

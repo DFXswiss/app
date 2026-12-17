@@ -1064,7 +1064,7 @@ describe('KycScreen results of a code that is no longer shown', () => {
     await waitFor(() => expect(mockContinueKyc).toHaveBeenCalledWith('TWO'), { timeout: 10000 });
 
     await act(async () => {
-      previous.resolve(session(undefined, { kycLevel: 30, identificationComplete: true }));
+      previous.resolve(session(undefined, { kycLevel: 20, personalDataComplete: true }));
     });
     await settle();
     expect(mockReloadUser).not.toHaveBeenCalled();
@@ -1096,10 +1096,10 @@ describe('KycScreen results of a code that is no longer shown', () => {
       const reload = deferred();
       mockReloadUser.mockReturnValueOnce(reload.promise);
       mockGetKycInfo.mockResolvedValue(info({ kycLevel: 0 }));
-      mockStartStep.mockResolvedValue(session(undefined, { kycLevel: 30, identificationComplete: true }));
+      mockStartStep.mockResolvedValue(session(undefined, { kycLevel: 20, personalDataComplete: true }));
       mockContinueKyc.mockImplementation((code: string) =>
         code === 'ONE'
-          ? Promise.resolve(session(undefined, { kycLevel: 30, identificationComplete: true }))
+          ? Promise.resolve(session(undefined, { kycLevel: 20, personalDataComplete: true }))
           : deferred().promise,
       );
       renderPath(`/profile/kyc${search}`);
@@ -1353,23 +1353,13 @@ describe('KycScreen startup and route modes', () => {
     await waitFor(() => expect(mockContinueKyc).toHaveBeenCalledWith('CODE'), { timeout: 10000 });
   });
 
-  // The completion of each mode is a fact of the API's KYC answer: contact data for /contact, the identification for
-  // /profile. The app compares no KYC level.
-  const CONTACT_COMPLETE = {
-    kycLevel: 10,
-    contactDataComplete: true,
-    personalDataComplete: false,
-    identificationComplete: false,
-  };
-  const IDENT_COMPLETE = {
-    kycLevel: 30,
-    contactDataComplete: true,
-    personalDataComplete: true,
-    identificationComplete: true,
-  };
+  // The completion of each mode is a fact of the API's KYC answer: contact data for /contact, personal data for
+  // /profile (KycLevel.Sell, level 20). The app compares no KYC level.
+  const CONTACT_COMPLETE = { kycLevel: 10, contactDataComplete: true, personalDataComplete: false };
+  const PERSONAL_COMPLETE = { kycLevel: 20, contactDataComplete: true, personalDataComplete: true };
 
   it.each([
-    ['/profile/kyc', IDENT_COMPLETE],
+    ['/profile/kyc', PERSONAL_COMPLETE],
     ['/contact/kyc', CONTACT_COMPLETE],
   ])('goes back from %s when the API reports its data as complete', async (path, facts) => {
     mockGetKycInfo.mockResolvedValueOnce(info(facts));
@@ -1379,7 +1369,7 @@ describe('KycScreen startup and route modes', () => {
   });
 
   it.each([
-    ['/profile/kyc', IDENT_COMPLETE],
+    ['/profile/kyc', PERSONAL_COMPLETE],
     ['/contact/kyc', CONTACT_COMPLETE],
   ])('continues %s, reloads the user, delays, and goes back', async (path, facts) => {
     mockGetKycInfo.mockResolvedValueOnce(info({ kycLevel: 0 }));

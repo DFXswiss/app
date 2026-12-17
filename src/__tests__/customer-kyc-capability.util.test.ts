@@ -97,28 +97,21 @@ describe('isMissing', () => {
 
 describe('kycDataFacts', () => {
   it('reads the facts of a KYC answer', () => {
-    expect(
-      kycDataFacts({
-        kycLevel: 0,
-        contactDataComplete: true,
-        personalDataComplete: false,
-        identificationComplete: false,
-      }),
-    ).toEqual({ contactDataComplete: true, personalDataComplete: false, identificationComplete: false });
-    expect(
-      kycDataFacts({ contactDataComplete: true, personalDataComplete: true, identificationComplete: true }),
-    ).toEqual({ contactDataComplete: true, personalDataComplete: true, identificationComplete: true });
+    expect(kycDataFacts({ kycLevel: 0, contactDataComplete: true, personalDataComplete: false })).toEqual({
+      contactDataComplete: true,
+      personalDataComplete: false,
+    });
+    expect(kycDataFacts({ contactDataComplete: true, personalDataComplete: true })).toEqual({
+      contactDataComplete: true,
+      personalDataComplete: true,
+    });
   });
 
   it.each([
     ['no answer', undefined],
     ['an answer of an older API', { kycLevel: 50 }],
-    ['non-boolean facts', { contactDataComplete: 'true', personalDataComplete: 1, identificationComplete: {} }],
+    ['non-boolean facts', { contactDataComplete: 'true', personalDataComplete: 1 }],
   ])('counts %s as not complete, whatever the level', (_, info) => {
-    expect(kycDataFacts(info)).toEqual({
-      contactDataComplete: false,
-      personalDataComplete: false,
-      identificationComplete: false,
-    });
+    expect(kycDataFacts(info)).toEqual({ contactDataComplete: false, personalDataComplete: false });
   });
 });
