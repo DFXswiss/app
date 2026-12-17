@@ -368,6 +368,13 @@ async function expectCompactRows(page: Page): Promise<void> {
     const address = await row.locator('p.font-mono').first().boundingBox();
     if (!address) throw new Error(`row ${index} shows no address`);
     expect(address.height).toBeLessThan(ONE_LINE);
+    // The shortened address shows whole: no ellipsis cuts it further.
+    expect(
+      await row
+        .locator('p.font-mono')
+        .first()
+        .evaluate((node) => node.scrollWidth <= node.clientWidth),
+    ).toBe(true);
 
     const figures = row.locator('span.tabular-nums');
     for (let f = 0; f < (await figures.count()); f++) {

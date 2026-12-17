@@ -91,9 +91,10 @@ const FEE_STATE_BADGES: Record<PartnerOnboardingFeeState, string> = {
 // size to its content: the actions take a fixed width, and the columns line up from row to row and with the headings.
 // The table starts at lg, where the number columns keep room for their headings; below it the cards show. The actions
 // wrap inside their column, so a longer label (German, French, Italian) takes a second line instead of covering the
-// columns before it. The shortened address keeps the customer column narrow, which leaves the fee its room.
+// columns before it. The customer column holds the shortened address with its copy button and the longest ref label
+// (German "Empfehlungscode: …") on one line each, down to the smallest table width.
 const ROW_GRID =
-  'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,2fr)_minmax(0,0.6fr)_minmax(0,1fr)_minmax(0,1fr)_17rem] lg:gap-x-4';
+  'lg:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,0.5fr)_minmax(0,1fr)_minmax(0,1fr)_17rem] lg:gap-x-4';
 
 // The label of a cell: above the value on a phone, read by a screen reader only next to the column headings.
 const CELL_LABEL = 'text-xs font-medium text-dfxGray-800 lg:sr-only';
