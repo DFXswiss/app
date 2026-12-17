@@ -8,14 +8,20 @@ const mockAuth: { session?: { account?: number; role?: string } } = {
   session: { account: 42, role: 'Support' },
 };
 
+// The user of the current session as the API answers it for the role (capabilities of GET /v2/user); loaded false
+// stands for the time before that answer arrives.
+const mockSessionUser = { loaded: true };
+
 jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => mockAuth,
-  UserRole: {
-    ADMIN: 'Admin',
-    SUPPORT: 'Support',
-    COMPLIANCE: 'Compliance',
-    REALUNIT: 'RealUnit',
-  },
+}));
+
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({
+    user: mockSessionUser.loaded
+      ? (jest.requireActual('src/__fixtures__/staff-capabilities').staffUserForRole(mockAuth.session?.role) ?? {})
+      : undefined,
+  }),
 }));
 
 jest.mock('src/hooks/compliance.hook', () => ({
@@ -36,8 +42,39 @@ describe('useStaffVerifiedName', () => {
     mockGetSupportClerk.mockReset();
     mockGetRealunitClerk.mockReset();
     mockAuth.session = { account: 42, role: 'Support' };
+    mockSessionUser.loaded = true;
     clearStaffVerifiedNameCache();
   });
+
+  it('waits for the user of the session before it asks any clerk route', async () => {
+    mockSessionUser.loaded = false;
+    mockGetSupportClerk.mockResolvedValue('Ada Lovelace');
+
+    const { result, rerender } = renderHook(() => useStaffVerifiedName());
+
+    expect(result.current.isLoading).toBe(true);
+    expect(mockGetSupportClerk).not.toHaveBeenCalled();
+    expect(mockGetRealunitClerk).not.toHaveBeenCalled();
+
+    mockSessionUser.loaded = true;
+    rerender();
+
+    await waitFor(() => expect(result.current.name).toBe('Ada Lovelace'));
+  });
+
+  it.each(['Marketing', 'Compliance', 'Admin', 'SuperAdmin'])(
+    'asks the support clerk route for a %s session, which the API lets into the support dashboard',
+    async (role) => {
+      mockAuth.session = { account: 42, role };
+      mockGetSupportClerk.mockResolvedValue('Ada Lovelace');
+
+      const { result } = renderHook(() => useStaffVerifiedName());
+
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(mockGetSupportClerk).toHaveBeenCalledTimes(1);
+      expect(mockGetRealunitClerk).not.toHaveBeenCalled();
+    },
+  );
 
   it('loads the trimmed clerk name from the support endpoint', async () => {
     mockGetSupportClerk.mockResolvedValue('  Ada Lovelace  ');

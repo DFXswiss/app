@@ -218,7 +218,6 @@ import { accountPermissionsForRole } from 'src/__fixtures__/staff-capabilities';
 function UserDataPanel(props: React.ComponentProps<typeof PanelUnderTest>): JSX.Element {
   return <PanelUnderTest permissions={accountPermissionsForRole(mockSession?.role)} {...props} />;
 }
-import { FeatureFlags } from 'src/config/feature-flags';
 import type { OrganizationDetail, UserDataDetail, UserInfo } from 'src/hooks/compliance.hook';
 
 function detail(overrides: Partial<UserDataDetail> = {}): UserDataDetail {
@@ -863,24 +862,24 @@ describe('UserDataPanel', () => {
     const withOrganization = (overrides: Partial<UserDataDetail> = {}): UserDataDetail =>
       detail({ accountType: 'Organization', organization, ...overrides });
     const editButton = () => screen.queryByRole('button', { name: 'Edit organization data' });
-    const shippedSwitch = FeatureFlags.complianceOrganizationEdit;
-
     beforeEach(() => {
       mockMutateUserData.mockReset();
       mockMutateUserData.mockResolvedValue(undefined);
-      FeatureFlags.complianceOrganizationEdit = true;
     });
 
-    afterEach(() => {
-      FeatureFlags.complianceOrganizationEdit = shippedSwitch;
-    });
-
+    // The API names no organization field while its switch userDataLinkedOrganizationEdit is off, for every role.
     it.each(['Admin', 'Compliance'])(
-      'shows %s the organization read only, without an entry point or a request, while the switch is off',
+      'shows %s the organization read only, without an entry point or a request, when the API names no field',
       (role) => {
-        FeatureFlags.complianceOrganizationEdit = false;
         mockSession = { role };
-        render(<UserDataPanel userData={withOrganization()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
+        render(
+          <UserDataPanel
+            userData={withOrganization()}
+            userDataId={88001}
+            onAccountAccessChanged={jest.fn()}
+            permissions={{ ...accountPermissionsForRole(role), editableOrganizationFields: [] }}
+          />,
+        );
 
         expect(screen.getByText('DFX AG')).toBeInTheDocument();
         expect(editButton()).not.toBeInTheDocument();
@@ -889,7 +888,7 @@ describe('UserDataPanel', () => {
       },
     );
 
-    it('offers the entry point to Admin while the switch is on', () => {
+    it('offers the entry point to Admin when the API names the fields', () => {
       mockSession = { role: 'Admin' };
       render(<UserDataPanel userData={withOrganization()} userDataId={88001} onAccountAccessChanged={jest.fn()} />);
 

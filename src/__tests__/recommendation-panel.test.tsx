@@ -131,6 +131,7 @@ function renderPanel(props: Partial<{ kycSteps: KycStepInfo[]; users: UserInfo[]
       userDataId={props.userDataId ?? '408808'}
       navigate={mockNavigate as unknown as NavigateFunction}
       canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
+      canShowResetRecommendation={accountPermissionsForRole(mockSession.role).canShowResetRecommendation === true}
     />,
   );
 }
@@ -180,6 +181,7 @@ describe('RecommendationPanel', () => {
         userDataId="408808"
         navigate={mockNavigate as unknown as NavigateFunction}
         canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
+        canShowResetRecommendation={accountPermissionsForRole(mockSession.role).canShowResetRecommendation === true}
       />,
     );
     expect(screen.getByText('Recommendation (0)')).toBeInTheDocument();
@@ -292,6 +294,7 @@ describe('RecommendationPanel', () => {
         userDataId="204824"
         navigate={mockNavigate as unknown as NavigateFunction}
         canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
+        canShowResetRecommendation={accountPermissionsForRole(mockSession.role).canShowResetRecommendation === true}
       />,
     );
 
@@ -308,6 +311,7 @@ describe('RecommendationPanel', () => {
         userDataId="408808"
         navigate={mockNavigate as unknown as NavigateFunction}
         canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
+        canShowResetRecommendation={accountPermissionsForRole(mockSession.role).canShowResetRecommendation === true}
       />,
     );
     expect(screen.queryByText('Referrer (Ref-Code)')).not.toBeInTheDocument();
@@ -350,6 +354,7 @@ describe('RecommendationPanel', () => {
         userDataId="408808"
         navigate={mockNavigate as unknown as NavigateFunction}
         canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
+        canShowResetRecommendation={accountPermissionsForRole(mockSession.role).canShowResetRecommendation === true}
       />,
     );
 
@@ -368,6 +373,7 @@ describe('RecommendationPanel', () => {
         userDataId="408808"
         navigate={mockNavigate as unknown as NavigateFunction}
         canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
+        canShowResetRecommendation={accountPermissionsForRole(mockSession.role).canShowResetRecommendation === true}
       />,
     );
 
@@ -378,6 +384,7 @@ describe('RecommendationPanel', () => {
         userDataId="204824"
         navigate={mockNavigate as unknown as NavigateFunction}
         canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
+        canShowResetRecommendation={accountPermissionsForRole(mockSession.role).canShowResetRecommendation === true}
       />,
     );
     await waitFor(() => expect(mockGetUserData).toHaveBeenCalledWith(204824));
@@ -403,6 +410,7 @@ describe('RecommendationPanel', () => {
         userDataId="408808"
         navigate={mockNavigate as unknown as NavigateFunction}
         canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
+        canShowResetRecommendation={accountPermissionsForRole(mockSession.role).canShowResetRecommendation === true}
       />,
     );
 
@@ -416,6 +424,7 @@ describe('RecommendationPanel', () => {
         userDataId="204824"
         navigate={mockNavigate as unknown as NavigateFunction}
         canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
+        canShowResetRecommendation={accountPermissionsForRole(mockSession.role).canShowResetRecommendation === true}
       />,
     );
     await waitFor(() => expect(mockGetUserData).toHaveBeenCalledWith(204824));
@@ -499,6 +508,7 @@ describe('RecommendationPanel', () => {
           userDataId="425053"
           navigate={mockNavigate as unknown as NavigateFunction}
           canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
+          canShowResetRecommendation={accountPermissionsForRole(mockSession.role).canShowResetRecommendation === true}
         />,
       );
       await waitFor(() => expect(screen.getByText('No Ref-Code')).toBeInTheDocument());

@@ -27,7 +27,6 @@ export interface StaffSessionCapabilities {
   supportNoteDepartments: Department[];
 }
 
-
 export interface StaffAccountPermissions {
   canManageAccountAccess: boolean;
   // Whether a provisional approval or VIP granted now takes effect (onboarding incomplete)
@@ -38,8 +37,11 @@ export interface StaffAccountPermissions {
   canManageRiskStatus: boolean;
   // The text fields of the account operatorMutation accepts from the session, in form order; empty for none
   editableUserDataFields: EditableTextField[];
-  // The fields of the linked organization operatorMutation accepts from the session, in form order; empty for none
+  // The fields of the linked organization the form offers the session, in form order; empty for none (also while the
+  // API's switch userDataLinkedOrganizationEdit is off)
   editableOrganizationFields: EditableOrganizationField[];
+  // Whether the reset of a pending recommendation request is offered (narrower than its endpoint, see the backend)
+  canShowResetRecommendation: boolean;
 }
 
 type Fields<T> = Partial<Record<keyof T, unknown>>;
@@ -84,5 +86,6 @@ export function staffAccountPermissions(permissions: object | undefined): StaffA
     canManageRiskStatus: fields?.canManageRiskStatus === true,
     editableUserDataFields: fieldsOf(EDITABLE_TEXT_FIELDS, fields?.editableUserDataFields),
     editableOrganizationFields: fieldsOf(EDITABLE_ORGANIZATION_FIELDS, fields?.editableOrganizationFields),
+    canShowResetRecommendation: fields?.canShowResetRecommendation === true,
   };
 }

@@ -63,5 +63,6 @@ export function accountPermissionsForRole(role: string | undefined): Record<stri
       : compliance
         ? ['street', 'houseNumber', 'zip', 'location']
         : [],
+    canShowResetRecommendation: compliance,
   };
 }

@@ -278,6 +278,7 @@ export default function ComplianceUserScreen(): JSX.Element {
                   userDataId={userDataId}
                   navigate={navigate}
                   canEditUsedRef={staffAccountPermissions(data.permissions).canEditUsedRef}
+                  canShowResetRecommendation={staffAccountPermissions(data.permissions).canShowResetRecommendation}
                 />
               )}
               {data.permissions.viewKycFiles && (
