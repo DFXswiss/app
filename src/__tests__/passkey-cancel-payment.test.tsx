@@ -64,6 +64,7 @@ import {
   CANCEL_REVIEW_TITLE,
   CANCEL_SENDING,
   CANCEL_SENT,
+  CANCEL_SPED_UP_HERE,
   liveVersionOf,
 } from '../components/home/wallet/passkey-cancel-payment';
 import {
@@ -1338,6 +1339,8 @@ describe('the texts of Cancel payment', () => {
     'PaymentHasDescendants',
     'CancelNotAffordable',
     'PaymentCancelled',
+    // A faster version of the payment takes its place (wallet-api's bitcoinSpeedUp).
+    'PaymentSpedUp',
   ];
 
   it('has a text for every code of the cancellation', () => {
@@ -1362,6 +1365,7 @@ describe('the texts of Cancel payment', () => {
       CANCEL_NEW_FEE_LABEL,
       CANCEL_PAID_FEE_LABEL,
       FEE_RATE_TOO_HIGH,
+      CANCEL_SPED_UP_HERE,
       'Cancelled',
       'Cancelling…',
       ...Object.values(CANCELLATION_TEXTS),

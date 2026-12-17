@@ -218,6 +218,17 @@ import {
   HIGH_FEE_SHARE_TEXT,
 } from '../components/home/wallet/passkey-transfer';
 import { createWalletClient } from '../components/home/wallet/wallet-client';
+import * as cancelTexts from '../components/home/wallet/passkey-cancel-payment';
+import * as errorTexts from '../components/home/wallet/passkey-error-text';
+import * as outgoingTexts from '../components/home/wallet/passkey-outgoing';
+import * as saleTexts from '../components/home/wallet/passkey-sale';
+import * as speedUpTexts from '../components/home/wallet/passkey-speed-up';
+import * as stateTexts from '../components/home/wallet/passkey-speed-up-state';
+import * as breakdownTexts from '../components/home/wallet/passkey-tx-breakdown';
+import * as detailTexts from '../components/home/wallet/passkey-tx-detail';
+import de from '../translations/languages/de.json';
+import fr from '../translations/languages/fr.json';
+import italian from '../translations/languages/it.json';
 import { FeatureFlags } from '../config/feature-flags';
 import {
   AnswerGuard,
@@ -6999,5 +7010,65 @@ describe('the sentences the review shows, and the guards of the page around it',
     await renderPage(PARENT);
     expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(CHILD_TEXTS.pending);
     expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+  });
+});
+
+// Every text of the speed-up, collected from the modules that show it (every exported string, and every string of an
+// exported table, of the review, its states, the sale, the page, its pairs, Cancel payment and the error texts), not
+// typed a second time: each has a real translation in German, French and Italian, other than the English text, with
+// the same placeholders. A text without its key in a catalog fails here.
+describe('the translations of every text of the speed-up', () => {
+  const MODULES = {
+    speedUpTexts,
+    stateTexts,
+    saleTexts,
+    errorTexts,
+    breakdownTexts,
+    cancelTexts,
+    outgoingTexts,
+    detailTexts,
+  };
+  // The texts of a module: its exported strings and the strings of its exported tables. Its exported lists hold wallet-api
+  // codes, never texts; a string without a space or an ellipsis is a code or an identifier.
+  function textsOf(module: Record<string, unknown>): string[] {
+    const texts: string[] = [];
+    const walk = (value: unknown) => {
+      if (typeof value === 'string') texts.push(value);
+      else if (value && typeof value === 'object' && !Array.isArray(value)) Object.values(value).forEach(walk);
+    };
+    Object.values(module).forEach(walk);
+    return texts.filter((text) => /\s|…/.test(text));
+  }
+  const TEXTS = [...new Set(Object.values(MODULES).flatMap((module) => textsOf(module as Record<string, unknown>)))];
+  const placeholders = (text: string) => [...text.matchAll(/{{(\w+)}}/g)].map((match) => match[1]).sort();
+
+  it('collects the speed-up texts from the sources', () => {
+    for (const text of [
+      SPEED_UP,
+      SPEED_UP_TITLE_OUTGOING,
+      SPEED_UP_INCOMING_HINT,
+      SALE_SPEED_UP_REVIEW_TITLE,
+      cancelTexts.CANCEL_SPED_UP_HERE,
+      PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
+      CHILD_TEXTS.pending,
+    ]) {
+      expect(TEXTS).toContain(text);
+    }
+  });
+
+  it.each([
+    ['de', de],
+    ['fr', fr],
+    ['it', italian],
+  ])('has a real translation of every one in %s, with its placeholders', (_language, catalog) => {
+    const home = (catalog as unknown as Record<string, Record<string, string>>)['screens/home'];
+    const faults = TEXTS.flatMap((text) => {
+      const translated = home[text];
+      if (typeof translated !== 'string' || translated.trim() === '') return [`no translation: ${text}`];
+      if (translated === text) return [`the English text: ${text}`];
+      if (placeholders(translated).join() !== placeholders(text).join()) return [`other placeholders: ${text}`];
+      return [];
+    });
+    expect(faults).toEqual([]);
   });
 });
