@@ -403,7 +403,7 @@ function expectPasskeyGlyph(choice: HTMLElement): void {
   expect(glyph).toHaveClass('dfx-wallet-auth-choice-glyph');
   expect(glyph).toHaveAttribute('fill', 'none');
   expect(glyph).toHaveAttribute('stroke', 'currentColor');
-  expect(glyph).toHaveAttribute('stroke-width', '1.75');
+  expect(glyph).toHaveAttribute('stroke-width', '2');
   expect(glyph.querySelector('path')?.getAttribute('d')).toBe(passkeyGlyphOutline());
 }
 

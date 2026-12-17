@@ -69,6 +69,28 @@ test.describe('Passkey login', () => {
     await expect(page).toHaveScreenshot('passkey-login-tiles-phone.png', { fullPage: true });
   });
 
+  test('shows the whole name of the passkey tile at 320 px in every language', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await installLoginRoutes(page);
+    const names = [
+      ['de', 'Anmelden mit Passkey'],
+      ['en', 'Log in with passkey'],
+      ['fr', 'Se connecter avec une clé d’accès'],
+      ['it', 'Accedere con la passkey'],
+    ] as const;
+    for (const [lang, name] of names) {
+      await page.goto(`/login?feature=Passkey&lang=${lang}`);
+      const label = page.locator('[data-dfx-tile="login-with-passkey"] .dfx-wallet-auth-choice-label strong');
+      await expect(label).toHaveText(name);
+      // Wrapped onto a second line where it needs one, never cut with an ellipsis.
+      expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth), lang).toBe(true);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+        lang,
+      ).toBe(0);
+    }
+  });
+
   test('opens registration and login when this browser can use passkeys', async ({ page }) => {
     await stubPasskeyPlatform(page, true);
     await openLogin(page);

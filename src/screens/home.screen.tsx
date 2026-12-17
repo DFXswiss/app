@@ -485,8 +485,7 @@ function AuthChoiceIcon({ tile }: { tile: Tile }): JSX.Element {
   const logos = WalletChoiceLogos[tile.id];
 
   if (tile.id === 'login-with-mail') return <span className="dfx-wallet-auth-choice-fallback">@</span>;
-  if (tile.id === PASSKEY_LOGIN_TILE)
-    return <PasskeyGlyph className="dfx-wallet-auth-choice-glyph" strokeWidth={1.75} />;
+  if (tile.id === PASSKEY_LOGIN_TILE) return <PasskeyGlyph className="dfx-wallet-auth-choice-glyph" strokeWidth={2} />;
   if (tile.id === 'cli') return <span className="dfx-wallet-auth-choice-terminal">&gt;_</span>;
   if (logos != null && !imageFailed) {
     if (logos.length > 1) {

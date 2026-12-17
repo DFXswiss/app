@@ -320,6 +320,15 @@
   white-space: nowrap;
 }
 
+/* The longest name of the sign-in card ("Se connecter avec une clé d’accès") wraps instead of being cut on a phone. */
+.dfx-wallet-shell
+  .dfx-wallet-auth-choices
+  > button[data-dfx-tile='login-with-passkey']
+  .dfx-wallet-auth-choice-label
+  strong {
+  white-space: normal;
+}
+
 .dfx-wallet-shell .dfx-wallet-auth-choice-label small {
   color: var(--wallet-secondary);
   font-size: 12px;
