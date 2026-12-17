@@ -18,6 +18,7 @@ import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { AssetBalance } from 'src/contexts/balance.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { OrderPaymentData, OrderPaymentInfo } from 'src/dto/order.dto';
+import { ApiErrorCode, hasApiErrorCode } from 'src/util/api-error';
 import { deepEqual } from 'src/util/utils';
 import { useAppParams } from './app-params.hook';
 import { useBlockchain } from './blockchain.hook';
@@ -242,7 +243,7 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
             !editedSource && setValue('sourceAmount', undefined);
             editedSource && setValue('targetAmount', undefined);
             lastFetchedDataRef.current = null;
-            if (error.statusCode === 400 && error.message === 'Ident data incomplete') {
+            if (hasApiErrorCode(error, ApiErrorCode.IDENT_DATA_INCOMPLETE)) {
               navigate('/profile');
             } else {
               setPaymentInfo(undefined);

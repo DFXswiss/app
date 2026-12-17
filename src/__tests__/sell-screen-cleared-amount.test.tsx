@@ -1143,10 +1143,22 @@ describe('SellScreen', () => {
   });
 
   it('navigates to profile when ident data is incomplete', async () => {
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'Ident data incomplete' });
+    mockReceiveFor.mockRejectedValue({
+      statusCode: 400,
+      message: 'Ident data incomplete',
+      code: 'IdentDataIncomplete',
+    });
     render(<SellScreen />);
     await flushQuote();
     expect(mockNavigate).toHaveBeenCalledWith('/profile');
+  });
+
+  it('shows the message of an ident data rejection without its code instead of navigating', async () => {
+    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'Ident data incomplete' });
+    render(<SellScreen />);
+    await flushQuote();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/profile');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Ident data incomplete');
   });
 
   it('shows a generic error and retries', async () => {
@@ -1163,11 +1175,19 @@ describe('SellScreen', () => {
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
   });
 
-  it('maps a KYC HTTP message onto QuoteErrorHint', async () => {
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+  it('maps a KYC HTTP rejection onto QuoteErrorHint by its code', async () => {
+    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired', code: 'KycRequired' });
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
+  });
+
+  it('shows a KYC HTTP message without a code as a plain error', async () => {
+    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.queryByTestId('quote-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('KycRequired');
   });
 
   it('uses Unknown error when the API omits a message', async () => {
