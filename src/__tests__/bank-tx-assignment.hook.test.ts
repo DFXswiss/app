@@ -9,10 +9,7 @@ jest.mock('src/hooks/guarded-api.hook', () => ({
   useGuardedApi: () => ({ call: mockCall }),
 }));
 
-import {
-  AssignableBankTxTypes,
-  useBankTxAssignment,
-} from 'src/hooks/bank-tx-assignment.hook';
+import { AssignableBankTxTypes, useBankTxAssignment } from 'src/hooks/bank-tx-assignment.hook';
 
 describe('useBankTxAssignment', () => {
   beforeEach(() => {
@@ -51,6 +48,18 @@ describe('useBankTxAssignment', () => {
       url: 'bankTx/42',
       method: 'PUT',
       data: { type: 'BuyCrypto', buyId: 7 },
+    });
+  });
+
+  it('assignBankTxToBuy calls PUT bankTx/:id/assign with the buy id only', async () => {
+    const { result } = renderHook(() => useBankTxAssignment());
+    await result.current.assignBankTxToBuy(227507, 1018324);
+
+    expect(mockCall).toHaveBeenCalledTimes(1);
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'bankTx/227507/assign',
+      method: 'PUT',
+      data: { buyId: 1018324 },
     });
   });
 
