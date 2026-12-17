@@ -141,18 +141,19 @@ export function RecommendationsSection({
             if (recommendation.mail)
               items.push({
                 label: translate('screens/kyc', 'Email'),
-                text: recommendation.mail ?? '',
+                text: recommendation.mail,
               });
 
-            if (recommendation.code) {
-              const link = invitationLink(recommendation.code);
+            const code = recommendation.code;
+            if (code) {
+              const link = invitationLink(code);
 
               items.push(
                 ...[
                   {
                     label: translate('screens/recommendation', 'Code'),
-                    text: recommendation.code,
-                    onClick: () => copy(recommendation.code ?? ''),
+                    text: code,
+                    onClick: () => copy(code),
                     isCopy: true,
                   },
                   {

@@ -69,7 +69,7 @@ export function useRecommendationList(): RecommendationList {
   async function load(): Promise<boolean> {
     return getRecommendations()
       .then((r) => {
-        setRecommendations(r.sort((a, b) => b.id - a.id));
+        setRecommendations([...r].sort((a, b) => b.id - a.id));
         setLoadFailed(false);
         return true;
       })

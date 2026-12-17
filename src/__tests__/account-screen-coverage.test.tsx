@@ -606,6 +606,27 @@ describe('address effects', () => {
     await waitFor(() => expect(screen.queryByTestId('spinner')).toBeNull());
     expect(screen.getByTestId('dropdown-address')).toBeInTheDocument();
   });
+
+  it('keeps the page and switches no wallet when the address change is refused', async () => {
+    mockUserState = {
+      user: makeUser(),
+      isUserLoading: false,
+      userAddresses: [ADDRESS_A, ADDRESS_B],
+    };
+    const view = await renderLoaded();
+    await waitFor(() => expect(screen.getByTestId('dropdown-address')).toBeInTheDocument());
+    mockChangeAddress.mockClear();
+    mockSetWallet.mockClear();
+    mockChangeAddress.mockRejectedValueOnce(new Error('refused'));
+
+    mockUserState = { user: undefined, isUserLoading: false, userAddresses: [ADDRESS_A, ADDRESS_B] };
+    view.rerender(<AccountScreen />);
+
+    await waitFor(() => expect(mockChangeAddress).toHaveBeenCalledWith(ADDRESS_A.address));
+    await settle();
+    expect(mockSetWallet).not.toHaveBeenCalled();
+    expect(screen.getByTestId('dropdown-address')).toBeInTheDocument();
+  });
 });
 
 describe('referral and account data', () => {

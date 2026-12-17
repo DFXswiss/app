@@ -321,6 +321,15 @@ describe('WalletReferral', () => {
     expect(within(request).getByRole('alert')).toHaveTextContent('Unknown error');
   });
 
+  it('shows a request without name and e-mail with its buttons only', async () => {
+    verified([{ ...REQUEST, name: undefined, mail: undefined }]);
+    await renderPage();
+    const group = screen.getByRole('heading', { name: 'R:Pending Requests' }).nextElementSibling as HTMLElement;
+    const request = group.querySelector('section') as HTMLElement;
+    expect(request).not.toHaveAttribute('aria-label');
+    expect(request.textContent).toBe('ConfirmReject');
+  });
+
   it('shows no groups without requests and invitations, and keeps the button', async () => {
     verified([]);
     await renderPage();

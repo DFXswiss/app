@@ -471,7 +471,7 @@ function PendingRequest({
   const { translate } = useSettingsContext();
   const a = (key: string) => translate('general/actions', key);
   return (
-    <section aria-label={request.name ?? ''} className="rounded-[16px] bg-dfxGray-300 p-4">
+    <section aria-label={request.name} className="rounded-[16px] bg-dfxGray-300 p-4">
       <b className="block break-words text-base font-semibold">{request.name}</b>
       {request.mail && <span className="block break-all text-sm leading-[1.43] text-dfxBlue-400">{request.mail}</span>}
       <div className="mt-3 grid grid-cols-2 gap-2">
