@@ -1149,6 +1149,7 @@ export default function ConnectPasskey(
           send={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeySend}
           scrollRef={scrollRef}
           invitation={invitation}
+          loginReturn={autoLogin === true && !onWalletPage}
           trade={trade}
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}

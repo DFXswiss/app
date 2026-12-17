@@ -375,6 +375,25 @@ describe('ConnectPasskey', () => {
       expect(mockLogin).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId('desk')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+      // the wallet opened for the page that asked for the sign-in: it signs in to DFX and returns there
+      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ loginReturn: true }));
+    });
+
+    it('gives the wallet no return without autoLogin, and none on a wallet page', async () => {
+      mockLogin.mockResolvedValue(session());
+      const plain = await renderAuto(READY, false);
+      await click('Log in');
+      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ loginReturn: false }));
+      plain.unmount();
+      setOpenPasskey(undefined);
+
+      mockPathname = '/wallet';
+      try {
+        await renderAuto();
+        expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ loginReturn: false }));
+      } finally {
+        mockPathname = '/login';
+      }
     });
 
     it('opens the prompt only once: a dismissed prompt ends on its choice card', async () => {
