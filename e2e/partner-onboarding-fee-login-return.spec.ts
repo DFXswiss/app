@@ -1,5 +1,5 @@
 import { ethers } from 'ethers';
-import { expect, test, type Page, type Route } from './visual/fixtures';
+import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixtures';
 import { CHF, EUR } from './helpers/handbook-api-fixtures';
 import { fulfillJson, installDeskRoutes, installLoginRoutes } from './helpers/passkey-wallet';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
@@ -21,9 +21,8 @@ import { installDeskAuthenticator } from './passkey-desk-authenticator';
  * routes below): the DFX user grants canManagePartnerOnboardingFee, the tokens are unsigned JWTs. A green run does
  * not prove a real signature check or a real mail; e2e-stack/specs/partner.spec.ts runs the page against the real API.
  *
- * It takes no screenshot, so it runs in the Playwright project `local` (by hand, no backend needed: every call is
- * answered here): `npx playwright test e2e/partner-onboarding-fee-login-return.spec.ts --project=local` with the dev
- * server of playwright.config.ts (test switch set).
+ * A gate spec (project `chromium`): no backend is needed, every call is answered here. Its one screenshot is /login as
+ * the signed-out link opens it.
  */
 
 const PAGE = '/partner/onboarding-fee';
@@ -178,6 +177,8 @@ test.describe('partner onboarding fee: sign in from the signed-out link and retu
     await openSignedOut(page);
     expect(new URL(page.url()).search).toBe('');
     expect(await page.evaluate(() => sessionStorage.getItem('dfx.login.return'))).toContain(PAGE);
+    await imagesLoaded(page);
+    await expect(page).toHaveScreenshot('partner-onboarding-fee-login.png');
   });
 
   test('Passkey: one tap, the passkey prompt, and back on the page', async ({ page }) => {
