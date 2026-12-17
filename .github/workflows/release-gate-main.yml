@@ -43,7 +43,10 @@
 #   proves legitimate): `gh workflow run <file> --ref staging` while staging is at that SHA. Full-stack E2E must have run
 #   on branch staging without an override but app = that SHA: its run name is
 #   `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or `app <sha>`), and its summary job
-#   `Full-stack E2E (branch staging, app <sha>, api ...` (`-f branch=staging`, or also `-f app=<sha>`). The review bot
+#   `Full-stack E2E (branch staging, app <sha>, api ...` (`-f branch=staging`, or also `-f app=<sha>`). It must have
+#   run with both switch sets (CONTRIBUTING.md, "The switch set of a run"): once with the set test under these names,
+#   once with `-f switch_set=prd`, whose run name ends in ` switch set prd`; each set is a suite of its own here, and a
+#   run of one set never counts for the other. The review bot
 #   must have reviewed this pull request into main: its run name is `PR Review Bot #<number> into main`
 #   (`-f pr_number=<number> -f base_ref=main`). Of the counted runs at that SHA (by hand, this repository, that run
 #   name) only the newest decides, by the start of its latest attempt, then by id: a failed or cancelled newest run
@@ -265,10 +268,20 @@ jobs:
           #    Where a suite takes inputs, its run name (display_title) must show the inputs stage 3 needs: the
           #    full-stack E2E on branch staging without an override but app = this head, the review bot for this pull
           #    request into main.
-          for file in $heavy; do
+          #    The full-stack E2E counts twice, once per switch set (CONTRIBUTING.md, "The switch set of a run"): the set
+          #    test under the run name as it was, the set prd under the same name followed by ` switch set prd`. A run
+          #    of one set never counts for the other.
+          for suite in $heavy full-stack-e2e.yml:prd; do
+            file="${suite%%:*}"
+            name="$file"
+            suffix=''
+            if [ "$suite" = 'full-stack-e2e.yml:prd' ]; then
+              name="${file} (switch set prd)"
+              suffix=' switch set prd'
+            fi
             case "$file" in
               full-stack-e2e.yml)
-                titles="$(jq -cn --arg head "$head" '["Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)", "Full-stack E2E (branch staging, app \($head), wallet-api -, front-api -, backend -)"]')"
+                titles="$(jq -cn --arg head "$head" --arg suffix "$suffix" '["Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)\($suffix)", "Full-stack E2E (branch staging, app \($head), wallet-api -, front-api -, backend -)\($suffix)"]')"
                 ;;
               pr-review-bot.yml) titles="$(jq -cn --arg number "$NUMBER" '["PR Review Bot #\($number) into main"]')" ;;
               *) titles='null' ;;
@@ -287,29 +300,29 @@ jobs:
             conclusion="${newest#*$'\t'}"
             ok=''
             if [ -n "$open" ]; then
-              echo "::notice::${file}: run ${open} at ${head} has not completed; the suite passes only once every run at the head has ended."
+              echo "::notice::${name}: run ${open} at ${head} has not completed; the suite passes only once every run at the head has ended."
             elif [ -z "$newest" ]; then
               :
             elif [ "$conclusion" != 'success' ]; then
-              echo "::notice::${file}: the newest run ${id} at ${head} ended ${conclusion}; an older run does not count."
+              echo "::notice::${name}: the newest run ${id} at ${head} ended ${conclusion}; an older run does not count."
             else
               jobs="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?filter=latest&per_page=100")"
               # A skipped job counts as passed on GitHub; here it is no evidence.
               if ! jq -e '(.jobs | length) > 0 and all(.jobs[]; .conclusion == "success")' <<< "$jobs" > /dev/null; then
-                echo "::notice::${file}: run ${id} has a job that did not succeed (a skipped job is no evidence)."
+                echo "::notice::${name}: run ${id} has a job that did not succeed (a skipped job is no evidence)."
               # The full-stack run tested branch staging with the app at this head, not only its harness: its summary
               # job names the branch and every resolved commit.
               elif [ "$file" = 'full-stack-e2e.yml' ] && ! jq -e --arg prefix "Full-stack E2E (branch staging, app ${head}, api " 'any(.jobs[]; .name | startswith($prefix))' <<< "$jobs" > /dev/null; then
-                echo "::notice::${file}: run ${id} did not test branch staging with the app at ${head}."
+                echo "::notice::${name}: run ${id} did not test branch staging with the app at ${head}."
               else
                 ok=1
               fi
             fi
             if [ -n "$ok" ]; then
-              echo "${file}: a successful run by hand on ${head}"
+              echo "${name}: a successful run by hand on ${head}"
             else
-              echo "::warning::${file}: no successful run by hand on ${head} with the run name and jobs stage 3 needs."
-              missing+=("$file")
+              echo "::warning::${name}: no successful run by hand on ${head} with the run name and jobs stage 3 needs."
+              missing+=("$name")
             fi
           done
 
