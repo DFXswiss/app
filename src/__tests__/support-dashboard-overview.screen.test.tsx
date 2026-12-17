@@ -317,6 +317,17 @@ describe('SupportDashboardOverviewScreen wait-tier card', () => {
     jest.useRealTimers();
   });
 
+  it('shows no tier pills and no waiting section when the list answer carries no tiers, and keeps the rest', async () => {
+    mockGetIssueList.mockResolvedValue({ data: WAITING_TICKETS, total: WAITING_TICKETS.length });
+    await renderLoaded();
+
+    expect(within(waitTierCard()).queryAllByRole('button')).toHaveLength(0);
+    expect(document.getElementById('waiting')).toBeNull();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(document.getElementById('my-tickets')).not.toBeNull();
+    expect(document.getElementById('limit-requests')).not.toBeNull();
+  });
+
   it('labels the three waiting-longer-than pills New, 12h, 24h in that order', async () => {
     await renderLoaded();
 

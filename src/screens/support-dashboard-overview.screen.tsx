@@ -115,7 +115,8 @@ export default function SupportDashboardOverviewScreen(): JSX.Element {
       getIssueList({ states: OPEN_STATES.join(',') })
         .then((res) => {
           setIssues(res.data);
-          setWaitTiers(res.waitTiers);
+          // fail safe: without tiers in the answer the screen shows no tier pills and no waiting section
+          setWaitTiers(Array.isArray(res.waitTiers) ? res.waitTiers : []);
           setError(undefined);
           setNow(new Date());
         })
