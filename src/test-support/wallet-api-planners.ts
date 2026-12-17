@@ -717,41 +717,144 @@ const RETRYABLE_CODES: ReadonlySet<string> = new Set(['TooManyUnconfirmedAncesto
 
 /**
  * The refusals of a prepare that the routes' own guards and states answer, besides the planners: the HTTP status of
- * their `walletError`, `retryable` of the catalog (absent, so false, for a code the catalog does not name) and the state
- * each names; the same in both commits. A refusal of a state model must be one of them, with that status and
- * `retryable`.
+ * their `walletError`, `retryable` of the catalog (absent, so false, for a code the catalog does not name), the route
+ * that answers it (`prepareSpeedUp` of a payment, outgoing; `prepareChildPaysForParent`, incoming; or both) and the
+ * state each names; the same in both commits. A refusal of a state model must be one of them, of the route asked, with
+ * that status and `retryable`.
  */
-export const ROUTE_REFUSALS: Readonly<Record<string, { status: number; retryable: boolean; state: string }>> = {
-  PaymentNotFound: { status: 404, retryable: false, state: 'no unconfirmed payment of the account with this txid' },
-  SpeedUpNotPossible: { status: 409, retryable: false, state: 'a payment not broadcast or a replacement itself' },
-  PaymentAlreadyConfirmed: { status: 409, retryable: false, state: 'a version of the payment is in a block' },
-  PaymentCancelled: { status: 409, retryable: false, state: 'the cancellation of the payment is in a block' },
-  PaymentNotBroadcast: { status: 409, retryable: true, state: 'the payment or its live version is still queued' },
-  CancelPending: { status: 409, retryable: false, state: 'a cancellation of the payment is on its way' },
-  PaymentSpentOnward: { status: 409, retryable: false, state: 'another payment spends an output of the payment' },
-  PaymentNotReplaceable: { status: 409, retryable: false, state: 'the payment does not signal BIP 125' },
-  ParentNotFound: { status: 404, retryable: false, state: 'no stored transaction pays the addresses' },
-  ParentConfirmed: { status: 409, retryable: false, state: 'the incoming transaction is in a block' },
-  ParentReplaced: { status: 409, retryable: false, state: 'the incoming transaction left the mempool' },
-  ParentIsOutgoingPayment: { status: 409, retryable: false, state: 'the transaction is a payment of the account' },
-  OutputNotSpendable: { status: 409, retryable: false, state: 'no output of the transaction pays the addresses' },
-  OutputAlreadySpent: { status: 409, retryable: false, state: 'every output to the wallet is spent or reserved' },
-  PaymentUnresolved: { status: 409, retryable: true, state: 'another payment of the account is still being sent' },
-  TooManyAddresses: { status: 409, retryable: false, state: 'the service follows no more addresses for the wallet' },
-  PrepareRateLimited: { status: 429, retryable: true, state: 'too many prepares of the account in a short time' },
-  FeeEstimatesUnavailable: { status: 503, retryable: true, state: 'no fee estimates are stored' },
-  AccountSyncPending: { status: 409, retryable: true, state: 'the sync service has not read the addresses yet' },
-  ChainSyncStale: { status: 503, retryable: true, state: 'the chain view is a moment old' },
-  FeeEstimatesStale: { status: 503, retryable: true, state: 'the fee estimates are a moment old' },
-  SpendLockBusy: { status: 503, retryable: true, state: 'another prepare of the wallet holds the spend lock' },
-  WalletFeatureDisabled: { status: 403, retryable: false, state: 'the feature bitcoinSpeedUp is off' },
-  WalletFamilyDisabled: { status: 403, retryable: false, state: 'the bitcoin family is off' },
-  SessionRequired: { status: 401, retryable: false, state: 'no wallet session' },
-  SessionInvalid: { status: 401, retryable: false, state: 'a wallet session that ended' },
-  AddressInvalid: { status: 400, retryable: false, state: 'an address of the request is no address' },
-  AddressesOfSeveralWallets: { status: 400, retryable: false, state: 'the addresses belong to several wallets' },
-  DerivationUnknown: { status: 422, retryable: false, state: 'an address without a stored derivation' },
-  BadRequest: { status: 400, retryable: false, state: 'a request the route does not read' },
+export const ROUTE_REFUSALS: Readonly<
+  Record<string, { route: 'outgoing' | 'incoming' | 'both'; status: number; retryable: boolean; state: string }>
+> = {
+  PaymentNotFound: {
+    route: 'outgoing',
+    status: 404,
+    retryable: false,
+    state: 'no unconfirmed payment of the account with this txid',
+  },
+  SpeedUpNotPossible: {
+    route: 'outgoing',
+    status: 409,
+    retryable: false,
+    state: 'a payment not broadcast or a replacement itself',
+  },
+  PaymentAlreadyConfirmed: {
+    route: 'outgoing',
+    status: 409,
+    retryable: false,
+    state: 'a version of the payment is in a block',
+  },
+  PaymentCancelled: {
+    route: 'outgoing',
+    status: 409,
+    retryable: false,
+    state: 'the cancellation of the payment is in a block',
+  },
+  PaymentNotBroadcast: {
+    route: 'outgoing',
+    status: 409,
+    retryable: true,
+    state: 'the payment or its live version is still queued',
+  },
+  CancelPending: {
+    route: 'outgoing',
+    status: 409,
+    retryable: false,
+    state: 'a cancellation of the payment is on its way',
+  },
+  PaymentSpentOnward: {
+    route: 'outgoing',
+    status: 409,
+    retryable: false,
+    state: 'another payment spends an output of the payment',
+  },
+  PaymentNotReplaceable: {
+    route: 'outgoing',
+    status: 409,
+    retryable: false,
+    state: 'the payment does not signal BIP 125',
+  },
+  ParentNotFound: {
+    route: 'incoming',
+    status: 404,
+    retryable: false,
+    state: 'no stored transaction pays the addresses',
+  },
+  ParentConfirmed: {
+    route: 'incoming',
+    status: 409,
+    retryable: false,
+    state: 'the incoming transaction is in a block',
+  },
+  ParentReplaced: {
+    route: 'incoming',
+    status: 409,
+    retryable: false,
+    state: 'the incoming transaction left the mempool',
+  },
+  ParentIsOutgoingPayment: {
+    route: 'incoming',
+    status: 409,
+    retryable: false,
+    state: 'the transaction is a payment of the account',
+  },
+  OutputNotSpendable: {
+    route: 'incoming',
+    status: 409,
+    retryable: false,
+    state: 'no output of the transaction pays the addresses',
+  },
+  OutputAlreadySpent: {
+    route: 'incoming',
+    status: 409,
+    retryable: false,
+    state: 'every output to the wallet is spent or reserved',
+  },
+  PaymentUnresolved: {
+    route: 'both',
+    status: 409,
+    retryable: true,
+    state: 'another payment of the account is still being sent',
+  },
+  TooManyAddresses: {
+    route: 'both',
+    status: 409,
+    retryable: false,
+    state: 'the service follows no more addresses for the wallet',
+  },
+  PrepareRateLimited: {
+    route: 'both',
+    status: 429,
+    retryable: true,
+    state: 'too many prepares of the account in a short time',
+  },
+  FeeEstimatesUnavailable: { route: 'both', status: 503, retryable: true, state: 'no fee estimates are stored' },
+  AccountSyncPending: {
+    route: 'both',
+    status: 409,
+    retryable: true,
+    state: 'the sync service has not read the addresses yet',
+  },
+  ChainSyncStale: { route: 'both', status: 503, retryable: true, state: 'the chain view is a moment old' },
+  FeeEstimatesStale: { route: 'both', status: 503, retryable: true, state: 'the fee estimates are a moment old' },
+  SpendLockBusy: {
+    route: 'both',
+    status: 503,
+    retryable: true,
+    state: 'another prepare of the wallet holds the spend lock',
+  },
+  WalletFeatureDisabled: { route: 'both', status: 403, retryable: false, state: 'the feature bitcoinSpeedUp is off' },
+  WalletFamilyDisabled: { route: 'both', status: 403, retryable: false, state: 'the bitcoin family is off' },
+  SessionRequired: { route: 'both', status: 401, retryable: false, state: 'no wallet session' },
+  SessionInvalid: { route: 'both', status: 401, retryable: false, state: 'a wallet session that ended' },
+  AddressInvalid: { route: 'both', status: 400, retryable: false, state: 'an address of the request is no address' },
+  AddressesOfSeveralWallets: {
+    route: 'both',
+    status: 400,
+    retryable: false,
+    state: 'the addresses belong to several wallets',
+  },
+  DerivationUnknown: { route: 'both', status: 422, retryable: false, state: 'an address without a stored derivation' },
+  BadRequest: { route: 'both', status: 400, retryable: false, state: 'a request the route does not read' },
 };
 
 export function figuresOf(prepare: Record<string, unknown>): Figures {
@@ -1098,7 +1201,11 @@ export class AnswerGuard {
         } else {
           const route = ROUTE_REFUSALS[code];
           const want = { status: route.status, refused: code, retryable: route.retryable };
-          if (canonical(want) !== canonical(got)) {
+          if (route.route !== 'both' && route.route !== target.direction) {
+            this.faults.push(
+              `a refusal at ${rate} sat/vB of ${code} on the ${target.direction} route, which only the ${route.route} route answers`,
+            );
+          } else if (canonical(want) !== canonical(got)) {
             this.faults.push(`a refusal at ${rate} sat/vB: ${canonical(got)}, the route answers ${canonical(want)}`);
           }
         }

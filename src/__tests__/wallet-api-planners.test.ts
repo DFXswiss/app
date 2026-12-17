@@ -2502,11 +2502,37 @@ describe('the guard checks refusals and the rate asked', () => {
       [MODEL]: { api: 'deliberate', why: 'a `min` equal to the rate asked' },
     });
     guard.checkRefusal(error, { feeRateSatPerVb: 20 }, { direction: 'outgoing', txid: P });
-    for (const code of Object.keys(ROUTE_REFUSALS)) {
-      guard.checkRefusal(routeRefused(code), { feeRateSatPerVb: 20 }, { direction: 'outgoing', txid: P });
+    // Each on the route that answers it; a code of both routes on each.
+    let checked = 1;
+    for (const [code, { route }] of Object.entries(ROUTE_REFUSALS)) {
+      for (const direction of route === 'both' ? ['outgoing', 'incoming'] : [route]) {
+        guard.checkRefusal(routeRefused(code), { feeRateSatPerVb: 20 }, { direction, txid: P });
+        checked += 1;
+      }
     }
     expect(guard.faults).toEqual([]);
-    expect(guard.answers).toHaveLength(1 + Object.keys(ROUTE_REFUSALS).length);
+    expect(guard.answers).toHaveLength(checked);
+    expect(checked).toBe(1 + 8 + 6 + 2 * 16);
+  });
+
+  it("fails a refusal of a state the other route answers: an incoming route's on a payment, a payment's on a child", () => {
+    const outgoing: Target = { direction: 'outgoing', txid: P };
+    const incoming: Target = { direction: 'incoming', txid: P };
+    expect(refusalFaults(routeRefused('ParentConfirmed'), 10, outgoing)).toEqual([
+      'a refusal at 10 sat/vB of ParentConfirmed on the outgoing route, which only the incoming route answers',
+    ]);
+    expect(refusalFaults(routeRefused('PaymentAlreadyConfirmed'), 10, incoming)).toEqual([
+      'a refusal at 10 sat/vB of PaymentAlreadyConfirmed on the incoming route, which only the outgoing route answers',
+    ]);
+    // Every code of one route only, on the other.
+    for (const [code, { route }] of Object.entries(ROUTE_REFUSALS)) {
+      if (route === 'both') continue;
+      const other = route === 'outgoing' ? incoming : outgoing;
+      expect(refusalFaults(routeRefused(code), 10, other)).toEqual([
+        `a refusal at 10 sat/vB of ${code} on the ${other.direction} route, which only the ${route} route answers`,
+      ]);
+      expect(refusalFaults(routeRefused(code), 10, { direction: route, txid: P })).toEqual([]);
+    }
   });
 
   it('fails a deliberate or state model without a reason', () => {
@@ -2808,42 +2834,44 @@ describe("#204's refusal that names the accepted range below the asked rate", ()
 });
 
 describe('the transcriptions where no row of wallet-api answers', () => {
-  it('pins the status and `retryable` of every refusal of the routes’ own guards and states', () => {
+  it('pins the route, status and `retryable` of every refusal of the routes’ own guards and states', () => {
     const pinned = Object.fromEntries(
-      Object.entries(ROUTE_REFUSALS).map(([code, { status, retryable }]) => [code, [status, retryable]]),
+      Object.entries(ROUTE_REFUSALS).map(([code, { route, status, retryable }]) => [code, [route, status, retryable]]),
     );
-    // As wallet-api's `walletError` calls and its catalog (src/common/wallet-error-catalog.ts) answer them.
+    // As wallet-api's `walletError` calls and its catalog (src/common/wallet-error-catalog.ts) answer them: the
+    // payment's route (prepareSpeedUp, speedUpRefusal), the child's (prepareChildPaysForParent, parentStateRefusal), or
+    // the guards and checks both share.
     expect(pinned).toEqual({
-      PaymentNotFound: [404, false],
-      SpeedUpNotPossible: [409, false],
-      PaymentAlreadyConfirmed: [409, false],
-      PaymentCancelled: [409, false],
-      PaymentNotBroadcast: [409, true],
-      CancelPending: [409, false],
-      PaymentSpentOnward: [409, false],
-      PaymentNotReplaceable: [409, false],
-      ParentNotFound: [404, false],
-      ParentConfirmed: [409, false],
-      ParentReplaced: [409, false],
-      ParentIsOutgoingPayment: [409, false],
-      OutputNotSpendable: [409, false],
-      OutputAlreadySpent: [409, false],
-      PaymentUnresolved: [409, true],
-      TooManyAddresses: [409, false],
-      PrepareRateLimited: [429, true],
-      FeeEstimatesUnavailable: [503, true],
-      AccountSyncPending: [409, true],
-      ChainSyncStale: [503, true],
-      FeeEstimatesStale: [503, true],
-      SpendLockBusy: [503, true],
-      WalletFeatureDisabled: [403, false],
-      WalletFamilyDisabled: [403, false],
-      SessionRequired: [401, false],
-      SessionInvalid: [401, false],
-      AddressInvalid: [400, false],
-      AddressesOfSeveralWallets: [400, false],
-      DerivationUnknown: [422, false],
-      BadRequest: [400, false],
+      PaymentNotFound: ['outgoing', 404, false],
+      SpeedUpNotPossible: ['outgoing', 409, false],
+      PaymentAlreadyConfirmed: ['outgoing', 409, false],
+      PaymentCancelled: ['outgoing', 409, false],
+      PaymentNotBroadcast: ['outgoing', 409, true],
+      CancelPending: ['outgoing', 409, false],
+      PaymentSpentOnward: ['outgoing', 409, false],
+      PaymentNotReplaceable: ['outgoing', 409, false],
+      ParentNotFound: ['incoming', 404, false],
+      ParentConfirmed: ['incoming', 409, false],
+      ParentReplaced: ['incoming', 409, false],
+      ParentIsOutgoingPayment: ['incoming', 409, false],
+      OutputNotSpendable: ['incoming', 409, false],
+      OutputAlreadySpent: ['incoming', 409, false],
+      PaymentUnresolved: ['both', 409, true],
+      TooManyAddresses: ['both', 409, false],
+      PrepareRateLimited: ['both', 429, true],
+      FeeEstimatesUnavailable: ['both', 503, true],
+      AccountSyncPending: ['both', 409, true],
+      ChainSyncStale: ['both', 503, true],
+      FeeEstimatesStale: ['both', 503, true],
+      SpendLockBusy: ['both', 503, true],
+      WalletFeatureDisabled: ['both', 403, false],
+      WalletFamilyDisabled: ['both', 403, false],
+      SessionRequired: ['both', 401, false],
+      SessionInvalid: ['both', 401, false],
+      AddressInvalid: ['both', 400, false],
+      AddressesOfSeveralWallets: ['both', 400, false],
+      DerivationUnknown: ['both', 422, false],
+      BadRequest: ['both', 400, false],
     });
   });
 
