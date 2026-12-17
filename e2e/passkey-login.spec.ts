@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from './visual/fixtures';
+import { expect, imagesLoaded, test, type Locator, type Page } from './visual/fixtures';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 import {
   DESK_CHALLENGE,
@@ -55,10 +55,21 @@ async function expectPasskeyLoginTile(page: Page): Promise<Locator> {
   return passkeyTile;
 }
 
+// Before a shot of the sign-in card: every picture of the page loaded, the DFX logo of the header really drawn
+// (`complete` is also true after a failed load). The tile no longer has a picture to wait for, and the logo arrives
+// after the first paint.
+async function expectPicturesLoaded(page: Page): Promise<void> {
+  await imagesLoaded(page);
+  const logo = page.locator('a.dfx-wallet-logo img');
+  await expect(logo).toBeVisible();
+  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+}
+
 test.describe('Passkey login', () => {
   test('shows the passkey tile when the feature flag is set', async ({ page }) => {
     await openLogin(page);
     const passkeyTile = await expectPasskeyLoginTile(page);
+    await expectPicturesLoaded(page);
     await shoot(page, 'passkey-login-tiles.png', [passkeyTile]);
   });
 
@@ -66,6 +77,7 @@ test.describe('Passkey login', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openLogin(page);
     await expectPasskeyLoginTile(page);
+    await expectPicturesLoaded(page);
     await expect(page).toHaveScreenshot('passkey-login-tiles-phone.png', { fullPage: true });
   });
 
