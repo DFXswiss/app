@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { Trans } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
-import { CustodyAssets } from 'src/components/home/wallet/connect-address';
+import { CustodyAssets } from 'src/components/home/wallet/custody-assets';
 import PasskeyFrameNote from 'src/components/home/passkey-frame-note';
 import { PasskeyGlyph } from 'src/components/home/wallet/passkey-glyph';
 import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
@@ -33,7 +33,7 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
 import { HOME_SCREEN_STATE } from '../util/home-screen-state';
 import { loginTarget } from '../util/login-redirect';
-import { loginReturnPath } from '../util/login-return';
+import { loginReturnPath, pendingLoginReturn } from '../util/login-return';
 import { Stack } from '../util/stack';
 
 export default function HomeScreen(): JSX.Element {
@@ -250,10 +250,10 @@ function HomeScreenContent(): JSX.Element {
 
   // tile handling
   function handleNext(tile: Tile) {
-    if (tile.link && tile.walletType === WalletType.PASSKEY && loginReturnPath(redirectPath)) {
+    if (tile.link && tile.walletType === WalletType.PASSKEY && passkeyLoginReturn()) {
       // A page of LOGIN_RETURN_PATHS asked for this sign-in: the passkey signs in here and its prompt opens at once
-      // (autoLogin), instead of the link to the wallet's own login card; the wallet then signs in to DFX and returns to
-      // that page (passkey-desk.tsx).
+      // (loginReturn), instead of the link to the wallet's own login card; the wallet then signs in to DFX and returns
+      // to that page (passkey-desk.tsx).
       const wallet = { type: WalletType.PASSKEY };
       connectToRef.current = wallet;
       setConnectTo(wallet);
@@ -296,6 +296,14 @@ function HomeScreenContent(): JSX.Element {
     } else if (currentPageId) {
       setPages((p) => p.pop((i) => getPage(i.page, i.allowedTiles)?.tiles.length === 1));
     }
+  }
+
+  // The page the in-place passkey sign-in returns to: the waiting target of this screen, while this tab still keeps it
+  // fresh (pendingLoginReturn: at most 30 minutes, not consumed or replaced). The wallet gets it as a prop and reads no
+  // target itself.
+  function passkeyLoginReturn(): string | undefined {
+    const target = loginReturnPath(redirectPath);
+    return target !== undefined && target === pendingLoginReturn() ? target : undefined;
   }
 
   function start() {
@@ -383,7 +391,7 @@ function HomeScreenContent(): JSX.Element {
         wallet={connectTo.type}
         blockchain={selectedBlockchain}
         isConnect={specialMode === SpecialMode.CONNECT}
-        autoLogin={!walletOnly && connectTo.type === WalletType.PASSKEY && loginReturnPath(redirectPath) != null}
+        loginReturn={!walletOnly && connectTo.type === WalletType.PASSKEY ? passkeyLoginReturn() : undefined}
         onLogin={() => setLoginSuccessful(true)}
         onCancel={() => (walletOnly ? restartWallet() : setConnectTo(undefined))}
         // A wallet page keeps the passkey wallet: it never switches to a sign-in of the main app.

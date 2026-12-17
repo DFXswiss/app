@@ -2020,10 +2020,11 @@ passkey tile of `/login`), since the wallet never returns there. A `/wallet` lin
 still opens the wallet, and its "Back to DFX" keeps the partner's return of that visit, so `/` then shows the way
 back to the partner. One exit follows a sign-in the main app asked for (owner order of 2026-12-17): when a page of
 `LOGIN_RETURN_PATHS` (`src/util/login-return.ts`, today only `/partner/onboarding-fee`) sent a signed-out visitor to
-`/login` and its Passkey tile opened the wallet there (`loginReturn` of `passkey-desk.tsx`), the open wallet signs in
-to DFX and the tab returns to that page; the target is a constant of that list, kept for this tab only and for at most
-30 minutes. The wallet opened on its own pages (`/wallet`) never takes this exit, also while a target waits. A new
-exit into the main app needs the owner's decision.
+`/login` and its Passkey tile opened the wallet there (`returnTo` of `passkey-desk.tsx`, handed down by the screen;
+the wallet imports nothing of the target), the open wallet signs in to DFX and the tab returns to that page; the
+target is a constant of that list, kept for this tab only and for at most 30 minutes. The wallet opened on its own
+pages (`/wallet`) never takes this exit, also while a target waits. A new exit into the main app needs the owner's
+decision.
 
 The buy and sell forms on `/wallet/buy` and `/wallet/sell` are the app's own forms (`src/screens/buy.screen.tsx`,
 `src/screens/sell.screen.tsx`, framed through `src/components/home/wallet-trade.tsx`), outside the wallet folder this
@@ -3265,6 +3266,13 @@ translation is empty or not a string, or when the placeholders of one text diffe
 languages or drop a placeholder of an English key. Run it locally before you
 push a catalog change. Whether each text is really translated, and not copied
 from another language, is still checked in review.
+
+Each catalog is a chunk of its own that loads on demand (`languageCatalogs` in
+`src/translations/index.ts`, #1181): app code loads catalogs only through
+`languageCatalogs`. A static import from a module the entry chunk reaches puts
+that catalog in the entry chunk again. English needs no catalog,
+its keys are the texts. `LanguageGate` in `App.tsx` shows the loader until the
+visitor's catalog is there, and a new language is added to `languageCatalogs`.
 
 ## Overlays
 
