@@ -13,9 +13,16 @@ export interface WalletLoginAttemptOptions {
   id?: string;
 }
 
-/** A random id of 16 hex characters. It names one attempt in the metrics and nothing else. */
-export function newAttemptId(cryptoApi: Pick<Crypto, 'getRandomValues'> = window.crypto): string {
-  const bytes = cryptoApi.getRandomValues(new Uint8Array(8));
+/**
+ * A random id of 16 hex characters. It names one attempt in the metrics and nothing else, so it needs no secret
+ * randomness: without the browser's crypto API it is made with Math.random.
+ */
+export function newAttemptId(
+  cryptoApi: Pick<Crypto, 'getRandomValues'> | undefined = globalThis.crypto,
+): string {
+  const bytes = new Uint8Array(8);
+  if (cryptoApi?.getRandomValues) cryptoApi.getRandomValues(bytes);
+  else bytes.forEach((_, i) => (bytes[i] = Math.floor(Math.random() * 256)));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 

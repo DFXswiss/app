@@ -70,15 +70,15 @@ const RDNS_FAMILIES: [RegExp, WalletFamily][] = [
 export function walletFamily(rdns: string | undefined, provider: Eip1193Provider | undefined): WalletFamily {
   const byRdns = rdns && RDNS_FAMILIES.find(([pattern]) => pattern.test(rdns));
   if (byRdns) return byRdns[1];
-  if (rdns) return WalletFamily.OTHER;
+  if (rdns || !provider) return WalletFamily.OTHER;
 
-  if (provider?.isRabby) return WalletFamily.RABBY;
-  if (provider?.isCoinbaseWallet) return WalletFamily.COINBASE;
-  if (provider?.isTrust || provider?.isTrustWallet) return WalletFamily.TRUST;
-  if (provider?.isBraveWallet) return WalletFamily.BRAVE;
-  if (provider?.isOkxWallet || provider?.isOKExWallet) return WalletFamily.OKX;
-  if (provider?.isPhantom) return WalletFamily.PHANTOM;
-  if (provider?.isMetaMask) return WalletFamily.METAMASK;
+  if (provider.isRabby) return WalletFamily.RABBY;
+  if (provider.isCoinbaseWallet) return WalletFamily.COINBASE;
+  if (provider.isTrust || provider.isTrustWallet) return WalletFamily.TRUST;
+  if (provider.isBraveWallet) return WalletFamily.BRAVE;
+  if (provider.isOkxWallet || provider.isOKExWallet) return WalletFamily.OKX;
+  if (provider.isPhantom) return WalletFamily.PHANTOM;
+  if (provider.isMetaMask) return WalletFamily.METAMASK;
   return WalletFamily.OTHER;
 }
 
@@ -156,7 +156,6 @@ export function discoverInjectedWallets({
 }: DiscoveryOptions): Promise<InjectedWallet[]> {
   return new Promise((resolve) => {
     const found: InjectedWallet[] = [];
-    let isDone = false;
 
     const onAnnounce = (event: Event) => {
       const wallet = announced((event as CustomEvent<AnnounceDetail>).detail);
@@ -173,9 +172,8 @@ export function discoverInjectedWallets({
       return [...found, ...legacy];
     };
 
+    // runs once: each way here (settle, wait, abort) removes the other two first
     const finish = () => {
-      if (isDone) return;
-      isDone = true;
       clearTimeout(settleTimer);
       clearTimeout(waitTimer);
       win.removeEventListener('eip6963:announceProvider', onAnnounce);
