@@ -469,17 +469,28 @@ test.describe('Auth area e2e', () => {
   // A sign-in that completes inside the page runs start() of the home screen, which pushes `/` and then the login
   // target, so the history is [/login/wallet, /, /buy]. Back from /buy therefore loads the bare root, which follows
   // rootLoginRedirect. The sign-in must not be a loaded login link: that is a new page load and skips start().
+  // The command line shows its sign message only for a selected blockchain, so the page opens with
+  // ?blockchain=Ethereum like every other command-line case. The pushed `/` is still bare: 'blockchain' is in
+  // urlParamsToRemove, so the app replaces the entry with the parameter removed (removeUrlParams, router.navigate
+  // with replace), and the app keeps the blockchain in its params. A launch counts as a root launch with a query
+  // only at `/` with a query (launch-url.ts), and this one starts at /login/wallet.
   test('Back after a sign-in through the UI goes through the root, which follows rootLoginRedirect', async ({
     page,
   }) => {
     test.setTimeout(90000);
 
     const wallet = testWallet();
-    await page.goto('/login/wallet');
+    await page.goto('/login/wallet?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
-    expect(normPath(new URL(page.url()).pathname)).toBe('/login/wallet');
-    // A query left in the address would be carried into the pushed `/` and keep the home screen there.
-    expect(new URL(page.url()).search, 'no query is left on /login/wallet, so the pushed root is bare').toBe('');
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login/wallet');
+    // A query left in the address would be carried into the pushed `/` and keep the home screen there. The app
+    // removes the parameter after its start, so wait for that before the sign-in begins.
+    await expect
+      .poll(() => new URL(page.url()).search, {
+        message: 'no query is left on /login/wallet, so the pushed root is bare',
+        timeout: 15000,
+      })
+      .toBe('');
 
     await page.locator('[data-dfx-tile="cli"]').click();
     const address = page.locator('input[name="address"]');
