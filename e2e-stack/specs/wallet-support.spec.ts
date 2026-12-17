@@ -11,8 +11,8 @@
  * wallet (a passkey without PRF) opens the same support. Every outcome is checked in Postgres as well.
  *
  * Planted starting state: none; the wallet, its DFX account and its tickets come from the visitor's own actions. The
- * staff session is the harness's Support login (loginAs). The DFX API sends no mail under `loc`: the mail it would
- * send when the support answers is read from the `notification` table, as the merge cases of sell-swap.spec.ts do.
+ * staff session is the harness's Support login (loginAs). The mail the DFX API sends when the support answers is not
+ * checked (docs/test-architecture.md, reality declaration).
  */
 
 import type { Page } from '@playwright/test';

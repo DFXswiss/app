@@ -377,6 +377,19 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   those payloads, that the API attaches UserData to the address, that login or token
   verification works, or that the staff, stats, prize-wallet, alert, payout, buy-limit
   or account endpoints return real data.
+- **The wallet support visual spec answers the DFX sign-in and the support routes itself.**
+  `e2e/passkey-wallet-support.spec.ts` (switch `walletSupport`) fulfils `GET /v1/auth/signMessage`, `POST /v1/auth`
+  (an unsigned token), `GET /v2/user` with a synthetic user, `PUT /v2/user/mail` (saved, or 409 merge request sent),
+  `GET` and `POST /v1/support/issue`, `GET /v1/support/issue/:uid` and a refused `POST …/message` with fixtures, some
+  held open or answered 500/404 for the loading and failure states. A green run proves how the wallet's support pages
+  render those answers, not that the DFX API gives them; `e2e-stack/specs/wallet-support.spec.ts` runs them against
+  the real API.
+- **The wallet support full-stack spec answers as staff through the harness's Support login.**
+  `e2e-stack/specs/wallet-support.spec.ts` writes no starting row; the staff
+  answer comes from the real `/support/dashboard/issue/:id` screen with the `loginAs('Support')` session. A green run
+  does not prove that a mail reaches a mailbox, that the link in that mail opens the wallet's chat (it opens
+  `/support/chat/<uid>` of the main app, set by the DFX API), nor the merge path of the first e-mail address (a
+  second, verified account and its merge mail), which only the unit tests and the visual spec cover.
 - **The RealUnit support visual spec answers the issue list and thread itself.**
   `e2e/realunit-support.spec.ts` fulfils the RealUnit support list, counts, activity, clerks,
   issue data and messages with synthetic fixtures. Auth is a synthetic unsigned Admin JWT.
