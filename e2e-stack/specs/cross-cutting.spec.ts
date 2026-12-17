@@ -358,6 +358,86 @@ test.describe('Cross-cutting', () => {
         expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
       });
     });
+
+    // The German, French and Italian catalogs are chunks of their own that load on demand (#1181). A German browser
+    // gets the loader until its catalog is there, never an English first paint, and a failed catalog chunk is
+    // reported and recovered by one reload of the standalone app (client-error.ts). The home tiles show the language
+    // in their image.
+    test.describe('first load in a translated language', () => {
+      test.use({ locale: 'de-DE' });
+
+      const germanCatalog = /\/lang-de\.[^/]*\.js(\?|$)/;
+      const homeTile = (page: Page, language: string) => page.locator(`img[src$="/kaufen_${language}.jpg"]`);
+
+      // Records in the page whether an English home tile was ever painted, from the first paint on.
+      async function watchEnglishTile(page: Page): Promise<void> {
+        await page.addInitScript(() => {
+          const w = window as unknown as { englishTileSeen?: boolean };
+          new MutationObserver(() => {
+            if (document.querySelector('img[src$="/kaufen_en.jpg"]')) w.englishTileSeen = true;
+          }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
+        });
+      }
+
+      test('shows the loader until the German catalog is there, then German without an English first paint', async ({
+        page,
+      }) => {
+        await watchEnglishTile(page);
+        let release: () => void = () => undefined;
+        const released = new Promise<void>((resolve) => (release = resolve));
+        let catalogRequested = false;
+        await page.route(germanCatalog, async (route: Route) => {
+          catalogRequested = true;
+          await released;
+          await route.continue();
+        });
+
+        await page.goto('/', { waitUntil: 'commit' });
+        await expect.poll(() => catalogRequested, { timeout: 20000 }).toBe(true);
+
+        // While the catalog is held: the loader, and no screen in any language.
+        await expect(page.locator('#root svg').first(), 'the loader shows while the catalog loads').toBeVisible({
+          timeout: 15000,
+        });
+        await expect(homeTile(page, 'en')).toHaveCount(0);
+        await expect(homeTile(page, 'de')).toHaveCount(0);
+
+        release();
+        await expect(homeTile(page, 'de')).toBeVisible({ timeout: 20000 });
+        expect(
+          await page.evaluate(() => (window as unknown as { englishTileSeen?: boolean }).englishTileSeen ?? false),
+          'no English home tile was painted before the German one',
+        ).toBe(false);
+      });
+
+      test('a failed German catalog chunk is reported and the app reloads once, then shows German', async ({
+        page,
+      }) => {
+        let catalogRequests = 0;
+        await page.route(germanCatalog, (route: Route) => (++catalogRequests === 1 ? route.abort() : route.continue()));
+
+        const reports: string[] = [];
+        let documentLoads = 0;
+        page.on('request', (request) => {
+          if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/v1/log/clientError')) {
+            reports.push(request.postData() ?? '');
+          }
+          // document requests only: the router's history changes load no document
+          if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documentLoads++;
+        });
+
+        await page.goto('/');
+
+        await expect(homeTile(page, 'de')).toBeVisible({ timeout: 30000 });
+        await expect
+          .poll(() => reports.some((body) => body.includes('ChunkLoadError') && body.includes('lang-de')), {
+            message: 'the failed catalog chunk is reported',
+            timeout: 15000,
+          })
+          .toBe(true);
+        expect(documentLoads, 'the first load and exactly one reload').toBe(2);
+      });
+    });
   });
 
   // =========================================================================

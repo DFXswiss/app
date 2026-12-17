@@ -3226,7 +3226,7 @@ from another language, is still checked in review.
 
 Each catalog is a chunk of its own that loads on demand (`languageCatalogs` in
 `src/translations/index.ts`, #1181): never import a catalog statically from app
-code, or all of them land in the entry chunk again. English needs no catalog,
+code, or that catalog lands in the entry chunk again. English needs no catalog,
 its keys are the texts. `LanguageGate` in `App.tsx` shows the loader until the
 visitor's catalog is there, and a new language is added to `languageCatalogs`.
 
