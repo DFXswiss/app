@@ -809,9 +809,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   the page without it (the dialogs by wallet address alone) runs here only for no caller; it is pinned by the
   visual spec below and the unit tests.
 - **The partner customer-overview visual answers every API call itself.** `e2e/partner-customer-overview.spec.ts`
-  builds a JWT with role `Partner`, answers `GET /v1/partner/customers`,
-  `GET /v1/partner/commission` and `GET /v1/partner/customer` with synthetic customers, buys and commissions
-  (fake addresses, ids 92101 and up), answers `PUT` and `DELETE /v1/partner/onboardingFee` with an empty 200 or,
+  builds a JWT with role `VipPartner`, answers `GET /v1/partner/customers`,
+  `GET /v1/partner/commission` and `GET /v1/partner/customer` with synthetic customers (some with synthetic first
+  names, surnames and organization names), buys and commissions (fake addresses, ids 92101 and up), answers `PUT` and `DELETE /v1/partner/onboardingFee` with an empty 200 or,
   in the refusal case, a 409, only to bring the page to its notice or its error; it answers the bootstrap GETs,
   `/v2/user` (with `canManagePartnerOnboardingFee` granted, `canViewPartnerCustomerOverview` granted in every case
   but the one of the page without the overview, and `partnerOnboardingFeeAttributesToCaller` denied in the Admin
@@ -822,8 +822,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   five-digit one, inside its cell with its digits on one line, Commission and Bonus right-aligned from row to row in the
   table, actions inside their cell, no row wider than itself) in German at 320, 390, 768, 1024 and 1280 px, not which
   requests its dialogs send,
-  that the API reports these states for any customer, that it stores or removes a fee, nor that it grants the
-  capabilities to a Partner.
+  that the API reports these states for any customer, that it stores or removes a fee, which names the API sends to
+  which role (the full-stack `e2e-stack/specs/partner.spec.ts` covers that), nor that it grants the capabilities to a
+  VipPartner.
 - **The settings verification-call visual spec answers GET /v2/user itself.**
   `e2e/settings-verification-call.spec.ts` fulfils `/v2/user` with three synthetic kyc payloads
   (`phoneCallAccepted` unset / true / false) and fulfils the Settings bootstrap GETs
