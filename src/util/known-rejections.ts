@@ -13,38 +13,37 @@ export interface ApiRejection {
   message?: string;
 }
 
+// A refusal the app explains with its own hint. A refusal the API sends with a code is found by that code only.
+// `validationMessage` is the text of a request validation error of the API, which carries no code (its body is the
+// list of failed constraints); only a refusal without a code is matched by it.
 export interface KnownRejection {
   apiCode?: string;
-  apiMessage: string;
+  validationMessage?: RegExp;
   hint: string;
 }
 
 export const BlockedBankRejection: KnownRejection & { apiCode: string } = {
   apiCode: BankAccountRejectionCode.BIC_NOT_ALLOWED,
-  apiMessage: 'BIC not allowed',
+  // IsDfxIbanValidator of the API: "<field> BIC not allowed"
+  validationMessage: /\S+ BIC not allowed/,
   hint: 'This bank is not supported by DFX. Please use an account at a different bank.',
 };
 
 const KnownRejections: KnownRejection[] = [
   {
-    apiMessage: 'must only contain characters permitted in Swiss payment systems',
+    // IsSwissPaymentTextValidator of the API: "<field> must only contain characters permitted in Swiss payment systems"
+    validationMessage: /must only contain characters permitted in Swiss payment systems/,
     hint: 'Your name or address contains characters that our bank payments do not support. Please replace them with simple letters (e.g. l instead of ł) and try again.',
   },
   BlockedBankRejection,
 ];
 
-// A refusal is decided on its code. The message is read only for a refusal without a code: a request
-// validation error of the API (it carries no code) and an API that does not send the code yet.
-export function isApiRejection(error: ApiRejection | undefined, code: string, messageFallback: string): boolean {
-  if (!error) return false;
-  if (error.code) return error.code === code;
-  return error.message?.includes(messageFallback) ?? false;
+export function isApiRejection(error: ApiRejection | undefined, code: string): boolean {
+  return !!error?.code && error.code === code;
 }
 
-// A rejection without an API code (the Swiss payment text check is a request validation error) is found by its
-// message.
 export function findKnownRejection(message: string, code?: string): KnownRejection | undefined {
   return KnownRejections.find((r) =>
-    r.apiCode ? isApiRejection({ code, message }, r.apiCode, r.apiMessage) : message.includes(r.apiMessage),
+    code ? r.apiCode === code : (r.validationMessage?.test(message) ?? false),
   );
 }

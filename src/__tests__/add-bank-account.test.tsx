@@ -98,6 +98,7 @@ describe('AddBankAccount', () => {
   it('shows the wallet hint for a KYC-only account instead of the generic error', async () => {
     mockCreateAccount.mockRejectedValue({
       statusCode: 400,
+      code: 'KycOnlyAccount',
       message: 'You cannot add an IBAN to a KYC only account',
     });
     render(<AddBankAccount onSubmit={jest.fn()} />);
@@ -115,6 +116,7 @@ describe('AddBankAccount', () => {
   it('navigates to /connect with a redirect back when the KYC-only hint link is clicked', async () => {
     mockCreateAccount.mockRejectedValue({
       statusCode: 400,
+      code: 'KycOnlyAccount',
       message: 'You cannot add an IBAN to a KYC only account',
     });
     render(<AddBankAccount onSubmit={jest.fn()} />);
@@ -127,7 +129,11 @@ describe('AddBankAccount', () => {
 
   it('shows the support hint for a multi-account IBAN', async () => {
     process.env.REACT_APP_PUBLIC_URL = 'https://app.example.com';
-    mockCreateAccount.mockRejectedValue({ statusCode: 400, message: 'Multi-account IBAN not allowed' });
+    mockCreateAccount.mockRejectedValue({
+      statusCode: 400,
+      code: 'MultiAccountIban',
+      message: 'Multi-account IBANs not allowed',
+    });
     render(<AddBankAccount onSubmit={jest.fn()} />);
 
     submit();
@@ -153,14 +159,32 @@ describe('AddBankAccount', () => {
     expect(reportedMessages()).toEqual(['Invalid IBAN']);
   });
 
-  it('does not treat a non-400 KYC-only message as the wallet hint', async () => {
-    mockCreateAccount.mockRejectedValue({ statusCode: 500, message: 'KYC only account' });
+  it('does not treat a non-400 KYC-only code as the wallet hint', async () => {
+    mockCreateAccount.mockRejectedValue({ statusCode: 500, code: 'KycOnlyAccount', message: 'KYC only account' });
     render(<AddBankAccount onSubmit={jest.fn()} />);
 
     submit();
 
     expect(await screen.findByText(GENERIC_ERROR)).toBeInTheDocument();
     expect(screen.queryByTestId('info-text')).not.toBeInTheDocument();
+  });
+
+  describe('a response without a code takes the generic error path', () => {
+    it.each([
+      'You cannot add an IBAN to a KYC only account',
+      'Multi-account IBANs not allowed',
+      'BIC not allowed',
+    ])('for the message "%s"', async (message) => {
+      mockCreateAccount.mockRejectedValue({ statusCode: 400, message });
+      render(<AddBankAccount onSubmit={jest.fn()} />);
+
+      submit();
+
+      expect(await screen.findByText(GENERIC_ERROR)).toBeInTheDocument();
+      expect(screen.getByText(message)).toBeInTheDocument();
+      expect(screen.queryByTestId('info-text')).not.toBeInTheDocument();
+      expect(reportedMessages()).toEqual([message]);
+    });
   });
 
   describe('with the stable code of the API', () => {

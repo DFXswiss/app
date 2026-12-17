@@ -65,6 +65,7 @@ import { useTransactionGuest } from '../hooks/transaction-guest.hook';
 import {
   BankAccountRejectionCode,
   BlockedBankRejection,
+  findKnownRejection,
   isApiRejection,
   KnownRejectionType,
 } from '../util/known-rejections';
@@ -454,10 +455,10 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
       navigate(`/tx/${id}`);
     } catch (e) {
       const error = e as ApiError;
-      const isBlockedBank = isApiRejection(error, BlockedBankRejection.apiCode, BlockedBankRejection.apiMessage);
+      const isBlockedBank = findKnownRejection(error.message ?? '', error.code) === BlockedBankRejection;
       setRejectionMessage(isBlockedBank ? error.message : undefined);
 
-      if (isApiRejection(error, BankAccountRejectionCode.MULTI_ACCOUNT_IBAN, 'MultiAccountIban')) {
+      if (isApiRejection(error, BankAccountRejectionCode.MULTI_ACCOUNT_IBAN)) {
         // Use local error to keep the form visible (setError would replace the entire form)
         setLocalError(
           translate('screens/payment', 'This IBAN cannot be used for refunds. Please select a personal bank account.'),

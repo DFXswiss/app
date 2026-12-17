@@ -7,7 +7,7 @@ import {
 } from '../util/known-rejections';
 
 describe('findKnownRejection', () => {
-  it('matches the character-set rejection inside a comma-joined message', () => {
+  it('matches the character-set validation error inside a comma-joined message', () => {
     expect(
       findKnownRejection(
         'firstName must only contain characters permitted in Swiss payment systems,lastName must only contain characters permitted in Swiss payment systems',
@@ -15,22 +15,24 @@ describe('findKnownRejection', () => {
     ).toMatch(/^Your name or address contains characters/);
   });
 
-  it.each(['BIC not allowed', 'iban BIC not allowed'])('matches the blocked bank in "%s"', (message) => {
-    expect(findKnownRejection(message)).toBe(BlockedBankRejection);
+  it('matches the blocked bank of the IBAN validation error, which carries no code', () => {
+    expect(findKnownRejection('iban BIC not allowed')).toBe(BlockedBankRejection);
+    expect(findKnownRejection('beneficiaryIban BIC not allowed')).toBe(BlockedBankRejection);
   });
 
   it('matches the blocked bank by the code BicNotAllowed, whatever the message says', () => {
     expect(findKnownRejection('reworded', 'BicNotAllowed')).toBe(BlockedBankRejection);
   });
 
-  it('does not match the blocked bank by its message when another code is sent', () => {
-    expect(findKnownRejection('BIC not allowed', 'MultiAccountIban')).toBeUndefined();
+  it('does not match the coded blocked-bank refusal by its message when the code is missing', () => {
+    expect(findKnownRejection('BIC not allowed')).toBeUndefined();
   });
 
-  it('matches the character-set rejection by its message, which carries no code', () => {
-    expect(findKnownRejection('name must only contain characters permitted in Swiss payment systems')?.hint).toMatch(
-      /^Your name or address contains characters/,
-    );
+  it('does not match a validation text when the refusal has a code', () => {
+    expect(findKnownRejection('iban BIC not allowed', 'MultiAccountIban')).toBeUndefined();
+    expect(
+      findKnownRejection('name must only contain characters permitted in Swiss payment systems', 'Other'),
+    ).toBeUndefined();
   });
 
   it('returns undefined for unknown messages', () => {
@@ -47,20 +49,16 @@ describe('findKnownRejection', () => {
 describe('isApiRejection', () => {
   const code = BankAccountRejectionCode.MULTI_ACCOUNT_IBAN;
 
-  it('decides on the code when the refusal has one', () => {
-    expect(isApiRejection({ code, message: 'reworded' }, code, 'Multi-account IBAN')).toBe(true);
-    expect(isApiRejection({ code: 'Other', message: 'Multi-account IBAN' }, code, 'Multi-account IBAN')).toBe(false);
+  it('decides on the code only', () => {
+    expect(isApiRejection({ code, message: 'reworded' }, code)).toBe(true);
+    expect(isApiRejection({ code: 'Other', message: 'Multi-account IBANs not allowed' }, code)).toBe(false);
   });
 
-  it('reads the message of a refusal without a code', () => {
-    expect(isApiRejection({ message: 'Multi-account IBANs not allowed' }, code, 'Multi-account IBAN')).toBe(true);
-    expect(isApiRejection({ message: 'Invalid IBAN' }, code, 'Multi-account IBAN')).toBe(false);
-    expect(isApiRejection({ code: '', message: 'Multi-account IBAN' }, code, 'Multi-account IBAN')).toBe(true);
-  });
-
-  it('is false for no refusal and for one without code and message', () => {
-    expect(isApiRejection(undefined, code, 'Multi-account IBAN')).toBe(false);
-    expect(isApiRejection({}, code, 'Multi-account IBAN')).toBe(false);
+  it('is false for a refusal without a code, whatever its message says', () => {
+    expect(isApiRejection({ message: 'Multi-account IBANs not allowed' }, code)).toBe(false);
+    expect(isApiRejection({ code: '', message: 'MultiAccountIban not allowed' }, code)).toBe(false);
+    expect(isApiRejection({}, code)).toBe(false);
+    expect(isApiRejection(undefined, code)).toBe(false);
   });
 
   it('names the codes of the API', () => {

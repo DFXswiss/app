@@ -57,7 +57,7 @@ export function AddBankAccount({ onSubmit, confirmationText }: AddBankAccountPro
     createAccount(newAccount)
       .then(!confirmationText ? onSubmit : setConfirmBankAccount)
       .catch((e: ApiError) => {
-        if (e.statusCode === 400 && isApiRejection(e, BankAccountRejectionCode.MULTI_ACCOUNT_IBAN, 'Multi-account IBAN')) {
+        if (e.statusCode === 400 && isApiRejection(e, BankAccountRejectionCode.MULTI_ACCOUNT_IBAN)) {
           setCustomError(
             <Trans i18nKey="general/errors.iban">
               {`This is a multi-account IBAN and cannot be added as a personal account. Please open a support ticket at `}
@@ -69,10 +69,7 @@ export function AddBankAccount({ onSubmit, confirmationText }: AddBankAccountPro
               {` and attach the bank transaction confirmation as a PDF.`}
             </Trans>,
           );
-        } else if (
-          e.statusCode === 400 &&
-          isApiRejection(e, BankAccountRejectionCode.KYC_ONLY_ACCOUNT, 'KYC only account')
-        ) {
+        } else if (e.statusCode === 400 && isApiRejection(e, BankAccountRejectionCode.KYC_ONLY_ACCOUNT)) {
           setCustomError(
             <Trans i18nKey="general/errors.ibanKycOnly">
               {`A bank account can only be added once a wallet is linked to this account. `}
