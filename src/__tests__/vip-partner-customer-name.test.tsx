@@ -1,6 +1,7 @@
-// Partner customer names: the optional first name, surname and organization name of GET partner/customers in the
-// collapsed customer row, below the wallet address. Full, partial and absent names with synthetic data only; the row's
-// address, actions, details and search keep working, and the names cost no request.
+// VipPartner customer names: the optional first name, surname and organization name of GET partner/customers in the
+// collapsed customer row, below the wallet address, shown only when the screen says the session is a VipPartner. Full,
+// partial and absent names with synthetic data only; the row's address, actions, details and search keep working, and
+// the names cost no request. Also the role helper: exactly VipPartner, nothing else.
 
 const mockGetCustomers = jest.fn();
 const mockGetCustomer = jest.fn();
@@ -37,9 +38,10 @@ jest.mock('src/contexts/settings.context', () => ({
 }));
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { PartnerCustomerName, partnerCustomerPersonName } from 'src/components/partner/partner-customer-name';
 import { PartnerCustomerOverview } from 'src/components/partner/partner-customer-overview';
+import { VipPartnerCustomerName, vipPartnerCustomerPersonName } from 'src/components/partner/vip-partner-customer-name';
 import { PartnerCustomer, PartnerOnboardingFeeState } from 'src/hooks/partner-customer.hook';
+import { isVipPartnerRole, VIP_PARTNER_ROLE } from 'src/util/vip-partner-role.util';
 
 const DATE = '2026-12-01T10:00:00.000Z';
 
@@ -76,31 +78,49 @@ function names(address: string): string[] {
   return block ? Array.from(block.children).map((line) => line.textContent ?? '') : [];
 }
 
-describe('partnerCustomerPersonName', () => {
-  it('joins the first name and the surname as far as they are sent', () => {
-    expect(partnerCustomerPersonName({ firstname: 'Ada', surname: 'Example' })).toBe('Ada Example');
-    expect(partnerCustomerPersonName({ firstname: ' Ada ', surname: undefined })).toBe('Ada');
-    expect(partnerCustomerPersonName({ firstname: undefined, surname: 'Example' })).toBe('Example');
-    expect(partnerCustomerPersonName({ firstname: ' ', surname: '' })).toBeUndefined();
-    expect(partnerCustomerPersonName({})).toBeUndefined();
+describe('isVipPartnerRole', () => {
+  it('accepts exactly the VipPartner role', () => {
+    expect(VIP_PARTNER_ROLE).toBe('VipPartner');
+    expect(isVipPartnerRole('VipPartner')).toBe(true);
+  });
+
+  it.each(['Partner', 'VIP', 'Admin', 'SuperAdmin', 'Support', 'Compliance', 'User', 'vippartner', 'VipPartner ', ''])(
+    'refuses %p',
+    (role) => {
+      expect(isVipPartnerRole(role)).toBe(false);
+    },
+  );
+
+  it('refuses a missing role', () => {
+    expect(isVipPartnerRole(undefined)).toBe(false);
   });
 });
 
-describe('PartnerCustomerName', () => {
+describe('vipPartnerCustomerPersonName', () => {
+  it('joins the first name and the surname as far as they are sent', () => {
+    expect(vipPartnerCustomerPersonName({ firstname: 'Ada', surname: 'Example' })).toBe('Ada Example');
+    expect(vipPartnerCustomerPersonName({ firstname: ' Ada ', surname: undefined })).toBe('Ada');
+    expect(vipPartnerCustomerPersonName({ firstname: undefined, surname: 'Example' })).toBe('Example');
+    expect(vipPartnerCustomerPersonName({ firstname: ' ', surname: '' })).toBeUndefined();
+    expect(vipPartnerCustomerPersonName({})).toBeUndefined();
+  });
+});
+
+describe('VipPartnerCustomerName', () => {
   it('shows the person and the organization, each on its own line', () => {
-    render(<PartnerCustomerName customer={full} />);
+    render(<VipPartnerCustomerName customer={full} />);
 
     const block = screen.getByTestId('partner-customer-name');
     expect(Array.from(block.children).map((line) => line.textContent)).toEqual(['Ada Example', 'Example Org AG']);
   });
 
   it('renders nothing without a name and without an organization', () => {
-    const { container } = render(<PartnerCustomerName customer={blank} />);
+    const { container } = render(<VipPartnerCustomerName customer={blank} />);
     expect(container).toBeEmptyDOMElement();
   });
 
   it('lets long names wrap inside their cell', () => {
-    render(<PartnerCustomerName customer={long} />);
+    render(<VipPartnerCustomerName customer={long} />);
 
     const block = screen.getByTestId('partner-customer-name');
     expect(block).toHaveClass('min-w-0');
@@ -119,15 +139,23 @@ describe('PartnerCustomerOverview with customer names', () => {
     mockGetCustomers.mockResolvedValue({ total: customers.length, customers });
   });
 
-  function renderOverview() {
+  function renderOverview(showCustomerNames?: boolean) {
     const onAssign = jest.fn();
     const onRemove = jest.fn();
-    render(<PartnerCustomerOverview reloadKey={0} isSaving={false} onAssign={onAssign} onRemove={onRemove} />);
-    return { onAssign, onRemove };
+    const view = render(
+      <PartnerCustomerOverview
+        reloadKey={0}
+        isSaving={false}
+        onAssign={onAssign}
+        onRemove={onRemove}
+        showCustomerNames={showCustomerNames}
+      />,
+    );
+    return { ...view, onAssign, onRemove };
   }
 
-  it('shows full, partial and absent names in the collapsed row, right after the address', async () => {
-    renderOverview();
+  it('shows full, partial and absent names in the collapsed row of a VipPartner, right after the address', async () => {
+    renderOverview(true);
     await waitFor(() => item('0xfull'));
 
     expect(names('0xfull')).toEqual(['Ada Example', 'Example Org AG']);
@@ -150,9 +178,38 @@ describe('PartnerCustomerOverview with customer names', () => {
     expect(mockGetCustomer).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['by default', undefined],
+    ['when the session is no VipPartner', false],
+  ])('shows no names %s, whatever the answer holds', async (_label, showCustomerNames) => {
+    renderOverview(showCustomerNames);
+    await waitFor(() => item('0xfull'));
+
+    expect(screen.queryAllByTestId('partner-customer-name')).toHaveLength(0);
+    expect(screen.queryByText('Ada Example')).toBeNull();
+    expect(screen.queryByText('Example Org AG')).toBeNull();
+    // The row itself is unchanged.
+    expect(screen.getAllByTestId('partner-customer')).toHaveLength(customers.length);
+    expect(within(item('0xfull')).getByRole('button', { name: 'Assign fee' })).toBeEnabled();
+  });
+
+  it('hides and shows the names with the session without loading the list again', async () => {
+    const { rerender } = renderOverview(true);
+    await waitFor(() => item('0xfull'));
+    expect(names('0xfull')).toEqual(['Ada Example', 'Example Org AG']);
+
+    const props = { reloadKey: 0, isSaving: false, onAssign: jest.fn(), onRemove: jest.fn() };
+    rerender(<PartnerCustomerOverview {...props} showCustomerNames={false} />);
+    expect(screen.queryAllByTestId('partner-customer-name')).toHaveLength(0);
+
+    rerender(<PartnerCustomerOverview {...props} showCustomerNames />);
+    expect(names('0xfull')).toEqual(['Ada Example', 'Example Org AG']);
+    expect(mockGetCustomers).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the actions and the details of a row with names', async () => {
     mockGetCustomer.mockResolvedValue({ address: '0xfull', transactions: [], commissions: [] });
-    const { onAssign, onRemove } = renderOverview();
+    const { onAssign, onRemove } = renderOverview(true);
     await waitFor(() => item('0xfull'));
 
     fireEvent.click(within(item('0xfull')).getByRole('button', { name: 'Assign fee' }));
@@ -168,7 +225,7 @@ describe('PartnerCustomerOverview with customer names', () => {
   });
 
   it('keeps the search by address with names in the rows', async () => {
-    renderOverview();
+    renderOverview(true);
     await waitFor(() => item('0xfull'));
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search customers' }), { target: { value: '0xorg' } });

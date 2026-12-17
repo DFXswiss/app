@@ -9,7 +9,7 @@ import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invit
  * cards on a phone, with the assign dialog and the removal question of a row. The last case denies the overview: the
  * page offers the two dialogs by wallet address and sends no customer request.
  *
- * Auth and data are fully synthetic: a JWT with role Partner is built in the test, and every `/v1` and `/v2` request
+ * Auth and data are fully synthetic: a JWT with role VipPartner is built in the test, and every `/v1` and `/v2` request
  * is answered by the test; the assignment and the removal get an empty 200 (case 4b: a 409 refusal) only to bring the
  * page to its notice or its error. Which requests the dialogs send is not checked here. No backend is needed.
  * Unexpected requests are collected and asserted empty. The dates shown are dates of the fixtures, not of today, so
@@ -48,6 +48,11 @@ const CUSTOMERS = {
       transactionCount: 2,
       commissionEur: 4.75,
       bonusChf: 103.12,
+      // Synthetic names: a person with an organization, a person alone, nobody (customer 3) and a long organization
+      // name alone (customer 4), as the API may send them.
+      firstname: 'Ada',
+      surname: 'Example',
+      organizationName: 'Example Trading AG',
     },
     {
       address: 'bc1qexampleexampleexampleexampleexample0000',
@@ -56,6 +61,8 @@ const CUSTOMERS = {
       transactionCount: 0,
       commissionEur: 0,
       bonusChf: 0,
+      firstname: 'Max',
+      surname: 'Mustermann-Beispielhausen',
     },
     {
       address: '0x2222222222222222222222222222222222222222',
@@ -81,6 +88,7 @@ const CUSTOMERS = {
       transactionCount: 2,
       commissionEur: 12.4,
       bonusChf: 0,
+      organizationName: 'Synthetische Beispiel Holding und Beteiligungsverwaltungsgesellschaft AG',
     },
   ],
 };
@@ -141,7 +149,8 @@ function jwt(): string {
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     account: PARTNER_ACCOUNT,
     user: PARTNER_ACCOUNT,
-    role: 'Partner',
+    // The dashboard's own role: only a VipPartner session sees the customer names the API sends.
+    role: 'VipPartner',
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
 }
@@ -307,7 +316,8 @@ async function installSyntheticApi(
         addresses: [],
         kyc: { level: 50, status: 'Completed' },
         language: { id: 1, name: 'English', symbol: 'EN' },
-        // The API's decisions for a Partner session: the screen and the overview follow them, not the role.
+        // The API's decisions for a VipPartner session: the screen and the overview follow them; the role decides only
+        // whether the customer names are shown.
         capabilities: {
           canManagePartnerOnboardingFee: true,
           partnerOnboardingFeeAttributesToCaller,
@@ -371,6 +381,16 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
       const charged = customerItem(page, CUSTOMERS.customers[0].address);
       await expect(charged.getByText('CHF 400 on transaction 92101 (25.11.2026)', { exact: true })).toBeVisible();
       await expect(customerItem(page, CUSTOMERS.customers[2].address).getByText('Not assigned')).toBeVisible();
+      // The names the API sent stand in the collapsed row below the address; a customer without them shows none.
+      await expect(charged.getByTestId('partner-customer-name').locator('p')).toHaveText([
+        'Ada Example',
+        'Example Trading AG',
+      ]);
+      const names = (index: number) =>
+        customerItem(page, CUSTOMERS.customers[index].address).getByTestId('partner-customer-name');
+      await expect(names(1)).toHaveText('Max Mustermann-Beispielhausen');
+      await expect(names(2)).toHaveCount(0);
+      await expect(names(3)).toHaveText('Synthetische Beispiel Holding und Beteiligungsverwaltungsgesellschaft AG');
       await expect(page.getByText('The onboarding fee was charged 2 times.', { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Show more', exact: true })).toBeVisible();
       // The table and the cards are one list: every customer once, whatever the width.

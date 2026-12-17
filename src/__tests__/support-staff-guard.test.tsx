@@ -1,6 +1,7 @@
 // Unit tests for every exported guard in guard.hook.ts: allowed roles stay put, foreign roles
 // and logged-out sessions navigate to the redirect path. usePartnerOnboardingFeeGuard follows the
-// API's canManagePartnerOnboardingFee capability instead of a role. useDebugQueryGuard is pinned against the API's
+// API's canManagePartnerOnboardingFee capability instead of a role, also for the VipPartner role of the dashboard
+// (src/util/vip-partner-role.util.ts). useDebugQueryGuard is pinned against the API's
 // RoleGuard(UserRole.DEBUG) hierarchy (Debug, Support, Compliance, Admin, SuperAdmin). useSupportStaffGuard is pinned against
 // SUPPORT_DASHBOARD_ROLES by asserting MARKETING is rejected while ADMIN/COMPLIANCE/SUPPORT pass.
 
@@ -416,6 +417,45 @@ describe('guard.hook', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
 
       await answer(1, withCapability(true, false));
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    // VipPartner is the role of this dashboard, but the guard still follows the API alone: the role opens nothing the
+    // API does not grant, and the legacy Partner loses the page once the API stops granting it the capability.
+    it('keeps a VipPartner the API grants the capability, and sends one away the API refuses it', async () => {
+      mockSession = { role: 'VipPartner', address: '0xv' };
+      const view = renderPartnerGuard('/denied');
+      await answer(0, withCapability(true));
+      expect(mockNavigate).not.toHaveBeenCalled();
+      view.unmount();
+
+      renderPartnerGuard('/denied');
+      await answer(1, withCapability(false));
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { replace: true });
+    });
+
+    it('redirects after a switch from a VipPartner to a legacy Partner the API refuses the capability', async () => {
+      mockSession = { role: 'VipPartner', address: '0xv' };
+      const view = renderPartnerGuard('/denied');
+      await answer(0, withCapability(true));
+
+      mockSession = { role: UserRole.PARTNER, address: '0xp' };
+      view.rerender();
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      await answer(1, withCapability(false));
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { replace: true });
+    });
+
+    it('does not redirect after a switch from a legacy Partner to a VipPartner the API grants the capability', async () => {
+      mockSession = { role: UserRole.PARTNER, address: '0xp' };
+      const view = renderPartnerGuard('/denied');
+
+      mockSession = { role: 'VipPartner', address: '0xv' };
+      view.rerender();
+      // The Partner's refusal comes late, for a session left behind: it must not send the VipPartner away.
+      await answer(0, withCapability(false));
+      await answer(1, withCapability(true));
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 

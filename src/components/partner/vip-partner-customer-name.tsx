@@ -8,17 +8,18 @@ function present(value?: string): string | undefined {
 }
 
 // The person's name: first name and surname as far as the API sent them.
-export function partnerCustomerPersonName(
+export function vipPartnerCustomerPersonName(
   customer: Pick<PartnerCustomer, 'firstname' | 'surname'>,
 ): string | undefined {
   const parts = [present(customer.firstname), present(customer.surname)].filter(Boolean);
   return parts.length ? parts.join(' ') : undefined;
 }
 
-// The name and organization of a customer, shown in its row below the wallet address. The API decides whether it sends
-// them; a missing value is left out, and without both nothing is rendered. Long names wrap inside the cell.
-export function PartnerCustomerName({ customer }: { customer: PartnerCustomer }): JSX.Element | null {
-  const name = partnerCustomerPersonName(customer);
+// The name and organization of a customer in the VipPartner dashboard, shown in its collapsed row below the wallet
+// address. The API decides whether it sends them; the overview renders this only for a VipPartner session. A missing
+// value is left out, and without both nothing is rendered. Long names wrap inside the cell.
+export function VipPartnerCustomerName({ customer }: { customer: PartnerCustomer }): JSX.Element | null {
+  const name = vipPartnerCustomerPersonName(customer);
   const organization = present(customer.organizationName);
   if (!name && !organization) return null;
 
