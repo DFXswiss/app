@@ -275,12 +275,14 @@ export default function ConnectPasskey(
   useEffect(() => {
     if (paymentTxid !== undefined && paymentTxid !== txid) setPaymentTxid(undefined);
   }, [paymentTxid, txid]);
-  // The Passkey tile of /login asked for the passkey sign-in (passkey-login-start.ts). Read once, on /wallet only, and
-  // taken out of the history entry at once, as the payment hand-off above: a reload, Back or Forward and every new start
-  // of this screen (Cancel) find no request. It is the one start of an automatic passkey prompt of this screen: where the
-  // login card would show, the prompt opens instead (loginCardStart below). Another way to ask for it (a property of this
-  // screen) sets this same initial value and needs no start of its own. An e-mail account of this tab keeps its e-mail
-  // step (owner decision of 2026-12-15): no prompt then.
+  // The Passkey tile of /login asked for the passkey sign-in (passkey-login-start.ts, switch walletPasskeyTilePrompt).
+  // Read once when this screen mounts, on /wallet only, and taken out of the history entry by the effect of its first
+  // render, as the payment hand-off above. That render still waits for the platform check, so the request is gone before
+  // any prompt can start: a later reload, Back or Forward and every new start of this screen (Cancel) find none. It is
+  // the one start of an automatic passkey prompt of this screen: where the login card would show, the prompt opens
+  // instead (loginCardStart below). Another way to ask for it (a property of this screen) sets this same initial value
+  // and needs no start of its own. With an e-mail account of this tab there is no prompt: its e-mail step shows when
+  // wallet-api offers the e-mail sign-in (owner decision of 2026-12-15), otherwise the login card.
   const loginStartAsked = useRef(location.pathname === WALLET_ROOT && asksPasskeyLogin(location.state));
   const [loginStart, setLoginStart] = useState(() => loginStartAsked.current && lastEmailAccountOfTab() === undefined);
   useEffect(() => {
@@ -925,10 +927,11 @@ export default function ConnectPasskey(
     );
   }
 
-  // The requested passkey prompt (loginStart above) starts once, from the place of the login card: only after the
-  // restore of a kept session, the platform check and every other view of the sign-in had their turn. Starting it
-  // consumes the request, so a dismissed, cancelled or failed prompt that returns to the login card never opens a second
-  // one (a second call in the same commit, as under StrictMode, finds the ceremony running: run()). The first settled
+  // The requested passkey prompt (loginStart above) starts once, from the place of the login card: only once the
+  // restore of a kept session and the platform check are over and no other view of the sign-in shows. Starting it
+  // consumes the request, so after a dismissed, cancelled or failed prompt no second one opens by itself, also not on a
+  // later return to the login card (a second call in the same commit, as under StrictMode, finds the ceremony running:
+  // run()). The first settled
   // view that is not the login card (the open wallet, the offline view, the password or e-mail step, another tab, a
   // platform the wallet cannot use) ends the request without a prompt, so a later return to the login card (Back, Cancel
   // of the password step) opens none either. The login card starts it in the effect of its place (StartOnShow), which
@@ -1472,8 +1475,8 @@ export default function ConnectPasskey(
     );
   }
 
-  // The Passkey tile of /login asked for the prompt: the preparing view takes the place of the login card, which never
-  // shows meanwhile, and the prompt opens from here at once (loginCardStart).
+  // The Passkey tile of /login asked for the prompt: the preparing view takes the place of the login card, which does
+  // not render meanwhile, and the effect of this view starts the prompt (loginCardStart).
   if (loginStart) return preparing(true, loginCardStart);
 
   return (

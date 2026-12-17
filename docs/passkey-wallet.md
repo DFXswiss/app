@@ -2,13 +2,20 @@
 
 ## Wallet öffnen
 
-Wähle in der Login-Karte von DFX **Passkey**: Die Passkey-Abfrage deines Geräts (Touch ID, Face ID oder dein
-Passwortmanager) öffnet sich sofort, ohne weiteren Klick. Dahinter steht die Wallet mit **Deine Anmeldung wird
-vorbereitet…** und **Abbrechen**; nach deiner Bestätigung ist die Wallet offen. Ist die Wallet in diesem Tab schon
-offen oder öffnet sie sich beim Laden von selbst, fragt sie nicht. Öffnest du die Wallet direkt über `/wallet`, über die
-Wallet-Kachel der Startseite, den Menüpunkt Wallet oder **DFX Bitcoin Wallet** der Wallet-Auswahl, zeigt sie zuerst ihre
-Anmeldekarte mit **Log in**; dasselbe gilt nach **Abbrechen**, nach dem Neuladen und mit **Zurück** oder **Vorwärts** im
-Browser: Von selbst öffnet sich die Passkey-Abfrage nur direkt nach dem Klick auf **Passkey**, und nur einmal.
+Wähle in der Login-Karte von DFX **Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
+
+Mit dem Schalter `walletPasskeyTilePrompt` (sein Wert je Umgebung steht in `src/config/features/`) öffnet die Wallet
+nach dem Klick auf **Passkey** die Passkey-Abfrage deines Geräts (Touch ID, Face ID oder dein Passwortmanager) selbst,
+ohne weiteren Klick auf **Log in**. Dahinter steht **Preparing your login…** mit **Cancel**; nach deiner Bestätigung ist
+die Wallet offen. Keine Abfrage öffnet sich von selbst, wenn die Wallet in diesem Tab schon offen ist oder sich beim
+Laden von selbst öffnet, wenn sie nach dem Passwort fragt, offline ihren letzten Stand zeigt, in einem anderen Tab offen
+ist, dieser Browser oder dieses Gerät keinen Passkey kann, oder wenn dieser Tab zuletzt eine Wallet mit E-Mail und
+Passwort offen hatte (dann erscheint deren Anmeldeschritt, oder die Anmeldekarte, wenn die Anmeldung mit E-Mail gerade
+nicht angeboten wird). Lehnst du die Abfrage ab, erscheint die Auswahl **Do you already have a DFX wallet?**, mit
+**Back** oben links kommst du zur Anmeldekarte. Mit **Cancel** zeigt die Wallet ihre Anmeldekarte. Eine zweite Abfrage
+öffnet sich in keinem dieser Fälle von selbst, auch nicht nach dem Neuladen oder mit **Zurück** und **Vorwärts** im
+Browser, sobald die Wallet-Seite geladen war. Ohne den Schalter, und über `/wallet`, die Wallet-Kachel der Startseite,
+den Menüpunkt Wallet oder **DFX Bitcoin Wallet** der Wallet-Auswahl, zeigt die Wallet ihre Anmeldekarte mit **Log in**.
 
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in

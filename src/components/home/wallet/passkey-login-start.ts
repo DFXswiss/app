@@ -1,11 +1,36 @@
-// The one-time hand-off of the Passkey tile of /login to the wallet (product owner order of 2026-12-17): that click is
-// the choice of the passkey sign-in, so /wallet opens the passkey prompt at once instead of its login card and Log in.
-// It travels in the history state of the navigation, never in the URL, so no link of another site, no bookmark and no
-// typed /wallet can open a passkey prompt; ConnectPasskey reads it once and takes it out of the history entry at once,
-// so a reload, Back or Forward never opens the prompt again.
+import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
+
+// The one-time hand-off of the Passkey tile of /login to the wallet (product owner order of 2026-12-17; switch
+// `walletPasskeyTilePrompt`): that click is the choice of the passkey sign-in, so /wallet opens the passkey prompt
+// itself instead of waiting for Log in on its login card. It travels in the history state of the navigation, never in
+// the URL, so no link of another site, no bookmark and no typed /wallet can open a passkey prompt. ConnectPasskey reads
+// it once when it mounts on /wallet and takes it out of the history entry in the same commit, before any prompt can
+// start. A reload, Back or Forward after that finds no request. One that comes earlier, while the wallet screen is
+// still loading (its code, the session), keeps the request in the history entry; the prompt then opens once after it,
+// since none had opened before.
 export const PASSKEY_LOGIN_START = { passkeyLogin: true } as const;
 
-// Whether a history state is the hand-off of the Passkey tile: only the exact flag counts, nothing else in the state.
+// Whether a history state is the hand-off of the Passkey tile: its flag `passkeyLogin` is exactly true. Other keys of the
+// state are ignored.
 export function asksPasskeyLogin(state: unknown): boolean {
   return state != null && typeof state === 'object' && (state as { passkeyLogin?: unknown }).passkeyLogin === true;
+}
+
+declare global {
+  interface Window {
+    __dfxWalletPasskeyTilePromptOff?: boolean;
+  }
+}
+
+// Whether the switch `walletPasskeyTilePrompt` is on. Off, the tile opens /wallet without the hand-off, as before: the
+// login card with its Log in. `window.__dfxWalletPasskeyTilePromptOff` switches it off at runtime, never on: it is read
+// only in a development build and in a build of the test switch set (test.json), which no deploy builds, so a
+// full-stack case can run the app as a build with the switch off has it.
+export function passkeyTilePromptOn(
+  nodeEnv: string | undefined = process.env.NODE_ENV,
+  environment: string = FEATURE_ENVIRONMENT,
+): boolean {
+  if (!FeatureFlags.walletPasskeyTilePrompt) return false;
+  const overridable = nodeEnv !== 'production' || environment === 'test';
+  return !(overridable && window.__dfxWalletPasskeyTilePromptOff === true);
 }

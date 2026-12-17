@@ -222,8 +222,9 @@ test.describe('Login wallet selection', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible();
   });
 
-  // Product owner order of 2026-12-17: the click is the choice of the passkey sign-in, so /wallet opens its prompt at
-  // once instead of its login card (passkey-login.spec.ts, "the Passkey tile of /login", follows it to the open wallet).
+  // Product owner order of 2026-12-17, switch walletPasskeyTilePrompt (on in test.json): the click is the choice of the
+  // passkey sign-in, so /wallet opens its prompt instead of its login card (passkey-login.spec.ts, "the Passkey tile of
+  // /login", follows it to the open wallet).
   test('opens the passkey prompt on /wallet from the Passkey tile of /login and keeps the query', async ({ page }) => {
     await stubPasskeyPlatform(page);
     await installRoutes(page);

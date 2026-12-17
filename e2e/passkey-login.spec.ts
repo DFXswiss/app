@@ -134,7 +134,8 @@ test.describe('Passkey login', () => {
     }
   });
 
-  // The login card of /wallet opened directly; the Passkey tile of /login opens the prompt instead (below).
+  // The login card of /wallet opened directly; with walletPasskeyTilePrompt the Passkey tile of /login has the wallet
+  // open the prompt instead (below).
   test('opens registration and login when this browser can use passkeys', async ({ page }) => {
     await stubPasskeyPlatform(page, true);
     await installLoginRoutes(page);
@@ -187,7 +188,8 @@ test.describe('Passkey login', () => {
     await expect(page).toHaveScreenshot('passkey-login-preparing.png', { fullPage: true });
   });
 
-  // The Passkey tile of /login starts the ceremony itself: this view follows the click without a Log in.
+  // With walletPasskeyTilePrompt (on in test.json) the Passkey tile of /login has the wallet start the ceremony itself:
+  // this view follows the click without a Log in.
   test('shows the preparing card with Cancel while the login ceremony runs', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await stubPasskeyPlatform(page, true);
@@ -1158,12 +1160,14 @@ test.describe('Passkey login', () => {
   });
 });
 
-// Product owner order of 2026-12-17: a click on the Passkey tile of /login opens the passkey prompt at once; the wallet's
-// login card and its Log in never show in between. With the in-page authenticator of the shots: no real user activation,
-// no Safari, no Touch ID, no signature wallet-api would accept. No screenshot: both views have their baselines already
+// Product owner order of 2026-12-17, switch walletPasskeyTilePrompt (on in the test switch set test.json): a click on the
+// Passkey tile of /login has /wallet open the passkey prompt without a click on Log in; the wallet's login card does not
+// render in between. The login card with Log in is the end state that shows no request is left: while one waits, the
+// preparing view stands in its place. With the in-page authenticator of the shots: no real user activation, no Safari,
+// no Touch ID, no signature wallet-api would accept. No screenshot: both views have their baselines already
 // (passkey-login-preparing-ceremony.png above, the open wallet in passkey-wallet.spec.ts).
 test.describe('the Passkey tile of /login', () => {
-  test('opens the wallet without another click, and the login card never shows', async ({ page }) => {
+  test('opens the wallet without another click, and the login card is not added in between', async ({ page }) => {
     await openDeskFromTile(page, 'unlocked');
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe('/wallet');
@@ -1183,8 +1187,7 @@ test.describe('the Passkey tile of /login', () => {
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
-    // the wallet started over on /wallet: no second prompt of its own
-    await page.waitForTimeout(500);
+    // the wallet started over on /wallet, on its login card: no request is left, and no second prompt opened
     expect(await passkeyPromptsOfTab(page)).toBe(1);
   });
 
@@ -1201,7 +1204,6 @@ test.describe('the Passkey tile of /login', () => {
     await page.reload();
     await waitForPlatform(page);
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-    await page.waitForTimeout(500);
     expect(await passkeyPromptsOfTab(page)).toBe(1);
 
     await page.goBack();
@@ -1210,7 +1212,6 @@ test.describe('the Passkey tile of /login', () => {
     await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
     await waitForPlatform(page);
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-    await page.waitForTimeout(500);
     expect(await passkeyPromptsOfTab(page)).toBe(1);
   });
 });

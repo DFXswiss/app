@@ -285,14 +285,16 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-four runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+five runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
 outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
 gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them; and
 `window.__dfxWalletPasskeyOnOpenOff` (`passkeyOnOpen` in `src/components/home/wallet/passkey-opening.ts`) switches
-`walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off.
+`walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off;
+and `window.__dfxWalletPasskeyTilePromptOff` (`passkeyTilePromptOn` in
+`src/components/home/wallet/passkey-login-start.ts`) switches `walletPasskeyTilePrompt` off under the same condition.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
@@ -330,6 +332,19 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 - `walletCreateOnError`: when it is off, the error card of a failed passkey login shows only "Try again", without
   "Create a new wallet" under it; the button opens the existing welcome step and has no route and no backend request
   of its own, and `src/__tests__/connect-passkey.test.tsx` tests both positions.
+- `walletPasskeyTilePrompt` (product owner order of 2026-12-17): when it is on, a click on the Passkey tile of `/login`
+  hands `/wallet` a one-time request in the history state, never in the URL, and the wallet opens the passkey prompt
+  itself where its login card would show, behind it the preparing view with Cancel (`handleNext` of
+  `src/screens/home.screen.tsx`, `src/components/home/wallet/passkey-login-start.ts`). The wallet reads the request
+  once and takes it out of the history entry before a prompt can start; every other view of the sign-in (an open or
+  restored wallet, the password step, an e-mail account of this tab, the offline view, another tab, the platform views)
+  ends it without a prompt. A reload, Back or Forward before the wallet screen mounted (its code or the session still
+  loading) keeps the request, and the prompt then opens once after it. When the switch is off, the tile is a plain link
+  to `/wallet` as before: the login card with Log in. It has no route, menu entry or backend request of its own; the
+  other three entry points never carry the request. `src/__tests__/home-screen.test.tsx` and
+  `src/__tests__/passkey-login-start.test.ts` test both positions, `src/__tests__/connect-passkey.test.tsx` the wallet's
+  side of the request, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs the tile in the position of the test
+  switch set and off (with `window.__dfxWalletPasskeyTilePromptOff`).
 - `debugQuery`: when it is off, the route `/support/debug` answers 404 like an unknown path (`featureRoute` in
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
@@ -641,11 +656,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   that flag (the DFX Wallet tile also on the Develop, Staging and local hosts). In a frame of another site, the widget
   and the React library they never show, in either position. It has no route and no backend request of its own: the
   entries are links to `/wallet`, which every position opens, and what the wallet offers there follows its own
-  switches. The login tile signs in to no DFX account itself (the wallet signs in when it needs one). Its click is the
-  choice of the passkey sign-in, so it hands `/wallet` a one-time request in the history state, never in the URL, and
-  the wallet opens the passkey prompt at once instead of its login card (product owner order of 2026-12-17,
-  `src/components/home/wallet/passkey-login-start.ts`): once, only where the login card would show, and never after a
-  reload, Back, Forward or Cancel; the other three entries show the login card. With an
+  switches. The login tile signs in to no DFX account itself (the wallet signs in when it needs one); with the switch
+  `walletPasskeyTilePrompt` (above) its click asks the wallet to open the passkey prompt itself. With an
   integrator's return (`redirect-uri`) none of the four entries shows, in either position, since the wallet never
   returns there (`src/__tests__/home-screen.test.tsx`, `src/__tests__/navigation.test.tsx`). `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
   `src/__tests__/wallet-ungated.test.tsx` test both positions, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs

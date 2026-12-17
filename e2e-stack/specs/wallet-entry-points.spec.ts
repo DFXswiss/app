@@ -7,11 +7,14 @@
  *
  * Every case runs in both positions of the switch. Real tests: the real frontend (built with the test switch set
  * test.json, where the switch is on), front-api, wallet-api with its own Postgres and a Chromium virtual authenticator
- * with the PRF extension (fixtures/passkey-wallet.ts). Each case starts where a visitor starts, uses the entry point
- * the visitor has in that position and creates a wallet from there with a real WebAuthn ceremony; the outcome is
- * checked on the screen and in wallet-api's table of passkeys. The position off is switched off by each case itself
- * with the runtime override `window.__dfxWalletEntryPointsOff`, which only a development build and a build of the test
- * switch set read (src/hooks/feature-flag.hook.ts).
+ * with the PRF extension (fixtures/passkey-wallet.ts). Each case starts where a visitor starts and uses the entry point
+ * the visitor has in that position; most create a wallet from there with a real WebAuthn ceremony, checked on the
+ * screen and in wallet-api's table of passkeys. The case of the returning customer creates its wallet on /wallet opened
+ * directly first and then signs in again through the passkey tile of /login. The position off is switched off by each
+ * case itself with the runtime override `window.__dfxWalletEntryPointsOff`, which only a development build and a build
+ * of the test switch set read (src/hooks/feature-flag.hook.ts). The passkey tile cases follow the switch
+ * `walletPasskeyTilePrompt` as the test switch set holds it, and one case switches it off with
+ * `window.__dfxWalletPasskeyTilePromptOff` (src/components/home/wallet/passkey-login-start.ts) in the same way.
  *
  * Owns no route: /, /login, /login/wallet and /wallet are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -92,6 +95,21 @@ async function loginCardShown(page: Page): Promise<boolean> {
   return page.evaluate(() => (window as unknown as { __loginCardShown?: boolean }).__loginCardShown === true);
 }
 
+/** Whether the test switch set has the passkey tile of /login ask /wallet for the prompt (`walletPasskeyTilePrompt`). */
+function tilePromptOn(): boolean {
+  return testSwitch('walletPasskeyTilePrompt');
+}
+
+/** The passkey tile of /login clicked, and the login form of /wallet it opens without the prompt request. */
+async function openLoginTile(page: Page, position: Position): Promise<void> {
+  await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
+  await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20000 });
+  await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+  await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+  expect(new URL(page.url()).searchParams.get('feature')).toBe(position.on ? null : 'Passkey');
+  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
+}
+
 /** Creates a wallet from the passkey login form the entry point opened, and checks it in wallet-api. */
 async function createWalletHere(
   page: Page,
@@ -162,16 +180,22 @@ test.describe('Passkey wallet entry points', () => {
         });
       }
 
-      // Product owner order of 2026-12-17: the click is the choice of the passkey sign-in, so /wallet opens the passkey
-      // prompt at once, without its login card and Log in. This device holds no passkey of the site yet: the virtual
-      // authenticator refuses the prompt, the choice shows without a click, and the visitor creates a wallet from it.
-      test('the passkey login tile of /login opens the passkey prompt on /wallet at once and a wallet is created there', async ({
+      // Product owner order of 2026-12-17, switch walletPasskeyTilePrompt as the test switch set holds it: on, the click
+      // is the choice of the passkey sign-in, so /wallet opens the passkey prompt without its login card and Log in.
+      // This device holds no passkey of the site yet: the virtual authenticator refuses the prompt, the choice shows
+      // without a click, and the visitor creates a wallet from it. Off, the login card shows and its Log in leads there.
+      test('the passkey login tile of /login opens /wallet as walletPasskeyTilePrompt says and a wallet is created there', async ({
         page,
       }) => {
         test.setTimeout(120000);
         await setPosition(page, position);
         const device = await installPrfAuthenticator(page);
         await watchLoginCard(page);
+        if (!tilePromptOn()) {
+          await openLoginTile(page, position);
+          await createWalletHere(page, device);
+          return;
+        }
 
         await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
         await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20000 });
@@ -197,9 +221,10 @@ test.describe('Passkey wallet entry points', () => {
         expect(account?.revoked_at).toBeNull();
       });
 
-      // A returning customer (PW-LG-005): the passkey of the site is on the device, so the prompt the tile opens signs
-      // in at once and the wallet opens, without a second click.
-      test('the passkey login tile of /login opens the wallet of a returning customer without another click', async ({
+      // A returning customer (PW-LG-005), switch walletPasskeyTilePrompt as the test switch set holds it. The wallet is
+      // created first on /wallet opened directly, then closed (Use another passkey). On, the prompt the tile asks for
+      // signs in and the wallet opens without another click; off, the login card's Log in does it.
+      test('the passkey login tile of /login opens the wallet of a returning customer as walletPasskeyTilePrompt says', async ({
         page,
       }) => {
         test.setTimeout(150000);
@@ -212,6 +237,13 @@ test.describe('Passkey wallet entry points', () => {
 
         await watchLoginCard(page);
         const signIns = countPasskeySignIns(page);
+        if (!tilePromptOn()) {
+          await openLoginTile(page, position);
+          await page.getByRole('button', { name: 'Log in' }).click();
+          await expectDesk(page);
+          expect(signIns(), 'one passkey prompt, opened by Log in').toBe(1);
+          return;
+        }
         await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
         await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20000 });
         await page.locator('[data-dfx-tile="login-with-passkey"]').click();
@@ -219,6 +251,24 @@ test.describe('Passkey wallet entry points', () => {
         expect(normPath(new URL(page.url()).pathname)).toBe('/wallet');
         expect(signIns(), 'one passkey prompt, opened by the tile').toBe(1);
         expect(await loginCardShown(page), 'the login card never showed between the click and the prompt').toBe(false);
+      });
+
+      // PW-LG-020: the switch walletPasskeyTilePrompt off, by its runtime override, as a build with the switch off has it:
+      // the tile is a plain link to /wallet, whose login card asks for Log in before any prompt.
+      test('with walletPasskeyTilePrompt off the passkey login tile of /login opens the login form of /wallet and a wallet is created there', async ({
+        page,
+      }) => {
+        test.setTimeout(120000);
+        await setPosition(page, position);
+        await page.addInitScript(() => {
+          (window as unknown as { __dfxWalletPasskeyTilePromptOff?: boolean }).__dfxWalletPasskeyTilePromptOff = true;
+        });
+        const device = await installPrfAuthenticator(page);
+        const signIns = countPasskeySignIns(page);
+
+        await openLoginTile(page, position);
+        expect(signIns(), 'no passkey prompt before Log in').toBe(0);
+        await createWalletHere(page, device);
       });
 
       test('an integrator visit with a redirect-uri offers no entry into the passkey wallet', async ({ page }) => {

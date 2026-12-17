@@ -177,9 +177,10 @@ export async function waitForPlatform(page: Page): Promise<void> {
   );
 }
 
-// The wallet's own login card: /wallet opened directly, as a link, the home Wallet tile or a reload do. The Passkey tile
-// of /login opens the passkey prompt at once instead (product owner order of 2026-12-17); the cases of that way in are
-// in passkey-login.spec.ts, "the Passkey tile of /login".
+// The wallet's own login card: /wallet opened directly, as a link or the home Wallet tile does. With the switch
+// walletPasskeyTilePrompt (on in test.json) the Passkey tile of /login has the wallet open the passkey prompt instead
+// (product owner order of 2026-12-17); the cases of that way in are in passkey-login.spec.ts, "the Passkey tile of
+// /login".
 export async function openWalletLogin(page: Page, query = ''): Promise<void> {
   await page.goto(`/wallet?feature=Passkey&lang=en${query}`);
 }
@@ -449,8 +450,9 @@ export async function loginCardShown(page: Page): Promise<boolean> {
   return page.evaluate(() => (window as unknown as { __loginCardShown?: boolean }).__loginCardShown === true);
 }
 
-// The way in of the Passkey tile of /login (product owner order of 2026-12-17): the click opens /wallet, whose passkey
-// prompt opens at once, without the login card and its Log in. `held`: the prompt stays open (no answer of the device).
+// The way in of the Passkey tile of /login with walletPasskeyTilePrompt (product owner order of 2026-12-17): the click
+// opens /wallet, which opens the passkey prompt without its login card and Log in. `held`: the prompt stays open (no
+// answer of the device).
 // The in-page authenticator proves no real user activation, no Safari and no Touch ID.
 export async function openDeskFromTile(page: Page, mode: 'unlocked' | 'held', dismissFirstGet = false): Promise<void> {
   if (mode === 'held') {

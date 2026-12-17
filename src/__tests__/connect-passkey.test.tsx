@@ -4246,9 +4246,10 @@ describe('ConnectPasskey offline after a reload', () => {
   });
 });
 
-// Product owner order of 2026-12-17: the Passkey tile of /login opens /wallet with the request of the passkey sign-in in
-// its history state (passkey-login-start.ts). The prompt opens at once, once, from the place of the login card; the card
-// never shows meanwhile, and every other view of the sign-in stays as it was, without a prompt.
+// Product owner order of 2026-12-17 (switch walletPasskeyTilePrompt, which the tile reads: home-screen.test.tsx): the
+// Passkey tile of /login opens /wallet with the request of the passkey sign-in in its history state
+// (passkey-login-start.ts). The prompt opens once, from the place of the login card, without a click; the card does not
+// render meanwhile, and the other views of the sign-in these cases name stay as they were, without a prompt.
 describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked for', () => {
   const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
   const configured = { password: FeatureFlags.passwordWallet, offlineView: FeatureFlags.walletOfflineView };
@@ -4367,10 +4368,11 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     card.stop();
   });
 
-  it('takes the request out of the history entry at once: a reload, Back or Forward show the login card', async () => {
+  it('takes the request out of the history entry before the prompt starts: a later reload, Back or Forward show the login card', async () => {
     const first = await renderReady();
     expect(mockNavigate).toHaveBeenCalledWith('/wallet', { replace: true, state: null });
     expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate.mock.invocationCallOrder[0]).toBeLessThan(mockLogin.mock.invocationCallOrder[0]);
     expect(mockState).toBeNull();
     first.unmount();
 
@@ -4379,6 +4381,18 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(mockLogin).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
     expect(mockNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  // A reload while the platform check or the restore still runs: the first render took the request out already, so the
+  // page after the reload opens no prompt, and there is never more than one.
+  it('opens no prompt after a reload that comes while the platform check still runs', async () => {
+    renderPasskey().unmount();
+    expect(mockState).toBeNull();
+    expect(mockLogin).not.toHaveBeenCalled();
+
+    await renderReady();
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
   });
 
   it('opens the prompt once also under StrictMode', async () => {
@@ -4400,7 +4414,7 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(preparingStatus()).toBeDefined();
   });
 
-  it('opens the prompt at once without a restore while the switch walletReload is off', async () => {
+  it('opens the prompt without a restore while the switch walletReload is off', async () => {
     FeatureFlags.walletReload = false;
     const card = watchLoginCard();
     await renderReady();
@@ -4518,6 +4532,8 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     rememberEmailAccount({ address: 'customer@example.com' });
     await renderReady();
     expect(mockLogin).not.toHaveBeenCalled();
+    // wallet-api offers no e-mail sign-in here, so the login card shows instead of the e-mail step
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
     expect(mockNavigate).toHaveBeenCalledWith('/wallet', { replace: true, state: null });
   });
 
