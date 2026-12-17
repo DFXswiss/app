@@ -637,8 +637,10 @@ export default function PasskeyTxDetail({
   const sale = view.status === 'found' ? pageSale(view.row, view.payment) : undefined;
   // A child of this wallet already pays for the incoming transaction: its state says enough (its outputs are spent by
   // that child, so wallet-api's OutputAlreadySpent would read as if the amount had been sent elsewhere). The reason shows
-  // only while no version is in a block and on no cancelling replacement, which says what it is itself; a faster version
-  // stands for its payment, `payment`.
+  // only while no version is in a block, on no cancelling replacement, which says what it is itself, and not while a
+  // cancellation of the payment waits or is done: its note says what happens (a payment the network refused while its
+  // cancellation waits carries SpeedUpNotPossible, which has a sentence); a faster version stands for its payment,
+  // `payment`.
   const speedUpReason =
     row && !settled && !speedUpOffer && !cancelling && !child && !(payment && isCancellationRow(payment))
       ? speedUpReasonText(payment ? payment.speedUp : row.speedUp)

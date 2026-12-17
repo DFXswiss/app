@@ -3416,6 +3416,42 @@ describe('the states of a speed-up on the transaction page', () => {
     }
   });
 
+  // The broadcaster sends a payment again once it left the mempool, also while its cancellation is still queued, and
+  // ends it `rejected` when the node refuses it (outgoing-store sendNext). wallet-api then answers SpeedUpNotPossible
+  // before CancelPending (speedUpRefusal checks the status first), a reason with a sentence of its own: the cancellation
+  // on its way says what happens, so the page shows no reason next to it.
+  it('shows no reason for a payment the network refused while its cancellation waits', async () => {
+    for (const cancelStatus of ['queued', 'broadcast'] as const) {
+      mockReceiveAccount.mockResolvedValue(
+        account(
+          [outRow(P, false)],
+          [
+            payment({
+              status: 'rejected',
+              cancellable: false,
+              cancellation: { txid: 'c'.repeat(64), state: 'pending', fee: 2_000, refund: 56_000, reason: null },
+              speedUp: { possible: false, reason: 'SpeedUpNotPossible' },
+            }),
+            payment({
+              txid: 'c'.repeat(64),
+              status: cancelStatus,
+              replacesTxid: P,
+              replacementKind: 'cancel',
+              fee: 2_000,
+              currentTxid: 'c'.repeat(64),
+            }),
+          ],
+        ),
+      );
+      const view = await renderPage(P);
+      expect(screen.getByTestId('passkey-cancel-txs')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+      expect(screen.queryByText(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
   // A page opened by the id of a faster version that is neither the live nor the winning one (only by a typed address)
   // shows the payment itself: every figure from one version.
   it('shows one version on the page of a faster version that neither waits as the live one nor won', async () => {
