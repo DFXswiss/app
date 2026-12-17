@@ -41,6 +41,8 @@ const COLLECTION_IBAN_TOGGLE_PAYMENT_INFOS = {
   remittanceInfo: 'A1B2-C3D4-E5F6',
   sepaInstant: false,
   isPersonalIban: true,
+  // the collection account the API names next to the personal IBAN (the app holds no IBAN of its own)
+  collectionAccount: { iban: 'LI75088110105923K000E', bic: 'BFRILI22XXX', bank: 'Bank Frick', sepaInstant: false },
 };
 
 test.describe('Buy Process - UI Flow', () => {
@@ -546,9 +548,8 @@ test.describe('Buy Process - UI Flow', () => {
     await expect(paymentDetails).toHaveScreenshot('buy-chf-collection-iban-qr-fail-closed.png');
   });
 
-  // GBP is outside FRICK_CURRENCIES (EUR, CHF, USD), so the mismatch hint still names only EUR
-  // and CHF, and the request carries no provider. These tests use GBP rather than the hidden-USD
-  // state (USD is in the Frick set and only hidden when the active fiat list omits it). Fully
+  // The fiat list offers a personal IBAN for EUR and CHF only (personalIbanAvailable), so the
+  // mismatch hint names only EUR and CHF for GBP, and the request carries no provider. Fully
   // static quote, no upstream forwarding, same reasoning as the collection-IBAN toggle test
   // above: independent of local KYC state, price rules and Bank Frick issuance.
   test('shows the updated mismatch hint for a non-Frick currency', async ({ page, request }) => {

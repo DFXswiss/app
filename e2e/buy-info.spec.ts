@@ -13,9 +13,8 @@ test.describe('Buy Info - UI Flow', () => {
     return auth.token;
   }
 
-  // GBP is outside FRICK_CURRENCIES (EUR, CHF, USD), so the mismatch hint still names only EUR
-  // and CHF, and the request carries no provider. These tests use GBP rather than the hidden-USD
-  // state (USD is in the Frick set and only hidden when the active fiat list omits it). Fully
+  // The fiat list offers a personal IBAN for EUR and CHF only (personalIbanAvailable), so the
+  // mismatch hint names only EUR and CHF for GBP, and the request carries no provider. Fully
   // static quote, no upstream forwarding: independent of local KYC state, price rules and Bank
   // Frick issuance.
   test('shows the updated mismatch hint for a non-Frick currency', async ({ page, request }) => {
@@ -37,6 +36,7 @@ test.describe('Buy Info - UI Flow', () => {
             cardSellable: false,
             instantBuyable: false,
             instantSellable: false,
+            personalIbanAvailable: true,
           },
           {
             id: 2,
@@ -47,6 +47,7 @@ test.describe('Buy Info - UI Flow', () => {
             cardSellable: false,
             instantBuyable: false,
             instantSellable: false,
+            personalIbanAvailable: true,
           },
           {
             id: 3,
@@ -57,6 +58,7 @@ test.describe('Buy Info - UI Flow', () => {
             cardSellable: false,
             instantBuyable: false,
             instantSellable: false,
+            personalIbanAvailable: false,
           },
         ],
       });

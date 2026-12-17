@@ -33,13 +33,10 @@ import italian from '../translations/languages/it.json';
 import {
   FRICK_ACCOUNT_HOLDER_NAME,
   FRICK_BANK_NAME,
-  FRICK_COLLECTION_IBANS,
-  FRICK_CURRENCIES,
   YAPEAL_BANK_NAME,
+  canRequestPersonalIban,
   deriveEffectivePersonalIbanProvider,
-  displayedFrickCurrencies,
-  getFrickCollectionIban,
-  getOfferableCollectionIban,
+  getOfferableCollectionAccount,
   getPersonalIbanErrorMessage,
   getPersonalIbanKycMessage,
   getStoredPaymentDetailErrorMessage,
@@ -52,9 +49,9 @@ import {
   isVerifiedYapealPersonalIbanResponse,
   normalizePersonalIban,
   parsePersonalIbanProvider,
+  personalIbanCurrencies,
   personalIbanMismatchSentence,
   personalIbanOnlyParams,
-  toCollectionIbanGiroCode,
   toPersonalIbanProviderRequest,
 } from '../util/personal-iban';
 
@@ -97,7 +94,7 @@ describe('deriveEffectivePersonalIbanProvider', () => {
     personalIban: undefined,
     hasYapealAlternative: true,
     isUserLoading: false,
-    kycAllowsFrick: true,
+    personalIbanAllowed: true,
     automaticFrickSuppressed: false,
   };
 
@@ -140,7 +137,7 @@ describe('deriveEffectivePersonalIbanProvider', () => {
   it.each([
     ['no Yapeal alternative', { hasYapealAlternative: false }],
     ['user still loading', { isUserLoading: true }],
-    ['KYC below threshold', { kycAllowsFrick: false }],
+    ['the API does not allow a personal IBAN', { personalIbanAllowed: false }],
     ['automatic Frick default suppressed', { automaticFrickSuppressed: true }],
   ])('omits the automatic provider when %s', (_case, override) => {
     expect(
@@ -149,197 +146,122 @@ describe('deriveEffectivePersonalIbanProvider', () => {
   });
 });
 
-describe('displayedFrickCurrencies', () => {
-  it('keeps FRICK_CURRENCIES order even when active names are unordered', () => {
-    expect(FRICK_CURRENCIES).toEqual(['EUR', 'CHF', 'USD']);
-    expect(displayedFrickCurrencies(['USD', 'CHF', 'EUR', 'GBP'])).toEqual(['EUR', 'CHF', 'USD']);
+// The currencies come from GET /fiat (personalIbanAvailable); the app keeps no list of its own.
+describe('personalIbanCurrencies', () => {
+  it('names the currencies the API offers a personal IBAN for, in the order of the list', () => {
+    expect(
+      personalIbanCurrencies([
+        { name: 'CHF', personalIbanAvailable: true },
+        { name: 'GBP', personalIbanAvailable: false },
+        { name: 'USD', personalIbanAvailable: true },
+        { name: 'EUR', personalIbanAvailable: true },
+      ]),
+    ).toEqual(['CHF', 'USD', 'EUR']);
   });
 
-  it('omits Bank Frick currencies that are absent from the active list', () => {
-    expect(displayedFrickCurrencies(['EUR', 'CHF', 'GBP'])).toEqual(['EUR', 'CHF']);
-    expect(displayedFrickCurrencies([])).toEqual([]);
-    expect(displayedFrickCurrencies(['usd'])).toEqual([]);
+  it.each([
+    ['an older API without the flag', [{ name: 'EUR' }, { name: 'CHF' }]],
+    ['a flag that is no boolean', [{ name: 'EUR', personalIbanAvailable: 'true' }]],
+    ['an entry without a name', [{ personalIbanAvailable: true }]],
+    ['an empty list', []],
+  ])('offers none for %s', (_, fiats) => {
+    expect(personalIbanCurrencies(fiats)).toEqual([]);
+  });
+
+  it.each([undefined, null])('is unknown while the list has not loaded (%s)', (fiats) => {
+    expect(personalIbanCurrencies(fiats)).toBeUndefined();
+  });
+});
+
+// The KYC part comes from /v2/user (capability canRequestPersonalIban); the app compares no KYC level.
+describe('canRequestPersonalIban', () => {
+  it('follows the capability of the API', () => {
+    expect(canRequestPersonalIban({ kyc: { level: 0 }, capabilities: { canRequestPersonalIban: true } })).toBe(true);
+    expect(canRequestPersonalIban({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: false } })).toBe(false);
+  });
+
+  it.each([
+    ['no user', undefined],
+    ['an older API without capabilities', { kyc: { level: 50 } }],
+    ['a capability that is no boolean', { capabilities: { canRequestPersonalIban: 'true' } }],
+  ])('denies it for %s', (_, user) => {
+    expect(canRequestPersonalIban(user)).toBe(false);
   });
 });
 
 describe('isPersonalIbanApplicable', () => {
-  it('returns true for EUR with bank payment', () => {
-    expect(isPersonalIbanApplicable('EUR', FiatPaymentMethod.BANK)).toBe(true);
+  const offered = ['EUR', 'CHF'];
+
+  it.each(['EUR', 'CHF'])('returns true for %s with bank payment when the API offers it', (currency) => {
+    expect(isPersonalIbanApplicable(currency, FiatPaymentMethod.BANK, offered)).toBe(true);
   });
 
-  it('returns true for CHF with bank payment', () => {
-    expect(isPersonalIbanApplicable('CHF', FiatPaymentMethod.BANK)).toBe(true);
-  });
-
-  it('returns false for CHF with a non-bank payment method', () => {
-    expect(isPersonalIbanApplicable('CHF', FiatPaymentMethod.CARD)).toBe(false);
-  });
-
-  it('returns false for USD with bank payment when the active fiat list is omitted', () => {
-    // USD is in the Bank Frick set but hidden unless the active fiat list contains it.
-    expect(isPersonalIbanApplicable('USD', FiatPaymentMethod.BANK)).toBe(false);
-  });
-
-  it('returns true for USD with bank payment when the active fiat list includes USD', () => {
+  it('returns true for USD once the API offers it', () => {
     expect(isPersonalIbanApplicable('USD', FiatPaymentMethod.BANK, ['EUR', 'CHF', 'USD'])).toBe(true);
   });
 
-  it('returns false for USD with bank payment when the active fiat list is only EUR and CHF', () => {
-    expect(isPersonalIbanApplicable('USD', FiatPaymentMethod.BANK, ['EUR', 'CHF'])).toBe(false);
-  });
-
-  it('returns false when the displayed set is empty', () => {
+  it('returns false for a currency the API does not offer', () => {
+    expect(isPersonalIbanApplicable('USD', FiatPaymentMethod.BANK, offered)).toBe(false);
     expect(isPersonalIbanApplicable('EUR', FiatPaymentMethod.BANK, [])).toBe(false);
   });
 
-  it('returns false for EUR with a non-bank payment method', () => {
-    expect(isPersonalIbanApplicable('EUR', FiatPaymentMethod.INSTANT)).toBe(false);
+  it('returns false while the offered currencies are unknown', () => {
+    expect(isPersonalIbanApplicable('EUR', FiatPaymentMethod.BANK, undefined)).toBe(false);
   });
+
+  it.each([FiatPaymentMethod.CARD, FiatPaymentMethod.INSTANT, undefined])(
+    'returns false for the payment method %s',
+    (method) => {
+      expect(isPersonalIbanApplicable('EUR', method, offered)).toBe(false);
+    },
+  );
 
   it('returns false for undefined currency', () => {
-    expect(isPersonalIbanApplicable(undefined, FiatPaymentMethod.BANK)).toBe(false);
-  });
-
-  it('returns false for undefined payment method', () => {
-    expect(isPersonalIbanApplicable('EUR', undefined)).toBe(false);
+    expect(isPersonalIbanApplicable(undefined, FiatPaymentMethod.BANK, offered)).toBe(false);
   });
 });
 
-describe('getFrickCollectionIban', () => {
-  it('returns the EUR collection IBAN for EUR', () => {
-    expect(getFrickCollectionIban('EUR')).toBe('LI75088110105923K000E');
-  });
-
-  it('returns the CHF collection IBAN for CHF', () => {
-    expect(getFrickCollectionIban('CHF')).toBe('LI32088110105923K000C');
-  });
-
-  it('returns the USD collection IBAN for USD', () => {
-    expect(getFrickCollectionIban('USD')).toBe('LI31088110105923K000U');
-  });
-
-  it('returns undefined for a currency without a configured collection IBAN', () => {
-    expect(getFrickCollectionIban('GBP')).toBeUndefined();
-  });
-
-  it('returns undefined for undefined', () => {
-    expect(getFrickCollectionIban(undefined)).toBeUndefined();
-  });
-
-  it('returns undefined for an inherited Object property name instead of resolving through the prototype chain', () => {
-    expect(getFrickCollectionIban('constructor')).toBeUndefined();
-  });
-});
-
-describe('getOfferableCollectionIban', () => {
-  const verifiedFrickBase = {
+describe('getOfferableCollectionAccount', () => {
+  const account = { iban: 'LI00000000000000K000X', bic: 'COLLBIC22', bank: 'Collection Bank', sepaInstant: true };
+  const quote = {
     isPersonalIban: true,
-    bank: FRICK_BANK_NAME,
-    name: FRICK_ACCOUNT_HOLDER_NAME,
     remittanceInfo: 'DFX-BUY-1',
+    iban: 'LI21088110102979K002E',
+    collectionAccount: account,
+    collectionPaymentRequest: 'COLLECTION-PAYLOAD',
   };
 
-  it('returns the EUR collection IBAN for a verified EUR Frick personal IBAN with remittanceInfo', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        currency: { name: 'EUR' },
-        iban: 'LI21088110102979K002E',
-      }),
-    ).toBe('LI75088110105923K000E');
+  it('offers the account and payload the API names', () => {
+    expect(getOfferableCollectionAccount(quote)).toEqual({ ...account, paymentRequest: 'COLLECTION-PAYLOAD' });
   });
 
-  it('returns the CHF collection IBAN for a verified CHF Frick personal IBAN with remittanceInfo', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        currency: { name: 'CHF' },
-        iban: 'LI35088110102979K002E',
-      }),
-    ).toBe('LI32088110105923K000C');
+  it('offers the account without a payload when the API sends none', () => {
+    expect(getOfferableCollectionAccount({ ...quote, collectionPaymentRequest: undefined })).toEqual({
+      ...account,
+      paymentRequest: undefined,
+    });
   });
 
-  it('returns undefined when the CHF IBAN given is the CHF collection account itself', () => {
+  it('reads a missing bank as unknown and a missing SEPA instant flag as false', () => {
     expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        currency: { name: 'CHF' },
-        iban: 'LI32088110105923K000C',
-      }),
-    ).toBeUndefined();
+      getOfferableCollectionAccount({ ...quote, collectionAccount: { iban: account.iban, bic: account.bic } }),
+    ).toEqual({ iban: account.iban, bic: account.bic, bank: undefined, sepaInstant: false, paymentRequest: 'COLLECTION-PAYLOAD' });
   });
 
-  it('returns the USD collection IBAN for a verified USD Frick personal IBAN with remittanceInfo', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        currency: { name: 'USD' },
-        iban: 'LI35088110102979K002E',
-      }),
-    ).toBe('LI31088110105923K000U');
-  });
-
-  it('returns undefined for a currency without a configured collection IBAN (GBP)', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        currency: { name: 'GBP' },
-        iban: 'LI35088110102979K002E',
-      }),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when the response is not a verified Bank Frick personal IBAN', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        isPersonalIban: false,
-        currency: { name: 'CHF' },
-        iban: 'LI35088110102979K002E',
-      }),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when remittanceInfo is missing', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        remittanceInfo: undefined,
-        currency: { name: 'CHF' },
-        iban: 'LI35088110102979K002E',
-      }),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when iban is missing', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        currency: { name: 'CHF' },
-        iban: undefined,
-      }),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when remittanceInfo is whitespace-only', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        remittanceInfo: '   ',
-        currency: { name: 'EUR' },
-        iban: 'LI21088110102979K002E',
-      }),
-    ).toBeUndefined();
-  });
-
-  it('returns undefined when iban is whitespace-only', () => {
-    expect(
-      getOfferableCollectionIban({
-        ...verifiedFrickBase,
-        currency: { name: 'EUR' },
-        iban: '  ',
-      }),
-    ).toBeUndefined();
+  it.each([
+    ['an older API sends no account', { collectionAccount: undefined }],
+    ['the quote carries no personal IBAN', { isPersonalIban: false }],
+    ['the quote has no remittance reference', { remittanceInfo: undefined }],
+    ['the remittance reference is blank', { remittanceInfo: '  ' }],
+    ['the quote has no IBAN', { iban: undefined }],
+    ['the named IBAN is the personal IBAN', { collectionAccount: { ...account, iban: 'li21 0881 1010 2979 k002 e' } }],
+    ['the named IBAN is blank', { collectionAccount: { ...account, iban: ' ' } }],
+    ['the named BIC is blank', { collectionAccount: { ...account, bic: ' ' } }],
+    ['the named IBAN is no text', { collectionAccount: { ...account, iban: 7 } }],
+    ['the account is null', { collectionAccount: null }],
+    ['the account is no object', { collectionAccount: 'LI00000000000000K000X' }],
+  ])('offers nothing when %s', (_, overrides) => {
+    expect(getOfferableCollectionAccount({ ...quote, ...overrides })).toBeUndefined();
   });
 });
 
@@ -413,17 +335,16 @@ describe('getPersonalIbanErrorMessage', () => {
     );
   });
 
-  it('uses the uninterpolated template when the displayed set includes USD', () => {
+  it('uses the uninterpolated template when the API offers more than EUR and CHF', () => {
     expect(
       getPersonalIbanErrorMessage('PersonalIbanCurrencyNotSupported', ['EUR', 'CHF', 'USD']),
     ).toBe('Bank Frick personal IBANs are currently only available for {{currencies}}.');
-    expect(displayedFrickCurrencies(['EUR', 'CHF', 'USD']).join(', ')).toBe('EUR, CHF, USD');
   });
 
-  it('keeps the legacy sentence when extra non-Frick names do not change the displayed set', () => {
-    expect(
-      getPersonalIbanErrorMessage('PersonalIbanCurrencyNotSupported', ['EUR', 'CHF', 'GBP']),
-    ).toBe('Bank Frick personal IBANs are currently only available for EUR and CHF.');
+  it('keeps the legacy sentence when the API offers exactly EUR and CHF, in any order', () => {
+    expect(getPersonalIbanErrorMessage('PersonalIbanCurrencyNotSupported', ['CHF', 'EUR'])).toBe(
+      'Bank Frick personal IBANs are currently only available for EUR and CHF.',
+    );
   });
 
   it.each([
@@ -503,18 +424,19 @@ describe('personalIbanMismatchSentence', () => {
   const template =
     'Your requested personal IBAN is only available for {{currencies}} bank transfers, so it was not used for this offer.';
 
-  it('returns the legacy sentence when the active list is omitted', () => {
+  it('returns the legacy sentence while the offered currencies are unknown', () => {
     expect(personalIbanMismatchSentence()).toBe(legacy);
   });
 
-  it('returns the legacy sentence when the displayed set is exactly EUR and CHF', () => {
+  it('returns the legacy sentence when the API offers exactly EUR and CHF', () => {
     expect(personalIbanMismatchSentence(['EUR', 'CHF'])).toBe(legacy);
     expect(personalIbanMismatchSentence(['CHF', 'EUR'])).toBe(legacy);
-    expect(personalIbanMismatchSentence(['EUR', 'CHF', 'GBP'])).toBe(legacy);
   });
 
-  it('returns the uninterpolated template when the displayed set is not exactly EUR and CHF', () => {
+  it('returns the uninterpolated template for every other set the API offers', () => {
     expect(personalIbanMismatchSentence(['EUR', 'CHF', 'USD'])).toBe(template);
+    expect(personalIbanMismatchSentence(['EUR', 'CHF', 'GBP'])).toBe(template);
+    expect(personalIbanMismatchSentence(['EUR', 'GBP'])).toBe(template);
     expect(personalIbanMismatchSentence(['EUR'])).toBe(template);
     expect(personalIbanMismatchSentence([])).toBe(template);
   });

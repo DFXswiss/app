@@ -125,7 +125,8 @@ jest.mock('src/util/personal-iban', () => ({
     providerOverride?: string;
     personalIban?: string;
   }) => providerOverride ?? personalIban,
-  displayedFrickCurrencies: (names: string[] | undefined) => names ?? ['EUR', 'CHF'],
+  canRequestPersonalIban: () => true,
+  personalIbanCurrencies: () => ['EUR', 'CHF'],
   getPersonalIbanErrorMessage: () => mockPersonalIbanErrorText,
   getPersonalIbanKycMessage: () => 'Personal IBAN requires KYC',
   getYapealAlternative: () => undefined,
