@@ -192,16 +192,31 @@ describe('MailEdit', () => {
     expect(screen.getByTestId('email')).toHaveValue('first@example.com');
   });
 
+  // The shared first-mail hook (first-mail.hook.ts) recognises a merged account by the API's own signal (401 with
+  // switchToCode) and leaves it to the merge handling, which leads to the KYC of the master account.
   it('leaves a merged account to the merge handling', async () => {
-    mockUpdateMail.mockRejectedValue({ statusCode: 409 });
+    const merged = { statusCode: 401, switchToCode: 'master-code', message: 'merged' };
+    mockUpdateMail.mockRejectedValue(merged);
     mockHandleMergedError.mockReturnValue(true);
     render(<MailEdit onSubmit={onSubmit} />);
     await type('merged@example.com');
     await click('Save');
     await click('Confirm');
 
-    expect(mockHandleMergedError).toHaveBeenCalled();
+    expect(mockHandleMergedError).toHaveBeenCalledWith(merged);
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('shows a 401 without a merged account as an error, without the merge handling', async () => {
+    mockUpdateMail.mockRejectedValue({ statusCode: 401, message: 'Session expired' });
+    render(<MailEdit onSubmit={onSubmit} />);
+    await type('expired@example.com');
+    await click('Save');
+    await click('Confirm');
+
+    expect(mockHandleMergedError).not.toHaveBeenCalled();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Session expired');
     expect(onSubmit).not.toHaveBeenCalled();
   });
 

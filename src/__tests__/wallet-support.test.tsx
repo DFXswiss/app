@@ -1,0 +1,891 @@
+// The support pages of the passkey wallet (src/components/wallet-support/): the list, a new ticket with the first e-mail
+// address of the account, and the chat, inside the wallet's real page frame (PasskeyWalletPage). @dfx.swiss/react is
+// mocked (its ESM build does not load under this repo's test command): the support context answers as the SDK does,
+// held in the test. The real test of the function runs against the real API in e2e-stack/specs/wallet-support.spec.ts.
+
+const mockChat = {
+  tickets: [] as unknown[],
+  supportIssue: undefined as unknown,
+  loadTickets: jest.fn(),
+  loadSupportIssue: jest.fn(),
+  createSupportIssue: jest.fn(),
+  submitMessage: jest.fn(),
+  retryMessage: jest.fn(),
+  loadFileData: jest.fn(),
+  setSync: jest.fn(),
+};
+const mockUserContext = {
+  user: undefined as { mail?: string } | undefined,
+  updateMail: jest.fn(),
+  isUserUpdating: false,
+  reloadUser: jest.fn(),
+};
+const mockGetUser = jest.fn();
+
+jest.mock('@dfx.swiss/react', () => ({
+  SupportIssueType: {
+    GENERIC_ISSUE: 'GenericIssue',
+    TRANSACTION_ISSUE: 'TransactionIssue',
+    KYC_ISSUE: 'KycIssue',
+    BUG_REPORT: 'BugReport',
+  },
+  SupportIssueReason: { OTHER: 'Other' },
+  SupportIssueState: { CREATED: 'Created', PENDING: 'Pending', COMPLETED: 'Completed', CANCELED: 'Canceled' },
+  SupportMessageStatus: { SENT: 'Sent', RECEIVED: 'Received', FAILED: 'Failed' },
+  // The SDK's own pattern of an e-mail address (@dfx.swiss/core validations).
+  Validations: {
+    get Mail() {
+      return { pattern: { value: /^[^@\s]+@([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}$/, message: 'pattern' } };
+    },
+  },
+  useSupportChatContext: () => mockChat,
+  useUserContext: () => mockUserContext,
+  useUser: () => ({ getUser: mockGetUser }),
+}));
+jest.mock('@dfx.swiss/react-components', () => ({
+  SpinnerSize: { LG: 'LG' },
+  StyledLoadingSpinner: () => <div data-testid="spinner" />,
+}));
+jest.mock('../config/labels', () => ({
+  IssueTypeLabels: {
+    GenericIssue: 'Generic issue',
+    TransactionIssue: 'Transaction issue',
+    KycIssue: 'KYC issue',
+    BugReport: 'Bug report',
+  },
+}));
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    locale: 'en-US',
+    language: { symbol: 'EN' },
+    translate: (namespace: string, text: string, values?: Record<string, string>) =>
+      `${namespace === 'screens/support' ? '' : ''}${text.replace(/{{(\w+)}}/g, (_m, key: string) => values?.[key] ?? '')}`,
+  }),
+}));
+jest.mock('../contexts/layout.context', () => ({ useLayoutContext: () => undefined }));
+
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { JSX } from 'react';
+import { WalletSupport } from '../components/home/wallet-support';
+import type { SupportPage, WalletSupportActions } from '../components/home/wallet/passkey-desk';
+import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
+import {
+  chooseTicket,
+  chosenTicket,
+  forgetChosenTicket,
+  ticketSeen,
+} from '../components/wallet-support/support-memory';
+import WalletSupportScreen from '../components/wallet-support/wallet-support';
+
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00];
+
+function png(name = 'shot.png'): File {
+  return new File([new Uint8Array(PNG)], name, { type: 'image/png' });
+}
+
+function html(name = 'x.png'): File {
+  return new File(['<html></html>'], name, { type: 'image/png' });
+}
+
+function deferred<T = void>() {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (error: unknown) => void = () => undefined;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function actions(): WalletSupportActions & { open: jest.Mock; replace: jest.Mock; renewSignIn: jest.Mock } {
+  return { account: 'account-1', open: jest.fn(), replace: jest.fn(), renewSignIn: jest.fn().mockResolvedValue(undefined) };
+}
+
+const onBack = jest.fn();
+let current: { page: SupportPage; actions: WalletSupportActions };
+
+function tree(): JSX.Element {
+  return (
+    <PasskeyWalletPage title={`route:${current.page}`} onBack={onBack} fit>
+      <WalletSupportScreen page={current.page} actions={current.actions} />
+    </PasskeyWalletPage>
+  );
+}
+
+let view: ReturnType<typeof render>;
+async function show(page: SupportPage, given = actions()) {
+  current = { page, actions: given };
+  view = render(tree());
+  await act(async () => undefined);
+  return given;
+}
+
+// The SDK's context changed: the page renders again with it.
+async function update(patch: Partial<typeof mockChat>): Promise<void> {
+  Object.assign(mockChat, patch);
+  await act(async () => view.rerender(tree()));
+}
+
+function heading(): HTMLElement {
+  return screen.getByRole('heading', { level: 1 });
+}
+
+async function click(name: string | RegExp, root: HTMLElement = document.body): Promise<void> {
+  await act(async () => {
+    fireEvent.click(within(root).getByRole('button', { name }));
+  });
+}
+
+async function choose(input: HTMLElement, files: File[]): Promise<void> {
+  await act(async () => {
+    fireEvent.change(input, { target: { files } });
+  });
+  // The content check reads the file (FileReader) before the page shows it.
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function ticket(fields: Record<string, unknown>): any {
+  return {
+    uid: 'a',
+    type: 'GenericIssue',
+    reason: 'Other',
+    state: 'Created',
+    created: '2026-12-16T15:42:00.000Z',
+    messages: [],
+    ...fields,
+  };
+}
+
+beforeEach(() => {
+  forgetChosenTicket();
+  onBack.mockReset();
+  Object.assign(mockChat, {
+    tickets: [],
+    supportIssue: undefined,
+    loadTickets: jest.fn().mockResolvedValue(undefined),
+    loadSupportIssue: jest.fn().mockResolvedValue(undefined),
+    createSupportIssue: jest.fn(),
+    submitMessage: jest.fn().mockResolvedValue(undefined),
+    retryMessage: jest.fn().mockResolvedValue(undefined),
+    loadFileData: jest.fn().mockResolvedValue(undefined),
+    setSync: jest.fn(),
+  });
+  Object.assign(mockUserContext, {
+    user: { mail: 'name@example.com' },
+    updateMail: jest.fn().mockResolvedValue(undefined),
+    isUserUpdating: false,
+    reloadUser: jest.fn(),
+  });
+  mockGetUser.mockReset();
+});
+
+describe('the chosen ticket in the page memory', () => {
+  it('belongs to its account and says once that its message was sent', () => {
+    expect(chosenTicket('account-1')).toBeUndefined();
+    chooseTicket('account-1', 'uid-1', true);
+    expect(chosenTicket('account-1')).toEqual({ uid: 'uid-1', sent: true });
+    expect(chosenTicket('account-2')).toBeUndefined();
+    ticketSeen('account-2');
+    expect(chosenTicket('account-1')).toEqual({ uid: 'uid-1', sent: true });
+    ticketSeen('account-1');
+    expect(chosenTicket('account-1')).toEqual({ uid: 'uid-1', sent: false });
+    chooseTicket('account-1', 'uid-2');
+    expect(chosenTicket('account-1')).toEqual({ uid: 'uid-2', sent: false });
+    forgetChosenTicket();
+    expect(chosenTicket('account-1')).toBeUndefined();
+  });
+});
+
+describe('the support list (/wallet/support)', () => {
+  it('shows still placeholders while the tickets load, then the empty list', async () => {
+    const load = deferred();
+    mockChat.loadTickets = jest.fn(() => load.promise);
+    await show('support');
+    const placeholder = screen.getByRole('status', { name: 'Loading tickets' });
+    expect(placeholder).toHaveAttribute('aria-busy', 'true');
+    expect(placeholder.querySelector('.animate-pulse, .animate-spin')).toBeNull();
+    await act(async () => load.resolve());
+    expect(
+      screen.getByText(
+        'No tickets yet. As soon as you write to us, you will find the conversation and our answers here.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Loading tickets' })).not.toBeInTheDocument();
+  });
+
+  it('lists the tickets newest first with their kind, date and state, and opens the chat of one', async () => {
+    const given = await show('support');
+    await update({
+      tickets: [
+        ticket({ uid: 'old', type: 'BugReport', state: 'Completed', created: '2026-12-01T18:03:00.000Z' }),
+        ticket({ uid: 'new', created: '2026-12-16T15:42:00.000Z' }),
+        ticket({ uid: 'tx', type: 'TransactionIssue', state: 'Canceled', created: '2026-12-10T10:00:00.000Z' }),
+        ticket({ uid: 'kyc', type: 'KycIssue', state: 'Pending', created: '2026-12-12T10:00:00.000Z' }),
+      ],
+    });
+    const rows = screen.getAllByRole('button').filter((button) => /Created on/.test(button.textContent ?? ''));
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Generic issueCreated on 16.12.2026Open',
+      'KYC issueCreated on 12.12.2026Open',
+      'Transaction issueCreated on 10.12.2026Completed',
+      'Bug reportCreated on 01.12.2026Completed',
+    ]);
+    await act(async () => {
+      fireEvent.click(rows[1]);
+    });
+    expect(chosenTicket('account-1')).toEqual({ uid: 'kyc', sent: false });
+    expect(given.open).toHaveBeenCalledWith('support-ticket');
+  });
+
+  it('says when the tickets could not be loaded and loads them again', async () => {
+    mockChat.loadTickets = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+    await show('support');
+    expect(screen.getByRole('alert')).toHaveTextContent('Your tickets could not be loaded.');
+    await click('Try again');
+    expect(mockChat.loadTickets).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('opens a new ticket and links the FAQ on docs.dfx.swiss in a new tab', async () => {
+    const given = await show('support');
+    await click(/Create ticket/);
+    expect(given.open).toHaveBeenCalledWith('support-new');
+    const faq = screen.getByRole('link', { name: /Frequently asked questions/ });
+    expect(faq).toHaveAttribute('href', 'https://docs.dfx.swiss/en/faq.html');
+    expect(faq).toHaveAttribute('target', '_blank');
+    expect(faq).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(faq).toHaveTextContent('FAQ on docs.dfx.swiss, opens in a new tab');
+    expect(heading()).toHaveTextContent('route:support');
+  });
+
+  it.each([
+    ['an answer', 'resolve'],
+    ['a refusal', 'reject'],
+  ])('changes nothing on %s after the page was left', async (_label, how) => {
+    const load = deferred();
+    mockChat.loadTickets = jest.fn(() => load.promise);
+    await show('support');
+    view.unmount();
+    await act(async () => (how === 'resolve' ? load.resolve() : load.reject(new Error('late'))));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('a new ticket (/wallet/support/new)', () => {
+  const textarea = () => screen.getByRole('textbox', { name: 'Your message' });
+  // The main button: Send, and Sending… while it sends.
+  const sendButton = () => screen.getByRole('button', { name: /^(Send|Sending…)$/ });
+  const fileInput = () => screen.getByTestId('wallet-support-file');
+
+  it('waits for the account before it shows anything', async () => {
+    mockUserContext.user = undefined;
+    await show('support-new');
+    expect(screen.getByRole('status', { name: 'Loading your account' })).toBeInTheDocument();
+    expect(mockChat.loadTickets).not.toHaveBeenCalled();
+  });
+
+  it('offers the three kinds as one radio group, moved with the arrow keys', async () => {
+    await show('support-new');
+    const group = screen.getByRole('radiogroup', { name: 'Issue type' });
+    const radios = within(group).getAllByRole('radio');
+    expect(radios.map((radio) => radio.textContent)).toEqual([
+      'Generic issueWallet, buying and selling',
+      'Bug reportSomething does not work',
+      'KYC issueIdentity and verification',
+    ]);
+    const checked = () => radios.map((radio) => radio.getAttribute('aria-checked'));
+    expect(checked()).toEqual(['true', 'false', 'false']);
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([0, -1, -1]);
+    fireEvent.keyDown(radios[0], { key: 'ArrowDown' });
+    expect(checked()).toEqual(['false', 'true', 'false']);
+    expect(radios[1]).toHaveFocus();
+    fireEvent.keyDown(radios[1], { key: 'ArrowRight' });
+    expect(checked()).toEqual(['false', 'false', 'true']);
+    fireEvent.keyDown(radios[2], { key: 'ArrowRight' });
+    expect(checked()).toEqual(['true', 'false', 'false']);
+    fireEvent.keyDown(radios[0], { key: 'ArrowUp' });
+    expect(checked()).toEqual(['false', 'false', 'true']);
+    fireEvent.keyDown(radios[2], { key: 'ArrowLeft' });
+    expect(checked()).toEqual(['false', 'true', 'false']);
+    fireEvent.keyDown(radios[1], { key: 'a' });
+    expect(checked()).toEqual(['false', 'true', 'false']);
+    fireEvent.click(radios[0]);
+    expect(checked()).toEqual(['true', 'false', 'false']);
+    expect(heading()).toHaveTextContent('route:support-new');
+  });
+
+  it('says that a message joins a ticket exactly when the DFX API would add it there', async () => {
+    const load = deferred();
+    mockChat.loadTickets = jest.fn(() => load.promise);
+    mockChat.tickets = [
+      ticket({ uid: 'g', type: 'GenericIssue', state: 'Completed' }),
+      ticket({ uid: 'k', type: 'KycIssue', transaction: { uid: 't', url: 'x' } }),
+    ];
+    await show('support-new');
+    const note = 'You already have a ticket about this. Your message will be added to it.';
+    // Not before this page loaded the account's tickets.
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    await act(async () => load.resolve());
+    expect(screen.getByRole('status')).toHaveTextContent(note);
+    fireEvent.click(screen.getByRole('radio', { name: /KYC issue/ }));
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /Bug report/ }));
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
+  it('takes no list that arrives after the page was left', async () => {
+    const load = deferred();
+    mockChat.loadTickets = jest.fn(() => load.promise);
+    await show('support-new');
+    view.unmount();
+    await act(async () => load.resolve());
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('shows no note when the tickets could not be loaded', async () => {
+    mockChat.loadTickets = jest.fn().mockRejectedValue(new Error('offline'));
+    mockChat.tickets = [ticket({})];
+    await show('support-new');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('sends the ticket with its kind as the name and the file, then the chat takes the place of the form', async () => {
+    const created = deferred<string>();
+    mockChat.createSupportIssue = jest.fn(() => created.promise);
+    const given = await show('support-new');
+    expect(sendButton()).toBeDisabled();
+    fireEvent.change(textarea(), { target: { value: '   ' } });
+    expect(sendButton()).toBeDisabled();
+    expect(textarea()).toHaveAttribute('maxLength', '4000');
+    expect(textarea()).toHaveAccessibleDescription('Never write your 12 words in a message. DFX never asks for them.');
+    fireEvent.click(screen.getByRole('radio', { name: /Bug report/ }));
+    fireEvent.change(textarea(), { target: { value: 'The camera stays black.' } });
+    await choose(fileInput(), [png()]);
+    expect(screen.getByText('shot.png')).toBeInTheDocument();
+
+    await click('Send');
+    expect(sendButton()).toBeDisabled();
+    expect(sendButton()).toHaveTextContent('Sending…');
+    expect(sendButton()).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Remove attachment' })).toBeDisabled();
+    // A second click while it sends sends nothing.
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(mockChat.createSupportIssue).toHaveBeenCalled());
+    fireEvent.click(sendButton());
+    expect(mockChat.createSupportIssue).toHaveBeenCalledTimes(1);
+    const [request, sent] = mockChat.createSupportIssue.mock.calls[0];
+    expect(request).toEqual({
+      type: 'BugReport',
+      reason: 'Other',
+      name: 'Bug report',
+      message: 'The camera stays black.',
+      file: expect.stringMatching(/^data:image\/png;base64,/),
+      fileName: 'shot.png',
+    });
+    expect(sent.name).toBe('shot.png');
+
+    await act(async () => created.resolve('uid-new'));
+    expect(chosenTicket('account-1')).toEqual({ uid: 'uid-new', sent: true });
+    expect(given.replace).toHaveBeenCalledWith('support-ticket', true);
+  });
+
+  it('keeps text and file after a failure and sends them again', async () => {
+    mockChat.createSupportIssue = jest.fn().mockRejectedValueOnce(new Error('500')).mockResolvedValue('uid-2');
+    const given = await show('support-new');
+    fireEvent.change(textarea(), { target: { value: 'Hello' } });
+    await choose(fileInput(), [png('beleg.png')]);
+    await click('Send');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That did not work. Your message is still here, please try again.',
+    );
+    expect(textarea()).toHaveValue('Hello');
+    expect(screen.getByText('beleg.png')).toBeInTheDocument();
+    await click('Send');
+    await waitFor(() => expect(given.replace).toHaveBeenCalledWith('support-ticket', true));
+    expect(mockChat.createSupportIssue).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a file that is no PDF, JPG or PNG, and removes a file', async () => {
+    await show('support-new');
+    await choose(fileInput(), [html()]);
+    expect(screen.getByRole('alert')).toHaveTextContent('This file does not work. Please choose a PDF, JPG or PNG.');
+    expect(screen.queryByText('x.png')).not.toBeInTheDocument();
+    await choose(fileInput(), []);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    await choose(fileInput(), [png()]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await click('Remove attachment');
+    expect(screen.queryByText('shot.png')).not.toBeInTheDocument();
+    // Attach file opens the browser's file choice.
+    const opened = jest.spyOn(fileInput() as HTMLInputElement, 'click');
+    await click(/Attach file/);
+    expect(opened).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an answer', 'resolve'],
+    ['a refusal', 'reject'],
+  ])('changes nothing on %s of the send after the page was left', async (_label, how) => {
+    const created = deferred<string>();
+    mockChat.createSupportIssue = jest.fn(() => created.promise);
+    const given = await show('support-new');
+    fireEvent.change(textarea(), { target: { value: 'Hello' } });
+    await click('Send');
+    view.unmount();
+    await act(async () => (how === 'resolve' ? created.resolve('late') : created.reject(new Error('late'))));
+    expect(given.replace).not.toHaveBeenCalled();
+    expect(chosenTicket('account-1')).toBeUndefined();
+  });
+
+  it('drops a file chosen after the page was left', async () => {
+    await show('support-new');
+    const input = fileInput();
+    act(() => {
+      fireEvent.change(input, { target: { files: [png()] } });
+    });
+    view.unmount();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.queryByText('shot.png')).not.toBeInTheDocument();
+  });
+
+  describe('the first e-mail address', () => {
+    const mailField = () => screen.getByRole('textbox', { name: 'E-mail address' });
+    const backButton = () => screen.getByRole('button', { name: 'Back' });
+
+    beforeEach(() => {
+      mockUserContext.user = {};
+    });
+
+    it('asks for the address first, checks it, and names the step in the bar', async () => {
+      await show('support-new');
+      expect(heading()).toHaveTextContent('E-mail address');
+      expect(heading()).toHaveFocus();
+      expect(document.title).toBe('E-mail address · DFX Wallet');
+      expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'For a ticket we need your e-mail address. We will write to you there as soon as we have answered.',
+        ),
+      ).toBeInTheDocument();
+      expect(mailField()).toHaveAttribute('placeholder', 'name@example.com');
+      expect(mailField()).toHaveAttribute('type', 'email');
+      const next = screen.getByRole('button', { name: 'Next' });
+      expect(next).toBeDisabled();
+      fireEvent.keyDown(mailField(), { key: 'Enter' });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      fireEvent.change(mailField(), { target: { value: 'name@beispiel' } });
+      await click('Next');
+      expect(screen.getByRole('alert')).toHaveTextContent('Please enter a valid e-mail address.');
+      expect(mailField()).toHaveAttribute('aria-invalid', 'true');
+      expect(mailField()).toHaveAccessibleDescription('Please enter a valid e-mail address.');
+
+      // From the address the way back is the page's own.
+      fireEvent.click(backButton());
+      expect(onBack).toHaveBeenCalledTimes(1);
+
+      fireEvent.change(mailField(), { target: { value: ' name@example.com ' } });
+      fireEvent.keyDown(mailField(), { key: 'a' });
+      await act(async () => {
+        fireEvent.keyDown(mailField(), { key: 'Enter' });
+      });
+      expect(screen.getByText('Is this email address correct?')).toBeInTheDocument();
+      expect(screen.getByText('name@example.com')).toBeInTheDocument();
+
+      // Back and Change return to the address.
+      await act(async () => fireEvent.click(backButton()));
+      expect(mailField()).toHaveValue('name@example.com');
+      expect(mailField()).toHaveAttribute('aria-invalid', 'false');
+      await click('Next');
+      await click('Change');
+      expect(mailField()).toBeInTheDocument();
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    async function toCheck(): Promise<void> {
+      fireEvent.change(mailField(), { target: { value: 'name@example.com' } });
+      await click('Next');
+    }
+
+    it('saves the address and goes on to the form', async () => {
+      await show('support-new');
+      await toCheck();
+      await click('Confirm');
+      expect(mockUserContext.updateMail).toHaveBeenCalledWith('name@example.com');
+      expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
+      expect(heading()).toHaveTextContent('route:support-new');
+      // Back leaves the page again.
+      fireEvent.click(backButton());
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads the account again and goes on when it has an address already', async () => {
+      mockUserContext.updateMail = jest.fn().mockRejectedValue({ statusCode: 403, code: 'TFA_REQUIRED' });
+      await show('support-new');
+      await toCheck();
+      await click('Confirm');
+      expect(mockUserContext.reloadUser).toHaveBeenCalled();
+      expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
+    });
+
+    it.each([
+      ['a merged account', { statusCode: 401, switchToCode: 'master', message: 'merged' }],
+      ['another refusal', { statusCode: 400, message: 'Invalid' }],
+    ])('stays in the wallet and offers to try again after %s', async (_label, refusal) => {
+      mockUserContext.updateMail = jest.fn().mockRejectedValue(refusal);
+      await show('support-new');
+      await toCheck();
+      await click('Confirm');
+      expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Please try again.');
+      expect(screen.getByText('Is this email address correct?')).toBeInTheDocument();
+    });
+
+    describe('when another DFX account has the address', () => {
+      beforeEach(() => {
+        mockUserContext.updateMail = jest
+          .fn()
+          .mockRejectedValue({ statusCode: 409, message: 'Account already exists, merge request sent' });
+      });
+
+      async function toMerge(): Promise<void> {
+        await toCheck();
+        await click('Confirm');
+      }
+
+      it('asks to confirm the mail; Back returns to the check', async () => {
+        await show('support-new');
+        await toMerge();
+        expect(heading()).toHaveTextContent('Confirm e-mail');
+        expect(
+          screen.getByText(
+            'There is already a DFX account for this address. We have just sent you an e-mail. Click the link in it and then come back here.',
+          ),
+        ).toBeInTheDocument();
+        await act(async () => fireEvent.click(backButton()));
+        expect(screen.getByText('Is this email address correct?')).toBeInTheDocument();
+        expect(heading()).toHaveTextContent('E-mail address');
+      });
+
+      it('signs in again, reads the account and goes on to the form once the mail is confirmed', async () => {
+        const given = await show('support-new');
+        await toMerge();
+        mockGetUser.mockResolvedValueOnce({}).mockResolvedValueOnce({ mail: 'name@example.com' });
+        await click('I have confirmed');
+        expect(given.renewSignIn).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'Your e-mail address is not confirmed yet. Please click the link in our e-mail.',
+        );
+        await click('I have confirmed');
+        expect(given.renewSignIn).toHaveBeenCalledTimes(2);
+        expect(mockUserContext.reloadUser).toHaveBeenCalled();
+        expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
+      });
+
+      it('offers to try again when the new sign-in fails', async () => {
+        const given = await show('support-new');
+        await toMerge();
+        given.renewSignIn.mockRejectedValueOnce(new Error('DFX down'));
+        await click('I have confirmed');
+        expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Please try again.');
+        expect(mockGetUser).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['an answer', 'resolve'],
+        ['a refusal', 'reject'],
+      ])('changes nothing on %s after the page was left', async (_label, how) => {
+        const renewed = deferred();
+        const given = await show('support-new');
+        await toMerge();
+        given.renewSignIn.mockImplementation(() => renewed.promise);
+        mockGetUser.mockResolvedValue({ mail: 'name@example.com' });
+        await click('I have confirmed');
+        view.unmount();
+        await act(async () => (how === 'resolve' ? renewed.resolve() : renewed.reject(new Error('late'))));
+        expect(mockUserContext.reloadUser).not.toHaveBeenCalled();
+      });
+    });
+
+    it.each([
+      ['an answer', 'resolve'],
+      ['a refusal', 'reject'],
+    ])('changes nothing on %s of the save after the page was left', async (_label, how) => {
+      const saved = deferred();
+      mockUserContext.updateMail = jest.fn(() => saved.promise);
+      await show('support-new');
+      await toCheck();
+      await click('Confirm');
+      view.unmount();
+      await act(async () => (how === 'resolve' ? saved.resolve() : saved.reject({ statusCode: 500 })));
+      expect(mockChat.loadTickets).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('the chat (/wallet/support/ticket)', () => {
+  const composer = () => screen.getByRole('textbox', { name: 'Message' });
+  const send = () => screen.getByRole('button', { name: 'Send' });
+
+  it('gives way to the list without a chosen ticket', async () => {
+    const given = await show('support-ticket');
+    expect(given.replace).toHaveBeenCalledWith('support', false);
+    expect(mockChat.loadSupportIssue).not.toHaveBeenCalled();
+    expect(mockChat.setSync).not.toHaveBeenCalled();
+  });
+
+  it('loads only the chosen ticket, asks for news while open and names the bar after the ticket', async () => {
+    chooseTicket('account-1', 'b');
+    // The SDK still holds the ticket of an earlier visit: it never shows.
+    mockChat.supportIssue = ticket({ uid: 'a', messages: [{ id: 1, message: 'Earlier ticket', created: new Date() }] });
+    const load = deferred();
+    mockChat.loadSupportIssue = jest.fn(() => load.promise);
+    await show('support-ticket');
+    expect(mockChat.loadSupportIssue).toHaveBeenCalledWith('b');
+    expect(mockChat.setSync).toHaveBeenLastCalledWith(true);
+    expect(screen.getByRole('status', { name: 'Loading the ticket' })).toBeInTheDocument();
+    expect(screen.queryByText('Earlier ticket')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Message' })).not.toBeInTheDocument();
+
+    await act(async () => load.resolve());
+    expect(screen.queryByText('Earlier ticket')).not.toBeInTheDocument();
+    await update({
+      supportIssue: ticket({
+        uid: 'b',
+        type: 'BugReport',
+        messages: [{ id: 5, message: 'New ticket', created: new Date('2026-12-17T09:27:00.000Z') }],
+      }),
+    });
+    expect(screen.getByText('New ticket')).toBeInTheDocument();
+    expect(heading()).toHaveTextContent('Bug report');
+    expect(document.title).toBe('Bug report · DFX Wallet');
+    expect(screen.getByText('Open')).toBeInTheDocument();
+
+    view.unmount();
+    expect(mockChat.setSync).toHaveBeenLastCalledWith(false);
+  });
+
+  it('shows the messages by day, names the support, renders text as text and offers to send again', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({
+      messages: [
+        { id: 1, message: 'I bought Bitcoin <b>yesterday</b>.', created: new Date(2026, 11, 16, 16, 42) },
+        { id: 2, author: 'Anna', message: 'Your transfer arrived.', created: new Date(2026, 11, 17, 9, 15) },
+        { id: 3, author: 'Anna', message: 'The Bitcoin are on their way.', created: new Date(2026, 11, 17, 9, 16) },
+        { id: 4, author: 'Customer', message: 'Thank you.', created: new Date(2026, 11, 17, 9, 21) },
+        { id: -1, message: 'Not through', status: 'Failed', created: new Date(2026, 11, 17, 9, 22) },
+      ],
+    });
+    await show('support-ticket');
+    expect(screen.getByText('Wednesday, December 16')).toBeInTheDocument();
+    expect(screen.getByText('Thursday, December 17')).toBeInTheDocument();
+    // The support is named once before its messages.
+    expect(screen.getAllByText('Support')).toHaveLength(1);
+    expect(screen.getByText('I bought Bitcoin <b>yesterday</b>.')).toBeInTheDocument();
+    expect(document.querySelector('b')).toBeNull();
+    const failed = screen.getByRole('alert');
+    expect(failed).toHaveTextContent('Not sent');
+    await click('Try again', failed);
+    expect(mockChat.retryMessage).toHaveBeenCalledWith(-1);
+  });
+
+  it('says after a send that the message arrived and where the answer goes, once', async () => {
+    chooseTicket('account-1', 'a', true);
+    mockChat.supportIssue = ticket({ messages: [] });
+    await show('support-ticket');
+    expect(
+      screen.getByText(
+        'Your message has arrived. We will answer you here and then send you an e-mail to name@example.com.',
+      ),
+    ).toBeInTheDocument();
+    view.unmount();
+    expect(chosenTicket('account-1')).toEqual({ uid: 'a', sent: false });
+  });
+
+  it('names the address it does not know as empty', async () => {
+    chooseTicket('account-1', 'a', true);
+    mockUserContext.user = undefined;
+    mockChat.supportIssue = ticket({ messages: [] });
+    await show('support-ticket');
+    expect(
+      screen.getByText('Your message has arrived. We will answer you here and then send you an e-mail to .'),
+    ).toBeInTheDocument();
+  });
+
+  it.each(['Completed', 'Canceled'])('says that a %s ticket opens again with a new message', async (state) => {
+    chooseTicket('account-1', 'a', true);
+    mockChat.supportIssue = ticket({ state, messages: [] });
+    await show('support-ticket');
+    expect(screen.getByText('This ticket is closed. Just keep writing and it will open again.')).toBeInTheDocument();
+    expect(screen.queryByText(/Your message has arrived/)).not.toBeInTheDocument();
+    expect(screen.getByText('Completed')).toBeInTheDocument();
+  });
+
+  it('says when the ticket could not be loaded and loads it again', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.loadSupportIssue = jest.fn().mockRejectedValueOnce(new Error('404')).mockResolvedValue(undefined);
+    await show('support-ticket');
+    expect(screen.getByRole('alert')).toHaveTextContent('The ticket could not be loaded.');
+    await update({ supportIssue: ticket({ messages: [] }) });
+    await click('Try again');
+    expect(mockChat.loadSupportIssue).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['an answer', 'resolve'],
+    ['a refusal', 'reject'],
+  ])('changes nothing on %s of the load after the chat was left', async (_label, how) => {
+    chooseTicket('account-1', 'a');
+    const load = deferred();
+    mockChat.loadSupportIssue = jest.fn(() => load.promise);
+    await show('support-ticket');
+    view.unmount();
+    await act(async () => (how === 'resolve' ? load.resolve() : load.reject(new Error('late'))));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('sends text and a file once, keeps nothing in the input line, and refuses a wrong file', async () => {
+    chooseTicket('account-1', 'a');
+    mockChat.supportIssue = ticket({ messages: [] });
+    const sent = deferred();
+    mockChat.submitMessage = jest.fn(() => sent.promise);
+    await show('support-ticket');
+    expect(send()).toBeDisabled();
+    expect(composer()).toHaveAttribute('maxLength', '4000');
+    fireEvent.change(composer(), { target: { value: 'Thanks' } });
+    await click('Send');
+    expect(mockChat.submitMessage).toHaveBeenCalledWith('Thanks', []);
+    expect(composer()).toHaveValue('');
+    // While the SDK still takes the first message, a second send does nothing.
+    fireEvent.change(composer(), { target: { value: 'Again' } });
+    await click('Send');
+    expect(mockChat.submitMessage).toHaveBeenCalledTimes(1);
+    await act(async () => sent.resolve());
+
+    const input = screen.getByTestId('wallet-support-chat-file');
+    await choose(input, [html()]);
+    expect(screen.getByRole('alert')).toHaveTextContent('This file does not work. Please choose a PDF, JPG or PNG.');
+    await choose(input, []);
+    await choose(input, [png('photo.png')]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('photo.png')).toBeInTheDocument();
+    await click('Remove attachment');
+    await choose(input, [png('photo.png')]);
+    fireEvent.change(composer(), { target: { value: '  ' } });
+    await click('Send');
+    expect(mockChat.submitMessage).toHaveBeenLastCalledWith(undefined, [expect.objectContaining({ name: 'photo.png' })]);
+    expect(screen.queryByText('photo.png')).not.toBeInTheDocument();
+    const opened = jest.spyOn(input as HTMLInputElement, 'click');
+    await click('Attach file');
+    expect(opened).toHaveBeenCalled();
+  });
+
+  it('opens an attachment from the page memory, loading it first when needed', async () => {
+    chooseTicket('account-1', 'a');
+    const loadFile = deferred();
+    mockChat.loadFileData = jest.fn().mockImplementationOnce(() => loadFile.promise).mockResolvedValue(undefined);
+    mockChat.supportIssue = ticket({
+      messages: [
+        { id: 1, fileName: 'Beleg.pdf', created: new Date(2026, 11, 17, 9, 21) },
+        {
+          id: 2,
+          fileName: 'shot.png',
+          file: { url: 'blob:http://localhost/123', type: 'image/png', size: 10, file: '' },
+          created: new Date(2026, 11, 17, 9, 22),
+        },
+      ],
+    });
+    await show('support-ticket');
+    const link = screen.getByRole('link', { name: /shot\.png/ });
+    expect(link).toHaveAttribute('href', 'blob:http://localhost/123');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('download', 'shot.png');
+    expect(link).toHaveTextContent('Open file');
+
+    const load = screen.getByRole('button', { name: /Beleg\.pdf/ });
+    expect(load).toHaveTextContent('Load');
+    await act(async () => fireEvent.click(load));
+    expect(mockChat.loadFileData).toHaveBeenCalledWith(1);
+    expect(load).toHaveTextContent('Loading…');
+    expect(load).toBeDisabled();
+    await act(async () => loadFile.reject(new Error('404')));
+    expect(load).toHaveTextContent('Download failed');
+    await act(async () => fireEvent.click(load));
+    expect(load).toHaveTextContent('Load');
+  });
+
+  it('announces a new message of the support and follows the end unless the customer reads further up', async () => {
+    chooseTicket('account-1', 'a');
+    const messages = [{ id: 1, message: 'Hello', created: new Date(2026, 11, 17, 9, 0) }];
+    mockChat.supportIssue = ticket({ messages });
+    await show('support-ticket');
+    const box = screen.getByTestId('wallet-support-frame').firstElementChild as HTMLDivElement;
+    Object.defineProperty(box, 'scrollHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(box, 'clientHeight', { configurable: true, value: 300 });
+    const live = document.querySelector('[aria-live="polite"]') as HTMLElement;
+    expect(live).toHaveTextContent('');
+
+    await update({
+      supportIssue: ticket({
+        messages: [...messages, { id: 2, author: 'Anna', message: 'We answered.', created: new Date(2026, 11, 17, 9, 5) }],
+      }),
+    });
+    expect(live).toHaveTextContent('New message from support: We answered.');
+    expect(box.scrollTop).toBe(1000);
+
+    // Reading further up: a new message does not move the chat.
+    box.scrollTop = 100;
+    fireEvent.scroll(box);
+    await update({
+      supportIssue: ticket({
+        messages: [
+          ...messages,
+          { id: 2, author: 'Anna', message: 'We answered.', created: new Date(2026, 11, 17, 9, 5) },
+          { id: 3, author: 'Anna', fileName: 'Answer.pdf', created: new Date(2026, 11, 17, 9, 6) },
+        ],
+      }),
+    });
+    expect(live).toHaveTextContent('New message from support: Answer.pdf');
+    expect(box.scrollTop).toBe(100);
+
+    // Back at the end, it follows again; a message of the customer is not announced.
+    box.scrollTop = 690;
+    fireEvent.scroll(box);
+    await update({
+      supportIssue: ticket({
+        messages: [
+          ...messages,
+          { id: 2, author: 'Anna', message: 'We answered.', created: new Date(2026, 11, 17, 9, 5) },
+          { id: 3, author: 'Anna', fileName: 'Answer.pdf', created: new Date(2026, 11, 17, 9, 6) },
+          { id: 4, message: 'Thanks', created: new Date(2026, 11, 17, 9, 7) },
+          { id: 5, author: 'Anna', created: new Date(2026, 11, 17, 9, 8) },
+        ],
+      }),
+    });
+    expect(live).toHaveTextContent('New message from support:');
+    expect(box.scrollTop).toBe(1000);
+    await update({
+      supportIssue: ticket({
+        messages: [
+          ...messages,
+          { id: 2, author: 'Anna', message: 'We answered.', created: new Date(2026, 11, 17, 9, 5) },
+          { id: 3, author: 'Anna', fileName: 'Answer.pdf', created: new Date(2026, 11, 17, 9, 6) },
+          { id: 4, message: 'Thanks', created: new Date(2026, 11, 17, 9, 7) },
+          { id: 5, author: 'Anna', created: new Date(2026, 11, 17, 9, 8) },
+          { id: 6, message: 'Bye', created: new Date(2026, 11, 17, 9, 9) },
+        ],
+      }),
+    });
+    expect(live).toHaveTextContent(/^New message from support:$/);
+  });
+});
+
+describe('the slot the desk frames (components/home/wallet-support.tsx)', () => {
+  it('loads the support pages and shows the asked one', async () => {
+    const given = actions();
+    render(<WalletSupport page="support" actions={given} />);
+    expect(await screen.findByRole('heading', { name: 'Your tickets' })).toBeInTheDocument();
+    await waitFor(() => expect(mockChat.loadTickets).toHaveBeenCalled());
+  });
+});

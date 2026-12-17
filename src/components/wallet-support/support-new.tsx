@@ -75,7 +75,6 @@ function SupportForm({ actions }: { actions: WalletSupportActions }): JSX.Elemen
   const [sending, setSending] = useState(false);
   // The tickets of this account, loaded on this page: the note that a message joins a ticket needs them.
   const [ticketsLoaded, setTicketsLoaded] = useState(false);
-  const sendingRef = useRef(false);
   const mounted = useRef(true);
   const fileInput = useRef<HTMLInputElement>(null);
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
@@ -108,10 +107,9 @@ function SupportForm({ actions }: { actions: WalletSupportActions }): JSX.Elemen
     if (accepted.length > 0) setFile(accepted[0]);
   }
 
+  // Send is the only way to send, and it is disabled while a ticket is sent or the message is empty: one ticket per
+  // click.
   async function send(): Promise<void> {
-    // One ticket per click: a second click while it sends does nothing.
-    if (sendingRef.current || text.trim().length === 0) return;
-    sendingRef.current = true;
     setSending(true);
     setSendError(false);
     try {
@@ -127,7 +125,6 @@ function SupportForm({ actions }: { actions: WalletSupportActions }): JSX.Elemen
       // Text and file stay, so the customer sends them again.
       if (mounted.current) setSendError(true);
     } finally {
-      sendingRef.current = false;
       if (mounted.current) setSending(false);
     }
   }

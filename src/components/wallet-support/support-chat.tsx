@@ -192,7 +192,9 @@ function SupportTicketChat({ uid, sent, account }: { uid: string; sent: boolean;
                   })}
                 </p>
               )}
-              {who && <p className="mb-[2px] ml-1 mt-[10px] text-[13px] font-semibold text-dfxBlue-400">{t('Support')}</p>}
+              {who && (
+                <p className="mb-[2px] ml-1 mt-[10px] text-[13px] font-semibold text-dfxBlue-400">{t('Support')}</p>
+              )}
               <div
                 className={`max-w-[min(78%,440px)] whitespace-pre-wrap rounded-[16px] px-[14px] py-[10px] text-[15px] leading-[1.47] [overflow-wrap:anywhere] ${
                   mine
@@ -209,7 +211,10 @@ function SupportTicketChat({ uid, sent, account }: { uid: string; sent: boolean;
                 </time>
               </div>
               {failed && (
-                <p role="alert" className="mt-1 flex items-center justify-end gap-2 self-end text-sm font-semibold text-dfxRedBlue-400">
+                <p
+                  role="alert"
+                  className="mt-1 flex items-center justify-end gap-2 self-end text-sm font-semibold text-dfxRedBlue-400"
+                >
                   {t('Not sent')}
                   <button
                     type="button"
@@ -224,7 +229,10 @@ function SupportTicketChat({ uid, sent, account }: { uid: string; sent: boolean;
           );
         })}
         {sent && !closed && (
-          <p role="status" className="mx-auto mb-1 mt-3 max-w-[420px] text-center text-sm leading-[1.43] text-dfxBlue-400">
+          <p
+            role="status"
+            className="mx-auto mb-1 mt-3 max-w-[420px] text-center text-sm leading-[1.43] text-dfxBlue-400"
+          >
             {t('Your message has arrived. We will answer you here and then send you an e-mail to {{mail}}.', {
               mail: user?.mail ?? '',
             })}

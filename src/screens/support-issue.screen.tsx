@@ -256,12 +256,6 @@ export default function SupportIssueScreen(): JSX.Element {
   }, [selectedTransaction?.uid]);
 
   useEffect(() => {
-    if (selectTransaction && selectedReason === SupportIssueReason.TRANSACTION_MISSING) {
-      setSelectTransaction(false);
-    }
-  }, [selectedReason, selectTransaction]);
-
-  useEffect(() => {
     if (txParam) return;
     setSelectedTxState(undefined);
     setValue('transaction', undefined);
@@ -350,11 +344,10 @@ export default function SupportIssueScreen(): JSX.Element {
         };
       }
 
+      // The shared hook reads the file as well: every failure of the request, its file included, ends here.
       await createTicket(request, data.file)
         .then((response) => startChat(response))
         .catch((e: ApiError) => setError(e.message ?? 'Unknown error'));
-    } catch (e) {
-      setError((e as ApiError).message ?? 'Unknown error');
     } finally {
       setIsLoading(false);
     }
@@ -379,8 +372,8 @@ export default function SupportIssueScreen(): JSX.Element {
     // on a half-typed IBAN would be wrong and would make the form jump.
     if (isReceiverIbanFocused) return undefined;
     if ('status' in result) return ReceiverIbanHints[result.status];
-    if ('unavailable' in result) return ReceiverIbanCheckUnavailable;
-    return undefined;
+    // The only other result: the check could not run.
+    return ReceiverIbanCheckUnavailable;
   }
 
   const receiverIbanHint = getReceiverIbanHint();

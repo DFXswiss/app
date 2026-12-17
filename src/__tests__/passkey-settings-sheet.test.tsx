@@ -347,6 +347,44 @@ describe('PasskeySettingsSheet', () => {
     });
   });
 
+  // The desk hands onSupport only while the switch walletSupport is on (passkey-desk.test.tsx).
+  describe('the wallet support pages (switch walletSupport)', () => {
+    it.each([true, false])(
+      'shows "Contact support" in the group Support instead of the FAQ, walletSettingsGroups %s',
+      (grouped) => {
+        FeatureFlags.walletSettingsGroups = grouped;
+        const onSupport = jest.fn();
+        renderSheet({ onSupport, onWallets: jest.fn() });
+        const heading = screen.getByRole('heading', { name: 'Support' });
+        const row = screen.getByRole('button', { name: /Contact support/ });
+        expect(row).toBeVisible();
+        expect(row).toHaveTextContent('Write us a ticket');
+        expect(follows(screen.getByRole('heading', { name: 'Wallets' }), heading)).toBe(true);
+        expect(follows(heading, row)).toBe(true);
+        // The FAQ is on the support page now.
+        expect(screen.queryByRole('link', { name: /Support for your questions/ })).not.toBeInTheDocument();
+        fireEvent.click(row);
+        expect(onSupport).toHaveBeenCalledTimes(1);
+        expect(mockNavigate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('holds the row while the wallet is busy', () => {
+      const onSupport = jest.fn();
+      renderSheet({ onSupport, busy: true });
+      const row = screen.getByRole('button', { name: /Contact support/ });
+      expect(row).toBeDisabled();
+      fireEvent.click(row);
+      expect(onSupport).not.toHaveBeenCalled();
+    });
+
+    it('has no row without it, and the FAQ row of walletSettingsGroups stays', () => {
+      renderSheet();
+      expect(screen.queryByRole('button', { name: /Contact support/ })).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Support for your questions/ })).toBeVisible();
+    });
+  });
+
   describe('Danger zone', () => {
     it('hides Block passkey until the danger zone is opened', () => {
       const props = renderSheet();

@@ -83,7 +83,9 @@ export default function PasskeyWalletPage({
   );
   const shownTitle =
     ownName?.title ??
-    (stepHeading === undefined ? title : translate('screens/home', stepHeading === null ? 'Payment sent' : stepHeading));
+    (stepHeading === undefined
+      ? title
+      : translate('screens/home', stepHeading === null ? 'Payment sent' : stepHeading));
   const visibleHeading = ownName?.title ?? headingText ?? title;
   // The column is already inset by the page padding (--dfx-page-padding-*, 20px without the standalone
   // design). From sm, amount, review and the sent result move down by what the top padding lacks to the

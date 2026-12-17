@@ -219,11 +219,6 @@ function isDfxPage(page: WalletPage): page is TradePage | SupportPage {
   return isTradePage(page) || isSupportPage(page);
 }
 
-// The support pages are one place for the sign-in on arrival: a step between them does not sign in again.
-function attemptKey(page: TradePage | SupportPage): string {
-  return isSupportPage(page) ? 'support' : page;
-}
-
 export const DFX_CONNECTING = 'Connecting to your DFX account…';
 
 const TOAST_DURATION_MS = 4000;
@@ -1031,7 +1026,7 @@ export default function PasskeyDesk({
     if (getDeskSend()?.operation) return;
     // A trade sign-in is no fiat action: the fiat section shows no pending action or failure for it.
     if (typeof target === 'string') setFiatTarget(undefined);
-    if (origin === 'page' && typeof target === 'string') pageAttempt.current = `${attemptKey(target)}:${session.token}`;
+    if (origin === 'page' && typeof target === 'string') pageAttempt.current = `${target}:${session.token}`;
     void openDfx(target, origin);
   }
 
@@ -1166,7 +1161,7 @@ export default function PasskeyDesk({
       pageAttempt.current = undefined;
       return;
     }
-    if (pageAttempt.current === `${attemptKey(page)}:${getOpenPasskey()?.token}`) return;
+    if (pageAttempt.current === `${page}:${getOpenPasskey()?.token}`) return;
     startDfx(page, 'page');
   }, [page, token, busy, deskSend, ownDfx]);
 
@@ -1788,7 +1783,8 @@ export default function PasskeyDesk({
   function supportContent(current: SupportPage, session: OpenPasskey & { keys: KeyRing }): JSX.Element {
     if (!support) return <></>;
     return support(current, {
-      account: session.accountId,
+      // A session that does not name its account (kept by an earlier version of the app) is one of its own.
+      account: session.accountId ?? session.token,
       open: openPage,
       replace: (next, keepParent) =>
         navigate(WALLET_PATHS[next], { replace: true, state: keepParent ? location.state : undefined }),
@@ -1956,7 +1952,11 @@ export default function PasskeyDesk({
     return (
       <main
         className={`relative text-left text-dfxBlue-800 max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)] ${
-          receiveStage ? 'passkey-receive-main' : supportStage ? 'passkey-support-main' : 'mx-auto w-full max-w-[560px] pb-10'
+          receiveStage
+            ? 'passkey-receive-main'
+            : supportStage
+              ? 'passkey-support-main'
+              : 'mx-auto w-full max-w-[560px] pb-10'
         }`}
       >
         <PasskeyWalletPage

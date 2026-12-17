@@ -246,6 +246,42 @@ describe('App routes', () => {
     });
   });
 
+  describe('support pages of the wallet (switch walletSupport)', () => {
+    const original = FeatureFlags.walletSupport;
+    const PATHS = ['wallet/support', 'wallet/support/new', 'wallet/support/ticket'];
+
+    afterEach(() => {
+      FeatureFlags.walletSupport = original;
+    });
+
+    function load(path: string): unknown {
+      const loader = findRoute(Routes as RouteObject[], path).loader as (args: LoaderFunctionArgs) => unknown;
+      const url = `https://app.example/${path}`;
+      return loader({ request: new Request(url), url: new URL(url), params: {}, pattern: path, context: undefined });
+    }
+
+    it.each(PATHS)('opens /%s on the wallet desk while the switch is on', (path) => {
+      FeatureFlags.walletSupport = true;
+      expect(load(path)).toBeNull();
+      const wallet = findRoute(Routes as RouteObject[], 'wallet');
+      expect((findRoute(Routes as RouteObject[], path).element as JSX.Element).type).toBe(
+        (wallet.element as JSX.Element).type,
+      );
+    });
+
+    it.each(PATHS)('answers /%s like an unknown path while the switch is off', (path) => {
+      FeatureFlags.walletSupport = false;
+      let thrown: unknown;
+      try {
+        load(path);
+      } catch (caught) {
+        thrown = caught;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
   describe('DFX Ultra route', () => {
     const original = FeatureFlags.ultra;
 

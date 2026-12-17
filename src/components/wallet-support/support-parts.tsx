@@ -78,7 +78,9 @@ export function SupportBadge({
   label: string;
   inBar?: boolean;
 }): JSX.Element {
-  const look = closed ? `${inBar ? 'bg-dfxGray-300' : 'bg-white'} text-dfxBlue-400` : 'bg-dfxGreen-50 text-dfxGreen-300';
+  const look = closed
+    ? `${inBar ? 'bg-dfxGray-300' : 'bg-white'} text-dfxBlue-400`
+    : 'bg-dfxGreen-50 text-dfxGreen-300';
   return (
     <span
       className={`inline-flex shrink-0 whitespace-nowrap rounded-[6px] px-2 py-1 text-xs font-semibold leading-[1.33] ${look}`}
