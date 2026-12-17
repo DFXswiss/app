@@ -1,5 +1,6 @@
 import { Abi, AbiFunction, decodeFunctionResult, encodeFunctionData, getAddress, parseEther, stringToHex } from 'viem';
 import ERC20_ABI from '../../static/erc20.abi.json';
+import { isPendingWalletRequest } from '../../util/pending-wallet-request';
 import { USER_REJECTED_CODE } from '../../util/user-rejection';
 
 // The JSON-RPC requests to the injected EVM wallet (window.ethereum). They carry the parameters web3 1.x sent and give
@@ -36,11 +37,13 @@ let messageId = 0;
 
 // --- errors --- //
 
-// A rejection by the user keeps its EIP-1193 code. A rejection without any value becomes an Error, as web3's
+// A rejection by the user keeps its EIP-1193 code, and a request the wallet is still processing keeps its text, so
+// that it shows the pending-request hint. A rejection without any value becomes an Error, as web3's
 // util.callbackify made it.
 function fromRequest(e: any): unknown {
   if (!e) return Object.assign(new Error('Promise was rejected with a falsy value'), { reason: e });
-  if (!(e instanceof Error) && e.code === USER_REJECTED_CODE) return Object.assign(new Error(e.message), e);
+  const isKept = e.code === USER_REJECTED_CODE || (typeof e.message === 'string' && isPendingWalletRequest(e.message));
+  if (!(e instanceof Error) && isKept) return Object.assign(new Error(e.message), e);
   return e;
 }
 
