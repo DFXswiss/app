@@ -1048,6 +1048,48 @@ describe('TransactionRefund onSubmit', () => {
     });
   });
 
+  it.each([
+    ['MultiAccountIban', 'This IBAN cannot be used for refunds. Please select a personal bank account.'],
+    ['BicNotAllowed', 'This bank is not supported by DFX. Please use an account at a different bank.'],
+  ])('keeps the form and shows the hint of the code %s, whatever the message says', async (code, hint) => {
+    mockGetTransactionByUid.mockResolvedValue(makeTx({ type: 'Buy', inputPaymentMethod: 'Bank', state: 'Failed' }));
+    mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: undefined }));
+    mockSetGuestRefund.mockRejectedValue({ statusCode: 400, code, message: 'reworded' });
+
+    renderRefund();
+    await waitForRefundFormLoaded();
+    await fillBankRefundForm();
+    await waitForSubmitEnabled('Confirm refund');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
+    });
+
+    await waitFor(() => expect(screen.getByText(hint)).toBeInTheDocument());
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.getByTestId('creditorStreet')).toBeInTheDocument();
+  });
+
+  it('decides on another code, not on a message that names a known refusal', async () => {
+    mockGetTransactionByUid.mockResolvedValue(makeTx({ type: 'Buy', inputPaymentMethod: 'Bank', state: 'Failed' }));
+    mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: undefined }));
+    mockSetGuestRefund.mockRejectedValue({ statusCode: 400, code: 'Other', message: 'MultiAccountIban BIC not allowed' });
+
+    renderRefund();
+    await waitForRefundFormLoaded();
+    await fillBankRefundForm();
+    await waitForSubmitEnabled('Confirm refund');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm refund' }));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('MultiAccountIban BIC not allowed');
+    });
+    expect(mockReportClientError).not.toHaveBeenCalled();
+  });
+
   it('propagates non-MultiAccountIban submit errors via setError', async () => {
     mockGetTransactionByUid.mockResolvedValue(makeTx({ type: 'Buy', inputPaymentMethod: 'Bank', state: 'Failed' }));
     mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: undefined }));

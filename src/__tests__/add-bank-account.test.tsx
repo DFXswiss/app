@@ -163,6 +163,54 @@ describe('AddBankAccount', () => {
     expect(screen.queryByTestId('info-text')).not.toBeInTheDocument();
   });
 
+  describe('with the stable code of the API', () => {
+    it('shows the wallet hint for the code KycOnlyAccount, whatever the message says', async () => {
+      mockCreateAccount.mockRejectedValue({ statusCode: 400, code: 'KycOnlyAccount', message: 'reworded' });
+      render(<AddBankAccount onSubmit={jest.fn()} />);
+
+      submit();
+
+      expect(await screen.findByTestId('info-text')).toHaveTextContent(
+        'A bank account can only be added once a wallet is linked to this account.',
+      );
+      expect(reportedMessages()).toEqual([]);
+    });
+
+    it('shows the support hint for the code MultiAccountIban, whatever the message says', async () => {
+      mockCreateAccount.mockRejectedValue({ statusCode: 400, code: 'MultiAccountIban', message: 'reworded' });
+      render(<AddBankAccount onSubmit={jest.fn()} />);
+
+      submit();
+
+      expect(await screen.findByTestId('info-text')).toHaveTextContent(
+        'This is a multi-account IBAN and cannot be added as a personal account.',
+      );
+      expect(reportedMessages()).toEqual([]);
+    });
+
+    it('decides on another code, not on a message that names a known refusal', async () => {
+      mockCreateAccount.mockRejectedValue({ statusCode: 400, code: 'Other', message: 'KYC only account' });
+      render(<AddBankAccount onSubmit={jest.fn()} />);
+
+      submit();
+
+      expect(await screen.findByText(GENERIC_ERROR)).toBeInTheDocument();
+      expect(screen.queryByTestId('info-text')).not.toBeInTheDocument();
+    });
+
+    it('passes the code of another refusal on to the error hint', async () => {
+      mockCreateAccount.mockRejectedValue({ statusCode: 400, code: 'BicNotAllowed', message: 'reworded' });
+      render(<AddBankAccount onSubmit={jest.fn()} />);
+
+      submit();
+
+      expect(
+        await screen.findByText('This bank is not supported by DFX. Please use an account at a different bank.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(GENERIC_ERROR)).not.toBeInTheDocument();
+    });
+  });
+
   it('falls back to an unknown error when the rejection has no message', async () => {
     mockCreateAccount.mockRejectedValue({ statusCode: 400 });
     render(<AddBankAccount onSubmit={jest.fn()} />);

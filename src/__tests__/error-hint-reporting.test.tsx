@@ -114,6 +114,23 @@ describe('ErrorHint reporting', () => {
       expect(mockReportClientError.mock.calls[0][1]).toBe('/buy');
     });
 
+    it('shows the bank hint for the code BicNotAllowed, whatever the message says', async () => {
+      renderHint(<ErrorHint message="reworded" code="BicNotAllowed" />);
+
+      expect(screen.getByText(bankHint)).toBeInTheDocument();
+      expect(screen.queryByText(genericSentence)).not.toBeInTheDocument();
+
+      await waitFor(() => expect(mockReportClientError).toHaveBeenCalledTimes(1));
+      expect(mockReportClientError.mock.calls[0][0]).toMatchObject({ message: 'reworded', name: 'KnownRejection' });
+    });
+
+    it('shows the generic error for another code, also when the message names a blocked bank', () => {
+      renderHint(<ErrorHint message="BIC not allowed" code="Other" />);
+
+      expect(screen.getByText(genericSentence)).toBeInTheDocument();
+      expect(screen.queryByText(bankHint)).not.toBeInTheDocument();
+    });
+
     it('keeps the Back button for a known rejection', async () => {
       const onBack = jest.fn();
       renderHint(<ErrorHint message="BIC not allowed" onBack={onBack} />);

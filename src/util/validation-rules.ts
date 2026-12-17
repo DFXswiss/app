@@ -37,9 +37,9 @@ export const SwissPaymentTextValidation = Validations.Custom(validateSwissPaymen
 export const RequiredSwissPaymentTextValidation = [Validations.Required, SwissPaymentTextValidation];
 
 // Creditor / payout zip. OLKYPAY rejects any recipient zip longer than 8 characters
-// (CLIENT_INVALID_ZIPCODE), and the backend mirror of that check was retired
-// (DFXswiss/backend#3985 closed) in favour of validating at the source — so this frontend cap is
-// the ONLY guard for the bank-refund / payout path. Keep it at 8 for creditor zip fields.
+// (CLIENT_INVALID_ZIPCODE). The DFX API enforces that limit on the creditor zip of every refund and
+// chargeback request (CreditorDataDto, BankRefundDto: at most 8 characters); this rule is input help
+// that shows the same limit before the request is sent. Keep it at 8 for creditor zip fields.
 export const ZipValidation = [Validations.Required, Validations.Custom((v) => !v || v.length <= 8 || 'pattern')];
 
 // KYC / address zip. Must accept international formats — US ZIP+4 "90210-1234" (10),

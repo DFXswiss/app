@@ -31,8 +31,8 @@ describe('ZipValidation (creditor / payout zip)', () => {
     expect(validate('EC1A 1BB')).toBe(true);
   });
 
-  // OLKYPAY rejects recipient zips > 8 chars (CLIENT_INVALID_ZIPCODE) and there is no backend
-  // guard (api#3985 closed) — this cap must NOT be raised, or payouts get stuck in retry loops.
+  // OLKYPAY rejects recipient zips > 8 chars (CLIENT_INVALID_ZIPCODE), and the DFX API refuses a
+  // longer creditor zip of a refund — this input help must show the same cap, so it must NOT be raised.
   it('rejects zips longer than 8 chars', () => {
     expect(validate('01310-100')).toBe('pattern');
     expect(validate('90210-1234')).toBe('pattern');

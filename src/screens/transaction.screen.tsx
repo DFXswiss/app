@@ -62,7 +62,12 @@ import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useReportDisplayedError } from '../hooks/report-displayed-error.hook';
 import { useTransactionGuest } from '../hooks/transaction-guest.hook';
-import { BlockedBankRejection, KnownRejectionType } from '../util/known-rejections';
+import {
+  BankAccountRejectionCode,
+  BlockedBankRejection,
+  isApiRejection,
+  KnownRejectionType,
+} from '../util/known-rejections';
 import { getStoredPaymentDetailErrorMessage } from '../util/personal-iban';
 import { canOpenInvoice, revealInvoicePdf } from '../util/transaction-invoice';
 import { blankedAddress, formatSwissDateTimeWithSeconds } from '../util/utils';
@@ -449,10 +454,10 @@ function TransactionRefund({ id, secret, setError }: TransactionRefundProps): JS
       navigate(`/tx/${id}`);
     } catch (e) {
       const error = e as ApiError;
-      const isBlockedBank = error.message?.includes(BlockedBankRejection.apiMessage);
+      const isBlockedBank = isApiRejection(error, BlockedBankRejection.apiCode, BlockedBankRejection.apiMessage);
       setRejectionMessage(isBlockedBank ? error.message : undefined);
 
-      if (error.message?.includes('MultiAccountIban')) {
+      if (isApiRejection(error, BankAccountRejectionCode.MULTI_ACCOUNT_IBAN, 'MultiAccountIban')) {
         // Use local error to keep the form visible (setError would replace the entire form)
         setLocalError(
           translate('screens/payment', 'This IBAN cannot be used for refunds. Please select a personal bank account.'),
