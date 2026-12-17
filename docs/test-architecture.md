@@ -2376,11 +2376,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   wallet of `e2e/helpers/passkey-wallet.ts` (its login routes load CHF and EUR at the start) and answers the DFX API of
   `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above,
   `GET /v2/user` (KYC level 50, or 20 for the unverified case, 10 for the verification case), one BitcoinRegtest BTC,
-  `GET /v1/fiat`, `GET /v1/bankAccount`, `GET /v1/buy/personalIban` (empty, or one Yapeal IBAN for the personal IBAN
-  case), `PUT /v1/buy/paymentInfos` with a quote whose bank details are placeholders of zeros (or `AmountTooLow`,
-  `AmountTooHigh`, `KycRequired`, a provisional approval, a personal Bank Frick or Yapeal IBAN, a `503`, a `401`, or no
-  answer at all), `PUT /v1/buy/quote` for the estimate, `PUT /v1/buy/paymentInfos/:id/confirm` (`200`, or `500`, or
-  `409` already confirmed or deactivated) and `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets
+  `GET /v1/fiat`, `GET /v1/asset` (or a `503` for the case of the catalog that does not come), `GET /v1/bankAccount`,
+  `GET /v1/buy/personalIban` (empty, or one Yapeal IBAN for the personal IBAN cases), `PUT /v1/buy/paymentInfos` with a
+  quote whose bank details are placeholders of zeros (`AmountTooLow` below 10, `AmountTooHigh` above 50 000, or
+  `KycRequired`, a provisional approval, a personal Bank Frick or Yapeal IBAN, a quote without an IBAN, a `503`, a `401`,
+  or no answer at all), `PUT /v1/buy/quote` for the estimate, `PUT /v1/buy/paymentInfos/:id/confirm` (`200`, `500`, `409`
+  already confirmed, `400` expired, or no answer) and `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets
   `404`. The payment request of a CHF quote is an SVG of the Swiss QR code of its SPC text, drawn by the fixture with
   the app's own QR encoder (`qr.js`), that of a EUR quote a GiroCode text. A green run proves that every step and state
   of the flow fits the thirteen sizes of the spec without scrolling (three of them a phone held across in a window
@@ -2398,9 +2399,14 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   deposit limit; it adds an IBAN through the API (`TEST_IBAN`, invented per run) and starts the DFX session again with
   a reload and the sign-in of the session kind. Each quote the cases read is the exact-price answer of
   `PUT /v1/buy/paymentInfos` picked by its own request (amount, currency, `exactPrice`), and the confirmed request is
-  checked on the quote's own route (`routeId`), never as the newest buy of the user. A green run proves quotes, fees,
-  QR codes and the confirmation of the real API for an account in that planted state; it does not prove how an account
-  reaches it, a provisional approval (no way into that state in the stack) or a bank transfer.
+  checked on the quote's own route (`routeId`), never as the newest buy of the user. Further planted starting states of
+  `passkey-wallet.spec.ts`: a provisional approval (KYC level 30, no trade approval, the approval set through the API's
+  own support endpoint `support/<userDataId>/provisionalApproval`, as `buy.spec.ts` does); a quote confirmed through the
+  API before the wallet confirms it (the real 409); a quote made older than the API's waiting days by SQL (the real 400
+  `Transaction request is expired`); and, for the provider switch, an active Bank Frick and a legacy Yapeal row in
+  `virtual_iban` with IBANs invented per run, because the stack issues no personal IBAN. A green run proves quotes, fees,
+  QR codes, the provider switch and the confirmation of the real API for an account in those planted states; it does not
+  prove how an account reaches them, a personal IBAN issued by a provider, or a bank transfer.
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,

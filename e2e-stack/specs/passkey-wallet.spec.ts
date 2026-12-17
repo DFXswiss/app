@@ -101,7 +101,15 @@ import {
   signOutWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
-import { quoteInWallet, transferAndConfirm, walletBuyCases } from './fixtures/wallet-buy';
+import {
+  makeBuyReady,
+  quoteInWallet,
+  transferAndConfirm,
+  walletBuyCases,
+  walletConfirmedBeforeAndDeadCase,
+  walletProviderSwitchCase,
+  walletProvisionalCase,
+} from './fixtures/wallet-buy';
 import { expectBuyOpen } from './fixtures/business-history';
 import {
   expectWalletApiRefuses,
@@ -2596,6 +2604,53 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
         await expectDesk(page);
       },
     });
+  });
+
+  /** A new PRF wallet open on the desk, with its address and the actions the wallet buy cases take. */
+  async function newBuyWallet(page: Page, name: string) {
+    await setWalletApiReachable(true);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, name);
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    const openTile = async () => {
+      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+      await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+    };
+    const reopen = async () => {
+      await page.reload();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Log in' }).click();
+      await expectDesk(page);
+    };
+    return { address, openTile, reopen };
+  }
+
+  // PW-TR-014: a provisionally approved account, set through the API's own support endpoint (walletProvisionalCase).
+  test('the wallet buy of a provisionally approved account shows its deposit details without a confirmation', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const wallet = await newBuyWallet(page, 'E2E buy provisional wallet');
+    await walletProvisionalCase(page, wallet);
+  });
+
+  // PW-TR-015: a quote confirmed before and a quote the API no longer takes (walletConfirmedBeforeAndDeadCase).
+  test('the wallet buy of a quote confirmed before, and of a quote the API no longer takes', async ({ page }) => {
+    test.setTimeout(420_000);
+    const wallet = await newBuyWallet(page, 'E2E buy confirmed-before wallet');
+    await makeBuyReady(page, wallet.address, wallet.reopen);
+    await walletConfirmedBeforeAndDeadCase(page, wallet);
+  });
+
+  // PW-TR-016: the provider switch on step 2 against the real API, with planted personal IBANs (walletProviderSwitchCase).
+  test('the wallet buy provider switch: the answer of the API decides what the transfer shows', async ({ page }) => {
+    test.setTimeout(420_000);
+    const wallet = await newBuyWallet(page, 'E2E buy provider switch wallet');
+    await makeBuyReady(page, wallet.address, async () => undefined);
+    await walletProviderSwitchCase(page, wallet);
   });
 
   test('the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({

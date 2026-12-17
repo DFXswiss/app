@@ -1559,7 +1559,12 @@
     "New offer": "Nuova offerta",
     "Purchase confirmed before": "Acquisto già confermato",
     "This purchase was confirmed before. Its state shows in the history of your wallet.": "Questo acquisto è già stato confermato. Il suo stato è visibile nella cronologia del tuo wallet.",
-    "As soon as your {{amount}} {{currency}} arrive at DFX, the {{asset}} come into this wallet.": "Non appena i tuoi {{amount}} {{currency}} arrivano a DFX, i {{asset}} arrivano in questo wallet."
+    "As soon as your {{amount}} {{currency}} arrive at DFX, the {{asset}} come into this wallet.": "Non appena i tuoi {{amount}} {{currency}} arrivano a DFX, i {{asset}} arrivano in questo wallet.",
+    "This offer is no longer valid. If you have already transferred the money, do not transfer it again: DFX assigns it by your personal IBAN. Otherwise request a new offer.": "Questa offerta non è più valida. Se hai già trasferito il denaro, non trasferirlo di nuovo: DFX lo assegna tramite il tuo IBAN personale. Altrimenti richiedi una nuova offerta.",
+    "The bank details of this offer are incomplete. Request a new offer.": "I dati bancari di questa offerta sono incompleti. Richiedi una nuova offerta.",
+    "Result unknown": "Esito sconosciuto",
+    "DFX did not answer in time, so the purchase may or may not be confirmed. Do not transfer the money twice. Check again to ask DFX about this same offer.": "DFX non ha risposto in tempo, quindi l'acquisto potrebbe essere confermato oppure no. Non trasferire il denaro due volte. Verifica di nuovo per chiedere a DFX di questa stessa offerta.",
+    "Check again": "Verifica di nuovo"
   },
   "screens/sell": {
     "Add or select your IBAN": "Aggiungere o selezionare l'IBAN",

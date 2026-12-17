@@ -2949,13 +2949,13 @@
       "id": "wallet-buy-min-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-min-390",
-      "description": "Step 1 below the minimum amount, with the minimum in the card"
+      "description": "Step 1 with 5 CHF, below the minimum amount, with the minimum in the card"
     },
     {
       "id": "wallet-buy-max-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-max-390",
-      "description": "Step 1 above the maximum amount, with the maximum in the card"
+      "description": "Step 1 with 60 000 CHF, above the maximum amount, with the maximum in the card"
     },
     {
       "id": "wallet-buy-invalid-390",
@@ -3033,7 +3033,7 @@
       "id": "wallet-buy-dead-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-dead-390",
-      "description": "Step 2 after the API called the quote no longer valid: do not transfer again, New offer"
+      "description": "Step 2 after the API no longer takes the quote (expired or not valid): do not transfer again, New offer"
     },
     {
       "id": "wallet-buy-done-390",
@@ -3052,6 +3052,30 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-done-earlier-390",
       "description": "The confirmation of a quote confirmed before: no claim that it waits for the payment"
+    },
+    {
+      "id": "wallet-buy-catalog-failed-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-catalog-failed-390",
+      "description": "The wallet buy when the currencies or assets of the DFX API did not come: the notice and Try again"
+    },
+    {
+      "id": "wallet-buy-updating-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-updating-390",
+      "description": "Step 2 while the provider switch of the customer asks for the new quote: no details, nothing to confirm"
+    },
+    {
+      "id": "wallet-buy-unknown-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-unknown-390",
+      "description": "Step 2 after a confirmation without an answer in time: result unknown, no second transfer, Check again"
+    },
+    {
+      "id": "wallet-buy-incomplete-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-incomplete-390",
+      "description": "Step 1 with a quote whose bank details are incomplete: the notice and New offer, no transfer"
     }
   ]
 }

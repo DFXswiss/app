@@ -1,6 +1,8 @@
-import { expect, type Page, type Response } from '@playwright/test';
+import { expect, type Locator, type Page, type Response } from '@playwright/test';
+import { apiPut } from './api-client';
+import { loginAs } from './auth';
 import { queryRows, waitForRow } from './db';
-import { createBankAccount, ensurePersonalDataComplete, TEST_IBAN, trackRow } from './factories';
+import { createBankAccount, ensurePersonalDataComplete, syntheticSwissIban, TEST_IBAN, trackRow } from './factories';
 import { walletPage } from './passkey-wallet';
 
 /**
@@ -201,8 +203,7 @@ export async function walletBuyCases(
   const transfer = walletPage(page, 'Transfer');
   await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(eur.iban));
   await transfer.getByRole('button', { name: 'QR Code' }).click();
-  await expect(transfer.getByTestId('wallet-buy-qr').locator('svg')).toBeVisible();
-  await expect(transfer.getByTestId('wallet-buy-qr').getByRole('img', { name: 'Swiss QR Bill' })).toHaveCount(0);
+  await expectGiroCode(transfer.getByTestId('wallet-buy-qr'), eur);
   await transfer.getByRole('button', { name: 'Back' }).click();
 
   // CHF: the Swiss QR bill exactly as the API answered it, then the confirmation of exactly that quote.
@@ -210,19 +211,262 @@ export async function walletBuyCases(
   await transferAndConfirm(page, chf, address, async () => {
     const qrTransfer = walletPage(page, 'Transfer');
     await qrTransfer.getByRole('button', { name: 'QR Code' }).click();
-    const qr = qrTransfer.getByTestId('wallet-buy-qr');
-    expect(chf.paymentRequest, 'the CHF quote carries its QR bill').toBeTruthy();
-    if ((chf.paymentRequest as string).trimStart().startsWith('<svg')) {
-      await expect(qr.getByRole('img', { name: 'Swiss QR Bill' })).toHaveAttribute(
-        'src',
-        `data:image/svg+xml;utf8,${encodeURIComponent(chf.paymentRequest as string)}`,
-      );
-    } else {
-      await expect(qr.locator('svg')).toBeVisible();
-    }
+    await expectSwissQrBill(qrTransfer.getByTestId('wallet-buy-qr'), chf);
     await qrTransfer.getByRole('button', { name: 'Details' }).click();
   });
   expect(exits, 'the wallet opens no page of the app').toEqual([]);
+}
+
+/**
+ * The QR code of a EUR quote: the GiroCode (EPC069-12) the app draws from the quote's payment text, which it carries
+ * in `data-qr-value`. Its lines name the quote's BIC, IBAN, amount in EUR and remittance info, and the drawn code is
+ * the app's own (no image of the API).
+ */
+export async function expectGiroCode(qr: Locator, offer: BuyOffer): Promise<void> {
+  await expect(qr.locator('svg')).toBeVisible();
+  await expect(qr.getByRole('img', { name: 'Swiss QR Bill' })).toHaveCount(0);
+  const value = (await qr.getAttribute('data-qr-value')) ?? '';
+  expect(value, 'the drawn code is the quote payment text').toBe(offer.paymentRequest);
+  const lines = value.split(/\r?\n/);
+  expect(lines[0]).toBe('BCD');
+  expect(lines[3]).toBe('SCT');
+  expect(lines[4], 'BIC').toBe(offer.bic);
+  expect(lines[6].replace(/\s+/g, ''), 'IBAN').toBe(offer.iban.replace(/\s+/g, ''));
+  expect(lines[7], 'currency').toMatch(/^EUR\d/);
+  expect(Number(lines[7].slice(3)), 'amount').toBe(Number(offer.amount));
+  expect(offer.remittanceInfo, 'the quote names a remittance info').toBeTruthy();
+  expect(lines.slice(8), 'remittance info').toContain(offer.remittanceInfo);
+}
+
+/**
+ * The QR code of a CHF quote: the Swiss QR bill the API answers as an SVG, shown as that image. Any other answer (a
+ * payment text, nothing) fails: the wallet draws no stand-in.
+ */
+export async function expectSwissQrBill(qr: Locator, offer: BuyOffer): Promise<void> {
+  const bill = offer.paymentRequest ?? '';
+  expect(bill.trimStart().startsWith('<svg'), 'the CHF quote carries the Swiss QR bill as an SVG').toBe(true);
+  await expect(qr.getByRole('img', { name: 'Swiss QR Bill' })).toHaveAttribute(
+    'src',
+    `data:image/svg+xml;utf8,${encodeURIComponent(bill)}`,
+  );
+  await expect(qr).toHaveAttribute('data-qr-value', bill);
+}
+
+/**
+ * PW-TR-014: a provisionally approved account (KYC level 30, complete data, no trade approval, the approval set
+ * through the API's own support endpoint as `e2e-stack/specs/buy.spec.ts` does). Its quote is marked provisional: the
+ * transfer shows the deposit details of exactly that quote with the provisional note and offers no "I have
+ * transferred".
+ */
+export async function walletProvisionalCase(
+  page: Page,
+  { address, openTile, reopen }: { address: string; openTile: () => Promise<void>; reopen: () => Promise<void> },
+): Promise<void> {
+  const user = await waitForRow<{ userDataId: number }>(
+    `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+    [address],
+    30_000,
+  );
+  trackRow('user_data', user.userDataId);
+  await queryRows(`UPDATE user_data SET "kycLevel" = 30, "tradeApprovalDate" = NULL WHERE id = $1`, [user.userDataId]);
+  await ensurePersonalDataComplete(user.userDataId, {});
+  const { jwt: supportJwt } = await loginAs('Support');
+  const approval = await apiPut<{ id: number; provisionalApprovalDate?: string }>(
+    `support/${user.userDataId}/provisionalApproval`,
+    { enabled: true },
+    { jwt: supportJwt },
+  );
+  expect(approval.provisionalApprovalDate).toBeTruthy();
+  await reopen();
+
+  const exact = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      new URL(response.url()).pathname === '/v1/buy/paymentInfos' &&
+      (response.request().postDataJSON() as QuoteRequest | null)?.exactPrice === true,
+    { timeout: 60_000 },
+  );
+  await openTile();
+  const offer = (await (await exact).json()) as BuyOffer;
+  expect(offer.provisionalApproval, 'the quote is marked provisionally approved').toBe(true);
+  const buy = walletPage(page, 'Buy');
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
+  await buy.getByRole('button', { name: 'Continue to transfer' }).click();
+  const transfer = walletPage(page, 'Transfer');
+  await expect(transfer.getByTestId('wallet-buy-provisional')).toBeVisible();
+  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(offer.iban));
+  if (offer.remittanceInfo) {
+    await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(offer.remittanceInfo);
+  }
+  await expect(transfer.getByTestId('wallet-buy-transferred')).toHaveCount(0);
+}
+
+/**
+ * PW-TR-015 on an account made ready for a purchase:
+ * - confirmed before: the quote is confirmed through the API directly (as `buy.spec.ts` does), then "I have
+ *   transferred" gets the API's 409 and the wallet says the purchase was confirmed before, without claiming it waits
+ *   for the payment;
+ * - no longer valid: a new quote whose request is made older than the API's waiting days (`txRequestWaitingExpiryDays`
+ *   of DFXswiss/backend, 7) by SQL; the API answers 400 "Transaction request is expired", the wallet asks for no second
+ *   transfer, and step 1 offers no transfer for that quote again, only a new offer.
+ */
+export async function walletConfirmedBeforeAndDeadCase(
+  page: Page,
+  { openTile }: { openTile: () => Promise<void> },
+): Promise<void> {
+  const jwt = (await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))) as string;
+  expect(jwt).toBeTruthy();
+
+  const first = await quoteInWallet(page, { amount: 110, open: openTile });
+  await apiPut(`buy/paymentInfos/${first.id}/confirm`, undefined, { jwt });
+  const buy = walletPage(page, 'Buy');
+  await buy.getByRole('button', { name: 'Continue to transfer' }).click();
+  const earlier = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `/v1/buy/paymentInfos/${first.id}/confirm` &&
+      response.request().method() === 'PUT',
+    { timeout: 30_000 },
+  );
+  await walletPage(page, 'Transfer').getByRole('button', { name: 'I have transferred' }).click();
+  expect((await earlier).status(), 'the real 409 of a quote confirmed before').toBe(409);
+  await expect(buy.getByText('Purchase confirmed before')).toBeVisible({ timeout: 30_000 });
+  await expect(buy.getByText('Waiting for the payment')).toHaveCount(0);
+  await buy.getByRole('button', { name: 'To the wallet' }).click();
+
+  const second = await quoteInWallet(page, { amount: 120, open: openTile });
+  await queryRows(`UPDATE transaction_request SET created = NOW() - INTERVAL '8 days' WHERE id = $1`, [second.id]);
+  await buy.getByRole('button', { name: 'Continue to transfer' }).click();
+  const expired = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `/v1/buy/paymentInfos/${second.id}/confirm` &&
+      response.request().method() === 'PUT',
+    { timeout: 30_000 },
+  );
+  const transfer = walletPage(page, 'Transfer');
+  await transfer.getByRole('button', { name: 'I have transferred' }).click();
+  const answer = await expired;
+  expect(answer.status()).toBe(400);
+  expect(((await answer.json()) as { message?: string }).message).toBe('Transaction request is expired');
+  await expect(transfer.getByTestId('wallet-buy-dead')).toContainText('do not transfer it again');
+  await expect(transfer.getByTestId('wallet-buy-transferred')).toHaveCount(0);
+  // Back to step 1: the same quote id opens no transfer again.
+  await transfer.getByRole('button', { name: 'Back' }).click();
+  await expect(buy.getByTestId('wallet-buy-dead')).toBeVisible();
+  await expect(buy.getByTestId('wallet-buy-primary')).toHaveText('New offer');
+}
+
+/**
+ * PW-TR-016: the provider switch on step 2, against the real API, on an account made ready for a purchase. The stack
+ * issues no personal IBAN (no provider is seeded, `buy.spec.ts` › personal IBAN: `PersonalIbanIssuanceFailed`), so the
+ * account's personal IBANs are planted: an active Bank Frick row and a legacy Yapeal row for CHF, each with an IBAN
+ * invented per run (clearing 00000). With KYC 50 and the Yapeal row the wallet asks for Bank Frick by default, and the
+ * transfer offers the legacy Yapeal IBAN. The API no longer issues Yapeal on a new quote (`resolveBankInfo` of
+ * DFXswiss/backend maps the Yapeal selector to its default, the offered Bank Frick): the switch gets a Bank Frick answer
+ * to a Yapeal request, which the wallet does not show as Yapeal; it returns to step 1 with its notice. Going on without
+ * the personal IBAN asks again without a selector, and the transfer shows the IBAN, remittance info and id of exactly
+ * that new quote, which "I have transferred" confirms on its own route.
+ */
+export async function walletProviderSwitchCase(
+  page: Page,
+  { address, openTile, reopen }: { address: string; openTile: () => Promise<void>; reopen: () => Promise<void> },
+): Promise<void> {
+  const user = await waitForRow<{ userDataId: number }>(
+    `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+    [address],
+    30_000,
+  );
+  const bankOf = async (name: string) => {
+    const [bank] = await queryRows<{ id: number }>(
+      `SELECT id FROM bank WHERE name = $1 AND currency = 'CHF' ORDER BY receive DESC, id LIMIT 1`,
+      [name],
+    );
+    if (!bank) throw new Error(`The stack seeds no ${name} bank for CHF: PW-TR-016 cannot plant its personal IBAN`);
+    return bank.id;
+  };
+  const [chf] = await queryRows<{ id: number }>(`SELECT id FROM fiat WHERE name = 'CHF'`);
+  const frickIban = syntheticSwissIban();
+  const yapealIban = syntheticSwissIban();
+  for (const [iban, bankId] of [
+    [frickIban, await bankOf('Bank Frick')],
+    [yapealIban, await bankOf('Yapeal')],
+  ] as [string, number][]) {
+    const [row] = await queryRows<{ id: number }>(
+      `INSERT INTO virtual_iban (iban, "currencyId", active, status, "userDataId", "bankId", "activatedAt", created, updated)
+       VALUES ($1, $2, true, 'Active', $3, $4, NOW(), NOW(), NOW()) RETURNING id`,
+      [iban, chf.id, user.userDataId, bankId],
+    );
+    trackRow('virtual_iban', row.id);
+  }
+  await reopen();
+
+  // Bank Frick by default: the exact quote of the Frick request names the planted Frick IBAN.
+  const frickQuote = waitForExactQuote(page, (body) => body.personalIbanProvider === 'Frick');
+  await openTile();
+  const frick = await frickQuote;
+  expect(frick.iban.replace(/\s+/g, '')).toBe(frickIban);
+  const buy = walletPage(page, 'Buy');
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
+  await buy.getByRole('button', { name: 'Continue to transfer' }).click();
+  const transfer = walletPage(page, 'Transfer');
+  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(frickIban));
+
+  // The switch to the legacy Yapeal IBAN (after the collection IBAN, which only changes the shown IBAN).
+  const collection = transfer.getByRole('button', { name: 'Show collection IBAN' });
+  if (await collection.isVisible()) await collection.click();
+  const yapealQuote = waitForExactQuote(page, (body) => body.personalIbanProvider === 'Yapeal');
+  await transfer.getByRole('button', { name: 'Show legacy Yapeal IBAN' }).click();
+  const answered = await yapealQuote;
+  expect(answered.iban.replace(/\s+/g, ''), 'the API answers the Yapeal request with its Bank Frick default').not.toBe(
+    yapealIban,
+  );
+  await expect(buy.getByTestId('wallet-buy-personal-iban')).toContainText('could not be verified', { timeout: 30_000 });
+
+  // Without the personal IBAN: a new quote without a selector, its transfer and its confirmation.
+  const plainQuote = waitForExactQuote(page, (body) => body.personalIbanProvider === undefined);
+  await buy.getByRole('button', { name: 'Continue without personal IBAN' }).click();
+  const plain = await plainQuote;
+  expect(plain.id).not.toBe(frick.id);
+  expect(plain.id).not.toBe(answered.id);
+  const confirmed = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `/v1/buy/paymentInfos/${plain.id}/confirm` &&
+      response.request().method() === 'PUT',
+    { timeout: 30_000 },
+  );
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
+  await buy.getByRole('button', { name: 'Continue to transfer' }).click();
+  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(plain.iban));
+  if (plain.remittanceInfo)
+    await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(plain.remittanceInfo);
+  await transfer.getByRole('button', { name: 'I have transferred' }).click();
+  expect((await confirmed).ok(), 'the confirmation of the quote without a selector').toBe(true);
+  const request = await waitForRow<{ status: string; routeId: number }>(
+    `SELECT status, "routeId" AS "routeId" FROM transaction_request WHERE id = $1 AND status = 'WaitingForPayment'`,
+    [plain.id],
+    20_000,
+  );
+  expect(request.routeId).toBe(plain.routeId);
+}
+
+/** The next exact-price answer of PUT /v1/buy/paymentInfos whose request matches `match`. */
+function waitForExactQuote(
+  page: Page,
+  match: (body: QuoteRequest & { personalIbanProvider?: string }) => boolean,
+): Promise<BuyOffer> {
+  return page
+    .waitForResponse(
+      (response) => {
+        const request = response.request();
+        if (request.method() !== 'PUT' || new URL(response.url()).pathname !== '/v1/buy/paymentInfos') return false;
+        const body = (request.postDataJSON() ?? {}) as QuoteRequest & { personalIbanProvider?: string };
+        return body.exactPrice === true && match(body);
+      },
+      { timeout: 60_000 },
+    )
+    .then(async (response) => {
+      expect(response.ok(), `exact quote: HTTP ${response.status()}`).toBe(true);
+      return (await response.json()) as BuyOffer;
+    });
 }
 
 /**

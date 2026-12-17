@@ -289,7 +289,9 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
   });
 
   test('step 1 below the minimum', async ({ page }) => {
+    // 5 CHF, below the minimum of 10 CHF.
     await openForm(page, 'min');
+    await page.getByRole('textbox', { name: 'You spend' }).fill('5');
     await expect(page.getByTestId('wallet-buy-limit')).toHaveText('Minimum amount: 10.00 CHF', { timeout: 30_000 });
     await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
     await shot(page, 'wallet-buy-min-390.png');
@@ -314,7 +316,9 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
   });
 
   test('step 1 above the maximum', async ({ page }) => {
+    // 60 000 CHF, above the maximum of 50 000 CHF.
     await openForm(page, 'max');
+    await page.getByRole('textbox', { name: 'You spend' }).fill('60000');
     await expect(page.getByTestId('wallet-buy-limit')).toHaveText('Maximum amount: 50 000.00 CHF', {
       timeout: 30_000,
     });
@@ -461,6 +465,52 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
   });
 });
 
+test.describe('wallet buy flow: waiting and refused states', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+  test.describe.configure({ timeout: 240_000 });
+
+  test('the currencies and assets could not be loaded', async ({ page }) => {
+    await holdLoosest(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    // The asset list does not come: after the page's timeout it says so and offers to try again.
+    await openWalletBuy(page, 'catalog', { form: false });
+    await expect(page.getByTestId('wallet-buy-catalog-failed')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Try again');
+    await shot(page, 'wallet-buy-catalog-failed-390.png');
+    await fitsEverywhere(page, 'catalog failed');
+  });
+
+  test('step 2 while the switched provider answers', async ({ page }) => {
+    // A personal IBAN needs no remittance info.
+    await openForm(page, 'switch-wait');
+    await openTransfer(page, false);
+    await page.getByRole('button', { name: 'Show legacy Yapeal IBAN' }).click();
+    await expect(page.getByTestId('wallet-buy-updating')).toBeVisible();
+    await expect(page.getByTestId('wallet-buy-transferred')).toBeDisabled();
+    await shot(page, 'wallet-buy-updating-390.png');
+    await fitsEverywhere(page, 'updating the bank details');
+  });
+
+  test('step 2 when the confirmation gets no answer', async ({ page }) => {
+    await openForm(page, 'confirm-hang');
+    await openTransfer(page);
+    await page.getByTestId('wallet-buy-transferred').click();
+    // After the deadline of the confirmation the result is unknown; the same quote may be checked again.
+    await expect(page.getByTestId('wallet-buy-unknown')).toBeVisible({ timeout: 40_000 });
+    await expect(page.getByTestId('wallet-buy-transferred')).toHaveText('Check again');
+    await shot(page, 'wallet-buy-unknown-390.png');
+    await fitsEverywhere(page, 'result unknown');
+  });
+
+  test('step 1 with a quote whose bank details are incomplete', async ({ page }) => {
+    await openForm(page, 'incomplete');
+    await expect(page.getByTestId('wallet-buy-incomplete')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('wallet-buy-primary')).toHaveText('New offer');
+    await shot(page, 'wallet-buy-incomplete-390.png');
+    await fitsEverywhere(page, 'incomplete bank details');
+  });
+});
+
 test.describe('wallet buy flow: below a window 320px high held across', () => {
   test.use({ contextOptions: { reducedMotion: 'reduce' } });
   test.describe.configure({ timeout: 120_000 });
@@ -472,12 +522,26 @@ test.describe('wallet buy flow: below a window 320px high held across', () => {
     await quoted(page);
     const scrolled: string[] = [];
     if (await reachableBelow320(page, 'form')) scrolled.push('form');
+    for (const size of [
+      { width: 360, height: 300 },
+      { width: 400, height: 300 },
+    ]) {
+      if (await reachableBelow320(page, `form ${size.width}x${size.height}`, size)) scrolled.push(`form ${size.width}`);
+    }
     await page.getByRole('button', { name: /Exchange rate/ }).click();
     if (await reachableBelow320(page, 'form with fees')) scrolled.push('form with fees');
     if (await reachableBelow320(page, 'form with fees', { width: 568, height: 300 })) scrolled.push('fees 568x300');
     await page.getByRole('button', { name: /Exchange rate/ }).click();
     await openTransfer(page);
     if (await reachableBelow320(page, 'transfer')) scrolled.push('transfer');
+    // A phone held across narrower than 4:3 (one column, not two) scrolls the same way when it must.
+    for (const size of [
+      { width: 360, height: 300 },
+      { width: 400, height: 300 },
+    ]) {
+      if (await reachableBelow320(page, `transfer ${size.width}x${size.height}`, size))
+        scrolled.push(`transfer ${size.width}`);
+    }
     await page.getByRole('button', { name: 'QR Code' }).click();
     if (await reachableBelow320(page, 'transfer as QR code')) scrolled.push('transfer as QR code');
     // At least one of these states really needs the scrolling content area, so the case proves it, not only fits.
