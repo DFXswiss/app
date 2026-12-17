@@ -246,15 +246,26 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   text. `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
   `src/util/semicolon-csv.ts` check the escaping itself.
 - **The RealUnit payment confirmation and the RealUnit compliance screening have no full-stack case.** The e2e API runs
-  `ENVIRONMENT=loc`, where the product switch `realUnit` is off and the service switch `realUnitStaffDashboard` is on
-  (as on dev, stg and prd), so DFXswiss/backend mounts its RealUnit staff controllers (`realunit.module.ts`) for DFX
-  internal staff only.
-  `e2e-stack/specs/realunit.spec.ts` proves that the staff reads the screens call answer Compliance with `200` and the
-  RealUnit role and a plain User with `403`; for a quote seeded by SQL, Compliance sees `Deactivate Quote` and
+  `ENVIRONMENT=loc`, where the product switch `realUnit` is off and the service switches `realUnitStaffDashboard` and
+  `realUnitStaffRoleAccess` must be on (DFXswiss/backend#6979), so DFXswiss/backend mounts its RealUnit staff
+  controllers (`realunit.module.ts`) for DFX internal staff and the RealUnit role, except confirm-payment, manual-prize
+  and payout retry, which stay with DFX internal staff.
+  `e2e-stack/specs/realunit.spec.ts` proves that the staff reads the screens call answer Compliance and the RealUnit
+  role with `200` and a plain User with `403`; for a quote seeded by SQL, Compliance sees `Deactivate Quote` and
   `Confirm Payment Received`, Support only `Deactivate Quote`, and the deactivation of either answers `200`, returns to
   the quotes list, stores `deactivatedAt` on the row and writes the `requested` and `accepted` support log rows with
-  the clerk's verified name, while the deactivation by the RealUnit role, Marketing and a plain User answers `403` and
-  leaves the row and the support log unchanged; `/realunit/compliance` loads the
+  the clerk's verified name, while the deactivation by Marketing and a plain User answers `403` and
+  leaves the row and the support log unchanged. The payment confirmation, the manual prize and the payout retry
+  answer the RealUnit role with `403` and change nothing. The harness builds the app with the test switch set
+  `test.json`, where the app switch `realUnitStaffRoleAccess` is on: there the RealUnit role stays on every RealUnit
+  route, sees the menu entry, deactivates a quote without seeing `Confirm Payment Received` and approves a pending
+  relation without seeing `Award manual prize`, which Compliance sees, and the staff sign-in opens `/realunit` for it.
+  The cases of the position off switch the app switch off themselves with the runtime override
+  `window.__dfxRealUnitStaffRoleAccessOff`: the RealUnit role is sent away from every RealUnit route, from a quote
+  detail and from a relation detail, the menu has no RealUnit entry for it, and the staff sign-in sends it through the
+  root (`/account` while `rootLoginRedirect` is on, else `/`). The override switches the app alone; the e2e API keeps its service switch `realUnitStaffRoleAccess` on, so a
+  green run does not prove the API's answers to the RealUnit role with that switch off (its `403` on every RealUnit
+  staff route), which DFXswiss/backend's own tests cover. `/realunit/compliance` loads the
   `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
   confirming a payment works, and not that the compliance search, list or screening works.
 - **The RealUnit customer export has full-stack cases with data.** The download case
@@ -288,8 +299,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `Compliance opens a credited promo redemption from the list and sees its payment reference only on the detail`
   seeds by SQL a RealUnit customer (the `serviceProviders` marker), a promo code, a credited binding and a completed
   REALU buy with an Aktionariat payment reference, and proves against the real API that
-  `GET /v1/realunit/referral/admin/relations/:id` answers Compliance with that reference and the RealUnit role and a
-  plain User with `403`, that the list answers the row without it, that the redemption table shows no remittance
+  `GET /v1/realunit/referral/admin/relations/:id` answers Compliance and the RealUnit role with `200`, Compliance with
+  that reference, and a plain User with `403`, that the list answers the row without it, that the redemption table shows no remittance
   column and does not find the reference, that opening the row reads only that one relation and shows the reference,
   and that an id that names no relation shows `Relation not found`. A green run does not prove that a settlement run
   credits a relation or that Aktionariat answers with such a reference. The other RealUnit staff screens of that spec
