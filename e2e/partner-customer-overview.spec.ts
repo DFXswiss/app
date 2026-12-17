@@ -382,12 +382,12 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
       await expect(charged.getByText('CHF 400 on transaction 92101 (25.11.2026)', { exact: true })).toBeVisible();
       await expect(customerItem(page, CUSTOMERS.customers[2].address).getByText('Not assigned')).toBeVisible();
       // The names the API sent stand in the collapsed row below the address; a customer without them shows none.
-      await expect(charged.getByTestId('partner-customer-name').locator('p')).toHaveText([
+      await expect(charged.getByTestId('vip-partner-customer-name').locator('p')).toHaveText([
         'Ada Example',
         'Example Trading AG',
       ]);
       const names = (index: number) =>
-        customerItem(page, CUSTOMERS.customers[index].address).getByTestId('partner-customer-name');
+        customerItem(page, CUSTOMERS.customers[index].address).getByTestId('vip-partner-customer-name');
       await expect(names(1)).toHaveText('Max Mustermann-Beispielhausen');
       await expect(names(2)).toHaveCount(0);
       await expect(names(3)).toHaveText('Synthetische Beispiel Holding und Beteiligungsverwaltungsgesellschaft AG');

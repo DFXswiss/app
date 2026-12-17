@@ -74,7 +74,7 @@ function item(address: string): HTMLElement {
 }
 
 function names(address: string): string[] {
-  const block = within(item(address)).queryByTestId('partner-customer-name');
+  const block = within(item(address)).queryByTestId('vip-partner-customer-name');
   return block ? Array.from(block.children).map((line) => line.textContent ?? '') : [];
 }
 
@@ -110,7 +110,7 @@ describe('VipPartnerCustomerName', () => {
   it('shows the person and the organization, each on its own line', () => {
     render(<VipPartnerCustomerName customer={full} />);
 
-    const block = screen.getByTestId('partner-customer-name');
+    const block = screen.getByTestId('vip-partner-customer-name');
     expect(Array.from(block.children).map((line) => line.textContent)).toEqual(['Ada Example', 'Example Org AG']);
   });
 
@@ -122,7 +122,7 @@ describe('VipPartnerCustomerName', () => {
   it('lets long names wrap inside their cell', () => {
     render(<VipPartnerCustomerName customer={long} />);
 
-    const block = screen.getByTestId('partner-customer-name');
+    const block = screen.getByTestId('vip-partner-customer-name');
     expect(block).toHaveClass('min-w-0');
     for (const line of Array.from(block.children)) expect(line).toHaveClass('break-words');
   });
@@ -169,7 +169,7 @@ describe('PartnerCustomerOverview with customer names', () => {
 
     // The names stand in the customer cell of the collapsed row, between the address and the registration date.
     const address = screen.getByText('0xfull', { selector: 'p' });
-    const block = within(item('0xfull')).getByTestId('partner-customer-name');
+    const block = within(item('0xfull')).getByTestId('vip-partner-customer-name');
     expect(address.nextElementSibling).toBe(block);
     expect(block.nextElementSibling).toHaveTextContent('Registered on');
 
@@ -185,7 +185,7 @@ describe('PartnerCustomerOverview with customer names', () => {
     renderOverview(showCustomerNames);
     await waitFor(() => item('0xfull'));
 
-    expect(screen.queryAllByTestId('partner-customer-name')).toHaveLength(0);
+    expect(screen.queryAllByTestId('vip-partner-customer-name')).toHaveLength(0);
     expect(screen.queryByText('Ada Example')).toBeNull();
     expect(screen.queryByText('Example Org AG')).toBeNull();
     // The row itself is unchanged.
@@ -200,7 +200,7 @@ describe('PartnerCustomerOverview with customer names', () => {
 
     const props = { reloadKey: 0, isSaving: false, onAssign: jest.fn(), onRemove: jest.fn() };
     rerender(<PartnerCustomerOverview {...props} showCustomerNames={false} />);
-    expect(screen.queryAllByTestId('partner-customer-name')).toHaveLength(0);
+    expect(screen.queryAllByTestId('vip-partner-customer-name')).toHaveLength(0);
 
     rerender(<PartnerCustomerOverview {...props} showCustomerNames />);
     expect(names('0xfull')).toEqual(['Ada Example', 'Example Org AG']);

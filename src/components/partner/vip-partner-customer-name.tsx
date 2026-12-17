@@ -24,7 +24,7 @@ export function VipPartnerCustomerName({ customer }: { customer: PartnerCustomer
   if (!name && !organization) return null;
 
   return (
-    <div data-testid="partner-customer-name" className="flex min-w-0 flex-col">
+    <div data-testid="vip-partner-customer-name" className="flex min-w-0 flex-col">
       {name && <p className="break-words text-sm font-medium text-dfxBlue-800">{name}</p>}
       {organization && <p className="break-words text-xs text-dfxGray-800">{organization}</p>}
     </div>
