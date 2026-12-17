@@ -172,6 +172,10 @@ function issue(partial: Partial<SupportIssueListItem> = {}): SupportIssueListIte
     name: 'Open ticket',
     created: '2026-08-30T10:00:00Z',
     messageCount: 1,
+    needsReply: true,
+    unassigned: true,
+    waitTiers: [],
+    escalated: false,
     ...partial,
   };
 }

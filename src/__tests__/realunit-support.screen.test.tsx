@@ -86,6 +86,10 @@ function issue(partial: Partial<SupportIssueListItem> = {}): SupportIssueListIte
     name: 'Open ticket',
     created: '2026-08-30T10:00:00Z',
     messageCount: 1,
+    needsReply: true,
+    unassigned: true,
+    waitTiers: [],
+    escalated: false,
     ...partial,
   };
 }
@@ -162,8 +166,8 @@ describe('RealunitSupportScreen', () => {
   });
 
   it('groups open tickets by whose turn it is and navigates on row click', async () => {
-    const waiting = issue({ id: 1, name: 'Customer waiting', lastMessageAuthor: 'Customer' });
-    const answered = issue({ id: 2, name: 'We answered', lastMessageAuthor: 'Rita' });
+    const waiting = issue({ id: 1, name: 'Customer waiting', lastMessageAuthor: 'Customer', needsReply: true });
+    const answered = issue({ id: 2, name: 'We answered', lastMessageAuthor: 'Rita', needsReply: false });
     mockGetIssueList.mockResolvedValue({ data: [waiting, answered], total: 2 });
 
     render(<RealunitSupportScreen />);

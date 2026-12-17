@@ -5,10 +5,9 @@ import { formatDateTime, formatDateTimeShort, statusBadge } from 'src/util/compl
 import {
   customerWaitingHours,
   formatElapsed,
-  isUnassigned,
+  highestWaitTier,
   listReasonLabel,
   typeLabel,
-  waitTier,
   waitTierBadgeClasses,
 } from 'src/util/support-helpers';
 
@@ -136,7 +135,7 @@ function IssueRow({
         {issue.name}
       </td>
       <td className="px-2 py-1.5 text-xs text-dfxBlue-800 text-left group-hover:text-white">
-        {isUnassigned(issue) ? (
+        {issue.unassigned ? (
           <span className="italic text-dfxGray-700 group-hover:text-white">Unassigned</span>
         ) : (
           issue.clerk
@@ -152,7 +151,7 @@ function IssueRow({
       <td className="px-2 py-1.5 text-xs text-dfxBlue-800 text-center whitespace-nowrap" title={activityTitle}>
         {waiting != null ? (
           <span
-            className={`px-2 py-0.5 rounded-full text-2xs font-semibold ${waitTierBadgeClasses(waitTier(waiting))}`}
+            className={`px-2 py-0.5 rounded-full text-2xs font-semibold ${waitTierBadgeClasses(highestWaitTier(issue))}`}
           >
             {translate('screens/support', 'Waiting')} {formatElapsed(waiting)}
           </span>

@@ -1,7 +1,8 @@
 import { Department, SupportIssueReason, SupportIssueType, UserRole } from '@dfx.swiss/react';
 import { IssueReasonLabels, IssueTypeLabels } from 'src/config/labels';
+import type { SupportWaitTierKey } from 'src/hooks/support-dashboard.hook';
 
-// Pure aging/escalation/statistics logic lives in a dependency-free module; re-exported
+// The rendering helpers for turns, waiting times and statistics live in a dependency-free module; re-exported
 // here so existing imports from 'support-helpers' keep working.
 export * from './support-stats';
 
@@ -18,11 +19,11 @@ export function listReasonLabel(reason: string): string {
   return reason === SupportIssueReason.OTHER ? '' : reasonLabel(reason);
 }
 
-// Badge classes for a customer-waiting tier (see waitTier): red once escalated, yellow from 12h,
-// neutral below that.
-export function waitTierBadgeClasses(tier: 0 | 1 | 2 | 3): string {
-  if (tier === 3) return 'bg-dfxRed-100 text-white';
-  if (tier === 2) return 'bg-dfxYellow-500/20 text-dfxYellow-700';
+// Badge classes for the most severe customer-waiting tier the API names (see highestWaitTier): red for 24h,
+// yellow for 12h, neutral below that.
+export function waitTierBadgeClasses(tier: SupportWaitTierKey | undefined): string {
+  if (tier === '24h') return 'bg-dfxRed-100 text-white';
+  if (tier === '12h') return 'bg-dfxYellow-500/20 text-dfxYellow-700';
   return 'bg-dfxGray-300 text-dfxGray-800';
 }
 
