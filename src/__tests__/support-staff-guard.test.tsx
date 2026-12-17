@@ -453,7 +453,8 @@ describe('guard.hook', () => {
 
       mockSession = { role: 'VipPartner', address: '0xv' };
       view.rerender();
-      // The Partner's refusal comes late, for a session left behind: it must not send the VipPartner away.
+      // The refusal for the legacy Partner session comes late, for a session left behind: it must not send the
+      // VipPartner away.
       await answer(0, withCapability(false));
       await answer(1, withCapability(true));
       expect(mockNavigate).not.toHaveBeenCalled();
