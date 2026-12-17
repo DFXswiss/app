@@ -7657,6 +7657,83 @@ describe('the guards of the review: its pause, its rates, its confirmation, its 
   });
 });
 
+// The cancellation of a payment with a faster version, on the payment's page and on its own page (opened by its id):
+// while the outbox has it queued and the chain view does not list it, both read «Being sent»; once the chain view
+// lists it, its own page keeps its title («Sent to yourself») and the chain view's status, as the card says.
+describe("a sped-up payment's cancellation on both pages", () => {
+  const queuedX = (status: WalletBitcoinOutgoing['status']) =>
+    payment({
+      txid: X,
+      prepareId: 'prep-x',
+      fee: 2_000,
+      createdAt: '2026-12-15T00:04:00.000Z',
+      destination: OWN,
+      amount: 56_336,
+      status,
+      replacesTxid: P,
+      replacementKind: 'cancel',
+      currentTxid: X,
+      cancellable: false,
+      speedUp: { possible: false, reason: 'SpeedUpNotPossible' },
+    });
+  const answerWith = (status: WalletBitcoinOutgoing['status'], listed: boolean) =>
+    account(
+      [chainOf(S, 1_410, null, 'outgoing'), ...(listed ? [chainOf(X, 2_000, null)] : [])],
+      [
+        payment({
+          currentTxid: S,
+          cancellable: false,
+          speedUp: { possible: false, reason: 'CancelPending' },
+          cancellation: cancellationOf('pending'),
+        }),
+        faster(),
+        queuedX(status),
+      ],
+    );
+  const xCard = () =>
+    within(screen.getByTestId('passkey-cancel-txs')).getByTestId('passkey-tx-replacement-status').textContent;
+  const status = () => screen.getByText('Status', { selector: 'dt' }).nextElementSibling?.textContent;
+
+  it.each([
+    ['queued, not listed', 'queued', false, OUTGOING_TITLES.queued, OUTGOING_TITLES.queued, OUTGOING_TITLES.queued],
+    ['queued, listed', 'queued', true, 'Unconfirmed', 'Sent to yourself', 'Unconfirmed'],
+    ['broadcast, listed', 'broadcast', true, 'Unconfirmed', 'Sent to yourself', 'Unconfirmed'],
+  ] as const)('%s', async (_name, xStatus, listed, card, title, line) => {
+    mockReceiveAccount.mockResolvedValue(answerWith(xStatus, listed));
+    const paymentPage = await renderPage(P);
+    expect(xCard()).toBe(card);
+    paymentPage.unmount();
+    await renderPage(X);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title);
+    expect(status()).toBe(line);
+    expect(xCard()).toBe(card);
+  });
+
+  // The payment's own page reads its chain row before its outbox row; so does the cancellation's page: a payment the
+  // outbox calls confirmed while the chain view holds it unconfirmed again (a reorg) beat no cancellation on either.
+  it('decides by the payment chain row on both pages, before its outbox row', async () => {
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        [chainOf(P, 282, null, 'outgoing')],
+        [
+          payment({
+            status: 'confirmed',
+            ...api('PaymentAlreadyConfirmed', false),
+            cancellation: cancellationOf('failed'),
+          }),
+          faster({ status: 'rejected' }),
+          queuedX('rejected'),
+        ],
+      ),
+    );
+    const paymentPage = await renderPage(P);
+    expect(xCard()).toBe(OUTGOING_TITLES.rejected);
+    paymentPage.unmount();
+    await renderPage(X);
+    expect(xCard()).toBe(OUTGOING_TITLES.rejected);
+  });
+});
+
 // Every combination of the outbox statuses of a payment P, one faster version S and its cancellation X that wallet-api
 // answers (develop and DFXswiss/wallet-api#204 alike: the outbox, `followChain` and the refusals of `speedUpRefusal` and
 // `cancelRefusal` are the same), with no chain row in a block or one of P, S or X, for a payment, a child and a sale.

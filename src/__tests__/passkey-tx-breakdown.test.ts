@@ -142,6 +142,16 @@ describe('cancelPair: the faster version standing first', () => {
     expect(cancelPair(paid, rows, state, undefined, false, chain)?.replacement.status).toBe(never);
     expect(cancelPair(paid, rows, state)?.replacement.status).toBe(never);
   });
+
+  it("names a refused cancellation whose outbox row the answer does not hold by wallet-api's state", () => {
+    const paid = payment({
+      status: 'broadcast',
+      cancellation: { txid: REPLACEMENT_TXID, state: 'failed', fee: 251, refund: 38_181, reason: null },
+    });
+    expect(cancelPair(paid, [paid], 'failed', undefined, true)?.replacement.status).toBe(
+      'Refused by the Bitcoin network',
+    );
+  });
 });
 
 describe('cancelPair: the original and the cancellation transaction of a cancelled payment', () => {

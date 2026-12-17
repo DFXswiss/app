@@ -551,7 +551,7 @@ export default function PasskeyTxDetail({
         payments,
         history,
         undefined,
-        history.find((candidate) => candidate.txid === cancelled.txid) ?? outgoingRow(cancelled, isChildRow(cancelled)),
+        history.find((candidate) => candidate.txid === cancelled.txid) ?? outgoingRow(cancelled),
       )
     : { hasFaster, shown: shownCancel, live: liveVersion };
   // A faster version of a child pays the wallet itself, as the child does. A page opened by the id of a version that is
@@ -678,7 +678,7 @@ export default function PasskeyTxDetail({
     payment !== undefined &&
     isCancellationRow(payment) &&
     pairOf.hasFaster &&
-    pair?.replacement.txid === payment.txid
+    pair !== undefined
       ? pair.replacement.status
       : undefined;
   const shown = entry && ownCancellation ? { ...entry, title: ownCancellation, status: ownCancellation } : entry;

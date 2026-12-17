@@ -277,6 +277,33 @@ describe.each([
       expect(screen.queryByTestId('passkey-speed-up-txs')).not.toBeInTheDocument();
     },
   );
+
+  // The cancellation's own page opened by its id while the chain view does not list it: titled by its outbox status,
+  // while its card reads the cancellation's state, as on develop (a queued one «Being sent» above the card
+  // «Unconfirmed»; one not sent «Could not be sent» above «Refused by the Bitcoin network»).
+  it.each([
+    ['queued', 'pending', 'queued', 'Being sent', 'Unconfirmed'],
+    ['not sent', 'failed', 'failed', 'Could not be sent', 'Refused by the Bitcoin network'],
+    ['refused', 'failed', 'rejected', 'Refused by the Bitcoin network', 'Refused by the Bitcoin network'],
+  ] as const)(
+    "a cancellation %s, not in the chain view: the cancellation's own page",
+    async (_case, state, replacementStatus, title, second) => {
+      mockGetConfig.mockResolvedValue({
+        families: { bitcoin: true },
+        ...(on ? { features: { bitcoinSpeedUp: true } } : {}),
+      });
+      mockReceiveAccount.mockResolvedValue({
+        history: [chain(P, false, 282)],
+        historyComplete: true,
+        outgoing: rows(state, 'broadcast', replacementStatus, fields),
+      });
+      render(<PasskeyTxDetail id={X} onBack={jest.fn()} onUnknown={jest.fn()} />);
+      for (let i = 0; i < 4; i += 1) await act(async () => undefined);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title);
+      const cards = screen.getByTestId('passkey-cancel-txs');
+      expect(within(cards).getByTestId('passkey-tx-replacement-status')).toHaveTextContent(second);
+    },
+  );
 });
 
 // The payment in a block by its chain row and by the outbox while the outbox still says its cancellation waits: the page
