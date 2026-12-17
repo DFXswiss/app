@@ -460,8 +460,8 @@ die Prüfung. Wartet wallet-api danach noch immer, steht über dem Feld der Rate
 again in a minute.** (Adressen, Kette oder Gebühren) oder **Another payment of this wallet is being prepared. Please try
 again in a moment.** (eine andere Vorbereitung der Wallet, `SpendLockBusy`), und **Apply** fragt erneut, ohne die Prüfung
 neu zu öffnen. Ein Klick fragt so höchstens viermal bei einer Rate, fünfmal mit der tiefsten Rate, die wallet-api nennt. Bei einer eingehenden Zahlung steht der
-Hinweis, dass der Betrag nicht warten muss, in jedem Schritt der Prüfung, auch wenn die Zahlung die vorgeschlagene Rate
-schon zahlt und nur das Feld der Rate erscheint.
+Hinweis, dass der Betrag nicht warten muss, erst, wenn wallet-api ein Weitersenden vorbereitet hat (siehe oben); zahlt
+die Zahlung die vorgeschlagene Rate schon und erscheint nur das Feld der Rate, steht er noch nicht.
 
 ![Transaktionsseite mit Speed up neben Cancel payment](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-offer-chromium-linux.png)
 
