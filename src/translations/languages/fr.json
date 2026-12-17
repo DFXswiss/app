@@ -522,7 +522,21 @@
     "Callback": "Callback",
     "Marked": "Marqué",
     "Deadline": "Échéance",
-    "Returned to sender": "Renvoyé à l'expéditeur"
+    "Returned to sender": "Renvoyé à l'expéditeur",
+    "Sender": "Expéditeur",
+    "Code in reference": "Code dans la référence",
+    "Sender IBAN": "IBAN de l'expéditeur",
+    "Sender IBAN, similar code": "IBAN de l'expéditeur, code similaire",
+    "Unassigned Bank Transactions": "Transactions bancaires non attribuées",
+    "Buy ID must be a whole number": "L'ID d'achat doit être un nombre entier",
+    "No unassigned bank transactions": "Aucune transaction bancaire non attribuée",
+    "Id": "ID",
+    "Booking date": "Date de comptabilisation",
+    "Direction": "Sens",
+    "Remittance info": "Objet du paiement",
+    "Buy candidate": "Achat proposé",
+    "Buy ID": "ID d'achat",
+    "Assign": "Attribuer"
   },
   "screens/2fa": {
     "2FA": "2FA",
@@ -989,6 +1003,7 @@
     "Choose how to continue": "Choisissez comment continuer",
     "Choose a wallet to continue": "Choisissez un portefeuille pour continuer",
     "Crypto wallet": "Portefeuille crypto",
+    "Passkey": "Clé d’accès",
     "DFX Bitcoin Wallet": "Portefeuille Bitcoin DFX",
     "MetaMask or Rabby": "MetaMask ou Rabby",
     "Hardware wallet": "Portefeuille matériel",
@@ -1006,6 +1021,7 @@
     "Please confirm the connection in your TronLink browser extension.": "Veuillez confirmer la connexion dans l'extension du navigateur TronLink.",
     "Please confirm the connection in your wallet.": "Veuillez confirmer la connexion dans votre portefeuille.",
     "Please confirm the connection with your Ledger.": "Veuillez confirmer la connexion avec votre Ledger.",
+    "Please confirm or close the pending request in your wallet.": "Veuillez confirmer ou fermer la demande en attente dans votre portefeuille.",
     "Connection failed!": "Échec de la connexion !",
     "Please make sure that all other applications and browser extensions that are connected to the ledger are completely closed when you try to connect.\nThis includes third-party wallets (Ledger Live, Metamask, Daedalus, MyEtherWallet) or other applications that could interfere with the connection between DFX.swiss and your ledger device.": "Veuillez vous assurer que toutes les autres applications et extensions de navigateur connectées au Ledger sont complètement fermées lorsque vous essayez de vous connecter.\nCela inclut les portefeuilles tiers (Ledger Live, Metamask, Daedalus, MyEtherWallet) ou d'autres applications qui pourraient interférer avec la connexion entre DFX.swiss et votre appareil Ledger.",
     "Connect your {{device}} with your computer": "Connectez votre {{device}} à votre ordinateur",
@@ -1888,7 +1904,8 @@
     "Show Bank Frick IBAN": "Afficher l'IBAN Bank Frick",
     "Show available IBAN": "Afficher l'IBAN disponible",
     "The requested personal IBAN is not available for your account. Please switch back or contact support.": "L'IBAN personnel demandé n'est pas disponible pour votre compte. Veuillez revenir en arrière ou contacter le support.",
-    "Your new Bank Frick IBAN requires KYC level 50 - we are showing your existing IBAN instead.": "Votre nouvel IBAN Bank Frick nécessite le niveau KYC 50 - nous affichons donc votre IBAN existant à la place."
+    "Your new Bank Frick IBAN requires KYC level 50 - we are showing your existing IBAN instead.": "Votre nouvel IBAN Bank Frick nécessite le niveau KYC 50 - nous affichons donc votre IBAN existant à la place.",
+    "Please confirm or close the pending request in your wallet.": "Veuillez confirmer ou fermer la demande en attente dans votre portefeuille."
   },
   "screens/iban": {
     "Your Bank Accounts": "Vos comptes bancaires",

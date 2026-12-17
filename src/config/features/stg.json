@@ -29,6 +29,7 @@
   "complianceOrganizationEdit": false,
   "walletSettingsGroups": false,
   "complianceCustomerBankData": true,
+  "complianceBankTxStaffAssign": true,
   "walletEntryPoints": true,
   "walletLiveUpdates": true,
   "buyPriceEstimate": false,
@@ -36,5 +37,6 @@
   "walletAssetIcons": false,
   "walletOnchainIcon": false,
   "rootLoginRedirect": true,
+  "realUnitStaffRoleAccess": true,
   "walletSupport": false
 }

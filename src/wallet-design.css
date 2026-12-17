@@ -254,6 +254,13 @@
   fill: var(--wallet-accent);
 }
 
+/* A line icon (the passkey tile of /login): drawn with its stroke, never filled like the wallet icon above. */
+.dfx-wallet-shell .dfx-wallet-auth-choice-glyph {
+  width: 24px;
+  height: 24px;
+  color: var(--wallet-accent);
+}
+
 .dfx-wallet-shell :where(.dfx-wallet-auth-choice-fallback, .dfx-wallet-auth-choice-terminal) {
   color: var(--wallet-accent);
   font-size: 22px;

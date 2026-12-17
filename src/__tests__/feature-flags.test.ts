@@ -199,13 +199,16 @@ describe('exactFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: false,
       complianceCustomerBankData: true,
+      complianceBankTxStaffAssign: false,
       walletEntryPoints: false,
       walletLiveUpdates: false,
+      buyPriceEstimate: true,
       walletPullToRefresh: true,
       walletAssetIcons: false,
       walletOnchainIcon: false,
       walletSettingsGroups: true,
       rootLoginRedirect: false,
+      realUnitStaffRoleAccess: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -244,6 +247,7 @@ describe('checkedFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
+      complianceBankTxStaffAssign: true,
       walletEntryPoints: true,
       walletLiveUpdates: true,
       buyPriceEstimate: false,
@@ -252,6 +256,7 @@ describe('checkedFeatureFlags', () => {
       walletOnchainIcon: true,
       walletSettingsGroups: false,
       rootLoginRedirect: true,
+      realUnitStaffRoleAccess: true,
       walletSupport: true,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -286,6 +291,7 @@ describe('checkedFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
+      complianceBankTxStaffAssign: true,
       walletEntryPoints: true,
       walletLiveUpdates: true,
       buyPriceEstimate: false,
@@ -294,6 +300,7 @@ describe('checkedFeatureFlags', () => {
       walletOnchainIcon: true,
       walletSettingsGroups: false,
       rootLoginRedirect: true,
+      realUnitStaffRoleAccess: true,
       walletSupport: true,
     });
     expect(flags).not.toBe(config);
