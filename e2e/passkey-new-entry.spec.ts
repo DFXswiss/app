@@ -57,6 +57,7 @@ for (const phone of [false, true]) {
 
     await expect(page.getByRole('heading', { name: 'Your wallet is open on this device' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open my wallet' })).toBeVisible();
+    await expect(page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back to DFX' })).toBeVisible();
     await repaintVisibleStage(page.getByTestId('passkey-flow'));
     await expect(page).toHaveScreenshot(`passkey-new-entry-open${suffix}.png`, { fullPage: !phone });
 

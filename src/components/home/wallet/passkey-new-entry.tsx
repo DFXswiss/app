@@ -24,6 +24,9 @@ export const NEW_ENTRY_PAYMENT_RUNNING =
 
 interface PasskeyNewEntryProps {
   existing: NewEntryExisting;
+  // The way back at the top left of the question (CONTRIBUTING.md, "Navigation: the way back"): Back to DFX, as on the
+  // login card of the wallet; nothing is signed out.
+  back?: { label: string; onClick: () => void };
   // Opens the wallet that is there (the login of /wallet): nothing is signed out and nothing is sent.
   onOpen: () => void;
   // The customer confirmed: the wallet of this device is signed out (as Sign out of its settings does), then the
@@ -34,7 +37,12 @@ interface PasskeyNewEntryProps {
 // The question of /wallet/new while a wallet is already there. Create a new wallet first asks for a confirmation that
 // names what happens to the wallet of this device; only Sign out and create a new wallet signs it out. Cancel and Back
 // return to the question; Open my wallet leaves for that wallet.
-export default function PasskeyNewEntry({ existing, onOpen, onSignOut }: PasskeyNewEntryProps): JSX.Element {
+export default function PasskeyNewEntry({
+  existing,
+  back: leave,
+  onOpen,
+  onSignOut,
+}: PasskeyNewEntryProps): JSX.Element {
   const { translate } = useSettingsContext();
   // The DFX account session this wallet opened ends with it, as with Sign out of the settings; a DFX session of
   // another login (mail, another wallet) stays (disconnect acts only on the passkey wallet's own session).
@@ -100,6 +108,7 @@ export default function PasskeyNewEntry({ existing, onOpen, onSignOut }: Passkey
   return (
     <PasskeyFlowFrame
       variant="start"
+      back={leave}
       actions={
         <>
           <PasskeyFlowButton tone="primary" icon label={t(NEW_ENTRY_OPEN)} onClick={onOpen} />

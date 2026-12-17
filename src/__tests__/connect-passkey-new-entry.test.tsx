@@ -104,11 +104,12 @@ jest.mock('../components/home/wallet/passkey-desk', () => ({
 
 // The DFX account session the wallet opened: Sign out ends it with the wallet (passkey-dfx-account.test.tsx covers it).
 const mockDisconnect = jest.fn();
+let mockDisconnectFails = false;
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
   usePasskeyDfxAccount: () => ({
     disconnect: () => {
       mockDisconnect();
-      return Promise.resolve();
+      return mockDisconnectFails ? Promise.reject(new Error('logout failed')) : Promise.resolve();
     },
   }),
 }));
@@ -204,6 +205,7 @@ describe('ConnectPasskey on /wallet/new (switch walletNewEntry)', () => {
     mockPathname = '/wallet/new';
     mockUnreachable = false;
     mockImportPaying = false;
+    mockDisconnectFails = false;
     setOpenPasskey(undefined);
     setWalletLockReason(undefined);
     mockClaim.mockResolvedValue('acquired');
@@ -394,6 +396,31 @@ describe('ConnectPasskey on /wallet/new (switch walletNewEntry)', () => {
       expect(mockLockWallet).not.toHaveBeenCalled();
       expect(getOpenPasskey()).toBeDefined();
       expectNoCeremony();
+    });
+
+    it('leaves the question with Back to DFX at the top left, nothing signed out', async () => {
+      const opened = session();
+      setOpenPasskey(opened);
+      await renderReady();
+      fireEvent.click(within(screen.getByTestId('passkey-flow-back')).getByRole('button', { name: 'Back to DFX' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/');
+      expect(getOpenPasskey()).toBe(opened);
+      expect(mockLockWallet).not.toHaveBeenCalled();
+      expect(mockDisconnect).not.toHaveBeenCalled();
+    });
+
+    it('ends on the welcome step without an error when the DFX logout of the signed-out wallet fails', async () => {
+      mockDisconnectFails = true;
+      setOpenPasskey(session());
+      await renderReady();
+      await click('Create a new wallet');
+      await click('Sign out and create a new wallet');
+      await act(async () => undefined);
+
+      expect(mockLockWallet).toHaveBeenCalledWith('signed-out');
+      expect(mockDisconnect).toHaveBeenCalledTimes(1);
+      expectWelcome();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('asks about the wallet that is open in this tab already when the visitor arrives', async () => {

@@ -780,8 +780,9 @@ export default function ConnectPasskey(
       }
       // On /wallet/new a failed check of a kept session offers no login (its Try again would ask for a passkey): the
       // welcome step stays, and the kept entry stays for the next load of /wallet.
+      // (An unmount marked the ceremony abandoned already, so the screen is still mounted here.)
       if (restore && newEntryNowRef.current) {
-        if (!unmountedRef.current) setView('welcome');
+        setView('welcome');
         return;
       }
       applyCeremonyError(nextEntry, caught);
@@ -1195,6 +1196,8 @@ export default function ConnectPasskey(
     return (
       <PasskeyNewEntry
         existing={newEntryExisting}
+        // its way back at the top left, as on the login card: out of the wallet, nothing signed out
+        back={backToDfx()}
         onOpen={() => navigate(WALLET_ROOT)}
         onSignOut={() => signOutForNewWallet(newEntryExisting)}
       />
