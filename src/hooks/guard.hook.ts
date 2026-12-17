@@ -1,4 +1,4 @@
-import { useAuthContext, UserRole, useSessionContext, useUserContext } from '@dfx.swiss/react';
+import { useAuthContext, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { realunitDashboardRoles, realunitQuotesRoles } from '../config/realunit-dashboard-roles';
@@ -7,6 +7,7 @@ import { useSessionUser } from '../contexts/session-user.context';
 import { useWalletContext } from '../contexts/wallet.context';
 import { loginReturnPath } from '../util/login-return';
 import { onboardingFeeCapabilities } from '../util/onboarding-fee-capability.util';
+import { staffSessionCapabilities } from '../util/staff-action-capability.util';
 import { useNavigation } from './navigation.hook';
 import { usePendingHardwareKeySession } from './pending-hardware-key-session.hook';
 
@@ -19,7 +20,7 @@ export function useUserGuard(redirectPath = '/', isActive = true) {
 }
 
 export function useAdminGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard([UserRole.ADMIN], redirectPath, isActive);
+  useStaffAreaGuard('canOpenAdminArea', redirectPath, isActive);
 }
 
 export function useRealunitGuard(redirectPath = '/', isActive = true) {
@@ -31,28 +32,47 @@ export function useRealunitQuotesGuard(redirectPath = '/', isActive = true) {
 }
 
 export function useComplianceGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard([UserRole.ADMIN, UserRole.COMPLIANCE], redirectPath, isActive);
+  useStaffAreaGuard('canOpenComplianceArea', redirectPath, isActive);
 }
-
-export const SUPPORT_DASHBOARD_ROLES = [UserRole.ADMIN, UserRole.COMPLIANCE, UserRole.SUPPORT, UserRole.MARKETING];
 
 export function useSupportDashboardGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard(SUPPORT_DASHBOARD_ROLES, redirectPath, isActive);
+  useStaffAreaGuard('canOpenSupportDashboard', redirectPath, isActive);
 }
-
-export const SUPPORT_STAFF_ROLES = [UserRole.ADMIN, UserRole.COMPLIANCE, UserRole.SUPPORT];
 
 export function useSupportStaffGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard(SUPPORT_STAFF_ROLES, redirectPath, isActive);
+  useStaffAreaGuard('canOpenSupportStaffArea', redirectPath, isActive);
 }
 
-// The roles of the API's RoleGuard(UserRole.DEBUG) on POST support/debug: Debug and every role above it in the API's
-// hierarchy. Debug and SuperAdmin are not members of UserRole of @dfx.swiss/react, but the API issues both, so they are
-// named here by their string values (as in HARDWARE_KEY_ROLES of src/util/hardware-key-session.ts).
-export const DEBUG_QUERY_ROLES: readonly string[] = ['Debug', 'Support', 'Compliance', 'Admin', 'SuperAdmin'];
-
 export function useDebugQueryGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard(DEBUG_QUERY_ROLES, redirectPath, isActive);
+  useStaffAreaGuard('canUseDebugQuery', redirectPath, isActive);
+}
+
+type StaffArea =
+  | 'canOpenAdminArea'
+  | 'canOpenComplianceArea'
+  | 'canOpenSupportDashboard'
+  | 'canOpenSupportStaffArea'
+  | 'canUseDebugQuery';
+
+// A staff page opens for whoever the API grants its area in the capabilities of the session's user
+// (staff-action-capability.util.ts): the API decides, the app holds no role list for it. Logged out sends the visitor
+// to `redirectPath` with the sign-in target kept, as before. Until the user of the current session is loaded (also
+// after a switch of the session, see SessionUserProvider) the guard waits and decides nothing; a user without the
+// capability, also one of an older API that does not send it, is sent to `redirectPath` (fail closed).
+function useStaffAreaGuard(area: StaffArea, redirectPath: string, isActive: boolean) {
+  const { isLoggedIn } = useSessionContext();
+  const { isInitialized } = useWalletContext();
+  const { user } = useSessionUser();
+  const { navigate } = useNavigation();
+
+  useEffect(() => {
+    if (!isActive || !isInitialized) return;
+    if (!isLoggedIn) {
+      navigate(redirectPath, { setRedirect: true });
+      return;
+    }
+    if (user && !staffSessionCapabilities(user)[area]) navigate(redirectPath, { setRedirect: true });
+  }, [user, isLoggedIn, isInitialized, navigate, isActive]);
 }
 
 // The partner onboarding-fee screen is open to whoever the API grants the capability: the API

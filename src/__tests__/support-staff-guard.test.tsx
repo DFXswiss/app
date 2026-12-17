@@ -1,8 +1,6 @@
 // Unit tests for every exported guard in guard.hook.ts: allowed roles stay put, foreign roles
-// and logged-out sessions navigate to the redirect path. usePartnerOnboardingFeeGuard follows the
-// API's canManagePartnerOnboardingFee capability instead of a role. useDebugQueryGuard is pinned against the API's
-// RoleGuard(UserRole.DEBUG) hierarchy (Debug, Support, Compliance, Admin, SuperAdmin). useSupportStaffGuard is pinned against
-// SUPPORT_DASHBOARD_ROLES by asserting MARKETING is rejected while ADMIN/COMPLIANCE/SUPPORT pass.
+// and logged-out sessions navigate to the redirect path. usePartnerOnboardingFeeGuard and the staff area guards (admin,
+// compliance, support dashboard, staff support, debug query) follow the capabilities the API returns instead of a role.
 
 let mockIsLoggedIn = true;
 let mockIsInitialized = true;
@@ -66,7 +64,6 @@ import { UserRole } from '@dfx.swiss/react';
 import { FeatureFlags } from 'src/config/feature-flags';
 import { SessionUserProvider } from 'src/contexts/session-user.context';
 import {
-  DEBUG_QUERY_ROLES,
   useAddressGuard,
   useAdminGuard,
   useComplianceGuard,
@@ -161,23 +158,83 @@ describe('guard.hook', () => {
     });
   });
 
-  describe('useAdminGuard', () => {
-    it('does not navigate for ADMIN', () => {
-      mockSession = { role: UserRole.ADMIN, address: '0x1' };
-      renderHook(() => useAdminGuard());
+  // The staff area guards open a page for whoever the API grants its area in the capabilities of the session's user;
+  // the role of the session decides nothing. They run inside the real SessionUserProvider, as in the app.
+  describe.each([
+    ['useAdminGuard', useAdminGuard, 'canOpenAdminArea'],
+    ['useComplianceGuard', useComplianceGuard, 'canOpenComplianceArea'],
+    ['useSupportDashboardGuard', useSupportDashboardGuard, 'canOpenSupportDashboard'],
+    ['useSupportStaffGuard', useSupportStaffGuard, 'canOpenSupportStaffArea'],
+    ['useDebugQueryGuard', useDebugQueryGuard, 'canUseDebugQuery'],
+  ] as const)('%s', (_, guard, capability) => {
+    function renderGuard(redirectPath?: string, isActive?: boolean) {
+      return renderHook(() => guard(redirectPath, isActive), { wrapper: SessionUserProvider });
+    }
+
+    async function answer(user: MockUser): Promise<void> {
+      await act(async () => {
+        for (const fetch of mockFetches) fetch.resolve(user);
+      });
+    }
+
+    const granted = (value: unknown): MockUser => ({ kyc: { level: 50 }, capabilities: { [capability]: value } });
+
+    it('decides nothing until the user of the session is loaded', () => {
+      renderGuard('/denied');
+      expect(mockGetUser).toHaveBeenCalledTimes(1);
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('navigates when the role is not ADMIN', () => {
-      mockSession = { role: UserRole.SUPPORT, address: '0x1' };
-      renderHook(() => useAdminGuard('/denied'));
+    it('stays on the page when the API grants the area', async () => {
+      renderGuard('/denied');
+      await answer(granted(true));
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it.each([false, 'true', 1, undefined])('leaves the page when the API answers %p', async (value) => {
+      renderGuard('/denied');
+      await answer(granted(value));
       expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
     });
 
-    it('navigates when not logged in', () => {
-      mockIsLoggedIn = false;
-      renderHook(() => useAdminGuard());
+    it('leaves the page for a user of an older API without capabilities (fail closed)', async () => {
+      renderGuard();
+      await answer({ kyc: { level: 50 } });
       expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
+    });
+
+    it('follows the API, not the role of the session', async () => {
+      mockSession = { role: UserRole.ADMIN, address: '0x1' };
+      renderGuard('/denied');
+      await answer(granted(false));
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
+    });
+
+    it('lets a role the app never listed in when the API grants it', async () => {
+      mockSession = { role: 'SuperAdmin', address: '0x1' };
+      renderGuard('/denied');
+      await answer(granted(true));
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('navigates to the root when not logged in, without loading a user', () => {
+      mockIsLoggedIn = false;
+      renderGuard();
+      expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
+      expect(mockGetUser).not.toHaveBeenCalled();
+    });
+
+    it('does not navigate while it is inactive', async () => {
+      renderGuard('/denied', false);
+      await answer(granted(false));
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('does not navigate before the wallet context is initialized', async () => {
+      mockIsInitialized = false;
+      renderGuard('/denied');
+      await answer(granted(false));
+      expect(mockNavigate).not.toHaveBeenCalled();
     });
   });
 
@@ -284,84 +341,6 @@ describe('guard.hook', () => {
       mockIsLoggedIn = false;
       renderHook(() => useRealunitQuotesGuard());
       expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
-    });
-  });
-
-  describe('useComplianceGuard', () => {
-    it('does not navigate for COMPLIANCE', () => {
-      mockSession = { role: UserRole.COMPLIANCE, address: '0x1' };
-      renderHook(() => useComplianceGuard());
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-
-    it('navigates for a foreign role', () => {
-      mockSession = { role: UserRole.SUPPORT, address: '0x1' };
-      renderHook(() => useComplianceGuard());
-      expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
-    });
-  });
-
-  describe('useSupportDashboardGuard', () => {
-    it('does not navigate for MARKETING (dashboard-only role)', () => {
-      mockSession = { role: UserRole.MARKETING, address: '0x1' };
-      renderHook(() => useSupportDashboardGuard());
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-
-    it('navigates for a foreign role', () => {
-      mockSession = { role: UserRole.USER, address: '0x1' };
-      renderHook(() => useSupportDashboardGuard('/out'));
-      expect(mockNavigate).toHaveBeenCalledWith('/out', { setRedirect: true });
-    });
-  });
-
-  describe('useSupportStaffGuard', () => {
-    it.each([[UserRole.ADMIN], [UserRole.COMPLIANCE], [UserRole.SUPPORT]])('does not navigate for %s', (role) => {
-      mockSession = { role, address: '0x1' };
-      renderHook(() => useSupportStaffGuard());
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-
-    it('navigates for MARKETING (staff is narrower than the dashboard allow-list)', () => {
-      mockSession = { role: UserRole.MARKETING, address: '0x1' };
-      renderHook(() => useSupportStaffGuard('/denied'));
-      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
-    });
-
-    it('navigates when not logged in', () => {
-      mockIsLoggedIn = false;
-      renderHook(() => useSupportStaffGuard());
-      expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
-    });
-  });
-
-  describe('useDebugQueryGuard', () => {
-    it('admits exactly the roles of the API guard on POST support/debug', () => {
-      expect(DEBUG_QUERY_ROLES).toEqual(['Debug', 'Support', 'Compliance', 'Admin', 'SuperAdmin']);
-    });
-
-    it.each([['Debug'], ['Support'], ['Compliance'], ['Admin'], ['SuperAdmin']])('does not navigate for %s', (role) => {
-      mockSession = { role, address: '0x1' };
-      renderHook(() => useDebugQueryGuard());
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-
-    it.each([['RealUnit'], ['Marketing'], ['Partner'], ['User']])('navigates for %s', (role) => {
-      mockSession = { role, address: '0x1' };
-      renderHook(() => useDebugQueryGuard('/denied'));
-      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
-    });
-
-    it('navigates to the root when not logged in', () => {
-      mockIsLoggedIn = false;
-      renderHook(() => useDebugQueryGuard());
-      expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
-    });
-
-    it('does not navigate while it is inactive', () => {
-      mockSession = { role: 'User', address: '0x1' };
-      renderHook(() => useDebugQueryGuard('/', false));
-      expect(mockNavigate).not.toHaveBeenCalled();
     });
   });
 

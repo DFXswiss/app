@@ -1,4 +1,3 @@
-import { useAuthContext } from '@dfx.swiss/react';
 import { ReactNode, useEffect, useState, type JSX } from 'react';
 import { useInRouterContext } from 'react-router-dom';
 import { AccountAccessToggles } from 'src/components/compliance/account-access-toggles';
@@ -17,20 +16,19 @@ import { useClipboard } from 'src/hooks/clipboard.hook';
 import { OrganizationDetail, UserDataDetail, UserInfo } from 'src/hooks/compliance.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useOrganizationEdit } from 'src/hooks/organization-edit.hook';
-import { canReactivateAccount, DEACTIVATED_STATUS } from 'src/util/account-reactivation.util';
-import { canMergeAccounts } from 'src/util/account-merge.util';
+import { DEACTIVATED_STATUS } from 'src/util/account-reactivation.util';
 import { appOrigin } from 'src/util/app-origin';
 import { display, formatBirthday, formatDate, formatDateTime, Primitive, refName } from 'src/util/compliance-helpers';
 import { onboardingFeeCapabilities } from 'src/util/onboarding-fee-capability.util';
-import { canEditOrganization, editableOrganizationFields } from 'src/util/organization-edit.util';
-import { canManageRiskStatus } from 'src/util/risk-status.util';
-import { editableTextFields } from 'src/util/user-data-edit.util';
+import { staffAccountPermissions } from 'src/util/staff-action-capability.util';
 
 interface UserDataPanelProps {
   userData: UserDataDetail;
   userDataId?: number;
   canRequestLimit?: boolean;
   canCopyKycLinks?: boolean;
+  // The staff actions on this account the API grants the session (permissions of GET support/:id); none without it.
+  permissions?: object;
   wide?: boolean;
   onLimitRequestCreated?: () => void;
   onCreateNote?: () => void;
@@ -254,6 +252,7 @@ export function UserDataPanel({
   userDataId,
   canRequestLimit = true,
   canCopyKycLinks = false,
+  permissions,
   wide = false,
   onLimitRequestCreated,
   onCreateNote,
@@ -263,13 +262,13 @@ export function UserDataPanel({
   const [showLimitRequestModal, setShowLimitRequestModal] = useState(false);
   const [editFormUserDataId, setEditFormUserDataId] = useState<number>();
   const organizationEdit = useOrganizationEdit(userDataId, onAccountAccessChanged);
-  const { session } = useAuthContext();
+  const actions = staffAccountPermissions(permissions);
   // The signed-in staff member of the current session, not the customer shown here: the API tells
   // whether they may manage the customer's onboarding fee.
   const { user: staffUser } = useSessionUser();
   const inRouter = useInRouterContext();
-  const editFields = editableTextFields(session?.role);
-  const mayEditUserData = editFields !== undefined;
+  const editFields = actions.editableUserDataFields;
+  const mayEditUserData = editFields.length > 0;
 
   // The form belongs to one account: it must not carry over to another one, or returning to the first
   // account would reopen its form. The organization form does the same in useOrganizationEdit.
@@ -291,18 +290,17 @@ export function UserDataPanel({
       ? { userDataId, reload: onAccountAccessChanged, fields: editFields }
       : undefined;
   const editTarget = editEntryPoint && editEntryPoint.userDataId === editFormUserDataId ? editEntryPoint : undefined;
-  // The organization form follows the same rules, for a linked organization of an organization account and
-  // a role that may edit it. While the switch complianceOrganizationEdit is off there is no entry point, so
-  // the form never opens and no request goes to the edit endpoint.
-  const organizationFields = editableOrganizationFields(session?.role);
+  // The organization form follows the same rules, for a linked organization and the fields the API names for this
+  // account and session (it names none on a personal account). While the switch complianceOrganizationEdit is off
+  // there is no entry point, so the form never opens and no request goes to the edit endpoint.
+  const organizationFields = actions.editableOrganizationFields;
   const organizationEditEntryPoint =
     FeatureFlags.complianceOrganizationEdit &&
     userDataId !== undefined &&
     rowIsThisAccount &&
     onAccountAccessChanged &&
     userData.organization &&
-    organizationFields &&
-    canEditOrganization(session?.role, userData.accountType)
+    organizationFields.length > 0
       ? { userDataId, fields: organizationFields }
       : undefined;
   const organizationEditTarget =
@@ -318,7 +316,7 @@ export function UserDataPanel({
     rowIsThisAccount &&
     userDataId !== undefined &&
     current.status === DEACTIVATED_STATUS &&
-    canReactivateAccount(session?.role) ? (
+    actions.canReactivateAccount ? (
       <div className="flex items-center justify-between gap-2">
         <span>{display(current.status)}</span>
         <ReactivateAccount userDataId={userDataId} onReactivated={setReactivated} />
@@ -402,21 +400,19 @@ export function UserDataPanel({
               <AccountAccessToggles
                 userDataId={userDataId}
                 provisionalApprovalDate={current.provisionalApprovalDate}
-                kycLevel={current.kycLevel}
+                applies={actions.accountAccessApplies}
                 users={users}
+                canManage={actions.canManageAccountAccess}
                 onChanged={onAccountAccessChanged}
               />
             )}
-            {userDataId !== undefined &&
-              rowIsThisAccount &&
-              onAccountAccessChanged &&
-              canManageRiskStatus(session?.role) && (
-                <RiskStatusEditor
-                  userDataId={userDataId}
-                  currentRiskStatus={current.riskStatus}
-                  onChanged={onAccountAccessChanged}
-                />
-              )}
+            {userDataId !== undefined && rowIsThisAccount && onAccountAccessChanged && actions.canManageRiskStatus && (
+              <RiskStatusEditor
+                userDataId={userDataId}
+                currentRiskStatus={current.riskStatus}
+                onChanged={onAccountAccessChanged}
+              />
+            )}
             {userDataId !== undefined &&
               rowIsThisAccount &&
               onAccountAccessChanged &&
@@ -426,7 +422,7 @@ export function UserDataPanel({
             {userDataId !== undefined &&
               rowIsThisAccount &&
               onAccountAccessChanged &&
-              canMergeAccounts(session?.role) &&
+              actions.canMergeAccounts &&
               inRouter && (
                 <AccountMergeEntry
                   userDataId={userDataId}

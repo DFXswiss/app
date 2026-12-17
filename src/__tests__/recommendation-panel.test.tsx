@@ -72,6 +72,7 @@ jest.mock('src/util/compliance-helpers', () => ({
   statusBadge: (status: string) => <span>{status}</span>,
 }));
 
+import { accountPermissionsForRole } from 'src/__fixtures__/staff-capabilities';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NavigateFunction } from 'react-router-dom';
 import { RecommendationPanel } from 'src/components/compliance/recommendation-panel';
@@ -129,6 +130,7 @@ function renderPanel(props: Partial<{ kycSteps: KycStepInfo[]; users: UserInfo[]
       users={props.users ?? []}
       userDataId={props.userDataId ?? '408808'}
       navigate={mockNavigate as unknown as NavigateFunction}
+      canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
     />,
   );
 }
@@ -177,6 +179,7 @@ describe('RecommendationPanel', () => {
         users={[]}
         userDataId="408808"
         navigate={mockNavigate as unknown as NavigateFunction}
+        canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
       />,
     );
     expect(screen.getByText('Recommendation (0)')).toBeInTheDocument();
@@ -288,6 +291,7 @@ describe('RecommendationPanel', () => {
         users={[]}
         userDataId="204824"
         navigate={mockNavigate as unknown as NavigateFunction}
+        canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
       />,
     );
 
@@ -303,6 +307,7 @@ describe('RecommendationPanel', () => {
         users={[]}
         userDataId="408808"
         navigate={mockNavigate as unknown as NavigateFunction}
+        canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
       />,
     );
     expect(screen.queryByText('Referrer (Ref-Code)')).not.toBeInTheDocument();
@@ -344,6 +349,7 @@ describe('RecommendationPanel', () => {
         users={[wallet({ id: 1, usedRef: '172-134', refUserName: 'Samuel Kullmann', refUserDataId: 328304 })]}
         userDataId="408808"
         navigate={mockNavigate as unknown as NavigateFunction}
+        canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
       />,
     );
 
@@ -361,6 +367,7 @@ describe('RecommendationPanel', () => {
         users={[]}
         userDataId="408808"
         navigate={mockNavigate as unknown as NavigateFunction}
+        canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
       />,
     );
 
@@ -370,6 +377,7 @@ describe('RecommendationPanel', () => {
         users={[]}
         userDataId="204824"
         navigate={mockNavigate as unknown as NavigateFunction}
+        canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
       />,
     );
     await waitFor(() => expect(mockGetUserData).toHaveBeenCalledWith(204824));
@@ -394,6 +402,7 @@ describe('RecommendationPanel', () => {
         users={[]}
         userDataId="408808"
         navigate={mockNavigate as unknown as NavigateFunction}
+        canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
       />,
     );
 
@@ -406,6 +415,7 @@ describe('RecommendationPanel', () => {
         users={[]}
         userDataId="204824"
         navigate={mockNavigate as unknown as NavigateFunction}
+        canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
       />,
     );
     await waitFor(() => expect(mockGetUserData).toHaveBeenCalledWith(204824));
@@ -488,6 +498,7 @@ describe('RecommendationPanel', () => {
           users={[]}
           userDataId="425053"
           navigate={mockNavigate as unknown as NavigateFunction}
+          canEditUsedRef={accountPermissionsForRole(mockSession.role).canEditUsedRef === true}
         />,
       );
       await waitFor(() => expect(screen.getByText('No Ref-Code')).toBeInTheDocument());

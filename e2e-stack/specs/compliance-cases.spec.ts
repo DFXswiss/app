@@ -41,7 +41,6 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
 
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
 function ibanTextPattern(iban: string): RegExp {
@@ -404,8 +403,8 @@ test.describe('Compliance area (cases)', () => {
   // /compliance/bank-tx/unassigned — pending credit visible with role-based assignment action
   // -------------------------------------------------------------------------
 
-  // The assignment of Compliance follows complianceBankTxStaffAssign as the test switch set holds it (the API's loc
-  // configuration has bankTxStaffAssignment on): with it on Compliance assigns like Admin, with it off only Admin does.
+  // The assignment of Compliance follows the API's capability canAssignBankTxToBuy of the session: the API's loc
+  // configuration has bankTxStaffAssignment on, so Compliance assigns like Admin.
   test('/compliance/bank-tx/unassigned lists pending credits with the assignment for Admin and Compliance', async ({
     page,
   }) => {
@@ -433,18 +432,12 @@ test.describe('Compliance area (cases)', () => {
 
     const complianceBankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(complianceBankTxRow).toBeVisible({ timeout: 15000 });
-    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(
-      testSwitch('complianceBankTxStaffAssign') ? 1 : 0,
-    );
+    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(1);
   });
 
   test('/compliance/bank-tx/unassigned suggests the route of the sender IBAN and Compliance assigns it', async ({
     page,
   }) => {
-    test.skip(
-      !testSwitch('complianceBankTxStaffAssign'),
-      'complianceBankTxStaffAssign is off in test.json: Compliance has no assignment',
-    );
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffReady(userId);
     // the API stamps the clerk from the verified name of the staff account (StaffActorService)

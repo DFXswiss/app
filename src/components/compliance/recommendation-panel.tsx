@@ -9,7 +9,7 @@ import {
   recommenderLabel,
   RESET_RECOMMENDATION_STATUS,
 } from 'src/util/recommendation-step.util';
-import { canEditUsedRef, usedRefGroups } from 'src/util/used-ref.util';
+import { usedRefGroups } from 'src/util/used-ref.util';
 import { RecommendationReset } from './recommendation-reset';
 import { UsedRefEditor } from './used-ref-editor';
 
@@ -18,16 +18,23 @@ interface RecommendationPanelProps {
   users: UserInfo[];
   userDataId: string;
   navigate: NavigateFunction;
+  // Whether the API lets the session change the referral code (permissions.canEditUsedRef of GET support/:id).
+  canEditUsedRef?: boolean;
 }
 
 export function RecommendationPanel(props: RecommendationPanelProps): JSX.Element {
   return <RecommendationPanelBody key={props.userDataId} {...props} />;
 }
 
-function RecommendationPanelBody({ kycSteps, userDataId, navigate }: RecommendationPanelProps): JSX.Element {
+function RecommendationPanelBody({
+  kycSteps,
+  userDataId,
+  navigate,
+  canEditUsedRef = false,
+}: RecommendationPanelProps): JSX.Element {
   const recommendations = kycSteps?.filter((s) => s.name === 'Recommendation') || [];
   const { session } = useAuthContext();
-  const canEditRef = canEditUsedRef(session?.role);
+  const canEditRef = canEditUsedRef;
   const canReset = canResetRecommendation(session?.role);
   const { getUserData } = useCompliance();
 

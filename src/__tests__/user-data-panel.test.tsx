@@ -210,7 +210,14 @@ jest.mock('src/util/compliance-helpers', () => ({
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { UserDataPanel } from 'src/components/compliance/user-data-panel';
+import { UserDataPanel as PanelUnderTest } from 'src/components/compliance/user-data-panel';
+import { accountPermissionsForRole } from 'src/__fixtures__/staff-capabilities';
+
+// The panel with the staff actions the API grants the session's role on GET support/:id (a test's own permissions
+// prop wins).
+function UserDataPanel(props: React.ComponentProps<typeof PanelUnderTest>): JSX.Element {
+  return <PanelUnderTest permissions={accountPermissionsForRole(mockSession?.role)} {...props} />;
+}
 import { FeatureFlags } from 'src/config/feature-flags';
 import type { OrganizationDetail, UserDataDetail, UserInfo } from 'src/hooks/compliance.hook';
 
@@ -307,7 +314,8 @@ describe('UserDataPanel', () => {
     expect(mockAccountAccessProps).toMatchObject({
       userDataId: 88001,
       provisionalApprovalDate: '2026-10-29T10:00:00.000Z',
-      kycLevel: 50,
+      canManage: true,
+      applies: true,
       users,
       onChanged: onAccountAccessChanged,
     });
@@ -902,7 +910,7 @@ describe('UserDataPanel', () => {
     });
 
     it.each([['Personal'], [undefined]])(
-      'hides the entry point for the account type %p, whose organization the API does not write',
+      'hides the entry point when the API names no organization field (account type %p, whose organization it does not write)',
       (type) => {
         mockSession = { role: 'Admin' };
         render(
@@ -910,6 +918,7 @@ describe('UserDataPanel', () => {
             userData={withOrganization({ accountType: type })}
             userDataId={88001}
             onAccountAccessChanged={jest.fn()}
+            permissions={{ ...accountPermissionsForRole('Admin'), editableOrganizationFields: [] }}
           />,
         );
 
