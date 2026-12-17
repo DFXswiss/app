@@ -179,9 +179,9 @@ describe('support ticket logic', () => {
     // The plain request: another kind; a request with a transaction (always a ticket of its own); no list of the
     // signed-in account; a list without the held ticket (one of another account); a list naming another ticket.
     await expect(result.current.createTicket({ ...generic, type: 'KycIssue' }, undefined, own)).resolves.toBe('other');
-    await expect(
-      result.current.createTicket({ ...generic, transaction: { uid: 't' } }, undefined, own),
-    ).resolves.toBe('other');
+    await expect(result.current.createTicket({ ...generic, transaction: { uid: 't' } }, undefined, own)).resolves.toBe(
+      'other',
+    );
     await expect(result.current.createTicket(generic)).resolves.toBe('other');
     await expect(result.current.createTicket(generic, undefined, [own[0]])).resolves.toBe('other');
     await expect(
