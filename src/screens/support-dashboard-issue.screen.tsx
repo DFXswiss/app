@@ -1,6 +1,6 @@
 import { Department, SupportIssueInternalState, useAuthContext, UserRole } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { FilePreviewPanel } from 'src/components/compliance/file-preview-panel';
 import { LimitRequestDecisionForm } from 'src/components/compliance/limit-request-decision-form';
@@ -33,6 +33,12 @@ import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview
 import { saveBufferedFile, toBase64 } from 'src/util/utils';
 
 const PLACEHOLDER_CHECK_DEBOUNCE_MS = 300;
+
+interface MessageCheck {
+  text: string;
+  placeholders: TemplatePlaceholder[];
+  error?: string;
+}
 
 export default function SupportDashboardIssueScreen(): JSX.Element {
   useSupportDashboardGuard();
@@ -292,6 +298,19 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   async function handleSendMessage(): Promise<void> {
     if (!id || sendingIssueIdsRef.current.has(id)) return;
     if (!messageText.trim() && selectedFiles.length === 0) return;
+    // The API decides whether the text still holds placeholders; nothing is sent before it answered for this text.
+    if (!messageCheck) return;
+    if (messageCheck.error) {
+      setActionError(messageCheck.error);
+      return;
+    }
+    if (unresolvedInMessage.length > 0) {
+      const keys = unresolvedInMessage.map((t) => `$${t.key}`).join(', ');
+      setActionError(
+        `Senden nicht möglich – der Text enthält noch unausgefüllte Platzhalter: ${keys}. Bitte manuell korrigieren.`,
+      );
+      return;
+    }
     if (isLoadingAuthor) return;
     if (!messageAuthor) {
       setActionError(authorError ? staffNameLoadError(authorError) : STAFF_NAME_MISSING);
@@ -300,31 +319,6 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     sendingIssueIdsRef.current.add(id);
     setIsSending(true);
     setActionError(undefined);
-    // The API checks the text for placeholders that are still open right before it is sent.
-    const checkIssueId = id;
-    try {
-      const remainingPlaceholders = await checkPlaceholders(messageText);
-      if (remainingPlaceholders.length > 0) {
-        const keys = remainingPlaceholders.map((t) => `$${t.key}`).join(', ');
-        if (idRef.current === checkIssueId) {
-          setActionError(
-            `Senden nicht möglich – der Text enthält noch unausgefüllte Platzhalter: ${keys}. Bitte manuell korrigieren.`,
-          );
-        }
-        sendingIssueIdsRef.current.delete(checkIssueId);
-        if (idRef.current === checkIssueId) setIsSending(false);
-        return;
-      }
-    } catch (e: unknown) {
-      if (idRef.current === checkIssueId) setActionError(e instanceof Error ? e.message : 'Send failed');
-      sendingIssueIdsRef.current.delete(checkIssueId);
-      if (idRef.current === checkIssueId) setIsSending(false);
-      return;
-    }
-    if (idRef.current !== checkIssueId) {
-      sendingIssueIdsRef.current.delete(checkIssueId);
-      return;
-    }
     // The draft is dropped before the request, so a detour during the send cannot bring back text
     // that is already on its way. On failure, storage is always restored for this ticket; the
     // composer and error are restored only if the clerk is still on it.
@@ -376,12 +370,11 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
 
   // The API fills the template for this issue; when it needs a transaction of the customer, the clerk chooses one
   // first. A late answer for a ticket the clerk has left is dropped.
-  async function insertTemplate(content: string, transactionId?: number): Promise<void> {
-    if (!issueData) return;
+  async function insertTemplate(issueId: number, content: string, transactionId?: number): Promise<void> {
     const gen = requestGenRef.current;
     setPendingTemplateContent(undefined);
     try {
-      const resolved = await resolveTemplate(content, { issueId: issueData.id }, transactionId);
+      const resolved = await resolveTemplate(content, { issueId }, transactionId);
       if (requestGenRef.current !== gen) return;
       if (resolved.requiresTransactionSelection) {
         setPendingTemplateContent(content);
@@ -440,25 +433,36 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     };
   }, [filePreview]);
 
-  // The placeholders the API finds in the composer text, checked after a short pause; the send checks again.
-  const [checkedMessage, setCheckedMessage] = useState<{ text: string; placeholders: TemplatePlaceholder[] }>();
+  // The placeholders the API finds in the composer text, checked after a short pause. A text without a dollar sign
+  // holds none; until the API answered for the current text, the check is pending and nothing is sent.
+  const [checkedMessage, setCheckedMessage] = useState<MessageCheck>();
   useEffect(() => {
     if (!messageText.includes('$')) return;
     let current = true;
     const timer = setTimeout(() => {
       checkPlaceholders(messageText)
         .then((placeholders) => current && setCheckedMessage({ text: messageText, placeholders }))
-        .catch(() => undefined);
+        .catch(
+          (e: unknown) =>
+            current &&
+            setCheckedMessage({
+              text: messageText,
+              placeholders: [],
+              error: e instanceof Error ? e.message : 'Placeholder check failed',
+            }),
+        );
     }, PLACEHOLDER_CHECK_DEBOUNCE_MS);
     return () => {
       current = false;
       clearTimeout(timer);
     };
   }, [messageText, checkPlaceholders]);
-  const unresolvedInMessage = useMemo(
-    () => (checkedMessage?.text === messageText ? checkedMessage.placeholders : []),
-    [checkedMessage, messageText],
-  );
+  const messageCheck: MessageCheck | undefined = !messageText.includes('$')
+    ? { text: messageText, placeholders: [] }
+    : checkedMessage?.text === messageText
+      ? checkedMessage
+      : undefined;
+  const unresolvedInMessage = messageCheck?.placeholders ?? [];
 
   if (id && issueData && issueData.id !== +id) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
   if (loadError && loadErrorTicketIdRef.current === id) return <ErrorHint message={loadError} />;
@@ -810,6 +814,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
                 isLoadingAuthor ||
                 !messageAuthor ||
                 (!messageText.trim() && selectedFiles.length === 0) ||
+                !messageCheck ||
                 unresolvedInMessage.length > 0
               }
               title={
@@ -865,14 +870,14 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
           languageSymbol: issueData.account.language?.symbol,
         }}
         onClose={() => setTemplatePickerOpen(false)}
-        onInsert={(content) => void insertTemplate(content)}
+        onInsert={(content) => void insertTemplate(issueData.id, content)}
       />
 
       <TemplateArrayPickerModal
         isOpen={pendingTemplateContent != null}
         transactions={userTransactions}
         onSelect={(transactionId) =>
-          pendingTemplateContent != null && void insertTemplate(pendingTemplateContent, transactionId)
+          pendingTemplateContent != null && void insertTemplate(issueData.id, pendingTemplateContent, transactionId)
         }
         onCancel={() => setPendingTemplateContent(undefined)}
       />

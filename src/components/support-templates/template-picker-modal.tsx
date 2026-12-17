@@ -62,7 +62,9 @@ function useResolvedTemplate(
     let current = true;
     resolveTemplate(text, JSON.parse(targetKey) as TemplateTarget, transactionId)
       .then((resolution) => current && setState({ resolution }))
-      .catch((e: unknown) => current && setState({ error: e instanceof Error ? e.message : 'Failed to fill template' }));
+      .catch(
+        (e: unknown) => current && setState({ error: e instanceof Error ? e.message : 'Failed to fill template' }),
+      );
     return () => {
       current = false;
     };

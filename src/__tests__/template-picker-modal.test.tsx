@@ -29,7 +29,14 @@ jest.mock('../components/error-hint', () => ({
 }));
 
 function template(id: number, name: string, isOwn: boolean, de: string, en?: string): SupportIssueTemplateInfo {
-  return { id, name, isOwn, contents: { de, en }, authorMail: 'a@example.com', isAdmin: false } as SupportIssueTemplateInfo;
+  return {
+    id,
+    name,
+    isOwn,
+    contents: { de, en },
+    authorMail: 'a@example.com',
+    isAdmin: false,
+  } as SupportIssueTemplateInfo;
 }
 
 const TXS = [

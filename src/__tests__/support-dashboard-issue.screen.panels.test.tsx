@@ -17,7 +17,8 @@ const mockSaveBufferedFile = jest.fn();
 const mockWriteDraft = jest.fn();
 const mockCheckPlaceholders = jest.fn();
 const mockResolveTemplate = jest.fn();
-const openPlaceholders = async (text: string): Promise<{ key: string }[]> => (text.includes('$x') ? [{ key: 'x' }] : []);
+const openPlaceholders = async (text: string): Promise<{ key: string }[]> =>
+  text.includes('$x') ? [{ key: 'x' }] : [];
 const fillTemplate = async (
   content: string,
   _target: unknown,
@@ -858,40 +859,54 @@ describe('SupportDashboardIssueScreen composer', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   });
 
-  it('asks the API only for a text with a dollar sign and ignores a failed check', async () => {
-    mockDraftText = 'hello';
+  it('refuses to send a text the API finds placeholders in', async () => {
+    mockDraftText = 'Dear $x';
     await renderLoaded();
-    await act(async () => new Promise((r) => setTimeout(r, 350)));
-    expect(mockCheckPlaceholders).not.toHaveBeenCalled();
-
-    mockCheckPlaceholders.mockRejectedValueOnce(new Error('down'));
-    fireEvent.change(screen.getByPlaceholderText(/Type a message/), { target: { value: 'costs $5' } });
-    await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledWith('costs $5'));
-    expect(screen.queryByText(/Der Text enthält noch Platzhalter/)).not.toBeInTheDocument();
-  });
-
-  it('refuses to send when the check right before the send finds placeholders', async () => {
-    mockDraftText = 'hello';
-    await renderLoaded();
-    mockCheckPlaceholders.mockResolvedValueOnce([{ key: 'userData.mail' }]);
+    await waitFor(() => expect(screen.getByText(/Der Text enthält noch Platzhalter/)).toBeInTheDocument());
 
     await act(async () =>
       fireEvent.keyDown(screen.getByPlaceholderText(/Type a message/), { key: 'Enter', metaKey: true }),
     );
 
-    expect(mockCheckPlaceholders).toHaveBeenCalledWith('hello');
-    expect(screen.getByTestId('error-hint')).toHaveTextContent('unausgefüllte Platzhalter: $userData.mail');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('unausgefüllte Platzhalter: $x');
     expect(mockSendMessage).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it('asks the API only for a text with a dollar sign and sends nothing while it has not answered', async () => {
+    mockDraftText = 'hello';
+    await renderLoaded();
+    await act(async () => new Promise((r) => setTimeout(r, 350)));
+    expect(mockCheckPlaceholders).not.toHaveBeenCalled();
+
+    mockCheckPlaceholders.mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.change(screen.getByPlaceholderText(/Type a message/), { target: { value: 'costs $5' } });
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await act(async () =>
+      fireEvent.keyDown(screen.getByPlaceholderText(/Type a message/), { key: 'Enter', metaKey: true }),
+    );
+    await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledWith('costs $5'));
+    expect(mockSendMessage).not.toHaveBeenCalled();
+  });
+
+  it('sends a text with a dollar sign once the API found no placeholder', async () => {
+    mockDraftText = 'costs $5';
+    await renderLoaded();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+
+    expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'costs $5' });
   });
 
   it.each([
     [new Error('check down'), 'check down'],
-    ['broken', 'Send failed'],
-  ])('sends nothing when the check before the send fails (%p)', async (failure, text) => {
-    mockDraftText = 'hello';
-    await renderLoaded();
+    ['broken', 'Placeholder check failed'],
+  ])('sends nothing and names the reason when the check failed (%p)', async (failure, text) => {
+    mockDraftText = 'costs $5';
     mockCheckPlaceholders.mockRejectedValueOnce(failure);
+    await renderLoaded();
+    await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledWith('costs $5'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
 
@@ -900,42 +915,26 @@ describe('SupportDashboardIssueScreen composer', () => {
     expect(mockClearDraft).not.toHaveBeenCalled();
   });
 
-  it('drops the send when the clerk switches the ticket during the check', async () => {
-    mockDraftText = 'hello';
-    const view = await renderLoaded();
-    let finish: (value: unknown[]) => void = () => undefined;
-    mockCheckPlaceholders.mockReturnValueOnce(new Promise((r) => (finish = r)));
+  it.each([[[{ key: 'x' }]], [new Error('late failure')]])(
+    'drops a check answer that arrives after the text changed (%#)',
+    async (answer) => {
+      mockDraftText = 'Dear $x';
+      let finish: () => void = () => undefined;
+      mockCheckPlaceholders.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          finish = () => (Array.isArray(answer) ? resolve(answer) : reject(answer));
+        }),
+      );
+      await renderLoaded();
+      await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledWith('Dear $x'));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    mockParams.id = '2';
-    view.rerender(<SupportDashboardIssueScreen />);
-    await act(async () => finish([]));
+      fireEvent.change(screen.getByPlaceholderText(/Type a message/), { target: { value: 'Dear Ada' } });
+      await act(async () => finish());
 
-    expect(mockSendMessage).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    [[{ key: 'x' }], 'unausgefüllte Platzhalter'],
-    [Promise.reject(new Error('late failure')), 'late failure'],
-  ])('shows no late check result on another ticket (%#)', async (result, text) => {
-    mockDraftText = 'hello';
-    const view = await renderLoaded();
-    let finish: () => void = () => undefined;
-    mockCheckPlaceholders.mockReturnValueOnce(
-      new Promise((resolve, reject) => {
-        finish = () => (Array.isArray(result) ? resolve(result) : (result as Promise<never>).catch(reject));
-      }),
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    mockParams.id = '2';
-    view.rerender(<SupportDashboardIssueScreen />);
-    await act(async () => finish());
-    await act(async () => undefined);
-
-    expect(screen.queryByText(new RegExp(text))).not.toBeInTheDocument();
-    expect(mockSendMessage).not.toHaveBeenCalled();
-  });
+      expect(screen.queryByText(/Der Text enthält noch Platzhalter/)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    },
+  );
 
   it('waits for the staff name before sending', async () => {
     mockDraftText = 'hello';
@@ -1094,13 +1093,14 @@ describe('SupportDashboardIssueScreen composer', () => {
   });
 
   it.each([
-    [Promise.resolve({ content: 'late', placeholders: [], missing: [], requiresTransactionSelection: false })],
-    [Promise.reject(new Error('late failure'))],
+    [{ content: 'late', placeholders: [], missing: [], requiresTransactionSelection: false }],
+    [new Error('late failure')],
   ])('drops a late template answer for a ticket the clerk has left (%#)', async (answer) => {
-    answer.catch(() => undefined);
     const view = await renderLoaded();
     let finish: () => void = () => undefined;
-    mockResolveTemplate.mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve(answer))));
+    mockResolveTemplate.mockReturnValueOnce(
+      new Promise((resolve, reject) => (finish = () => (answer instanceof Error ? reject(answer) : resolve(answer)))),
+    );
 
     await act(async () => fireEvent.click(screen.getByTitle('Vorlage einfügen')));
     fireEvent.click(screen.getByRole('button', { name: 'insert-simple' }));
