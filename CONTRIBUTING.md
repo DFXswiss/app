@@ -1055,6 +1055,9 @@ other.
 The former `ci-on-ready.yaml` (a notice on ready for review) is removed: it took a runner on a pull request and had
 nothing left to say.
 
+[docs/ci-workflows.md](docs/ci-workflows.md) lists every workflow file with its triggers, when its jobs run and its
+measured mean runtime; the lint step `Check the CI workflow table` fails when a workflow file and the table differ.
+
 **Light checks** (`.github/workflows/pr.yml`, PR CI; each normally under 5 minutes, without service container,
 database, browser or Docker):
 
