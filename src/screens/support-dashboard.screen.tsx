@@ -529,7 +529,11 @@ export default function SupportDashboardScreen(): JSX.Element {
 
       <TemplatePickerModal
         isOpen={templateUser != null}
-        context={{ userData: templateUserData, transactions: templateTransactions }}
+        context={{
+          target: templateUserData ? { userDataId: templateUserData.id } : undefined,
+          transactions: templateTransactions,
+          languageSymbol: templateUserData?.language?.symbol,
+        }}
         copyMode
         onClose={closeTemplatePicker}
         onInsert={handleTemplateInsert}

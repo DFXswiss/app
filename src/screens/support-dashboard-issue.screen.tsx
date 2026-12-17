@@ -22,15 +22,17 @@ import {
   useSupportDashboard,
 } from 'src/hooks/support-dashboard.hook';
 import { useSupportDraft } from 'src/hooks/support-draft.hook';
+import { TemplatePlaceholder, useTemplates } from 'src/hooks/support-templates.hook';
 import { STAFF_NAME_MISSING, staffNameLoadError } from 'src/components/compliance/staff-identity';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { formatDateTime, statusBadge } from 'src/util/compliance-helpers';
 import { isSendShortcut } from 'src/util/message-composer';
 import { reasonLabel, typeLabel } from 'src/util/support-helpers';
 import { writeDraft } from 'src/util/support-draft';
-import { detectPlaceholders, requiresArraySelection, resolvePlaceholders } from 'src/util/template-placeholders';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile, toBase64 } from 'src/util/utils';
+
+const PLACEHOLDER_CHECK_DEBOUNCE_MS = 300;
 
 export default function SupportDashboardIssueScreen(): JSX.Element {
   useSupportDashboardGuard();
@@ -41,6 +43,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   const canAccessCompliance = session?.role === UserRole.ADMIN || session?.role === UserRole.COMPLIANCE;
   const { getIssueData, updateIssue, sendMessage, getIssueMessages, getMessageFile, getClerks } = useSupportDashboard();
   const { getUserData } = useCompliance();
+  const { resolveTemplate, checkPlaceholders } = useTemplates();
   const { navigate } = useNavigation();
 
   const [isLoading, setIsLoading] = useState(true);
@@ -289,14 +292,6 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   async function handleSendMessage(): Promise<void> {
     if (!id || sendingIssueIdsRef.current.has(id)) return;
     if (!messageText.trim() && selectedFiles.length === 0) return;
-    const remainingPlaceholders = detectPlaceholders(messageText);
-    if (remainingPlaceholders.length > 0) {
-      const keys = remainingPlaceholders.map((t) => `$${t.fullKey}`).join(', ');
-      setActionError(
-        `Senden nicht möglich – der Text enthält noch unausgefüllte Platzhalter: ${keys}. Bitte manuell korrigieren.`,
-      );
-      return;
-    }
     if (isLoadingAuthor) return;
     if (!messageAuthor) {
       setActionError(authorError ? staffNameLoadError(authorError) : STAFF_NAME_MISSING);
@@ -305,6 +300,31 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     sendingIssueIdsRef.current.add(id);
     setIsSending(true);
     setActionError(undefined);
+    // The API checks the text for placeholders that are still open right before it is sent.
+    const checkIssueId = id;
+    try {
+      const remainingPlaceholders = await checkPlaceholders(messageText);
+      if (remainingPlaceholders.length > 0) {
+        const keys = remainingPlaceholders.map((t) => `$${t.key}`).join(', ');
+        if (idRef.current === checkIssueId) {
+          setActionError(
+            `Senden nicht möglich – der Text enthält noch unausgefüllte Platzhalter: ${keys}. Bitte manuell korrigieren.`,
+          );
+        }
+        sendingIssueIdsRef.current.delete(checkIssueId);
+        if (idRef.current === checkIssueId) setIsSending(false);
+        return;
+      }
+    } catch (e: unknown) {
+      if (idRef.current === checkIssueId) setActionError(e instanceof Error ? e.message : 'Send failed');
+      sendingIssueIdsRef.current.delete(checkIssueId);
+      if (idRef.current === checkIssueId) setIsSending(false);
+      return;
+    }
+    if (idRef.current !== checkIssueId) {
+      sendingIssueIdsRef.current.delete(checkIssueId);
+      return;
+    }
     // The draft is dropped before the request, so a detour during the send cannot bring back text
     // that is already on its way. On failure, storage is always restored for this ticket; the
     // composer and error are restored only if the clerk is still on it.
@@ -354,20 +374,24 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     if (fileInputRef.current) fileInputRef.current.value = '';
   }
 
-  function handleTemplateInsert(content: string): void {
-    const ctx = { userData: userDataDetail, transactions: userTransactions, issue: issueData };
-    if (requiresArraySelection(content, ctx)) {
-      setPendingTemplateContent(content);
-      return;
-    }
-    insertTemplate(content, {});
-  }
-
-  function insertTemplate(content: string, selections: { transactionId?: number }): void {
+  // The API fills the template for this issue; when it needs a transaction of the customer, the clerk chooses one
+  // first. A late answer for a ticket the clerk has left is dropped.
+  async function insertTemplate(content: string, transactionId?: number): Promise<void> {
+    if (!issueData) return;
+    const gen = requestGenRef.current;
     setPendingTemplateContent(undefined);
-    const ctx = { userData: userDataDetail, transactions: userTransactions, issue: issueData };
-    const resolved = resolvePlaceholders(content, ctx, selections);
-    setMessageText((prev) => (prev ? `${prev}\n${resolved}` : resolved));
+    try {
+      const resolved = await resolveTemplate(content, { issueId: issueData.id }, transactionId);
+      if (requestGenRef.current !== gen) return;
+      if (resolved.requiresTransactionSelection) {
+        setPendingTemplateContent(content);
+        return;
+      }
+      setMessageText((prev) => (prev ? `${prev}\n${resolved.content}` : resolved.content));
+    } catch (e: unknown) {
+      if (requestGenRef.current !== gen) return;
+      setActionError(e instanceof Error ? e.message : 'Failed to fill template');
+    }
   }
 
   async function openFile(uid: string, msg: SupportMessageInfo): Promise<void> {
@@ -416,7 +440,25 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     };
   }, [filePreview]);
 
-  const unresolvedInMessage = useMemo(() => detectPlaceholders(messageText), [messageText]);
+  // The placeholders the API finds in the composer text, checked after a short pause; the send checks again.
+  const [checkedMessage, setCheckedMessage] = useState<{ text: string; placeholders: TemplatePlaceholder[] }>();
+  useEffect(() => {
+    if (!messageText.includes('$')) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      checkPlaceholders(messageText)
+        .then((placeholders) => current && setCheckedMessage({ text: messageText, placeholders }))
+        .catch(() => undefined);
+    }, PLACEHOLDER_CHECK_DEBOUNCE_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [messageText, checkPlaceholders]);
+  const unresolvedInMessage = useMemo(
+    () => (checkedMessage?.text === messageText ? checkedMessage.placeholders : []),
+    [checkedMessage, messageText],
+  );
 
   if (id && issueData && issueData.id !== +id) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
   if (loadError && loadErrorTicketIdRef.current === id) return <ErrorHint message={loadError} />;
@@ -772,7 +814,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
               }
               title={
                 unresolvedInMessage.length > 0
-                  ? `Text enthält noch Platzhalter: ${unresolvedInMessage.map((t) => `$${t.fullKey}`).join(', ')} – bitte manuell korrigieren.`
+                  ? `Text enthält noch Platzhalter: ${unresolvedInMessage.map((t) => `$${t.key}`).join(', ')} – bitte manuell korrigieren.`
                   : undefined
               }
             >
@@ -783,8 +825,8 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
             <div className="text-xs text-dfxRed-150 mt-1">
               Der Text enthält noch Platzhalter:{' '}
               {unresolvedInMessage.map((t) => (
-                <span key={t.fullKey} className="font-mono">
-                  ${t.fullKey}{' '}
+                <span key={t.key} className="font-mono">
+                  ${t.key}{' '}
                 </span>
               ))}
               – bitte mit konkreten Werten ersetzen, bevor du sendest.
@@ -817,16 +859,20 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
 
       <TemplatePickerModal
         isOpen={templatePickerOpen}
-        context={{ userData: userDataDetail, transactions: userTransactions, issue: issueData }}
+        context={{
+          target: { issueId: issueData.id },
+          transactions: userTransactions,
+          languageSymbol: issueData.account.language?.symbol,
+        }}
         onClose={() => setTemplatePickerOpen(false)}
-        onInsert={handleTemplateInsert}
+        onInsert={(content) => void insertTemplate(content)}
       />
 
       <TemplateArrayPickerModal
         isOpen={pendingTemplateContent != null}
         transactions={userTransactions}
         onSelect={(transactionId) =>
-          pendingTemplateContent != null && insertTemplate(pendingTemplateContent, { transactionId })
+          pendingTemplateContent != null && void insertTemplate(pendingTemplateContent, transactionId)
         }
         onCancel={() => setPendingTemplateContent(undefined)}
       />

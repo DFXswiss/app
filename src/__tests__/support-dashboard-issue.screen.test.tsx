@@ -177,11 +177,18 @@ jest.mock('src/util/support-draft', () => ({
   writeDraft: jest.fn(),
 }));
 
-jest.mock('src/util/template-placeholders', () => ({
-  detectPlaceholders: () => [],
-  requiresArraySelection: () => false,
-  resolvePlaceholders: (content: string) => content,
-}));
+jest.mock('src/hooks/support-templates.hook', () => {
+  const api = {
+    resolveTemplate: async (content: string) => ({
+      content,
+      placeholders: [],
+      missing: [],
+      requiresTransactionSelection: false,
+    }),
+    checkPlaceholders: async () => [],
+  };
+  return { useTemplates: () => api };
+});
 
 jest.mock('src/util/utils', () => ({
   saveBufferedFile: jest.fn(),

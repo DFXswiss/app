@@ -15,6 +15,19 @@ const mockClearDraft = jest.fn();
 const mockToBase64 = jest.fn();
 const mockSaveBufferedFile = jest.fn();
 const mockWriteDraft = jest.fn();
+const mockCheckPlaceholders = jest.fn();
+const mockResolveTemplate = jest.fn();
+const openPlaceholders = async (text: string): Promise<{ key: string }[]> => (text.includes('$x') ? [{ key: 'x' }] : []);
+const fillTemplate = async (
+  content: string,
+  _target: unknown,
+  transactionId?: number,
+): Promise<Record<string, unknown>> => ({
+  content: transactionId ? `${content} #${transactionId}` : content,
+  placeholders: [],
+  missing: [],
+  requiresTransactionSelection: content.startsWith('ARRAY') && transactionId == null,
+});
 
 const mockParams: { id?: string } = { id: '1' };
 const mockSession: { role?: string } = { role: 'Admin' };
@@ -214,11 +227,12 @@ jest.mock('src/util/support-helpers', () => ({
   typeLabel: (type: string) => type,
 }));
 jest.mock('src/util/support-draft', () => ({ writeDraft: (...args: unknown[]) => mockWriteDraft(...args) }));
-jest.mock('src/util/template-placeholders', () => ({
-  detectPlaceholders: (text: string) => (text.includes('$x') ? [{ fullKey: 'x' }] : []),
-  requiresArraySelection: (content: string) => content.startsWith('ARRAY'),
-  resolvePlaceholders: (content: string, _ctx: unknown, selections: { transactionId?: number }) =>
-    selections.transactionId ? `${content} #${selections.transactionId}` : content,
+// A stand-in for the template API: '$x' is an open placeholder, an 'ARRAY' template needs a transaction.
+jest.mock('src/hooks/support-templates.hook', () => ({
+  useTemplates: () => ({
+    resolveTemplate: (...args: unknown[]) => mockResolveTemplate(...args),
+    checkPlaceholders: (...args: unknown[]) => mockCheckPlaceholders(...args),
+  }),
 }));
 jest.mock('src/util/utils', () => ({
   saveBufferedFile: (...args: unknown[]) => mockSaveBufferedFile(...args),
@@ -289,6 +303,8 @@ beforeEach(() => {
   mockSendMessage.mockResolvedValue(undefined);
   mockGetUserData.mockResolvedValue({ userData: { id: 8 }, transactions: [{ id: 5 }] });
   mockToBase64.mockImplementation((file: File) => Promise.resolve(`b64-${file.name}`));
+  mockCheckPlaceholders.mockImplementation(openPlaceholders);
+  mockResolveTemplate.mockImplementation(fillTemplate);
   jest.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
   jest.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
 });
@@ -827,21 +843,97 @@ describe('SupportDashboardIssueScreen composer', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   });
 
-  it('refuses to send a text with unresolved placeholders', async () => {
+  it('shows the placeholders the API finds in the composer and blocks the send button', async () => {
     mockDraftText = 'Dear $x';
     await renderLoaded();
 
-    expect(screen.getByRole('button', { name: 'Send' })).toHaveAttribute(
-      'title',
-      'Text enthält noch Platzhalter: $x – bitte manuell korrigieren.',
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Send' })).toHaveAttribute(
+        'title',
+        'Text enthält noch Platzhalter: $x – bitte manuell korrigieren.',
+      ),
     );
+    expect(mockCheckPlaceholders).toHaveBeenCalledWith('Dear $x');
     expect(screen.getByText(/Der Text enthält noch Platzhalter/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
+  it('asks the API only for a text with a dollar sign and ignores a failed check', async () => {
+    mockDraftText = 'hello';
+    await renderLoaded();
+    await act(async () => new Promise((r) => setTimeout(r, 350)));
+    expect(mockCheckPlaceholders).not.toHaveBeenCalled();
+
+    mockCheckPlaceholders.mockRejectedValueOnce(new Error('down'));
+    fireEvent.change(screen.getByPlaceholderText(/Type a message/), { target: { value: 'costs $5' } });
+    await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledWith('costs $5'));
+    expect(screen.queryByText(/Der Text enthält noch Platzhalter/)).not.toBeInTheDocument();
+  });
+
+  it('refuses to send when the check right before the send finds placeholders', async () => {
+    mockDraftText = 'hello';
+    await renderLoaded();
+    mockCheckPlaceholders.mockResolvedValueOnce([{ key: 'userData.mail' }]);
 
     await act(async () =>
       fireEvent.keyDown(screen.getByPlaceholderText(/Type a message/), { key: 'Enter', metaKey: true }),
     );
 
-    expect(screen.getByTestId('error-hint')).toHaveTextContent('unausgefüllte Platzhalter: $x');
+    expect(mockCheckPlaceholders).toHaveBeenCalledWith('hello');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('unausgefüllte Platzhalter: $userData.mail');
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it.each([
+    [new Error('check down'), 'check down'],
+    ['broken', 'Send failed'],
+  ])('sends nothing when the check before the send fails (%p)', async (failure, text) => {
+    mockDraftText = 'hello';
+    await renderLoaded();
+    mockCheckPlaceholders.mockRejectedValueOnce(failure);
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+
+    expect(screen.getByTestId('error-hint')).toHaveTextContent(text);
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(mockClearDraft).not.toHaveBeenCalled();
+  });
+
+  it('drops the send when the clerk switches the ticket during the check', async () => {
+    mockDraftText = 'hello';
+    const view = await renderLoaded();
+    let finish: (value: unknown[]) => void = () => undefined;
+    mockCheckPlaceholders.mockReturnValueOnce(new Promise((r) => (finish = r)));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    mockParams.id = '2';
+    view.rerender(<SupportDashboardIssueScreen />);
+    await act(async () => finish([]));
+
+    expect(mockSendMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [[{ key: 'x' }], 'unausgefüllte Platzhalter'],
+    [Promise.reject(new Error('late failure')), 'late failure'],
+  ])('shows no late check result on another ticket (%#)', async (result, text) => {
+    mockDraftText = 'hello';
+    const view = await renderLoaded();
+    let finish: () => void = () => undefined;
+    mockCheckPlaceholders.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        finish = () => (Array.isArray(result) ? resolve(result) : (result as Promise<never>).catch(reject));
+      }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    mockParams.id = '2';
+    view.rerender(<SupportDashboardIssueScreen />);
+    await act(async () => finish());
+    await act(async () => undefined);
+
+    expect(screen.queryByText(new RegExp(text))).not.toBeInTheDocument();
     expect(mockSendMessage).not.toHaveBeenCalled();
   });
 
@@ -953,18 +1045,20 @@ describe('SupportDashboardIssueScreen composer', () => {
 
     await act(async () => fireEvent.click(screen.getByTitle('Vorlage einfügen')));
     expect(mockGetUserData).toHaveBeenCalledWith(8);
-    fireEvent.click(screen.getByRole('button', { name: 'insert-simple' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'insert-simple' })));
+    expect(mockResolveTemplate).toHaveBeenCalledWith('Simple template', { issueId: 1 }, undefined);
     expect(screen.getByPlaceholderText(/Type a message/)).toHaveValue('Hi\nSimple template');
 
-    fireEvent.click(screen.getByRole('button', { name: 'insert-array' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'insert-array' })));
     expect(screen.getByTestId('array-picker')).toHaveAttribute('data-open', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'cancel-array' }));
     expect(screen.getByTestId('array-picker')).toHaveAttribute('data-open', 'false');
     fireEvent.click(screen.getByRole('button', { name: 'select-transaction' }));
     expect(screen.getByPlaceholderText(/Type a message/)).toHaveValue('Hi\nSimple template');
 
-    fireEvent.click(screen.getByRole('button', { name: 'insert-array' }));
-    fireEvent.click(screen.getByRole('button', { name: 'select-transaction' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'insert-array' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'select-transaction' })));
+    expect(mockResolveTemplate).toHaveBeenLastCalledWith('ARRAY template', { issueId: 1 }, 5);
     expect(screen.getByPlaceholderText(/Type a message/)).toHaveValue('Hi\nSimple template\nARRAY template #5');
 
     fireEvent.click(screen.getByRole('button', { name: 'close-picker' }));
@@ -980,9 +1074,43 @@ describe('SupportDashboardIssueScreen composer', () => {
     await renderLoaded();
 
     await act(async () => fireEvent.click(screen.getByTitle('Vorlage einfügen')));
-    fireEvent.click(screen.getByRole('button', { name: 'insert-simple' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'insert-simple' })));
 
     expect(screen.getByPlaceholderText(/Type a message/)).toHaveValue('Simple template');
+  });
+
+  it.each([
+    [new Error('fill down'), 'fill down'],
+    ['nope', 'Failed to fill template'],
+  ])('names a template the API could not fill (%p)', async (failure, text) => {
+    await renderLoaded();
+    mockResolveTemplate.mockRejectedValueOnce(failure);
+
+    await act(async () => fireEvent.click(screen.getByTitle('Vorlage einfügen')));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'insert-simple' })));
+
+    expect(screen.getByTestId('error-hint')).toHaveTextContent(text);
+    expect(screen.getByPlaceholderText(/Type a message/)).toHaveValue('');
+  });
+
+  it.each([
+    [Promise.resolve({ content: 'late', placeholders: [], missing: [], requiresTransactionSelection: false })],
+    [Promise.reject(new Error('late failure'))],
+  ])('drops a late template answer for a ticket the clerk has left (%#)', async (answer) => {
+    answer.catch(() => undefined);
+    const view = await renderLoaded();
+    let finish: () => void = () => undefined;
+    mockResolveTemplate.mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve(answer))));
+
+    await act(async () => fireEvent.click(screen.getByTitle('Vorlage einfügen')));
+    fireEvent.click(screen.getByRole('button', { name: 'insert-simple' }));
+    mockParams.id = '2';
+    view.rerender(<SupportDashboardIssueScreen />);
+    expect(await screen.findByText('Ticket 2')).toBeInTheDocument();
+    await act(async () => finish());
+
+    expect(screen.getByPlaceholderText(/Type a message/)).toHaveValue('');
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
   });
 
   it('shows why the user data for templates could not be loaded', async () => {
