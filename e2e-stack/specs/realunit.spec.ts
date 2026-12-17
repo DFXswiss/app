@@ -37,14 +37,12 @@ import {
   queryOne,
   queryRows,
   required,
-  signatureLogin,
   test,
   TRANSACTIONS_PAUSED,
   withDb,
 } from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
-import { proveStaffSession } from './fixtures/hardware-key-proof';
 
 /** Routes owned by this lane's RealUnit half (17 paths). */
 const REALUNIT_ROUTES = [
@@ -244,10 +242,9 @@ test.describe('RealUnit area', () => {
   test('a staff account without the staff KYC clearance is led from /realunit to /staff-kyc-required', async ({
     page,
   }) => {
-    const staff = await createUser({ tag: 'realunit-no-clearance', role: 'Compliance', kycLevel: 0, language: 'EN' });
-    // createUser's jwt still carries the role before the SQL update; the new login carries Compliance, proven as the
-    // starting session while the API requires the hardware-key proof.
-    const jwt = await proveStaffSession(await signatureLogin(staff.wallet));
+    // createUser with a role signs in again after the role update and proves the staff session (fixtures/factories.ts),
+    // so its jwt carries Compliance.
+    const { jwt } = await createUser({ tag: 'realunit-no-clearance', role: 'Compliance', kycLevel: 0, language: 'EN' });
 
     await gotoWithSession(page, '/', jwt);
     const menu = await openNavigationMenu(page);
