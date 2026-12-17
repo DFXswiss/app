@@ -24,9 +24,27 @@
   "states": [
     {
       "id": "entry-tile",
-      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-tiles",
       "description": "The passkey tile on /login"
+    },
+    {
+      "id": "entry-tile-phone",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-tiles-phone",
+      "description": "The passkey tile on /login (phone)"
+    },
+    {
+      "id": "entry-tile-fr",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-tiles-fr",
+      "description": "The passkey tile on /login in French"
+    },
+    {
+      "id": "entry-tile-fr-phone",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-tiles-fr-phone",
+      "description": "The passkey tile on /login in French (phone)"
     },
     {
       "id": "entry-loading",
