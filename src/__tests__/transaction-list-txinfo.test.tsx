@@ -307,7 +307,16 @@ jest.mock('@dfx.swiss/react-components', () => {
     color?: string;
   };
 
-  function StyledButton({ label, onClick, disabled, isLoading, type, hidden, className, color }: MockStyledButtonProps) {
+  function StyledButton({
+    label,
+    onClick,
+    disabled,
+    isLoading,
+    type,
+    hidden,
+    className,
+    color,
+  }: MockStyledButtonProps) {
     if (hidden) return null;
     return React.createElement(
       'button',
@@ -1143,7 +1152,9 @@ describe('TransactionList block explorer button', () => {
 // Open invoice: reserved about:blank window + embed fallback when window.open is blocked.
 describe('TransactionList open invoice success', () => {
   it('opens about:blank then falls back to openPdfFromString(pdf, false) when window.open returns null', async () => {
-    mockGetDetailTransactions.mockResolvedValue([makeListTx({ state: 'Completed', uid: 'inv-1', invoiceAvailable: true })]);
+    mockGetDetailTransactions.mockResolvedValue([
+      makeListTx({ state: 'Completed', uid: 'inv-1', invoiceAvailable: true }),
+    ]);
     mockGetUnassignedTransactions.mockResolvedValue([]);
     mockGetTransactionInvoice.mockResolvedValue({ pdfData: 'invoice-pdf-bytes' });
 
@@ -1164,7 +1175,9 @@ describe('TransactionList open invoice success', () => {
     jest.spyOn(window, 'open').mockImplementation(() => preview as unknown as Window);
     (global.URL as any).createObjectURL = jest.fn(() => 'blob:invoice');
 
-    mockGetDetailTransactions.mockResolvedValue([makeListTx({ state: 'Completed', uid: 'inv-live', invoiceAvailable: true })]);
+    mockGetDetailTransactions.mockResolvedValue([
+      makeListTx({ state: 'Completed', uid: 'inv-live', invoiceAvailable: true }),
+    ]);
     mockGetUnassignedTransactions.mockResolvedValue([]);
     mockGetTransactionInvoice.mockResolvedValue({ pdfData: btoa('pdf') });
 
@@ -1185,7 +1198,9 @@ describe('TransactionList open invoice success', () => {
     const preview = { closed: false, close: jest.fn(), location: { href: '' } };
     jest.spyOn(window, 'open').mockImplementation(() => preview as unknown as Window);
 
-    mockGetDetailTransactions.mockResolvedValue([makeListTx({ state: 'Completed', uid: 'inv-err', invoiceAvailable: true })]);
+    mockGetDetailTransactions.mockResolvedValue([
+      makeListTx({ state: 'Completed', uid: 'inv-err', invoiceAvailable: true }),
+    ]);
     mockGetUnassignedTransactions.mockResolvedValue([]);
     mockGetTransactionInvoice.mockRejectedValue({ message: 'Network failure detail' });
 

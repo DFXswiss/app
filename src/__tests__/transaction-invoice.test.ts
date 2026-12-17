@@ -13,9 +13,7 @@ describe('canOpenInvoice', () => {
   });
 
   it('returns false when the API refuses the invoice', () => {
-    expect(canOpenInvoice({ type: 'Buy', state: 'Completed', inputAsset: 'CHF', invoiceAvailable: false })).toBe(
-      false,
-    );
+    expect(canOpenInvoice({ type: 'Buy', state: 'Completed', inputAsset: 'CHF', invoiceAvailable: false })).toBe(false);
   });
 
   it('follows only the API field, never type, state or currency', () => {
