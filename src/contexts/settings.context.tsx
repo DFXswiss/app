@@ -276,6 +276,9 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
       // changeLanguage keeps the account's language with a choice: a context made before a sign-in or a logout
       // would keep the earlier account's language, and the choice would end at once
       user,
+      // the catalogs load on demand: a language change ends after the language above changed, when the catalog has
+      // arrived and useTranslation gives a new t; translate and translateError must follow it
+      t,
     ],
   );
 
