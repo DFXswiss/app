@@ -121,17 +121,17 @@ function AssignForm({
       {startsWithAmount ? (
         // The address of a listed customer is shown in full, wrapped, and not editable: the partner confirms the fee
         // for exactly this customer, also on a phone where a one-line field would hide the end of the address.
-        <div className="flex flex-col gap-1.5">
-          <span id={`${fieldId}-address-label`} className={LABEL}>
+        <dl className="flex flex-col gap-1.5">
+          <dt id={`${fieldId}-address-label`} className={LABEL}>
             {translate('screens/partner', 'Customer address')}
-          </span>
-          <p
+          </dt>
+          <dd
             aria-labelledby={`${fieldId}-address-label`}
             className="break-all rounded-md bg-dfxGray-300 px-3 py-2 font-mono text-sm text-dfxBlue-800"
           >
             {target.address}
-          </p>
-        </div>
+          </dd>
+        </dl>
       ) : (
         <div className="flex flex-col gap-1.5">
           <label htmlFor={`${fieldId}-address`} className={LABEL}>

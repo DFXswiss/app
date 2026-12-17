@@ -594,9 +594,11 @@ test.describe('Partner onboarding fee', () => {
     expect((await detailResponse).status()).toBe(200);
     await expect(item.getByText('No buys yet.', { exact: true })).toBeVisible({ timeout: 20000 });
 
-    // "Assign fee" of the row opens the dialog with the customer's address and fee; the partner changes the amount.
+    // "Assign fee" of the row opens the dialog with the customer's address, shown in full and read-only, and its fee;
+    // the partner changes the amount.
     await item.getByRole('button', { name: 'Assign fee', exact: true }).click();
-    await expect(assign.getByLabel('Customer address', { exact: true })).toHaveValue(customer.address);
+    await expect(assign.getByLabel('Customer address', { exact: true })).toHaveText(customer.address);
+    await expect(assign.getByRole('textbox')).toHaveCount(1);
     const amount = assign.getByLabel('Onboarding fee (CHF)', { exact: true });
     await expect(amount).toHaveValue('400');
     await expect(amount).toBeFocused();

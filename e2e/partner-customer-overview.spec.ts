@@ -611,10 +611,14 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
 
       await expect(page).toHaveScreenshot(`partner-onboarding-fee-12-assign-by-address-${viewport}.png`);
 
-      // Enter on the empty dialog names both missing fields.
-      await address.press('Enter');
+      // Both fields left empty, the way a visitor leaves them: each names what is missing. (Enter sends nothing while
+      // Assign is disabled.)
+      const amount = assign.getByLabel('Onboarding fee (CHF)', { exact: true });
+      await address.blur();
+      await amount.focus();
+      await amount.blur();
       await expect(address).toHaveAttribute('aria-invalid', 'true');
-      await expect(assign.getByLabel('Onboarding fee (CHF)', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+      await expect(amount).toHaveAttribute('aria-invalid', 'true');
 
       await expect(page).toHaveScreenshot(`partner-onboarding-fee-14-assign-required-${viewport}.png`);
 

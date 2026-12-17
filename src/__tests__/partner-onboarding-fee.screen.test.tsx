@@ -187,7 +187,7 @@ function fillAssign(address: string, amount: string): void {
 // The address of a listed customer in the assign dialog: text named by its label, no field.
 function listedAddress(): HTMLElement {
   const address = within(assignDialog()).getByLabelText('Customer address');
-  expect(address.tagName).toBe('P');
+  expect(address.tagName).toBe('DD');
   return address;
 }
 
