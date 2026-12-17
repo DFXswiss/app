@@ -16,7 +16,7 @@ import {
 } from 'src/hooks/partner-customer.hook';
 import { ONBOARDING_FEE_API_OFF, formatChf, onboardingFeeFailureMessage } from 'src/util/onboarding-fee.util';
 import { formatCurrency, formatSwissDate } from 'src/util/utils';
-import { CARD, INPUT, LINK_BUTTON, ROW_PRIMARY_BUTTON, ROW_SECONDARY_BUTTON } from './partner-ui';
+import { CARD, INPUT, LINK_BUTTON, ROW_ICON_BUTTON, ROW_PRIMARY_BUTTON, ROW_SECONDARY_BUTTON } from './partner-ui';
 
 // Customers one page loads; "Show more" loads the next page.
 export const PARTNER_CUSTOMER_PAGE_SIZE = 20;
@@ -545,7 +545,7 @@ export function PartnerCustomerOverview({
           )}
           <button
             type="button"
-            className={`${ROW_SECONDARY_BUTTON} w-9 shrink-0 border border-dfxGray-500 px-0`}
+            className={ROW_ICON_BUTTON}
             aria-expanded={isOpen}
             aria-controls={detailId}
             aria-label={

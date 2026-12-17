@@ -16,6 +16,8 @@ export const SECONDARY_BUTTON = `${BUTTON_BASE} h-10 px-4 border border-dfxGray-
 // A compact action inside a customer row.
 export const ROW_PRIMARY_BUTTON = `${BUTTON_BASE} h-9 px-3 bg-dfxRed-100 text-white hover:bg-dfxRed-150`;
 export const ROW_SECONDARY_BUTTON = `${BUTTON_BASE} h-9 px-3 text-dfxBlue-800 hover:bg-dfxGray-300`;
+// A square icon action inside a customer row, without the text padding, so its icon keeps its size.
+export const ROW_ICON_BUTTON = `${BUTTON_BASE} h-9 w-9 shrink-0 border border-dfxGray-500 text-dfxBlue-800 hover:bg-dfxGray-300`;
 
 // A quiet text action: show more, clear the search.
 export const LINK_BUTTON = `${BUTTON_BASE} h-9 px-3 border border-dfxGray-500 bg-white text-dfxBlue-800 hover:bg-dfxGray-300`;

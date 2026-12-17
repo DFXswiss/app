@@ -102,7 +102,7 @@ function RemoveContent({
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
-            className={`${INPUT} font-mono text-sm`}
+            className={`${INPUT} font-mono md:text-sm`}
             value={address}
             aria-invalid={showError}
             aria-describedby={showError ? `${fieldId}-address-error` : undefined}

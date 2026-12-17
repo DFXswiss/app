@@ -10,12 +10,14 @@ import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invit
  * page offers the two dialogs by wallet address and sends no customer request.
  *
  * Auth and data are fully synthetic: a JWT with role Partner is built in the test, and every `/v1` and `/v2` request
- * is answered by the test, the assignment and the removal with an empty 200. No backend is needed. Unexpected requests
- * are collected and asserted empty. The dates shown are dates of the fixtures, not of today, so the clock is not
- * fixed. Every dialog is photographed open on the desktop and the mobile width (CONTRIBUTING.md, "Overlays").
+ * is answered by the test; the assignment and the removal get an empty 200 (case 4b: a 409 refusal) only to bring the
+ * page to its notice or its error. Which requests the dialogs send is not checked here. No backend is needed.
+ * Unexpected requests are collected and asserted empty. The dates shown are dates of the fixtures, not of today, so
+ * the clock is not fixed. Every dialog is photographed open on the desktop and the mobile width (CONTRIBUTING.md,
+ * "Overlays").
  *
  * Case 6 answers with the optional fields of the API's account-wide overview (refs, account count, commission per
- * ref, history totals, fee capability per customer).
+ * ref, history totals, fee capability per customer); case 6b denies the attribution to the caller (an Admin).
  *
  * This spec only brings the screen into the states it photographs (handbook baseline). The real test of the page runs
  * against the real API and database in e2e-stack/specs/partner.spec.ts.
@@ -208,24 +210,41 @@ const ACCOUNT_DETAIL = {
 interface SyntheticApi {
   unexpectedRequests: string[];
   seenGets: string[];
-  // The bodies or addresses of the assignments and removals the page sent.
-  writes: string[];
+}
+
+// The answer to an assignment or a removal: an empty 200 brings the page to its notice, a refusal to the dialog's
+// message. Which request the page sends is no outcome this spec proves (e2e-stack/specs/partner.spec.ts does).
+const STORED: Answer = { status: 200, body: '' };
+const REFUSED: Answer = {
+  status: 409,
+  body: { statusCode: 409, message: 'The customer is attributed to another referral code.' },
+};
+
+interface SyntheticOptions {
+  detail?: unknown;
+  // The API's decisions for the session; the page follows them, not the role.
+  canViewPartnerCustomerOverview?: boolean;
+  partnerOnboardingFeeAttributesToCaller?: boolean;
+  write?: Answer;
 }
 
 async function installSyntheticApi(
   page: Page,
   customers: Answer,
   commission: Answer,
-  detail: unknown = DETAIL,
-  canViewPartnerCustomerOverview = true,
+  {
+    detail = DETAIL,
+    canViewPartnerCustomerOverview = true,
+    partnerOnboardingFeeAttributesToCaller = true,
+    write = STORED,
+  }: SyntheticOptions = {},
 ): Promise<SyntheticApi> {
-  const api: SyntheticApi = { unexpectedRequests: [], seenGets: [], writes: [] };
+  const api: SyntheticApi = { unexpectedRequests: [], seenGets: [] };
 
   await page.route('**/v1/**', async (route) => {
     if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
-    const url = new URL(request.url());
-    const path = url.pathname;
+    const path = new URL(request.url()).pathname;
     if (request.method() === 'GET') api.seenGets.push(path);
 
     if (request.method() === 'GET' && path === '/v1/partner/customers') {
@@ -243,15 +262,9 @@ async function installSyntheticApi(
       return;
     }
 
-    if (request.method() === 'PUT' && path === '/v1/partner/onboardingFee') {
-      api.writes.push(`PUT ${request.postData()}`);
-      await route.fulfill({ status: 200, body: '' });
-      return;
-    }
-
-    if (request.method() === 'DELETE' && path === '/v1/partner/onboardingFee') {
-      api.writes.push(`DELETE ${url.searchParams.get('address')}`);
-      await route.fulfill({ status: 200, body: '' });
+    if (['PUT', 'DELETE'].includes(request.method()) && path === '/v1/partner/onboardingFee') {
+      if (write.body === '') await route.fulfill({ status: write.status, body: '' });
+      else await fulfillJson(route, write.body, write.status);
       return;
     }
 
@@ -297,7 +310,7 @@ async function installSyntheticApi(
         // The API's decisions for a Partner session: the screen and the overview follow them, not the role.
         capabilities: {
           canManagePartnerOnboardingFee: true,
-          partnerOnboardingFeeAttributesToCaller: true,
+          partnerOnboardingFeeAttributesToCaller,
           canManageAccountOnboardingFee: false,
           canViewPartnerCustomerOverview,
         },
@@ -396,8 +409,9 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
 
     await search.fill('0xunknown');
     await expect(page.getByText('No customer matches your search.', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Clear search', exact: true }).click();
-    await expect(page.getByTestId('partner-customer')).toHaveCount(4);
+    await expect(page.getByRole('button', { name: 'Clear search', exact: true })).toBeVisible();
+
+    await expectRegionScreenshot(page, overview(page), 'partner-onboarding-fee-13-search-no-match.png');
 
     expect(api.seenGets).toEqual(
       expect.arrayContaining(['/v1/partner/customers', '/v1/partner/commission', '/v1/partner/customer']),
@@ -414,7 +428,8 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
 
       await customerItem(page, assigned).getByRole('button', { name: 'Assign fee', exact: true }).click();
       const assign = dialog(page, 'Assign onboarding fee');
-      await expect(assign.getByLabel('Customer address', { exact: true })).toHaveValue(assigned);
+      // The address of the row in full, wrapped, also on a phone.
+      await expect(assign.getByLabel('Customer address', { exact: true })).toHaveText(assigned);
       const amount = assign.getByLabel('Onboarding fee (CHF)', { exact: true });
       await expect(amount).toHaveValue('800');
       await expect(amount).toBeFocused();
@@ -432,45 +447,55 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
 
       await amount.fill('900');
       await assign.getByRole('button', { name: 'Assign', exact: true }).click();
-      await expect(assign).toHaveCount(0);
       await expect(page.getByText(`Onboarding fee of CHF 900 assigned to ${assigned}.`, { exact: true })).toBeVisible();
-      expect(api.writes).toEqual([`PUT ${JSON.stringify({ address: assigned, amount: 900 })}`]);
 
       await expect(page).toHaveScreenshot(`partner-onboarding-fee-06-assigned-${viewport}.png`);
 
       expect(api.unexpectedRequests).toEqual([]);
     });
 
-    test(`4. remove the fee of a listed customer after the question, or cancel it (${viewport})`, async ({ page }) => {
+    test(`4. the removal question of a listed customer and the notice after it (${viewport})`, async ({ page }) => {
       const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
       const assigned = CUSTOMERS.customers[1].address;
 
       await gotoScreen(page, viewport);
 
-      const removeFee = customerItem(page, assigned).getByRole('button', { name: 'Remove fee', exact: true });
-      await removeFee.click();
+      await customerItem(page, assigned).getByRole('button', { name: 'Remove fee', exact: true }).click();
       const remove = dialog(page, 'Remove onboarding fee');
       await expect(remove.getByText(`Remove the onboarding fee of ${assigned}?`, { exact: true })).toBeVisible();
       await expect(remove.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
 
       await expect(page).toHaveScreenshot(`partner-onboarding-fee-07-remove-question-${viewport}.png`);
 
-      // Cancel sends nothing and returns to the row.
-      await remove.getByRole('button', { name: 'Cancel', exact: true }).click();
-      await expect(remove).toHaveCount(0);
-      await expect(removeFee).toBeFocused();
-      expect(api.writes).toEqual([]);
-
-      // Escape closes the question as well.
-      await removeFee.click();
-      await page.keyboard.press('Escape');
-      await expect(remove).toHaveCount(0);
-      expect(api.writes).toEqual([]);
-
-      await removeFee.click();
       await remove.getByRole('button', { name: 'Remove', exact: true }).click();
       await expect(page.getByText(`Onboarding fee of ${assigned} removed.`, { exact: true })).toBeVisible();
-      expect(api.writes).toEqual([`DELETE ${assigned}`]);
+
+      await expect(page).toHaveScreenshot(`partner-onboarding-fee-16-removed-${viewport}.png`);
+
+      expect(api.unexpectedRequests).toEqual([]);
+    });
+
+    test(`4b. the API refuses an assignment and a removal (${viewport})`, async ({ page }) => {
+      const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION), { write: REFUSED });
+      const assigned = CUSTOMERS.customers[1].address;
+      const message = (REFUSED.body as { message: string }).message;
+
+      await gotoScreen(page, viewport);
+
+      await customerItem(page, assigned).getByRole('button', { name: 'Assign fee', exact: true }).click();
+      const assign = dialog(page, 'Assign onboarding fee');
+      await assign.getByRole('button', { name: 'Assign', exact: true }).click();
+      await expect(assign.getByRole('alert')).toHaveText(message);
+
+      await expect(page).toHaveScreenshot(`partner-onboarding-fee-15-assign-refused-${viewport}.png`);
+
+      await page.keyboard.press('Escape');
+      await customerItem(page, assigned).getByRole('button', { name: 'Remove fee', exact: true }).click();
+      const remove = dialog(page, 'Remove onboarding fee');
+      await remove.getByRole('button', { name: 'Remove', exact: true }).click();
+      await expect(remove.getByRole('alert')).toHaveText(message);
+
+      await expect(page).toHaveScreenshot(`partner-onboarding-fee-17-remove-refused-${viewport}.png`);
 
       expect(api.unexpectedRequests).toEqual([]);
     });
@@ -511,7 +536,9 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
   });
 
   test('6. the account-wide overview of a partner account with two refs', async ({ page }) => {
-    const api = await installSyntheticApi(page, ok(ACCOUNT_CUSTOMERS), ok(ACCOUNT_COMMISSION), ACCOUNT_DETAIL);
+    const api = await installSyntheticApi(page, ok(ACCOUNT_CUSTOMERS), ok(ACCOUNT_COMMISSION), {
+      detail: ACCOUNT_DETAIL,
+    });
 
     await gotoScreen(page);
 
@@ -533,11 +560,34 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
     expect(api.unexpectedRequests).toEqual([]);
   });
 
+  test('6b. a caller the API does not attribute customers to (Admin): no referral sentence', async ({ page }) => {
+    const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION), {
+      partnerOnboardingFeeAttributesToCaller: false,
+    });
+
+    await gotoScreen(page);
+
+    await expect(
+      page.getByText('Enter the wallet address of your customer and the onboarding fee.', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(/attributed to your referral code/)).toHaveCount(0);
+    await customerItem(page, CUSTOMERS.customers[1].address).getByRole('button', { name: 'Assign fee' }).click();
+    const assign = dialog(page, 'Assign onboarding fee');
+    await expect(assign.getByLabel('Onboarding fee (CHF)', { exact: true })).toBeFocused();
+    await expect(assign.getByText(/attributed to your referral code/)).toHaveCount(0);
+
+    await expect(page).toHaveScreenshot('partner-onboarding-fee-19-assign-no-attribution.png');
+
+    expect(api.unexpectedRequests).toEqual([]);
+  });
+
   for (const viewport of ['desktop', 'mobile'] as const) {
     test(`7. without the overview: the actions by wallet address and no customer request (${viewport})`, async ({
       page,
     }) => {
-      const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION), DETAIL, false);
+      const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION), {
+        canViewPartnerCustomerOverview: false,
+      });
 
       await gotoScreen(page, viewport);
 
@@ -546,24 +596,27 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
 
       await expect(page).toHaveScreenshot(`partner-onboarding-fee-11-by-address-${viewport}.png`);
 
-      // Remove by address: the address first, then the question; Enter in the field only leads to the question.
+      // Remove by address: the address step first.
       await page.getByRole('button', { name: 'Remove by address', exact: true }).click();
       const remove = dialog(page, 'Remove onboarding fee');
-      const address = remove.getByLabel('Customer address', { exact: true });
-      await expect(address).toBeFocused();
-      await address.fill('0x9999999999999999999999999999999999999999');
-      await address.press('Enter');
-      await expect(
-        remove.getByText('Remove the onboarding fee of 0x9999999999999999999999999999999999999999?', { exact: true }),
-      ).toBeVisible();
-      expect(api.writes).toEqual([]);
-      await remove.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(remove.getByLabel('Customer address', { exact: true })).toBeFocused();
 
+      await expect(page).toHaveScreenshot(`partner-onboarding-fee-18-remove-by-address-${viewport}.png`);
+
+      await page.keyboard.press('Escape');
       await page.getByRole('button', { name: 'Assign by address', exact: true }).click();
       const assign = dialog(page, 'Assign onboarding fee');
-      await expect(assign.getByLabel('Customer address', { exact: true })).toBeFocused();
+      const address = assign.getByLabel('Customer address', { exact: true });
+      await expect(address).toBeFocused();
 
       await expect(page).toHaveScreenshot(`partner-onboarding-fee-12-assign-by-address-${viewport}.png`);
+
+      // Enter on the empty dialog names both missing fields.
+      await address.press('Enter');
+      await expect(address).toHaveAttribute('aria-invalid', 'true');
+      await expect(assign.getByLabel('Onboarding fee (CHF)', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+
+      await expect(page).toHaveScreenshot(`partner-onboarding-fee-14-assign-required-${viewport}.png`);
 
       expect(api.seenGets.filter((path) => path.startsWith('/v1/partner/'))).toEqual([]);
       expect(api.unexpectedRequests).toEqual([]);

@@ -198,6 +198,12 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
           onAssign={openAssign}
           onRemove={openRemove}
         />
+      ) : !user ? (
+        // Until the session user is known, neither branch is shown: a partner with the overview would otherwise see the
+        // card by address first, and a caller the guard sends away could click its actions.
+        <div role="status" className={`${CARD} h-40 animate-pulse bg-dfxGray-300`}>
+          <span className="sr-only">{translate('general/actions', 'Loading')}</span>
+        </div>
       ) : (
         <section aria-labelledby="partner-onboarding-fee-manual" className={`${CARD} flex flex-col gap-4 p-5 sm:p-6`}>
           <div className="flex flex-col gap-1">

@@ -118,31 +118,48 @@ function AssignForm({
 
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-5 px-5 pb-5 pt-1 text-left">
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor={`${fieldId}-address`} className={LABEL}>
-          {translate('screens/partner', 'Customer address')}
-        </label>
-        <input
-          autoFocus={!startsWithAmount}
-          id={`${fieldId}-address`}
-          type="text"
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          className={`${INPUT} font-mono text-sm`}
-          value={address}
-          disabled={isSaving}
-          aria-invalid={showAddressError}
-          aria-describedby={showAddressError ? `${fieldId}-address-error` : undefined}
-          onChange={(e) => setAddress(e.target.value)}
-          onBlur={() => setAddressTouched(true)}
-        />
-        {showAddressError && (
-          <p id={`${fieldId}-address-error`} className="text-sm text-dfxRed-100">
-            {addressError}
+      {startsWithAmount ? (
+        // The address of a listed customer is shown in full, wrapped, and not editable: the partner confirms the fee
+        // for exactly this customer, also on a phone where a one-line field would hide the end of the address.
+        <div className="flex flex-col gap-1.5">
+          <span id={`${fieldId}-address-label`} className={LABEL}>
+            {translate('screens/partner', 'Customer address')}
+          </span>
+          <p
+            aria-labelledby={`${fieldId}-address-label`}
+            className="break-all rounded-md bg-dfxGray-300 px-3 py-2 font-mono text-sm text-dfxBlue-800"
+          >
+            {target.address}
           </p>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={`${fieldId}-address`} className={LABEL}>
+            {translate('screens/partner', 'Customer address')}
+          </label>
+          {/* 16px on a phone, so the browser does not zoom into the field when it takes the focus. */}
+          <input
+            autoFocus
+            id={`${fieldId}-address`}
+            type="text"
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            className={`${INPUT} font-mono md:text-sm`}
+            value={address}
+            disabled={isSaving}
+            aria-invalid={showAddressError}
+            aria-describedby={showAddressError ? `${fieldId}-address-error` : undefined}
+            onChange={(e) => setAddress(e.target.value)}
+            onBlur={() => setAddressTouched(true)}
+          />
+          {showAddressError && (
+            <p id={`${fieldId}-address-error`} className="text-sm text-dfxRed-100">
+              {addressError}
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="flex flex-col gap-1.5">
         <label htmlFor={`${fieldId}-amount`} className={LABEL}>

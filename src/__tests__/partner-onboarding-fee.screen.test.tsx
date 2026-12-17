@@ -184,6 +184,13 @@ function fillAssign(address: string, amount: string): void {
   type(field(assignDialog(), 'Onboarding fee (CHF)'), amount);
 }
 
+// The address of a listed customer in the assign dialog: text named by its label, no field.
+function listedAddress(): HTMLElement {
+  const address = within(assignDialog()).getByLabelText('Customer address');
+  expect(address.tagName).toBe('P');
+  return address;
+}
+
 function submitButton(container: HTMLElement, name: string): HTMLButtonElement {
   return within(container).getByRole('button', { name }) as HTMLButtonElement;
 }
@@ -276,13 +283,23 @@ describe('PartnerOnboardingFeeScreen', () => {
       expect(within(manual).getByRole('button', { name: 'Remove by address' })).toBeEnabled();
     });
 
-    it('requests no customer data while the session has no user yet', () => {
+    it('shows a loading state and offers no action while the session has no user yet', () => {
       mockUser = undefined;
 
-      renderScreen();
+      const { rerender } = renderScreen();
 
       expect(screen.queryByTestId('partner-customer-overview')).toBeNull();
+      expect(screen.queryByRole('region', { name: 'Manage by wallet address' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Assign by address' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Remove by address' })).toBeNull();
+      expect(screen.getByText('Loading')).toBeInTheDocument();
       expect(mockCall).not.toHaveBeenCalled();
+
+      // The user arrives: the branch the API grants replaces the loading state.
+      mockUser = { capabilities: PARTNER_CAPABILITIES };
+      rerender(<Screen />);
+      expect(screen.queryByText('Loading')).toBeNull();
+      expect(screen.getByTestId('partner-customer-overview')).toBeInTheDocument();
     });
   });
 
@@ -328,7 +345,9 @@ describe('PartnerOnboardingFeeScreen', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'row assign' }));
 
-      expect(field(assignDialog(), 'Customer address')).toHaveValue('0xlisted');
+      // The address of a listed customer is shown in full under its label and cannot be edited: one field only.
+      expect(listedAddress()).toHaveTextContent(/^0xlisted$/);
+      expect(within(assignDialog()).getAllByRole('textbox')).toHaveLength(1);
       expect(field(assignDialog(), 'Onboarding fee (CHF)')).toHaveValue('800');
       expect(field(assignDialog(), 'Onboarding fee (CHF)')).toHaveFocus();
       expect(submitButton(assignDialog(), 'Assign')).toBeEnabled();
@@ -339,7 +358,7 @@ describe('PartnerOnboardingFeeScreen', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'row assign new' }));
 
-      expect(field(assignDialog(), 'Customer address')).toHaveValue('0xnew');
+      expect(listedAddress()).toHaveTextContent(/^0xnew$/);
       expect(field(assignDialog(), 'Onboarding fee (CHF)')).toHaveValue('');
       expect(submitButton(assignDialog(), 'Assign')).toBeDisabled();
     });
@@ -353,6 +372,10 @@ describe('PartnerOnboardingFeeScreen', () => {
       const amount = field(assignDialog(), 'Onboarding fee (CHF)');
       expect(address).toHaveValue('');
       expect(address).toHaveFocus();
+      // 16px on a phone, so the browser does not zoom into the focused field; smaller only from the md breakpoint.
+      expect(address.className).toMatch(/\btext-base\b/);
+      expect(address.className).not.toMatch(/(^|\s)text-sm\b/);
+      expect(address.className).toMatch(/\bmd:text-sm\b/);
       expect(amount).toHaveValue('');
       // A text field: a number field would drop a partly typed value before its rule judged it.
       expect(amount).toHaveAttribute('type', 'text');
@@ -445,7 +468,7 @@ describe('PartnerOnboardingFeeScreen', () => {
       mockSetPartnerOnboardingFee.mockReturnValue(save.promise);
       renderScreen();
       fireEvent.click(screen.getByRole('button', { name: 'row assign' }));
-      const form = field(assignDialog(), 'Customer address').closest('form') as HTMLFormElement;
+      const form = field(assignDialog(), 'Onboarding fee (CHF)').closest('form') as HTMLFormElement;
 
       // Two submits in the same tick, before the screen renders the saving state.
       act(() => {
@@ -456,7 +479,6 @@ describe('PartnerOnboardingFeeScreen', () => {
 
       const button = submitButton(assignDialog(), 'Assigning…');
       expect(button).toBeDisabled();
-      expect(field(assignDialog(), 'Customer address')).toBeDisabled();
       expect(field(assignDialog(), 'Onboarding fee (CHF)')).toBeDisabled();
       expect(screen.getByTestId('modal-close')).toBeDisabled();
       expect(screen.getByTestId('overview')).toHaveAttribute('data-saving', 'true');

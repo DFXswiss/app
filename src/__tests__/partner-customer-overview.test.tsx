@@ -437,6 +437,9 @@ describe('PartnerCustomerOverview', () => {
     const item = await waitFor(() => customerItem('0xcharged'));
     const toggle = within(item).getByRole('button', { name: 'Show details' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // A square icon button without the text padding of the row buttons, so its icon keeps its size.
+    expect(toggle.className).toMatch(/\bw-9\b/);
+    expect(toggle.className).not.toMatch(/\bpx-3\b/);
 
     fireEvent.click(toggle);
 
