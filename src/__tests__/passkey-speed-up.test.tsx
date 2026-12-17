@@ -26,14 +26,19 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
     bitcoinSend: () => ({
       receiveAccount: mockReceiveAccount,
       fees: mockFees,
-      prepareSpeedUp: mockPrepareSpeedUp,
+      prepareSpeedUp: async (target: unknown, options: { feeRateSatPerVb?: number }) => {
+        const answer = await mockPrepareSpeedUp(target, options);
+        mockCheckAnswer(answer, options);
+        return answer;
+      },
       speedUp: async (
         target: unknown,
         confirm: (prepared: unknown) => boolean | Promise<boolean>,
-        options: { maxFee?: number },
+        options: { maxFee?: number; feeRateSatPerVb?: number },
       ) => {
         mockSpeedUp(target, options);
         const prepared = (await mockPrepareSpeedUp(target, options)) as { prepare: { prepareId: string; fee: number } };
+        mockCheckAnswer(prepared, options);
         if (options.maxFee !== undefined && prepared.prepare.fee > options.maxFee) {
           await mockRelease(prepared.prepare.prepareId);
           throw Object.assign(new Error('over'), { code: 'speed-up-mismatch' });
@@ -82,6 +87,7 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 
+import { appendFileSync } from 'fs';
 import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import type { BitcoinSpeedUpTarget } from '@dfx.swiss/wallet';
 import { ApiException } from '@dfx.swiss/core';
@@ -344,33 +350,88 @@ function account(history: unknown[], outgoing: WalletBitcoinOutgoing[]) {
   return { history, historyComplete: true, outgoing, addresses: [{ address: OWN }, { address: 'bcrt1qother' }] };
 }
 
-// A replace-by-fee speed-up checked on the device, as BitcoinSend.prepareSpeedUp of DFXswiss/packages#350 answers it:
-// `destination` and `amount` are what the device proved from the replaced version it signed (`proven` changes them).
+// The answers of the two prepare routes, as wallet-api develop computes them. Every mocked answer of a prepare is
+// built from the rate asked and the modelled state of the wallet (the live version and the further coins of a payment,
+// the unconfirmed ancestors of an incoming payment), and the prepare of the mocked wallet client checks it against
+// the rate the review really asked (mockCheckAnswer, below): an answer wallet-api cannot give fails the test.
 // wallet-api develop's figures (src/bitcoin/fee-estimates.ts): the fee of `vsize` at `rate`, rounded up in steps of
 // 0.1 sat/vB (feeForVsize), and the rate a fee pays for `vsize`, rounded up to 0.1 (feeRateOf).
 const feeFor = (vsize: number, rate: number) => Math.ceil((vsize * Math.round(rate * 10)) / 10);
 const rateOf = (fee: number, vsize: number) => Math.ceil((fee * 10) / vsize) / 10;
-
-// A replacement of P as wallet-api develop's planSpeedUp prices it at `rate`: P sends 40,000 sat to DEST from inputs
-// of `totalInput` sat; the replacement of `vsize` vB pays the rate, at least the live version's `currentFee` plus
-// 0.1 sat/vB (BIP 125), and the rest comes back as change. `currentFeeRate` is the live version's (141 vB).
-function replacementAt(rate: number, currentFee = 282, vsize = 141, totalInput = 100_000) {
-  const fee = Math.max(feeFor(vsize, rate), currentFee + feeFor(vsize, 0.1));
-  const change = totalInput - 40_000 - fee;
-  return {
-    fee,
-    feeRate: rateOf(fee, vsize),
-    currentFee,
-    currentFeeRate: rateOf(currentFee, 141),
-    additionalFee: fee - currentFee,
-    remaining: change,
-    change,
-    vsize,
-  };
+const DUST = 294;
+// estimateVsize of wallet-api (src/bitcoin/coin-selection.ts) for P2WPKH inputs and outputs: 141 vB for one input and
+// two outputs, 209 for two inputs, 277 for three; a child of one input and one output 110 vB.
+function vsizeOf(inputs: number, outputs: number): number {
+  const base = 4 + 1 + inputs * 41 + 1 + outputs * 31 + 4;
+  return Math.ceil((base * 4 + 2 + inputs * 108) / 4);
 }
 
-// What the unconfirmed ancestors of an incoming payment lack for `rate` (wallet-api's packageFeeDeficit): the miner
-// takes the ancestor set (a chain, oldest first) with the highest rate as long as it pays the rate; the rest is unpaid.
+// The live version of a payment and the wallet's further confirmed coins (largest first), as planSpeedUp reads them.
+// `ancestors`: unconfirmed ancestors of its inputs, only in the answers of DFXswiss/wallet-api#204 (prepared204).
+type Live = {
+  inputs: number[];
+  amount: number;
+  fee: number;
+  vsize: number;
+  coins: number[];
+  ancestors?: { vsize: number; fee: number }[];
+};
+// P: 40,000 sat to DEST from one coin of 100,000 sat at 2 sat/vB (282 sat for 141 vB), no further coins.
+const LIVE_P: Live = { inputs: [100_000], amount: 40_000, fee: 282, vsize: 141, coins: [] };
+// P's live version after a faster version of it that pays `fee` (141 vB), sent from another device meanwhile.
+const liveAt = (fee: number, more: Partial<Live> = {}): Live => ({ ...LIVE_P, fee, ...more });
+// P paid from a coin of 41,000 sat (718 sat of change), with further coins of 1,500 and 1,200 sat: at 10 sat/vB the
+// change does not pay the higher fee, so wallet-api adds the larger coin (209 vB, 2,090 sat, change 410). Once that
+// coin is spent by another payment, it adds the other one, and the rest of 110 sat goes to the fee: 2,200 sat.
+const LIVE_SMALL: Live = { inputs: [41_000], amount: 40_000, fee: 282, vsize: 141, coins: [1_500, 1_200] };
+const LIVE_SMALL_SPENT: Live = { ...LIVE_SMALL, coins: [1_200] };
+// The parent of an incoming payment and its unconfirmed ancestors (a chain, oldest first), and the output a child
+// spends, as planChildPaysForParent reads them.
+type Parent = { ancestors: { vsize: number; fee: number }[]; output: number };
+// PARENT: 60,000 sat to the wallet, paying 141 sat for 141 vB, no further unconfirmed ancestors.
+const PARENT_ALONE: Parent = { ancestors: [{ vsize: 141, fee: 141 }], output: 60_000 };
+
+type Refused = { refused: string; min?: number };
+
+// wallet-api develop's planSpeedUp (src/bitcoin/bitcoin-speed-up.ts) and the answer of prepareSpeedUp
+// (bitcoin-send.service.ts): the lowest rate is the live version's rate plus 0.1; the fee is the rate's at least the
+// live fee plus 0.1 sat/vB; the change pays it, else the next coin worth more than its own input is added; a rest
+// below 294 sat goes to the fee.
+function planReplacement(live: Live, rate: number) {
+  const min = rateOf(live.fee, live.vsize) + 0.1;
+  if (rate < min - 1e-9) return { refused: 'FeeRateTooLow', min: Math.round(min * 10) / 10 } as Refused;
+  const candidates = live.coins.filter((coin) => coin > feeFor(68, rate));
+  const added: number[] = [];
+  for (;;) {
+    const vsize = vsizeOf(live.inputs.length + added.length, 2);
+    let fee = Math.max(feeFor(vsize, rate), live.fee + feeFor(vsize, 0.1));
+    const totalInput = [...live.inputs, ...added].reduce((sum, value) => sum + value, 0);
+    let change = totalInput - live.amount - fee;
+    if (change >= 0) {
+      if (change < DUST) {
+        fee += change;
+        change = 0;
+      }
+      return {
+        fee,
+        feeRate: rateOf(fee, vsize),
+        currentFee: live.fee,
+        currentFeeRate: rateOf(live.fee, live.vsize),
+        additionalFee: fee - live.fee,
+        remaining: change,
+        change,
+        vsize,
+        addedInputs: added.length,
+        amount: live.amount,
+      };
+    }
+    if (added.length === candidates.length) return { refused: 'InsufficientFunds' } as Refused;
+    added.push(candidates[added.length]);
+  }
+}
+
+// wallet-api's packageFeeDeficit (src/bitcoin/package-fee.ts) for a chain of ancestors: the miner takes the ancestor
+// set with the highest rate as long as it pays the rate; what the rest lacks for the rate is the package fee.
 function packageDeficit(ancestors: { vsize: number; fee: number }[], rate: number) {
   const mined = new Set<number>();
   for (;;) {
@@ -391,42 +452,131 @@ function packageDeficit(ancestors: { vsize: number; fee: number }[], rate: numbe
   return { fee, ancestorCount: ancestors.length, ancestorVsize: fee > 0 ? vsize : 0 };
 }
 
-// A child of PARENT's output of 60,000 sat (110 vB) as wallet-api's planChildPaysForParent prices it at `rate`: its own
-// fee at the rate plus what the ancestors lack. `currentFee` and `currentFeeRate` are of the ancestors together;
-// `feeRate` is the package rate, rounded up (develop) or down (DFXswiss/wallet-api#204, `rule` '204', whose
-// `currentFeeRate` is the parent's package rate: the same here, where the ancestors are the parent alone).
-function childAt(rate: number, ancestors = [{ vsize: 141, fee: 141 }], rule: 'develop' | '204' = 'develop') {
-  const packageFee = packageDeficit(ancestors, rate);
-  const fee = feeFor(110, rate) + packageFee.fee;
-  const currentFee = ancestors.reduce((sum, each) => sum + each.fee, 0);
-  const currentVsize = ancestors.reduce((sum, each) => sum + each.vsize, 0);
-  const packageRate = ((currentFee + fee) * 10) / (currentVsize + 110);
+// wallet-api develop's planChildPaysForParent and the answer of prepareChildPaysForParent: the child's own fee at the
+// rate plus what the ancestors lack; `currentFee`, `currentFeeRate` of the ancestors together, `feeRate` the package's.
+function planChild(parent: Parent, rate: number) {
+  const packageFee = packageDeficit(parent.ancestors, rate);
+  if (packageFee.fee === 0) return { refused: 'ParentFeeSufficient' } as Refused;
+  const vsize = vsizeOf(1, 1);
+  const fee = feeFor(vsize, rate) + packageFee.fee;
+  const amount = parent.output - fee;
+  if (amount < DUST) return { refused: 'OutputBelowCost' } as Refused;
+  const currentFee = parent.ancestors.reduce((sum, each) => sum + each.fee, 0);
+  const currentVsize = parent.ancestors.reduce((sum, each) => sum + each.vsize, 0);
   return {
     fee,
-    feeRate: (rule === '204' ? Math.floor(packageRate) : Math.ceil(packageRate)) / 10,
+    feeRate: rateOf(currentFee + fee, currentVsize + vsize),
     currentFee,
     currentFeeRate: rateOf(currentFee, currentVsize),
     additionalFee: fee,
-    amount: 60_000 - fee,
-    remaining: 60_000 - fee,
+    amount,
+    remaining: amount,
+    vsize,
     packageFee,
   };
 }
 
-function prepared(change: Record<string, unknown> = {}, prepareId = 'su-1', proven: Record<string, unknown> = {}) {
-  const prepare = {
-    prepareId,
-    kind: 'speedUp',
-    destination: DEST,
-    amount: 40_000,
-    ...replacementAt(10),
-    feeRateLimits: { min: 1, max: 100 },
-    ...change,
-  };
+// How a mocked answer came about: wallet-api develop's plan at `rate` for `state`; an answer of DFXswiss/wallet-api#204
+// (`figures` as its planner at 2d0c187 computes them for `state` at `rate`: a model of its own, checked against that
+// planner outside this file); or no answer of wallet-api at all, on purpose (`why`).
+type Model =
+  | { kind: 'replacement'; rate: number; state: Live }
+  | { kind: 'child'; rate: number; state: Parent }
+  | {
+      kind: '204';
+      rate: number;
+      state: { kind: 'replacement'; state: Live } | { kind: 'child'; state: Parent };
+      figures: Record<string, unknown>;
+      // Fields a later wallet-api might send, which #204 does not (left out of the check).
+      hypothetical?: string[];
+    }
+  | { kind: 'deliberate'; why: string };
+const MODEL = Symbol('how wallet-api answered');
+const FIGURES = [
+  'fee',
+  'feeRate',
+  'currentFee',
+  'currentFeeRate',
+  'additionalFee',
+  'remaining',
+  'change',
+  'vsize',
+  'addedInputs',
+  'amount',
+  'packageFee',
+  'packageFeeRate',
+] as const;
+
+// Every answer the mocked prepare gave in this test, and every one that does not follow from the rate asked.
+const mockAnswers: { rate: number; model: Model; figures: Record<string, unknown> }[] = [];
+const mockAnswerFaults: string[] = [];
+
+function figuresOf(prepare: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(FIGURES.filter((key) => key in prepare).map((key) => [key, prepare[key]]));
+}
+
+// The check of the mocked wallet client's prepare: the answer must be the plan of the rate the review asked for the
+// modelled state; a live version never pays less than the one an earlier answer of the same test showed.
+function mockCheckAnswer(answer: unknown, options: { feeRateSatPerVb?: number } | undefined): void {
+  const rate = Number(options?.feeRateSatPerVb);
+  const model = (answer as { [MODEL]?: Model } | undefined)?.[MODEL];
+  const prepare = { ...((answer as { prepare?: Record<string, unknown> } | undefined)?.prepare ?? {}) };
+  if (model?.kind === '204') model.hypothetical?.forEach((key) => delete prepare[key]);
+  const figures = figuresOf(prepare);
+  if (answer === undefined) return;
+  if (!model) {
+    mockAnswerFaults.push(`an answer at ${rate} sat/vB without a model: ${JSON.stringify(figures)}`);
+    return;
+  }
+  mockAnswers.push({ rate, model, figures });
+  if (model.kind === 'deliberate') return;
+  if (model.rate !== rate) mockAnswerFaults.push(`an answer for ${model.rate} sat/vB to a prepare at ${rate}`);
+  const expected =
+    model.kind === 'replacement'
+      ? planReplacement(model.state, rate)
+      : model.kind === 'child'
+        ? planChild(model.state, rate)
+        : model.figures;
+  if ('refused' in expected) {
+    mockAnswerFaults.push(`an answer at ${rate} sat/vB that wallet-api refuses: ${JSON.stringify(expected)}`);
+    return;
+  }
+  const want = JSON.stringify(figuresOf(expected as Record<string, unknown>));
+  if (JSON.stringify(figures) !== want) {
+    mockAnswerFaults.push(`an answer at ${rate} sat/vB: ${JSON.stringify(figures)}, wallet-api answers ${want}`);
+  }
+  if (model.kind === 'replacement') {
+    const earlier = mockAnswers.filter((each) => each.model.kind === 'replacement').slice(0, -1);
+    const paidBefore = Math.max(0, ...earlier.map((each) => Number(each.figures.currentFee)));
+    if (model.state.fee < paidBefore) {
+      mockAnswerFaults.push(`a live version paying ${model.state.fee} sat after one paying ${paidBefore} sat`);
+    }
+  }
+}
+
+// A replace-by-fee speed-up checked on the device, as BitcoinSend.prepareSpeedUp of DFXswiss/packages#350 answers it:
+// wallet-api's plan at `rate` (10 sat/vB, the suggested fast rate, unless named) for the live version `live` (P unless
+// named); `destination` and `amount` are what the device proved from the replaced version it signed (`proven` changes
+// them). `extra` adds fields that are no figure of the plan (`fiat`, `currentTxid`, `feeRateLimits`, ...).
+function prepared(
+  { rate = 10, live = LIVE_P, ...extra }: { rate?: number; live?: Live } & Record<string, unknown> = {},
+  prepareId = 'su-1',
+  proven: Record<string, unknown> = {},
+) {
+  const plan = planReplacement(live, rate);
+  if ('refused' in plan) throw new Error(`wallet-api refuses ${rate} sat/vB here: ${plan.refused}`);
+  return answerOf(
+    { prepareId, kind: 'speedUp', destination: DEST, ...plan, feeRateLimits: { min: 1, max: 100 }, ...extra },
+    { kind: 'replacement', rate, state: live },
+    proven,
+  );
+}
+
+function answerOf(prepare: Record<string, unknown>, model: Model, proven: Record<string, unknown> = {}) {
   return {
     direction: 'outgoing',
     blockchain: 'BitcoinRegtest',
-    feeRate: 10,
+    feeRate: prepare.feeRate,
     originalFee: 282n,
     originalVsize: 141,
     originalTxid: P,
@@ -435,37 +585,87 @@ function prepared(change: Record<string, unknown> = {}, prepareId = 'su-1', prov
     ...proven,
     summary: {
       inputs: [],
-      fee: BigInt(prepare.fee),
+      fee: BigInt(prepare.fee as number),
       outputs: [
         { address: DEST, script: '00', amount: 40_000n, change: false },
-        { address: OWN, script: '01', amount: BigInt(prepare.change), change: false },
+        { address: OWN, script: '01', amount: BigInt(prepare.change as number), change: false },
       ],
     },
     prepare,
+    [MODEL]: model,
   };
 }
 
-function preparedChild(change: Record<string, unknown> = {}, prepareId = 'cp-1') {
-  const prepare = {
-    prepareId,
-    kind: 'childPaysForParent',
-    destination: OWN,
-    ...childAt(10),
-    vsize: 110,
-    feeRateLimits: { min: 1, max: 100 },
-    ...change,
-  };
+// A child of PARENT's output, as BitcoinSend.prepareSpeedUp answers it: wallet-api's plan at `rate` for `parent`.
+function preparedChild(
+  { rate = 10, parent = PARENT_ALONE, ...extra }: { rate?: number; parent?: Parent } & Record<string, unknown> = {},
+  prepareId = 'cp-1',
+) {
+  const plan = planChild(parent, rate);
+  if ('refused' in plan) throw new Error(`wallet-api refuses ${rate} sat/vB here: ${plan.refused}`);
+  return childAnswerOf(
+    { prepareId, kind: 'childPaysForParent', destination: OWN, ...plan, feeRateLimits: { min: 1, max: 100 }, ...extra },
+    { kind: 'child', rate, state: parent },
+  );
+}
+
+function childAnswerOf(prepare: Record<string, unknown>, model: Model) {
   return {
     direction: 'incoming',
     blockchain: 'BitcoinRegtest',
-    feeRate: 10,
+    feeRate: prepare.feeRate,
     summary: {
       inputs: [],
-      fee: BigInt(prepare.fee),
-      outputs: [{ address: OWN, script: '01', amount: BigInt(prepare.amount), change: false }],
+      fee: BigInt(prepare.fee as number),
+      outputs: [{ address: OWN, script: '01', amount: BigInt(prepare.amount as number), change: false }],
     },
     prepare,
+    [MODEL]: model,
   };
+}
+
+// DFXswiss/wallet-api#204's answers: `figures` as its planners at 2d0c187 compute them for the state at the rate (its
+// planSpeedUp and planChildPaysForParent with the fields of its prepare answers; run on the logged answers of this
+// file outside it, review/own/planners.ts of the pull request's checks). `extra` adds fields that are no figure, or,
+// named in `hypothetical`, fields #204 does not send.
+function prepared204(
+  rate: number,
+  live: Live,
+  figures: Record<string, unknown>,
+  extra: Record<string, unknown> = {},
+  prepareId = 'su-1',
+  hypothetical: string[] = [],
+) {
+  return answerOf(
+    { prepareId, kind: 'speedUp', destination: DEST, ...figures, feeRateLimits: { min: 1, max: 100 }, ...extra },
+    { kind: '204', rate, state: { kind: 'replacement', state: live }, figures, hypothetical },
+  );
+}
+
+function preparedChild204(
+  rate: number,
+  parent: Parent,
+  figures: Record<string, unknown>,
+  extra: Record<string, unknown> = {},
+  prepareId = 'cp-1',
+  hypothetical: string[] = [],
+) {
+  return childAnswerOf(
+    {
+      prepareId,
+      kind: 'childPaysForParent',
+      destination: OWN,
+      ...figures,
+      feeRateLimits: { min: 1, max: 100 },
+      ...extra,
+    },
+    { kind: '204', rate, state: { kind: 'child', state: parent }, figures, hypothetical },
+  );
+}
+
+// An answer that is no answer of wallet-api, on purpose, and why.
+function deliberately<T extends { [MODEL]?: Model }>(answer: T, why: string): T {
+  return { ...answer, [MODEL]: { kind: 'deliberate', why } };
 }
 
 const SIGNED = { txid: S, hex: '00' };
@@ -546,6 +746,16 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Every mocked answer of a prepare follows from the rate asked and the modelled state (mockCheckAnswer).
+  if (process.env.PREP_LOG) {
+    const test = expect.getState().currentTestName;
+    for (const each of mockAnswers) {
+      appendFileSync(process.env.PREP_LOG, JSON.stringify({ test, ...each }) + '\n');
+    }
+  }
+  const faults = mockAnswerFaults.splice(0);
+  mockAnswers.splice(0);
+  expect(faults).toEqual([]);
   Object.assign(flags, initial);
   jest.restoreAllMocks();
   setOpenPasskey(undefined);
@@ -755,6 +965,44 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
         .map((how) => [name, how, startOn, steps] as [string, Close, boolean, [Read, Offers][]]),
     );
 
+    // The focus after a closed review moves once the read after the close ended. With the switch on a failed read shows no
+    // button, so the focus goes to the heading, never to a button that is not shown; a later read that brings the
+    // buttons back leaves the focus where the customer moved it meanwhile.
+    it.each(['Keep as it is', 'Cancel payment closed'] as const)(
+      'puts the focus on the heading after %s and a failed read with the switch on, and keeps it there',
+      async (how) => {
+        mockGetConfig.mockResolvedValue(on);
+        await renderPage();
+        await close(how);
+        await read('on, account fails');
+        expectOffers([0, 0], null);
+        expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+        const back = screen.getByRole('button', { name: 'Back' });
+        back.focus();
+        await read('on, succeeds');
+        expectOffers([1, 1], null);
+        expect(back).toHaveFocus();
+      },
+    );
+
+    // Without a closed review the focus stays on the heading the loaded page puts it on, also when a later read ends.
+    it('moves the focus to no button when no review closed', async () => {
+      mockGetConfig.mockResolvedValue(on);
+      await renderPage();
+      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+      await read('on, succeeds');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    });
+
+    // With the switch off a failed read counts as read, as on develop: the focus goes to Cancel payment at once.
+    it('puts the focus on Cancel payment after a closed review and a failed read with the switch off', async () => {
+      mockGetConfig.mockResolvedValue(off);
+      await renderPage();
+      await close('Cancel payment closed');
+      await read('off, account fails');
+      expect(screen.getByRole('button', { name: CANCEL_PAYMENT })).toHaveFocus();
+    });
+
     // Buttons that come back without a closed review (the switch read off after failed reads) leave the focus alone.
     it('moves no focus when the buttons come back without a closed review', async () => {
       mockGetConfig.mockResolvedValue(on);
@@ -796,8 +1044,8 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     await renderPage();
     await openReview();
     mockPrepareSpeedUp
-      .mockResolvedValueOnce(prepared(replacementAt(10, 1_110), 'su-2'))
-      .mockResolvedValueOnce(prepared(replacementAt(10, 1_110), 'su-3'));
+      .mockResolvedValueOnce(prepared({ rate: 10, live: liveAt(1_110) }, 'su-2'))
+      .mockResolvedValueOnce(prepared({ rate: 10, live: liveAt(1_110) }, 'su-3'));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     expect(mockSign).not.toHaveBeenCalled();
@@ -809,8 +1057,8 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     await renderPage();
     await openReview();
     mockPrepareSpeedUp
-      .mockResolvedValueOnce(prepared(replacementAt(10, 846), 'su-2'))
-      .mockResolvedValueOnce(prepared(replacementAt(10, 846), 'su-3'));
+      .mockResolvedValueOnce(prepared({ rate: 10, live: liveAt(846) }, 'su-2'))
+      .mockResolvedValueOnce(prepared({ rate: 10, live: liveAt(846) }, 'su-3'));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     expect(mockSign).not.toHaveBeenCalled();
@@ -821,10 +1069,12 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   });
 
   it('shows the new figures when the device refuses the confirmation for a higher fee, and signs only after them', async () => {
+    mockPrepareSpeedUp.mockResolvedValue(prepared({ live: LIVE_SMALL }));
     await renderPage();
     await openReview();
-    const higher = { ...replacementAt(10, 282, 209, 120_000), addedInputs: 1 };
-    // The confirmation's prepare is above the shown fee (the device refuses it by `maxFee`); the next one is shown.
+    const higher = { live: LIVE_SMALL_SPENT };
+    // The confirmation's prepare is above the shown fee, as the coin the shown one added was spent meanwhile (the
+    // device refuses it by `maxFee`); the next one is shown.
     mockPrepareSpeedUp.mockResolvedValueOnce(prepared(higher, 'su-2')).mockResolvedValueOnce(prepared(higher, 'su-3'));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
@@ -836,14 +1086,14 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     );
     expect(screen.getByText(SPEED_UP_CHANGED)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText(SPEED_UP_ADDITIONAL_FEE).nextSibling?.textContent).toBe('0.00001808 BTC');
-    expect(screen.getByText(SPEED_UP_TOTAL_FEE).nextSibling?.textContent).toBe('0.0000209 BTC');
+    expect(screen.getByText(SPEED_UP_ADDITIONAL_FEE).nextSibling?.textContent).toBe('0.00001918 BTC');
+    expect(screen.getByText(SPEED_UP_TOTAL_FEE).nextSibling?.textContent).toBe('0.000022 BTC');
 
     // Confirmed again, the newly shown fee is the device's limit and the speed-up is signed.
     mockPrepareSpeedUp.mockResolvedValueOnce(prepared(higher, 'su-4'));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
-    expect(mockSpeedUp).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ maxFee: 2_090 }));
+    expect(mockSpeedUp).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ maxFee: 2_200 }));
     expect(mockSign).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(SPEED_UP_CHANGED)).not.toBeInTheDocument();
   });
@@ -863,10 +1113,11 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   });
 
   it('names a real mismatch when the device refuses the prepare after a refused confirmation as well', async () => {
+    mockPrepareSpeedUp.mockResolvedValue(prepared({ live: LIVE_SMALL }));
     await renderPage();
     await openReview();
     mockPrepareSpeedUp
-      .mockResolvedValueOnce(prepared({ ...replacementAt(10, 282, 209, 120_000), addedInputs: 1 }, 'su-2'))
+      .mockResolvedValueOnce(prepared({ live: LIVE_SMALL_SPENT }, 'su-2'))
       .mockRejectedValueOnce(Object.assign(new Error('mismatch'), { code: 'speed-up-mismatch' }));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
@@ -886,7 +1137,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   it('suggests the lowest rate wallet-api names when the fast rate is too low, without a note', async () => {
     mockPrepareSpeedUp
       .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 12.3 }))
-      .mockResolvedValueOnce(prepared(replacementAt(12.3, 1_720)));
+      .mockResolvedValueOnce(prepared({ rate: 12.3, live: liveAt(1_720) }));
     await renderPage();
     await openReview();
     expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
@@ -916,7 +1167,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     // Below what a replacement must pay: wallet-api names the lowest rate, the review prepares at it and says so.
     mockPrepareSpeedUp
       .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 2.1 }))
-      .mockResolvedValueOnce(prepared(replacementAt(2.1), 'su-3'));
+      .mockResolvedValueOnce(prepared({ rate: 2.1 }, 'su-3'));
     fireEvent.change(field, { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
@@ -956,11 +1207,15 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   // the rate to 0.1 again, so it may be a step above the requested rate. The field, the note, the applied check and the
   // confirmation keep the requested rate; the row «New fee rate» shows the reported one.
   it('keeps the requested floor in the field, the note and the confirmation when wallet-api reports a higher rate', async () => {
+    // P paid 1 sat/vB (141 sat): the lowest rate of a replacement is 1.1.
+    const live = liveAt(141);
+    mockReceiveAccount.mockResolvedValue(account([outRow(P, false, 141)], [payment({ fee: 141 })]));
+    mockPrepareSpeedUp.mockResolvedValue(prepared({ live }));
     await renderPage();
     await openReview();
     mockPrepareSpeedUp
       .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 1.1 }))
-      .mockResolvedValueOnce(prepared(replacementAt(1.1, 141), 'su-4'));
+      .mockResolvedValueOnce(prepared({ rate: 1.1, live }, 'su-4'));
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
@@ -975,7 +1230,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(within(review).queryByText(CUSTOM_APPLY_HINT)).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     // The confirmation prepares again at the requested rate, not at the reported one.
-    mockPrepareSpeedUp.mockReset();
+    mockPrepareSpeedUp.mockReset().mockResolvedValue(prepared({ rate: 1.1, live }, 'su-5'));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     expect(mockSpeedUp).toHaveBeenCalledWith(
@@ -1006,7 +1261,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     await renderPage(PARENT);
     await openReview();
     // At 6.1 sat/vB the package of parent and child pays 1,532 sat for 251 vB: 6.2 sat/vB, rounded up.
-    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild(childAt(6.1), 'cp-2'));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ rate: 6.1 }, 'cp-2'));
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '6.1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
@@ -1127,7 +1382,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
         expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
         // Another rate prepares again.
         mockPrepareSpeedUp.mockResolvedValueOnce(
-          direction === 'incoming' ? preparedChild(childAt(5), 'cp-2') : prepared(replacementAt(5), 'su-2'),
+          direction === 'incoming' ? preparedChild({ rate: 5 }, 'cp-2') : prepared({ rate: 5 }, 'su-2'),
         );
         fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '5' } });
         fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
@@ -1341,7 +1596,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   it('prepares at a lowest rate equal to the highest one the field accepts', async () => {
     mockPrepareSpeedUp
       .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 100 }))
-      .mockResolvedValueOnce(prepared(replacementAt(100, 14_085), 'su-2'));
+      .mockResolvedValueOnce(prepared({ rate: 100, live: liveAt(14_085) }, 'su-2'));
     await renderPage();
     await openReview();
     expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
@@ -1381,30 +1636,49 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   // same kind as «Current fee rate». Example of the pull request: 1.5, 69.4 and 2.0 at a requested rate of 2.
   // P with an unconfirmed ancestor of 18,000 vB that pays 26,497 sat: at 2 sat/vB the replacement pays 9,785 sat (its own
   // rate 69.4), so the package pays 36,282 sat for 18,141 vB (2.0); the live version's package pays 1.5 (rounded up).
+  const LIVE_ANCESTOR: Live = { ...LIVE_P, ancestors: [{ vsize: 18_000, fee: 26_497 }] };
   const PACKAGE_204 = {
     fee: 9_785,
     feeRate: 69.4,
-    packageFeeRate: 2,
     currentFee: 282,
     currentFeeRate: 1.5,
     additionalFee: 9_503,
     remaining: 50_215,
     change: 50_215,
+    vsize: 141,
+    addedInputs: 0,
+    amount: 40_000,
+    packageFeeRate: 2,
+    packageFee: { fee: 9_503, ancestorCount: 1, ancestorVsize: 18_000 },
   };
-  // The same payment once that ancestor is in a block: the replacement pays at least the live version's fee plus
-  // 0.1 sat/vB (BIP 125), 297 sat (own rate 2.2, rounded up; package rate 2.1, rounded down).
-  const ALONE_204 = { ...replacementAt(2), packageFeeRate: 2.1 };
+  // The same payment once the ancestor's sender sped it up to 30,000 sat: 6,282 sat at 2 sat/vB (own rate 44.6), the
+  // live version's package rate 1.7.
+  const LIVE_ANCESTOR_SPED: Live = { ...LIVE_P, ancestors: [{ vsize: 18_000, fee: 30_000 }] };
+  const ANCESTOR_SPED_204 = {
+    fee: 6_282,
+    feeRate: 44.6,
+    currentFee: 282,
+    currentFeeRate: 1.7,
+    additionalFee: 6_000,
+    remaining: 53_718,
+    change: 53_718,
+    vsize: 141,
+    addedInputs: 0,
+    amount: 40_000,
+    packageFeeRate: 2,
+    packageFee: { fee: 6_000, ancestorCount: 1, ancestorVsize: 18_000 },
+  };
 
   it('shows the package rate as the new fee rate when wallet-api sends it, and the own rate without it', async () => {
     mockFees.mockResolvedValue({ rates: { fast: 2, normal: 2, slow: 1 }, custom: { min: 1, max: 100 } });
-    mockPrepareSpeedUp.mockResolvedValueOnce(prepared(PACKAGE_204));
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared204(2, LIVE_ANCESTOR, PACKAGE_204));
     await renderPage();
     await openReview();
     let review = screen.getByTestId('passkey-speed-up');
     expect(within(review).getByText(SPEED_UP_CURRENT_RATE).nextSibling?.textContent).toBe('1.5 sat/vB');
     expect(within(review).getByText(SPEED_UP_NEW_RATE).nextSibling?.textContent).toBe('2 sat/vB');
-    // A wallet-api without the field shows the rate it sends, as before (the ancestor is in a block meanwhile).
-    mockPrepareSpeedUp.mockResolvedValueOnce(prepared(replacementAt(12), 'su-2'));
+    // A wallet-api without the field (develop) shows the rate it sends, as before (the ancestor is in a block meanwhile).
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ rate: 12 }, 'su-2'));
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '12' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
@@ -1413,17 +1687,17 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   });
 
   it('reads the package rate only from a positive finite number of a payment’s speed-up', () => {
-    expect(newFeeRate(prepared(PACKAGE_204) as never)).toBe(2);
-    expect(newFeeRate(prepared(replacementAt(10)) as never)).toBe(10);
+    expect(newFeeRate(prepared204(2, LIVE_ANCESTOR, PACKAGE_204) as never)).toBe(2);
+    expect(newFeeRate(prepared({ rate: 10 }) as never)).toBe(10);
     for (const packageFeeRate of [0, -2, NaN, Infinity, '2', null, undefined, {}]) {
-      expect(newFeeRate(prepared({ ...PACKAGE_204, packageFeeRate }) as never)).toBe(69.4);
+      expect(newFeeRate(prepared204(2, LIVE_ANCESTOR, PACKAGE_204, { packageFeeRate }) as never)).toBe(69.4);
     }
     // The incoming answer is read the same way (a fallback rule: DFXswiss/wallet-api#204 sends the field only on the
     // outgoing answer, so its number here is any one), else its `feeRate`.
-    expect(newFeeRate(preparedChild({ ...childAt(6.1), packageFeeRate: 2 }) as never)).toBe(2);
-    expect(newFeeRate(preparedChild(childAt(6.1)) as never)).toBe(6.2);
+    expect(newFeeRate(preparedChild({ rate: 6.1, packageFeeRate: 2 }) as never)).toBe(2);
+    expect(newFeeRate(preparedChild({ rate: 6.1 }) as never)).toBe(6.2);
     for (const packageFeeRate of [0, -2, NaN, Infinity, '2', null]) {
-      expect(newFeeRate(preparedChild({ ...childAt(6.1), packageFeeRate }) as never)).toBe(6.2);
+      expect(newFeeRate(preparedChild({ rate: 6.1, packageFeeRate }) as never)).toBe(6.2);
     }
   });
 
@@ -1448,24 +1722,53 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     // #204's child of a parent of 141 vB that pays 211 sat (its package rate 1.5): 2,299 sat at 10 sat/vB, the package
     // rate 10 (rounded down). `packageFeeRate` as a later wallet-api might send it on this answer (the fallback rule;
     // #204 sends it only on the outgoing answer): any number, here one the other figures do not show.
-    const child = { ...childAt(10, [{ vsize: 141, fee: 211 }], '204'), packageFeeRate: 10.5 };
-    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild(child));
+    const parent: Parent = { ancestors: [{ vsize: 141, fee: 211 }], output: 60_000 };
+    const figures = {
+      fee: 2_299,
+      feeRate: 10,
+      currentFee: 211,
+      currentFeeRate: 1.5,
+      additionalFee: 2_299,
+      amount: 57_701,
+      remaining: 57_701,
+      vsize: 110,
+      packageFee: { fee: 1_199, ancestorCount: 1, ancestorVsize: 141 },
+    };
+    const child = (packageFeeRate: number, id = 'cp-1') =>
+      preparedChild204(10, parent, figures, { packageFeeRate }, id, ['packageFeeRate']);
+    mockPrepareSpeedUp.mockResolvedValueOnce(child(10.5));
     await renderPage(PARENT);
     await openReview();
     let review = screen.getByTestId('passkey-speed-up');
     expect(within(review).getByText(SPEED_UP_CURRENT_RATE).nextSibling?.textContent).toBe('1.5 sat/vB');
     expect(within(review).getByText(SPEED_UP_NEW_RATE).nextSibling?.textContent).toBe('10.5 sat/vB');
     // The confirmation's prepare differs only in that field: shown anew, nothing signed.
-    mockPrepareSpeedUp
-      .mockResolvedValueOnce(preparedChild({ ...child, packageFeeRate: 10.6 }, 'cp-2'))
-      .mockResolvedValueOnce(preparedChild({ ...child, packageFeeRate: 10.6 }, 'cp-3'));
+    mockPrepareSpeedUp.mockResolvedValueOnce(child(10.6, 'cp-2')).mockResolvedValueOnce(child(10.6, 'cp-3'));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     expect(mockSign).not.toHaveBeenCalled();
     expect(screen.getByText(SPEED_UP_CHANGED)).toBeInTheDocument();
     expect(screen.getByText(SPEED_UP_NEW_RATE).nextSibling?.textContent).toBe('10.6 sat/vB');
-    // Without the field the incoming review shows `feeRate`, as before.
-    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild(childAt(12), 'cp-4'));
+    // Without the field the incoming review shows `feeRate`, as before (#204's child at 12 sat/vB).
+    mockPrepareSpeedUp.mockResolvedValueOnce(
+      preparedChild204(
+        12,
+        parent,
+        {
+          fee: 2_801,
+          feeRate: 12,
+          currentFee: 211,
+          currentFeeRate: 1.5,
+          additionalFee: 2_801,
+          amount: 57_199,
+          remaining: 57_199,
+          vsize: 110,
+          packageFee: { fee: 1_481, ancestorCount: 1, ancestorVsize: 141 },
+        },
+        {},
+        'cp-4',
+      ),
+    );
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '12' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
@@ -1475,27 +1778,29 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
 
   it('signs with the requested rate and the shown fee, and shows anew when the package changed', async () => {
     mockFees.mockResolvedValue({ rates: { fast: 2, normal: 2, slow: 1 }, custom: { min: 1, max: 100 } });
-    mockPrepareSpeedUp.mockResolvedValueOnce(prepared(PACKAGE_204));
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared204(2, LIVE_ANCESTOR, PACKAGE_204));
     await renderPage();
     await openReview();
     // 9,785 sat is more than a tenth of the amount: confirmed as a high fee first.
     fireEvent.click(screen.getByRole('checkbox', { name: HIGH_FEE_CONFIRM }));
-    // The confirmation's prepare finds the ancestor in a block: other figures, shown anew, nothing signed.
-    mockPrepareSpeedUp
-      .mockResolvedValueOnce(prepared(ALONE_204, 'su-2'))
-      .mockResolvedValueOnce(prepared(ALONE_204, 'su-3'));
+    // The confirmation's prepare finds the ancestor sped up by its sender: other figures, shown anew, nothing signed.
+    const sped = (id: string) => prepared204(2, LIVE_ANCESTOR_SPED, ANCESTOR_SPED_204, {}, id);
+    mockPrepareSpeedUp.mockResolvedValueOnce(sped('su-2')).mockResolvedValueOnce(sped('su-3'));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     expect(mockSign).not.toHaveBeenCalled();
     expect(screen.getByText(SPEED_UP_CHANGED)).toBeInTheDocument();
-    expect(screen.getByText(SPEED_UP_NEW_RATE).nextSibling?.textContent).toBe('2.1 sat/vB');
-    // Confirmed again: the device's limit is the shown fee, the request the rate asked for (never the package rate).
-    mockPrepareSpeedUp.mockResolvedValueOnce(prepared(ALONE_204, 'su-4'));
+    expect(screen.getByText(SPEED_UP_CURRENT_RATE).nextSibling?.textContent).toBe('1.7 sat/vB');
+    expect(screen.getByText(SPEED_UP_TOTAL_FEE).nextSibling?.textContent).toBe('0.00006282 BTC');
+    // Confirmed again (6,282 sat is a high fee as well): the device's limit is the shown fee, the request the rate asked
+    // for (never the package rate).
+    fireEvent.click(screen.getByRole('checkbox', { name: HIGH_FEE_CONFIRM }));
+    mockPrepareSpeedUp.mockResolvedValueOnce(sped('su-4'));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     expect(mockSpeedUp).toHaveBeenLastCalledWith(
       expect.anything(),
-      expect.objectContaining({ feeRateSatPerVb: 2, maxFee: 297 }),
+      expect.objectContaining({ feeRateSatPerVb: 2, maxFee: 6_282 }),
     );
     expect(mockSign).toHaveBeenCalledTimes(1);
   });
@@ -1503,7 +1808,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   it('prepares anew for an applied rate and asks for the high fee to be confirmed', async () => {
     await renderPage();
     await openReview();
-    mockPrepareSpeedUp.mockResolvedValueOnce(prepared(replacementAt(80), 'su-2'));
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ rate: 80 }, 'su-2'));
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '80' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
@@ -1522,12 +1827,13 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   });
 
   it('warns of a fee that is more than a tenth of the amount also at a moderate rate', async () => {
+    // P paid from a coin of 41,000 sat, with further coins of 2,000 and 1,800 sat: at 10 sat/vB wallet-api adds the
+    // first (209 vB, 2,090 sat); at 15 sat/vB both (277 vB, 4,155 sat).
+    const live: Live = { inputs: [41_000], amount: 40_000, fee: 282, vsize: 141, coins: [2_000, 1_800] };
+    mockPrepareSpeedUp.mockResolvedValue(prepared({ live }));
     await renderPage();
     await openReview();
-    // Little change was left, so wallet-api adds two coins (of 1,100 and 10,000 sat; 277 vB): 4,155 sat at 15 sat/vB.
-    mockPrepareSpeedUp.mockResolvedValueOnce(
-      prepared({ ...replacementAt(15, 282, 277, 53_100), addedInputs: 2 }, 'su-2'),
-    );
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ rate: 15, live }, 'su-2'));
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '15' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
@@ -1711,16 +2017,16 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       expect(screen.getByText(SPEED_UP_SENT)).toBeInTheDocument();
     });
 
-    // After the raise to 12 sat/vB (the live version pays 1,670 sat, 11.9 sat/vB): the coins changed meanwhile, so
-    // wallet-api adds one (209 vB, 120,000 sat in).
-    const COINS_CHANGED_AT_12 = { ...replacementAt(12, 1_670, 209, 120_000), addedInputs: 1 };
+    // After the raise to 12 sat/vB (the live version pays 1,670 sat, 11.9 sat/vB): another device sent a faster version
+    // meanwhile that pays 1,675 sat (still 11.9 sat/vB), so the same fee is now 17 sat more than the live one.
+    const LIVE_CHANGED_AT_12 = { rate: 12, live: liveAt(1_675) };
 
     it('never asks the passkey for a prepare: not for a wait, a raised rate or changed figures', async () => {
       mockGate.mockResolvedValue(CONFIRMATION);
       mockPrepareSpeedUp
         .mockRejectedValueOnce(refusal(409, 'AccountSyncPending', { retryable: true }))
         .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 12 }))
-        .mockResolvedValueOnce(prepared(replacementAt(12, 1_670), 'su-1'));
+        .mockResolvedValueOnce(prepared({ rate: 12, live: liveAt(1_670) }, 'su-1'));
       jest.useFakeTimers();
       try {
         await renderPage();
@@ -1734,15 +2040,15 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeInTheDocument();
       // The confirmation's own prepare answers other figures: declined on the device, prepared again, no passkey.
       mockPrepareSpeedUp
-        .mockResolvedValueOnce(prepared(COINS_CHANGED_AT_12, 'su-2'))
-        .mockResolvedValueOnce(prepared(COINS_CHANGED_AT_12, 'su-3'));
+        .mockResolvedValueOnce(prepared(LIVE_CHANGED_AT_12, 'su-2'))
+        .mockResolvedValueOnce(prepared(LIVE_CHANGED_AT_12, 'su-3'));
       fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
       await settle();
       expect(screen.getByText(SPEED_UP_CHANGED)).toBeInTheDocument();
       expect(mockGate).not.toHaveBeenCalled();
       expect(mockSign).not.toHaveBeenCalled();
       // Confirmed again: now the passkey is asked, once.
-      mockPrepareSpeedUp.mockResolvedValueOnce(prepared(COINS_CHANGED_AT_12, 'su-4'));
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared(LIVE_CHANGED_AT_12, 'su-4'));
       fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
       await settle();
       expect(mockGate).toHaveBeenCalledTimes(1);
@@ -2427,6 +2733,7 @@ describe('the guards of the review: its opening read, the text of its field, rat
 
   it('prepares the suggested rate on the 0.1 grid when the fast estimate is off it', async () => {
     mockFees.mockResolvedValue({ rates: { fast: 10.04, normal: 5, slow: 1 }, custom: { min: 1, max: 100 } });
+    mockPrepareSpeedUp.mockResolvedValue(prepared({ rate: 10.1 }));
     await renderPage();
     await openReview();
     expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
@@ -2441,7 +2748,7 @@ describe('the guards of the review: its opening read, the text of its field, rat
     // Applied by hand and refused with min 2.15: the review prepares at 2.2.
     mockPrepareSpeedUp
       .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 2.15 }))
-      .mockResolvedValueOnce(prepared(replacementAt(2.2), 'su-2'));
+      .mockResolvedValueOnce(prepared({ rate: 2.2 }, 'su-2'));
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
@@ -2503,12 +2810,12 @@ describe('the guards of the review: its opening read, the text of its field, rat
       'At 2 sat/vB this speed-up is not possible. The figures below are prepared at 2.1 sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.';
     mockPrepareSpeedUp
       .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 2.1 }))
-      .mockResolvedValueOnce(prepared(replacementAt(2.1), 'su-2'));
+      .mockResolvedValueOnce(prepared({ rate: 2.1 }, 'su-2'));
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
     expect(screen.getByText(raised)).toBeInTheDocument();
-    mockPrepareSpeedUp.mockResolvedValueOnce(prepared(replacementAt(2.1), 'su-3'));
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ rate: 2.1 }, 'su-3'));
     mockSign.mockReturnValueOnce(new Promise(() => undefined));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
@@ -2567,7 +2874,7 @@ describe('the guards of the review: its opening read, the text of its field, rat
 
 describe('the guards of the review', () => {
   // The review's high-fee prepare at 80 sat/vB (both reasons of a high fee) and one at 90.
-  const high = (rate: number, prepareId: string) => prepared(replacementAt(rate), prepareId);
+  const high = (rate: number, prepareId: string) => prepared({ rate }, prepareId);
 
   async function applyRate(rate: number, answer: unknown): Promise<void> {
     mockPrepareSpeedUp.mockResolvedValueOnce(answer);
@@ -2607,7 +2914,7 @@ describe('the guards of the review', () => {
     await openReview();
     // 4,935 sat in all is more than a tenth of the 40,000 sat paid; only 35 sat of it is new (a faster version that
     // pays 4,900 sat is live).
-    await applyRate(35, prepared(replacementAt(35, 4_900), 'su-2'));
+    await applyRate(35, prepared({ rate: 35, live: liveAt(4_900) }, 'su-2'));
     expect(screen.getByTestId('passkey-speed-up-high-fee')).toHaveTextContent(
       'The network fee is more than a tenth of the amount.',
     );
@@ -2745,9 +3052,9 @@ describe('the review: guards of its steps, its focus and its prepares', () => {
     await renderPage();
     await openReview();
     mockPrepareSpeedUp
-      .mockResolvedValueOnce(prepared(replacementAt(10, 846), 'su-2'))
+      .mockResolvedValueOnce(prepared({ rate: 10, live: liveAt(846) }, 'su-2'))
       .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 12 }))
-      .mockResolvedValueOnce(prepared(replacementAt(12, 1_670), 'su-3'));
+      .mockResolvedValueOnce(prepared({ rate: 12, live: liveAt(1_670) }, 'su-3'));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     expect(mockSign).not.toHaveBeenCalled();
@@ -3241,7 +3548,7 @@ describe('the states of a speed-up on the transaction page', () => {
     await settle();
     expect(within(review).getByText(SPEED_UP_RATE_PAID.replace('{{rate}}', '12'))).toBeInTheDocument();
     // A higher rate prepares the child and shows its figures.
-    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild(childAt(20), 'cp-9'));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ rate: 20 }, 'cp-9'));
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '20' } });
     fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
     await settle();
@@ -3422,12 +3729,12 @@ describe('the states of a speed-up on the transaction page', () => {
     fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '70' } });
     fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
     await settle();
-    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ feeRateLimits: undefined }, 'cp-2'));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ rate: 20, feeRateLimits: undefined }, 'cp-2'));
     fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '20' } });
     fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
     await settle();
     expect(within(review).getByText('2 to 60 sat/vB')).toBeInTheDocument();
-    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ feeRateLimits: { min: 1, max: 90 } }, 'cp-3'));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ rate: 30, feeRateLimits: { min: 1, max: 90 } }, 'cp-3'));
     fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '30' } });
     fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
     await settle();
@@ -3492,12 +3799,16 @@ describe('the states of a speed-up on the transaction page', () => {
   ];
   it('sends a child rate below currentFeeRate to wallet-api as develop answers it, the field refusing nothing', async () => {
     mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
-    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild(childAt(10, GRANDPARENT_AND_PARENT)));
+    mockPrepareSpeedUp.mockResolvedValueOnce(
+      preparedChild({ rate: 10, parent: { ancestors: GRANDPARENT_AND_PARENT, output: 60_000 } }),
+    );
     await renderPage(PARENT);
     await openReview();
     const review = screen.getByTestId('passkey-speed-up');
     expect(within(review).getByText('1 to 100 sat/vB')).toBeInTheDocument();
-    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild(childAt(2.1, GRANDPARENT_AND_PARENT), 'cp-2'));
+    mockPrepareSpeedUp.mockResolvedValueOnce(
+      preparedChild({ rate: 2.1, parent: { ancestors: GRANDPARENT_AND_PARENT, output: 60_000 } }, 'cp-2'),
+    );
     fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '2.1' } });
     fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
     expect(within(review).queryByRole('alert')).not.toBeInTheDocument();
@@ -3516,7 +3827,23 @@ describe('the states of a speed-up on the transaction page', () => {
   it('sends a child rate at its current rate to wallet-api as #204 answers it and shows the refusal sentence', async () => {
     mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
     // #204's child of a parent of 141 vB that pays 310 sat (2.2, rounded up) at the suggested 10 sat/vB.
-    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild(childAt(10, [{ vsize: 141, fee: 310 }], '204')));
+    mockPrepareSpeedUp.mockResolvedValueOnce(
+      preparedChild204(
+        10,
+        { ancestors: [{ vsize: 141, fee: 310 }], output: 60_000 },
+        {
+          fee: 2_200,
+          feeRate: 10,
+          currentFee: 310,
+          currentFeeRate: 2.2,
+          additionalFee: 2_200,
+          amount: 57_800,
+          remaining: 57_800,
+          vsize: 110,
+          packageFee: { fee: 1_100, ancestorCount: 1, ancestorVsize: 141 },
+        },
+      ),
+    );
     await renderPage(PARENT);
     await openReview();
     const review = screen.getByTestId('passkey-speed-up');
@@ -3823,7 +4150,10 @@ describe('the states of a speed-up on the transaction page', () => {
 
   it("shows the recipient and amount the device proved, never wallet-api's figures of the prepare", async () => {
     mockPrepareSpeedUp.mockResolvedValueOnce(
-      prepared({ destination: 'bcrt1qsomeoneelse', amount: 99, remaining: 98_491, change: 98_491 }),
+      deliberately(
+        prepared({ destination: 'bcrt1qsomeoneelse', amount: 99, remaining: 98_491, change: 98_491 }),
+        'a recipient and an amount wallet-api never names for P: the device shows what it proved',
+      ),
     );
     await renderPage();
     await openReview();
@@ -4026,7 +4356,7 @@ describe('the incoming review shows the hint in every step, and a refusal that a
       expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
       // The confirmation's own prepare answers other figures; the review prepares once more, and wallet-api asks to wait.
       mockPrepareSpeedUp
-        .mockResolvedValueOnce(prepared(replacementAt(10, 846), 'su-3'))
+        .mockResolvedValueOnce(prepared({ rate: 10, live: liveAt(846) }, 'su-3'))
         .mockRejectedValue(waitRefusal());
       fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
       await settle();

@@ -668,13 +668,15 @@ export default function PasskeyTxDetail({
     () => (reviewing && open?.keys ? createWalletClient().bitcoinSend(open, open.keys) : undefined),
     [reviewing, open],
   );
-  // The review closed: its focused section is gone, so focus goes to Cancel payment, or to the heading, once wallet-api's
-  // answer read after the close is shown.
+  // The review closed: its focused section is gone, so focus goes to Cancel payment (or Speed up), or to the heading, once
+  // the read after the close ended, as on develop. With wallet-api's switch on a failed read shows no button, so the
+  // focus goes to the heading then, and a later read that brings the buttons back leaves the focus where the customer
+  // has it by then.
   useEffect(() => {
-    if (!refocus || !readAfterClose) return;
+    if (!refocus || loaded.attempt !== attempt) return;
     setRefocus(false);
     (cancelButton.current ?? speedUpButton.current ?? heading.current)?.focus();
-  }, [refocus, readAfterClose]);
+  }, [refocus, loaded.attempt, attempt]);
 
   async function copyTxid(value: string, done = 'Transaction ID copied'): Promise<void> {
     try {

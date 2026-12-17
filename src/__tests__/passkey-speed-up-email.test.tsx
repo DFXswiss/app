@@ -40,20 +40,25 @@ jest.mock('@dfx.swiss/wallet', () => ({
       options,
       receiveAccount: () => mockReceiveAccount(),
       fees: () => mockFees(),
-      prepareSpeedUp: (...args: unknown[]) => mockPrepareSpeedUp(...args),
+      prepareSpeedUp: async (target: unknown, prepareOptions: { feeRateSatPerVb?: number }) => {
+        const answer = await mockPrepareSpeedUp(target, prepareOptions);
+        mockCheckAnswer(answer, prepareOptions);
+        return answer;
+      },
       cancel: (...args: unknown[]) => mockRelease(...args),
       submit: jest.fn(),
       outcome: jest.fn(),
       speedUp: async (
         target: unknown,
         confirm: (prepared: unknown) => boolean | Promise<boolean>,
-        speedUpOptions: { maxFee?: number },
+        speedUpOptions: { maxFee?: number; feeRateSatPerVb?: number },
       ) => {
         mockSpeedUp(target, speedUpOptions);
         const prepared = (await mockPrepareSpeedUp(target, speedUpOptions)) as {
           blockchain: string;
           prepare: { prepareId: string; fee: number };
         };
+        mockCheckAnswer(prepared, speedUpOptions);
         const { prepareId } = prepared.prepare;
         if (speedUpOptions.maxFee !== undefined && prepared.prepare.fee > speedUpOptions.maxFee) {
           await mockRelease(prepareId);
@@ -129,6 +134,7 @@ jest.mock('../components/home/wallet/passkey-guard', () => ({
   },
 }));
 
+import { appendFileSync } from 'fs';
 import type { BitcoinSpeedUpTarget } from '@dfx.swiss/wallet';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import {
@@ -174,15 +180,114 @@ function passkeySession(): OpenPasskey {
   return { token: 'passkey-token', credentialId: 'AQID', bitcoinNetwork: 'regtest', keys };
 }
 
-// A replace-by-fee speed-up checked on the device (as in passkey-speed-up.test.tsx) at 10 sat/vB, as wallet-api develop's
-// planSpeedUp prices it: shown fee 1 410 sats for 141 vB; with a coin added (209 vB, 120,000 sat in) 2 090 sats.
-function prepared(prepareId: string, vsize = 141, totalInput = 100_000) {
-  const fee = Math.max(Math.ceil(vsize * 10), 282 + Math.ceil(vsize / 10));
-  const change = totalInput - 40_000 - fee;
+// The answers of the two prepare routes, as wallet-api develop computes them (the model of passkey-speed-up.test.tsx):
+// every mocked answer is built from the rate asked and the modelled state, and the prepare of the mocked wallet client
+// checks it against the rate the review really asked (mockCheckAnswer); an answer wallet-api cannot give fails the test.
+const feeFor = (vsize: number, rate: number) => Math.ceil((vsize * Math.round(rate * 10)) / 10);
+const rateOf = (fee: number, vsize: number) => Math.ceil((fee * 10) / vsize) / 10;
+function vsizeOf(inputs: number, outputs: number): number {
+  return Math.ceil(((4 + 1 + inputs * 41 + 1 + outputs * 31 + 4) * 4 + 2 + inputs * 108) / 4);
+}
+type Live = { inputs: number[]; amount: number; fee: number; vsize: number; coins: number[] };
+// P: 40,000 sat to DEST from one coin of 100,000 sat at 2 sat/vB (282 sat for 141 vB), no further coins.
+const LIVE_P: Live = { inputs: [100_000], amount: 40_000, fee: 282, vsize: 141, coins: [] };
+// P paid from a coin of 41,000 sat with further coins of 1,500 and 1,200 sat: at 10 sat/vB wallet-api adds the larger
+// coin (209 vB, 2,090 sat); once that coin is spent by another payment, the other one, and the rest of 110 sat goes to
+// the fee (2,200 sat).
+const LIVE_SMALL: Live = { inputs: [41_000], amount: 40_000, fee: 282, vsize: 141, coins: [1_500, 1_200] };
+const LIVE_SMALL_SPENT: Live = { ...LIVE_SMALL, coins: [1_200] };
+
+// wallet-api develop's planSpeedUp and the figures of its answer.
+function planReplacement(live: Live, rate: number) {
+  if (rate < rateOf(live.fee, live.vsize) + 0.1 - 1e-9) return undefined;
+  const candidates = live.coins.filter((coin) => coin > feeFor(68, rate));
+  const added: number[] = [];
+  for (;;) {
+    const vsize = vsizeOf(live.inputs.length + added.length, 2);
+    let fee = Math.max(feeFor(vsize, rate), live.fee + feeFor(vsize, 0.1));
+    let change = [...live.inputs, ...added].reduce((sum, value) => sum + value, 0) - live.amount - fee;
+    if (change >= 0) {
+      if (change < 294) {
+        fee += change;
+        change = 0;
+      }
+      return {
+        fee,
+        feeRate: rateOf(fee, vsize),
+        currentFee: live.fee,
+        currentFeeRate: rateOf(live.fee, live.vsize),
+        additionalFee: fee - live.fee,
+        remaining: change,
+        change,
+        vsize,
+        addedInputs: added.length,
+        amount: live.amount,
+      };
+    }
+    if (added.length === candidates.length) return undefined;
+    added.push(candidates[added.length]);
+  }
+}
+
+// wallet-api develop's planChildPaysForParent for PARENT (141 vB paying 141 sat, alone) and its output of 60,000 sat.
+function planChild(rate: number) {
+  const packageFee = feeFor(141, rate) - 141;
+  if (packageFee <= 0) return undefined;
+  const fee = feeFor(110, rate) + packageFee;
+  return {
+    fee,
+    feeRate: rateOf(141 + fee, 251),
+    currentFee: 141,
+    currentFeeRate: 1,
+    additionalFee: fee,
+    amount: 60_000 - fee,
+    remaining: 60_000 - fee,
+    vsize: 110,
+    packageFee: { fee: packageFee, ancestorCount: 1, ancestorVsize: 141 },
+  };
+}
+
+type Parent = { ancestors: { vsize: number; fee: number }[]; output: number };
+const PARENT_ALONE: Parent = { ancestors: [{ vsize: 141, fee: 141 }], output: 60_000 };
+type Model = { kind: 'replacement'; rate: number; state: Live } | { kind: 'child'; rate: number; state: Parent };
+const MODEL = Symbol('how wallet-api answered');
+const FIGURES = ['fee', 'feeRate', 'currentFee', 'currentFeeRate', 'additionalFee', 'remaining', 'change', 'vsize'];
+const mockAnswers: { rate: number; model: Model; figures: Record<string, unknown> }[] = [];
+const mockAnswerFaults: string[] = [];
+const figuresOf = (prepare: Record<string, unknown>) =>
+  Object.fromEntries(
+    [...FIGURES, 'addedInputs', 'amount', 'packageFee']
+      .filter((key) => key in prepare)
+      .map((key) => [key, prepare[key]]),
+  );
+
+function mockCheckAnswer(answer: unknown, options: { feeRateSatPerVb?: number } | undefined): void {
+  if (answer === undefined) return;
+  const rate = Number(options?.feeRateSatPerVb);
+  const model = (answer as { [MODEL]?: Model })[MODEL];
+  const figures = figuresOf((answer as { prepare?: Record<string, unknown> }).prepare ?? {});
+  if (!model) {
+    mockAnswerFaults.push(`an answer at ${rate} sat/vB without a model`);
+    return;
+  }
+  mockAnswers.push({ rate, model, figures });
+  const expected = model.kind === 'replacement' ? planReplacement(model.state, rate) : planChild(rate);
+  if (model.rate !== rate || !expected || JSON.stringify(figuresOf(expected)) !== JSON.stringify(figures)) {
+    mockAnswerFaults.push(
+      `an answer at ${rate} sat/vB: ${JSON.stringify(figures)}, wallet-api: ${JSON.stringify(expected)}`,
+    );
+  }
+}
+
+// A replace-by-fee speed-up checked on the device (as in passkey-speed-up.test.tsx): wallet-api's plan at 10 sat/vB for
+// the live version `live`.
+function prepared(prepareId: string, live = LIVE_P, rate = 10) {
+  const plan = planReplacement(live, rate);
+  if (!plan) throw new Error(`wallet-api refuses ${rate} sat/vB here`);
   return {
     direction: 'outgoing',
     blockchain: 'BitcoinRegtest',
-    feeRate: 10,
+    feeRate: plan.feeRate,
     originalFee: 282n,
     originalVsize: 141,
     originalTxid: P,
@@ -190,54 +295,32 @@ function prepared(prepareId: string, vsize = 141, totalInput = 100_000) {
     amount: 40_000n,
     summary: {
       inputs: [],
-      fee: BigInt(fee),
+      fee: BigInt(plan.fee),
       outputs: [
         { address: DEST, script: '00', amount: 40_000n, change: false },
-        { address: OWN, script: '01', amount: BigInt(change), change: false },
+        { address: OWN, script: '01', amount: BigInt(plan.change), change: false },
       ],
     },
-    prepare: {
-      prepareId,
-      kind: 'speedUp',
-      destination: DEST,
-      amount: 40_000,
-      fee,
-      feeRate: Math.ceil((fee * 10) / vsize) / 10,
-      currentFee: 282,
-      currentFeeRate: 2,
-      additionalFee: fee - 282,
-      remaining: change,
-      change,
-      vsize,
-      addedInputs: vsize === 141 ? 0 : 1,
-      feeRateLimits: { min: 1, max: 100 },
-    },
+    prepare: { prepareId, kind: 'speedUp', destination: DEST, ...plan, feeRateLimits: { min: 1, max: 100 } },
+    [MODEL]: { kind: 'replacement', rate, state: live } as Model,
   };
 }
 
-// A child that pays for an incoming payment, shown fee 2 369 sats: as wallet-api develop's planChildPaysForParent prices
-// it at 10 sat/vB (110 vB) for a parent of 141 vB that pays 141 sat, whose output of 60,000 sat it spends.
-function preparedChild(prepareId: string) {
+// A child that pays for an incoming payment: wallet-api's plan at 10 sat/vB, shown fee 2 369 sats.
+function preparedChild(prepareId: string, rate = 10) {
+  const plan = planChild(rate);
+  if (!plan) throw new Error(`wallet-api refuses ${rate} sat/vB here`);
   return {
     direction: 'incoming',
     blockchain: 'BitcoinRegtest',
-    feeRate: 10,
-    summary: { inputs: [], fee: 2_369n, outputs: [{ address: OWN, script: '01', amount: 57_631n, change: false }] },
-    prepare: {
-      prepareId,
-      kind: 'childPaysForParent',
-      destination: OWN,
-      amount: 57_631,
-      fee: 2_369,
-      feeRate: 10,
-      currentFee: 141,
-      currentFeeRate: 1,
-      additionalFee: 2_369,
-      remaining: 57_631,
-      vsize: 110,
-      feeRateLimits: { min: 1, max: 100 },
-      packageFee: { fee: 1_269, ancestorCount: 1, ancestorVsize: 141 },
+    feeRate: plan.feeRate,
+    summary: {
+      inputs: [],
+      fee: BigInt(plan.fee),
+      outputs: [{ address: OWN, script: '01', amount: BigInt(plan.amount), change: false }],
     },
+    prepare: { prepareId, kind: 'childPaysForParent', destination: OWN, ...plan, feeRateLimits: { min: 1, max: 100 } },
+    [MODEL]: { kind: 'child', rate, state: PARENT_ALONE } as Model,
   };
 }
 
@@ -300,6 +383,19 @@ describe('Speed up of an e-mail session (the password confirmation of DFXswiss/a
     mockRelease.mockResolvedValue(undefined);
     mockSign.mockResolvedValue({ txid: TXID, prepareId: 'su-2', alreadySubmitted: false });
     mockRun.mockImplementation(askingRun);
+  });
+
+  afterEach(() => {
+    // Every mocked answer of a prepare follows from the rate asked and the modelled state (mockCheckAnswer).
+    if (process.env.PREP_LOG) {
+      const test = expect.getState().currentTestName;
+      for (const each of mockAnswers) {
+        appendFileSync(process.env.PREP_LOG, JSON.stringify({ test, ...each }) + '\n');
+      }
+    }
+    const faults = mockAnswerFaults.splice(0);
+    mockAnswers.splice(0);
+    expect(faults).toEqual([]);
   });
 
   afterAll(() => {
@@ -393,15 +489,15 @@ describe('Speed up of an e-mail session (the password confirmation of DFXswiss/a
 
   it('asks no password for a confirmation above the shown fee: refused on the device, shown again, signed after', async () => {
     mockPrepareSpeedUp
-      .mockResolvedValueOnce(prepared('su-1'))
-      .mockResolvedValueOnce(prepared('su-2', 209, 120_000))
-      .mockResolvedValueOnce(prepared('su-3', 209, 120_000))
-      .mockResolvedValueOnce(prepared('su-4', 209, 120_000));
+      .mockResolvedValueOnce(prepared('su-1', LIVE_SMALL))
+      .mockResolvedValueOnce(prepared('su-2', LIVE_SMALL_SPENT))
+      .mockResolvedValueOnce(prepared('su-3', LIVE_SMALL_SPENT))
+      .mockResolvedValueOnce(prepared('su-4', LIVE_SMALL_SPENT));
     const { onSent } = await renderReview(emailSession(), OUTGOING);
     await clickSpeedUp();
-    // `maxFee` is the shown fee: the higher one is refused before the confirmation, nothing is asked or signed, and the
-    // review shows the new figures.
-    expect(mockSpeedUp).toHaveBeenCalledWith(OUTGOING, expect.objectContaining({ maxFee: 1_410 }));
+    // `maxFee` is the shown fee: the higher one (the coin the shown one added was spent meanwhile) is refused before the
+    // confirmation, nothing is asked or signed, and the review shows the new figures.
+    expect(mockSpeedUp).toHaveBeenCalledWith(OUTGOING, expect.objectContaining({ maxFee: 2_090 }));
     expect(mockRelease).toHaveBeenCalledWith('su-2');
     expect(currentConfirmationRequest()).toBeUndefined();
     expect(mockRun).not.toHaveBeenCalled();
@@ -409,7 +505,7 @@ describe('Speed up of an e-mail session (the password confirmation of DFXswiss/a
     expect(screen.getByText(SPEED_UP_CHANGED)).toBeInTheDocument();
     // Confirmed again: the newly shown fee is the limit, and only now is the password asked.
     await clickSpeedUp();
-    expect(mockSpeedUp).toHaveBeenLastCalledWith(OUTGOING, expect.objectContaining({ maxFee: 2_090 }));
+    expect(mockSpeedUp).toHaveBeenLastCalledWith(OUTGOING, expect.objectContaining({ maxFee: 2_200 }));
     act(() => answerConfirmationPassword({ password: 'correct horse battery' }));
     await settle();
     expect(mockRun).toHaveBeenCalledTimes(1);

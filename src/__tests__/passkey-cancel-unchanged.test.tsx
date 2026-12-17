@@ -350,5 +350,7 @@ describe('Cancel payment after a closed review and a failed live read, switch of
     await settle();
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel payment' })).toBeInTheDocument();
+    // The focus of the closed review goes to Cancel payment at the failed read, as on develop.
+    expect(screen.getByRole('button', { name: 'Cancel payment' })).toHaveFocus();
   });
 });

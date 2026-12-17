@@ -504,7 +504,8 @@ const SPEED_UP_RATE_LIMITS = { min: 0.1, max: 15 };
 export const SPEED_UP_INCOMING_SATS = 60_000;
 
 // The fee at `rate` sat/vB for `vsize` as wallet-api prices it (feeForVsize): rate × vsize in 0.1 steps, rounded up.
-// The speed-up states ask the suggested fast rate of DESK_FEES (3 sat/vB), where every fee is a whole number already.
+// The speed-up states ask the suggested fast rate of DESK_FEES (3 sat/vB) and, in the high-fee state, 15 sat/vB, where
+// every fee is a whole number already.
 function feeAtRate(rate: number, vsize: number): number {
   return Math.ceil((Math.round(rate * 10) * vsize) / 10);
 }
@@ -568,6 +569,8 @@ export function preparedSpeedUp(txid: string, own: string, rate: number): Record
   const funding = fundingTransaction(own);
   const original = speedUpOriginal(own);
   // At least the payment's fee plus 0.1 sat/vB (BIP 125), as wallet-api's planSpeedUp.
+  // wallet-api refuses a rate below the payment's own plus 0.1 sat/vB (FeeRateTooLow): no state asks one.
+  if (rate < rateOfFee(SEND_FEE, SPEED_UP_VSIZE) + 0.1) throw new Error(`wallet-api refuses ${rate} sat/vB here`);
   const fee = Math.max(feeAtRate(rate, SPEED_UP_VSIZE), SEND_FEE + feeAtRate(0.1, SPEED_UP_VSIZE));
   const change = DESK_BALANCE_SATS - SEND_AMOUNT - fee;
   const psbt = new bitcoin.Psbt({ network: REGTEST });
@@ -633,6 +636,8 @@ export function preparedChildPaysForParent(own: string, rate: number): Record<st
   const parentVsize = parent.virtualSize();
   const parentFee = parentVsize;
   const packageFee = feeAtRate(rate, parentVsize) - parentFee;
+  // wallet-api refuses a rate the parent pays already (ParentFeeSufficient): no state asks one.
+  if (packageFee <= 0) throw new Error(`wallet-api refuses ${rate} sat/vB here`);
   const fee = feeAtRate(rate, CHILD_VSIZE) + packageFee;
   const amount = SPEED_UP_INCOMING_SATS - fee;
   const psbt = new bitcoin.Psbt({ network: REGTEST });
