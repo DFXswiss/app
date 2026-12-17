@@ -324,6 +324,15 @@ describe('WalletReferral', () => {
     expect(within(request).getByRole('alert')).toHaveTextContent('Unknown error');
   });
 
+  it('lists a request that is no longer pending among the invitations, not as a request to answer', async () => {
+    verified([{ ...REQUEST, status: RecommendationStatus.COMPLETED }]);
+    await renderPage();
+    expect(screen.queryByRole('heading', { name: 'R:Pending Requests' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+    const invitations = screen.getByRole('heading', { name: 'R:Your Invitations' }).nextElementSibling as HTMLElement;
+    expect(within(invitations).getByRole('button').textContent).toBe('Mira BeispielR:Completed');
+  });
+
   it('shows a request without name and e-mail with its buttons only', async () => {
     verified([{ ...REQUEST, name: undefined, mail: undefined }]);
     await renderPage();

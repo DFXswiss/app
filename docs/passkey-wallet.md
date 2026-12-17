@@ -934,6 +934,26 @@ Erscheint eine Fehlermeldung, bleibt sie zusammen mit den Aktionen im Dialog sic
 
 ![Sperrdialog mit bestätigtem Kontrollkästchen und Fehlermeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-revoke-active-chromium-darwin.png)
 
+### Empfehlungen
+
+Mit dem Schalter `walletReferral` (Werte je Umgebung in `src/config/features/`) steht direkt unter der Passkey-Kachel,
+vor **Display** und ohne Gruppentitel, die Zeile **Recommendations** mit **Referral link and invitations**, für
+Passkey-, Passwort- und E-Mail-Konten gleich. Sie öffnet die Wallet-Seite `/wallet/referral`, das Empfehlungssystem der
+Kontoseite `/account` in der Wallet: dieselben Felder, Wörter, Links und Anfragen an die DFX API. Die Seite meldet sich
+wie Kaufen und Verkaufen mit der eigenen DFX-Anmeldung der Wallet an (bei der DFX-Sitzung eines anderen Kontos fragt
+sie zuerst) und zeigt ihre Daten erst, wenn die DFX-Sitzung zur offenen Wallet gehört.
+
+In der Reihenfolge der Kontoseite stehen **Referral** mit dem Ref-Code und Kopieren des Referral-Links, der Provision
+und den aufklappbaren Statistiken, dann die ausstehenden Anfragen mit **Confirm** und **Reject**, dann **Your
+Invitations** mit dem Status jeder Einladung als Farbfeld; eine Einladung klappt mit E-Mail, Code, Link und
+Ablaufdatum auf. **Create Invitation** öffnet ein Fenster mit Name und freiwilliger E-Mail; es schliesst nur mit dem X
+oben links, und eine Ablehnung der DFX API steht übersetzt darin. Hat das Konto noch keinen Ref-Code und KYC-Stufe 50
+nicht erreicht, steht nur der Hinweis, dass Einladungen und Referral-Link nach der Verifizierung kommen. Lädt etwas
+nicht, steht **DFX could not be reached** mit **Try again**. **Back** führt zur Wallet zurück, wie bei DFX Ultra. Die
+Seite speichert nichts auf dem Gerät.
+
+![Empfehlungen in der Wallet auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-referral-page-chromium-linux.png)
+
 ## Abbildungen
 
 Die Screenshots sind Browseraufnahmen aus dem Testaufbau. In der [Passkey-Screenshotgruppe](../?group=passkey-wallet)

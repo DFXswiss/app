@@ -2936,3 +2936,179 @@ test.describe('Passkey wallet list', () => {
     await shot(page, 'passkey-wallets-add-paste-empty.png');
   });
 });
+
+// The referral page of the wallet (switch walletReferral, on in test.json, which this gate builds with): the referral
+// link and the invitations of the account page in the wallet. The DFX API answers the wallet's sign-in, the user, its
+// ref data and its recommendations with fixtures of invented people, e-mail addresses under example.com and the default
+// code 000-000, which belongs to nobody. These shots prove no answer of the DFX API; the full-stack spec
+// e2e-stack/specs/passkey-referral.spec.ts runs the page against the API.
+type ReferralFixture = {
+  level?: number;
+  code?: boolean;
+  recommendations?: Record<string, unknown>[];
+  failRef?: boolean;
+};
+
+const REFERRAL_DATA = {
+  code: '000-000',
+  commission: 0.0025,
+  volume: 65000,
+  credit: 162.5,
+  paidCredit: 120,
+  userCount: 7,
+  activeUserCount: 4,
+};
+const REFERRAL_EXPIRY = '2027-01-31T00:00:00.000Z';
+const REFERRAL_REQUEST = {
+  id: 9,
+  type: 'Request',
+  status: 'Pending',
+  method: 'Mail',
+  name: 'Mira Beispiel',
+  mail: 'mira.beispiel.with.a.long.address@example.com',
+  expirationDate: REFERRAL_EXPIRY,
+};
+const REFERRAL_INVITATIONS = [
+  {
+    id: 8,
+    type: 'Invitation',
+    status: 'Created',
+    method: 'RecommendationCode',
+    name: 'Erika Example-Mustermann von Beispielhausen',
+    mail: 'erika.example@example.com',
+    code: '000-000',
+    expirationDate: REFERRAL_EXPIRY,
+  },
+  { id: 7, type: 'Invitation', status: 'Pending', method: 'Mail', name: 'Tim Probe', expirationDate: REFERRAL_EXPIRY },
+  {
+    id: 6,
+    type: 'Invitation',
+    status: 'Completed',
+    method: 'Mail',
+    name: 'Jonas Test',
+    expirationDate: REFERRAL_EXPIRY,
+  },
+  { id: 5, type: 'Invitation', status: 'Expired', method: 'Mail', name: 'Lea Muster', expirationDate: REFERRAL_EXPIRY },
+  {
+    id: 4,
+    type: 'Invitation',
+    status: 'Rejected',
+    method: 'Mail',
+    name: 'Noah Beispiel',
+    expirationDate: REFERRAL_EXPIRY,
+  },
+];
+
+async function installReferral(page: Page, fixture: ReferralFixture = {}): Promise<void> {
+  let address = '';
+  await page.route(/\/v[12]\//, async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const method = request.method();
+    if (path.endsWith('/wallet/dfx-link')) {
+      return fulfillJson(route, { state: 'active', linkedAt: null, lastSyncAt: null, lastError: null });
+    }
+    if (path.startsWith('/v1/wallet/')) return route.fallback();
+    if (method === 'GET' && path === '/v1/auth/signMessage') {
+      address = url.searchParams.get('address') ?? '';
+      return fulfillJson(route, { message: `${DFX_LOGIN_TEXT}${address}`, blockchains: ['BitcoinRegtest'] });
+    }
+    if (method === 'POST' && path === '/v1/auth') {
+      const body = (request.postDataJSON() ?? {}) as { address?: string };
+      return fulfillJson(route, { accessToken: unsignedDfxToken(body.address ?? address) }, 201);
+    }
+    if (method === 'GET' && path === '/v2/user') {
+      return fulfillJson(route, {
+        ...dfxUser(address),
+        kyc: { level: fixture.level ?? 50, status: 'Completed', hash: '' },
+      });
+    }
+    if (method === 'GET' && path === '/v1/user/ref') {
+      if (fixture.failRef) return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
+      return fulfillJson(route, fixture.code === false ? { ...REFERRAL_DATA, code: undefined } : REFERRAL_DATA);
+    }
+    if (method === 'GET' && path === '/v1/recommendation') {
+      return fulfillJson(route, fixture.recommendations ?? [REFERRAL_REQUEST, ...REFERRAL_INVITATIONS]);
+    }
+    if (method === 'POST' && path === '/v1/recommendation') {
+      return fulfillJson(route, { statusCode: 400, message: 'Trade history required', error: 'Bad Request' }, 400);
+    }
+    if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
+    return fulfillJson(route, { statusCode: 404, message: 'No fixture' }, 404);
+  });
+}
+
+async function openReferral(page: Page, size: { width: number; height: number }, fixture: ReferralFixture = {}) {
+  await openWallet(page);
+  await installReferral(page, fixture);
+  await page.setViewportSize(size);
+  await navigateInApp(page, '/wallet/referral');
+  return region(page, 'Recommendations');
+}
+
+for (const [suffix, size] of [
+  ['', MOBILE],
+  ['-desktop', DESKTOP],
+] as const) {
+  test.describe(`Passkey referral page${suffix}`, () => {
+    test('shows the settings with the referral row right below the passkey tile', async ({ page }) => {
+      await openWallet(page);
+      await page.setViewportSize(size);
+      await page.getByRole('button', { name: 'Settings' }).click();
+      const settings = page.getByRole('dialog', { name: 'Settings' });
+      await expect(settings.getByRole('button', { name: /^Recommendations/ })).toBeVisible();
+      await shot(page, `passkey-referral-settings${suffix}.png`);
+    });
+
+    test('shows the referral link, the requests and the invitations', async ({ page }) => {
+      const referral = await openReferral(page, size);
+      await expect(referral.getByRole('button', { name: 'Create Invitation' })).toBeVisible();
+      await expect(referral.getByText('Mira Beispiel', { exact: true })).toBeVisible();
+      await shot(page, `passkey-referral-page${suffix}.png`);
+
+      await referral.getByRole('button', { name: 'Your referral stats' }).click();
+      await expect(referral.getByText('Active user count')).toBeVisible();
+      await shot(page, `passkey-referral-stats${suffix}.png`);
+
+      await referral.getByRole('button', { name: /^Erika Example/ }).click();
+      await expect(referral.getByRole('button', { name: 'Copy code' })).toBeVisible();
+      await shot(page, `passkey-referral-invitation${suffix}.png`);
+    });
+
+    test('shows the page without requests and invitations', async ({ page }) => {
+      const referral = await openReferral(page, size, { recommendations: [] });
+      await expect(referral.getByRole('button', { name: 'Create Invitation' })).toBeVisible();
+      await expect(referral.getByText('Referral commission')).toBeVisible();
+      await shot(page, `passkey-referral-empty${suffix}.png`);
+    });
+
+    test('shows the hint of an account that is not verified yet', async ({ page }) => {
+      const referral = await openReferral(page, size, { level: 20, code: false });
+      await expect(referral.getByTestId('wallet-referral-not-verified')).toBeVisible();
+      await shot(page, `passkey-referral-not-verified${suffix}.png`);
+    });
+
+    test('shows a failed load with Try again', async ({ page }) => {
+      const referral = await openReferral(page, size, { failRef: true });
+      await expect(referral.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await shot(page, `passkey-referral-load-error${suffix}.png`);
+    });
+
+    test('shows the sheet to create an invitation and its refusal', async ({ page }) => {
+      const referral = await openReferral(page, size, { recommendations: [] });
+      await referral.getByRole('button', { name: 'Create Invitation' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Create Invitation' });
+      await expect(sheet.getByLabel('Name')).toBeVisible();
+      await shot(page, `passkey-referral-invite${suffix}.png`);
+
+      await sheet.getByLabel('Name').fill('Erika Example');
+      await sheet.getByLabel('Name').blur();
+      await sheet.getByRole('button', { name: 'Create Invitation' }).click();
+      await expect(sheet.getByRole('alert')).toHaveText(
+        'For an invitation, you first need a purchase or sale with DFX.',
+      );
+      await shot(page, `passkey-referral-invite-error${suffix}.png`);
+    });
+  });
+}
