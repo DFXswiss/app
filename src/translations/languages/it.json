@@ -522,7 +522,21 @@
     "Callback": "Callback",
     "Marked": "Contrassegnato",
     "Deadline": "Scadenza",
-    "Returned to sender": "Restituito al mittente"
+    "Returned to sender": "Restituito al mittente",
+    "Sender": "Mittente",
+    "Code in reference": "Codice nel riferimento",
+    "Sender IBAN": "IBAN del mittente",
+    "Sender IBAN, similar code": "IBAN del mittente, codice simile",
+    "Unassigned Bank Transactions": "Transazioni bancarie non assegnate",
+    "Buy ID must be a whole number": "L'ID di acquisto deve essere un numero intero",
+    "No unassigned bank transactions": "Nessuna transazione bancaria non assegnata",
+    "Id": "ID",
+    "Booking date": "Data di registrazione",
+    "Direction": "Direzione",
+    "Remittance info": "Scopo del pagamento",
+    "Buy candidate": "Acquisto proposto",
+    "Buy ID": "ID di acquisto",
+    "Assign": "Assegna"
   },
   "screens/2fa": {
     "2FA": "2FA",
