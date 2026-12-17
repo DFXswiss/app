@@ -3076,6 +3076,90 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-loading-desktop",
       "description": "/wallet/referral while its data load: the outline in the order of the page (desktop)"
+    },
+    {
+      "id": "referral-connecting",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-connecting",
+      "description": "/wallet/referral while the wallet signs in to DFX: Connecting to your DFX account…, in the page's frame (390 px)"
+    },
+    {
+      "id": "referral-connecting-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-connecting-desktop",
+      "description": "/wallet/referral while the wallet signs in to DFX: Connecting to your DFX account…, in the page's frame (desktop)"
+    },
+    {
+      "id": "referral-signin-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-signin-error",
+      "description": "/wallet/referral after the DFX sign-in failed: DFX could not be reached with Try again, in the page's frame (390 px)"
+    },
+    {
+      "id": "referral-signin-error-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-signin-error-desktop",
+      "description": "/wallet/referral after the DFX sign-in failed: DFX could not be reached with Try again, in the page's frame (desktop)"
+    },
+    {
+      "id": "referral-request-busy",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-request-busy",
+      "description": "/wallet/referral while a Confirm waits for the DFX API: its spinner, every request and Create Invitation held (390 px)"
+    },
+    {
+      "id": "referral-request-busy-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-request-busy-desktop",
+      "description": "/wallet/referral while a Confirm waits for the DFX API: its spinner, every request and Create Invitation held (desktop)"
+    },
+    {
+      "id": "referral-copied",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-copied",
+      "description": "/wallet/referral after the referral link was copied: the copy control says Copied (390 px)"
+    },
+    {
+      "id": "referral-copied-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-copied-desktop",
+      "description": "/wallet/referral after the referral link was copied: the copy control says Copied (desktop)"
+    },
+    {
+      "id": "referral-no-clipboard",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-clipboard",
+      "description": "/wallet/referral when the referral link could not be copied: Clipboard is not available. (390 px)"
+    },
+    {
+      "id": "referral-no-clipboard-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-clipboard-desktop",
+      "description": "/wallet/referral when the referral link could not be copied: Clipboard is not available. (desktop)"
+    },
+    {
+      "id": "referral-invite-fields",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-fields",
+      "description": "The sheet Create Invitation with the errors of its fields: a missing name and an invalid e-mail address (390 px)"
+    },
+    {
+      "id": "referral-invite-fields-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-fields-desktop",
+      "description": "The sheet Create Invitation with the errors of its fields: a missing name and an invalid e-mail address (desktop)"
+    },
+    {
+      "id": "referral-invite-busy",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-busy",
+      "description": "The sheet Create Invitation while the DFX API creates the invitation: the button's spinner, the X held (390 px)"
+    },
+    {
+      "id": "referral-invite-busy-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-busy-desktop",
+      "description": "The sheet Create Invitation while the DFX API creates the invitation: the button's spinner, the X held (desktop)"
     }
   ]
 }

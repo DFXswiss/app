@@ -2951,6 +2951,12 @@ type ReferralFixture = {
   holdRef?: boolean;
   // A Confirm is refused with the DFX API's message for an account below KYC level 50.
   failConfirm?: boolean;
+  // The wallet's DFX sign-in (POST /v1/auth) gets no answer, or is refused.
+  holdAuth?: boolean;
+  failAuth?: boolean;
+  // A Confirm or a new invitation gets no answer, so its button keeps its loading state.
+  holdConfirm?: boolean;
+  holdCreate?: boolean;
 };
 
 const REFERRAL_DATA = {
@@ -3019,6 +3025,8 @@ async function installReferral(page: Page, fixture: ReferralFixture = {}): Promi
       return fulfillJson(route, { message: `${DFX_LOGIN_TEXT}${address}`, blockchains: ['BitcoinRegtest'] });
     }
     if (method === 'POST' && path === '/v1/auth') {
+      if (fixture.holdAuth) return;
+      if (fixture.failAuth) return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
       const body = (request.postDataJSON() ?? {}) as { address?: string };
       return fulfillJson(route, { accessToken: unsignedDfxToken(body.address ?? address) }, 201);
     }
@@ -3037,10 +3045,14 @@ async function installReferral(page: Page, fixture: ReferralFixture = {}): Promi
       return fulfillJson(route, fixture.recommendations ?? [REFERRAL_REQUEST, ...REFERRAL_INVITATIONS]);
     }
     if (method === 'POST' && path === '/v1/recommendation') {
+      if (fixture.holdCreate) return;
       return fulfillJson(route, { statusCode: 400, message: 'Trade history required', error: 'Bad Request' }, 400);
     }
-    if (method === 'PUT' && /^\/v1\/recommendation\/\d+\/confirm$/.test(path) && fixture.failConfirm) {
-      return fulfillJson(route, { statusCode: 400, message: 'Missing KYC', error: 'Bad Request' }, 400);
+    if (method === 'PUT' && /^\/v1\/recommendation\/\d+\/confirm$/.test(path)) {
+      if (fixture.holdConfirm) return;
+      if (fixture.failConfirm) {
+        return fulfillJson(route, { statusCode: 400, message: 'Missing KYC', error: 'Bad Request' }, 400);
+      }
     }
     // What the app's DFX contexts load after every sign-in, as installDfxLink answers it. The asset context of
     // @dfx.swiss/react catches no failure of its load, so a refused GET /v1/asset would end as an uncaught error.
@@ -3121,6 +3133,71 @@ for (const [suffix, size] of [
       await request.getByRole('button', { name: 'Confirm' }).click();
       await expect(request.getByRole('alert')).toHaveText('For an invitation, your account must be verified first.');
       await shot(page, `passkey-referral-request-error${suffix}.png`);
+    });
+
+    test('shows the page while the wallet signs in to DFX', async ({ page }) => {
+      const referral = await openReferral(page, size, { holdAuth: true });
+      await expect(referral.getByText('Connecting to your DFX account…')).toBeVisible();
+      await shot(page, `passkey-referral-connecting${suffix}.png`);
+    });
+
+    test('shows a failed DFX sign-in of the page with Try again', async ({ page }) => {
+      const referral = await openReferral(page, size, { failAuth: true });
+      await expect(referral.getByText('DFX could not be reached')).toBeVisible();
+      await expect(referral.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await expect(referral.getByTestId('wallet-referral-failed')).toHaveCount(0);
+      await shot(page, `passkey-referral-signin-error${suffix}.png`);
+    });
+
+    test('shows a Confirm while the DFX API answers', async ({ page }) => {
+      const referral = await openReferral(page, size, { holdConfirm: true });
+      const request = referral.getByRole('region', { name: 'Mira Beispiel' });
+      await request.getByRole('button', { name: 'Confirm' }).click();
+      await expect(request.locator('button[aria-busy="true"]')).toBeVisible();
+      await expect(referral.getByRole('button', { name: 'Create Invitation' })).toBeDisabled();
+      await shot(page, `passkey-referral-request-busy${suffix}.png`);
+    });
+
+    test('shows the copied referral link', async ({ page, context }) => {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      const referral = await openReferral(page, size, { recommendations: [] });
+      await referral.getByRole('button', { name: 'Copy referral link' }).click();
+      await expect(referral.getByRole('button', { name: 'Copied' })).toBeVisible();
+      await shot(page, `passkey-referral-copied${suffix}.png`);
+    });
+
+    test('shows that the referral link could not be copied', async ({ page }) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+        document.execCommand = () => false;
+      });
+      const referral = await openReferral(page, size, { recommendations: [] });
+      await referral.getByRole('button', { name: 'Copy referral link' }).click();
+      await expect(referral.getByRole('button', { name: 'Clipboard is not available.' })).toBeVisible();
+      await shot(page, `passkey-referral-no-clipboard${suffix}.png`);
+    });
+
+    test('shows the sheet with the errors of its fields', async ({ page }) => {
+      const referral = await openReferral(page, size, { recommendations: [] });
+      await referral.getByRole('button', { name: 'Create Invitation' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Create Invitation' });
+      await sheet.getByLabel('Name').focus();
+      await sheet.getByLabel('Name').blur();
+      await sheet.getByLabel('Email').fill('not-an-address');
+      await sheet.getByLabel('Email').blur();
+      await expect(sheet.getByRole('alert')).toHaveCount(2);
+      await shot(page, `passkey-referral-invite-fields${suffix}.png`);
+    });
+
+    test('shows the sheet while the DFX API creates the invitation', async ({ page }) => {
+      const referral = await openReferral(page, size, { recommendations: [], holdCreate: true });
+      await referral.getByRole('button', { name: 'Create Invitation' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Create Invitation' });
+      await sheet.getByLabel('Name').fill('Erika Example');
+      await sheet.getByLabel('Name').blur();
+      await sheet.getByRole('button', { name: 'Create Invitation' }).click();
+      await expect(sheet.locator('button[aria-busy="true"]')).toBeVisible();
+      await shot(page, `passkey-referral-invite-busy${suffix}.png`);
     });
 
     test('shows the loading outline in the order of the page', async ({ page }) => {
