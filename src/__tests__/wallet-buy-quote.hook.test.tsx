@@ -5,6 +5,7 @@ const mockConfirmFor = jest.fn();
 const mockReceiveEstimate = jest.fn();
 const mockGetAssets = jest.fn();
 const mockGetCurrencies = jest.fn();
+const mockFetchAssets = jest.fn();
 let mockBuyCurrencies: unknown[] | undefined;
 let mockFiatCurrencies: unknown[] | null;
 let mockAssetsLoading = false;
@@ -49,6 +50,7 @@ jest.mock('@dfx.swiss/react', () => ({
   VirtualIbanStatus: { ACTIVE: 'Active' },
   useApi: () => ({ call: jest.fn() }),
   useAssetContext: () => ({ assets: mockAssetMap, assetsLoading: mockAssetsLoading, getAssets: mockGetAssets }),
+  useAsset: () => ({ getAssets: mockFetchAssets }),
   useBuy: () => ({ currencies: mockBuyCurrencies, receiveFor: mockReceiveFor, confirmFor: mockConfirmFor }),
   useFiat: () => ({
     getCurrency: (list: { name: string }[], name?: string) => list.find((item) => item.name === name),
@@ -73,6 +75,7 @@ jest.mock('../hooks/personal-iban-rows.hook', () => ({ usePersonalIbanRows: () =
 import { FeatureFlags } from '../config/feature-flags';
 import {
   CATALOG_TIMEOUT_MS,
+  CONFIRM_TIMEOUT_MS,
   classifyBuy,
   DEFAULT_BUY_AMOUNT,
   INVALID_OFFER,
@@ -129,6 +132,7 @@ beforeEach(() => {
   mockAssetMap = new Map([['x', {}]]);
   mockGetAssets.mockReturnValue([BTC, PRIVATE, ETH]);
   mockGetCurrencies.mockResolvedValue([CHF, EUR, USD, { name: 'GBP', buyable: false, sellable: false }]);
+  mockFetchAssets.mockResolvedValue([]);
   mockUser = { accountId: 7, kyc: { level: 30 } };
   mockUserLoading = false;
   mockWalletInitialized = true;
@@ -161,6 +165,15 @@ describe('parseBuyAmount', () => {
 
   // Each of these would have been read as another amount before: a sign dropped, a thousands separator taken as the
   // decimal point, a third decimal rounded.
+  // Beyond nine digits before the separator a number is no longer exactly the amount typed (9007199254740993 reads as
+  // ...992), and a very long one becomes Infinity, which goes out as null: refused, never changed.
+  it('takes nine digits before the separator and refuses more', () => {
+    expect(parseBuyAmount('999999999.99')).toEqual({ kind: 'amount', value: 999999999.99, text: '999999999.99' });
+    expect(parseBuyAmount('9007199254740993')).toEqual({ kind: 'invalid' });
+    expect(parseBuyAmount('9'.repeat(400))).toEqual({ kind: 'invalid' });
+    expect(parseBuyAmount('1000000000')).toEqual({ kind: 'invalid' });
+  });
+
   it.each(['-50', '+50', '1,000.50', '1.000,50', "1'000", '1 000', '12.345', '1e3', '12.', '.5', 'abc', '0x10'])(
     'refuses %p',
     (typed) => {
@@ -222,12 +235,15 @@ describe('useWalletBuyQuote', () => {
     });
     expect(result.current.catalog).toBe('failed');
 
-    // A retry asks for the currencies again; a refusal fails again.
+    // A retry asks for both lists again; a refusal fails again.
     mockGetCurrencies.mockRejectedValueOnce(new Error('down'));
+    mockFetchAssets.mockRejectedValueOnce(new Error('down'));
     await act(async () => result.current.retryCatalog());
     expect(mockGetCurrencies).toHaveBeenCalledTimes(1);
+    expect(mockFetchAssets).toHaveBeenCalledWith(['Bitcoin']);
     expect(result.current.catalog).toBe('failed');
 
+    mockFetchAssets.mockReturnValueOnce(new Promise(() => undefined));
     await act(async () => result.current.retryCatalog());
     expect(result.current.catalog).toBe('loading');
     mockAssetsLoading = false;
@@ -235,6 +251,43 @@ describe('useWalletBuyQuote', () => {
     rerender();
     expect(result.current.catalog).toBe('ready');
     expect(result.current.currencies).toEqual([CHF, EUR]);
+  });
+
+  it('loads only the currencies again when only they failed', async () => {
+    mockBuyCurrencies = undefined;
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await act(async () => {
+      jest.advanceTimersByTime(CATALOG_TIMEOUT_MS);
+    });
+    expect(result.current.catalog).toBe('failed');
+    await act(async () => result.current.retryCatalog());
+    expect(mockFetchAssets).not.toHaveBeenCalled();
+    expect(result.current.catalog).toBe('ready');
+    await settle();
+  });
+
+  it('loads the assets again when only they failed, and recovers', async () => {
+    mockAssetMap = new Map();
+    mockGetAssets.mockReturnValue([]);
+    const fetched = { ...BTC, blockchain: 'Bitcoin', buyable: true, comingSoon: false };
+    mockFetchAssets.mockResolvedValueOnce([
+      fetched,
+      { ...ETH, blockchain: 'Ethereum', buyable: true, comingSoon: false },
+      { ...ETH, uniqueName: 'Bitcoin/SOON', blockchain: 'Bitcoin', buyable: true, comingSoon: true },
+      { ...ETH, uniqueName: 'Bitcoin/NOBUY', blockchain: 'Bitcoin', buyable: false, comingSoon: false },
+    ]);
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await act(async () => {
+      jest.advanceTimersByTime(CATALOG_TIMEOUT_MS);
+    });
+    expect(result.current.catalog).toBe('failed');
+
+    await act(async () => result.current.retryCatalog());
+    // The currencies were there: only the assets are asked for again.
+    expect(mockGetCurrencies).not.toHaveBeenCalled();
+    expect(result.current.catalog).toBe('ready');
+    expect(result.current.assets).toEqual([fetched]);
+    await settle();
   });
 
   it('quotes without a signed-in customer', async () => {
@@ -722,7 +775,8 @@ describe('useWalletBuyQuote', () => {
     });
 
     it.each([
-      ['a deactivated quote', apiError('Transaction request is deactivated', 409)],
+      ['an expired quote', apiError('Transaction request is expired', 400)],
+      ['a quote that is not valid', apiError('Transaction request is not valid', 400)],
       ['a quote that is gone', apiError('Transaction request not found', 404)],
     ])('calls %s dead and never confirms it again', async (_, error) => {
       const { result } = await ready();
@@ -771,7 +825,9 @@ describe('useWalletBuyQuote', () => {
       await expect(first).resolves.toBe('confirmed');
     });
 
-    it('drops the answer of a confirmation the screen moved on from', async () => {
+    // A confirmation without an answer never holds the page: after the deadline its result is unknown, the same quote
+    // may be confirmed again (the API answers that it is confirmed already), and a late answer changes nothing.
+    it('says the result is unknown when no answer comes in time, and confirms the same quote again', async () => {
       const { result } = await ready();
       const late = deferred<void>();
       mockConfirmFor.mockReturnValueOnce(late.promise);
@@ -779,20 +835,25 @@ describe('useWalletBuyQuote', () => {
       act(() => {
         pending = result.current.confirm(buy);
       });
-      act(() => result.current.setAmount('120'));
-      await act(async () => late.reject(apiError('late', 500)));
-      await expect(pending).resolves.toBe('stale');
-      expect(result.current.confirmError).toBeUndefined();
-
-      const later = deferred<void>();
-      mockConfirmFor.mockReturnValueOnce(later.promise);
-      act(() => {
-        pending = result.current.confirm(buy);
+      await act(async () => {
+        jest.advanceTimersByTime(CONFIRM_TIMEOUT_MS - 1);
       });
-      act(() => result.current.setAmount('130'));
-      await act(async () => later.resolve());
-      await expect(pending).resolves.toBe('stale');
-      await settle();
+      let settledEarly = false;
+      void pending?.then(() => (settledEarly = true));
+      await act(async () => undefined);
+      expect(settledEarly).toBe(false);
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      await expect(pending).resolves.toBe('unknown');
+
+      mockConfirmFor.mockRejectedValueOnce(apiError('Transaction request is already confirmed', 409));
+      await act(async () => {
+        await expect(result.current.confirm(buy)).resolves.toBe('earlier');
+      });
+      expect(mockConfirmFor).toHaveBeenNthCalledWith(2, 42);
+      await act(async () => late.resolve());
+      expect(result.current.confirmError).toBeUndefined();
     });
   });
 });

@@ -17,10 +17,13 @@ const LOGIN_TEXT =
 
 export const BTC_REGTEST = { ...BTC, id: 334, uniqueName: 'BitcoinRegtest/BTC', blockchain: 'BitcoinRegtest' };
 
-// What the quote answers: an offer, the amount below the minimum or above the maximum, a verification first, DFX
+// What the DFX API answers (an amount below 10 or above 50 000 is refused with its limit in every scenario; `min` and
+// `max` name the cases that type such an amount): an offer, a verification first, DFX
 // unreachable, no answer, a provisional approval, a refused login, or an offer whose confirmation fails
 // (`confirm-error`), was confirmed before (`earlier`) or is no longer valid (`dead`); `personal` is a verified account
-// with its Yapeal IBAN, which gets Bank Frick by default and may switch back.
+// with its Yapeal IBAN, which gets Bank Frick by default and may switch back (`switch-wait`: the same, but the quote
+// of the Yapeal IBAN never answers); `catalog`: the asset list fails; `confirm-hang`: the confirmation never answers;
+// `incomplete`: the quote names no IBAN.
 export type BuyScenario =
   | 'ok'
   | 'min'
@@ -33,7 +36,11 @@ export type BuyScenario =
   | 'confirm-error'
   | 'earlier'
   | 'dead'
-  | 'personal';
+  | 'personal'
+  | 'switch-wait'
+  | 'catalog'
+  | 'confirm-hang'
+  | 'incomplete';
 
 // The encoder react-qr-code draws with (a dev dependency of the app).
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -215,11 +222,16 @@ export async function installBuyRoutes(
       return fulfillJson(route, { accessToken: unsignedToken(body.address ?? address) }, 201);
     }
     if (method === 'GET' && path === '/v2/user') return fulfillJson(route, dfxUser(address, kycLevel));
-    if (method === 'GET' && path === '/v1/asset') return fulfillJson(route, [BTC_REGTEST]);
+    if (method === 'GET' && path === '/v1/asset') {
+      // `catalog`: the asset list of the DFX API does not come (no answer; a refusal ends in an uncaught error of the
+      // app's asset context, outside the wallet buy).
+      if (scenario === 'catalog') return;
+      return fulfillJson(route, [BTC_REGTEST]);
+    }
     if (method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
     if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
     if (method === 'GET' && path === '/v1/buy/personalIban') {
-      return fulfillJson(route, scenario === 'personal' ? [YAPEAL_ROW] : []);
+      return fulfillJson(route, scenario === 'personal' || scenario === 'switch-wait' ? [YAPEAL_ROW] : []);
     }
     if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
     if (method === 'PUT' && path === '/v1/buy/paymentInfos') {
@@ -233,11 +245,15 @@ export async function installBuyRoutes(
       if (scenario === 'loading') return; // never answered: the offer keeps loading
       if (scenario === 'dfx') return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
       if (scenario === 'expired') return fulfillJson(route, { statusCode: 401, message: 'Unauthorized' }, 401);
-      if (scenario === 'min')
-        return fulfillJson(route, buyQuote(amount, currency, { error: 'AmountTooLow', isValid: false }));
-      if (scenario === 'max')
+      // The limits of the quote (10 to 50 000): an amount outside them is refused with its limit.
+      if (amount < 10) return fulfillJson(route, buyQuote(amount, currency, { error: 'AmountTooLow', isValid: false }));
+      if (amount > 50000) {
         return fulfillJson(route, buyQuote(amount, currency, { error: 'AmountTooHigh', isValid: false }));
-      if (scenario === 'personal') {
+      }
+      if (scenario === 'incomplete') return fulfillJson(route, buyQuote(amount, currency, { iban: '' }));
+      // `switch-wait`: the quote of the legacy Yapeal IBAN never answers, so the transfer keeps waiting for it.
+      if (scenario === 'switch-wait' && body.personalIbanProvider === 'Yapeal') return;
+      if (scenario === 'personal' || scenario === 'switch-wait') {
         // Bank Frick when the wallet asks for it, the account's Yapeal IBAN otherwise; both placeholders of zeros.
         const frick = body.personalIbanProvider === 'Frick';
         return fulfillJson(
@@ -270,6 +286,7 @@ export async function installBuyRoutes(
       });
     }
     if (method === 'PUT' && /^\/v1\/buy\/paymentInfos\/\d+\/confirm$/.test(path)) {
+      if (scenario === 'confirm-hang') return; // never answered: the result stays unknown
       if (scenario === 'confirm-error') {
         return fulfillJson(route, { statusCode: 500, message: 'Internal server error' }, 500);
       }
@@ -277,7 +294,7 @@ export async function installBuyRoutes(
         return fulfillJson(route, { statusCode: 409, message: 'Transaction request is already confirmed' }, 409);
       }
       if (scenario === 'dead') {
-        return fulfillJson(route, { statusCode: 409, message: 'Transaction request is deactivated' }, 409);
+        return fulfillJson(route, { statusCode: 400, message: 'Transaction request is expired' }, 400);
       }
       return route.fulfill({ status: 200, contentType: 'application/json', body: '' });
     }
@@ -294,7 +311,7 @@ export async function installBuyRoutes(
 export async function openWalletBuy(
   page: Page,
   scenario: BuyScenario,
-  options: { kycLevel?: number } = {},
+  options: { kycLevel?: number; form?: boolean } = {},
 ): Promise<string[]> {
   // The app loads its currencies at the start: the buy offers CHF and EUR.
   await openDesk(page, 'unlocked', true, {}, [CHF, EUR]);
@@ -305,6 +322,7 @@ export async function openWalletBuy(
     window.history.pushState({}, '', '/wallet/buy');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
-  await expect(page.getByTestId('wallet-buy-form')).toBeVisible({ timeout: 30_000 });
+  // `form: false`: a state before the form (the catalog that does not come).
+  if (options.form !== false) await expect(page.getByTestId('wallet-buy-form')).toBeVisible({ timeout: 30_000 });
   return unexpected;
 }

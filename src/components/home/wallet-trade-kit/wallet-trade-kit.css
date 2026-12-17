@@ -206,14 +206,15 @@
   display: none;
 }
 
-@media (min-height: 501px), (max-aspect-ratio: 4/3) {
+@media (min-height: 501px), (max-aspect-ratio: 4/3), (max-width: 479.98px) {
   .wtk-fit[data-qr] .wtk-space-bottom {
     flex: 0 0 0;
   }
 }
 
-/* A phone held across: two columns instead of scrolling. */
-@media (max-height: 500px) and (min-aspect-ratio: 4/3) {
+/* A phone held across: two columns instead of scrolling, from 480px wide (narrower, a column could not hold the
+   amount beside its unit; the screen keeps one column then). */
+@media (max-height: 500px) and (min-aspect-ratio: 4/3) and (min-width: 480px) {
   .wtk-fit {
     --wtk-big: clamp(22px, 7dvh, 30px);
     --wtk-ctl: 34px;
@@ -312,19 +313,20 @@
     padding-top: 2px;
     padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
   }
+}
 
-  /* Below a window 320px high even the compact step may not fit: then the content area scrolls, never cut off; the
-     page itself still does not. */
-  .wtk-fit[data-scroll] .wtk-body {
-    grid-template-rows: auto;
-    overflow-x: hidden;
-    overflow-y: auto;
-  }
+/* Below a window 320px high held across even the compact step may not fit: then the content area scrolls, never cut
+   off; the page itself still does not. FitScreen sets `data-scroll` only then (any width above the height, two columns
+   or one), so this rule carries no condition of its own. */
+.wtk-fit[data-scroll] .wtk-body {
+  grid-template-rows: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
 
-  .wtk-fit[data-scroll] .wtk-qr {
-    flex: none;
-    height: 140px;
-  }
+.wtk-fit[data-scroll] .wtk-qr {
+  flex: none;
+  height: 140px;
 }
 
 /* Buttons: the primary action of the passkey screens (52px, radius 12) and the quiet one under it. Colour, shadow and

@@ -1,4 +1,13 @@
-import { Blockchain, Buy, Fiat, TransactionError, TransactionType, useUserContext, Utils } from '@dfx.swiss/react';
+import {
+  Blockchain,
+  Buy,
+  Fiat,
+  PersonalIbanProvider,
+  TransactionError,
+  TransactionType,
+  useUserContext,
+  Utils,
+} from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { Fragment, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -69,7 +78,12 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
   const [step, setStep] = useState<Step>('form');
   const [done, setDone] = useState<Done>();
   const [confirming, setConfirming] = useState(false);
-  const [dead, setDead] = useState(false);
+  // The quote the transfer shows, held from the entry into step 2 (with its key); a later answer of the live quote never
+  // replaces it, only the customer's own provider switch on that page does (`switching`).
+  const [held, setHeld] = useState<{ buy: Buy; key: string }>();
+  const [switching, setSwitching] = useState(false);
+  // The last confirmation of the held quote got no answer in time: its result is unknown.
+  const [unknown, setUnknown] = useState(false);
   const pageStep = useSendPageStep();
 
   // The title bar names the step; Back of the transfer returns to the amount (held while a confirmation runs), Back of
@@ -86,27 +100,56 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
     [],
   );
 
-  // The transfer shows only a valid final quote: while another one is asked for (the provider switch) it waits, and
-  // an answer that is no offer leads back to the amount.
+  // A quote opens the transfer only when it is final, needs no acknowledgement, carries complete bank details and is not
+  // known as dead (`payable`).
   const { state } = quote;
+  const live = state.kind === 'quote' && state.final ? state : undefined;
   const payable =
-    state.kind === 'quote' && state.final && !quote.needsPersonalIbanAcknowledgement ? state.buy : undefined;
-  useEffect(() => {
-    if (step === 'pay' && !confirming && state.kind !== 'quote' && state.kind !== 'loading') setStep('form');
-  }, [step, state.kind, confirming]);
+    live &&
+    !quote.needsPersonalIbanAcknowledgement &&
+    bankDetailsComplete(live.buy) &&
+    !quote.deadQuotes.includes(live.buy.id)
+      ? live
+      : undefined;
 
-  // One confirmation at a time, for exactly the quote shown; its result counts only while that quote is still shown.
+  // The customer's provider switch on the transfer: the new quote replaces the held one once it is payable; one that
+  // needs an acknowledgement, or an answer that is no offer, leads back to the amount with its notice.
+  useEffect(() => {
+    if (!switching || step !== 'pay' || !held) return;
+    if (payable && payable.key !== held.key) {
+      setHeld({ buy: payable.buy, key: payable.key });
+      setUnknown(false);
+      setSwitching(false);
+    } else if ((live && live.key !== held.key) || (state.kind !== 'quote' && state.kind !== 'loading')) {
+      setSwitching(false);
+      setStep('form');
+    }
+  }, [switching, step, held, payable, live, state.kind]);
+
+  // Step 1 offers the transfer only while a quote is payable (BuyForm).
+  function openTransfer(): void {
+    const target = payable as NonNullable<typeof payable>;
+    setHeld({ buy: target.buy, key: target.key });
+    setSwitching(false);
+    setUnknown(false);
+    setStep('pay');
+  }
+
+  // One confirmation at a time, for exactly the held quote; while it runs, Back of the page and the provider switch are
+  // held, so the held quote cannot change under it.
   async function onTransferred(buy: Buy): Promise<void> {
     setConfirming(true);
     onBusy(true);
     const result: ConfirmResult = await quote.confirm(buy);
     onBusy(false);
     setConfirming(false);
+    setUnknown(result === 'unknown');
     if (result === 'confirmed' || result === 'earlier') {
       setDone({ buy, result });
       setStep('done');
-    } else if (result === 'dead') setDead(true);
+    }
   }
+  const dead = held !== undefined && quote.deadQuotes.includes(held.buy.id);
 
   if (quote.catalog === 'loading') {
     return (
@@ -119,32 +162,41 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
   if (quote.assets.length === 0 || !quote.currency) return <Unavailable />;
 
   if (step === 'done' && done) return <BuyDone done={done} onDone={onDone} />;
-  if (step === 'pay') {
+  if (step === 'pay' && held) {
     return (
       <BuyTransfer
         quote={quote}
-        buy={payable}
+        buy={switching ? undefined : held.buy}
         confirming={confirming}
         dead={dead}
+        unknown={unknown}
+        onSwitchProvider={(provider) => {
+          setSwitching(true);
+          quote.switchProvider(provider);
+        }}
         onTransferred={(buy) => void onTransferred(buy)}
         onNewOffer={() => {
-          setDead(false);
           setStep('form');
           quote.retry();
         }}
       />
     );
   }
-  return (
-    <BuyForm
-      quote={quote}
-      onDone={onDone}
-      onContinue={() => {
-        setDead(false);
-        setStep('pay');
-      }}
-    />
-  );
+  return <BuyForm quote={quote} payable={payable !== undefined} onDone={onDone} onContinue={openTransfer} />;
+}
+
+// What the page says about a quote the API called no longer valid: never to transfer twice, and how a transfer made
+// already is assigned (its remittance info, or the personal IBAN that has none).
+export function deadSentence(buy: Buy): string {
+  return buy.remittanceInfo
+    ? 'This offer is no longer valid. If you have already transferred the money, do not transfer it again: DFX assigns it by its remittance info. Otherwise request a new offer.'
+    : 'This offer is no longer valid. If you have already transferred the money, do not transfer it again: DFX assigns it by your personal IBAN. Otherwise request a new offer.';
+}
+
+// The bank details a transfer needs: an IBAN and a recipient, and the remittance info of a quote that is assigned by it
+// (every quote but one to a personal IBAN).
+export function bankDetailsComplete(buy: Buy): boolean {
+  return Boolean(buy.iban?.trim() && buy.name?.trim() && (buy.isPersonalIban || buy.remittanceInfo?.trim()));
 }
 
 function Unavailable(): JSX.Element {
@@ -179,10 +231,13 @@ function CatalogFailed({ onRetry }: { onRetry: () => void }): JSX.Element {
 // Step 1: the amount, what it buys, the exchange rate and its fees.
 function BuyForm({
   quote,
+  payable,
   onContinue,
   onDone,
 }: {
   quote: WalletBuyQuote;
+  // The current quote may open the transfer (WalletBuyFlow).
+  payable: boolean;
   onContinue: () => void;
   onDone: () => void;
 }): JSX.Element {
@@ -220,7 +275,13 @@ function BuyForm({
       : state.kind === 'kyc' && state.estimate
         ? state.estimate.estimatedAmount
         : undefined;
-  const ready = state.kind === 'quote' && state.final && !quote.needsPersonalIbanAcknowledgement;
+  const ready = payable;
+  // A final quote that needs no acknowledgement but may not open the transfer: known as dead, or without complete bank
+  // details.
+  const blocked =
+    state.kind === 'quote' && state.final && !quote.needsPersonalIbanAcknowledgement && !payable
+      ? state.buy
+      : undefined;
 
   const rate = (
     <RateDisclosure
@@ -330,6 +391,21 @@ function BuyForm({
         </span>
       </TradeNotice>
     );
+  } else if (blocked && quote.deadQuotes.includes(blocked.id)) {
+    // A quote the API called no longer valid never opens a transfer again; only a new quote (another id) does.
+    side = (
+      <TradeNotice tone="danger" testId="wallet-buy-dead">
+        <span>{t(deadSentence(blocked))}</span>
+      </TradeNotice>
+    );
+    primary = { label: t('New offer'), onClick: quote.retry };
+  } else if (blocked) {
+    side = (
+      <TradeNotice tone="danger" testId="wallet-buy-incomplete">
+        <span>{t('The bank details of this offer are incomplete. Request a new offer.')}</span>
+      </TradeNotice>
+    );
+    primary = { label: t('New offer'), onClick: quote.retry };
   }
 
   const limitLine =
@@ -443,14 +519,19 @@ function BuyTransfer({
   buy,
   confirming,
   dead,
+  unknown,
+  onSwitchProvider,
   onTransferred,
   onNewOffer,
 }: {
   quote: WalletBuyQuote;
-  // The quote to pay; undefined while another one is asked for.
+  // The held quote to pay; undefined while the customer's provider switch asks for another one.
   buy: Buy | undefined;
   confirming: boolean;
   dead: boolean;
+  // The last confirmation got no answer in time.
+  unknown: boolean;
+  onSwitchProvider: (provider: PersonalIbanProvider) => void;
   onTransferred: (buy: Buy) => void;
   onNewOffer: () => void;
 }): JSX.Element {
@@ -487,13 +568,15 @@ function BuyTransfer({
 
   const provisional = isProvisionalApproval(buy);
   const collectionIban = getOfferableCollectionIban(buy);
-  const shownIban = showCollectionIban && collectionIban !== undefined ? collectionIban : buy.iban;
+  // A held quote always carries its IBAN (bankDetailsComplete).
+  const shownIban = showCollectionIban && collectionIban !== undefined ? collectionIban : (buy.iban as string);
+  // The other provider is offered for the held quote only (the live answer it was read from is that quote).
+  const switchTarget =
+    quote.state.kind === 'quote' && quote.state.buy.id === buy.id ? quote.providerSwitchTarget : undefined;
   const ibanSwitch = nextIbanSwitchTarget(
     collectionIban,
     showCollectionIban,
-    quote.providerSwitchTarget === undefined
-      ? undefined
-      : { target: quote.providerSwitchTarget, onSwitch: quote.switchProvider },
+    switchTarget === undefined ? undefined : { target: switchTarget, onSwitch: onSwitchProvider },
   );
   const qrValue =
     buy.paymentRequest && showCollectionIban && collectionIban !== undefined
@@ -514,7 +597,7 @@ function BuyTransfer({
     key: string,
     label: string,
     value: ReactNode,
-    copyValue?: string,
+    copyValue: string,
     options: { mono?: boolean; highlight?: boolean; extra?: ReactNode } = {},
   ) => {
     const result = copied && copied.key === key && copied.value === copyValue ? copied : undefined;
@@ -530,17 +613,15 @@ function BuyTransfer({
           <dd className={options.mono ? 'wtk-mono' : undefined}>{value}</dd>
         </div>
         {options.extra}
-        {copyValue !== undefined ? (
-          <button
-            type="button"
-            className="wtk-copy"
-            aria-label={`${label}: ${status}`}
-            data-copied={result?.ok || undefined}
-            onClick={() => void onCopy(key, copyValue)}
-          >
-            {result?.ok ? <CheckIcon /> : <CopyIcon />}
-          </button>
-        ) : null}
+        <button
+          type="button"
+          className="wtk-copy"
+          aria-label={`${label}: ${status}`}
+          data-copied={result?.ok || undefined}
+          onClick={() => void onCopy(key, copyValue)}
+        >
+          {result?.ok ? <CheckIcon /> : <CopyIcon />}
+        </button>
       </div>
     );
   };
@@ -555,7 +636,7 @@ function BuyTransfer({
             highlight: true,
           })
         : null}
-      {row('iban', p('IBAN'), shownIban ? <IbanText iban={shownIban} /> : '', shownIban, {
+      {row('iban', p('IBAN'), <IbanText iban={shownIban} />, shownIban, {
         mono: true,
         extra:
           ibanSwitch && ibanSwitchLabel ? (
@@ -648,7 +729,8 @@ function BuyTransfer({
             />
           ) : null}
           {tab === 'qr' && qrValue ? (
-            <div className="wtk-qr" data-testid="wallet-buy-qr">
+            // The payment text the code carries, for a check against the quote (a GiroCode, or the QR bill's SVG).
+            <div className="wtk-qr" data-testid="wallet-buy-qr" data-qr-value={qrValue}>
               <div className="wtk-qr-square">
                 <QrBasic data={qrValue} frame={false} />
               </div>
@@ -662,9 +744,13 @@ function BuyTransfer({
         <>
           {dead ? (
             <TradeNotice tone="danger" testId="wallet-buy-dead">
+              <span>{t(deadSentence(buy))}</span>
+            </TradeNotice>
+          ) : unknown ? (
+            <TradeNotice tone="danger" title={t('Result unknown')} testId="wallet-buy-unknown">
               <span>
                 {t(
-                  'This offer is no longer valid. If you have already transferred the money, do not transfer it again: DFX assigns it by its remittance info. Otherwise request a new offer.',
+                  'DFX did not answer in time, so the purchase may or may not be confirmed. Do not transfer the money twice. Check again to ask DFX about this same offer.',
                 )}
               </span>
             </TradeNotice>
@@ -711,7 +797,7 @@ function BuyTransfer({
               onClick={() => onTransferred(buy)}
               data-testid="wallet-buy-transferred"
             >
-              {t('I have transferred')}
+              {unknown ? t('Check again') : t('I have transferred')}
             </button>
           </>
         )

@@ -98,7 +98,7 @@ export async function settle(page: Page): Promise<void> {
 }
 
 // Below a window 320px high held across the content area may scroll instead of cutting anything off. Checks that the
-// page itself does not scroll, that only the content area does, that nothing sticks out sideways or is cut off, and
+// page itself does not scroll, that only the content area itself does (and nothing else has scrolled), that nothing sticks out sideways or is cut off, and
 // that the primary action can be scrolled to and pressed.
 // Returns whether the content area scrolled.
 export async function reachableBelow320(
@@ -123,6 +123,10 @@ export async function reachableBelow320(
     // The content area scrolls only on the compact step; on any other step it fits as it is.
     if (root.dataset.scroll && root.dataset.density !== '4') found.push(`scrolls on density ${root.dataset.density}`);
     if (!root.dataset.scroll && body.scrollHeight > body.clientHeight + 1) found.push('cut off without scrolling');
+    // A scrolling screen scrolls in its content area itself, never through an ancestor that clips.
+    if (root.dataset.scroll && !/(auto|scroll)/.test(window.getComputedStyle(body).overflowY)) {
+      found.push('the content area does not scroll');
+    }
     if (body.scrollWidth > body.clientWidth + 1) found.push('content area scrolls sideways');
     document.querySelectorAll('*').forEach((element) => {
       if (element === body) return;
@@ -154,6 +158,15 @@ export async function reachableBelow320(
   // The primary action: scrolled into view inside the content area, whole in the window, and it takes a press.
   const action = page.locator('.wtk-actions .wtk-primary').first();
   await action.scrollIntoViewIfNeeded();
+  // Only the content area may have scrolled to show it: every other box (the screen, the page around it) stays put.
+  const scrolledElsewhere = await page.evaluate(() => {
+    const body = document.querySelector('.wtk-body');
+    return Array.from(document.querySelectorAll('*'))
+      .concat(document.scrollingElement ? [document.scrollingElement] : [])
+      .filter((element) => element !== body && (element.scrollTop > 0 || element.scrollLeft > 0))
+      .map((element) => `${element.tagName.toLowerCase()}.${String(element.className).split(' ')[0]}`);
+  });
+  expect.soft(scrolledElsewhere, `${state}: scrolled outside the content area`).toEqual([]);
   const box = await action.boundingBox();
   expect.soft(box, `${state}: the primary action has a box`).not.toBeNull();
   if (box) {

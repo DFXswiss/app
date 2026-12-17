@@ -6,8 +6,8 @@ import type { DeskRouteOptions } from './helpers/passkey-wallet';
 /**
  * The passkey wallet's own sale on /wallet/sell (switch walletSellFlow): the amount, the review and the confirmation.
  * Every screen fits the display in every state, also with the fee details and the account menu open: nothing scrolls,
- * nothing sticks out, no amount is cut off. Only below a window 320px high held across the content area may scroll,
- * nothing is cut off and the main button can be reached (e2e/helpers/trade-fit.ts, measured as the buy measures). The
+ * nothing sticks out, no amount is cut off. Only below a window 320px high held across the content area itself may scroll,
+ * nothing else does, nothing is cut off and the main button can be reached (e2e/helpers/trade-fit.ts, measured as the buy measures). The
  * DFX API is answered by the synthetic fixtures of helpers/wallet-sell-fixtures.ts, wallet-api by the fixture wallet of
  * helpers/passkey-wallet.ts.
  *
@@ -261,22 +261,35 @@ test.describe('wallet sell flow: below a window 320px high held across', () => {
   test.use({ contextOptions: { reducedMotion: 'reduce' } });
   test.describe.configure({ timeout: 180_000 });
 
-  // 667x250 and 568x300: not even the compact step fits; the content area scrolls, nothing is cut off, and the
-  // primary action is reachable and takes a press.
+  // 667x250, 568x300 and, in one column, 400x300 and 360x300: not even the compact step fits; the content area itself
+  // scrolls, nothing else does, nothing is cut off, and the primary action is reachable and takes a press.
   test('the content area scrolls instead of cutting anything off', async ({ page }) => {
+    const narrow = [
+      { width: 360, height: 300 },
+      { width: 400, height: 300 },
+    ];
+    // The state at 667x250 and at both narrow sizes.
+    const below320 = async (state: string, scrolled: string[]) => {
+      if (await reachableBelow320(page, state)) scrolled.push(state);
+      for (const size of narrow) {
+        if (await reachableBelow320(page, `${state} ${size.width}x${size.height}`, size)) {
+          scrolled.push(`${state} ${size.width}`);
+        }
+      }
+    };
     await openForm(page, 'ok');
     await quoted(page);
     const scrolled: string[] = [];
-    if (await reachableBelow320(page, 'form')) scrolled.push('form');
+    await below320('form', scrolled);
     await page.getByRole('button', { name: /Exchange rate/ }).click();
-    if (await reachableBelow320(page, 'form with fees')) scrolled.push('form with fees');
+    await below320('form with fees', scrolled);
     if (await reachableBelow320(page, 'form with fees', { width: 568, height: 300 })) scrolled.push('fees 568x300');
     await page.getByRole('button', { name: /Exchange rate/ }).click();
     await openReview(page);
-    if (await reachableBelow320(page, 'review')) scrolled.push('review');
+    await below320('review', scrolled);
     await page.getByTestId('wallet-sell-confirm').click();
     await expect(page.getByTestId('wallet-sell-done')).toBeVisible({ timeout: 60_000 });
-    if (await reachableBelow320(page, 'done')) scrolled.push('done');
+    await below320('done', scrolled);
     // At least one of these states really needs the scrolling content area, so the case proves it, not only fits.
     expect(scrolled.length, `states that scrolled: ${scrolled.join(', ')}`).toBeGreaterThan(0);
   });

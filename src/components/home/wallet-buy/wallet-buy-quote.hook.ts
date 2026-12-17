@@ -9,6 +9,7 @@ import {
   FiatPaymentMethod,
   PersonalIbanProvider,
   TransactionError,
+  useAsset,
   useAssetContext,
   useBuy,
   useFiat,
@@ -38,6 +39,8 @@ export const DEFAULT_BUY_AMOUNT = '100';
 export const QUOTE_DEBOUNCE_MS = 500;
 // How long the currencies and assets of the DFX API may take before the page says it could not load them.
 export const CATALOG_TIMEOUT_MS = 10_000;
+// How long a confirmation may take before the page says its result is unknown.
+export const CONFIRM_TIMEOUT_MS = 20_000;
 
 // The quote errors the API answers in the quote that verification, data, a limit or a restriction stand behind.
 const KYC_QUOTE_ERRORS: readonly TransactionError[] = [
@@ -64,7 +67,9 @@ export type ParsedAmount = { kind: 'empty' } | { kind: 'invalid' } | { kind: 'am
 export function parseBuyAmount(typed: string): ParsedAmount {
   const text = typed.trim();
   if (text === '') return { kind: 'empty' };
-  const match = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(text);
+  // At most nine digits before the separator: every such amount with two decimals is exactly the number it reads as,
+  // never rounded, never Infinity.
+  const match = /^(\d{1,9})(?:[.,](\d{1,2}))?$/.exec(text);
   if (!match) return { kind: 'invalid' };
   const normalized = match[2] === undefined ? match[1] : `${match[1]}.${match[2]}`;
   return { kind: 'amount', value: Number(normalized), text: normalized };
@@ -109,11 +114,16 @@ interface PersonalIbanChoices {
 
 // What a confirmation proved: the order now waits for the payment (`confirmed`), it was confirmed before and the API
 // does not say how far it is (`earlier`), the quote is no longer valid (`dead`: deactivated or expired, never to be
-// confirmed again), it failed otherwise (`failed`), a confirmation of the same quote runs already (`busy`), or the
-// screen has moved on (`stale`).
-export type ConfirmResult = 'confirmed' | 'earlier' | 'dead' | 'failed' | 'busy' | 'stale';
+// confirmed again), it failed otherwise (`failed`), a confirmation of the same quote runs already (`busy`), or no
+// answer came within CONFIRM_TIMEOUT_MS (`unknown`: the same quote may be confirmed again).
+export type ConfirmResult = 'confirmed' | 'earlier' | 'dead' | 'failed' | 'busy' | 'unknown';
 
 const ALREADY_CONFIRMED = 'Transaction request is already confirmed';
+// The refusals of a confirmation that end a quote for good (400 of the DFX API).
+export const DEAD_QUOTE_MESSAGES: readonly string[] = [
+  'Transaction request is expired',
+  'Transaction request is not valid',
+];
 
 export interface WalletBuyQuote {
   catalog: CatalogState;
@@ -178,6 +188,7 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
   const { currencies: fiatCurrencies } = useFiatContext();
   const { getCurrency, getDefaultCurrency, getCurrencies } = useFiat();
   const { assets: assetMap, assetsLoading, getAssets } = useAssetContext();
+  const { getAssets: fetchAssets } = useAsset();
   const { user, isUserLoading } = useUserContext();
   const { isInitialized: isWalletInitialized } = useWalletContext();
   const { requestedPersonalIban, personalIban, customerIdentity, hasAuthenticatedCustomer } =
@@ -199,18 +210,20 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
   const [confirmError, setConfirmError] = useState<string>();
   const [deadQuotes, setDeadQuotes] = useState<number[]>([]);
   const [ownCurrencies, setOwnCurrencies] = useState<Fiat[]>();
+  const [ownAssets, setOwnAssets] = useState<Asset[]>();
   const [catalogTimedOut, setCatalogTimedOut] = useState(false);
   const [catalogToken, setCatalogToken] = useState(0);
   const generation = useRef(0);
   const confirming = useRef<number | undefined>(undefined);
 
-  // The assets the buy offers: the public, buyable assets of the wallet's chain, from the DFX API's list.
+  // The assets the buy offers: the public, buyable assets of the wallet's chain, from the DFX API's list (the app's
+  // list, or the one fetched again after a failure).
   const assets = useMemo(
     () =>
-      getAssets([blockchain], { buyable: true, comingSoon: false }).filter(
+      (ownAssets ?? getAssets([blockchain], { buyable: true, comingSoon: false })).filter(
         (asset) => asset.category === AssetCategory.PUBLIC,
       ),
-    [getAssets, blockchain, assetMap],
+    [getAssets, blockchain, assetMap, ownAssets],
   );
   const asset = assets.find((item) => item.uniqueName === assetName) ?? assets[0];
 
@@ -223,7 +236,8 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     getCurrency(currencies, prefCurrency?.name) ??
     getDefaultCurrency(currencies);
 
-  const catalogLoaded = currencyList !== undefined && !assetsLoading && assetMap.size > 0;
+  const assetsLoaded = ownAssets !== undefined || (!assetsLoading && assetMap.size > 0);
+  const catalogLoaded = currencyList !== undefined && assetsLoaded;
   const catalog: CatalogState = catalogLoaded ? 'ready' : catalogTimedOut ? 'failed' : 'loading';
 
   // Neither list may keep the page loading for ever: after CATALOG_TIMEOUT_MS it says so and offers to try again.
@@ -233,12 +247,23 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
     return () => clearTimeout(timer);
   }, [catalogLoaded, catalogToken]);
 
+  // Try again asks for both lists that are still missing; a refusal of either fails again.
   const retryCatalog = () => {
     setCatalogTimedOut(false);
     setCatalogToken((token) => token + 1);
-    getCurrencies()
-      .then((list) => setOwnCurrencies(list.filter((item) => item.buyable || item.sellable)))
-      .catch(() => setCatalogTimedOut(true));
+    const fail = () => setCatalogTimedOut(true);
+    if (currencyList === undefined) {
+      getCurrencies()
+        .then((list) => setOwnCurrencies(list.filter((item) => item.buyable || item.sellable)))
+        .catch(fail);
+    }
+    if (!assetsLoaded) {
+      fetchAssets([blockchain])
+        .then((list) =>
+          setOwnAssets(list.filter((item) => item.blockchain === blockchain && item.buyable && !item.comingSoon)),
+        )
+        .catch(fail);
+    }
   };
 
   const activeFiatNames = fiatCurrencies == null ? undefined : fiatCurrencies.map((item) => item.name);
@@ -427,25 +452,34 @@ export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
       if (confirming.current === quote.id) return 'busy';
       if (deadQuotes.includes(quote.id)) return 'dead';
       confirming.current = quote.id;
-      const run = generation.current;
       setConfirmError(undefined);
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        await confirmFor(quote.id);
-        return run === generation.current ? 'confirmed' : 'stale';
+        // Without an answer within CONFIRM_TIMEOUT_MS the result is unknown: the quote may be confirmed or not. The
+        // same quote may be confirmed again (the API then answers that it is confirmed already).
+        const answered = await Promise.race([
+          confirmFor(quote.id).then(() => true),
+          new Promise<false>((resolve) => (timer = setTimeout(() => resolve(false), CONFIRM_TIMEOUT_MS))),
+        ]);
+        return answered ? 'confirmed' : 'unknown';
       } catch (e) {
-        if (run !== generation.current) return 'stale';
         const error = e as ApiError;
         // The API answers 409 when the quote was confirmed already (a lost first answer); it does not say whether the
         // order still waits for the payment or is complete.
         if (error.statusCode === 409 && error.message === ALREADY_CONFIRMED) return 'earlier';
-        // Any other 409 (deactivated) and a quote that is gone: no further confirmation of it.
-        if (error.statusCode === 409 || error.statusCode === 404) {
+        // A quote the API no longer takes (PUT buy/paymentInfos/:id/confirm of DFXswiss/backend: older than its waiting
+        // days, or not valid) and one that is gone: no further confirmation of it.
+        if (
+          error.statusCode === 404 ||
+          (error.statusCode === 400 && DEAD_QUOTE_MESSAGES.includes(error.message as string))
+        ) {
           setDeadQuotes((list) => [...list, quote.id]);
           return 'dead';
         }
         setConfirmError(error.message ?? 'Unknown error');
         return 'failed';
       } finally {
+        clearTimeout(timer);
         confirming.current = undefined;
       }
     },

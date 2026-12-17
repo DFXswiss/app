@@ -324,10 +324,17 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await walletBuyCases(page, {
       address,
       openReceive: () => page.getByRole('button', { name: 'Receive', exact: true }).click(),
+      // After the reload the page shows the passkey login, or at once the password step (switch walletReload on and
+      // the wallet not kept unlocked); both lead through the password (as passkey-wallet.spec.ts does).
       reopen: async () => {
         await page.reload();
-        await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-        await loginWithPassword(page, PASSWORD);
+        const login = page.getByText('Log in with your passkey');
+        const unlock = page.getByRole('heading', { name: UNLOCK_HEADING });
+        await expect(login.or(unlock)).toBeVisible({ timeout: 30_000 });
+        if (await login.isVisible()) await page.getByRole('button', { name: 'Log in' }).click();
+        await expect(unlock).toBeVisible({ timeout: 30_000 });
+        await submitPassword(page, PASSWORD);
+        await expectDesk(page);
       },
     });
   });
