@@ -1,10 +1,11 @@
-import { ApiError } from '@dfx.swiss/react';
+import { ApiError, useAuthContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
+import { isRealunitPrivilegedRole } from 'src/config/realunit-dashboard-roles';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import {
   RealUnitCodeKind,
@@ -25,6 +26,7 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
 
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
+  const { session } = useAuthContext();
   const { id } = useParams<{ id: string }>();
   const { getRelation, approveRelation, rejectRelation, createManualPrize } = useRealunitReferral();
 
@@ -102,7 +104,11 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
   if (!relation) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
 
   const canReview = relation.reviewStatus === RealUnitManualReviewStatus.PENDING && !relation.credited;
-  const canManualPrize = relation.reviewStatus === RealUnitManualReviewStatus.APPROVED && !relation.credited;
+  // Only the privileged roles award a manual prize: the RealUnit role reviews relations, but not this action.
+  const canManualPrize =
+    relation.reviewStatus === RealUnitManualReviewStatus.APPROVED &&
+    !relation.credited &&
+    isRealunitPrivilegedRole(session?.role);
 
   const rows: [string, string][] = [
     [translate('screens/referral', 'Kind'), translate('screens/referral', CODE_KIND_LABEL[relation.kind])],

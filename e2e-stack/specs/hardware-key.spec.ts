@@ -313,9 +313,16 @@ test.describe('Staff hardware-key login', () => {
     await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toHaveCount(0);
   });
 
-  test('/hardware-key sends the RealUnit role through the root after the proof, not to the dashboard', async ({
+  // The position off of the app switch realUnitStaffRoleAccess, switched off by the case itself with the runtime
+  // override `window.__dfxRealUnitStaffRoleAccessOff` (read only by a development build and a build of the test switch
+  // set): the staff sign-in sends the RealUnit role through the root, not to the dashboard. The position on, as
+  // test.json holds it, is the RealUnit row of "first YubiKey of every staff role" below, which ends on /realunit.
+  test('/hardware-key sends the RealUnit role through the root while realUnitStaffRoleAccess is off', async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxRealUnitStaffRoleAccessOff?: boolean }).__dfxRealUnitStaffRoleAccessOff = true;
+    });
     const staff = await staffWithKey(page, 78);
     const visited: string[] = [];
     page.on('framenavigated', (frame) => {
@@ -1634,13 +1641,15 @@ test.describe('Staff hardware-key login', () => {
   // of its role, also after a reload. A customer on the same stack is never sent there.
   test.describe('first YubiKey of every staff role', () => {
     // the first page of each role after the proof from the home page (STAFF_HOME in src/screens/hardware-key.screen.tsx;
-    // SuperAdmin has none, and the RealUnit dashboard leaves the RealUnit role out, so both stay on the home page)
+    // SuperAdmin has none and stays on the home page; the RealUnit role gets the RealUnit dashboard, as the app switch
+    // realUnitStaffRoleAccess is on in test.json; its position off is the case "/hardware-key sends the RealUnit role
+    // through the root while realUnitStaffRoleAccess is off" above)
     const ROLES: { role: string; helper: HardwareKeyStaffWallet; webAuthn: HardwareKeyStaffWallet; home: string }[] = [
       { role: 'Admin', helper: 20, webAuthn: 26, home: '/sitemap' },
       { role: 'SuperAdmin', helper: 21, webAuthn: 27, home: '/' },
       { role: 'Compliance', helper: 22, webAuthn: 28, home: '/compliance' },
       { role: 'Support', helper: 23, webAuthn: 29, home: '/support/dashboard' },
-      { role: 'RealUnit', helper: 24, webAuthn: 30, home: '/' },
+      { role: 'RealUnit', helper: 24, webAuthn: 30, home: '/realunit' },
       { role: 'Marketing', helper: 25, webAuthn: 31, home: '/support/dashboard' },
     ];
 

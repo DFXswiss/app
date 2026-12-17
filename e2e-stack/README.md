@@ -15,8 +15,10 @@ This harness runs the full product in one pass: the frontend, the real DFX API w
 - The API
 - The frontend
 - front-api ([DFXswiss/front-api](https://github.com/DFXswiss/front-api)), the one HTTP entry of the browser:
-  it answers its own routes (version, the public GET cache, country and language from the API's database),
-  forwards `/v1/wallet/*` to wallet-api and every other request to the API
+  it answers its own routes (version, the public GET cache, and `/v1/country` and `/v1/language` from the API's
+  database, listed in `FRONT_API_DB_ROUTES` and read with the login `front_api_e2e`, which has `SELECT` on those
+  two tables only and is created by `scripts/up.sh`), forwards `/v1/wallet/*` to wallet-api and every other
+  request to the API
 - wallet-api, the passkey wallet's backend, with its own Postgres (the real migration chain runs there) and
   its sync service (see [wallet-api](#wallet-api) below)
 - A Bitcoin regtest chain (Bitcoin Core and electrs) as the chain the wallet-api sync service reads and

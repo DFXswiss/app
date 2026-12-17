@@ -63,6 +63,7 @@ jest.mock('react-router-dom', () => ({
 
 import { act, renderHook } from '@testing-library/react';
 import { UserRole } from '@dfx.swiss/react';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { SessionUserProvider } from 'src/contexts/session-user.context';
 import {
   DEBUG_QUERY_ROLES,
@@ -180,32 +181,88 @@ describe('guard.hook', () => {
     });
   });
 
-  // The RealUnit dashboard is for DFX internal staff only: RealUnit's own role is sent away like any foreign role.
+  // The RealUnit dashboard admits Admin and Compliance in either position of the switch realUnitStaffRoleAccess, and
+  // RealUnit's own role only while the switch is on; while it is off, that role is sent away like any foreign role.
+  // Each case sets the switch itself, so the result does not depend on the value a configuration file gives Jest.
   describe('useRealunitGuard', () => {
-    it.each([[UserRole.ADMIN], [UserRole.COMPLIANCE]])('does not navigate for %s', (role) => {
+    const configured = FeatureFlags.realUnitStaffRoleAccess;
+    afterAll(() => {
+      FeatureFlags.realUnitStaffRoleAccess = configured;
+    });
+
+    it.each([
+      [UserRole.ADMIN, true],
+      [UserRole.ADMIN, false],
+      [UserRole.COMPLIANCE, true],
+      [UserRole.COMPLIANCE, false],
+    ])('does not navigate for %s (switch on: %p)', (role, on) => {
+      FeatureFlags.realUnitStaffRoleAccess = on;
       mockSession = { role, address: '0x1' };
       renderHook(() => useRealunitGuard());
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it.each([[UserRole.REALUNIT], [UserRole.SUPPORT], [UserRole.USER], [UserRole.MARKETING]])(
-      'navigates for %s',
-      (role) => {
-        mockSession = { role, address: '0x1' };
-        renderHook(() => useRealunitGuard('/home'));
-        expect(mockNavigate).toHaveBeenCalledWith('/home', { setRedirect: true });
-      },
-    );
+    it('does not navigate for REALUNIT while realUnitStaffRoleAccess is on', () => {
+      FeatureFlags.realUnitStaffRoleAccess = true;
+      mockSession = { role: UserRole.REALUNIT, address: '0x1' };
+      renderHook(() => useRealunitGuard('/home'));
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('navigates for REALUNIT while realUnitStaffRoleAccess is off', () => {
+      FeatureFlags.realUnitStaffRoleAccess = false;
+      mockSession = { role: UserRole.REALUNIT, address: '0x1' };
+      renderHook(() => useRealunitGuard('/home'));
+      expect(mockNavigate).toHaveBeenCalledWith('/home', { setRedirect: true });
+    });
+
+    it.each([
+      [UserRole.SUPPORT, true],
+      [UserRole.SUPPORT, false],
+      [UserRole.USER, true],
+      [UserRole.USER, false],
+      [UserRole.MARKETING, true],
+      [UserRole.MARKETING, false],
+    ])('navigates for %s (switch on: %p)', (role, on) => {
+      FeatureFlags.realUnitStaffRoleAccess = on;
+      mockSession = { role, address: '0x1' };
+      renderHook(() => useRealunitGuard('/home'));
+      expect(mockNavigate).toHaveBeenCalledWith('/home', { setRedirect: true });
+    });
   });
 
   describe('useRealunitQuotesGuard', () => {
-    it.each([[UserRole.ADMIN], [UserRole.COMPLIANCE], [UserRole.SUPPORT]])('does not navigate for %s', (role) => {
+    const configured = FeatureFlags.realUnitStaffRoleAccess;
+    beforeEach(() => {
+      FeatureFlags.realUnitStaffRoleAccess = false;
+    });
+    afterAll(() => {
+      FeatureFlags.realUnitStaffRoleAccess = configured;
+    });
+
+    it.each([
+      [UserRole.ADMIN, true],
+      [UserRole.ADMIN, false],
+      [UserRole.COMPLIANCE, true],
+      [UserRole.COMPLIANCE, false],
+      [UserRole.SUPPORT, true],
+      [UserRole.SUPPORT, false],
+    ])('does not navigate for %s (switch on: %p)', (role, on) => {
+      FeatureFlags.realUnitStaffRoleAccess = on;
       mockSession = { role, address: '0x1' };
       renderHook(() => useRealunitQuotesGuard());
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('navigates for REALUNIT', () => {
+    it('does not navigate for REALUNIT while realUnitStaffRoleAccess is on', () => {
+      FeatureFlags.realUnitStaffRoleAccess = true;
+      mockSession = { role: UserRole.REALUNIT, address: '0x1' };
+      renderHook(() => useRealunitQuotesGuard('/denied'));
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('navigates for REALUNIT while realUnitStaffRoleAccess is off', () => {
+      FeatureFlags.realUnitStaffRoleAccess = false;
       mockSession = { role: UserRole.REALUNIT, address: '0x1' };
       renderHook(() => useRealunitQuotesGuard('/denied'));
       expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });

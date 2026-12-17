@@ -1,7 +1,7 @@
 import { useAuthContext, UserRole, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { REALUNIT_DASHBOARD_ROLES, REALUNIT_QUOTES_ROLES } from '../config/realunit-dashboard-roles';
+import { realunitDashboardRoles, realunitQuotesRoles } from '../config/realunit-dashboard-roles';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { useSessionUser } from '../contexts/session-user.context';
 import { useWalletContext } from '../contexts/wallet.context';
@@ -23,11 +23,11 @@ export function useAdminGuard(redirectPath = '/', isActive = true) {
 }
 
 export function useRealunitGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard(REALUNIT_DASHBOARD_ROLES, redirectPath, isActive);
+  useUserRoleGuard(realunitDashboardRoles(), redirectPath, isActive);
 }
 
 export function useRealunitQuotesGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard(REALUNIT_QUOTES_ROLES, redirectPath, isActive);
+  useUserRoleGuard(realunitQuotesRoles(), redirectPath, isActive);
 }
 
 export function useComplianceGuard(redirectPath = '/', isActive = true) {
