@@ -98,7 +98,7 @@ test.describe('Passkey login', () => {
     { lang: 'en', suffix: '', title: '' },
     { lang: 'fr', suffix: '-fr', title: ' in French' },
   ] as const) {
-    test(`shows the passkey tile when the feature flag is set${title}`, async ({ page }) => {
+    test(`shows the name and icon of the passkey tile${title}`, async ({ page }) => {
       await installLoginRoutes(page);
       await openLoginCard(page, lang);
       const passkeyTile = await expectPasskeyLoginTile(page, lang);

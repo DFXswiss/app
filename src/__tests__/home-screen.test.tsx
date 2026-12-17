@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import type { JSX } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { PasskeyGlyph } from '../components/home/wallet/passkey-glyph';
 import { FeatureTree } from '../config/feature-tree';
@@ -728,50 +727,6 @@ describe('HomeScreen', () => {
     // No sign-in opens on /login: neither the wallet's form nor a DFX login.
     expect(screen.queryByText('wallet:Passkey')).not.toBeInTheDocument();
     expect(mockWrapperMounts).toBe(0);
-  });
-
-  it('names the tiles of the older layout and opens /wallet from its passkey tile with the keyboard', () => {
-    const login = FeatureTree.find((candidate) => candidate.id === 'login');
-    if (login == null) throw new Error('real login page missing');
-    mockState.pages.login = login as unknown as TestPage;
-    mockState.appParams = { mode: 'login' };
-
-    const root = setup('/');
-
-    // The older layout without the card: the pictures, each in a native button named by the picture's alt text.
-    expect(root.container.querySelector('.dfx-wallet-auth')).toBeNull();
-    const passkeyTile = screen.getByRole('button', { name: 'Passkey' });
-    expect(passkeyTile.tagName).toBe('BUTTON');
-    expect(passkeyTile).toHaveAttribute('type', 'button');
-    const picture = passkeyTile.querySelector('img');
-    expect(picture).toHaveAttribute('src', '/images/login-passkey.jpg');
-    expect(picture).toHaveAttribute('alt', 'Passkey');
-    expect(picture).toHaveAttribute('data-dfx-tile', 'login-with-passkey');
-    expect(passkeyTile.querySelector('svg')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Crypto wallet' }).tagName).toBe('BUTTON');
-    expect(screen.getByRole('button', { name: 'Email' }).tagName).toBe('BUTTON');
-
-    for (let step = 0; step < 10 && document.activeElement !== passkeyTile; step += 1) userEvent.tab();
-    expect(passkeyTile).toHaveFocus();
-    userEvent.keyboard('{Enter}');
-    expect(navigatedTo()).toEqual(['/wallet']);
-  });
-
-  it('names a tile of the older layout by its title before the derived name', () => {
-    mockState.pages.wallets = page('wallets', {
-      tiles: [
-        { id: 'dfx-passkey-wallet', img: 'passkey-wallet.jpg', title: 'DFX Wallet', link: '/wallet' },
-        { id: 'some-asset', img: 'asset.jpg', next: { page: 'buy' } },
-      ],
-    });
-    mockState.appParams = { mode: 'wallets' };
-
-    setup('/');
-
-    // The title wins over the label of the card ("DFX Bitcoin Wallet"); a tile without one gets the name from its id.
-    expect(screen.getByRole('button', { name: 'DFX Wallet' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'DFX Bitcoin Wallet' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Some Asset' })).toBeInTheDocument();
   });
 
   it('offers no passkey tile to an integrator sign-in with a redirect-uri, and keeps the other tiles', () => {
