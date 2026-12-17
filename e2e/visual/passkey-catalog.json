@@ -61,6 +61,30 @@
       "description": "/wallet/new: the confirmation that signs the wallet of this device out before a new wallet (phone)"
     },
     {
+      "id": "new-entry-kept",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-kept",
+      "description": "/wallet/new with a kept wallet of this device (offline view or a reload's password step): There is already a wallet on this device"
+    },
+    {
+      "id": "new-entry-kept-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-kept-phone",
+      "description": "/wallet/new with a kept wallet of this device (offline view or a reload's password step): There is already a wallet on this device (phone)"
+    },
+    {
+      "id": "new-entry-payment-running",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-payment-running",
+      "description": "/wallet/new: the confirmation refuses to sign out while a payment of the wallet is still being sent"
+    },
+    {
+      "id": "new-entry-payment-running-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-payment-running-phone",
+      "description": "/wallet/new: the confirmation refuses to sign out while a payment of the wallet is still being sent (phone)"
+    },
+    {
       "id": "entry-tile",
       "source": "src/components/home/wallet/passkey-glyph.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-tiles",
