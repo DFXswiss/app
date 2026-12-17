@@ -707,6 +707,30 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
   it is off, the rows show as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
+- `walletKyc` (identity verification inside the passkey wallet, the owner's decision of 2026-12-17): when it is on, the
+  route `/wallet/kyc` is a wallet page titled "Verify identity" with the wallet's own Back at the top left. It signs in
+  to the DFX API with the wallet's own login address like `/wallet/buy` and `/wallet/sell`, and then frames the app's
+  KYC flow (`src/screens/kyc.screen.tsx` with its `wallet` mode, through `src/components/home/wallet-kyc.tsx`), not a
+  second one. The page that opens it names itself as the return target in the URL (`?return=buy`, `walletKycPath` and
+  `walletKycReturn` of `passkey-wallet-routes.ts`; only the names of the wallet pages count, anything else returns to
+  `/wallet`); Back and the completion of the last open step return there, and the contact step sends this page as the
+  return page of the merge confirmation mail. Inside the page nothing leads into the main app: see
+  [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own). The DFX API asks for a strict two-factor
+  authentication before it continues past the identification (the financial data). The product owner decided on
+  2026-12-17 that the mail address the customer gives in the contact step is that second factor, with no change of the
+  API: for an account with a mail address that is no staff account and has a wallet address, the API sends a mail code
+  and logs its verification as strict (`tfa.service.ts`, `setup` and `verify`). The page shows the app's two-factor
+  screen (`src/screens/tfa.screen.tsx`, its `wallet` mode) in place, and the verified code continues the flow with the
+  step that asked for it. An account without a mail address does not reach that step, because the contact step comes
+  first in the API's order of steps. The authenticator app is the factor of staff accounts only; the wallet does not
+  set it up and shows a hint without a way out instead (`WALLET_TFA_APP_HINT`). Back inside a step, the mail hint or the consent returns to the overview of the page,
+  as on `/kyc`, and only then leaves it. When it is off, `/wallet/kyc` answers like
+  an unknown path (`featureRoute` in `App.tsx`). No wallet page links it yet; the hint "Identity needed" of the wallet's
+  buy and sell pages gets its button in their own pull requests. `src/__tests__/kyc-screen-wallet.test.tsx`,
+  `src/__tests__/passkey-desk.test.tsx` ("the KYC page"), `src/__tests__/wallet-kyc.test.tsx` and
+  `src/__tests__/passkey-wallet-routes.test.ts` test the page, `src/__tests__/app-routes.test.tsx` the route in both
+  positions of the switch, and
+  `e2e-stack/specs/passkey-kyc.spec.ts` runs it for a PRF and a password account.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -1527,8 +1551,8 @@ pull request that sends any of them, or that decrypts or encrypts a seed in this
 incomplete.
 
 The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login, the
-existing buy and sell flows and the orders of the EUR and CHF balances may use the DFX API (the exception below); swap,
-KYC, and other banking are not part of it.
+existing buy and sell flows, the existing KYC flow and the orders of the EUR and CHF balances may use the DFX API (the
+exception below); swap and other banking are not part of it.
 
 ### The device never stores wallet data
 
@@ -1695,8 +1719,10 @@ sell flows run against it. The owner's order for the EUR and CHF balances (secti
 extends it to their orders
 (deposit, buy from the balance, sell into the balance, payout; `/wallet/fiat-balance`, `src/screens/fiat-balance.screen.tsx`):
 the wallet signs in the same way and opens that page outside the wallet files, which places the order on the DFX API.
-The balances themselves come only from wallet-api (`GET /v1/wallet/fiat`). Nothing else: not swap, not KYC, no other
-banking, and wallet data (balances, history, prices, fees, the blocklist) never comes through the DFX API, only from
+The balances themselves come only from wallet-api (`GET /v1/wallet/fiat`). The owner's decision of 2026-12-17 extends
+it to the app's existing KYC flow on the wallet's own page `/wallet/kyc` (switch `walletKyc`): the wallet signs in the
+same way, and the flow (`src/screens/kyc.screen.tsx`, framed through `src/components/home/wallet-kyc.tsx` outside the
+wallet files) runs on the DFX API. Nothing else: not swap, no other banking, and wallet data (balances, history, prices, fees, the blocklist) never comes through the DFX API, only from
 wallet-api. With the same DFX login the wallet may ask
 the DFX API for the read-only history credential of the user's DFX account (`POST /v1/historyGrant`) and hand only
 that credential to wallet-api (`PUT /v1/wallet/dfx-link`; the owner's order of 2026-12-08, wallet-api's
@@ -1996,6 +2022,21 @@ owner's decision whether the wallet gets entries of its own): the KYC steps and 
 (`src/components/quote-error-hint.tsx`), "I am already verified with DFX" (`/link`), the sign-in after an expired
 session (`/login`), the personal IBAN of a buy (`/buy/personal-iban`), missing personal data of a sell (`/profile`),
 and the support issue and `/connect` of adding a bank account (`src/components/payment/add-bank-account.tsx`).
+
+Whether the wallet gets entries of its own is decided for KYC (the owner's decision of 2026-12-17: the wallet's buy and
+sell flows have no exits into the main app, and identity verification, the confirmation mail included, happens inside
+the wallet): `/wallet/kyc` (switch `walletKyc`) frames the app's KYC flow in its `wallet` mode, and that mode leads
+nowhere into the main app. Where the flow on `/kyc` leaves the page, the wallet page stays in place: the sign-in guard
+to `/login`, the KYC code and wallet address of the URL or of sessionStorage with their prompts (another account's link,
+"sign out and connect that wallet"), the partner return `kyc-redirect`, the two-factor page `/2fa` (the same screen in
+place, with the mail code; a hint without a way out for an authenticator app, the factor of staff accounts), the hand-over of a merged account to `?code=` (the wallet's DFX session ends and the wallet signs in again
+with its own address), the limit request `/support/issue` after the last step (none; Continue returns to the wallet
+page instead), and the link of the change notice of the financial data to `/support/issue` (plain text instead). The
+links to other sites stay: the terms and conditions of the financial data, the document templates of the file steps,
+and the identification provider inside the page. The confirmation mail of an account merge returns to the wallet page
+(`return-url`, sent as `redirectUri` with the contact data); its link opens `/account-merge`, the confirmation page of
+the app that every merge mail opens. The hint of the buy and sell pages links to `/wallet/kyc` in their own pull
+requests once this page is merged.
 
 ## Password wallets are equal to PRF wallets
 

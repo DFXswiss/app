@@ -53,6 +53,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletOnchainIcon', // passkey wallet: a small chain icon marks on-chain addresses and transactions; off means no icon
   'walletSettingsGroups', // passkey wallet settings: Security and Help collapsed like Export and the danger zone, and a Support row; off means open groups, no row
   'rootLoginRedirect', // app root: bare / opens /login signed out or /account signed in; home remains for embedded/frame, a query, a launch begun with a query, Back from /login, /login/wallet or /connect, or a redirect target
+  'walletKyc', // passkey wallet: identity verification on the wallet's own page /wallet/kyc (the app's KYC flow); off means no route
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

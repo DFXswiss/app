@@ -536,6 +536,7 @@
     "Authenticator code": "Code d'authentification",
     "Email code": "Code e-mail",
     "Invalid or expired code": "Code invalide ou expiré",
+    "This step needs an authenticator app, which the wallet does not set up. Your entries so far are saved.": "Cette étape nécessite une application d’authentification, que le wallet ne configure pas. Vos saisies jusqu’ici sont enregistrées.",
     "Delete 2FA method": "Supprimer la méthode 2FA",
     "Are you sure you want to delete the 2FA method?": "Êtes-vous sûr de vouloir supprimer la méthode 2FA ?"
   },
@@ -1327,6 +1328,7 @@
     "This browser cannot encrypt keys. Please use a current browser.": "Ce navigateur ne peut pas chiffrer de clés. Veuillez utiliser un navigateur récent.",
     "The name looks like a key or recovery words. It was not saved. Choose another name.": "Le nom ressemble à une clé ou à des mots de récupération. Il n'a pas été enregistré. Choisissez un autre nom.",
     "DFX Ultra": "DFX Ultra",
+    "Verify identity": "Vérifier l’identité",
     "High-security wallet with 2 of 3 keys": "Wallet haute sécurité avec 2 clés sur 3",
     "A separate high-security wallet": "Un wallet haute sécurité distinct",
     "DFX Ultra is a separate high-security wallet for Bitcoin and Ethereum. Your passkey wallet stays as it is.": "DFX Ultra est un wallet distinct de haute sécurité pour Bitcoin et Ethereum. Le wallet de votre clé d’accès reste tel quel.",

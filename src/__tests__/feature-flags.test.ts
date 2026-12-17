@@ -252,6 +252,7 @@ describe('checkedFeatureFlags', () => {
       walletOnchainIcon: true,
       walletSettingsGroups: false,
       rootLoginRedirect: true,
+      walletKyc: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -293,6 +294,7 @@ describe('checkedFeatureFlags', () => {
       walletOnchainIcon: true,
       walletSettingsGroups: false,
       rootLoginRedirect: true,
+      walletKyc: true,
     });
     expect(flags).not.toBe(config);
   });

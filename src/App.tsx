@@ -229,6 +229,13 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // Identity verification inside the wallet (the app's KYC flow framed by the wallet). With the switch
+        // `walletKyc` off it answers like an unknown path.
+        path: 'wallet/kyc',
+        loader: () => featureRoute('walletKyc'),
+        element: <HomeScreen />,
+      },
+      {
         // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
         path: 'wallet/tx/:txid',
         element: <HomeScreen />,

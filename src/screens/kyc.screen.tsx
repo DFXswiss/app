@@ -71,7 +71,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import SumsubWebSdk from '@sumsub/websdk-react';
-import { ReactNode, RefObject, useEffect, useRef, useState, type JSX } from 'react';
+import { createContext, ReactNode, RefObject, useContext, useEffect, useRef, useState, type JSX } from 'react';
 import { isMobile } from 'react-device-detect';
 import { useForm, useWatch } from 'react-hook-form';
 import { Trans } from 'react-i18next';
@@ -85,6 +85,7 @@ import { SumsubMessage, SumsubReviewAnswer, SumsubReviewRejectType } from 'src/d
 import { useAppParams } from 'src/hooks/app-params.hook';
 import { isWebComponent } from 'src/util/web-component-mode';
 import { ErrorHint } from '../components/error-hint';
+import type { WalletKycMode } from '../components/home/wallet-kyc';
 import { KycIdentNewTab } from '../components/kyc-ident-new-tab';
 import { KycStatusTable } from '../components/kyc-status';
 import { useSettingsContext } from '../contexts/settings.context';
@@ -111,6 +112,7 @@ import {
   normalizeApostrophes,
 } from '../util/validation-rules';
 import { IframeMessageType } from './kyc-redirect.screen';
+import TfaScreen from './tfa.screen';
 
 enum Mode {
   KYC = 'KYC',
@@ -141,10 +143,31 @@ function readRequestedKycAddress(search: string, address?: string | null): strin
   return sessionAddress || address || undefined;
 }
 
+// The KYC flow on the passkey wallet's page /wallet/kyc (wallet-kyc.tsx), read by every layer below: the wallet frames
+// the flow with its own header and Back, so the flow sets no layout of the app, and no part of it leads into the main
+// app. Undefined on the app's own /kyc, /profile and /contact, which keep their behaviour unchanged.
+const KycWalletContext = createContext<WalletKycMode | undefined>(undefined);
+
+function useKycWallet(): WalletKycMode | undefined {
+  return useContext(KycWalletContext);
+}
+
+// The wallet's DFX session is the wallet's own (its DFX login address), so on its page the flow follows that session
+// only: no KYC code or wallet address from the URL or from sessionStorage, no sign-in guard of the app (the wallet
+// signs in itself), and the page never asks to sign out.
+export default function KycScreen({ wallet }: { wallet?: WalletKycMode }): JSX.Element {
+  return (
+    <KycWalletContext.Provider value={wallet}>
+      <KycSignedIn />
+    </KycWalletContext.Provider>
+  );
+}
+
 // the screen is layered so that a remount (key) resets everything of a previous account or KYC code:
-// KycScreen settles who is signed in, KycAccount (one per account) asks whether to open another account's link,
+// KycSignedIn settles who is signed in, KycAccount (one per account) asks whether to open another account's link,
 // KycCodeScreen (one per KYC code) asks before a step from a link starts, KycContent (one per KYC code) is the KYC flow
-export default function KycScreen(): JSX.Element {
+function KycSignedIn(): JSX.Element {
+  const wallet = useKycWallet();
   const { clearParams } = useNavigation();
   const { translate } = useSettingsContext();
   const { user, isUserLoading, reloadUser } = useUserContext();
@@ -157,7 +180,7 @@ export default function KycScreen(): JSX.Element {
   const reloadedForAccount = useRef<number | undefined>(undefined);
   const wasWalletInitialized = useRef(false);
 
-  const paramKycCode = new URLSearchParams(search).get('code');
+  const paramKycCode = wallet ? null : new URLSearchParams(search).get('code');
   const ownKycCode = user?.kyc.hash;
   // a loaded user of another account than the session's is still the previous one
   const sessionAccount = session?.account;
@@ -167,9 +190,10 @@ export default function KycScreen(): JSX.Element {
   const isIdentityPending =
     !isInitialized || !wasWalletInitialized.current || (isLoggedIn && (!user || isPreviousUser));
   const isSignedIn = !!isLoggedIn && !!ownKycCode;
-  const [requestedAddress] = useState(() => readRequestedKycAddress(search, params.address));
+  const [requestedAddress] = useState(() => (wallet ? undefined : readRequestedKycAddress(search, params.address)));
 
   useEffect(() => {
+    if (wallet) return;
     if (requestedAddress) {
       try {
         sessionStorage.setItem('dfx.kyc.address', requestedAddress);
@@ -191,7 +215,7 @@ export default function KycScreen(): JSX.Element {
       ? requestedAddress
       : undefined;
 
-  useUserGuard('/login', !paramKycCode && !ownKycCode);
+  useUserGuard('/login', !wallet && !paramKycCode && !ownKycCode);
 
   // the user is not loaded again when the session changes to another account, so load it once
   useEffect(() => {
@@ -242,8 +266,9 @@ const SIGNED_OUT_KEY = 'signed-out';
 // the header of the screen while no KYC content is shown
 function KycFrame({ children }: { children: ReactNode }): JSX.Element {
   const { translate } = useSettingsContext();
+  const wallet = useKycWallet();
 
-  useLayoutOptions({ title: translate('screens/kyc', 'DFX KYC'), backButton: true, noPadding: false });
+  useLayoutOptions({ title: translate('screens/kyc', 'DFX KYC'), backButton: true, noPadding: false }, !wallet);
 
   return <>{children}</>;
 }
@@ -374,6 +399,7 @@ interface KycContentProps {
 }
 
 function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
+  const wallet = useKycWallet();
   const { clearParams } = useNavigation();
   const { translate, changeLanguage } = useSettingsContext();
   const { reloadUser } = useUserContext();
@@ -393,6 +419,8 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const [stepInProgress, setStepInProgress] = useState<KycStepSession>();
   const [error, setError] = useState<string>();
   const [showLinkHint, setShowLinkHint] = useState(false);
+  // On the wallet's page: the two-factor step of the API, shown in place (TfaScreen in its wallet mode).
+  const [tfaStep, setTfaStep] = useState(false);
   const [isCanceling, setIsCanceling] = useState(false);
   const { rootRef } = useLayoutContext();
   const loadSerial = useRef(createKeyedSerial());
@@ -409,8 +437,18 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   // params
   const [step, stepSequence] = urlParams.get('step')?.split(':') ?? [];
   const [stepName, stepType] = step?.split('/') ?? [];
-  const redirectUri = urlParams.get('kyc-redirect');
+  // the wallet's page returns into the wallet only, never to a partner page
+  const redirectUri = wallet ? null : urlParams.get('kyc-redirect');
   const client = urlParams.get('client') ?? undefined;
+  // On the wallet's page: an open step was seen during this visit, so the moment every step is done completes the
+  // verification and returns to the wallet page that opened it. A visit that finds every step done already stays on
+  // the status and offers Continue instead, so the wallet page that sent the customer here is never bounced between.
+  const sawOpenStep = useRef(false);
+  if (info && !allStepsCompleted) sawOpenStep.current = true;
+
+  useEffect(() => {
+    if (wallet && allStepsCompleted && sawOpenStep.current) wallet.onDone();
+  }, [allStepsCompleted]);
 
   useEffect(() => {
     isMounted.current = true;
@@ -573,7 +611,12 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
     return call().catch((e: ApiError) => {
       if (!isMounted.current) throw e;
 
-      if (e.statusCode === 401 && 'switchToCode' in e) {
+      if (e.statusCode === 401 && 'switchToCode' in e && wallet) {
+        // The account was merged into another one: the wallet's DFX session ends, and the wallet signs in again with
+        // its own login address (which now belongs to the merged account) and shows this page for that account.
+        setIsLoading(true);
+        logout();
+      } else if (e.statusCode === 401 && 'switchToCode' in e) {
         setIsLoading(true);
         // the return target of this account does not follow the user into the account switched to
         if (redirectPath?.startsWith('/kyc?')) setRedirectPath(undefined);
@@ -584,6 +627,11 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
         }
         navigate({ search: `?code=${e.switchToCode}` }, { clearParams: ['kyc-redirect'] });
         logout();
+      } else if (e.code === 'TFA_REQUIRED' && wallet) {
+        // The app's two-factor page (/2fa) is no page of the wallet: the same screen shows in place, and a verified code
+        // continues the flow with the step that asked for it (onTfaDone).
+        setStepInProgress(undefined);
+        setTfaStep(true);
       } else if (e.code === 'TFA_REQUIRED') {
         setParams({ autoStart: 'true' });
         navigate('/2fa', { setRedirect: true });
@@ -626,8 +674,15 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
       });
   }
 
+  function onTfaDone() {
+    setTfaStep(false);
+    onLoad(true);
+  }
+
   const handleBack = () => {
-    if (stepInProgress) {
+    if (tfaStep) {
+      setTfaStep(false);
+    } else if (stepInProgress) {
       setStepInProgress(undefined);
     } else if (showLinkHint || consentClient) {
       onLoad(false);
@@ -645,18 +700,38 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
       .finally(() => setIsCanceling(false));
   };
 
-  useLayoutOptions({
-    title: stepInProgress ? nameToString(stepInProgress.name) : translate('screens/kyc', 'DFX KYC'),
-    // Inside a step, the link hint or the consent the way back leaves them; otherwise it leaves the KYC page.
-    backButton: true,
-    onBack: stepInProgress || showLinkHint || consentClient ? handleBack : undefined,
-    noPadding: isMobile && stepInProgress?.session?.type === UrlType.BROWSER,
-  });
+  useLayoutOptions(
+    {
+      title: stepInProgress ? nameToString(stepInProgress.name) : translate('screens/kyc', 'DFX KYC'),
+      // Inside a step, the link hint or the consent the way back leaves them; otherwise it leaves the KYC page.
+      backButton: true,
+      onBack: stepInProgress || showLinkHint || consentClient ? handleBack : undefined,
+      noPadding: isMobile && stepInProgress?.session?.type === UrlType.BROWSER,
+    },
+    !wallet,
+  );
+
+  // On the wallet's page the same way back goes to the wallet page's Back, which takes it before it leaves the page.
+  const innerBack = Boolean(tfaStep || stepInProgress || showLinkHint || consentClient);
+  const handleBackRef = useRef(handleBack);
+  handleBackRef.current = handleBack;
+  useEffect(() => {
+    if (!wallet) return;
+    wallet.setBack(innerBack ? () => handleBackRef.current() : undefined);
+    return () => wallet.setBack(undefined);
+  }, [innerBack]);
+
+  // The limit request after the last step is a support issue of the main app; the wallet's page offers none.
+  const onLimitIncrease = canContinue && !(wallet && allStepsCompleted) ? onContinue : undefined;
 
   return (
     <>
       {isLoading || isAutoStarting ? (
         <StyledLoadingSpinner size={SpinnerSize.LG} />
+      ) : tfaStep ? (
+        <div className="w-full" data-testid="wallet-kyc-tfa">
+          <TfaScreen wallet={{ kycCode, onDone: onTfaDone }} />
+        </div>
       ) : showLinkHint ? (
         <StyledVerticalStack gap={6} full>
           <p className="text-dfxGray-700">
@@ -735,7 +810,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
                 kycInfo={info}
                 tradingLimit={info.tradingLimit}
                 showLabel={false}
-                onLimitIncrease={canContinue ? onContinue : undefined}
+                onLimitIncrease={onLimitIncrease}
                 isLoading={isSubmitting}
               />
 
@@ -745,6 +820,13 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
                   label={translate('general/actions', kycStarted ? 'Continue' : 'Start')}
                   isLoading={isSubmitting}
                   onClick={() => onLoad(true)}
+                />
+              )}
+              {allStepsCompleted && wallet && (
+                <StyledButton
+                  width={StyledButtonWidth.MIN}
+                  label={translate('general/actions', 'Continue')}
+                  onClick={wallet.onDone}
                 />
               )}
             </>
@@ -881,6 +963,7 @@ function KycEdit(props: EditProps): JSX.Element {
 }
 
 function ContactData({ code, mode, isLoading, step, onDone, onBack, showLinkHint }: EditProps): JSX.Element {
+  const wallet = useKycWallet();
   const { translate, translateError } = useSettingsContext();
   const { setContactData } = useKyc();
   const mail = useMailPrefill();
@@ -904,9 +987,15 @@ function ContactData({ code, mode, isLoading, step, onDone, onBack, showLinkHint
   function onSubmit(data: KycContactData): void {
     if (!step.session) return;
 
+    // On the wallet's page the mail of an account merge leads back to it (the DFX API puts this page as `return-url`
+    // into the link of its confirmation mail); the app's own KYC page sends none, as before.
+    const contactData: KycContactData & { redirectUri?: string } = wallet
+      ? { ...data, redirectUri: wallet.redirectUri }
+      : data;
+
     setIsUpdating(true);
     setError(undefined);
-    setContactData(code, step.session.url, data)
+    setContactData(code, step.session.url, contactData)
       .then((r) => {
         if (isStepDone(r)) {
           onDone();
@@ -2243,6 +2332,7 @@ interface FormData {
 }
 
 function FinancialData({ rootRef, code, step, onDone, onBack }: EditProps): JSX.Element {
+  const wallet = useKycWallet();
   const { translate } = useSettingsContext();
   const { language } = useSettingsContext();
   const { getFinancialData, setFinancialData } = useKyc();
@@ -2361,7 +2451,8 @@ function FinancialData({ rootRef, code, step, onDone, onBack }: EditProps): JSX.
             >
               {currentQuestion.key === 'tnc' ? (
                 <StyledLink label={currentQuestion.description} url={Urls.termsAndConditions} dark />
-              ) : currentQuestion.key === 'notification_of_changes' ? (
+              ) : currentQuestion.key === 'notification_of_changes' && !wallet ? (
+                // On the wallet's page the notice stays plain text: its support page belongs to the main app.
                 <div>
                   {currentQuestion.description.split(nocLinkText)[0]}
                   <StyledLink label={nocLinkText} onClick={() => window.open(nocSupportLink, '_blank')} dark />

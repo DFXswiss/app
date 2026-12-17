@@ -295,6 +295,45 @@ describe('App routes', () => {
     });
   });
 
+  describe('wallet KYC route (switch walletKyc)', () => {
+    const original = FeatureFlags.walletKyc;
+
+    afterEach(() => {
+      FeatureFlags.walletKyc = original;
+    });
+
+    function loadKycRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/kyc').loader as (args: LoaderFunctionArgs) => unknown;
+      const url = 'https://app.example/wallet/kyc?return=buy';
+      return loader({
+        request: new Request(url),
+        url: new URL(url),
+        params: {},
+        pattern: 'wallet/kyc',
+        context: undefined,
+      });
+    }
+
+    it('opens /wallet/kyc while the switch is on', () => {
+      FeatureFlags.walletKyc = true;
+
+      expect(loadKycRoute()).toBeNull();
+    });
+
+    it('answers /wallet/kyc like an unknown path while the switch is off', () => {
+      FeatureFlags.walletKyc = false;
+      let thrown: unknown;
+      try {
+        loadKycRoute();
+      } catch (caught) {
+        thrown = caught;
+      }
+
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
   describe('hardware-key gate', () => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { HardwareKeyGate } = require('../components/hardware-key/hardware-key-gate');
@@ -512,7 +551,9 @@ describe('the way back of every route', () => {
 
   it('finds every route of the app (the scan itself works)', () => {
     expect(paths.length).toBeGreaterThan(100);
-    expect(paths).toEqual(expect.arrayContaining(['/buy/info', '/compliance/user/p1/kyc-step/p1', '/realunit/quotes/p1']));
+    expect(paths).toEqual(
+      expect.arrayContaining(['/buy/info', '/compliance/user/p1/kyc-step/p1', '/realunit/quotes/p1']),
+    );
   });
 
   it.each(paths)('opened directly, %s leads back to a parent page of the app', async (path) => {

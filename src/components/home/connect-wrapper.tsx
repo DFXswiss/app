@@ -7,6 +7,8 @@ import { isInviteDelivered } from '../../util/invite-delivery';
 import { isPendingInviteOn } from '../../util/invite-switches';
 import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
+import type { WalletPage } from './wallet/passkey-wallet-routes';
+import { WalletKyc } from './wallet-kyc';
 import { WalletTrade, type WalletTradeKind } from './wallet-trade';
 import './passkey-fonts.css';
 import './wallet-transfer.css';
@@ -34,6 +36,19 @@ export function walletTrade(
   { blockchain, onDone, onBusy }: { blockchain: string; onDone: () => void; onBusy: (busy: boolean) => void },
 ): JSX.Element {
   return <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} />;
+}
+
+// The KYC flow of the passkey wallet's own page /wallet/kyc, handed to the wallet from here for the same reason.
+export function walletKyc({
+  returnTo,
+  onDone,
+  setBack,
+}: {
+  returnTo: WalletPage;
+  onDone: () => void;
+  setBack: (handler: (() => void) | undefined) => void;
+}): JSX.Element {
+  return <WalletKyc returnTo={returnTo} onDone={onDone} setBack={setBack} />;
 }
 
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
@@ -107,7 +122,14 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
     case WalletType.PASSKEY:
       if (isEmbedded) return <PasskeyFrameNote invite={invite} />;
       return (
-        <ConnectPasskey {...props} scrollRef={scrollRef} invitation={invitation} invite={invite} trade={walletTrade} />
+        <ConnectPasskey
+          {...props}
+          scrollRef={scrollRef}
+          invitation={invitation}
+          invite={invite}
+          trade={walletTrade}
+          kyc={walletKyc}
+        />
       );
   }
 }

@@ -2372,6 +2372,33 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/v2/**` call outside `/v1/wallet/` gets `404` and fails the test. A green run proves how `/wallet/sell` and
   `/wallet/buy` render their notice instead of the form. It does not prove what the real API reports for a chain;
   the closed-chain case of `e2e-stack/specs/passkey-wallet.spec.ts` drives both notices against the real API.
+- **The wallet KYC page visuals answer the DFX API themselves.** `e2e/passkey-wallet-states.spec.ts` ("Passkey KYC
+  page states") opens the fixture wallet of `e2e/helpers/passkey-wallet.ts` and answers the DFX sign-in of
+  `/wallet/kyc` like the trade-unavailable visuals (the login text of the wallet's own address, never for the
+  connecting shot, `503` for the failed one, and a synthetic unsigned JWT), `GET /v2/user` with a synthetic customer at
+  KYC level 0, the history grant and its link, `GET /v2/kyc` with a synthetic status of four steps (all open, or all
+  completed at KYC level 50), `PUT /v2/kyc` with the contact step as the current step (or `403 TFA_REQUIRED`), the
+  contact data with a failed step `AccountMergeRequested` and `POST /v1/log/clientError`; any other `/v1/**` or
+  `/v2/**` call outside `/v1/wallet/` gets `404` and fails the test where the case checks it. The mail is a placeholder
+  (`wallet.kyc@example.com`). A green run proves how the page renders those states inside the wallet; it does not prove
+  the session, the KYC state of an account or that the API sends a mail. `e2e-stack/specs/passkey-kyc.spec.ts` runs the
+  page against the real API.
+- **The wallet KYC full-stack case writes the verified account itself.** `e2e-stack/specs/passkey-kyc.spec.ts` creates
+  the account whose mail the wallet enters with `createUser` (KYC level 50 and complete personal data written by SQL,
+  as the merge cases of `e2e-stack/specs/sell-swap.spec.ts` do), because no identification runs in the stack. A green
+  run proves the wallet page, the contact step, the merge mail with its `return-url`, the merge and the return through
+  the screens, the API and the database; it does not prove how that account reached its level.
+- **The wallet KYC full-stack cases after the identification plant the earlier steps, the two-factor log and the
+  answers.** The two-factor case and the last-step case of `e2e-stack/specs/passkey-kyc.spec.ts` write, on the
+  wallet's own DFX account, a placeholder mail, complete personal data, KYC level 30, a trade approval and completed
+  contact, personal, nationality and identification steps (as `e2e-stack/specs/kyc-continue-race.spec.ts` does). The
+  two-factor case then enters the code of the verification mail, read from its stored notification as
+  `e2e-stack/specs/account.spec.ts` reads it (the harness sends no mail out). The last-step case writes a strict
+  two-factor log (`kyc_log` `TfaLog`) for the IPs the API may see the browser by instead, and saves every answer of the
+  financial data but the change notice through the API's step URL. A green run proves the two-factor step inside the
+  wallet with the mail code up to the financial data, the change notice without a link, Back inside the steps, the
+  completed step and the return to the opening wallet page through the screens, the API and the database; it does not
+  prove the identification itself or that a mail reaches an inbox.
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,

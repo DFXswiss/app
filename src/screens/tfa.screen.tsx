@@ -37,7 +37,20 @@ const IOS_AUTHENTICATOR_URL = 'https://apps.apple.com/de/app/google-authenticato
 const ANDROID_AUTHENTICATOR_URL =
   'https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2';
 
-export default function TfaScreen(): JSX.Element {
+// The two-factor step inside the passkey wallet's KYC page /wallet/kyc (kyc.screen.tsx frames this screen there, as the
+// wallet frames the KYC flow): the KYC code comes from the flow, the screen sets no app layout and asks no sign-in of
+// the app, and a verified code hands back to the flow instead of going back in the browser. For a wallet account with a
+// mail address the DFX API sends a mail code (tfa.service.ts `setup`), which it logs as strict. The authenticator app
+// is the factor of staff accounts only; the wallet does not set it up and says so (WALLET_TFA_APP_HINT).
+export interface TfaWalletMode {
+  kycCode: string;
+  onDone: () => void;
+}
+
+export const WALLET_TFA_APP_HINT =
+  'This step needs an authenticator app, which the wallet does not set up. Your entries so far are saved.';
+
+export default function TfaScreen({ wallet }: { wallet?: TfaWalletMode } = {}): JSX.Element {
   const { translate, translateError } = useSettingsContext();
   const { setup2fa: kycSetup2fa, verify2fa: kycVerify2fa } = useKyc();
   const { setup2fa: authSetup2fa, verify2fa: authVerify2fa } = useAuth();
@@ -57,13 +70,18 @@ export default function TfaScreen(): JSX.Element {
   const params = new URLSearchParams(search);
   const urlCode = params.get('code');
   // kyc 2FA resolves its code from the url or the logged-in user's kyc hash (unchanged for edit-mail/kyc flows).
-  const kycCode = urlCode ?? user?.kyc.hash;
+  // In the wallet the flow names the code of its own account.
+  const kycCode = wallet ? wallet.kycCode : (urlCode ?? user?.kyc.hash);
   // Session mode (staff, reached from the support dashboard) is opt-in via an explicit navigation flag and uses
   // the bearer-based auth/2fa endpoints. Everything else stays on the kyc-code-based endpoints as before.
-  const isSessionMode = state?.sessionMode === true;
-  const tfaLevel: TfaLevel | undefined = state?.level;
+  const isSessionMode = !wallet && state?.sessionMode === true;
+  const tfaLevel: TfaLevel | undefined = wallet ? undefined : state?.level;
 
-  useUserGuard('/login', isSessionMode || !kycCode);
+  useUserGuard('/login', !wallet && (isSessionMode || !kycCode));
+
+  // A merged account leaves for its master code in the app; in the wallet the flow's next request ends the merged-away
+  // session itself (kyc.screen.tsx), so the screen only shows the error.
+  const mergedHandled = (e: ApiError): boolean => !wallet && handleMergedError(e);
 
   useEffect(() => {
     // Local per-run flag, not a ref: a ref shared across effect re-runs would be reset to
@@ -79,7 +97,7 @@ export default function TfaScreen(): JSX.Element {
         })
         .catch((error: ApiError) => {
           if (cancelled) return;
-          if (handleMergedError(error)) return;
+          if (mergedHandled(error)) return;
           if (error.message !== '2FA already set up') {
             setError(error.message ?? 'Unknown error');
           }
@@ -113,9 +131,9 @@ export default function TfaScreen(): JSX.Element {
     setIsSubmitting(true);
 
     (isSessionMode ? authVerify2fa(data.token) : kycVerify2fa(kycCode as string, data.token))
-      .then(() => goBack())
+      .then(() => (wallet ? wallet.onDone() : goBack()))
       .catch((e: ApiError) => {
-        if (handleMergedError(e)) return;
+        if (mergedHandled(e)) return;
         if (e.statusCode === 403) {
           setTokenInvalid(true);
         } else {
@@ -125,12 +143,19 @@ export default function TfaScreen(): JSX.Element {
       .finally(() => setIsSubmitting(false));
   }
 
-  useLayoutOptions({ title: translate('screens/2fa', '2FA') });
+  useLayoutOptions({ title: translate('screens/2fa', '2FA') }, !wallet);
+
+  // In the wallet only the mail code is offered; an authenticator app (new or already set up) is a factor of staff.
+  const walletAppFactor = wallet !== undefined && !isLoading && !error && setupInfo?.type !== TfaType.MAIL;
 
   return (
     <>
       {isLoading ? (
         <StyledLoadingSpinner size={SpinnerSize.LG} />
+      ) : walletAppFactor ? (
+        <p role="alert" className="w-full text-left text-dfxGray-700" data-testid="wallet-tfa-app">
+          {translate('screens/2fa', WALLET_TFA_APP_HINT)}
+        </p>
       ) : (
         <Form
           control={control}
