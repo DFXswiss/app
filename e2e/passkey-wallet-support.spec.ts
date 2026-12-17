@@ -198,7 +198,7 @@ test.describe('Passkey wallet support', () => {
     await shot(page, 'passkey-support-settings.png');
   });
 
-  test('shows the list while it loads, without tickets and when it failed', async ({ page }) => {
+  test('shows the list while it loads', async ({ page }) => {
     await openWallet(page, { mail: 'name@example.com', tickets: 'hold' });
     const support = await openSupport(page);
     await expect(support.getByRole('status', { name: 'Loading tickets' })).toBeVisible();

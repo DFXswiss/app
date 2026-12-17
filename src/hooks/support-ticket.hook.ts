@@ -54,6 +54,18 @@ export async function supportAttachments(files: File[]): Promise<Attachments> {
   return { accepted, refused: accepted.length < files.length };
 }
 
+// The DFX API refused a message that joins the ticket the chat context holds. The SDK keeps that message in the
+// ticket, marked as not sent; its chat sends it again with Try again (retryMessage).
+export class HeldTicketNotSent extends Error {
+  constructor(
+    readonly uid: string,
+    readonly cause: unknown,
+  ) {
+    super('The message was not sent; it waits in its ticket.');
+    this.name = 'HeldTicketNotSent';
+  }
+}
+
 export interface SupportTicket {
   // Creates the ticket (or adds to the one the DFX API joins) with its first message and the file, which goes as a
   // data URL with its name. `accountTickets`: the tickets the caller loaded for the signed-in account, if it did.
@@ -92,7 +104,14 @@ export function useSupportTicket(): SupportTicket {
       accountTickets !== undefined &&
       !request.transaction &&
       ticketJoinedBy(accountTickets, request.type, request.reason)?.uid === supportIssue.uid;
-    if (joinsHeld) return createSupportIssue(withFile, file);
+    if (joinsHeld) {
+      const held = supportIssue.uid;
+      // A refusal leaves the message in the held ticket, marked as not sent with its Try again: sending it anew from
+      // the form would send it twice, so the caller learns which chat holds it.
+      return createSupportIssue(withFile, file).catch((error: unknown) => {
+        throw new HeldTicketNotSent(held, error);
+      });
+    }
     return (await createIssue(withFile)).uid;
   }
 

@@ -370,6 +370,37 @@ describe('a new ticket (/wallet/support/new)', () => {
     ]);
   });
 
+  // A refused message that joined the held ticket stays there as not sent (the SDK's createSupportIssue): the form opens
+  // that chat, whose Try again sends it, instead of a second send from the form that would send it twice.
+  it('opens the chat of the held ticket when a message that joins it is refused', async () => {
+    const held = ticket({ uid: 'g', type: 'GenericIssue' });
+    mockChat.supportIssue = held;
+    mockChat.tickets = [held];
+    mockChat.createSupportIssue = jest.fn().mockRejectedValue(new Error('500'));
+    const given = await show('support-new');
+    fireEvent.change(textarea(), { target: { value: 'Refused' } });
+    await click('Send');
+    await waitFor(() => expect(given.replace).toHaveBeenCalledWith('support-ticket', true));
+    expect(chosenTicket('account-1')).toEqual({ uid: 'g', sent: false });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(mockChat.createSupportIssue).toHaveBeenCalledTimes(1);
+  });
+
+  it('changes nothing on a refusal of the held ticket after the page was left', async () => {
+    const held = ticket({ uid: 'g', type: 'GenericIssue' });
+    mockChat.supportIssue = held;
+    mockChat.tickets = [held];
+    const created = deferred<string>();
+    mockChat.createSupportIssue = jest.fn(() => created.promise);
+    const given = await show('support-new');
+    fireEvent.change(textarea(), { target: { value: 'Late' } });
+    await click('Send');
+    view.unmount();
+    await act(async () => created.reject(new Error('late')));
+    expect(given.replace).not.toHaveBeenCalled();
+    expect(chosenTicket('account-1')).toBeUndefined();
+  });
+
   it('takes no list that arrives after the page was left', async () => {
     const load = deferred();
     mockChat.loadTickets = jest.fn(() => load.promise);

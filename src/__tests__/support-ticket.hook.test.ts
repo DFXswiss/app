@@ -4,6 +4,7 @@
 
 import { act, renderHook } from '@testing-library/react';
 import {
+  HeldTicketNotSent,
   SUPPORT_FILE_ACCEPT,
   SUPPORT_MESSAGE_MAX_LENGTH,
   isClosedTicket,
@@ -189,6 +190,19 @@ describe('support ticket logic', () => {
     ).resolves.toBe('other');
     expect(mockContextCreate).toHaveBeenCalledTimes(1);
     expect(mockCreateSupportIssue).toHaveBeenCalledTimes(5);
+  });
+
+  it('names the held ticket when a message that joins it is refused, since the message waits there', async () => {
+    mockHeld = ticket({ uid: 'held', type: 'GenericIssue', reason: 'Other' });
+    const refusal = new Error('500');
+    mockContextCreate.mockRejectedValue(refusal);
+    const { result } = renderHook(() => useSupportTicket());
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const generic = { reason: 'Other', name: 'x', message: 'y', type: 'GenericIssue' } as any;
+    const failure = await result.current.createTicket(generic, undefined, [mockHeld]).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(HeldTicketNotSent);
+    expect(failure).toMatchObject({ uid: 'held', cause: refusal, name: 'HeldTicketNotSent' });
+    expect(mockCreateSupportIssue).not.toHaveBeenCalled();
   });
 
   it('hands a refusal of the DFX API on', async () => {
