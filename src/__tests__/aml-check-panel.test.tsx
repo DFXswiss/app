@@ -1002,14 +1002,11 @@ describe('AmlCheckPendingPanel Scorechain acknowledgement row', () => {
     ['ScorechainHighRisk', ['ScorechainHighRisk']],
     ['NameCheckWithBirthday', []],
     ['NameCheckWithoutKYC', []],
-  ])(
-    'shows no name-check hint for the comment %s',
-    (comment, amlHolds) => {
-      renderPanel({ transactions: [held(comment, ...amlHolds)] });
+  ])('shows no name-check hint for the comment %s', (comment, amlHolds) => {
+    renderPanel({ transactions: [held(comment, ...amlHolds)] });
 
-      expect(screen.queryByText(NAME_CHECK_UNAVAILABLE_HINT)).not.toBeInTheDocument();
-    },
-  );
+    expect(screen.queryByText(NAME_CHECK_UNAVAILABLE_HINT)).not.toBeInTheDocument();
+  });
 
   it('words the name-check hint so that it is not read as a sanction finding', () => {
     expect(NAME_CHECK_UNAVAILABLE_HINT).toBe(
@@ -1077,7 +1074,9 @@ describe('AmlCheckPendingPanel monthly limit acknowledgement row', () => {
 
   it('offers the row when MonthlyLimitReached is one of several holds', () => {
     renderPanel({
-      transactions: [held('OtherError; MonthlyLimitReached ;NameCheckUnavailable', 'MonthlyLimitReached', 'NameCheckUnavailable')],
+      transactions: [
+        held('OtherError; MonthlyLimitReached ;NameCheckUnavailable', 'MonthlyLimitReached', 'NameCheckUnavailable'),
+      ],
     });
 
     expect(mockMonthlyLimitClearRow).toHaveBeenCalledWith({
@@ -1089,17 +1088,22 @@ describe('AmlCheckPendingPanel monthly limit acknowledgement row', () => {
 
   it('hides the row when the transaction has neither a BuyCrypto nor a BuyFiat id', () => {
     renderPanel({
-      transactions: [{ ...held('MonthlyLimitReached', 'MonthlyLimitReached'), buyCryptoId: undefined, buyFiatId: undefined }],
+      transactions: [
+        { ...held('MonthlyLimitReached', 'MonthlyLimitReached'), buyCryptoId: undefined, buyFiatId: undefined },
+      ],
     });
 
     expect(mockMonthlyLimitClearRow).not.toHaveBeenCalled();
   });
 
-  it.each<TransactionAmlHold>(['ScorechainHighRisk', 'InvalidKycStatusRefUser'])('hides the row for the hold %s', (hold) => {
-    renderPanel({ transactions: [held(hold, hold)] });
+  it.each<TransactionAmlHold>(['ScorechainHighRisk', 'InvalidKycStatusRefUser'])(
+    'hides the row for the hold %s',
+    (hold) => {
+      renderPanel({ transactions: [held(hold, hold)] });
 
-    expect(mockMonthlyLimitClearRow).not.toHaveBeenCalled();
-  });
+      expect(mockMonthlyLimitClearRow).not.toHaveBeenCalled();
+    },
+  );
 
   it('prefers buyCrypto when both ids are set', () => {
     renderPanel({
@@ -1152,7 +1156,8 @@ describe('AmlCheckPendingPanel monthly limit acknowledgement row', () => {
 
 // The holds come from the API's typed list only; the comment is shown, never parsed.
 describe('AmlCheckPendingPanel AML holds from the API', () => {
-  const allHolds = 'ScorechainHighRisk;ScorechainUnavailable;MonthlyLimitReached;NameCheckUnavailable;InvalidKycStatusRefUser';
+  const allHolds =
+    'ScorechainHighRisk;ScorechainUnavailable;MonthlyLimitReached;NameCheckUnavailable;InvalidKycStatusRefUser';
 
   beforeEach(() => {
     mockAuth.session = { role: 'Compliance' };
