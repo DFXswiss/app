@@ -1315,6 +1315,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   its trade approval or its trade history (they are written), the other refusals of `POST /v1/recommendation` (Jest shows
   each known message), the invitation mail, the page while the DFX API does not answer, or the page with the switch
   `walletReferral` off (the harness builds with every switch on; Jest covers that position).
+- **`e2e-stack/specs/account.spec.ts`: the recommendations of `/account`; the recommender and the request are starting
+  rows.** The case writes a verified account with a ref code of the run and a trade approval but no trade volume, opens
+  `/account` with its session, and sees the refusal of Create Invitation for the missing trade history in the dialog
+  only, with no row stored. Then it writes `buyVolume`, sends two customers' requests through the real
+  `PUT /v2/kyc/data/recommendation/:id`, and Confirm, Reject and a new invitation run on the screen; their outcome is read
+  on the screen and in the `recommendation` table. A green run does not prove how an account reaches KYC level 50, its
+  trade approval or its trade history (they are written), that every request and Create Invitation wait while one
+  request is answered (`recommendations-section.test.tsx` shows it), the other refusals of `POST /v1/recommendation`,
+  or the invitation mail.
 - **`e2e-stack/specs/passkey-fiat-balances.spec.ts`: the link case accepts notSynced or the balances; skipped while
   wallet-api does not offer them.**
   The cases register a new passkey wallet through the screen and plant nothing. The first two run on the local build:
