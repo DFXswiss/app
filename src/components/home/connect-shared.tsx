@@ -33,6 +33,8 @@ export interface ConnectProps {
   onLogin: () => void;
   onCancel: () => void;
   onSwitch: (wallet: WalletType) => void;
+  // The passkey sign-in starts its prompt at once (ConnectPasskey), for a sign-in a page of LOGIN_RETURN_PATHS asked for.
+  autoLogin?: boolean;
 }
 
 export interface ConnectContentProps {

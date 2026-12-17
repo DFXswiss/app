@@ -250,7 +250,14 @@ function HomeScreenContent(): JSX.Element {
 
   // tile handling
   function handleNext(tile: Tile) {
-    if (isWallet(tile)) {
+    if (tile.link && tile.walletType === WalletType.PASSKEY && loginReturnPath(redirectPath)) {
+      // A page of LOGIN_RETURN_PATHS asked for this sign-in: the passkey signs in here and its prompt opens at once
+      // (autoLogin), instead of the link to the wallet's own login card; the wallet then signs in to DFX and returns to
+      // that page (passkey-desk.tsx).
+      const wallet = { type: WalletType.PASSKEY };
+      connectToRef.current = wallet;
+      setConnectTo(wallet);
+    } else if (isWallet(tile)) {
       const wallet = getWallet(tile, appParams);
       connectToRef.current = wallet;
       setConnectTo(wallet);
@@ -374,6 +381,7 @@ function HomeScreenContent(): JSX.Element {
         wallet={connectTo.type}
         blockchain={selectedBlockchain}
         isConnect={specialMode === SpecialMode.CONNECT}
+        autoLogin={!walletOnly && connectTo.type === WalletType.PASSKEY && loginReturnPath(redirectPath) != null}
         onLogin={() => setLoginSuccessful(true)}
         onCancel={() => (walletOnly ? restartWallet() : setConnectTo(undefined))}
         // A wallet page keeps the passkey wallet: it never switches to a sign-in of the main app.

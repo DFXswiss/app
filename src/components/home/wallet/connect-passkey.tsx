@@ -239,7 +239,7 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 export default function ConnectPasskey(
   props: ConnectProps & { invitation?: boolean; invite?: string; trade?: WalletTradeSlot },
 ): JSX.Element {
-  const { onCancel, scrollRef, invitation, invite, trade } = props;
+  const { onCancel, scrollRef, invitation, invite, trade, autoLogin } = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
@@ -1094,6 +1094,20 @@ export default function ConnectPasskey(
       </PasskeyFlowFrame>
     );
   }
+
+  // `autoLogin`: the visitor chose Passkey on /login for a page that asked for a sign-in (LOGIN_RETURN_PATHS). That click
+  // is the choice of this login, so the passkey prompt opens at once, once, as Log in would: no login card and no second
+  // click. Only when the login card itself would show (the check of a kept session is over, the platform is ready, no
+  // e-mail account of this tab and no offline view wait); every other view stays as it is. A dismissed or failed prompt
+  // ends on its usual card, whose buttons start it again.
+  const autoLoginRef = useRef(autoLogin === true);
+  useEffect(() => {
+    if (!autoLoginRef.current || open || busy || restoring || passwordBusy || view !== 'idle') return;
+    if (passkeyPlatformView(report) !== 'ready' || offlineDisplay) return;
+    if (emailOffered && !emailLockLeft && lastEmailAccountOfTab() !== undefined) return;
+    autoLoginRef.current = false;
+    startLogin();
+  }, [open, busy, restoring, passwordBusy, view, report, offlineDisplay, emailOffered, emailLockLeft]);
 
   // /wallet/tx/:txid: after a reload the kept session (or the login above) opens first, then the same URL shows the
   // entry. With the merged history (walletBusinessHistory) the id is wallet-api's history entry id; otherwise it is the

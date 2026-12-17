@@ -129,6 +129,7 @@ jest.mock('../components/home/connect-wrapper', () => ({
     onLogin: () => void;
     onCancel: () => void;
     onSwitch: (type: string) => void;
+    autoLogin?: boolean;
   }) => {
     const mounted = jest.requireActual<typeof import('react')>('react').useRef(false);
     if (!mounted.current) {
@@ -146,6 +147,7 @@ jest.mock('../components/home/connect-wrapper', () => ({
         <span>{`wallet:${props.wallet}`}</span>
         <span>{`chain:${chain}`}</span>
         <span>{`connect:${props.isConnect ? 'yes' : 'no'}`}</span>
+        <span>{`auto:${props.autoLogin ? 'yes' : 'no'}`}</span>
         <button type="button" onClick={props.onLogin}>
           complete-login
         </button>
@@ -673,6 +675,54 @@ describe('HomeScreen', () => {
 
       expect(mockSetRedirectPath).not.toHaveBeenCalled();
       expect(navigatedTo()).toEqual(['/']);
+    });
+
+    // The owner's flow: Passkey on /login signs in here with its prompt at once (autoLogin), no link to /wallet.
+    it('signs in with the passkey in place and opens its prompt at once while the target waits', () => {
+      const login = FeatureTree.find((candidate) => candidate.id === 'login');
+      if (login == null) throw new Error('real login page missing');
+      mockState.pages.login = login as unknown as TestPage;
+      mockState.appParams = {};
+      mockState.redirectPath = PAGE;
+
+      setup('/login', true);
+      fireEvent.click(screen.getByRole('button', { name: 'Passkey' }));
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
+      expect(screen.getByText('auto:yes')).toBeInTheDocument();
+
+      // Back leaves the passkey sign-in for the choice of methods, the target stays
+      pressBack();
+      expect(screen.getByRole('button', { name: 'Passkey' })).toBeInTheDocument();
+      expect(mockSetRedirectPath).not.toHaveBeenCalled();
+    });
+
+    it('signs in with the DFX Bitcoin Wallet of the wallet choice in place too', () => {
+      const login = FeatureTree.find((candidate) => candidate.id === 'login');
+      const wallets = FeatureTree.find((candidate) => candidate.id === 'wallets');
+      const hardwareWallets = FeatureTree.find((candidate) => candidate.id === 'hw-wallets');
+      if (login == null || wallets == null || hardwareWallets == null) throw new Error('real pages missing');
+      mockState.pages.login = login as unknown as TestPage;
+      mockState.pages.wallets = wallets as unknown as TestPage;
+      mockState.pages['hw-wallets'] = hardwareWallets as unknown as TestPage;
+      mockState.appParams = {};
+      mockState.redirectPath = PAGE;
+
+      setup('/login', true);
+      fireEvent.click(screen.getByRole('button', { name: 'Crypto wallet' }));
+      fireEvent.click(screen.getByRole('button', { name: 'DFX Bitcoin Wallet' }));
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(screen.getByText('auto:yes')).toBeInTheDocument();
+    });
+
+    it('keeps other wallet sign-ins without the passkey prompt', () => {
+      signedIn();
+      mockState.isLoggedIn = false;
+      setup('/login');
+      clickImage(document.body, 'lw.jpg');
+      expect(screen.getByText('auto:no')).toBeInTheDocument();
     });
 
     it('shows every sign-in method of the real login page while the target waits', () => {
