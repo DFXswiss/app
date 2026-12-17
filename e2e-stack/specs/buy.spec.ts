@@ -256,8 +256,6 @@ async function openQuoteCapableBuy(page: Page, tag: string) {
   return user;
 }
 
-
-
 /** Capture the successful PUT /v1/buy/paymentInfos response for one exact request. */
 function attachPaymentInfoCapture(
   page: Page,
@@ -781,11 +779,7 @@ test.describe('Buy flow', () => {
       { timeout: 45000 },
     );
 
-    await gotoWithSession(
-      page,
-      '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum',
-      user.jwt,
-    );
+    await gotoWithSession(page, '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum', user.jwt);
     const [activeUserResponse, rejectedResponse] = await Promise.all([
       activeUserResponsePromise,
       rejectedResponsePromise,
@@ -817,7 +811,10 @@ test.describe('Buy flow', () => {
 
     // createUser always sets a mail, so ContactData is complete and /link reaches the no-match result.
     await expect(page.getByText('No matching account was found.', { exact: true })).toBeVisible({ timeout: 20000 });
-    await page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: /^Back$/ }).click();
+    await page
+      .getByRole('button', { name: 'Back', exact: true })
+      .filter({ hasText: /^Back$/ })
+      .click();
 
     await page.waitForURL((url) => normPath(url.pathname) === '/buy', { timeout: 15000 });
     await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
@@ -851,11 +848,7 @@ test.describe('Buy flow', () => {
       { timeout: 45000 },
     );
 
-    await gotoWithSession(
-      page,
-      '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum',
-      user.jwt,
-    );
+    await gotoWithSession(page, '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum', user.jwt);
     const [activeUserResponse, rejectedResponse] = await Promise.all([
       activeUserResponsePromise,
       rejectedResponsePromise,
@@ -906,11 +899,7 @@ test.describe('Buy flow', () => {
       { timeout: 45000 },
     );
 
-    await gotoWithSession(
-      page,
-      '/buy?asset-in=CHF&asset-out=ETH&amount-in=300&blockchain=Ethereum',
-      user.jwt,
-    );
+    await gotoWithSession(page, '/buy?asset-in=CHF&asset-out=ETH&amount-in=300&blockchain=Ethereum', user.jwt);
     const [rejectedResponse, estimateResponse] = await Promise.all([rejectedResponsePromise, estimateResponsePromise]);
 
     // the account's quote stays refused
@@ -987,7 +976,7 @@ test.describe('Buy flow', () => {
     );
     await confirmBtn.click();
     const confirmResponse = await confirmResponsePromise;
-    expect(confirmResponse.status(), 'the UI\'s own confirm call must receive the real 409').toBe(409);
+    expect(confirmResponse.status(), "the UI's own confirm call must receive the real 409").toBe(409);
 
     await expect(page.getByText(/Nice! You are all set!/i)).toBeVisible({ timeout: 15000 });
   });
@@ -1101,10 +1090,10 @@ test.describe('Buy flow', () => {
     await expect(spendAmountInput(page)).toHaveValue('150');
 
     await expect
-      .poll(
-        () => capture.get()?.amount,
-        { timeout: 10000, message: 'PUT /buy/paymentInfos must quote the retyped amount' },
-      )
+      .poll(() => capture.get()?.amount, {
+        timeout: 10000,
+        message: 'PUT /buy/paymentInfos must quote the retyped amount',
+      })
       .toBeCloseTo(150, 2);
   });
 
@@ -1262,6 +1251,97 @@ test.describe('Buy flow', () => {
       expect(stripIban(await ibanCell.innerText())).toContain(stripIban(apiBuy.iban).slice(0, 8));
     }
     await expect(page.getByRole('button', { name: /Click here once you have issued the transfer/i })).toBeVisible();
+  });
+
+  // =========================================================================
+  // Personal IBAN offer and collection account follow the API (GET /fiat personalIbanAvailable, /v2/user
+  // capabilities.canRequestPersonalIban, quote collectionAccount and collectionPaymentRequest)
+  // =========================================================================
+
+  test('/buy/info: a personal IBAN is requested exactly when GET /fiat flags the currency', async ({ page }) => {
+    test.setTimeout(90000);
+    const user = await createUser({ tag: 'buy-piban-fiat', kycLevel: 50, completePersonalData: true });
+    await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+    const fiats = await apiGet<(ApiFiat & { personalIbanAvailable?: unknown })[]>('fiat');
+    const chf = required(
+      fiats.find((fiat) => fiat.name === 'CHF'),
+      'CHF in GET /fiat',
+    );
+    expect(typeof chf.personalIbanAvailable, 'GET /fiat names personalIbanAvailable for every currency').toBe(
+      'boolean',
+    );
+    const requests: Record<string, unknown>[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/v1/buy/paymentInfos' && request.method() === 'PUT') {
+        requests.push(request.postDataJSON() as Record<string, unknown>);
+      }
+    });
+
+    await openScreen(page, '/buy', user.jwt);
+    await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum&personal-iban=frick');
+    await expect.poll(() => requests.length, { timeout: 45000 }).toBeGreaterThan(0);
+
+    for (const request of requests) {
+      expect(request.personalIbanProvider).toBe(chf.personalIbanAvailable === true ? 'Frick' : undefined);
+    }
+  });
+
+  test('/buy/info: the collection account shown is the one the quote names, with its own BIC', async ({ page }) => {
+    test.setTimeout(90000);
+    const user = await createUser({ tag: 'buy-collection', kycLevel: 50, completePersonalData: true });
+    await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+    const capture = attachPaymentInfoCapture(page, chfEthQuoteRequest(100));
+
+    await openScreen(page, '/buy', user.jwt);
+    await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum&personal-iban=frick');
+    const state = await waitForQuoteUi(page, 45000);
+    expect(state, `expected Payment Information for CHF/ETH/100 with kycLevel 50 (got ${state})`).toBe('payment');
+
+    const quote = required(capture.get(), 'the PUT /buy/paymentInfos answer') as PaymentInfoPayload & {
+      bic?: string;
+      isPersonalIban?: boolean;
+      collectionAccount?: { iban: string; bic: string };
+    };
+    const toggle = page.getByRole('button', { name: 'Show collection IBAN' });
+    if (!quote.collectionAccount) {
+      // The API offers no alternative account for this quote: the screen offers none either.
+      await expect(toggle).toHaveCount(0);
+      return;
+    }
+
+    // The API names a collection account only next to a personal IBAN; the screen shows exactly that account.
+    expect(quote.isPersonalIban).toBe(true);
+    await toggle.click();
+    await expect
+      .poll(async () => stripIban(await dataTableValue(page, 'IBAN').innerText()))
+      .toContain(stripIban(quote.collectionAccount.iban));
+    await expect(dataTableValue(page, 'BIC')).toContainText(quote.collectionAccount.bic);
+  });
+
+  test('/buy: the API decides who may hold a personal IBAN, and only such an account gets the automatic Frick default', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const allowed = await createUser({ tag: 'buy-piban-cap50', kycLevel: 50, completePersonalData: true });
+    const denied = await createUser({ tag: 'buy-piban-cap30', kycLevel: 30, completePersonalData: true });
+    const capabilityOf = async (jwt: string) =>
+      (await apiGet<{ capabilities?: { canRequestPersonalIban?: unknown } }>('user', { jwt, version: 'v2' }))
+        .capabilities?.canRequestPersonalIban;
+    expect(await capabilityOf(allowed.jwt)).toBe(true);
+    expect(await capabilityOf(denied.jwt)).toBe(false);
+
+    // Without a selector and without a capability the screen never asks for a personal IBAN on its own.
+    const requests: Record<string, unknown>[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/v1/buy/paymentInfos' && request.method() === 'PUT') {
+        requests.push(request.postDataJSON() as Record<string, unknown>);
+      }
+    });
+    await openScreen(page, '/buy', denied.jwt);
+    await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum');
+    await expect.poll(() => requests.length, { timeout: 45000 }).toBeGreaterThan(0);
+    for (const request of requests) expect(request).not.toHaveProperty('personalIbanProvider');
+    await expect(page.getByRole('button', { name: 'Show Bank Frick IBAN' })).toHaveCount(0);
   });
 
   // =========================================================================

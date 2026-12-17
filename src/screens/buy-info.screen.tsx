@@ -198,7 +198,7 @@ export default function BuyInfoScreen(): JSX.Element {
   const shouldWaitForApplicableExplicitCustomer =
     hasApplicableExplicitPersonalIbanRequest && (!isWalletInitialized || !hasAuthenticatedCustomer);
   // The row list only matters for the automatic Frick-default branch (no explicit override or
-  // URL/widget selector, eligible currency, KYC permits Frick or is still loading, not already
+  // URL/widget selector, eligible currency, the API allows a personal IBAN or the user is still loading, not already
   // retried this generation) - gating any other request would delay an unrelated quote.
   // The row list decides the default provider, so the first quote must not race it; a failed load
   // resolves the gate immediately via the empty list from the usePersonalIbanRows hook.

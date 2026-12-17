@@ -548,7 +548,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   // Explicit decision tree, no ?? cascade:
   // 1) an explicit toggle-button choice always wins;
   // 2) an explicit URL/widget selector is untouched, existing logic applies as before;
-  // 3) otherwise, an existing Yapeal holder with KYC >= 50 gets the new Bank Frick IBAN by
+  // 3) otherwise, an existing Yapeal holder the API allows a personal IBAN (canRequestPersonalIban) gets the new Bank Frick IBAN by
   //    default (unless that default already failed KYC once this generation);
   // 4) otherwise no selector is sent - the server defaults to the customer's existing Yapeal row.
   const effectiveProvider = deriveEffectivePersonalIbanProvider({
@@ -655,7 +655,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   const shouldWaitForApplicableExplicitCustomer =
     hasApplicableExplicitPersonalIbanRequest && (!isWalletInitialized || !hasAuthenticatedCustomer);
   // The row list only matters for the automatic Frick-default branch (no explicit override or
-  // URL/widget selector, eligible currency, KYC permits Frick or is still loading, not already
+  // URL/widget selector, eligible currency, the API allows a personal IBAN or the user is still loading, not already
   // retried this generation) - gating any other request would delay an unrelated quote.
   // The row list decides the default provider, so the first quote must not race it; a failed load
   // resolves the gate immediately via the empty list from the usePersonalIbanRows hook.
@@ -840,7 +840,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
           return;
         }
 
-        // The client snapshot allowed the automatic Frick default (KYC >= 50), but the
+        // The client snapshot allowed the automatic Frick default (canRequestPersonalIban), but the
         // authoritative server-side check rejected it with KycRequired. Do not show the blocking
         // KYC screen for a choice the customer never made themselves: retry without a selector
         // (the server re-derives the existing Yapeal IBAN) and keep a permanently visible hint.
