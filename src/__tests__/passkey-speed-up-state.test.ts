@@ -4,13 +4,10 @@ import {
   PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
   PASSKEY_ERROR_SPEED_UP_ANCESTRY,
   PASSKEY_ERROR_SPEED_UP_CHAIN,
-  PASSKEY_ERROR_SPEED_UP_FUNDS,
-  PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
   PASSKEY_ERROR_SPEED_UP_NOT_FOUND,
   PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
   PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD,
-  PASSKEY_ERROR_SPEED_UP_TOO_SMALL,
 } from '../components/home/wallet/passkey-error-text';
 import {
   childOf,
@@ -175,9 +172,6 @@ describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
   it('names a reason only where it helps the customer', () => {
     setSpeedUp(true);
     const text = (reason: string) => speedUpReasonText({ possible: false, reason });
-    expect(text('SpeedUpSendsEverything')).toBe(PASSKEY_ERROR_SPEED_UP_NO_FUNDS);
-    expect(text('InsufficientFunds')).toBe(PASSKEY_ERROR_SPEED_UP_FUNDS);
-    expect(text('OutputBelowCost')).toBe(PASSKEY_ERROR_SPEED_UP_TOO_SMALL);
     expect(text('TooManyUnconfirmedAncestors')).toBe(PASSKEY_ERROR_SPEED_UP_CHAIN);
     expect(text('PaymentNotReplaceable')).toBe(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE);
     expect(text('PaymentSpentOnward')).toBe(PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD);
@@ -205,13 +199,13 @@ describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
     }
     expect(speedUpReasonText({ possible: false })).toBe(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE);
     expect(speedUpReasonText({ possible: false, reason: 7 } as never)).toBe(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE);
-    expect(speedUpReasonText({ possible: true, reason: 'OutputBelowCost' })).toBeUndefined();
+    expect(speedUpReasonText({ possible: true, reason: 'PaymentSpentOnward' })).toBeUndefined();
     expect(speedUpReasonText(undefined)).toBeUndefined();
     // wallet-api may send `speedUp: null`: no reason, no offer, no failure.
     expect(speedUpReasonText(null)).toBeUndefined();
     expect(offersSpeedUp(null)).toBe(false);
     setSpeedUp(false);
-    expect(text('OutputBelowCost')).toBeUndefined();
+    expect(text('PaymentSpentOnward')).toBeUndefined();
     expect(text('Brand new')).toBeUndefined();
     expect(speedUpReasonText({ possible: false })).toBeUndefined();
   });
@@ -238,10 +232,13 @@ describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
       'OutputAlreadySpent',
       'ParentReplaced',
       'AncestryUnknown',
-      // DFXswiss/wallet-api#204: an incoming or self row whose unconfirmed
-      // ancestors exceed the limits even for the smallest child, after OutputAlreadySpent and before AncestryUnknown.
+      // DFXswiss/wallet-api#204: an incoming or self row whose unconfirmed ancestors exceed the limits even for the
+      // smallest child, after OutputAlreadySpent and before AncestryUnknown.
       'TooManyUnconfirmedAncestors',
     ];
+    // No sentence for a reason no row carries (the refusals of a prepare's plan, SpeedUpSendsEverything,
+    // InsufficientFunds and OutputBelowCost, come only from the routes).
+    expect(new Set([...Object.keys(SPEED_UP_REASON_TEXTS), ...SPEED_UP_REASONS_SHOWN])).toEqual(new Set(rowReasons));
     const unknown = rowReasons.filter(
       (reason) =>
         !SPEED_UP_REASONS_SHOWN.includes(reason) &&

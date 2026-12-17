@@ -4,10 +4,11 @@
 // Transcribed from DFXswiss/wallet-api, file by file:
 // - develop at b1b46a302036eb412998e438fd4561fa9b2e6dc7: src/bitcoin/bitcoin-speed-up.ts (minimumSpeedUpRate,
 //   planSpeedUp, childInputs, planChildPaysForParent), src/bitcoin/package-fee.ts (packageFeeDeficit, the ancestor
-//   limits), src/bitcoin/fee-estimates.ts (feeForVsize, feeRateOf), src/bitcoin/coin-selection.ts (estimateVsize,
+//   limits), src/bitcoin/fee-estimates.ts (feeForVsize, feeRateOf, feeRateSteps, isValidFeeRate,
+//   customFeeRateLimits), src/bitcoin/coin-selection.ts (estimateVsize,
 //   MAX_INPUTS), src/bitcoin/bitcoin-limits.ts (MAX_PREVIOUS_TRANSACTIONS_BYTES) and the answers of prepareSpeedUp and
-//   prepareChildPaysForParent in src/bitcoin/bitcoin-send.service.ts (the child's route refuses `unknownParents` with
-//   AncestryUnknown before it plans);
+//   prepareChildPaysForParent in src/bitcoin/bitcoin-send.service.ts (speedUpRate before either plan; the child's route
+//   refuses `unknownParents` with AncestryUnknown before it plans);
 // - DFXswiss/wallet-api#204 at 8b89bda5920da39b0e55456217a95d36ab027d2c: src/bitcoin/bitcoin-speed-up.ts
 //   (assertAncestorLimits, assertAncestryKnown, AncestorPackage with its order by ancestor score and txid, planSpeedUp
 //   with lowestAcceptedRate, planCoins, ownRateAbove, planChildPaysForParent), src/bitcoin/fee-estimates.ts
@@ -44,10 +45,22 @@ export type Live = {
   ancestors?: Ancestor[];
 };
 
-/** An incoming payment: its txid, it and its unconfirmed ancestors, and the wallet's free outputs of it. */
-export type Parent = { txid: string; ancestors: Ancestor[]; outputs: number[] };
+/**
+ * An incoming payment: its txid, it and its unconfirmed ancestors, the wallet's free outputs of it, and the bytes of its
+ * raw transaction (the PSBT carries it once per input; {@link PREVIOUS_BYTES} unless named).
+ */
+export type Parent = { txid: string; ancestors: Ancestor[]; outputs: number[]; bytes?: number };
 
-export type Refused = { refused: string; min?: number };
+/**
+ * The stored fee estimates a prepare reads (`fast`, `normal`, `slow` in sat/vB, multiples of 0.1 from 0.1, as
+ * wallet-api's `roundUpRate` stores them) and whether its feature `nextBlockFee` widens the bounds of a rate (`wide`).
+ */
+export type Estimates = { fast: number; normal: number; slow: number; wide?: boolean };
+
+/** The estimates of a modelled state unless it names its own: a quiet network, `nextBlockFee` off. */
+export const ESTIMATES: Estimates = { fast: 10, normal: 5, slow: 1 };
+
+export type Refused = { refused: string; min?: number; max?: number };
 export type Figures = Record<string, unknown>;
 
 export const DUST = 294;
@@ -59,6 +72,58 @@ export const MAX_PREVIOUS_TRANSACTIONS_BYTES = 600_000;
 export const PREVIOUS_BYTES = 113;
 const INPUT_VBYTES = 68;
 const P2WPKH_SCRIPT_LENGTH = 22;
+
+/** The bounds of a rate in sat/vB (fee-estimates.ts): the relay minimum and the bound of `feeRateSatPerVb` itself. */
+export const MIN_RELAY_RATE = 0.1;
+export const MAX_FEE_RATE = 1000;
+const CUSTOM_FEE_RATE_FAST_MULTIPLE = 5;
+const CUSTOM_FEE_RATE_MAX_FLOOR = 10;
+
+/**
+ * feeRateSteps: the rate in steps of 0.1 sat/vB, or undefined for anything that is no finite number or no whole multiple
+ * of the step (within float precision, as wallet-api compares it).
+ */
+export function feeRateSteps(rate: unknown): number | undefined {
+  if (typeof rate !== 'number' || !Number.isFinite(rate)) return undefined;
+  const steps = Math.round(rate * 10);
+  return Math.abs(rate * 10 - steps) < 1e-6 && Number.isSafeInteger(steps) ? steps : undefined;
+}
+
+/** isValidFeeRate: a multiple of 0.1 sat/vB from {@link MIN_RELAY_RATE} to {@link MAX_FEE_RATE}. */
+export function isValidFeeRate(rate: unknown): rate is number {
+  const steps = feeRateSteps(rate);
+  return steps !== undefined && steps >= MIN_RELAY_RATE * 10 && steps <= MAX_FEE_RATE * 10;
+}
+
+/**
+ * customFeeRateLimits: the bounds of a speed-up's rate, `feeRateLimits` of its answer and `custom` of `GET fees`: from
+ * the relay minimum to five times `fast` (at least 10, at most {@link MAX_FEE_RATE}), or to {@link MAX_FEE_RATE} while
+ * `nextBlockFee` is on.
+ */
+export function feeRateLimits(estimates: Estimates): { min: number; max: number } {
+  if (estimates.wide) return { min: MIN_RELAY_RATE, max: MAX_FEE_RATE };
+  const max = Math.min(
+    MAX_FEE_RATE,
+    Math.max(CUSTOM_FEE_RATE_MAX_FLOOR, CUSTOM_FEE_RATE_FAST_MULTIPLE * estimates.fast),
+  );
+  return { min: MIN_RELAY_RATE, max: Math.round(max * 10) / 10 };
+}
+
+/** `GET fees` of wallet-api for `estimates`: the three rates and the bounds of a custom rate. */
+export function feesOf(estimates: Estimates = ESTIMATES) {
+  const { fast, normal, slow } = estimates;
+  return { rates: { fast, normal, slow }, custom: feeRateLimits(estimates) };
+}
+
+/**
+ * speedUpRate: 400 FeeRateChoiceInvalid for a rate off the 0.1 grid or outside 0.1 to 1000 sat/vB, 422
+ * FeeRateOutOfRange with `min` and `max` for one outside the bounds; null for a rate both routes plan at.
+ */
+function rateRefusal(rate: number, limits: { min: number; max: number }): Refused | null {
+  if (!isValidFeeRate(rate)) return { refused: 'FeeRateChoiceInvalid' };
+  if (rate < limits.min || rate > limits.max) return { refused: 'FeeRateOutOfRange', ...limits };
+  return null;
+}
 
 /** feeForVsize: `ceil(rate × vsize)` with the rate in steps of 0.1 sat/vB (a rate between steps counts as the next). */
 export const feeFor = (vsize: number, rate: number): number => {
@@ -214,19 +279,27 @@ export function developReplacement(live: Live, rate: number): Figures | Refused 
   });
 }
 
-/** childInputs: the free outputs of the parent a child spends (every one: the tests' parents fit the PSBT bound). */
-const childVsize = (parent: Parent): number => vsizeOf(parent.outputs.length, 1);
+/**
+ * childInputs: the free outputs of the parent a child spends, as many of the largest as the PSBT bound holds copies of
+ * the parent (at most {@link MAX_INPUTS}); 422 PsbtTooLarge when not one fits.
+ */
+function childInputs(parent: Parent): number[] {
+  const fitting = Math.min(MAX_INPUTS, Math.floor(MAX_PREVIOUS_TRANSACTIONS_BYTES / (parent.bytes ?? PREVIOUS_BYTES)));
+  if (fitting === 0) throw new Refusal('PsbtTooLarge');
+  return [...parent.outputs].sort((a, b) => b - a).slice(0, fitting);
+}
 
 /** The answer of develop's prepareChildPaysForParent at `rate` for `parent`, or its refusal. */
 export function developChild(parent: Parent, rate: number): Figures | Refused {
   return refused(() => {
+    const inputs = childInputs(parent);
     const ancestors = mapOf(parent.ancestors);
     if (parent.ancestors.some((each) => each.unknownParents === true)) throw new Refusal('AncestryUnknown');
-    const vsize = childVsize(parent);
+    const vsize = vsizeOf(inputs.length, 1);
     const packageFee = packageFeeDeficit(ancestors, vsize, rate);
     if (packageFee.fee === 0) throw new Refusal('ParentFeeSufficient');
     const fee = feeFor(vsize, rate) + packageFee.fee;
-    const amount = sum(parent.outputs) - fee;
+    const amount = sum(inputs) - fee;
     if (amount < DUST) throw new Refusal('OutputBelowCost');
     const currentFee = sum(parent.ancestors.map((each) => each.fee ?? 0));
     const currentVsize = sum(parent.ancestors.map((each) => each.vsize));
@@ -340,8 +413,11 @@ function assertKnown(ancestors: Ancestor[]): void {
 const ownRateAbove = (fee: number, vsize: number, currentFee: number, currentVsize: number): boolean =>
   Math.floor((fee * 1000) / vsize) > Math.floor((currentFee * 1000) / currentVsize);
 
-/** The answer of #204's prepareSpeedUp at `rate` for `live` (the rates of a prepare up to `maxFeeRate`), or its refusal. */
-export function replacement204(live: Live, rate: number, maxFeeRate = 100): Figures | Refused {
+/**
+ * The answer of #204's prepareSpeedUp at `rate` for `live` (the search for `min` up to `maxFeeRate`, the highest rate of
+ * the bounds), or its refusal.
+ */
+export function replacement204(live: Live, rate: number, maxFeeRate: number): Figures | Refused {
   return refused(() => {
     const ancestors = mapOf(live.ancestors);
     if (exceedsLimits(ancestors, vsizeOf(live.inputs.length, 2))) throw new Refusal('TooManyUnconfirmedAncestors');
@@ -378,10 +454,11 @@ export function replacement204(live: Live, rate: number, maxFeeRate = 100): Figu
 /** The answer of #204's prepareChildPaysForParent at `rate` for `parent`, or its refusal. */
 export function child204(parent: Parent, rate: number): Figures | Refused {
   return refused(() => {
+    const inputs = childInputs(parent);
     const ancestors = mapOf(parent.ancestors);
     const own = ancestors.get(parent.txid);
     if (own === undefined) throw new Refusal('ParentConfirmed');
-    const vsize = childVsize(parent);
+    const vsize = vsizeOf(inputs.length, 1);
     if (exceedsLimits(ancestors, vsize)) throw new Refusal('TooManyUnconfirmedAncestors');
     assertKnown(parent.ancestors);
     const ofParent = new Map([...ancestors].filter(([txid]) => txid !== parent.txid));
@@ -392,7 +469,7 @@ export function child204(parent: Parent, rate: number): Figures | Refused {
     const packageFee =
       deficit.fee > 0 ? deficit : { ...deficit, fee: 1, ancestorVsize: pack.leastFee(vsize, rate).ancestorVsize };
     const fee = feeFor(vsize, rate) + packageFee.fee;
-    const amount = sum(parent.outputs) - fee;
+    const amount = sum(inputs) - fee;
     if (amount < DUST) throw new Refusal('OutputBelowCost');
     return {
       fee,
@@ -412,15 +489,18 @@ export function child204(parent: Parent, rate: number): Figures | Refused {
 // The guard of the mocked answers
 
 /**
- * How a mocked answer came about: the answer of wallet-api `api` (develop or #204) at `rate` for the state of a
- * replacement (`live`) or a child (`parent`), with `hypothetical` naming fields a later wallet-api might send and that
- * api does not (left out of the check); or no answer of wallet-api at all, on purpose (`why`).
+ * How a mocked answer or refusal came about: the answer of wallet-api `api` (develop or #204) at `rate` for the state of
+ * a replacement (`live`) or a child (`parent`) and the stored fee estimates (`fees`, {@link ESTIMATES} unless named),
+ * with `hypothetical` naming fields a later wallet-api might send and that api does not (left out of the check); or no
+ * answer of wallet-api at all, on purpose (`why`: a test of the app's defensive handling of an answer wallet-api cannot
+ * give).
  */
 export type Model =
   | {
       api: 'develop' | '204';
       rate: number;
       state: { kind: 'replacement'; live: Live } | { kind: 'child'; parent: Parent };
+      fees?: Estimates;
       hypothetical?: string[];
     }
   | { api: 'deliberate'; why: string };
@@ -443,7 +523,27 @@ export const FIGURES = [
   'amount',
   'packageFee',
   'packageFeeRate',
+  'feeRateLimits',
 ] as const;
+
+/**
+ * The codes only the rate check and the planners of the two prepare routes answer (`speedUpRate`, `planSpeedUp`,
+ * `childInputs`, `planChildPaysForParent`, the ancestor checks): a mocked refusal with one of them must name its model.
+ * Every other code comes from the route's guards and states (the payment, the parent, the sync, the budget), which the
+ * planners do not decide.
+ */
+export const PLANNED_CODES: ReadonlySet<string> = new Set([
+  'FeeRateChoiceInvalid',
+  'FeeRateOutOfRange',
+  'FeeRateTooLow',
+  'InsufficientFunds',
+  'SpeedUpSendsEverything',
+  'PsbtTooLarge',
+  'OutputBelowCost',
+  'ParentFeeSufficient',
+  'TooManyUnconfirmedAncestors',
+  'AncestryUnknown',
+]);
 
 export function figuresOf(prepare: Record<string, unknown>): Figures {
   return Object.fromEntries(FIGURES.filter((key) => key in prepare).map((key) => [key, prepare[key]]));
@@ -452,10 +552,37 @@ export function figuresOf(prepare: Record<string, unknown>): Figures {
 /** The answer of `model`'s wallet-api for its state at its rate. */
 export function expectedOf(model: Exclude<Model, { api: 'deliberate' }>): Figures | Refused {
   const { state, rate } = model;
-  if (state.kind === 'replacement') {
-    return model.api === 'develop' ? developReplacement(state.live, rate) : replacement204(state.live, rate);
+  const limits = feeRateLimits(model.fees ?? ESTIMATES);
+  const refusal = rateRefusal(rate, limits);
+  if (refusal) return refusal;
+  const answer =
+    state.kind === 'replacement'
+      ? model.api === 'develop'
+        ? developReplacement(state.live, rate)
+        : replacement204(state.live, rate, limits.max)
+      : model.api === 'develop'
+        ? developChild(state.parent, rate)
+        : child204(state.parent, rate);
+  return 'refused' in answer ? answer : { ...answer, feeRateLimits: limits };
+}
+
+/**
+ * The refusal of `model`'s wallet-api at its rate for its state: the HTTP status, the code and the fields it names
+ * (`min`, `max`); throws when that wallet-api answers with figures instead.
+ */
+export function refusalOf(model: Exclude<Model, { api: 'deliberate' }>): {
+  status: number;
+  code: string;
+  fields: { min?: number; max?: number };
+} {
+  const expected = expectedOf(model);
+  if (!('refused' in expected)) {
+    throw new Error(`wallet-api ${model.api} answers ${model.rate} sat/vB here with figures, no refusal`);
   }
-  return model.api === 'develop' ? developChild(state.parent, rate) : child204(state.parent, rate);
+  const { refused: code, ...fields } = expected as Refused;
+  const status =
+    code === 'FeeRateChoiceInvalid' ? 400 : code === 'SpeedUpNotPossible' || code === 'ParentConfirmed' ? 409 : 422;
+  return { status, code, fields };
 }
 
 const canonical = (value: unknown): string =>
@@ -493,7 +620,11 @@ function ancestorsFault(ancestors: Ancestor[]): string | null {
 }
 
 /** Why the guard cannot judge a state, or null: only what wallet-api's stores can hold is judged. */
-function stateFault(state: Exclude<Model, { api: 'deliberate' }>['state']): string | null {
+function stateFault(model: Exclude<Model, { api: 'deliberate' }>): string | null {
+  const { state, fees = ESTIMATES } = model;
+  if (![fees.fast, fees.normal, fees.slow].every(isValidFeeRate)) {
+    return `fee estimates wallet-api never stores: ${canonical(fees)}`;
+  }
   if (state.kind === 'replacement') {
     const { live } = state;
     if (![...live.inputs, live.amount].every((value) => isCount(value) && value > 0))
@@ -515,19 +646,24 @@ function stateFault(state: Exclude<Model, { api: 'deliberate' }>['state']): stri
   if (parent.outputs.length === 0 || parent.outputs.length > MAX_INPUTS)
     return `a parent of ${parent.outputs.length} free outputs`;
   if (!parent.outputs.every((value) => isCount(value) && value > 0)) return 'a parent output without value';
+  if (parent.bytes !== undefined && (!isCount(parent.bytes) || parent.bytes < 60)) {
+    return `a parent of ${parent.bytes} bytes`;
+  }
   if (!parent.ancestors.some((each) => each.txid === parent.txid)) return 'a parent not among its own ancestors';
   return ancestorsFault(parent.ancestors);
 }
 
 /**
- * The guard of a test's mocked prepare answers: every answer must be the answer of its wallet-api for its state at the
- * rate the review asked, and the states of one test must follow each other as the chain allows: a new live version of
- * the payment keeps its inputs and pays at least the earlier one's fee plus 0.1 sat/vB of its own size (BIP 125 rule 4,
- * as both wallet-apis plan it), never less; an unconfirmed transaction keeps its size, its fee (once known) and its
- * parents while it waits (its txid commits to them; a parent may only leave, into a block).
+ * The guard of a test's mocked prepares: every answer and every refusal of a planned code ({@link PLANNED_CODES}) must
+ * be what its wallet-api answers for its state at the rate the review asked, the rate must be one the app sends (a
+ * multiple of 0.1 sat/vB from 0.1 to 1000), and the states of one test must follow each other as the chain allows: a
+ * new live version of the payment keeps its inputs and pays at least the earlier one's fee plus 0.1 sat/vB of its own
+ * size (BIP 125 rule 4, as both wallet-apis plan it), never less; an unconfirmed transaction keeps its size, its fee
+ * (once known) and its parents while it waits (its txid commits to them; a parent may only leave, into a block). Only a
+ * model `deliberate` (a test of the app's defensive handling of what wallet-api cannot answer) is exempt.
  */
 export class AnswerGuard {
-  readonly answers: { rate: number; model: Model; figures: Figures }[] = [];
+  readonly answers: { rate: number; model: Model; figures: Figures | Refused }[] = [];
   readonly faults: string[] = [];
   private lives: Live[] = [];
   private known = new Map<string, Ancestor>();
@@ -548,22 +684,8 @@ export class AnswerGuard {
       return;
     }
     this.answers.push({ rate, model, figures });
-    if (model.api === 'deliberate') return;
-    if (model.rate !== rate) this.faults.push(`an answer for ${model.rate} sat/vB to a prepare at ${rate}`);
-    const answered =
-      model.state.kind === 'replacement'
-        ? { direction: 'outgoing', txid: target.txid }
-        : { direction: 'incoming', txid: model.state.parent.txid };
-    if (answered.direction !== target.direction || answered.txid !== target.txid) {
-      this.faults.push(`an ${answered.direction} answer for ${answered.txid} to a prepare of ${canonical(target)}`);
-    }
-    const fault = stateFault(model.state);
-    if (fault) {
-      this.faults.push(`a state the guard cannot judge: ${fault}`);
-      return;
-    }
-    this.follow(model.state);
-    const expected = expectedOf(model);
+    const expected = this.expected(model, rate, target);
+    if (expected === null) return;
     if ('refused' in expected) {
       this.faults.push(`an answer at ${rate} sat/vB that wallet-api ${model.api} refuses: ${JSON.stringify(expected)}`);
       return;
@@ -572,6 +694,58 @@ export class AnswerGuard {
     if (canonical(figures) !== want) {
       this.faults.push(`an answer at ${rate} sat/vB: ${canonical(figures)}, wallet-api ${model.api} answers ${want}`);
     }
+  }
+
+  /**
+   * Checks a refusal a prepare threw for `target` at the rate of `options`: a refusal of a planned code must name its
+   * model and be exactly the refusal (code, `min`, `max`) its wallet-api answers there; a refusal of another code is
+   * checked only when it names a model.
+   */
+  checkRefusal(error: unknown, options: { feeRateSatPerVb?: number } | undefined, target: Target): void {
+    const code = (error as { code?: unknown })?.code;
+    if (typeof code !== 'string') return;
+    const rate = Number(options?.feeRateSatPerVb);
+    const model = (error as { [MODEL]?: Model })[MODEL];
+    const { min, max } = error as { min?: number; max?: number };
+    const got: Refused = {
+      refused: code,
+      ...(min !== undefined ? { min } : {}),
+      ...(max !== undefined ? { max } : {}),
+    };
+    if (!model) {
+      if (PLANNED_CODES.has(code)) this.faults.push(`a refusal at ${rate} sat/vB without a model: ${canonical(got)}`);
+      else if (!isValidFeeRate(rate)) this.faults.push(`a prepare at ${rate} sat/vB, a rate the app never sends`);
+      return;
+    }
+    this.answers.push({ rate, model, figures: got });
+    const expected = this.expected(model, rate, target);
+    if (expected === null) return;
+    if (canonical(expected) !== canonical(got)) {
+      this.faults.push(
+        `a refusal at ${rate} sat/vB: ${canonical(got)}, wallet-api ${model.api} answers ${canonical(expected)}`,
+      );
+    }
+  }
+
+  /** What `model`'s wallet-api answers, after the checks of rate, target and state; null when it is not judged. */
+  private expected(model: Model, rate: number, target: Target): Figures | Refused | null {
+    if (model.api === 'deliberate') return null;
+    if (!isValidFeeRate(rate)) this.faults.push(`a prepare at ${rate} sat/vB, a rate the app never sends`);
+    if (model.rate !== rate) this.faults.push(`an answer for ${model.rate} sat/vB to a prepare at ${rate}`);
+    const answered =
+      model.state.kind === 'replacement'
+        ? { direction: 'outgoing', txid: target.txid }
+        : { direction: 'incoming', txid: model.state.parent.txid };
+    if (answered.direction !== target.direction || answered.txid !== target.txid) {
+      this.faults.push(`an ${answered.direction} answer for ${answered.txid} to a prepare of ${canonical(target)}`);
+    }
+    const fault = stateFault(model);
+    if (fault) {
+      this.faults.push(`a state the guard cannot judge: ${fault}`);
+      return null;
+    }
+    this.follow(model.state);
+    return expectedOf(model);
   }
 
   reset(): void {

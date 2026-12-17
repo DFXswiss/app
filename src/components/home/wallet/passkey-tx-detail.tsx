@@ -641,7 +641,7 @@ export default function PasskeyTxDetail({
   // stands for its payment, `payment`.
   const speedUpReason =
     row && !settled && !speedUpOffer && !cancelling && !child && !(payment && isCancellationRow(payment))
-      ? speedUpReasonText(payment ? payment.speedUp : row.speedUp, sale !== undefined)
+      ? speedUpReasonText(payment ? payment.speedUp : row.speedUp)
       : undefined;
   // Payment amount, fee and total, the recipients, and both transactions of a cancelled payment (passkey-tx-breakdown).
   // With a faster version on its way or in a block, the fee is the one of that version: the fee really paid.

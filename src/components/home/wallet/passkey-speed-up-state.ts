@@ -4,15 +4,11 @@ import {
   PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
   PASSKEY_ERROR_SPEED_UP_ANCESTRY,
   PASSKEY_ERROR_SPEED_UP_CHAIN,
-  PASSKEY_ERROR_SPEED_UP_FUNDS,
-  PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
   PASSKEY_ERROR_SPEED_UP_NOT_FOUND,
   PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
   PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD,
-  PASSKEY_ERROR_SPEED_UP_TOO_SMALL,
 } from './passkey-error-text';
-import { SALE_SPEED_UP_NO_FUNDS } from './passkey-sale';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
 // Speed up an unconfirmed transaction of the passkey wallet (wallet-api's switch `bitcoinSpeedUp`, DFXswiss/wallet-api#172):
@@ -207,9 +203,6 @@ export const SPEED_UP_REASON_TEXTS: Readonly<Record<string, string>> = {
   SpeedUpNotPossible: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   // An unconfirmed outgoing transaction that was not sent through wallet-api for this account.
   PaymentNotFound: PASSKEY_ERROR_SPEED_UP_NOT_FOUND,
-  SpeedUpSendsEverything: PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
-  InsufficientFunds: PASSKEY_ERROR_SPEED_UP_FUNDS,
-  OutputBelowCost: PASSKEY_ERROR_SPEED_UP_TOO_SMALL,
   // Also on an incoming or self row with DFXswiss/wallet-api#204: its unconfirmed ancestors exceed the limits even for
   // the smallest child.
   TooManyUnconfirmedAncestors: PASSKEY_ERROR_SPEED_UP_CHAIN,
@@ -264,16 +257,11 @@ export function offersSpeedUp(state: WalletBitcoinSpeedUpState | null | undefine
 
 // The sentence the page shows instead of Speed up, or undefined where the page says why itself (SPEED_UP_REASONS_SHOWN).
 // A reason this app does not know (a newer wallet-api) or none at all shows the general sentence: wallet-api said no.
-export function speedUpReasonText(
-  state: WalletBitcoinSpeedUpState | null | undefined,
-  // A sale's payment (passkey-sale.ts): the one reason that names the payment names the sale.
-  sale = false,
-): string | undefined {
+export function speedUpReasonText(state: WalletBitcoinSpeedUpState | null | undefined): string | undefined {
   if (!speedUpOn || !state || state.possible) return undefined;
   // No reason (or one that is no text) is in neither list: the general sentence.
   const reason = state.reason as string;
   if (SPEED_UP_REASONS_SHOWN.includes(reason)) return undefined;
-  if (sale && reason === 'SpeedUpSendsEverything') return SALE_SPEED_UP_NO_FUNDS;
   return Object.prototype.hasOwnProperty.call(SPEED_UP_REASON_TEXTS, reason)
     ? SPEED_UP_REASON_TEXTS[reason]
     : PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE;

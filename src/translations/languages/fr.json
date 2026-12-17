@@ -1577,7 +1577,6 @@
     "The faster transaction could not be sent. The sale is still waiting for confirmation.": "La transaction plus rapide n’a pas pu être envoyée. La vente attend toujours la confirmation.",
     "Speed up this sale?": "Accélérer cette vente ?",
     "At {{rate}} sat/vB this sale cannot be sped up: it sold everything, and the wallet has no further confirmed coins worth more than their own network fee at this rate.": "À {{rate}} sat/vB, cette vente ne peut pas être accélérée : elle a tout vendu, et le wallet n’a pas d’autres coins confirmés valant plus que leurs propres frais de réseau à ce taux.",
-    "This sale sold everything, and the wallet has no further confirmed coins for the higher network fee.": "Cette vente a tout vendu, et le wallet n’a pas d’autres coins confirmés pour les frais de réseau plus élevés.",
     "The wallet sends the payment of this sale to DFX again with a higher network fee, so that it is confirmed sooner. The amount sold stays the same. Only one of the two transactions can be confirmed.": "Le wallet renvoie le paiement de cette vente à DFX avec des frais de réseau plus élevés, afin qu’il soit confirmé plus tôt. Le montant vendu reste le même. Une seule des deux transactions peut être confirmée.",
     "This sale was cancelled. {{amount}} came back to your wallet.": "Cette vente a été annulée. {{amount}} est revenu dans votre wallet.",
     "This sale was confirmed before its cancellation. It was not cancelled.": "Cette vente a été confirmée avant son annulation. Elle n’a pas été annulée.",

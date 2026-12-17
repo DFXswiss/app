@@ -40,11 +40,8 @@ jest.mock('@dfx.swiss/wallet', () => ({
       options,
       receiveAccount: () => mockReceiveAccount(),
       fees: () => mockFees(),
-      prepareSpeedUp: async (target: unknown, prepareOptions: { feeRateSatPerVb?: number }) => {
-        const answer = await mockPrepareSpeedUp(target, prepareOptions);
-        mockCheckAnswer(answer, prepareOptions, target);
-        return answer;
-      },
+      prepareSpeedUp: (target: unknown, prepareOptions: { feeRateSatPerVb?: number }) =>
+        mockCheckedPrepare(target, prepareOptions),
       cancel: (...args: unknown[]) => mockRelease(...args),
       submit: jest.fn(),
       outcome: jest.fn(),
@@ -54,11 +51,10 @@ jest.mock('@dfx.swiss/wallet', () => ({
         speedUpOptions: { maxFee?: number; feeRateSatPerVb?: number },
       ) => {
         mockSpeedUp(target, speedUpOptions);
-        const prepared = (await mockPrepareSpeedUp(target, speedUpOptions)) as {
+        const prepared = (await mockCheckedPrepare(target, speedUpOptions)) as {
           blockchain: string;
           prepare: { prepareId: string; fee: number };
         };
-        mockCheckAnswer(prepared, speedUpOptions, target);
         const { prepareId } = prepared.prepare;
         if (speedUpOptions.maxFee !== undefined && prepared.prepare.fee > speedUpOptions.maxFee) {
           await mockRelease(prepareId);
@@ -152,6 +148,7 @@ import { FeatureFlags } from '../config/feature-flags';
 import {
   AnswerGuard,
   expectedOf,
+  feesOf,
   MODEL,
   type Live,
   type Model,
@@ -189,12 +186,21 @@ function passkeySession(): OpenPasskey {
 }
 
 // The answers of the two prepare routes, as wallet-api develop computes them (src/test-support/wallet-api-planners.ts):
-// every mocked answer is built from the rate asked and the modelled state, and the prepare of the mocked wallet client
-// checks it against the rate the review really asked (mockCheckAnswer); an answer wallet-api cannot give, or a state
+// every mocked answer is built from the rate asked, the modelled state and the stored fee estimates (the bounds of the
+// rate), and the prepare of the mocked wallet client checks it, and any refusal it throws, against the rate the review
+// really asked (mockCheckedPrepare); an answer or refusal wallet-api cannot give, a rate the app never sends, or a state
 // that cannot follow the one before, fails the test.
 const guard = new AnswerGuard();
-function mockCheckAnswer(answer: unknown, options: { feeRateSatPerVb?: number } | undefined, target: unknown): void {
+async function mockCheckedPrepare(target: unknown, options: { feeRateSatPerVb?: number }): Promise<unknown> {
+  let answer: unknown;
+  try {
+    answer = await mockPrepareSpeedUp(target, options);
+  } catch (error) {
+    guard.checkRefusal(error, options, target as Target);
+    throw error;
+  }
   guard.check(answer, options, target as Target);
+  return answer;
 }
 // P: 40,000 sat to DEST from one coin of 100,000 sat at 2 sat/vB (282 sat for 141 vB), no further coins.
 const LIVE_P: Live = { inputs: [100_000], amount: 40_000, fee: 282, vsize: 141, coins: [] };
@@ -238,7 +244,7 @@ function prepared(prepareId: string, live = LIVE_P, rate = 10) {
         { address: OWN, script: '01', amount: BigInt(plan.change as number), change: false },
       ],
     },
-    prepare: { prepareId, kind: 'speedUp', destination: DEST, ...plan, feeRateLimits: { min: 1, max: 100 } },
+    prepare: { prepareId, kind: 'speedUp', destination: DEST, ...plan },
     [MODEL]: model,
   };
 }
@@ -256,7 +262,7 @@ function preparedChild(prepareId: string, rate = 10, parent = PARENT_ALONE) {
       fee: BigInt(plan.fee as number),
       outputs: [{ address: OWN, script: '01', amount: BigInt(plan.amount as number), change: false }],
     },
-    prepare: { prepareId, kind: 'childPaysForParent', destination: OWN, ...plan, feeRateLimits: { min: 1, max: 100 } },
+    prepare: { prepareId, kind: 'childPaysForParent', destination: OWN, ...plan },
     [MODEL]: model,
   };
 }
@@ -316,14 +322,15 @@ describe('Speed up of an e-mail session (the password confirmation of DFXswiss/a
     mockConfig.mockResolvedValue(ON);
     await loadWalletFeatures();
     mockReceiveAccount.mockResolvedValue({ addresses: [{ address: OWN }] });
-    mockFees.mockResolvedValue({ rates: { fast: 10, normal: 5, slow: 1 }, custom: { min: 1, max: 100 } });
+    // `GET fees` of wallet-api for the estimates every modelled prepare reads.
+    mockFees.mockResolvedValue(feesOf());
     mockRelease.mockResolvedValue(undefined);
     mockSign.mockResolvedValue({ txid: TXID, prepareId: 'su-2', alreadySubmitted: false });
     mockRun.mockImplementation(askingRun);
   });
 
   afterEach(() => {
-    // Every mocked answer of a prepare follows from the rate asked and the modelled state (mockCheckAnswer).
+    // Every mocked answer of a prepare follows from the rate asked and the modelled state (mockCheckedPrepare).
     const faults = [...guard.faults];
     guard.reset();
     expect(faults).toEqual([]);

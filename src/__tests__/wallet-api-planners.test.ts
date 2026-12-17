@@ -9,10 +9,18 @@ import {
   child204,
   developChild,
   developReplacement,
+  ESTIMATES,
   expectedOf,
+  feeRateLimits,
+  feeRateSteps,
+  feesOf,
+  isValidFeeRate,
   MODEL,
+  PLANNED_CODES,
+  refusalOf,
   replacement204,
   type Ancestor,
+  type Estimates,
   type Figures,
   type Live,
   type Model,
@@ -1916,7 +1924,10 @@ const REAL: Array<
 describe("the transcriptions answer as wallet-api's planners", () => {
   it.each(REAL)('%s (%s at %s sat/vB)', (_name, kind, rate, state, develop, pr204) => {
     if (kind === 'replacement') {
-      expect([developReplacement(state as Live, rate), replacement204(state as Live, rate)]).toEqual([develop, pr204]);
+      expect([developReplacement(state as Live, rate), replacement204(state as Live, rate, 100)]).toEqual([
+        develop,
+        pr204,
+      ]);
     } else {
       expect([developChild(state as Parent, rate), child204(state as Parent, rate)]).toEqual([develop, pr204]);
     }
@@ -1937,16 +1948,19 @@ describe("the transcriptions answer as wallet-api's planners", () => {
 });
 
 type Judged = Exclude<Model, { api: 'deliberate' }>;
-const replacement = (api: Judged['api'], rate: number, live: Live): Judged => ({
+const replacement = (api: Judged['api'], rate: number, live: Live, fees?: Estimates): Judged => ({
   api,
   rate,
   state: { kind: 'replacement', live },
+  ...(fees ? { fees } : {}),
 });
-const child = (api: Judged['api'], rate: number, parent: Parent): Judged => ({
+const child = (api: Judged['api'], rate: number, parent: Parent, fees?: Estimates): Judged => ({
   api,
   rate,
   state: { kind: 'child', parent },
+  ...(fees ? { fees } : {}),
 });
+const WIDE: Estimates = { ...ESTIMATES, wide: true };
 
 type Mocked = { prepare?: Record<string, unknown>; [MODEL]?: Model };
 
@@ -2191,7 +2205,7 @@ describe('the guard fails what no wallet-api answers', () => {
     expect(faultsOf(answer(replacement('develop', 10, { ...LIVE_P, fee: 60_000, vsize: 110 })))).toEqual([
       expect.stringContaining('refuses'),
     ]);
-    expect(faultsOf(answer(replacement('develop', 423.6, { ...LIVE_P, fee: 59_706 })))).toEqual([]);
+    expect(faultsOf(answer(replacement('develop', 423.6, { ...LIVE_P, fee: 59_706 }, WIDE)))).toEqual([]);
     expect(faultsOf(answer(child('develop', 10, parentPaying(141, { outputs: Array(200).fill(1_000) }))))).toEqual([]);
     expect(
       faultsOf(
@@ -2297,5 +2311,167 @@ describe('the guard fails a state that cannot follow the one before', () => {
         answer(child('develop', 10, parentPaying(141, { more: [tx(G, 100, 50)] }))),
       ),
     ).toEqual([]);
+  });
+});
+
+describe("the rate check of both routes (wallet-api's speedUpRate before either plan)", () => {
+  it('reads a rate in steps of 0.1 sat/vB within float precision, and nothing else', () => {
+    expect([0.1, 0.3, 2.2, 1000].map(feeRateSteps)).toEqual([1, 3, 22, 10_000]);
+    expect([0.15, 12.34, NaN, Infinity, '2', undefined].map(feeRateSteps)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect([0.1, 1000, 50].map(isValidFeeRate)).toEqual([true, true, true]);
+    expect([0, 0.05, 1000.1, 2_000, 12.34].map(isValidFeeRate)).toEqual([false, false, false, false, false]);
+  });
+
+  it('bounds a rate from 0.1 to five times `fast`, at least 10 and at most 1000, or to 1000 with nextBlockFee', () => {
+    expect(feeRateLimits(ESTIMATES)).toEqual({ min: 0.1, max: 50 });
+    expect(feeRateLimits({ fast: 1, normal: 1, slow: 1 })).toEqual({ min: 0.1, max: 10 });
+    expect(feeRateLimits({ fast: 2.3, normal: 1, slow: 1 })).toEqual({ min: 0.1, max: 11.5 });
+    expect(feeRateLimits({ fast: 300, normal: 1, slow: 1 })).toEqual({ min: 0.1, max: 1000 });
+    expect(feeRateLimits(WIDE)).toEqual({ min: 0.1, max: 1000 });
+    expect(feesOf()).toEqual({ rates: { fast: 10, normal: 5, slow: 1 }, custom: { min: 0.1, max: 50 } });
+  });
+
+  it('refuses a rate off the grid or outside 0.1 to 1000 (FeeRateChoiceInvalid), then one outside the bounds', () => {
+    for (const rate of [12.34, 0.05, 2_000, 10.04]) {
+      expect(expectedOf(replacement('develop', rate, LIVE_P))).toEqual({ refused: 'FeeRateChoiceInvalid' });
+      expect(expectedOf(child('204', rate, parentPaying(141)))).toEqual({ refused: 'FeeRateChoiceInvalid' });
+    }
+    expect(expectedOf(replacement('204', 60, LIVE_P))).toEqual({ refused: 'FeeRateOutOfRange', min: 0.1, max: 50 });
+    expect(expectedOf(child('develop', 60, parentPaying(141)))).toEqual({
+      refused: 'FeeRateOutOfRange',
+      min: 0.1,
+      max: 50,
+    });
+    // The same rate within wider bounds plans, and the answer names them.
+    expect(expectedOf(replacement('develop', 60, LIVE_P, WIDE))).toMatchObject({
+      feeRateLimits: { min: 0.1, max: 1000 },
+    });
+    expect(refusalOf(replacement('develop', 60, LIVE_P))).toEqual({
+      status: 422,
+      code: 'FeeRateOutOfRange',
+      fields: { min: 0.1, max: 50 },
+    });
+    expect(refusalOf(replacement('develop', 12.34, LIVE_P)).status).toBe(400);
+    expect(refusalOf(replacement('204', 2, { ...NO_CHANGE, fee: 1_342 }, WIDE))).toMatchObject({ status: 422 });
+    expect(refusalOf(child('204', 10, { ...parentPaying(141), ancestors: [] })).status).toBe(409);
+    expect(() => refusalOf(replacement('develop', 10, LIVE_P))).toThrow('answers 10 sat/vB here with figures');
+  });
+
+  it("searches #204's `min` up to the bounds' maximum", () => {
+    // P pays 49.9 sat/vB: 50 is the first rate above it, the highest of the bounds (fast 10); with fast 9 (bounds to 45)
+    // no rate works.
+    const live = { ...LIVE_P, fee: 7_035 };
+    expect(expectedOf(replacement('204', 10, live))).toEqual({ refused: 'FeeRateTooLow', min: 50 });
+    expect(expectedOf(replacement('204', 10, live, { fast: 9, normal: 1, slow: 1 }))).toEqual({
+      refused: 'SpeedUpNotPossible',
+    });
+  });
+
+  it("refuses a child whose parent's raw transaction alone fills the PSBT bound, and spends as many outputs as fit", () => {
+    expect(expectedOf(child('develop', 10, { ...parentPaying(141), bytes: 600_001 }))).toEqual({
+      refused: 'PsbtTooLarge',
+    });
+    expect(expectedOf(child('204', 10, { ...parentPaying(141), bytes: 600_001 }))).toEqual({ refused: 'PsbtTooLarge' });
+    // Two copies fit: the child spends the two largest of three outputs, 50,000 sat, for 178 vB at 10 sat/vB (1,780 sat)
+    // and the parent's lack of 1,269 sat.
+    const three = { ...parentPaying(141, { outputs: [10_000, 30_000, 20_000] }), bytes: 300_000 };
+    expect(expectedOf(child('develop', 10, three))).toMatchObject({ vsize: 178, amount: 50_000 - 1_780 - 1_269 });
+    expect(vsizeOf(2, 1)).toBe(178);
+  });
+});
+
+describe('the guard checks refusals and the rate asked', () => {
+  function refusalFaults(error: unknown, rate: number, target: Target = { direction: 'outgoing', txid: P }): string[] {
+    const guard = new AnswerGuard();
+    guard.checkRefusal(error, { feeRateSatPerVb: rate }, target);
+    return guard.faults;
+  }
+  const refused = (model: Model, fields: Record<string, unknown> = {}) => {
+    const expected = model.api === 'deliberate' ? { refused: 'FeeRateTooLow' } : (expectedOf(model) as Refused);
+    const { refused: code, ...rest } = expected;
+    return Object.assign(new Error(code), { code, ...rest, ...fields, [MODEL]: model });
+  };
+
+  it('passes a refusal of the planners exactly as its wallet-api answers it', () => {
+    expect(refusalFaults(refused(replacement('develop', 10, { ...LIVE_P, fee: 1_720 })), 10)).toEqual([]);
+    expect(refusalFaults(refused(replacement('develop', 60, LIVE_P)), 60)).toEqual([]);
+  });
+
+  it('fails a refusal of a planned code without a model, and passes one of another code', () => {
+    for (const code of PLANNED_CODES) {
+      expect(refusalFaults(Object.assign(new Error(code), { code }), 10)).toEqual([
+        expect.stringContaining('without a model'),
+      ]);
+    }
+    expect(refusalFaults(Object.assign(new Error('x'), { code: 'TooManyAddresses' }), 10)).toEqual([]);
+    expect(refusalFaults(new Error('no code'), 10)).toEqual([]);
+  });
+
+  it('fails a refusal whose code, `min` or bounds differ from its model, or that answers another rate', () => {
+    const model = replacement('develop', 10, { ...LIVE_P, fee: 1_720 });
+    expect(refusalFaults(refused(model, { min: 12.4 }), 10)).toEqual([expect.stringContaining('develop answers')]);
+    expect(refusalFaults(refused(model, { code: 'InsufficientFunds', min: undefined }), 10)).toEqual([
+      expect.stringContaining('develop answers'),
+    ]);
+    expect(refusalFaults(refused(replacement('develop', 60, LIVE_P), { max: 60 }), 60)).toEqual([
+      expect.stringContaining('develop answers'),
+    ]);
+    expect(refusalFaults(refused(model), 11)).toEqual([expect.stringContaining('an answer for 10 sat/vB')]);
+    // A modelled refusal at a rate the planners answer with figures.
+    expect(
+      refusalFaults(
+        Object.assign(new Error('x'), { code: 'InsufficientFunds', [MODEL]: replacement('develop', 10, LIVE_P) }),
+        10,
+      ),
+    ).toEqual([expect.stringContaining('develop answers')]);
+  });
+
+  it('fails a prepare at a rate the app never sends, also when wallet-api would refuse it as asked', () => {
+    expect(refusalFaults(refused(replacement('develop', 12.34, LIVE_P)), 12.34)).toEqual([
+      'a prepare at 12.34 sat/vB, a rate the app never sends',
+    ]);
+    expect(refusalFaults(Object.assign(new Error('x'), { code: 'TooManyAddresses' }), 2_000)).toEqual([
+      'a prepare at 2000 sat/vB, a rate the app never sends',
+    ]);
+    expect(faultsOf(answer(replacement('develop', 12.34, LIVE_P)))).toEqual([
+      'a prepare at 12.34 sat/vB, a rate the app never sends',
+      expect.stringContaining('refuses'),
+    ]);
+  });
+
+  it('passes a deliberate refusal and records it', () => {
+    const guard = new AnswerGuard();
+    const error = Object.assign(new Error('x'), {
+      code: 'FeeRateTooLow',
+      min: 20,
+      [MODEL]: { api: 'deliberate', why: 'a `min` equal to the rate asked' },
+    });
+    guard.checkRefusal(error, { feeRateSatPerVb: 20 }, { direction: 'outgoing', txid: P });
+    expect(guard.faults).toEqual([]);
+    expect(guard.answers).toHaveLength(1);
+  });
+
+  it('fails an answer whose limits are not the ones of its estimates, and estimates wallet-api never stores', () => {
+    const model = replacement('develop', 10, LIVE_P);
+    expect(faultsOf(answer(model, { feeRateLimits: { min: 1, max: 100 } }))).toEqual([
+      expect.stringContaining('develop answers'),
+    ]);
+    expect(faultsOf(answer(model))).toEqual([]);
+    expect(faultsOf(answer(replacement('develop', 10, LIVE_P, { fast: 10.04, normal: 5, slow: 1 })))).toEqual([
+      expect.stringContaining('fee estimates wallet-api never stores'),
+    ]);
+  });
+
+  it('fails a parent of fewer bytes than any transaction', () => {
+    expect(faultsOf(answer(child('develop', 10, { ...parentPaying(141), bytes: 10 })))).toEqual([
+      expect.stringContaining('a parent of 10 bytes'),
+    ]);
   });
 });
