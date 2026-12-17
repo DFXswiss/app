@@ -353,4 +353,41 @@ describe('Cancel payment after a closed review and a failed live read, switch of
     // The focus of the closed review goes to Cancel payment at the failed read, as on develop.
     expect(screen.getByRole('button', { name: 'Cancel payment' })).toHaveFocus();
   });
+
+  it('keeps the focus on the heading after a failed reload and Try again, as develop does', async () => {
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
+    const sent = rows('failed', 'broadcast', 'rejected', false)[0];
+    mockReceiveAccount.mockResolvedValue({
+      history: [chain(P, false, 282)],
+      historyComplete: true,
+      outgoing: [{ ...sent, cancellation: null, cancellable: true }],
+    });
+    mockPrepare.mockResolvedValue({
+      blockchain: 'BitcoinRegtest',
+      prepare: { prepareId: 'cancel-prep', replacesTxid: P, refund: 99_608, fee: 392, originalFee: 282 },
+      summary: {
+        inputs: [{ txid: 'c'.repeat(64), vout: 1, amount: BigInt(100_000) }],
+        outputs: [{ address: `bcrt1q${'r'.repeat(38)}` }],
+        fee: BigInt(392),
+      },
+    });
+    const settle = async () => {
+      for (let i = 0; i < 4; i += 1) await act(async () => undefined);
+    };
+    render(<PasskeyTxDetail id={P} onBack={jest.fn()} onUnknown={jest.fn()} />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel payment' }));
+    await settle();
+    // The reload after the close fails: the error page, its heading focused.
+    mockReceiveAccount.mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep payment' }));
+    await settle();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+    // Try again is no closed review: its answer leaves the focus on the heading.
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await settle();
+    expect(screen.getByRole('button', { name: 'Cancel payment' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
 });

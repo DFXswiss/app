@@ -79,7 +79,7 @@ export const TEXT = {
   testValue: 'Test value at the Bitcoin price',
   confirmed: 'This transaction is already confirmed. It does not need to be sped up.',
   senderReplaced:
-    'This transaction is no longer waiting in the Bitcoin network: it was replaced or dropped. It cannot be sped up.',
+    'This transaction was replaced, or is being replaced, by another transaction, or the Bitcoin network dropped it. It cannot be sped up.',
   alreadySpent: 'The amount of this transaction is already used by another payment, so it cannot be sped up now.',
   spentOnward: 'Another payment already spends part of this transaction, so it cannot be sped up now.',
   tooSmall: 'This incoming amount is too small to pay for a faster confirmation.',

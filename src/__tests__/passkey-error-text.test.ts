@@ -180,7 +180,7 @@ describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wa
     ['ParentNotFound', NOT_POSSIBLE],
     [
       'ParentReplaced',
-      'This transaction is no longer waiting in the Bitcoin network: it was replaced or dropped. It cannot be sped up.',
+      'This transaction was replaced, or is being replaced, by another transaction, or the Bitcoin network dropped it. It cannot be sped up.',
     ],
     ['PaymentAlreadyConfirmed', CONFIRMED],
     ['PaymentNotReplaceable', NOT_POSSIBLE],
@@ -194,6 +194,28 @@ describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wa
   ])('wallet-api code %s', (code, text) => {
     expect(passkeyErrorText(apiError(code))).toBe(text ?? undefined);
     expect(lastUnshownErrorCode()).toBe(text === null ? code : undefined);
+  });
+
+  // The two sentences hold for every cause of their code on develop and on DFXswiss/wallet-api#204: ParentReplaced also
+  // while the newer version of the transaction is only queued (so it may still wait in the mempool), AncestryUnknown also
+  // while only the transaction's own fee is not stored. Written out in every language.
+  it.each([
+    [
+      'ParentReplaced',
+      'Diese Transaktion wurde oder wird durch eine andere Transaktion ersetzt, oder das Bitcoin-Netzwerk hat sie verworfen. Sie kann nicht beschleunigt werden.',
+      'Cette transaction a été remplacée par une autre transaction ou est en cours de remplacement, ou le réseau Bitcoin l’a abandonnée. Elle ne peut pas être accélérée.',
+      'Questa transazione è stata sostituita da un’altra transazione o è in corso di sostituzione, oppure la rete Bitcoin l’ha scartata. Non può essere accelerata.',
+    ],
+    [
+      'AncestryUnknown',
+      'Über diese Transaktion oder die unbestätigten Transaktionen, von denen sie abhängt, ist noch nicht alles bekannt. Deshalb kann sie jetzt nicht beschleunigt werden. Bitte versuche es später noch einmal.',
+      'Tout n’est pas encore connu de cette transaction ou des transactions non confirmées dont elle dépend ; elle ne peut donc pas être accélérée maintenant. Veuillez réessayer plus tard.',
+      'Non tutto di questa transazione o delle transazioni non confermate da cui dipende è ancora noto, quindi ora non può essere accelerata. Riprova più tardi.',
+    ],
+  ])('wallet-api code %s in German, French and Italian', (code, german, french, italianText) => {
+    const text = passkeyErrorText(apiError(code)) as string;
+    const home = [de, fr, italian].map((catalog) => catalog['screens/home'] as Record<string, string>);
+    expect(home.map((messages) => messages[text])).toEqual([german, french, italianText]);
   });
 });
 

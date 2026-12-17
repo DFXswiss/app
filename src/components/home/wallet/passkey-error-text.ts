@@ -118,10 +118,13 @@ export const PASSKEY_ERROR_SPEED_UP_NO_FUNDS =
 // more inputs than one transaction may have.
 export const PASSKEY_ERROR_SPEED_UP_FUNDS =
   'The higher network fee cannot be paid from the confirmed coins of this wallet.';
-// ParentReplaced: the transaction left the mempool, replaced or dropped. The sentence names no one: the replacement may
-// be the sender's, also this account's own (a transfer older than the 7 days of the account answer).
+// ParentReplaced: on develop the transaction left the mempool, replaced or dropped; with DFXswiss/wallet-api#204 also
+// while it is an out-of-date version of a payment its sender in wallet-api sped up or cancelled, also while that newer
+// version is only queued and the transaction still waits in the mempool. So the sentence says «was replaced, or is
+// being replaced» and never that it no longer waits. It names no one: the replacement may be the sender's, also this
+// account's own (a transfer older than the 7 days of the account answer).
 export const PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED =
-  'This transaction is no longer waiting in the Bitcoin network: it was replaced or dropped. It cannot be sped up.';
+  'This transaction was replaced, or is being replaced, by another transaction, or the Bitcoin network dropped it. It cannot be sped up.';
 // OutputAlreadySpent: every output of the transaction at this wallet is spent by another payment or reserved by a
 // prepared payment that is not sent yet.
 export const PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT =
@@ -138,8 +141,10 @@ export const PASSKEY_ERROR_SPEED_UP_NOT_FOUND =
 // AncestryUnknown (retryable): wallet-api cannot price the package yet. On develop the incoming route answers it while
 // an unconfirmed ancestor of the transaction has parents it does not store; with DFXswiss/wallet-api#204 also while the
 // fee of the transaction itself or of an unconfirmed ancestor is not stored yet, on a payment's route for an unconfirmed
-// ancestor of its inputs, and on the history row. A later sync or a confirmation may end it, so the sentence promises
-// neither. It names no owner of those transactions: they need not be the sender's.
+// ancestor of its inputs, and on the history row; also when only the fee of the transaction itself is not stored and it
+// has no unconfirmed ancestor, which «Not everything about this transaction … is known yet» names as well. A later sync
+// or a confirmation may end it, so the sentence promises neither. It names no owner of those transactions: they need
+// not be the sender's.
 export const PASSKEY_ERROR_SPEED_UP_ANCESTRY =
   'Not everything about this transaction or the unconfirmed transactions it depends on is known yet, so it cannot be sped up now. Please try again later.';
 // ParentIsOutgoingPayment: the transaction is a payment of the account (wallet-api asks account-wide, without a time

@@ -150,6 +150,14 @@ import { forgetTransactionConfirmationState } from '../components/home/wallet/pa
 import { loadWalletFeatures, resetWalletFeatures } from '../components/home/wallet/passkey-wallet-features';
 import { createWalletClient } from '../components/home/wallet/wallet-client';
 import { FeatureFlags } from '../config/feature-flags';
+import {
+  AnswerGuard,
+  expectedOf,
+  MODEL,
+  type Live,
+  type Model,
+  type Parent,
+} from '../test-support/wallet-api-planners';
 
 const P = 'a'.repeat(64);
 const PARENT = 'c'.repeat(64);
@@ -180,15 +188,14 @@ function passkeySession(): OpenPasskey {
   return { token: 'passkey-token', credentialId: 'AQID', bitcoinNetwork: 'regtest', keys };
 }
 
-// The answers of the two prepare routes, as wallet-api develop computes them (the model of passkey-speed-up.test.tsx):
+// The answers of the two prepare routes, as wallet-api develop computes them (src/test-support/wallet-api-planners.ts):
 // every mocked answer is built from the rate asked and the modelled state, and the prepare of the mocked wallet client
-// checks it against the rate the review really asked (mockCheckAnswer); an answer wallet-api cannot give fails the test.
-const feeFor = (vsize: number, rate: number) => Math.ceil((vsize * Math.round(rate * 10)) / 10);
-const rateOf = (fee: number, vsize: number) => Math.ceil((fee * 10) / vsize) / 10;
-function vsizeOf(inputs: number, outputs: number): number {
-  return Math.ceil(((4 + 1 + inputs * 41 + 1 + outputs * 31 + 4) * 4 + 2 + inputs * 108) / 4);
+// checks it against the rate the review really asked (mockCheckAnswer); an answer wallet-api cannot give, or a state
+// that cannot follow the one before, fails the test.
+const guard = new AnswerGuard();
+function mockCheckAnswer(answer: unknown, options: { feeRateSatPerVb?: number } | undefined): void {
+  guard.check(answer, options);
 }
-type Live = { inputs: number[]; amount: number; fee: number; vsize: number; coins: number[] };
 // P: 40,000 sat to DEST from one coin of 100,000 sat at 2 sat/vB (282 sat for 141 vB), no further coins.
 const LIVE_P: Live = { inputs: [100_000], amount: 40_000, fee: 282, vsize: 141, coins: [] };
 // P paid from a coin of 41,000 sat with further coins of 1,500 and 1,200 sat: at 10 sat/vB wallet-api adds the larger
@@ -196,94 +203,24 @@ const LIVE_P: Live = { inputs: [100_000], amount: 40_000, fee: 282, vsize: 141, 
 // the fee (2,200 sat).
 const LIVE_SMALL: Live = { inputs: [41_000], amount: 40_000, fee: 282, vsize: 141, coins: [1_500, 1_200] };
 const LIVE_SMALL_SPENT: Live = { ...LIVE_SMALL, coins: [1_200] };
+// PARENT: 60,000 sat to the wallet, paying 141 sat for 141 vB, no further unconfirmed ancestors.
+const PARENT_ALONE: Parent = {
+  txid: PARENT,
+  ancestors: [{ txid: PARENT, fee: 141, vsize: 141, parents: [] }],
+  outputs: [60_000],
+};
 
-// wallet-api develop's planSpeedUp and the figures of its answer.
-function planReplacement(live: Live, rate: number) {
-  if (rate < rateOf(live.fee, live.vsize) + 0.1 - 1e-9) return undefined;
-  const candidates = live.coins.filter((coin) => coin > feeFor(68, rate));
-  const added: number[] = [];
-  for (;;) {
-    const vsize = vsizeOf(live.inputs.length + added.length, 2);
-    let fee = Math.max(feeFor(vsize, rate), live.fee + feeFor(vsize, 0.1));
-    let change = [...live.inputs, ...added].reduce((sum, value) => sum + value, 0) - live.amount - fee;
-    if (change >= 0) {
-      if (change < 294) {
-        fee += change;
-        change = 0;
-      }
-      return {
-        fee,
-        feeRate: rateOf(fee, vsize),
-        currentFee: live.fee,
-        currentFeeRate: rateOf(live.fee, live.vsize),
-        additionalFee: fee - live.fee,
-        remaining: change,
-        change,
-        vsize,
-        addedInputs: added.length,
-        amount: live.amount,
-      };
-    }
-    if (added.length === candidates.length) return undefined;
-    added.push(candidates[added.length]);
-  }
-}
-
-// wallet-api develop's planChildPaysForParent for PARENT (141 vB paying 141 sat, alone) and its output of 60,000 sat.
-function planChild(rate: number) {
-  const packageFee = feeFor(141, rate) - 141;
-  if (packageFee <= 0) return undefined;
-  const fee = feeFor(110, rate) + packageFee;
-  return {
-    fee,
-    feeRate: rateOf(141 + fee, 251),
-    currentFee: 141,
-    currentFeeRate: 1,
-    additionalFee: fee,
-    amount: 60_000 - fee,
-    remaining: 60_000 - fee,
-    vsize: 110,
-    packageFee: { fee: packageFee, ancestorCount: 1, ancestorVsize: 141 },
-  };
-}
-
-type Parent = { ancestors: { vsize: number; fee: number }[]; output: number };
-const PARENT_ALONE: Parent = { ancestors: [{ vsize: 141, fee: 141 }], output: 60_000 };
-type Model = { kind: 'replacement'; rate: number; state: Live } | { kind: 'child'; rate: number; state: Parent };
-const MODEL = Symbol('how wallet-api answered');
-const FIGURES = ['fee', 'feeRate', 'currentFee', 'currentFeeRate', 'additionalFee', 'remaining', 'change', 'vsize'];
-const mockAnswers: { rate: number; model: Model; figures: Record<string, unknown> }[] = [];
-const mockAnswerFaults: string[] = [];
-const figuresOf = (prepare: Record<string, unknown>) =>
-  Object.fromEntries(
-    [...FIGURES, 'addedInputs', 'amount', 'packageFee']
-      .filter((key) => key in prepare)
-      .map((key) => [key, prepare[key]]),
-  );
-
-function mockCheckAnswer(answer: unknown, options: { feeRateSatPerVb?: number } | undefined): void {
-  if (answer === undefined) return;
-  const rate = Number(options?.feeRateSatPerVb);
-  const model = (answer as { [MODEL]?: Model })[MODEL];
-  const figures = figuresOf((answer as { prepare?: Record<string, unknown> }).prepare ?? {});
-  if (!model) {
-    mockAnswerFaults.push(`an answer at ${rate} sat/vB without a model`);
-    return;
-  }
-  mockAnswers.push({ rate, model, figures });
-  const expected = model.kind === 'replacement' ? planReplacement(model.state, rate) : planChild(rate);
-  if (model.rate !== rate || !expected || JSON.stringify(figuresOf(expected)) !== JSON.stringify(figures)) {
-    mockAnswerFaults.push(
-      `an answer at ${rate} sat/vB: ${JSON.stringify(figures)}, wallet-api: ${JSON.stringify(expected)}`,
-    );
-  }
+function planOf(model: Model): Record<string, unknown> {
+  const plan = expectedOf(model as Exclude<Model, { api: 'deliberate' }>);
+  if ('refused' in plan) throw new Error(`wallet-api refuses here: ${plan.refused}`);
+  return plan;
 }
 
 // A replace-by-fee speed-up checked on the device (as in passkey-speed-up.test.tsx): wallet-api's plan at 10 sat/vB for
 // the live version `live`.
 function prepared(prepareId: string, live = LIVE_P, rate = 10) {
-  const plan = planReplacement(live, rate);
-  if (!plan) throw new Error(`wallet-api refuses ${rate} sat/vB here`);
+  const model: Model = { api: 'develop', rate, state: { kind: 'replacement', live } };
+  const plan = planOf(model);
   return {
     direction: 'outgoing',
     blockchain: 'BitcoinRegtest',
@@ -295,32 +232,32 @@ function prepared(prepareId: string, live = LIVE_P, rate = 10) {
     amount: 40_000n,
     summary: {
       inputs: [],
-      fee: BigInt(plan.fee),
+      fee: BigInt(plan.fee as number),
       outputs: [
         { address: DEST, script: '00', amount: 40_000n, change: false },
-        { address: OWN, script: '01', amount: BigInt(plan.change), change: false },
+        { address: OWN, script: '01', amount: BigInt(plan.change as number), change: false },
       ],
     },
     prepare: { prepareId, kind: 'speedUp', destination: DEST, ...plan, feeRateLimits: { min: 1, max: 100 } },
-    [MODEL]: { kind: 'replacement', rate, state: live } as Model,
+    [MODEL]: model,
   };
 }
 
-// A child that pays for an incoming payment: wallet-api's plan at 10 sat/vB, shown fee 2 369 sats.
-function preparedChild(prepareId: string, rate = 10) {
-  const plan = planChild(rate);
-  if (!plan) throw new Error(`wallet-api refuses ${rate} sat/vB here`);
+// A child that pays for an incoming payment: wallet-api's plan at 10 sat/vB for PARENT, shown fee 2 369 sats.
+function preparedChild(prepareId: string, rate = 10, parent = PARENT_ALONE) {
+  const model: Model = { api: 'develop', rate, state: { kind: 'child', parent } };
+  const plan = planOf(model);
   return {
     direction: 'incoming',
     blockchain: 'BitcoinRegtest',
     feeRate: plan.feeRate,
     summary: {
       inputs: [],
-      fee: BigInt(plan.fee),
-      outputs: [{ address: OWN, script: '01', amount: BigInt(plan.amount), change: false }],
+      fee: BigInt(plan.fee as number),
+      outputs: [{ address: OWN, script: '01', amount: BigInt(plan.amount as number), change: false }],
     },
     prepare: { prepareId, kind: 'childPaysForParent', destination: OWN, ...plan, feeRateLimits: { min: 1, max: 100 } },
-    [MODEL]: { kind: 'child', rate, state: PARENT_ALONE } as Model,
+    [MODEL]: model,
   };
 }
 
@@ -389,12 +326,12 @@ describe('Speed up of an e-mail session (the password confirmation of DFXswiss/a
     // Every mocked answer of a prepare follows from the rate asked and the modelled state (mockCheckAnswer).
     if (process.env.PREP_LOG) {
       const test = expect.getState().currentTestName;
-      for (const each of mockAnswers) {
+      for (const each of guard.answers) {
         appendFileSync(process.env.PREP_LOG, JSON.stringify({ test, ...each }) + '\n');
       }
     }
-    const faults = mockAnswerFaults.splice(0);
-    mockAnswers.splice(0);
+    const faults = [...guard.faults];
+    guard.reset();
     expect(faults).toEqual([]);
   });
 
