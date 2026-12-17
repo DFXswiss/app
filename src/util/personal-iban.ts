@@ -30,6 +30,10 @@ const LEGACY_PERSONAL_IBAN_MISMATCH =
   'Your requested personal IBAN is only available for EUR and CHF bank transfers, so it was not used for this offer.';
 const PERSONAL_IBAN_MISMATCH_TEMPLATE =
   'Your requested personal IBAN is only available for {{currencies}} bank transfers, so it was not used for this offer.';
+// the API offers a personal IBAN for no currency: the sentences name none
+const NO_CURRENCY_PERSONAL_IBAN_ERROR = 'Bank Frick personal IBANs are currently not available.';
+const NO_CURRENCY_PERSONAL_IBAN_MISMATCH =
+  'Your requested personal IBAN is currently not available, so it was not used for this offer.';
 
 /**
  * Names of the currencies of the fiat list (GET /fiat) for which the API offers a personal IBAN, in the order of the
@@ -71,6 +75,7 @@ function usesLegacyCopy(currencies: readonly string[] | undefined): boolean {
 
 /** Uninterpolated mismatch sentence; callers pass `{{currencies}}` through translate. */
 export function personalIbanMismatchSentence(currencies?: readonly string[]): string {
+  if (currencies?.length === 0) return NO_CURRENCY_PERSONAL_IBAN_MISMATCH;
   return usesLegacyCopy(currencies) ? LEGACY_PERSONAL_IBAN_MISMATCH : PERSONAL_IBAN_MISMATCH_TEMPLATE;
 }
 
@@ -312,6 +317,7 @@ export function getPersonalIbanErrorMessage(
     return 'The requested personal IBAN provider is not recognized.';
   }
   if (message.includes('PersonalIbanCurrencyNotSupported')) {
+    if (currencies?.length === 0) return NO_CURRENCY_PERSONAL_IBAN_ERROR;
     return usesLegacyCopy(currencies) ? LEGACY_PERSONAL_IBAN_ERROR : PERSONAL_IBAN_ERROR_TEMPLATE;
   }
   if (message.includes('CurrencyUnsupported')) {

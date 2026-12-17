@@ -669,6 +669,23 @@ describe('BuyInfoScreen personal IBAN mismatch hint', () => {
     ).not.toBeInTheDocument();
   });
 
+  // The API decides the personal IBAN (capability canRequestPersonalIban), not the KYC level.
+  it('neither defaults a legacy Yapeal holder to Frick nor offers the Frick toggle when the API denies a personal IBAN', async () => {
+    mockPersonalIban.mockReturnValue(undefined);
+    mockRequestedPersonalIban.mockReturnValue(undefined);
+    mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: false } });
+    mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
+    mockGetPersonalIbans.mockResolvedValue([activeChfYapealRow]);
+    mockReceiveFor.mockResolvedValue(yapealChfOffer());
+
+    render(<BuyInfoScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+    await settle();
+    expect(mockReceiveFor.mock.calls[0][0]).not.toHaveProperty('personalIbanProvider');
+    expect(screen.queryByRole('button', { name: 'Show Bank Frick IBAN' })).not.toBeInTheDocument();
+  });
+
   it('defaults an eligible legacy Yapeal holder to Frick on the first quote request', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);

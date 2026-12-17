@@ -431,7 +431,26 @@ describe('personalIbanMismatchSentence', () => {
     expect(personalIbanMismatchSentence(['EUR', 'CHF', 'GBP'])).toBe(template);
     expect(personalIbanMismatchSentence(['EUR', 'GBP'])).toBe(template);
     expect(personalIbanMismatchSentence(['EUR'])).toBe(template);
-    expect(personalIbanMismatchSentence([])).toBe(template);
+  });
+
+  it('names no currency when the API offers a personal IBAN for none', () => {
+    expect(personalIbanMismatchSentence([])).toBe(
+      'Your requested personal IBAN is currently not available, so it was not used for this offer.',
+    );
+    expect(getPersonalIbanErrorMessage('PersonalIbanCurrencyNotSupported', [])).toBe(
+      'Bank Frick personal IBANs are currently not available.',
+    );
+  });
+
+  it.each([
+    ['de', de['screens/payment']],
+    ['fr', fr['screens/payment']],
+    ['it', italian['screens/payment']],
+  ])('translates the sentences without a currency in %s', (_locale, translations) => {
+    expect(translations['Bank Frick personal IBANs are currently not available.']).toBeTruthy();
+    expect(
+      translations['Your requested personal IBAN is currently not available, so it was not used for this offer.'],
+    ).toBeTruthy();
   });
 });
 

@@ -413,7 +413,14 @@ test.describe('Buy Info - UI Flow', () => {
       }
       const response = await route.fetch();
       const user = await response.json();
-      await route.fulfill({ response, json: { ...user, kyc: { ...user.kyc, level: 50 } } });
+      await route.fulfill({
+        response,
+        json: {
+          ...user,
+          kyc: { ...user.kyc, level: 50 },
+          capabilities: { ...user.capabilities, canRequestPersonalIban: true },
+        },
+      });
     });
 
     await page.route('**/v1/buy/personalIban', async (route) => {
@@ -751,7 +758,14 @@ test.describe('Buy Info - UI Flow', () => {
       }
       const response = await route.fetch();
       const user = await response.json();
-      await route.fulfill({ response, json: { ...user, kyc: { ...user.kyc, level: 50 } } });
+      await route.fulfill({
+        response,
+        json: {
+          ...user,
+          kyc: { ...user.kyc, level: 50 },
+          capabilities: { ...user.capabilities, canRequestPersonalIban: true },
+        },
+      });
     });
 
     await page.route('**/v1/buy/personalIban', async (route) => {

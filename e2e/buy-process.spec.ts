@@ -998,9 +998,9 @@ test.describe('Buy Process - UI Flow', () => {
     const token = await getToken(request);
     let receivedProvider: unknown;
 
-    // Pin kyc.level to 50 on the real account's /v2/user response, same pattern as
-    // e2e/support-issue-receiver-iban.spec.ts (installReceiveIbanRoutes / USER_V2_RE): no
-    // server-side account mutation, only the HTTP response this page sees is rewritten.
+    // Pin kyc.level to 50 and the capability canRequestPersonalIban on the real account's /v2/user
+    // response, same pattern as e2e/support-issue-receiver-iban.spec.ts (installReceiveIbanRoutes /
+    // USER_V2_RE): no server-side account mutation, only the HTTP response this page sees is rewritten.
     await page.route(/\/v2\/user(?:\?|$)/, async (route) => {
       if (route.request().method() !== 'GET') {
         await route.continue();
@@ -1008,7 +1008,14 @@ test.describe('Buy Process - UI Flow', () => {
       }
       const response = await route.fetch();
       const user = await response.json();
-      await route.fulfill({ response, json: { ...user, kyc: { ...user.kyc, level: 50 } } });
+      await route.fulfill({
+        response,
+        json: {
+          ...user,
+          kyc: { ...user.kyc, level: 50 },
+          capabilities: { ...user.capabilities, canRequestPersonalIban: true },
+        },
+      });
     });
 
     await page.route('**/v1/buy/personalIban', async (route) => {
@@ -1354,7 +1361,14 @@ test.describe('Buy Process - UI Flow', () => {
       }
       const response = await route.fetch();
       const user = await response.json();
-      await route.fulfill({ response, json: { ...user, kyc: { ...user.kyc, level: 50 } } });
+      await route.fulfill({
+        response,
+        json: {
+          ...user,
+          kyc: { ...user.kyc, level: 50 },
+          capabilities: { ...user.capabilities, canRequestPersonalIban: true },
+        },
+      });
     });
 
     await page.route('**/v1/buy/personalIban', async (route) => {
