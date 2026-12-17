@@ -1258,32 +1258,58 @@ test.describe('Buy flow', () => {
   // capabilities.canRequestPersonalIban, quote collectionAccount and collectionPaymentRequest)
   // =========================================================================
 
-  test('/buy/info: a personal IBAN is requested exactly when GET /fiat flags the currency', async ({ page }) => {
-    test.setTimeout(90000);
-    const user = await createUser({ tag: 'buy-piban-fiat', kycLevel: 50, completePersonalData: true });
-    await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
-    const fiats = await apiGet<(ApiFiat & { personalIbanAvailable?: unknown })[]>('fiat');
-    const chf = required(
-      fiats.find((fiat) => fiat.name === 'CHF'),
-      'CHF in GET /fiat',
-    );
-    expect(typeof chf.personalIbanAvailable, 'GET /fiat names personalIbanAvailable for every currency').toBe(
-      'boolean',
-    );
+  /** The PUT /buy/paymentInfos request bodies the page sends. */
+  function recordQuoteRequests(page: Page): Record<string, unknown>[] {
     const requests: Record<string, unknown>[] = [];
     page.on('request', (request) => {
       if (new URL(request.url()).pathname === '/v1/buy/paymentInfos' && request.method() === 'PUT') {
         requests.push(request.postDataJSON() as Record<string, unknown>);
       }
     });
+    return requests;
+  }
+
+  test('/buy/info: a personal IBAN is requested for a currency GET /fiat flags', async ({ page }) => {
+    test.setTimeout(90000);
+    const user = await createUser({ tag: 'buy-piban-flagged', kycLevel: 50, completePersonalData: true });
+    await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+    const fiats = await apiGet<(ApiFiat & { personalIbanAvailable?: unknown })[]>('fiat');
+    const chf = required(
+      fiats.find((fiat) => fiat.name === 'CHF'),
+      'CHF in GET /fiat',
+    );
+    expect(chf.personalIbanAvailable, 'GET /fiat offers a personal IBAN for CHF').toBe(true);
+    const requests = recordQuoteRequests(page);
 
     await openScreen(page, '/buy', user.jwt);
     await page.goto('/buy/info?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum&personal-iban=frick');
     await expect.poll(() => requests.length, { timeout: 45000 }).toBeGreaterThan(0);
 
-    for (const request of requests) {
-      expect(request.personalIbanProvider).toBe(chf.personalIbanAvailable === true ? 'Frick' : undefined);
-    }
+    for (const request of requests) expect(request.personalIbanProvider).toBe('Frick');
+  });
+
+  test('/buy/info: no personal IBAN is requested for a currency GET /fiat flags without one', async ({ page }) => {
+    test.setTimeout(90000);
+    const user = await createUser({ tag: 'buy-piban-unflagged', kycLevel: 50, completePersonalData: true });
+    await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+    const fiats = await apiGet<(ApiFiat & { personalIbanAvailable?: unknown })[]>('fiat');
+    // scripts/up.sh offers GBP for buying, a currency without a personal IBAN.
+    const unflagged = required(
+      fiats.find((fiat) => fiat.name === 'GBP'),
+      'GBP in GET /fiat',
+    );
+    expect(unflagged.sellable, 'GET /fiat offers GBP for buying').toBe(true);
+    expect(unflagged.personalIbanAvailable, 'GET /fiat offers no personal IBAN for GBP').toBe(false);
+    const requests = recordQuoteRequests(page);
+
+    await openScreen(page, '/buy', user.jwt);
+    await page.goto(
+      `/buy/info?asset-in=${unflagged.name}&asset-out=ETH&amount-in=100&blockchain=Ethereum&personal-iban=frick`,
+    );
+    await expect.poll(() => requests.length, { timeout: 45000 }).toBeGreaterThan(0);
+
+    for (const request of requests) expect(request).not.toHaveProperty('personalIbanProvider');
+    await expect(page.getByText(/^Your requested personal IBAN is /).first()).toBeVisible({ timeout: 45000 });
   });
 
   /** An active personal IBAN of the account at the named bank for CHF, as the issuance would store it. */
