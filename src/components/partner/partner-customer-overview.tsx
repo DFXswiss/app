@@ -16,6 +16,7 @@ import {
 } from 'src/hooks/partner-customer.hook';
 import { ONBOARDING_FEE_API_OFF, formatChf, onboardingFeeFailureMessage } from 'src/util/onboarding-fee.util';
 import { formatCurrency, formatSwissDate } from 'src/util/utils';
+import { PartnerCustomerName } from './partner-customer-name';
 import { CARD, INPUT, LINK_BUTTON, ROW_ICON_BUTTON, ROW_PRIMARY_BUTTON, ROW_SECONDARY_BUTTON } from './partner-ui';
 
 // Customers one page loads; "Show more" loads the next page.
@@ -486,6 +487,7 @@ export function PartnerCustomerOverview({
       >
         <div className="col-span-3 flex min-w-0 flex-col gap-0.5 md:col-span-1">
           <p className="break-all font-mono text-sm font-medium text-dfxBlue-800">{address}</p>
+          <PartnerCustomerName customer={customer} />
           <p className="text-xs text-dfxGray-800">
             {translate('screens/partner', 'Registered on {{date}}', { date: formatSwissDate(customer.registered) })}
           </p>
