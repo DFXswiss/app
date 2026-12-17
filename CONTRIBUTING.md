@@ -2301,8 +2301,9 @@ no role list, switch or prerequisite of its own for it.
 - Tests: `src/__tests__/realunit-access.test.tsx` (reader, hook and gate: loading, missing, stale, denied, prerequisite,
   granted), `session-user.context.test.tsx` (`isSettled`), `realunit-section-nav.test.tsx`, `navigation.test.tsx`,
   `hardware-key-screen.test.tsx`, `realunit-quote-detail.screen.test.tsx` and
-  `realunit-referral-detail.screen.test.tsx`; the full-stack cases in `e2e-stack/specs/realunit.spec.ts` and
-  `e2e-stack/specs/hardware-key.spec.ts` withhold a capability by answering `GET /v2/user` without it.
+  `realunit-referral-detail.screen.test.tsx`. The full-stack cases in `e2e-stack/specs/realunit.spec.ts` and
+  `e2e-stack/specs/hardware-key.spec.ts` run on the real answers of the e2e API, which grants the RealUnit role its
+  areas; what that leaves unproven is listed in `docs/test-architecture.md`.
 
 ## Testing
 

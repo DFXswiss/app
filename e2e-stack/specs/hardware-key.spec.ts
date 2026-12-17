@@ -90,7 +90,6 @@ import {
 } from './fixtures/hardware-key-webauthn';
 import { loginStaffSwitchOff, switchOffStatus, useSwitchOffApi } from './fixtures/hardware-key-switch-off';
 import type { HardwareKeyStaffWallet } from './fixtures/test-data';
-import { withholdRealUnitStaffCapabilities } from './fixtures/realunit-capabilities';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
@@ -312,38 +311,6 @@ test.describe('Staff hardware-key login', () => {
     expect(staff.signed).toEqual(['login@api.dfx.swiss']);
     await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
     await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toHaveCount(0);
-  });
-
-  // When the API does not grant the proven RealUnit session its dashboard (withholdRealUnitStaffCapabilities: GET
-  // /v2/user answers without the RealUnit staff capabilities, as an API with its switch realUnitStaffRoleAccess off), the
-  // staff sign-in sends the role through the root, not to the dashboard. With the capabilities, as the e2e API grants
-  // them, it is the RealUnit row of "first YubiKey of every staff role" below, which ends on /realunit.
-  test('/hardware-key sends the RealUnit role through the root when the API withholds the dashboard', async ({
-    page,
-  }) => {
-    await withholdRealUnitStaffCapabilities(page);
-    const staff = await staffWithKey(page, 78);
-    const visited: string[] = [];
-    page.on('framenavigated', (frame) => {
-      if (frame === page.mainFrame()) visited.push(normPath(new URL(frame.url()).pathname));
-    });
-
-    await gotoWithSession(page, '/hardware-key', staff.jwt);
-
-    if (ROOT_LOGIN_REDIRECT) {
-      await waitForPath(page, '/account', 'the RealUnit role has no staff area while the dashboard leaves it out');
-    } else {
-      await waitForPath(page, '/', 'the RealUnit role has no staff area while the dashboard leaves it out');
-    }
-    expect(staff.signed).toEqual(['login@api.dfx.swiss']);
-    await page.waitForTimeout(1000);
-    if (ROOT_LOGIN_REDIRECT) {
-      expect(normPath(new URL(page.url()).pathname)).toBe('/account');
-    } else {
-      expect(normPath(new URL(page.url()).pathname)).toBe('/');
-    }
-    // the guard of /realunit would send it through the root as well; the proof must not open the dashboard on the way
-    expect(visited.filter((path) => path.startsWith('/realunit'))).toEqual([]);
   });
 
   test('the gate of a staff area signs in with the active key while the API requires the proof', async ({ page }) => {

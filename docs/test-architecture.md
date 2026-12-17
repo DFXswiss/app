@@ -270,15 +270,16 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   capabilities of `GET /v2/user` alone (CONTRIBUTING.md, "RealUnit staff access comes from the API"), and the e2e API
   grants the RealUnit role its areas: there the RealUnit role stays on every RealUnit route, sees the menu entry,
   deactivates a quote without seeing `Confirm Payment Received` and approves a pending relation without seeing
-  `Award manual prize`, which Compliance sees, and the staff sign-in opens `/realunit` for it. The cases of an API that
-  does not grant them withhold the capabilities themselves (`withholdRealUnitStaffCapabilities` in
-  `e2e-stack/specs/fixtures/realunit-capabilities.ts` answers `GET /v2/user` without them): the RealUnit role is sent
-  away from every RealUnit route, from a quote detail and from a relation detail, the menu has no RealUnit entry for
-  it, and the staff sign-in sends it through the root (`/account` while `rootLoginRedirect` is on, else `/`). The
-  stand-in changes that one answer alone; the e2e API keeps its service switch `realUnitStaffRoleAccess` on, so a
-  green run does not prove the API's answers to the RealUnit role with that switch off (its `403` on every RealUnit
-  staff route and the capabilities it returns then), which DFXswiss/backend's own tests cover
-  (`realunit-staff-capabilities.spec.ts` compares the capabilities with the guards of the real routes). `/realunit/compliance` loads the
+  `Award manual prize`, which Compliance sees, and the staff sign-in opens `/realunit` for it. The denial runs against
+  the real answers too: a plain User is sent through the root from every RealUnit route, Support from the routes
+  outside the quotes and Marketing from the quotes. The service switch `realUnitStaffRoleAccess` is a deploy-time
+  setting of the API and stays on in the e2e API, and no case replaces its answers, so a green run does not prove how
+  the app treats the RealUnit role when the API does not grant it its areas (sent away from every RealUnit route, no
+  menu entry, the staff sign-in through the root), nor the API's answers to that role with the switch off (its `403` on
+  every RealUnit staff route and the capabilities it returns then). DFXswiss/backend's own tests cover the API
+  (`realunit-staff-capabilities.spec.ts` compares the capabilities with the guards of the real routes), and the unit
+  tests of this app cover the screens on every capability answer (`src/__tests__/realunit-access.test.tsx`,
+  `realunit-section-nav.test.tsx`, `navigation.test.tsx`, `hardware-key-screen.test.tsx`). `/realunit/compliance` loads the
   `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
   confirming a payment works, and not that the compliance search, list or screening works.
 - **The RealUnit customer export has full-stack cases with data.** The download case

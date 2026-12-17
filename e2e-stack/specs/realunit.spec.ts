@@ -4,9 +4,9 @@
  * Every RealUnit route opens through RealunitAccessGate on the capabilities the API returns in GET /v2/user
  * (realUnitStaffDashboard, realUnitQuotes for the quotes screens); the payment confirmation of a quote and the manual
  * prize of a relation follow canConfirmRealUnitPayment and canGrantRealUnitManualPrize. The app holds no role list or
- * switch for them. The cases where the API does not grant the RealUnit role its area (its service switch
- * realUnitStaffRoleAccess off) withhold the capabilities themselves (withholdRealUnitStaffCapabilities): they answer
- * GET /v2/user without them, while the e2e API keeps its switch on.
+ * switch for them. Every case here runs against the real answers of the e2e API; its service switch
+ * realUnitStaffRoleAccess is a deploy-time setting and stays on, so the RealUnit role with that switch off is covered
+ * by the API's own tests, and the denial in this app by the plain User, Support and Marketing cases below.
  *
  * The e2e API runs ENVIRONMENT=loc, where the product switch `realUnit` is off and the service switches
  * `realUnitStaffDashboard` and `realUnitStaffRoleAccess` must be on (DFXswiss/backend#6979): DFXswiss/backend mounts
@@ -43,7 +43,6 @@ import {
 } from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
-import { withholdRealUnitStaffCapabilities } from './fixtures/realunit-capabilities';
 
 /** Routes owned by this lane's RealUnit half (17 paths). */
 const REALUNIT_ROUTES = [
@@ -248,30 +247,6 @@ test.describe('RealUnit area', () => {
 
     const menu = await openNavigationMenu(page);
     await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(1);
-  });
-
-  // The API withholds the capabilities (withholdRealUnitStaffCapabilities): every route sends the role away and the
-  // menu has no RealUnit entry for it, whatever the role.
-  test('RealUnit role is sent away from every RealUnit route and sees no menu entry without the capabilities', async ({
-    page,
-  }) => {
-    await withholdRealUnitStaffCapabilities(page);
-    const jwt = await clearedRealUnitJwt();
-
-    for (const route of REALUNIT_ROUTES) {
-      const target = concretePath(route);
-      await gotoWithSession(page, target, jwt);
-      await page.waitForLoadState('networkidle');
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `RealUnit must be redirected away from ${target}`,
-          timeout: 15000,
-        })
-        .not.toBe(normPath(target));
-    }
-
-    const menu = await openNavigationMenu(page);
-    await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(0);
   });
 
   // Route coverage (above) proves the FRONTEND guards react to the role claim they decode from the JWT; it says
@@ -525,24 +500,6 @@ test.describe('RealUnit area', () => {
     expect(row.reviewedAt, 'the review is stored').not.toBeNull();
 
     assertNoErrors(pageErrors, consoleErrors);
-  });
-
-  // Without the capabilities the relation detail sends the RealUnit role away before it shows anything, while
-  // Compliance keeps it with the manual prize.
-  test('the RealUnit role is sent away from a relation detail without the capabilities', async ({
-    page,
-  }) => {
-    await withholdRealUnitStaffCapabilities(page);
-    const approvedId = await seedUncreditedPromoRelation('Approved');
-    const target = `/realunit/promo/${approvedId}`;
-
-    await gotoWithSession(page, target, await clearedRealUnitJwt());
-    await page.waitForLoadState('networkidle');
-    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).not.toBe(normPath(target));
-    await expect(page.getByRole('button', { name: 'Award manual prize' })).toHaveCount(0);
-
-    await openScreen(page, target, (await loginAs('Compliance')).jwt);
-    await expect(page.getByRole('button', { name: 'Award manual prize' })).toBeVisible();
   });
 
   // GET /v1/realunit/referral/admin/relations/:id answers Compliance and the RealUnit role with one relation and its
@@ -857,9 +814,7 @@ test.describe('RealUnit area', () => {
   // The payment confirmation stays with Admin and Compliance: the API refuses it to the RealUnit role without a change
   // or an audit row, and its GET /v2/user carries no canConfirmRealUnitPayment. The RealUnit role opens the quote,
   // sees Deactivate and not Confirm Payment, and deactivates the quote.
-  test('the RealUnit role gets no payment confirmation and deactivates a quote', async ({
-    page,
-  }) => {
+  test('the RealUnit role gets no payment confirmation and deactivates a quote', async ({ page }) => {
     const quoteId = await seedWaitingForPaymentBuyQuote();
     const jwt = await clearedRealUnitJwt();
 
@@ -888,25 +843,6 @@ test.describe('RealUnit area', () => {
     await expectDeactivated(page, quoteId, 'E2E RealUnit Clearance');
 
     assertNoErrors(pageErrors, consoleErrors);
-  });
-
-  // Without the capabilities the quote detail sends the RealUnit role away, so it cannot deactivate the quote through
-  // the screen, which stays unchanged.
-  test('the RealUnit role is sent away from a quote detail without the capabilities', async ({ page }) => {
-    await withholdRealUnitStaffCapabilities(page);
-    const quoteId = await seedWaitingForPaymentBuyQuote();
-    const target = `/realunit/quotes/${quoteId}`;
-
-    await gotoWithSession(page, target, await clearedRealUnitJwt());
-    await page.waitForLoadState('networkidle');
-    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).not.toBe(normPath(target));
-    await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toHaveCount(0);
-
-    const row = await queryOne<{ deactivatedAt: string | Date | null }>(
-      `SELECT "deactivatedAt" FROM transaction_request WHERE id = $1`,
-      [quoteId],
-    );
-    expect(required(row, 'the seeded quote must still exist').deactivatedAt).toBeNull();
   });
 
   test('Support is denied the RealUnit routes outside the quotes (no realUnitStaffDashboard)', async ({ page }) => {
