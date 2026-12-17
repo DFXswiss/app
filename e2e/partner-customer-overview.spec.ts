@@ -2,23 +2,33 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 /**
- * E2E Visual Regression Tests: Partner customer overview
+ * E2E Visual Regression Tests: Partner onboarding fee with the customer overview
  *
- * Route: /partner/onboarding-fee, the overview below the onboarding-fee forms; the synthetic /v2/user grants the
- * capabilities canManagePartnerOnboardingFee and canViewPartnerCustomerOverview.
+ * Route: /partner/onboarding-fee. The synthetic /v2/user grants canManagePartnerOnboardingFee and, in every case but
+ * the last, canViewPartnerCustomerOverview: the customers are the centre of the page, a table on a desktop and compact
+ * cards on a phone, with the assign dialog and the removal question of a row. The last case denies the overview: the
+ * page offers the two dialogs by wallet address and sends no customer request.
  *
- * Auth and data are fully synthetic: a JWT with role Partner is built in the test, and every `/v1` and `/v2`
- * request is answered by the test. No backend is needed. Unexpected requests are collected and asserted
- * empty. The dates shown are dates of the fixtures, not of today, so the clock is not fixed.
+ * Auth and data are fully synthetic: a JWT with role Partner is built in the test, and every `/v1` and `/v2` request
+ * is answered by the test, the assignment and the removal with an empty 200. No backend is needed. Unexpected requests
+ * are collected and asserted empty. The dates shown are dates of the fixtures, not of today, so the clock is not
+ * fixed. Every dialog is photographed open on the desktop and the mobile width (CONTRIBUTING.md, "Overlays").
  *
- * Case 5 answers with the optional fields of the API's account-wide overview (refs, account count, commission per
+ * Case 6 answers with the optional fields of the API's account-wide overview (refs, account count, commission per
  * ref, history totals, fee capability per customer).
  *
- * This spec only brings the screen into the state it photographs (handbook baseline). The real test of the
- * overview runs against the real API and database in e2e-stack/specs/partner.spec.ts.
+ * This spec only brings the screen into the states it photographs (handbook baseline). The real test of the page runs
+ * against the real API and database in e2e-stack/specs/partner.spec.ts.
  */
 
 const PARTNER_ACCOUNT = 9201;
+
+const VIEWPORTS = {
+  desktop: { width: 1280, height: 800 },
+  mobile: { width: 390, height: 844 },
+} as const;
+
+type Viewport = keyof typeof VIEWPORTS;
 
 // More customers exist than the first page shows, so "Show more" is part of the picture.
 const CUSTOMERS = {
@@ -195,20 +205,28 @@ const ACCOUNT_DETAIL = {
   commissionTotal: 1,
 };
 
+interface SyntheticApi {
+  unexpectedRequests: string[];
+  seenGets: string[];
+  // The bodies or addresses of the assignments and removals the page sent.
+  writes: string[];
+}
+
 async function installSyntheticApi(
   page: Page,
   customers: Answer,
   commission: Answer,
   detail: unknown = DETAIL,
-): Promise<{ unexpectedRequests: string[]; seenGets: string[] }> {
-  const unexpectedRequests: string[] = [];
-  const seenGets: string[] = [];
+  canViewPartnerCustomerOverview = true,
+): Promise<SyntheticApi> {
+  const api: SyntheticApi = { unexpectedRequests: [], seenGets: [], writes: [] };
 
   await page.route('**/v1/**', async (route) => {
     if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
-    const path = new URL(request.url()).pathname;
-    if (request.method() === 'GET') seenGets.push(path);
+    const url = new URL(request.url());
+    const path = url.pathname;
+    if (request.method() === 'GET') api.seenGets.push(path);
 
     if (request.method() === 'GET' && path === '/v1/partner/customers') {
       await fulfillJson(route, customers.body, customers.status);
@@ -222,6 +240,18 @@ async function installSyntheticApi(
 
     if (request.method() === 'GET' && path === '/v1/partner/customer') {
       await fulfillJson(route, detail);
+      return;
+    }
+
+    if (request.method() === 'PUT' && path === '/v1/partner/onboardingFee') {
+      api.writes.push(`PUT ${request.postData()}`);
+      await route.fulfill({ status: 200, body: '' });
+      return;
+    }
+
+    if (request.method() === 'DELETE' && path === '/v1/partner/onboardingFee') {
+      api.writes.push(`DELETE ${url.searchParams.get('address')}`);
+      await route.fulfill({ status: 200, body: '' });
       return;
     }
 
@@ -245,7 +275,7 @@ async function installSyntheticApi(
       return;
     }
 
-    unexpectedRequests.push(`${request.method()} ${path}`);
+    api.unexpectedRequests.push(`${request.method()} ${path}`);
     await route.fulfill({
       status: 501,
       contentType: 'application/json',
@@ -269,13 +299,13 @@ async function installSyntheticApi(
           canManagePartnerOnboardingFee: true,
           partnerOnboardingFeeAttributesToCaller: true,
           canManageAccountOnboardingFee: false,
-          canViewPartnerCustomerOverview: true,
+          canViewPartnerCustomerOverview,
         },
       });
       return;
     }
 
-    unexpectedRequests.push(`${request.method()} ${path}`);
+    api.unexpectedRequests.push(`${request.method()} ${path}`);
     await route.fulfill({
       status: 501,
       contentType: 'application/json',
@@ -283,40 +313,32 @@ async function installSyntheticApi(
     });
   });
 
-  return { unexpectedRequests, seenGets };
+  return api;
 }
 
-// The assign form is the top of the screen; the screenshot waits for its amount input. StyledInput neither ties its
-// label to the input (no htmlFor) nor puts its `name` on the DOM input, so getByLabel finds nothing: the field is
-// found from its label (the nearest ancestor that holds an input), as in partner-onboarding-fee.spec.ts.
-async function gotoScreen(page: Page): Promise<void> {
+// The page is ready once its actions by address show; they are there in both branches of the capability.
+async function gotoScreen(page: Page, viewport: Viewport = 'desktop'): Promise<void> {
+  await page.setViewportSize(VIEWPORTS[viewport]);
   await page.goto(`/partner/onboarding-fee?session=${jwt()}`);
   await page.waitForLoadState('networkidle');
-  const amountInput = page
-    .getByText('Onboarding fee (CHF)', { exact: true })
-    .first()
-    .locator('xpath=ancestor::*[.//input][1]')
-    .locator('input')
-    .first();
-  await expect(amountInput).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('button', { name: 'Assign by address', exact: true })).toBeVisible({ timeout: 20000 });
 }
 
-function customerItem(page: Page, address: string) {
+function customerItem(page: Page, address: string): Locator {
   return page.getByTestId('partner-customer').filter({ hasText: address });
 }
 
-// The app scrolls inside its own layout, not the document, so a page screenshot (even fullPage) shows only
-// the forms at the top. Each screenshot therefore photographs the region its test is about.
-function overview(page: Page) {
+function overview(page: Page): Locator {
   return page.getByTestId('partner-customer-overview');
 }
 
-function formSection(page: Page, heading: string) {
-  return page.locator('section').filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
+function dialog(page: Page, name: string): Locator {
+  return page.getByRole('dialog', { name, exact: true });
 }
 
-// A region taller than the visible part of the layout's scroll container would be cut off in its screenshot:
-// the viewport first grows by the hidden part, so the container shows the whole page.
+// The app scrolls inside its own layout, not the document, so a page screenshot (even fullPage) shows only the top of
+// the page. A region taller than the visible part of the layout's scroll container would be cut off in its
+// screenshot: the viewport first grows by the hidden part, so the container shows the whole page.
 async function expectRegionScreenshot(page: Page, region: Locator, name: string): Promise<void> {
   const hidden = await page.locator('.dfx-wallet-scroll').evaluate((node) => node.scrollHeight - node.clientHeight);
   const viewport = page.viewportSize();
@@ -325,66 +347,137 @@ async function expectRegionScreenshot(page: Page, region: Locator, name: string)
   await expect(region).toHaveScreenshot(name);
 }
 
-test.describe('Partner customer overview - Visual Regression Tests', () => {
-  test('1. customers with their fee state, the commission and the details of a customer', async ({ page }) => {
-    const { unexpectedRequests, seenGets } = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
+test.describe('Partner onboarding fee with the customer overview - Visual Regression Tests', () => {
+  for (const viewport of ['desktop', 'mobile'] as const) {
+    test(`1. the customers with their fee state and the commission (${viewport})`, async ({ page }) => {
+      const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
+
+      await gotoScreen(page, viewport);
+
+      await expect(page.getByRole('heading', { name: 'Your customers', exact: true })).toBeVisible({ timeout: 20000 });
+      const charged = customerItem(page, CUSTOMERS.customers[0].address);
+      await expect(charged.getByText('CHF 400 on transaction 92101 (25.11.2026)', { exact: true })).toBeVisible();
+      await expect(customerItem(page, CUSTOMERS.customers[2].address).getByText('Not assigned')).toBeVisible();
+      await expect(page.getByText('The onboarding fee was charged 2 times.', { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Show more', exact: true })).toBeVisible();
+      // The table and the cards are one list: every customer once, whatever the width.
+      await expect(page.getByTestId('partner-customer')).toHaveCount(4);
+      // Nothing is wider than the page.
+      const overflow = await page.locator('.dfx-wallet-scroll').evaluate((node) => node.scrollWidth - node.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+
+      await expectRegionScreenshot(page, overview(page), `partner-onboarding-fee-01-customers-${viewport}.png`);
+
+      expect(api.unexpectedRequests).toEqual([]);
+    });
+  }
+
+  test('2. the details of a customer and the search', async ({ page }) => {
+    const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
 
     await gotoScreen(page);
 
-    await expect(page.getByRole('heading', { name: 'Your customers', exact: true })).toBeVisible({ timeout: 20000 });
     const charged = customerItem(page, CUSTOMERS.customers[0].address);
-    await expect(
-      charged.getByText('Onboarding fee: Charged: CHF 400 on transaction 92101 (25.11.2026)', { exact: true }),
-    ).toBeVisible();
-    await expect(page.getByText('Onboarding fee: Not assigned', { exact: true })).toBeVisible();
-    await expect(page.getByText('The onboarding fee was charged 2 times.', { exact: true })).toBeVisible();
-    await expect(page.getByText('EUR 21.00', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Show more', exact: true })).toBeVisible();
-
-    await expectRegionScreenshot(page, overview(page), 'partner-customer-overview-01-list.png');
-
     await charged.getByRole('button', { name: 'Show details', exact: true }).click();
     await expect(charged.getByText('Onboarding fee charged', { exact: true })).toBeVisible({ timeout: 10000 });
     await expect(charged.getByText('Paid out', { exact: true })).toBeVisible();
 
-    await expectRegionScreenshot(page, overview(page), 'partner-customer-overview-02-details.png');
+    await expectRegionScreenshot(page, overview(page), 'partner-onboarding-fee-02-details.png');
 
-    expect(seenGets).toEqual(
+    const search = page.getByRole('searchbox', { name: 'Search customers' });
+    await search.fill('BC1QEXAMPLE');
+    await expect(page.getByTestId('partner-customer')).toHaveCount(1);
+    await expect(customerItem(page, CUSTOMERS.customers[1].address)).toBeVisible();
+    await expect(
+      page.getByText('The search covers the 4 loaded customers. Show more to search all 25.', { exact: true }),
+    ).toBeVisible();
+
+    await expectRegionScreenshot(page, overview(page), 'partner-onboarding-fee-03-search.png');
+
+    await search.fill('0xunknown');
+    await expect(page.getByText('No customer matches your search.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+    await expect(page.getByTestId('partner-customer')).toHaveCount(4);
+
+    expect(api.seenGets).toEqual(
       expect.arrayContaining(['/v1/partner/customers', '/v1/partner/commission', '/v1/partner/customer']),
     );
-    expect(unexpectedRequests).toEqual([]);
+    expect(api.unexpectedRequests).toEqual([]);
   });
 
-  test('2. set and remove the fee of a listed customer through the forms', async ({ page }) => {
-    const { unexpectedRequests } = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
-    const assigned = CUSTOMERS.customers[1].address;
+  for (const viewport of ['desktop', 'mobile'] as const) {
+    test(`3. assign the fee of a listed customer in the dialog (${viewport})`, async ({ page }) => {
+      const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
+      const assigned = CUSTOMERS.customers[1].address;
 
-    await gotoScreen(page);
+      await gotoScreen(page, viewport);
 
-    const item = customerItem(page, assigned);
-    await item.getByRole('button', { name: 'Set fee', exact: true }).click();
-    const assignSection = formSection(page, 'Assign onboarding fee');
-    const assignAddress = assignSection
-      .getByText('Customer address', { exact: true })
-      .first()
-      .locator('xpath=ancestor::*[.//input][1]')
-      .locator('input')
-      .first();
-    await expect(assignAddress).toHaveValue(assigned);
+      await customerItem(page, assigned).getByRole('button', { name: 'Assign fee', exact: true }).click();
+      const assign = dialog(page, 'Assign onboarding fee');
+      await expect(assign.getByLabel('Customer address', { exact: true })).toHaveValue(assigned);
+      const amount = assign.getByLabel('Onboarding fee (CHF)', { exact: true });
+      await expect(amount).toHaveValue('800');
+      await expect(amount).toBeFocused();
+      await expect(assign.getByText('The customer is attributed to your referral code.')).toBeVisible();
 
-    await expectRegionScreenshot(page, assignSection, 'partner-customer-overview-03-set-fee.png');
+      await expect(page).toHaveScreenshot(`partner-onboarding-fee-04-assign-dialog-${viewport}.png`);
 
-    await item.getByRole('button', { name: 'Remove fee', exact: true }).click();
-    const removeSection = formSection(page, 'Remove onboarding fee');
-    await expect(removeSection.getByText(`Remove the onboarding fee of ${assigned}?`, { exact: true })).toBeVisible();
+      // An amount outside the range is named once the field is left, and Assign stays disabled.
+      await amount.fill('0');
+      await amount.blur();
+      await expect(assign.getByText(/^Enter a whole CHF amount between 1 and 1.000.000\.$/)).toBeVisible();
+      await expect(assign.getByRole('button', { name: 'Assign', exact: true })).toBeDisabled();
 
-    await expectRegionScreenshot(page, removeSection, 'partner-customer-overview-04-remove-confirmation.png');
+      await expect(page).toHaveScreenshot(`partner-onboarding-fee-05-assign-invalid-${viewport}.png`);
 
-    expect(unexpectedRequests).toEqual([]);
-  });
+      await amount.fill('900');
+      await assign.getByRole('button', { name: 'Assign', exact: true }).click();
+      await expect(assign).toHaveCount(0);
+      await expect(page.getByText(`Onboarding fee of CHF 900 assigned to ${assigned}.`, { exact: true })).toBeVisible();
+      expect(api.writes).toEqual([`PUT ${JSON.stringify({ address: assigned, amount: 900 })}`]);
 
-  test('3. a partner without customers and commission', async ({ page }) => {
-    const { unexpectedRequests } = await installSyntheticApi(
+      await expect(page).toHaveScreenshot(`partner-onboarding-fee-06-assigned-${viewport}.png`);
+
+      expect(api.unexpectedRequests).toEqual([]);
+    });
+
+    test(`4. remove the fee of a listed customer after the question, or cancel it (${viewport})`, async ({ page }) => {
+      const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
+      const assigned = CUSTOMERS.customers[1].address;
+
+      await gotoScreen(page, viewport);
+
+      const removeFee = customerItem(page, assigned).getByRole('button', { name: 'Remove fee', exact: true });
+      await removeFee.click();
+      const remove = dialog(page, 'Remove onboarding fee');
+      await expect(remove.getByText(`Remove the onboarding fee of ${assigned}?`, { exact: true })).toBeVisible();
+      await expect(remove.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+
+      await expect(page).toHaveScreenshot(`partner-onboarding-fee-07-remove-question-${viewport}.png`);
+
+      // Cancel sends nothing and returns to the row.
+      await remove.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(remove).toHaveCount(0);
+      await expect(removeFee).toBeFocused();
+      expect(api.writes).toEqual([]);
+
+      // Escape closes the question as well.
+      await removeFee.click();
+      await page.keyboard.press('Escape');
+      await expect(remove).toHaveCount(0);
+      expect(api.writes).toEqual([]);
+
+      await removeFee.click();
+      await remove.getByRole('button', { name: 'Remove', exact: true }).click();
+      await expect(page.getByText(`Onboarding fee of ${assigned} removed.`, { exact: true })).toBeVisible();
+      expect(api.writes).toEqual([`DELETE ${assigned}`]);
+
+      expect(api.unexpectedRequests).toEqual([]);
+    });
+  }
+
+  test('5. a partner without customers, and an overview that cannot be loaded', async ({ page }) => {
+    const empty = await installSyntheticApi(
       page,
       ok({ total: 0, customers: [] }),
       ok({ totalChf: 0, completeChf: 0, openChf: 0, failedChf: 0, openCreditEur: 0, commissions: [] }),
@@ -395,37 +488,30 @@ test.describe('Partner customer overview - Visual Regression Tests', () => {
     await expect(page.getByText('You have no customers yet.', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('No commission yet.', { exact: true })).toBeVisible();
 
-    await expectRegionScreenshot(page, overview(page), 'partner-customer-overview-05-empty.png');
+    await expectRegionScreenshot(page, overview(page), 'partner-onboarding-fee-08-empty.png');
+    expect(empty.unexpectedRequests).toEqual([]);
 
-    expect(unexpectedRequests).toEqual([]);
-  });
-
-  test('4. the overview cannot be loaded', async ({ page }) => {
-    const { unexpectedRequests } = await installSyntheticApi(
+    await page.unrouteAll({ behavior: 'wait' });
+    const failing = await installSyntheticApi(
       page,
       { status: 500, body: { statusCode: 500, message: 'Customers could not be read' } },
       // The switched-off API answers a bare 404.
       { status: 404, body: { statusCode: 404, message: 'Not Found' } },
     );
-
     await gotoScreen(page);
 
     await expect(page.getByText('Customers could not be read', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('The onboarding fee API is switched off.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
 
-    await expectRegionScreenshot(page, overview(page), 'partner-customer-overview-06-errors.png');
+    await expectRegionScreenshot(page, overview(page), 'partner-onboarding-fee-09-errors.png');
 
     // A failed request is reported to the API; that report is the only other request.
-    expect(unexpectedRequests).toEqual([]);
+    expect(failing.unexpectedRequests).toEqual([]);
   });
 
-  test('5. the account-wide overview of a partner account with two refs', async ({ page }) => {
-    const { unexpectedRequests } = await installSyntheticApi(
-      page,
-      ok(ACCOUNT_CUSTOMERS),
-      ok(ACCOUNT_COMMISSION),
-      ACCOUNT_DETAIL,
-    );
+  test('6. the account-wide overview of a partner account with two refs', async ({ page }) => {
+    const api = await installSyntheticApi(page, ok(ACCOUNT_CUSTOMERS), ok(ACCOUNT_COMMISSION), ACCOUNT_DETAIL);
 
     await gotoScreen(page);
 
@@ -436,15 +522,51 @@ test.describe('Partner customer overview - Visual Regression Tests', () => {
     await expect(
       otherRef.getByText('The onboarding fee of this customer is managed through its ref.', { exact: true }),
     ).toBeVisible();
-
-    await expectRegionScreenshot(page, overview(page), 'partner-customer-overview-07-account-wide.png');
+    await expect(otherRef.getByRole('button', { name: 'Assign fee', exact: true })).toHaveCount(0);
 
     const own = customerItem(page, ACCOUNT_CUSTOMERS.customers[0].address);
     await own.getByRole('button', { name: 'Show details', exact: true }).click();
     await expect(own.getByRole('button', { name: 'Show more history', exact: true })).toBeVisible({ timeout: 10000 });
 
-    await expectRegionScreenshot(page, overview(page), 'partner-customer-overview-08-account-wide-details.png');
+    await expectRegionScreenshot(page, overview(page), 'partner-onboarding-fee-10-account-wide.png');
 
-    expect(unexpectedRequests).toEqual([]);
+    expect(api.unexpectedRequests).toEqual([]);
   });
+
+  for (const viewport of ['desktop', 'mobile'] as const) {
+    test(`7. without the overview: the actions by wallet address and no customer request (${viewport})`, async ({
+      page,
+    }) => {
+      const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION), DETAIL, false);
+
+      await gotoScreen(page, viewport);
+
+      await expect(page.getByRole('heading', { name: 'Manage by wallet address', exact: true })).toBeVisible();
+      await expect(overview(page)).toHaveCount(0);
+
+      await expect(page).toHaveScreenshot(`partner-onboarding-fee-11-by-address-${viewport}.png`);
+
+      // Remove by address: the address first, then the question; Enter in the field only leads to the question.
+      await page.getByRole('button', { name: 'Remove by address', exact: true }).click();
+      const remove = dialog(page, 'Remove onboarding fee');
+      const address = remove.getByLabel('Customer address', { exact: true });
+      await expect(address).toBeFocused();
+      await address.fill('0x9999999999999999999999999999999999999999');
+      await address.press('Enter');
+      await expect(
+        remove.getByText('Remove the onboarding fee of 0x9999999999999999999999999999999999999999?', { exact: true }),
+      ).toBeVisible();
+      expect(api.writes).toEqual([]);
+      await remove.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+      await page.getByRole('button', { name: 'Assign by address', exact: true }).click();
+      const assign = dialog(page, 'Assign onboarding fee');
+      await expect(assign.getByLabel('Customer address', { exact: true })).toBeFocused();
+
+      await expect(page).toHaveScreenshot(`partner-onboarding-fee-12-assign-by-address-${viewport}.png`);
+
+      expect(api.seenGets.filter((path) => path.startsWith('/v1/partner/'))).toEqual([]);
+      expect(api.unexpectedRequests).toEqual([]);
+    });
+  }
 });

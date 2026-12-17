@@ -5,7 +5,7 @@
 const FOCUS_RING =
   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-300';
 
-const BUTTON_BASE = `inline-flex items-center justify-center gap-2 rounded-md text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
+const BUTTON_BASE = `inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
 
 // The main action of a view: assign, or confirm a removal.
 export const PRIMARY_BUTTON = `${BUTTON_BASE} h-10 px-4 bg-dfxRed-100 text-white hover:bg-dfxRed-150`;

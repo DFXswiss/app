@@ -26,8 +26,10 @@ import { queryOne } from '../e2e-stack/specs/fixtures/db';
  * Optional: E2E_PG_PORT / E2E_PG_USER / E2E_PG_DATABASE (harness defaults 5432 / sa / dfx).
  * The harness dependencies must be installed (`npm ci --prefix e2e-stack`).
  *
- * The screenshots capture the empty form and the same form with an out-of-range amount: no customer
- * address is entered and no fee is assigned, so the run changes no customer data.
+ * The screenshots capture the empty assign dialog and the same dialog with an out-of-range amount: no
+ * customer address is entered and no fee is assigned, so the run changes no customer data. The page
+ * with its customer overview and every dialog on both widths is pinned by the gate spec
+ * e2e/partner-customer-overview.spec.ts.
  */
 
 const REQUIRED_ENV = ['E2E_API_URL', 'E2E_FRONTEND_URL', 'E2E_PG_HOST', 'E2E_PG_PASSWORD'];
@@ -75,18 +77,20 @@ test.describe('Partner onboarding fee - Visual Regression Tests', () => {
     if (missing.length) throw new Error(`Set ${missing.join(', ')} to point this spec at the local API`);
   });
 
-  test('shows the empty assign and remove forms and the range rule for an invalid amount (EN)', async ({ page }) => {
+  test('shows the empty assign dialog and the range rule for an invalid amount (EN)', async ({ page }) => {
     const { jwt } = await loginAs('Partner');
     await gotoWithSession(page, '/partner/onboarding-fee?lang=en', jwt);
 
-    await expect(page.getByText('Assign onboarding fee', { exact: true })).toBeVisible({ timeout: 20000 });
-    await expect(page.getByText('Remove onboarding fee', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Assign by address', exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Remove by address', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Assign by address', exact: true }).click();
 
-    // The form has only the free amount input; no quick-pick amounts are offered.
-    const assign = page.locator('section').filter({ hasText: 'Assign onboarding fee' });
-    await expect(assign.getByText('Onboarding fee (CHF)', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+    // The dialog has only the address and the free amount input; no quick-pick amounts are offered.
+    const assign = page.getByRole('dialog', { name: 'Assign onboarding fee', exact: true });
+    const amountInput = assign.getByLabel('Onboarding fee (CHF)', { exact: true });
+    await expect(amountInput).toBeVisible({ timeout: 20000 });
     await expect(assign.getByRole('group')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Assign', exact: true })).toBeDisabled();
+    await expect(assign.getByRole('button', { name: 'Assign', exact: true })).toBeDisabled();
     await page.waitForTimeout(1000);
 
     await expect(page).toHaveScreenshot('partner-onboarding-fee-01-en.png', {
@@ -94,24 +98,16 @@ test.describe('Partner onboarding fee - Visual Regression Tests', () => {
       maxDiffPixels: 5000,
     });
 
-    // An out-of-range amount: the rule runs once the field is left, so the field is blurred before
-    // the capture. StyledInput does not put its `name` on the DOM input, so the field is found from
-    // its label (the nearest ancestor that holds an input).
-    const amountInput = assign
-      .getByText('Onboarding fee (CHF)', { exact: true })
-      .first()
-      .locator('xpath=ancestor::*[.//input][1]')
-      .locator('input')
-      .first();
+    // An out-of-range amount: the rule marks the field once it is left, so the field is blurred before
+    // the capture.
     await amountInput.fill('0');
     await amountInput.blur();
 
     // The upper bound carries the Swiss thousands separator, whose character depends on the
     // browser's locale data, so only its position is fixed here.
-    await expect(page.getByText(/^Enter a whole CHF amount between 1 and 1.000.000\.$/)).toBeVisible({
-      timeout: 10000,
-    });
-    await expect(page.getByRole('button', { name: 'Assign', exact: true })).toBeDisabled();
+    await expect(amountInput).toHaveAttribute('aria-invalid', 'true', { timeout: 10000 });
+    await expect(assign.getByText(/^Enter a whole CHF amount between 1 and 1.000.000\.$/)).toBeVisible();
+    await expect(assign.getByRole('button', { name: 'Assign', exact: true })).toBeDisabled();
     await page.waitForTimeout(500);
 
     await expect(page).toHaveScreenshot('partner-onboarding-fee-02-invalid-amount-en.png', {
@@ -127,15 +123,17 @@ test.describe('Partner onboarding fee - Visual Regression Tests', () => {
     await ensureStaffKycClearance(wallet.address, jwt);
     await gotoWithSession(page, '/partner/onboarding-fee?lang=en', jwt);
 
-    await expect(page.getByText('Assign onboarding fee', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Assign by address', exact: true })).toBeVisible({ timeout: 20000 });
     await expect(
       page.getByText('Enter the wallet address of your customer and the onboarding fee.', { exact: true }),
     ).toBeVisible();
     await expect(page.getByText('The customer is attributed to your referral code.')).toHaveCount(0);
 
-    const assign = page.locator('section').filter({ hasText: 'Assign onboarding fee' });
-    await expect(assign.getByText('Onboarding fee (CHF)', { exact: true }).first()).toBeVisible({ timeout: 20000 });
-    await expect(page.getByRole('button', { name: 'Assign', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Assign by address', exact: true }).click();
+    const assign = page.getByRole('dialog', { name: 'Assign onboarding fee', exact: true });
+    await expect(assign.getByLabel('Onboarding fee (CHF)', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(assign.getByText('The customer is attributed to your referral code.')).toHaveCount(0);
+    await expect(assign.getByRole('button', { name: 'Assign', exact: true })).toBeDisabled();
     await page.waitForTimeout(1000);
 
     await expect(page).toHaveScreenshot('partner-onboarding-fee-03-no-attribution-en.png', {

@@ -63,9 +63,10 @@ const FEE_STATE_BADGES: Record<PartnerOnboardingFeeState, string> = {
 };
 
 // One grid for the column headings and every row from the md breakpoint on: a table on a desktop, a compact card on a
-// phone, from the same markup, so nothing is rendered twice.
+// phone, from the same markup, so nothing is rendered twice. Every row is a grid of its own, so no column may size to
+// its content: the actions take a fixed width, and the columns line up from row to row and with the headings.
 const ROW_GRID =
-  'md:grid-cols-[minmax(0,2.4fr)_minmax(0,1.8fr)_minmax(0,0.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:gap-x-4';
+  'md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.8fr)_minmax(0,0.5fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_17rem] md:gap-x-4';
 
 // The label of a cell: above the value on a phone, read by a screen reader only next to the column headings.
 const CELL_LABEL = 'text-xs font-medium text-dfxGray-800 md:sr-only';
@@ -445,9 +446,9 @@ export function PartnerCustomerOverview({
   // apart from them, the EUR credit not yet paid out.
   function renderRefCommissions(refs: PartnerRefCommission[]): JSX.Element {
     return (
-      <div className="w-full flex flex-col gap-1 text-sm text-dfxBlue-800">
-        <h3 className="font-semibold">{translate('screens/partner', 'Commission per ref')}</h3>
-        <ul className="w-full flex flex-col gap-1">
+      <div className={`${CARD} flex flex-col gap-2 px-4 py-3 text-sm text-dfxBlue-800`}>
+        <h3 className="text-sm font-semibold">{translate('screens/partner', 'Commission per ref')}</h3>
+        <ul className="w-full flex flex-col gap-1 tabular-nums">
           {refs.map((r) => (
             <li key={r.ref} data-testid="partner-ref-commission">
               {translate('screens/partner', '{{ref}}: total {{total}}, credit not yet paid out {{credit}}', {
@@ -484,7 +485,7 @@ export function PartnerCustomerOverview({
         className={`grid grid-cols-3 gap-x-3 gap-y-3 p-4 md:items-center md:px-4 md:py-3 ${ROW_GRID}`}
       >
         <div className="col-span-3 flex min-w-0 flex-col gap-0.5 md:col-span-1">
-          <p className="break-all font-mono text-sm font-semibold text-dfxBlue-800">{address}</p>
+          <p className="break-all font-mono text-sm font-medium text-dfxBlue-800">{address}</p>
           <p className="text-xs text-dfxGray-800">
             {translate('screens/partner', 'Registered on {{date}}', { date: formatSwissDate(customer.registered) })}
           </p>
@@ -544,7 +545,7 @@ export function PartnerCustomerOverview({
           )}
           <button
             type="button"
-            className={`${ROW_SECONDARY_BUTTON} w-9 px-0`}
+            className={`${ROW_SECONDARY_BUTTON} w-9 shrink-0 border border-dfxGray-500 px-0`}
             aria-expanded={isOpen}
             aria-controls={detailId}
             aria-label={
@@ -614,7 +615,7 @@ export function PartnerCustomerOverview({
               <span className="text-right">{translate('screens/partner', 'Buys')}</span>
               <span className="text-right">{translate('screens/partner', 'Commission')}</span>
               <span className="text-right">{translate('screens/partner', 'Bonus')}</span>
-              <span className="w-px" />
+              <span />
             </div>
             <ul
               aria-label={translate('screens/partner', 'Your customers')}
@@ -716,7 +717,7 @@ export function PartnerCustomerOverview({
               ))}
             </dl>
             {commission.refs && renderRefCommissions(commission.refs)}
-            {renderCommissions(commission.commissions)}
+            <div className={`${CARD} px-4 py-1`}>{renderCommissions(commission.commissions)}</div>
             {hasMore(commissionOffset, commission.commissionTotal) && (
               <button
                 type="button"
