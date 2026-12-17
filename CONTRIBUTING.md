@@ -716,9 +716,14 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `/wallet`); Back and the completion of the last open step return there, and the contact step sends this page as the
   return page of the merge confirmation mail. Inside the page nothing leads into the main app: see
   [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own). The DFX API asks for a strict two-factor
-  authentication before it continues past the identification (the financial data); the wallet has no two-factor page,
-  so the page shows a hint there and the verification cannot go on inside the wallet until the wallet gets one (an
-  open decision of the owner). Back inside a step, the mail hint or the consent returns to the overview of the page,
+  authentication before it continues past the identification (the financial data). The product owner decided on
+  2026-12-17 that the mail address the customer gives in the contact step is that second factor, with no change of the
+  API: for an account with a mail address that is no staff account and has a wallet address, the API sends a mail code
+  and logs its verification as strict (`tfa.service.ts`, `setup` and `verify`). The page shows the app's two-factor
+  screen (`src/screens/tfa.screen.tsx`, its `wallet` mode) in place, and the verified code continues the flow with the
+  step that asked for it. An account without a mail address does not reach that step, because the contact step comes
+  first in the API's order of steps. The authenticator app is the factor of staff accounts only; the wallet does not
+  set it up and shows a hint without a way out instead (`WALLET_TFA_APP_HINT`). Back inside a step, the mail hint or the consent returns to the overview of the page,
   as on `/kyc`, and only then leaves it. When it is off, `/wallet/kyc` answers like
   an unknown path (`featureRoute` in `App.tsx`). No wallet page links it yet; the hint "Identity needed" of the wallet's
   buy and sell pages gets its button in their own pull requests. `src/__tests__/kyc-screen-wallet.test.tsx`,
@@ -2023,8 +2028,8 @@ sell flows have no exits into the main app, and identity verification, the confi
 the wallet): `/wallet/kyc` (switch `walletKyc`) frames the app's KYC flow in its `wallet` mode, and that mode leads
 nowhere into the main app. Where the flow on `/kyc` leaves the page, the wallet page stays in place: the sign-in guard
 to `/login`, the KYC code and wallet address of the URL or of sessionStorage with their prompts (another account's link,
-"sign out and connect that wallet"), the partner return `kyc-redirect`, the two-factor page `/2fa` (a hint without a way
-out instead), the hand-over of a merged account to `?code=` (the wallet's DFX session ends and the wallet signs in again
+"sign out and connect that wallet"), the partner return `kyc-redirect`, the two-factor page `/2fa` (the same screen in
+place, with the mail code; a hint without a way out for an authenticator app, the factor of staff accounts), the hand-over of a merged account to `?code=` (the wallet's DFX session ends and the wallet signs in again
 with its own address), the limit request `/support/issue` after the last step (none; Continue returns to the wallet
 page instead), and the link of the change notice of the financial data to `/support/issue` (plain text instead). The
 links to other sites stay: the terms and conditions of the financial data, the document templates of the file steps,

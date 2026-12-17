@@ -2391,12 +2391,14 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **The wallet KYC full-stack cases after the identification plant the earlier steps, the two-factor log and the
   answers.** The two-factor case and the last-step case of `e2e-stack/specs/passkey-kyc.spec.ts` write, on the
   wallet's own DFX account, a placeholder mail, complete personal data, KYC level 30, a trade approval and completed
-  contact, personal, nationality and identification steps (as `e2e-stack/specs/kyc-continue-race.spec.ts` does); the
-  last-step case also writes a strict two-factor log (`kyc_log` `TfaLog`) for the IPs the API may see the browser by
-  and saves every answer of the financial data but the change notice through the API's step URL. A green run proves
-  the two-factor hint, the change notice without a link, Back inside the step, the completed step and the return to
-  the opening wallet page through the screens, the API and the database; it does not prove the identification itself
-  or that a person completed a two-factor setup (the wallet has none).
+  contact, personal, nationality and identification steps (as `e2e-stack/specs/kyc-continue-race.spec.ts` does). The
+  two-factor case then enters the code of the verification mail, read from its stored notification as
+  `e2e-stack/specs/account.spec.ts` reads it (the harness sends no mail out). The last-step case writes a strict
+  two-factor log (`kyc_log` `TfaLog`) for the IPs the API may see the browser by instead, and saves every answer of the
+  financial data but the change notice through the API's step URL. A green run proves the two-factor step inside the
+  wallet with the mail code up to the financial data, the change notice without a link, Back inside the steps, the
+  completed step and the return to the opening wallet page through the screens, the API and the database; it does not
+  prove the identification itself or that a mail reaches an inbox.
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,

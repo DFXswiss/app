@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, MemoryRouterProps, Route, Routes } from 'react-router-dom';
-import KycScreen, { WALLET_KYC_TFA_HINT } from '../screens/kyc.screen';
+import KycScreen from '../screens/kyc.screen';
 
 type Entry = NonNullable<MemoryRouterProps['initialEntries']>[number];
 
@@ -252,6 +252,19 @@ jest.mock('../util/validation-rules', () => ({
   normalizeApostrophes: (value: unknown) => value,
 }));
 jest.mock('../screens/kyc-redirect.screen', () => ({ IframeMessageType: 'kyc-message' }));
+// The app's two-factor screen, framed in place on the wallet page (tfa-screen-wallet.test.tsx tests the screen itself).
+const mockTfaProps = jest.fn();
+jest.mock('../screens/tfa.screen', () => ({
+  __esModule: true,
+  default: (props: { wallet?: { kycCode: string; onDone: () => void } }) => {
+    mockTfaProps(props);
+    return (
+      <button type="button" onClick={props.wallet?.onDone}>
+        Code verified
+      </button>
+    );
+  },
+}));
 
 function step(name: string, overrides: Record<string, any> = {}) {
   return {
@@ -456,16 +469,35 @@ describe('KycScreen on the wallet page', () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it('shows the two-factor hint in place instead of opening the app page /2fa', async () => {
+  it('shows the two-factor step in place instead of opening the app page /2fa, and continues after the code', async () => {
     await walletOverview(info({ kycSteps: [step('PersonalData', { status: 'NotStarted' })] }));
     mockContinueKyc.mockRejectedValueOnce({ code: 'TFA_REQUIRED', message: 'tfa' });
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
 
-    expect(await screen.findByTestId('wallet-kyc-tfa', undefined, { timeout: 10000 })).toHaveTextContent(
-      WALLET_KYC_TFA_HINT,
-    );
+    expect(await screen.findByTestId('wallet-kyc-tfa', undefined, { timeout: 10000 })).toBeInTheDocument();
+    expect(mockTfaProps).toHaveBeenLastCalledWith({ wallet: expect.objectContaining({ kycCode: 'WALLET' }) });
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(mockApp.setParams).not.toHaveBeenCalledWith({ autoStart: 'true' });
+    // the wallet page's Back leaves the two-factor step for the overview
+    expect(registeredBack()).toBeDefined();
+
+    const continues = mockContinueKyc.mock.calls.length;
+    mockContinueKyc.mockResolvedValueOnce(session(step('PersonalData'), { kycSteps: [step('PersonalData')] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Code verified' }));
+    await waitFor(() => expect(mockContinueKyc.mock.calls.length).toBe(continues + 1));
+    await waitFor(() => expect(screen.queryByTestId('wallet-kyc-tfa')).not.toBeInTheDocument());
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('leaves the two-factor step with the wallet page Back for the overview', async () => {
+    await walletOverview(info({ kycSteps: [step('PersonalData', { status: 'NotStarted' })] }));
+    mockContinueKyc.mockRejectedValueOnce({ code: 'TFA_REQUIRED', message: 'tfa' });
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await screen.findByTestId('wallet-kyc-tfa', undefined, { timeout: 10000 });
+
+    await act(async () => registeredBack()?.());
+    expect(screen.queryByTestId('wallet-kyc-tfa')).not.toBeInTheDocument();
+    expect(screen.getByTestId('kyc-status')).toBeInTheDocument();
   });
 
   it('ends the DFX session of a merged account without leaving the page, so the wallet signs in again', async () => {

@@ -2967,7 +2967,19 @@
       "id": "kyc-tfa",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-kyc-tfa",
-      "description": "Verify identity: a step that needs two-factor authentication, a hint without a way out of the wallet"
+      "description": "Verify identity: the two-factor step with the mail code inside the wallet (the app's 2FA screen)"
+    },
+    {
+      "id": "kyc-tfa-small",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-kyc-tfa-small",
+      "description": "Verify identity: the two-factor step with the mail code on a 320 x 568 phone, the header below the top inset"
+    },
+    {
+      "id": "kyc-tfa-app",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-kyc-tfa-app",
+      "description": "Verify identity: a two-factor step that needs an authenticator app (staff only), a hint without a way out of the wallet"
     },
     {
       "id": "kyc-complete",

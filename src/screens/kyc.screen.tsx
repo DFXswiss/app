@@ -112,17 +112,13 @@ import {
   normalizeApostrophes,
 } from '../util/validation-rules';
 import { IframeMessageType } from './kyc-redirect.screen';
+import TfaScreen from './tfa.screen';
 
 enum Mode {
   KYC = 'KYC',
   CONTACT = 'Contact',
   PROFILE = 'Profile',
 }
-
-// Shown on the wallet's page /wallet/kyc where the app's own KYC page opens its two-factor page (/2fa), which is no
-// page of the wallet.
-export const WALLET_KYC_TFA_HINT =
-  'This step needs two-factor authentication, which the wallet does not offer yet. Your entries so far are saved.';
 
 const RequiredKycLevel = {
   [Mode.CONTACT]: KycLevel.Link,
@@ -423,7 +419,8 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const [stepInProgress, setStepInProgress] = useState<KycStepSession>();
   const [error, setError] = useState<string>();
   const [showLinkHint, setShowLinkHint] = useState(false);
-  const [tfaHint, setTfaHint] = useState(false);
+  // On the wallet's page: the two-factor step of the API, shown in place (TfaScreen in its wallet mode).
+  const [tfaStep, setTfaStep] = useState(false);
   const [isCanceling, setIsCanceling] = useState(false);
   const { rootRef } = useLayoutContext();
   const loadSerial = useRef(createKeyedSerial());
@@ -631,9 +628,10 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
         navigate({ search: `?code=${e.switchToCode}` }, { clearParams: ['kyc-redirect'] });
         logout();
       } else if (e.code === 'TFA_REQUIRED' && wallet) {
-        // The app's two-factor page is no page of the wallet: the page says so, without a way out of the wallet.
+        // The app's two-factor page (/2fa) is no page of the wallet: the same screen shows in place, and a verified code
+        // continues the flow with the step that asked for it (onTfaDone).
         setStepInProgress(undefined);
-        setTfaHint(true);
+        setTfaStep(true);
       } else if (e.code === 'TFA_REQUIRED') {
         setParams({ autoStart: 'true' });
         navigate('/2fa', { setRedirect: true });
@@ -676,8 +674,15 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
       });
   }
 
+  function onTfaDone() {
+    setTfaStep(false);
+    onLoad(true);
+  }
+
   const handleBack = () => {
-    if (stepInProgress) {
+    if (tfaStep) {
+      setTfaStep(false);
+    } else if (stepInProgress) {
       setStepInProgress(undefined);
     } else if (showLinkHint || consentClient) {
       onLoad(false);
@@ -707,7 +712,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   );
 
   // On the wallet's page the same way back goes to the wallet page's Back, which takes it before it leaves the page.
-  const innerBack = Boolean(stepInProgress || showLinkHint || consentClient);
+  const innerBack = Boolean(tfaStep || stepInProgress || showLinkHint || consentClient);
   const handleBackRef = useRef(handleBack);
   handleBackRef.current = handleBack;
   useEffect(() => {
@@ -723,10 +728,10 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
     <>
       {isLoading || isAutoStarting ? (
         <StyledLoadingSpinner size={SpinnerSize.LG} />
-      ) : tfaHint ? (
-        <p role="alert" className="w-full text-left text-dfxGray-700" data-testid="wallet-kyc-tfa">
-          {translate('screens/kyc', WALLET_KYC_TFA_HINT)}
-        </p>
+      ) : tfaStep ? (
+        <div className="w-full" data-testid="wallet-kyc-tfa">
+          <TfaScreen wallet={{ kycCode, onDone: onTfaDone }} />
+        </div>
       ) : showLinkHint ? (
         <StyledVerticalStack gap={6} full>
           <p className="text-dfxGray-700">

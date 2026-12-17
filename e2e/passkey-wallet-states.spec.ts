@@ -2943,7 +2943,7 @@ test.describe('Passkey wallet list', () => {
 // account merge, the hint of a step that needs two-factor authentication, and the completed status with Continue. The
 // DFX API answers are synthetic fixtures (the sign-in, the user, the KYC info and session, the contact data and its
 // refusal); these shots prove no answer of the DFX API, e2e-stack/specs/passkey-kyc.spec.ts runs the page against it.
-type WalletKycState = 'overview' | 'complete' | 'tfa';
+type WalletKycState = 'overview' | 'complete' | 'tfa' | 'tfa-app';
 
 const KYC_MAIL = 'wallet.kyc@example.com';
 const KYC_LANGUAGE = { id: 2, name: 'English', symbol: 'EN', foreignName: 'English', enable: true };
@@ -3009,7 +3009,7 @@ async function installWalletKyc(
     if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
     if (method === 'GET' && path === '/v2/kyc') return fulfillJson(route, walletKycInfo(state));
     if (method === 'PUT' && path === '/v2/kyc') {
-      if (state === 'tfa') {
+      if (state === 'tfa' || state === 'tfa-app') {
         return fulfillJson(route, { statusCode: 403, message: '2FA required', code: 'TFA_REQUIRED' }, 403);
       }
       return fulfillJson(route, {
@@ -3031,6 +3031,20 @@ async function installWalletKyc(
         sequenceNumber: 0,
         reason: 'AccountMergeRequested',
       });
+    }
+    // The two-factor setup of the account: a mail code for a wallet account with a mail address, an authenticator app
+    // only for staff (the variant `tfa-app` shows the wallet's hint for it).
+    if (method === 'POST' && path === '/v2/kyc/2fa') {
+      return fulfillJson(
+        route,
+        state === 'tfa-app'
+          ? {
+              type: 'App',
+              secret: 'JBSWY3DPEHPK3PXP',
+              uri: 'otpauth://totp/DFX.swiss:placeholder?secret=JBSWY3DPEHPK3PXP',
+            }
+          : { type: 'Mail' },
+      );
     }
     if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
     unexpected.push(`${method} ${path}`);
@@ -3090,11 +3104,24 @@ test.describe('Passkey KYC page states', () => {
     await shot(page, 'passkey-kyc-contact-small.png');
   });
 
-  test('shows the hint of a step that needs two-factor authentication', async ({ page }) => {
-    const { kyc } = await openWalletKyc(page, 'tfa');
+  test('shows the two-factor step with the mail code in place, on a phone and on a small phone', async ({ page }) => {
+    const { kyc, unexpected } = await openWalletKyc(page, 'tfa');
     await kyc.getByRole('button', { name: 'Start' }).click();
-    await expect(kyc.getByTestId('wallet-kyc-tfa')).toBeVisible();
+    const tfa = kyc.getByTestId('wallet-kyc-tfa');
+    await expect(tfa.getByText('We have emailed you a 6-digit code. Please enter it here.')).toBeVisible();
+    await expect(tfa.getByPlaceholder('Email code')).toBeVisible();
     await shot(page, 'passkey-kyc-tfa.png');
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect(kyc.getByRole('button', { name: 'Back' })).toBeInViewport();
+    await shot(page, 'passkey-kyc-tfa-small.png');
+    expect(unexpected).toEqual([]);
+  });
+
+  test('shows the hint of a two-factor step that needs an authenticator app', async ({ page }) => {
+    const { kyc } = await openWalletKyc(page, 'tfa-app');
+    await kyc.getByRole('button', { name: 'Start' }).click();
+    await expect(kyc.getByTestId('wallet-tfa-app')).toBeVisible();
+    await shot(page, 'passkey-kyc-tfa-app.png');
   });
 
   test('shows the completed status with Continue back to the wallet', async ({ page }) => {

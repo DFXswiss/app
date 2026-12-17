@@ -99,7 +99,6 @@
     "KYC progress": "KYC-Fortschritt",
     "This step has already been finished.": "Dieser Schritt ist bereits abgeschlossen.",
     "This step has failed.": "Dieser Schritt ist fehlgeschlagen.",
-    "This step needs two-factor authentication, which the wallet does not offer yet. Your entries so far are saved.": "Dieser Schritt braucht eine Zwei-Faktor-Authentifizierung, die die Wallet noch nicht anbietet. Deine bisherigen Angaben sind gespeichert.",
     "This page was opened for wallet {{address}}. Sign out and connect that wallet.": "Diese Seite wurde für die Wallet {{address}} geöffnet. Melden Sie sich ab und verbinden Sie diese Wallet.",
     "This link belongs to a different account than the one you are signed in with. If you open the link, the data you enter is saved to that account.": "Dieser Link gehört zu einem anderen Konto als dem, mit dem Sie angemeldet sind. Wenn Sie den Link öffnen, werden Ihre Eingaben in jenem Konto gespeichert.",
     "Continue with my account": "Mit meinem Konto fortfahren",
@@ -537,6 +536,7 @@
     "Authenticator code": "Authenticator-Code",
     "Email code": "E-Mail-Code",
     "Invalid or expired code": "Ungültiger oder abgelaufener Code",
+    "This step needs an authenticator app, which the wallet does not set up. Your entries so far are saved.": "Dieser Schritt braucht eine Authenticator-App, die die Wallet nicht einrichtet. Deine bisherigen Angaben sind gespeichert.",
     "Delete 2FA method": "2FA-Methode löschen",
     "Are you sure you want to delete the 2FA method?": "Bist Du sicher, dass Du die 2FA-Methode löschen möchtest?"
   },

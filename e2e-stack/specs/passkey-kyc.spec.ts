@@ -20,8 +20,10 @@
  *   DFX session, the wallet signs in again with its own address, which now belongs to the verified account, the page
  *   shows that account's completed status, and Continue returns to the buy page — nothing leads into the main app.
  *
- * - after the identification the API asks for a strict two-factor log before it starts the financial data: the page
- *   shows its hint in place, starts no step and leads nowhere into the main app (no /2fa);
+ * - after the identification the API asks for a strict two-factor authentication before it goes on with the financial
+ *   data: the page shows the app's two-factor screen in place, Back leaves it for the overview, the code of the
+ *   verification mail (read from its stored notification) is logged as strict, and the flow goes on with the first
+ *   question of the financial data, all without /2fa;
  * - with that log, the financial data as the last open step: its change notice names the support page as text only,
  *   Back inside the step returns to the overview of the page, the API completes the step, and the page returns by
  *   itself to /wallet/buy without the return parameter.
@@ -33,8 +35,8 @@
  * What the tests plant: the verified account the mail belongs to (createUser, KYC level 50, with personal data), as
  * the merge cases of sell-swap.spec.ts do; for the steps after the identification, on the wallet's own DFX account,
  * a mail, complete personal data, KYC level 30, a trade approval and completed contact, personal, nationality and
- * identification steps, as kyc-continue-race.spec.ts plants them, a strict two-factor log for the IPs the API may see
- * the browser by, and every answer of the financial data but the change notice (through the API's step URL); nothing in
+ * identification steps, as kyc-continue-race.spec.ts plants them, for the last-step case a strict two-factor log for the
+ * IPs the API may see the browser by (the two-factor case enters the mail code instead), and every answer of the financial data but the change notice (through the API's step URL); nothing in
  * wallet-api. The mail is a generated placeholder address (testEmail); the harness sends no mail out, the case reads the
  * stored notification.
  *
@@ -43,7 +45,8 @@
  * - the return of the mail link itself into a signed-in wallet tab: the link opens /account-merge, whose "My account"
  *   continues to the return page only with an access token of the signed-in browser; the wallet then asks for the
  *   passkey of a new opening, which the virtual authenticator of another tab does not hold;
- * - a two-factor setup inside the wallet: the wallet has none, so a real wallet user stops at the hint of that step.
+ * - the authenticator app as second factor: it is the factor of staff accounts only, which are no wallet accounts;
+ *   tfa-screen-wallet.test.tsx covers the wallet's hint for it.
  */
 
 import { lookup } from 'node:dns/promises';
@@ -251,6 +254,33 @@ async function markStrictTfa(userDataId: number): Promise<void> {
   });
 }
 
+/** The verification mails (two-factor codes) the API stored for the account so far. */
+async function verificationMailCount(userDataId: number): Promise<number> {
+  const row = await queryOne<{ n: string }>(
+    `SELECT COUNT(*)::text AS n FROM notification WHERE "userDataId" = $1 AND context = 'VerificationMail'`,
+    [userDataId],
+  );
+  return Number(row?.n ?? 0);
+}
+
+/**
+ * The code of the newest verification mail after `before` mails, read from its stored notification (`texts[].params
+ * .code`, as account.spec.ts reads it); the harness sends no mail out.
+ */
+async function verificationCode(userDataId: number, before: number): Promise<string> {
+  await expect.poll(() => verificationMailCount(userDataId), { timeout: 30_000 }).toBeGreaterThan(before);
+  const row = required(
+    await queryOne<{ data: string }>(
+      `SELECT data FROM notification WHERE "userDataId" = $1 AND context = 'VerificationMail' ORDER BY id DESC LIMIT 1`,
+      [userDataId],
+    ),
+    'the verification mail of the two-factor step',
+  );
+  const texts = (JSON.parse(decryptPii(row.data)) as { texts?: { params?: { code?: unknown } }[] }).texts ?? [];
+  const code = texts.map((entry) => entry?.params?.code).find((value) => typeof value === 'string' && value.length > 0);
+  return required(code as string | undefined, 'the code in the verification mail');
+}
+
 type FinancialQuestion = {
   key: string;
   type: string;
@@ -400,8 +430,10 @@ test.describe('Identity verification inside the passkey wallet', () => {
     });
 
     // The API asks for a strict two-factor log before it continues into the financial data (kyc-continue-race.spec.ts).
-    // The wallet offers no two-factor page: the page says so in place and leads nowhere into the main app.
-    test(`${kind}: after the identification the step that needs two-factor authentication shows the hint, without /2fa`, async ({
+    // For a wallet account with a mail address that is a mail code (tfa.service.ts `setup`, logged as strict by
+    // `verify`): the page shows the app's two-factor screen in place, the code from the mail continues to the financial
+    // data, and nothing leads into the main app (no /2fa).
+    test(`${kind}: after the identification the mail code of the two-factor step on /wallet/kyc continues to the financial data`, async ({
       page,
     }) => {
       test.setTimeout(300_000);
@@ -412,17 +444,39 @@ test.describe('Identity verification inside the passkey wallet', () => {
       await openKyc(page, kind);
       const kyc = walletPage(page, TITLE);
       await kyc.getByRole('button', { name: 'Continue' }).click({ timeout: 30_000 });
-      await expect(kyc.getByTestId('wallet-kyc-tfa')).toBeVisible({ timeout: 30_000 });
+      const tfa = kyc.getByTestId('wallet-kyc-tfa');
+      await expect(
+        tfa.getByText('We have emailed you a 6-digit code. Please enter it here.', { exact: true }),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(page).toHaveURL(/\/wallet\/kyc\?return=buy/);
+
+      // Back leaves the two-factor step for the overview of the page, not the page
+      await kyc.getByRole('button', { name: 'Back' }).click();
+      await expect(tfa).toHaveCount(0);
+      await expect(page).toHaveURL(/\/wallet\/kyc\?return=buy/);
+      // opened again, the screen asks the API for a new code; the newest mail holds it
+      const mailsBefore = await verificationMailCount(account.userDataId);
+      await kyc.getByRole('button', { name: 'Continue' }).click();
+      await expect(tfa.getByPlaceholder('Email code')).toBeVisible({ timeout: 30_000 });
+
+      const code = await verificationCode(account.userDataId, mailsBefore);
+      await tfa.getByPlaceholder('Email code').fill(code);
+      await tfa.getByRole('button', { name: 'Next' }).click();
+      await waitForRow(
+        `SELECT id FROM kyc_log WHERE "userDataId" = $1 AND type = 'TfaLog' AND comment LIKE 'Strict%' LIMIT 1`,
+        [account.userDataId],
+        20000,
+      );
+      // the flow goes on with the step that asked for the code: the first question of the financial data
+      await expect(tfa).toHaveCount(0, { timeout: 30_000 });
+      await expect(kyc.getByText(/^1\/\d+$/)).toBeVisible({ timeout: 30_000 });
+      await waitForRow(
+        `SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'FinancialData' AND status = 'InProgress' LIMIT 1`,
+        [account.userDataId],
+        20000,
+      );
       await expect(page).toHaveURL(/\/wallet\/kyc\?return=buy/);
       expect(new URL(page.url()).pathname).not.toBe('/2fa');
-      // nothing was started past the two-factor check
-      expect(
-        await queryOne<{ id: number }>(`SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'FinancialData'`, [
-          account.userDataId,
-        ]),
-      ).toBeUndefined();
-      await kyc.getByRole('button', { name: 'Back' }).click();
-      await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 30_000 });
     });
 
     // The last open step done on the page: the financial data with its change notice as plain text; the API completes
