@@ -110,6 +110,7 @@ import {
   PASSKEY_ERROR_SPEED_UP_FUNDS,
 } from '../components/home/wallet/passkey-error-text';
 import { PASSKEY_CONFIRM_CANCELLED } from '../components/home/wallet/passkey-confirm-request';
+import { HISTORY_TITLES } from '../components/home/wallet/passkey-bitcoin';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import {
   CANCEL_PAYMENT,
@@ -5472,6 +5473,7 @@ const CHILD_PAGE_TITLES: Record<string, string> = {
   'child refused': 'Refused by the Bitcoin network',
   'child not sent': 'Could not be sent',
   'child sped up, its faster version waits': 'Speeding up…',
+  'child sped up, its faster version queued': 'Speeding up…',
   'child sped up, its faster version confirmed in the same block': 'Sent to yourself',
   'child sped up, its faster version confirmed later': 'Sent to yourself',
   'child sped up, its faster version refused': 'Sent to yourself',
@@ -5571,7 +5573,7 @@ describe('the incoming side: an incoming payment and its child, every reachable 
       [kid({ status: 'queued', ...api('PaymentNotBroadcast', false) })],
       [],
       CHILD_TEXTS.pending,
-      [CHILD, 'Unconfirmed', C_FEE],
+      [CHILD, OUTGOING_TITLES.queued, C_FEE],
       0,
       CHILD_OWN_TEXTS.pending,
       null,
@@ -5585,7 +5587,7 @@ describe('the incoming side: an incoming payment and its child, every reachable 
       [kid({ status: 'queued', ...api('PaymentNotBroadcast', false) })],
       [],
       CHILD_TEXTS.before,
-      [CHILD, 'Unconfirmed', C_FEE],
+      [CHILD, OUTGOING_TITLES.queued, C_FEE],
       0,
       CHILD_OWN_TEXTS.before,
       null,
@@ -5730,6 +5732,36 @@ describe('the incoming side: an incoming payment and its child, every reachable 
       SPEED_UP_TEXTS.pending,
       null,
       [1, 1],
+      null,
+    ],
+    // A faster version wallet-api has still queued: the chain view still lists the child, and both pages call the
+    // faster version «Being sent», as its own page is titled while it is queued.
+    [
+      'child sped up, its faster version queued',
+      false,
+      SPENT,
+      [kid({ currentTxid: E, ...api('PaymentNotBroadcast', false) }), kidFaster(E, { status: 'queued' })],
+      [chainOf(CHILD, 1_664, null)],
+      CHILD_TEXTS.pending,
+      [E, OUTGOING_TITLES.queued, E_FEE],
+      0,
+      SPEED_UP_TEXTS.pending,
+      null,
+      [0, 0],
+      null,
+    ],
+    [
+      'child sped up, its faster version queued',
+      true,
+      PARENT_DONE,
+      [kid({ currentTxid: E, ...api('PaymentNotBroadcast', false) }), kidFaster(E, { status: 'queued' })],
+      [chainOf(CHILD, 1_664, null)],
+      CHILD_TEXTS.before,
+      [E, OUTGOING_TITLES.queued, E_FEE],
+      0,
+      SPEED_UP_TEXTS.pending,
+      null,
+      [0, 0],
       null,
     ],
     [
@@ -7627,11 +7659,30 @@ describe('the guards of the review: its pause, its rates, its confirmation, its 
 
 // Every combination of the outbox statuses of a payment P, one faster version S and its cancellation X that wallet-api
 // answers (develop and DFXswiss/wallet-api#204 alike: the outbox, `followChain` and the refusals of `speedUpRefusal` and
-// `cancelRefusal` are the same), with no chain row in a block or one of P, S or X, for a payment, a child and a sale:
-// on the page of every transaction of the answer, one transaction never shows two states.
+// `cancelRefusal` are the same), with no chain row in a block or one of P, S or X, for a payment, a child and a sale.
+// Two chain views:
+// - `every`: every transaction of the outbox listed (in a block where `block` says so), the page of each rendered; on
+//   each page every card shows one state per transaction;
+// - `mempool`: what wallet-api's chain view can hold (the transaction in a block, else the one transaction of P, S and X
+//   the mempool holds, as they spend the same coins: the newest one sent, or confirmed before a reorg, or a queued one
+//   the chain sync already saw while the outbox still has it queued, `listed`), for a child with its incoming payment
+//   unconfirmed, confirmed or not in the loaded history; rendered are the pages the wallet opens (the payment's, and
+//   that of every transaction the chain view lists, the incoming payment's included). One transaction shows one state
+//   across all of them: the heading and the status line of a page (for the transaction it shows) and every card.
 describe('one state per transaction on every page, for every combination of the outbox wallet-api answers', () => {
   type Status = WalletBitcoinOutgoing['status'] | 'none';
-  type Combo = { kind: 'payment' | 'child' | 'sale'; p: Status; s: Status; x: Status; block: 'none' | 'P' | 'S' | 'X' };
+  type Combo = {
+    kind: 'payment' | 'child' | 'sale';
+    p: Status;
+    s: Status;
+    x: Status;
+    block: 'none' | 'P' | 'S' | 'X';
+    chain: 'every' | 'mempool';
+    // In the mempool view: whether the chain sync already saw a queued transaction (true where none is queued).
+    listed: boolean;
+    // The incoming payment a child pays for, in the loaded history ('none' for a payment and a sale).
+    parent: 'none' | 'unconfirmed' | 'confirmed';
+  };
   const STATUSES: Status[] = ['queued', 'broadcast', 'confirmed', 'replaced', 'rejected', 'failed'];
   const LIVE_STATUSES: Status[] = ['queued', 'broadcast'];
   const CANCELLATION_STATE = {
@@ -7668,20 +7719,62 @@ describe('one state per transaction on every page, for every combination of the 
     return !['none', 'queued', 'rejected', 'failed'].includes(inBlock);
   }
 
+  // The incoming payment of a child: unconfirmed only while no version of the child and no cancellation of it is or was
+  // in a block (each spends an output of it).
+  function parentsOf({ kind, p, s, x, block }: Pick<Combo, 'kind' | 'p' | 's' | 'x' | 'block'>): Combo['parent'][] {
+    if (kind !== 'child') return ['none'];
+    const spent = block !== 'none' || [p, s, x].includes('confirmed') || [p, s].includes('replaced');
+    return spent ? ['none', 'confirmed'] : ['none', 'unconfirmed', 'confirmed'];
+  }
+
+  const COMBO_COUNT = 727;
+  const DEVELOP_LAG = { payment: 15, child: 0, sale: 15 };
   const COMBOS: Combo[] = [];
   for (const kind of ['payment', 'child', 'sale'] as const) {
     for (const p of STATUSES) {
       for (const s of ['none', ...STATUSES] as Status[]) {
         for (const x of ['none', ...STATUSES] as Status[]) {
           for (const block of ['none', 'P', 'S', 'X'] as const) {
-            if (reachable({ kind, p, s, x, block })) COMBOS.push({ kind, p, s, x, block });
+            const base = { kind, p, s, x, block };
+            if (!reachable({ ...base, chain: 'every', listed: true, parent: 'none' })) continue;
+            COMBOS.push({ ...base, chain: 'every', listed: true, parent: 'none' });
+            const listings = [p, s, x].includes('queued') ? [true, false] : [true];
+            for (const listed of listings) {
+              for (const parent of parentsOf(base)) COMBOS.push({ ...base, chain: 'mempool', listed, parent });
+            }
           }
         }
       }
     }
   }
 
-  function answerOf({ kind, p, s, x, block }: Combo) {
+  // The transactions the chain view of a combination lists.
+  function listedOf({ p, s, x, block, chain, listed }: Combo): ('P' | 'S' | 'X')[] {
+    const statusOf = { P: p, S: s, X: x };
+    const all = (['P', 'S', 'X'] as const).filter((key) => statusOf[key] !== 'none');
+    if (chain === 'every') return all;
+    if (block !== 'none') return [block];
+    // A transaction the outbox has confirmed while no block holds it lost its block in a reorg: the view no longer
+    // lists it.
+    const pool = (['X', 'S', 'P'] as const).find(
+      (key) => statusOf[key] === 'broadcast' || (statusOf[key] === 'queued' && listed),
+    );
+    return pool ? [pool] : [];
+  }
+
+  // develop's pages of a payment never sped up (no S; every payment while wallet-api's switch is off), whose outbox and
+  // chain view disagree about a block (the outbox follows the chain in a separate job, or a reorg took a block away):
+  // there the outbox decides the cancellation pair and the chain view the status line, as on develop, which this pull
+  // request does not change (reported in the pull request). Every other combination shows one state per transaction.
+  function developLag({ kind, p, s, x, block }: Combo): boolean {
+    if (kind === 'child' || s !== 'none') return false;
+    const statusOf = { P: p, X: x } as Record<string, Status>;
+    const confirmed = (['P', 'X'] as const).find((key) => statusOf[key] === 'confirmed');
+    return block === 'none' ? confirmed !== undefined : statusOf[block] !== 'confirmed';
+  }
+
+  function answerOf(combo: Combo) {
+    const { kind, p, s, x, block, parent } = combo;
     const child = kind === 'child';
     const sold = kind === 'sale' ? { sale: SALE_ROW } : {};
     const fee = child ? 1_664 : 282;
@@ -7723,16 +7816,81 @@ describe('one state per transaction on every page, for every combination of the 
       );
     }
     const direction = child ? 'self' : 'outgoing';
+    const shown = listedOf(combo);
     const chain = [
-      { ...chainOf(P, fee, block === 'P' ? 120 : null, direction), ...sold },
-      ...(s === 'none' ? [] : [{ ...chainOf(S, 1_410, block === 'S' ? 121 : null, direction), ...sold }]),
-      ...(x === 'none' ? [] : [chainOf(X, 2_000, block === 'X' ? 121 : null)]),
+      ...(shown.includes('P') ? [{ ...chainOf(P, fee, block === 'P' ? 120 : null, direction), ...sold }] : []),
+      ...(shown.includes('S') ? [{ ...chainOf(S, 1_410, block === 'S' ? 121 : null, direction), ...sold }] : []),
+      ...(shown.includes('X') ? [chainOf(X, 2_000, block === 'X' ? 121 : null)] : []),
+      ...(parent === 'none'
+        ? []
+        : [
+            {
+              txid: PARENT,
+              confirmed: parent === 'confirmed',
+              height: parent === 'confirmed' ? 118 : null,
+              time: parent === 'confirmed' ? 1_765_755_600 : null,
+              netAmount: 60_000,
+              fee: null,
+              direction: 'incoming',
+              speedUp: { possible: false, reason: 'OutputAlreadySpent' },
+            },
+          ]),
     ];
     return account(chain, outbox);
   }
 
-  // The states each transaction shows on the open page, by txid; a fault for every transaction shown with two.
-  function twoStates(): string[] {
+  // Every text a page shows as the state of one transaction, by the state it names. The words of a sale and the
+  // confirmations of the chain view name the same states; a text in none of these fails the test (stateOf).
+  const STATE_WORDS: Record<string, string[]> = {
+    beingSent: [OUTGOING_TITLES.queued, SALE_OUTGOING_TITLES.queued],
+    unconfirmed: ['Unconfirmed', OUTGOING_TITLES.broadcast, SALE_UNCONFIRMED, SALE_OUTGOING_TITLES.broadcast],
+    cancelling: [CANCELLING_TITLE, SALE_CANCELLING],
+    confirmed: [
+      OUTGOING_TITLES.confirmed,
+      SALE_CONFIRMED,
+      SALE_OUTGOING_TITLES.confirmed,
+      CONFIRMED_WITHOUT_SPEED_UP,
+      SALE_CONFIRMED_WITHOUT_SPEED_UP,
+    ],
+    cancelled: [OUTGOING_TITLES.replaced, SALE_OUTGOING_TITLES.replaced],
+    refused: [OUTGOING_TITLES.rejected, SALE_OUTGOING_TITLES.rejected],
+    notSent: [OUTGOING_TITLES.failed, SALE_OUTGOING_TITLES.failed],
+    replacedByFaster: [REPLACED_BY_FASTER],
+    notConfirmed: [NOT_CONFIRMED],
+  };
+  // Headings that name the kind of a transaction or the course of a payment, not the state of one transaction.
+  const NO_STATE = [SPEEDING_UP_TITLE, SALE_SPEEDING_UP, SALE_TITLE, ...Object.values(HISTORY_TITLES)];
+
+  function stateOf(text: string): string | undefined {
+    if (NO_STATE.includes(text)) return undefined;
+    const state = Object.keys(STATE_WORDS).find((key) => STATE_WORDS[key].includes(text));
+    if (state === undefined) throw new Error(`a text of no known state: ${text}`);
+    return state;
+  }
+
+  // The states the open page shows, by txid: its heading and status line for the transaction it shows (the txid of
+  // its facts), and every card of its pairs.
+  function shownStates(page: string): [txid: string, state: string | undefined, where: string][] {
+    const facts = screen.getByText('Transaction ID', { selector: 'dt' }).parentElement as HTMLElement;
+    const own = within(facts).getByText(/^[0-9a-f]{64}$/).textContent as string;
+    const status = screen.getByText('Status', { selector: 'dt' }).nextElementSibling?.textContent as string;
+    const heading = screen.getByRole('heading', { level: 1 }).textContent as string;
+    const on = `page ${page.slice(0, 1)}`;
+    const states: [string, string | undefined, string][] = [
+      [own, stateOf(heading), `${on} heading «${heading}»`],
+      [own, stateOf(status), `${on} status «${status}»`],
+    ];
+    for (const item of screen.queryAllByTestId(/^passkey-tx-(original|replacement)$/)) {
+      const txid = [P, S, X, PARENT].find((candidate) => item.textContent?.includes(candidate)) as string;
+      const text = within(item).getByTestId(/-status$/).textContent as string;
+      states.push([txid, stateOf(text), `${on} card «${text}»`]);
+    }
+    return states;
+  }
+
+  // The states each transaction shows on the cards of the open page, by txid; a fault for every transaction shown with
+  // two (the chain view `every`).
+  function twoCardStates(): string[] {
     const states = new Map<string, string>();
     const faults: string[] = [];
     for (const item of screen.queryAllByTestId(/^passkey-tx-(original|replacement)$/)) {
@@ -7745,22 +7903,64 @@ describe('one state per transaction on every page, for every combination of the 
     return faults;
   }
 
+  // The transactions shown with two states across the pages of one answer.
+  function twoStates(shown: [string, string | undefined, string][]): string[] {
+    const byTxid = new Map<string, Map<string, string>>();
+    for (const [txid, state, where] of shown) {
+      if (state === undefined) continue;
+      const states = byTxid.get(txid) ?? new Map<string, string>();
+      if (!states.has(state)) states.set(state, where);
+      byTxid.set(txid, states);
+    }
+    return [...byTxid]
+      .filter(([, states]) => states.size > 1)
+      .map(([txid, states]) => `${txid.slice(0, 1)}: ${[...states.values()].join(' / ')}`);
+  }
+
+  it('names every state in one way only', () => {
+    const words = Object.values(STATE_WORDS).map((list) => [...new Set(list)]);
+    expect(new Set(words.flat()).size).toBe(words.flat().length);
+    expect(words.flat().filter((word) => NO_STATE.includes(word))).toEqual([]);
+  });
+
   it('enumerates every reachable combination', () => {
     // 3 kinds; the rules above leave these combinations of the 6 × 7 × 7 statuses and 4 blocks.
-    expect(COMBOS.length).toBe(426);
-    expect(COMBOS).toContainEqual({ kind: 'sale', p: 'broadcast', s: 'queued', x: 'rejected', block: 'none' });
+    expect(COMBOS.filter((combo) => combo.chain === 'every')).toHaveLength(426);
+    // Each again with the mempool's chain view, a queued transaction seen by the chain sync or not, and a child with
+    // its incoming payment unconfirmed (where it can be), confirmed or not loaded.
+    expect(COMBOS.filter((combo) => combo.chain === 'mempool')).toHaveLength(COMBO_COUNT);
+    expect(COMBOS).toContainEqual({
+      kind: 'sale',
+      p: 'broadcast',
+      s: 'queued',
+      x: 'rejected',
+      block: 'none',
+      chain: 'every',
+      listed: true,
+      parent: 'none',
+    });
+    expect(COMBOS).toContainEqual({
+      kind: 'child',
+      p: 'queued',
+      s: 'none',
+      x: 'none',
+      block: 'none',
+      chain: 'mempool',
+      listed: false,
+      parent: 'unconfirmed',
+    });
   });
 
   it.each(['payment', 'child', 'sale'] as const)(
-    'shows one state per transaction on every page of a %s',
+    'shows one state per transaction on every page of a %s, every transaction listed',
     async (kind) => {
       const faults: string[] = [];
-      for (const combo of COMBOS.filter((each) => each.kind === kind)) {
+      for (const combo of COMBOS.filter((each) => each.kind === kind && each.chain === 'every')) {
         mockReceiveAccount.mockResolvedValue(answerOf(combo));
         for (const page of [P, ...(combo.s === 'none' ? [] : [S]), ...(combo.x === 'none' ? [] : [X])]) {
           const view = await renderPage(page);
           expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
-          for (const fault of twoStates()) {
+          for (const fault of twoCardStates()) {
             faults.push(
               `P ${combo.p}, S ${combo.s}, X ${combo.x}, block ${combo.block}, page ${page.slice(0, 1)}: ${fault}`,
             );
@@ -7771,5 +7971,39 @@ describe('one state per transaction on every page, for every combination of the 
       expect(faults).toEqual([]);
     },
     300_000,
+  );
+
+  it.each(['payment', 'child', 'sale'] as const)(
+    'shows one state per transaction across the headings, status lines and cards of every page of a %s',
+    async (kind) => {
+      const faults: string[] = [];
+      const combos = COMBOS.filter((each) => each.kind === kind && each.chain === 'mempool');
+      // develop's own pages (developLag) are left out; none of a child, and few of a payment or a sale.
+      expect(combos.filter(developLag)).toHaveLength(DEVELOP_LAG[kind]);
+      for (const combo of combos.filter((each) => !developLag(each))) {
+        mockReceiveAccount.mockResolvedValue(answerOf(combo));
+        const shown: [string, string | undefined, string][] = [];
+        const listed = listedOf(combo);
+        const pages = [
+          P,
+          ...(listed.includes('S') ? [S] : []),
+          ...(listed.includes('X') ? [X] : []),
+          ...(combo.parent === 'none' ? [] : [PARENT]),
+        ];
+        for (const page of pages) {
+          const view = await renderPage(page);
+          shown.push(...shownStates(page));
+          view.unmount();
+        }
+        for (const fault of twoStates(shown)) {
+          faults.push(
+            `P ${combo.p}, S ${combo.s}, X ${combo.x}, block ${combo.block}, ` +
+              `${combo.listed ? 'listed' : 'unlisted'}, parent ${combo.parent}: ${fault}`,
+          );
+        }
+      }
+      expect(faults).toEqual([]);
+    },
+    600_000,
   );
 });

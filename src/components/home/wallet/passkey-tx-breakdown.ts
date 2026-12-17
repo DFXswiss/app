@@ -114,6 +114,13 @@ function sentAt(payment: WalletBitcoinOutgoing | undefined): number | null {
   return seconds(payment?.broadcastAt ?? payment?.createdAt);
 }
 
+// A transaction wallet-api's outbox still has to send and the chain view does not list: the page of that transaction
+// is titled «Being sent» (entryStatus of passkey-tx-detail.tsx), so its card says so too. One the chain view already
+// lists (the outbox follows the chain in a separate job) reads as the chain view has it, unconfirmed, as its page does.
+function beingSent(tx: WalletBitcoinOutgoing | undefined, chain: readonly { txid: string }[]): boolean {
+  return tx?.status === 'queued' && !chain.some((row) => row.txid === tx.txid);
+}
+
 // The original payment and its cancelling replacement, for a page of either: the payment with its `cancellation`, or
 // the replacement (`replacesTxid`) with the payment it cancels. `payments` are every outbox row of the answer
 // (`unresolvedPayment` and `outgoing`). Undefined for a payment without a cancellation. `shownState` replaces the state
@@ -129,6 +136,8 @@ export function cancelPair(
   // The payment has a faster version (any speed-up row of it): only then a refused cancellation's first card reads
   // «Unconfirmed», as the speed-up cards call it; without one it reads wallet-api's status, as before the speed-up.
   spedUp = false,
+  // The chain view of the answer (beingSent).
+  chain: readonly { txid: string }[] = [],
 ): CancelPair | undefined {
   if (!payment) return undefined;
   let original: WalletBitcoinOutgoing | undefined;
@@ -163,12 +172,14 @@ export function cancelPair(
       txid: faster ? faster.txid : originalTxid,
       fee: first?.fee,
       // A refused cancellation leaves the first transaction as it is: wallet-api's status; next to the cards of a speed-up
-      // «Unconfirmed» while it is broadcast, as they call it (of a sale: «Sale waits for confirmation», as the sale's
-      // speed-up cards call it), and «Being sent» while it is queued, as speedUpPair calls a queued faster version, so
-      // one transaction never shows two states on one page. A sale's first transaction is named in the words of a sale.
+      // «Unconfirmed» while it is broadcast or the chain view lists it, as they call it (of a sale: «Sale waits for
+      // confirmation», as the sale's speed-up cards call it), and «Being sent» while it is queued and not listed
+      // (beingSent), as speedUpPair calls a queued faster version, so one transaction never shows two states. A sale's
+      // first transaction is named in the words of a sale.
       status:
         own ??
-        (spedUp && (first === undefined || first.status === 'broadcast')
+        (spedUp &&
+        (first === undefined || first.status === 'broadcast' || (first.status === 'queued' && !beingSent(first, chain)))
           ? sale
             ? SALE_UNCONFIRMED
             : 'Unconfirmed'
@@ -230,7 +241,7 @@ const SALE_SPEED_UP_REPLACEMENT_STATUS: Record<SpeedUpView['state'], string> = {
   spedUp: SALE_CONFIRMED,
 };
 
-export function speedUpPair(view: SpeedUpView, sale = false): TxPair {
+export function speedUpPair(view: SpeedUpView, sale = false, chain: readonly { txid: string }[] = []): TxPair {
   return {
     original: {
       txid: view.original.txid,
@@ -241,10 +252,10 @@ export function speedUpPair(view: SpeedUpView, sale = false): TxPair {
     replacement: {
       txid: view.replacement.txid,
       fee: view.replacement.fee,
-      // A faster version wallet-api still has to send reads «Being sent», as develop names a queued payment and as the
-      // cancellation pair names the same transaction.
+      // A faster version wallet-api still has to send reads «Being sent» (beingSent), as develop names a queued payment
+      // and as the cancellation pair and the incoming payment's page name the same transaction.
       status:
-        view.state === 'pending' && view.replacement.status === 'queued'
+        view.state === 'pending' && beingSent(view.replacement, chain)
           ? (sale ? SALE_OUTGOING_TITLES : OUTGOING_TITLES).queued
           : (sale ? SALE_SPEED_UP_REPLACEMENT_STATUS : SPEED_UP_REPLACEMENT_STATUS)[view.state],
       sent: sentAt(view.replacement),
@@ -262,8 +273,13 @@ const CHILD_STATUS: Record<ChildView['state'], string> = {
 };
 
 // The incoming payment (the sender's fee is not this wallet's, so none is shown) and the child that pays for it.
-// The child's card shows its live version (childOf): a faster version of the child that waits or is in a block.
-export function childPair(parent: PasskeyBitcoinHistoryRow, child: ChildView): TxPair {
+// The child's card shows its live version (childOf): a faster version of the child that waits or is in a block. A version
+// wallet-api still has to send reads «Being sent» (beingSent), as its own page and its speed-up card call it.
+export function childPair(
+  parent: PasskeyBitcoinHistoryRow,
+  child: ChildView,
+  chain: readonly { txid: string }[] = [],
+): TxPair {
   return {
     original: {
       txid: parent.txid,
@@ -273,7 +289,10 @@ export function childPair(parent: PasskeyBitcoinHistoryRow, child: ChildView): T
     replacement: {
       txid: child.version.txid,
       fee: child.version.fee,
-      status: CHILD_STATUS[child.state],
+      status:
+        child.state === 'pending' && beingSent(child.version, chain)
+          ? OUTGOING_TITLES.queued
+          : CHILD_STATUS[child.state],
       sent: sentAt(child.version),
     },
   };

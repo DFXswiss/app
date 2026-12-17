@@ -656,6 +656,7 @@ export default function PasskeyTxDetail({
           pairOf.shown,
           pairOf.live,
           pairOf.hasFaster,
+          history,
         )
       : undefined;
   // The send of the open wallet that prepares, signs and submits the cancellation (only while the review is open).
@@ -769,7 +770,7 @@ export default function PasskeyTxDetail({
             {t((sale ? SALE_SPEED_UP_TEXTS : SPEED_UP_TEXTS)[speedUp.state])}
           </p>
           <CancelTxs
-            pair={speedUpPair(speedUp, sale !== undefined)}
+            pair={speedUpPair(speedUp, sale !== undefined, history)}
             labels={[ORIGINAL_TX, SPED_UP_TX]}
             testId="passkey-speed-up-txs"
             network={network}
@@ -790,7 +791,7 @@ export default function PasskeyTxDetail({
             {t(childText as string)}
           </p>
           <CancelTxs
-            pair={childPair(row, child)}
+            pair={childPair(row, child, history)}
             labels={[INCOMING_TX, SPED_UP_TX]}
             testId="passkey-speed-up-txs"
             network={network}
@@ -812,7 +813,7 @@ export default function PasskeyTxDetail({
           </p>
           {parent && (
             <CancelTxs
-              pair={childPair(parent, ownChild)}
+              pair={childPair(parent, ownChild, history)}
               labels={[INCOMING_TX, SPED_UP_TX]}
               testId="passkey-speed-up-txs"
               network={network}
