@@ -147,12 +147,12 @@ import { createWalletClient } from '../components/home/wallet/wallet-client';
 import { FeatureFlags } from '../config/feature-flags';
 import {
   AnswerGuard,
-  expectedOf,
   feesOf,
   MODEL,
+  wireAnswerOf,
   type Live,
-  type Model,
   type Parent,
+  type Planner,
   type Target,
 } from '../test-support/wallet-api-planners';
 
@@ -216,21 +216,15 @@ const PARENT_ALONE: Parent = {
   outputs: [60_000],
 };
 
-function planOf(model: Model): Record<string, unknown> {
-  const plan = expectedOf(model as Exclude<Model, { api: 'deliberate' }>);
-  if ('refused' in plan) throw new Error(`wallet-api refuses here: ${plan.refused}`);
-  return plan;
-}
-
-// A replace-by-fee speed-up checked on the device (as in passkey-speed-up.test.tsx): wallet-api's plan at 10 sat/vB for
-// the live version `live`.
+// A replace-by-fee speed-up checked on the device (as in passkey-speed-up.test.tsx): wallet-api's answer at `rate` (10
+// sat/vB unless named) for the live version `live`, wrapped as the wallet package wraps it (`feeRate`: the rate asked).
 function prepared(prepareId: string, live = LIVE_P, rate = 10) {
-  const model: Model = { api: 'develop', rate, state: { kind: 'replacement', live } };
-  const plan = planOf(model);
+  const model: Planner = { api: 'develop', rate, state: { kind: 'replacement', live } };
+  const prepare = wireAnswerOf(model, { prepareId, target: P, txid: TXID, destination: DEST, own: OWN });
   return {
     direction: 'outgoing',
     blockchain: 'BitcoinRegtest',
-    feeRate: plan.feeRate,
+    feeRate: rate,
     originalFee: 282n,
     originalVsize: 141,
     originalTxid: P,
@@ -238,31 +232,31 @@ function prepared(prepareId: string, live = LIVE_P, rate = 10) {
     amount: 40_000n,
     summary: {
       inputs: [],
-      fee: BigInt(plan.fee as number),
+      fee: BigInt(prepare.fee as number),
       outputs: [
         { address: DEST, script: '00', amount: 40_000n, change: false },
-        { address: OWN, script: '01', amount: BigInt(plan.change as number), change: false },
+        { address: OWN, script: '01', amount: BigInt(prepare.change as number), change: false },
       ],
     },
-    prepare: { prepareId, kind: 'speedUp', destination: DEST, ...plan },
+    prepare,
     [MODEL]: model,
   };
 }
 
-// A child that pays for an incoming payment: wallet-api's plan at 10 sat/vB for PARENT, shown fee 2 369 sats.
+// A child that pays for an incoming payment: wallet-api's answer at 10 sat/vB for PARENT, shown fee 2 369 sats.
 function preparedChild(prepareId: string, rate = 10, parent = PARENT_ALONE) {
-  const model: Model = { api: 'develop', rate, state: { kind: 'child', parent } };
-  const plan = planOf(model);
+  const model: Planner = { api: 'develop', rate, state: { kind: 'child', parent } };
+  const prepare = wireAnswerOf(model, { prepareId, target: parent.txid, txid: TXID, destination: OWN });
   return {
     direction: 'incoming',
     blockchain: 'BitcoinRegtest',
-    feeRate: plan.feeRate,
+    feeRate: rate,
     summary: {
       inputs: [],
-      fee: BigInt(plan.fee as number),
-      outputs: [{ address: OWN, script: '01', amount: BigInt(plan.amount as number), change: false }],
+      fee: BigInt(prepare.fee as number),
+      outputs: [{ address: OWN, script: '01', amount: BigInt(prepare.amount as number), change: false }],
     },
-    prepare: { prepareId, kind: 'childPaysForParent', destination: OWN, ...plan },
+    prepare,
     [MODEL]: model,
   };
 }

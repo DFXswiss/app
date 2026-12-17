@@ -9,13 +9,16 @@
 //   MAX_INPUTS), src/bitcoin/bitcoin-limits.ts (MAX_PREVIOUS_TRANSACTIONS_BYTES) and the answers of prepareSpeedUp and
 //   prepareChildPaysForParent in src/bitcoin/bitcoin-send.service.ts (speedUpRate before either plan; the child's route
 //   refuses `unknownParents` with AncestryUnknown before it plans);
-// - DFXswiss/wallet-api#204 at 8b89bda5920da39b0e55456217a95d36ab027d2c: src/bitcoin/bitcoin-speed-up.ts
+// - DFXswiss/wallet-api#204 at 2e3c959695974fa58d52930b611d8409750bc5fb: src/bitcoin/bitcoin-speed-up.ts
 //   (assertAncestorLimits, assertAncestryKnown, AncestorPackage with its order by ancestor score and txid, planSpeedUp
-//   with lowestAcceptedRate, planCoins, ownRateAbove, planChildPaysForParent), src/bitcoin/fee-estimates.ts
-//   (reachedFeeRateOf) and the same two answers of src/bitcoin/bitcoin-send.service.ts (currentFeeRate, packageFeeRate,
-//   the child's feeRate).
-// The search of #204 for the `min` of FeeRateTooLow is transcribed as a scan of every step from the first one on; #204
-// skips the steps whose outcome cannot change, with the same result.
+//   with lowestAcceptedRate and highestAcceptedBelow, planCoins, ownRateAbove, planChildPaysForParent),
+//   src/bitcoin/fee-estimates.ts (reachedFeeRateOf) and the same two answers of src/bitcoin/bitcoin-send.service.ts
+//   (currentFeeRate, packageFeeRate, the child's feeRate).
+// The answers of both routes (every key, `kind`, `totalInput`, `inputs`, `outputs`) and the HTTP status and `retryable`
+// of the planned refusals (src/common/wallet-error-catalog.ts) are of the same two commits.
+// #204's search for the rate a refusal of the asked rate names (FeeRateTooLow, FeeRateOutOfRange below the asked rate,
+// SpeedUpNotPossible) is one function, {@link rateToName}, transcribed as a scan of every step; #204 skips the steps
+// whose outcome cannot change, with the same result.
 
 /** An unconfirmed transaction a payment depends on, as wallet-api's sync service stores it (`MempoolAncestor`). */
 export type Ancestor = {
@@ -52,8 +55,9 @@ export type Live = {
 export type Parent = { txid: string; ancestors: Ancestor[]; outputs: number[]; bytes?: number };
 
 /**
- * The stored fee estimates a prepare reads (`fast`, `normal`, `slow` in sat/vB, multiples of 0.1 from 0.1, as
- * wallet-api's `roundUpRate` stores them) and whether its feature `nextBlockFee` widens the bounds of a rate (`wide`).
+ * The fee estimates a prepare reads (`fast`, `normal`, `slow` in sat/vB, multiples of 0.1 from 0.1: wallet-api stores
+ * the estimates as the node gives them and rounds each one up with `roundUpRate` when it reads it, in `pick`) and
+ * whether its feature `nextBlockFee` widens the bounds of a rate (`wide`).
  */
 export type Estimates = { fast: number; normal: number; slow: number; wide?: boolean };
 
@@ -151,6 +155,7 @@ class Refusal extends Error {
   constructor(
     readonly code: string,
     readonly min?: number,
+    readonly max?: number,
   ) {
     super(code);
   }
@@ -209,7 +214,16 @@ function packageFeeDeficit(ancestors: Map<string, Ancestor>, childVsize: number,
 }
 
 type PackageFee = { fee: number; ancestorCount: number; ancestorVsize: number };
-type CoinPlan = { added: number; vsize: number; fee: number; change: number; packageFee: PackageFee | null };
+type CoinPlan = {
+  added: number;
+  addedValues: number[];
+  totalInput: number;
+  changeAddedToFee: number;
+  vsize: number;
+  fee: number;
+  change: number;
+  packageFee: PackageFee | null;
+};
 
 /** The coins of a replacement: the change pays the fee, else the next coin; a rest below 294 sat goes to the fee. */
 function planCoins(live: Live, rate: number, feeAt: (vsize: number) => [fee: number, packageFee: PackageFee | null]) {
@@ -223,9 +237,12 @@ function planCoins(live: Live, rate: number, feeAt: (vsize: number) => [fee: num
     const inputCount = live.inputs.length + added.length;
     const vsize = vsizeOf(inputCount, 2);
     const [fee, packageFee] = feeAt(vsize);
-    const rest = sum([...live.inputs, ...added.map(valueOf)]) - live.amount - fee;
-    if (rest >= DUST) return { added: added.length, vsize, fee, change: rest, packageFee } as CoinPlan;
-    if (rest >= 0) return { added: added.length, vsize, fee: fee + rest, change: 0, packageFee } as CoinPlan;
+    const addedValues = added.map(valueOf);
+    const totalInput = sum([...live.inputs, ...addedValues]);
+    const rest = totalInput - live.amount - fee;
+    const plan = { added: added.length, addedValues, totalInput, vsize, packageFee };
+    if (rest >= DUST) return { ...plan, fee, change: rest, changeAddedToFee: 0 } as CoinPlan;
+    if (rest >= 0) return { ...plan, fee: fee + rest, change: 0, changeAddedToFee: rest } as CoinPlan;
     while (next < candidates.length && bytesOf(candidates[next]) > budget) {
       next++;
       skipped = true;
@@ -256,19 +273,56 @@ function replacementFigures(live: Live, plan: CoinPlan, currentFeeRate: number):
   };
 }
 
-// The planners throw only their refusals.
-const refused = (run: () => Figures): Figures | Refused => {
+/**
+ * What an answer holds besides its figures, as wallet-api builds it: its `kind`, `totalInput`, the values of its
+ * `inputs` (largest first) and its `outputs` (the destination first), and a replacement's `changeAddedToFee`.
+ */
+export type Shape = {
+  kind: 'speedUp' | 'childPaysForParent';
+  totalInput: number;
+  changeAddedToFee?: number;
+  inputs: number[];
+  outputs: { kind: 'destination' | 'change'; value: number }[];
+};
+type Planned = { figures: Figures; shape: Shape };
+
+const largestFirst = (values: number[]): number[] => [...values].sort((a, b) => b - a);
+
+function replacementShape(live: Live, plan: CoinPlan): Shape {
+  return {
+    kind: 'speedUp',
+    totalInput: plan.totalInput,
+    changeAddedToFee: plan.changeAddedToFee,
+    inputs: largestFirst([...live.inputs, ...plan.addedValues]),
+    outputs: [
+      { kind: 'destination', value: live.amount },
+      ...(plan.change > 0 ? [{ kind: 'change' as const, value: plan.change }] : []),
+    ],
+  };
+}
+
+const childShape = (inputs: number[], amount: number): Shape => ({
+  kind: 'childPaysForParent',
+  totalInput: sum(inputs),
+  inputs: largestFirst(inputs),
+  outputs: [{ kind: 'destination', value: amount }],
+});
+
+// The planners throw only their refusals; like the routes, they refuse a rate off the grid first (speedUpRate).
+const refused = (rate: number, run: () => Planned): Planned | Refused => {
   try {
+    if (!isValidFeeRate(rate)) throw new Refusal('FeeRateChoiceInvalid');
     return run();
   } catch (error) {
-    const { code, min } = error as Refusal;
-    return min === undefined ? { refused: code } : { refused: code, min };
+    const { code, min, max } = error as Refusal;
+    return { refused: code, ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) };
   }
 };
+const figuresOnly = (planned: Planned | Refused): Figures | Refused =>
+  'refused' in planned ? planned : planned.figures;
 
-/** The answer of develop's prepareSpeedUp at `rate` for `live`, or its refusal. */
-export function developReplacement(live: Live, rate: number): Figures | Refused {
-  return refused(() => {
+function plannedDevelopReplacement(live: Live, rate: number): Planned | Refused {
+  return refused(rate, () => {
     const min = ofSteps(stepsOf(rateOf(live.fee, live.vsize)) + 1);
     if (rate < min) throw new Refusal('FeeRateTooLow', min);
     const ancestors = mapOf(live.ancestors);
@@ -276,9 +330,16 @@ export function developReplacement(live: Live, rate: number): Figures | Refused 
       const packageFee = ancestors.size > 0 ? packageFeeDeficit(ancestors, vsize, rate) : null;
       return [Math.max(feeFor(vsize, rate), live.fee + feeFor(vsize, 0.1)) + (packageFee?.fee ?? 0), packageFee];
     });
-    return replacementFigures(live, plan, rateOf(live.fee, live.vsize));
+    return {
+      figures: replacementFigures(live, plan, rateOf(live.fee, live.vsize)),
+      shape: replacementShape(live, plan),
+    };
   });
 }
+
+/** The answer of develop's prepareSpeedUp at `rate` for `live`, or its refusal. */
+export const developReplacement = (live: Live, rate: number): Figures | Refused =>
+  figuresOnly(plannedDevelopReplacement(live, rate));
 
 /**
  * childInputs: the free outputs of the parent a child spends, as many of the largest as the PSBT bound holds copies of
@@ -290,9 +351,8 @@ function childInputs(parent: Parent): number[] {
   return [...parent.outputs].sort((a, b) => b - a).slice(0, fitting);
 }
 
-/** The answer of develop's prepareChildPaysForParent at `rate` for `parent`, or its refusal. */
-export function developChild(parent: Parent, rate: number): Figures | Refused {
-  return refused(() => {
+function plannedDevelopChild(parent: Parent, rate: number): Planned | Refused {
+  return refused(rate, () => {
     const inputs = childInputs(parent);
     const ancestors = mapOf(parent.ancestors);
     if (parent.ancestors.some((each) => each.unknownParents === true)) throw new Refusal('AncestryUnknown');
@@ -305,18 +365,25 @@ export function developChild(parent: Parent, rate: number): Figures | Refused {
     const currentFee = sum(parent.ancestors.map((each) => each.fee ?? 0));
     const currentVsize = sum(parent.ancestors.map((each) => each.vsize));
     return {
-      fee,
-      feeRate: rateOf(currentFee + fee, currentVsize + vsize),
-      currentFee,
-      currentFeeRate: rateOf(currentFee, currentVsize),
-      additionalFee: fee,
-      amount,
-      remaining: amount,
-      vsize,
-      packageFee,
+      figures: {
+        fee,
+        feeRate: rateOf(currentFee + fee, currentVsize + vsize),
+        currentFee,
+        currentFeeRate: rateOf(currentFee, currentVsize),
+        additionalFee: fee,
+        amount,
+        remaining: amount,
+        vsize,
+        packageFee,
+      },
+      shape: childShape(inputs, amount),
     };
   });
 }
+
+/** The answer of develop's prepareChildPaysForParent at `rate` for `parent`, or its refusal. */
+export const developChild = (parent: Parent, rate: number): Figures | Refused =>
+  figuresOnly(plannedDevelopChild(parent, rate));
 
 // ---------------------------------------------------------------------------------------------------------------------
 // DFXswiss/wallet-api#204
@@ -415,11 +482,32 @@ const ownRateAbove = (fee: number, vsize: number, currentFee: number, currentVsi
   Math.floor((fee * 1000) / vsize) > Math.floor((currentFee * 1000) / currentVsize);
 
 /**
- * The answer of #204's prepareSpeedUp at `rate` for `live` (the search for `min` up to `maxFeeRate`, the highest rate of
- * the bounds), or its refusal.
+ * #204's refusal of a rate whose replacement the rate guards refuse (below `floor`, the live version's package rate plus
+ * 0.1, or no own rate above the live version's), from the steps that `passes` (a plan at that step that the guards let
+ * through, or a refusal for another reason): 422 FeeRateTooLow with `min` the lowest step from the asked rate (and the
+ * floor) up to `maxFeeRate` that passes; else 422 FeeRateOutOfRange with `min` and `max` the lowest and the highest
+ * step from the floor up to below the asked rate that passes; else 409 SpeedUpNotPossible.
  */
-export function replacement204(live: Live, rate: number, maxFeeRate: number): Figures | Refused {
-  return refused(() => {
+function rateToName(passes: (steps: number) => boolean, floor: number, rate: number, maxFeeRate: number): Refusal {
+  const first = (from: number, to: number): number | undefined => {
+    for (let steps = from; steps <= to; steps++) if (passes(steps)) return steps;
+    return undefined;
+  };
+  const min = first(stepsOf(Math.max(floor, rate)), stepsOf(maxFeeRate));
+  if (min !== undefined) return new Refusal('FeeRateTooLow', ofSteps(min));
+  let max: number | undefined;
+  for (let steps = Math.min(stepsOf(rate) - 1, stepsOf(maxFeeRate)); steps >= stepsOf(floor); steps--) {
+    if (passes(steps)) {
+      max = steps;
+      break;
+    }
+  }
+  if (max === undefined) return new Refusal('SpeedUpNotPossible');
+  return new Refusal('FeeRateOutOfRange', ofSteps(first(stepsOf(floor), max) as number), ofSteps(max));
+}
+
+function planned204Replacement(live: Live, rate: number, maxFeeRate: number): Planned | Refused {
+  return refused(rate, () => {
     const ancestors = mapOf(live.ancestors);
     if (exceedsLimits(ancestors, vsizeOf(live.inputs.length, 2))) throw new Refusal('TooManyUnconfirmedAncestors');
     assertKnown(live.ancestors ?? []);
@@ -434,27 +522,36 @@ export function replacement204(live: Live, rate: number, maxFeeRate: number): Fi
       const plan = planAt(rate);
       if (ownRateAbove(plan.fee, plan.vsize, live.fee, live.vsize)) {
         return {
-          ...replacementFigures(live, plan, pack.rateOf(live.fee, live.vsize)),
-          packageFeeRate: pack.reachedRateOf(plan.fee, plan.vsize),
+          figures: {
+            ...replacementFigures(live, plan, pack.rateOf(live.fee, live.vsize)),
+            packageFeeRate: pack.reachedRateOf(plan.fee, plan.vsize),
+          },
+          shape: replacementShape(live, plan),
         };
       }
     }
-    for (let steps = stepsOf(Math.max(floor, rate)); steps <= stepsOf(maxFeeRate); steps++) {
+    const passes = (steps: number): boolean => {
       let plan: CoinPlan;
       try {
         plan = planAt(ofSteps(steps));
       } catch {
-        throw new Refusal('FeeRateTooLow', ofSteps(steps));
+        return true;
       }
-      if (ownRateAbove(plan.fee, plan.vsize, live.fee, live.vsize)) throw new Refusal('FeeRateTooLow', ofSteps(steps));
-    }
-    throw new Refusal('SpeedUpNotPossible');
+      return ownRateAbove(plan.fee, plan.vsize, live.fee, live.vsize);
+    };
+    throw rateToName(passes, floor, rate, maxFeeRate);
   });
 }
 
-/** The answer of #204's prepareChildPaysForParent at `rate` for `parent`, or its refusal. */
-export function child204(parent: Parent, rate: number): Figures | Refused {
-  return refused(() => {
+/**
+ * The answer of #204's prepareSpeedUp at `rate` for `live` (the search for the rate to name up to `maxFeeRate`, the
+ * highest rate of the bounds), or its refusal.
+ */
+export const replacement204 = (live: Live, rate: number, maxFeeRate: number): Figures | Refused =>
+  figuresOnly(planned204Replacement(live, rate, maxFeeRate));
+
+function planned204Child(parent: Parent, rate: number): Planned | Refused {
+  return refused(rate, () => {
     const inputs = childInputs(parent);
     const ancestors = mapOf(parent.ancestors);
     const own = ancestors.get(parent.txid);
@@ -473,18 +570,24 @@ export function child204(parent: Parent, rate: number): Figures | Refused {
     const amount = sum(inputs) - fee;
     if (amount < DUST) throw new Refusal('OutputBelowCost');
     return {
-      fee,
-      feeRate: pack.reachedRateOf(fee, vsize),
-      currentFee: sum(parent.ancestors.map((each) => each.fee as number)),
-      currentFeeRate,
-      additionalFee: fee,
-      amount,
-      remaining: amount,
-      vsize,
-      packageFee,
+      figures: {
+        fee,
+        feeRate: pack.reachedRateOf(fee, vsize),
+        currentFee: sum(parent.ancestors.map((each) => each.fee as number)),
+        currentFeeRate,
+        additionalFee: fee,
+        amount,
+        remaining: amount,
+        vsize,
+        packageFee,
+      },
+      shape: childShape(inputs, amount),
     };
   });
 }
+
+/** The answer of #204's prepareChildPaysForParent at `rate` for `parent`, or its refusal. */
+export const child204 = (parent: Parent, rate: number): Figures | Refused => figuresOnly(planned204Child(parent, rate));
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The guard of the mocked answers
@@ -492,19 +595,19 @@ export function child204(parent: Parent, rate: number): Figures | Refused {
 /**
  * How a mocked answer or refusal came about: the answer of wallet-api `api` (develop or #204) at `rate` for the state of
  * a replacement (`live`) or a child (`parent`) and the stored fee estimates (`fees`, {@link ESTIMATES} unless named),
- * with `hypothetical` naming fields a later wallet-api might send and that api does not (left out of the check); or no
- * answer of wallet-api at all, on purpose (`why`: a test of the app's defensive handling of an answer wallet-api cannot
- * give).
+ * with `hypothetical` naming fields a later wallet-api might send and that api does not (left out of the check); a
+ * refusal of the route's own guards and states, which the planners do not decide (`state`: the payment, the parent, the
+ * sync, the budget; `why` names the state); or no answer of wallet-api at all, on purpose (`deliberate`, `why`: a test
+ * of the app's defensive handling of an answer wallet-api cannot give).
  */
-export type Model =
-  | {
-      api: 'develop' | '204';
-      rate: number;
-      state: { kind: 'replacement'; live: Live } | { kind: 'child'; parent: Parent };
-      fees?: Estimates;
-      hypothetical?: string[];
-    }
-  | { api: 'deliberate'; why: string };
+export type Planner = {
+  api: 'develop' | '204';
+  rate: number;
+  state: { kind: 'replacement'; live: Live } | { kind: 'child'; parent: Parent };
+  fees?: Estimates;
+  hypothetical?: string[];
+};
+export type Model = Planner | { api: 'deliberate'; why: string } | { api: 'state'; why: string };
 
 export const MODEL = Symbol('how wallet-api answered');
 
@@ -528,10 +631,73 @@ export const FIGURES = [
 ] as const;
 
 /**
+ * The keys of the answer of each route (bitcoin-send.service.ts of both commits), besides `packageFee` and
+ * `packageFeeRate`, which a plan names when it has them, and `fiat`, which wallet-api adds with its feature `fiatValues`.
+ */
+export const ANSWER_KEYS: Readonly<Record<Shape['kind'], readonly string[]>> = {
+  speedUp: [
+    'prepareId',
+    'expiresAt',
+    'blockchain',
+    'kind',
+    'replacesTxid',
+    'currentTxid',
+    'versionTransactionsHex',
+    'psbt',
+    'txid',
+    'destination',
+    'amount',
+    'change',
+    'changeAddress',
+    'changeAddedToFee',
+    'currentFee',
+    'currentFeeRate',
+    'fee',
+    'feeRate',
+    'additionalFee',
+    'remaining',
+    'vsize',
+    'totalInput',
+    'addedInputs',
+    'inputs',
+    'outputs',
+    'feeRateLimits',
+    'originalTransactionHex',
+  ],
+  childPaysForParent: [
+    'prepareId',
+    'expiresAt',
+    'blockchain',
+    'kind',
+    'parentTxid',
+    'psbt',
+    'txid',
+    'destination',
+    'amount',
+    'currentFee',
+    'currentFeeRate',
+    'fee',
+    'feeRate',
+    'additionalFee',
+    'remaining',
+    'vsize',
+    'totalInput',
+    'inputs',
+    'outputs',
+    'feeRateLimits',
+    'originalTransactionHex',
+    'packageFee',
+  ],
+};
+
+/**
  * The codes only the rate check and the planners of the two prepare routes answer (`speedUpRate`, `planSpeedUp`,
- * `childInputs`, `planChildPaysForParent`, the ancestor checks): a mocked refusal with one of them must name its model.
- * Every other code comes from the route's guards and states (the payment, the parent, the sync, the budget), which the
- * planners do not decide.
+ * `childInputs`, `planChildPaysForParent`, the ancestor checks): a mocked refusal with one of them must name its planner
+ * model. #204's planners also answer 409 SpeedUpNotPossible (no rate up to the bounds' maximum speeds the payment up)
+ * and 409 ParentConfirmed (the parent is not among its unconfirmed ancestors); the route's guards answer both as well
+ * (`speedUpRefusal`, `parentStateRefusal`), so a refusal of either names a planner model or a state of the route. Every
+ * other code comes only from the route's guards and states, and a refusal of it names a state of the route (or is
+ * `deliberate`): the guard requires a model of every refusal with a code.
  */
 export const PLANNED_CODES: ReadonlySet<string> = new Set([
   'FeeRateChoiceInvalid',
@@ -546,35 +712,81 @@ export const PLANNED_CODES: ReadonlySet<string> = new Set([
   'AncestryUnknown',
 ]);
 
+/** The planned codes wallet-api's catalog marks `retryable` (src/common/wallet-error-catalog.ts, both commits). */
+const RETRYABLE_CODES: ReadonlySet<string> = new Set(['TooManyUnconfirmedAncestors', 'AncestryUnknown']);
+
+/**
+ * The refusals of a prepare that the routes' own guards and states answer, besides the planners: the HTTP status of
+ * their `walletError`, `retryable` of the catalog (absent, so false, for a code the catalog does not name) and the state
+ * each names; the same in both commits. A refusal of a state model must be one of them, with that status and
+ * `retryable`.
+ */
+export const ROUTE_REFUSALS: Readonly<Record<string, { status: number; retryable: boolean; state: string }>> = {
+  PaymentNotFound: { status: 404, retryable: false, state: 'no unconfirmed payment of the account with this txid' },
+  SpeedUpNotPossible: { status: 409, retryable: false, state: 'a payment not broadcast or a replacement itself' },
+  PaymentAlreadyConfirmed: { status: 409, retryable: false, state: 'a version of the payment is in a block' },
+  PaymentCancelled: { status: 409, retryable: false, state: 'the cancellation of the payment is in a block' },
+  PaymentNotBroadcast: { status: 409, retryable: true, state: 'the payment or its live version is still queued' },
+  CancelPending: { status: 409, retryable: false, state: 'a cancellation of the payment is on its way' },
+  PaymentSpentOnward: { status: 409, retryable: false, state: 'another payment spends an output of the payment' },
+  PaymentNotReplaceable: { status: 409, retryable: false, state: 'the payment does not signal BIP 125' },
+  ParentNotFound: { status: 404, retryable: false, state: 'no stored transaction pays the addresses' },
+  ParentConfirmed: { status: 409, retryable: false, state: 'the incoming transaction is in a block' },
+  ParentReplaced: { status: 409, retryable: false, state: 'the incoming transaction left the mempool' },
+  ParentIsOutgoingPayment: { status: 409, retryable: false, state: 'the transaction is a payment of the account' },
+  OutputNotSpendable: { status: 409, retryable: false, state: 'no output of the transaction pays the addresses' },
+  OutputAlreadySpent: { status: 409, retryable: false, state: 'every output to the wallet is spent or reserved' },
+  PaymentUnresolved: { status: 409, retryable: true, state: 'another payment of the account is still being sent' },
+  TooManyAddresses: { status: 409, retryable: false, state: 'the service follows no more addresses for the wallet' },
+  PrepareRateLimited: { status: 429, retryable: true, state: 'too many prepares of the account in a short time' },
+  FeeEstimatesUnavailable: { status: 503, retryable: true, state: 'no fee estimates are stored' },
+  AccountSyncPending: { status: 409, retryable: true, state: 'the sync service has not read the addresses yet' },
+  ChainSyncStale: { status: 503, retryable: true, state: 'the chain view is a moment old' },
+  FeeEstimatesStale: { status: 503, retryable: true, state: 'the fee estimates are a moment old' },
+  SpendLockBusy: { status: 503, retryable: true, state: 'another prepare of the wallet holds the spend lock' },
+  WalletFeatureDisabled: { status: 403, retryable: false, state: 'the feature bitcoinSpeedUp is off' },
+  WalletFamilyDisabled: { status: 403, retryable: false, state: 'the bitcoin family is off' },
+  SessionRequired: { status: 401, retryable: false, state: 'no wallet session' },
+  SessionInvalid: { status: 401, retryable: false, state: 'a wallet session that ended' },
+  AddressInvalid: { status: 400, retryable: false, state: 'an address of the request is no address' },
+  AddressesOfSeveralWallets: { status: 400, retryable: false, state: 'the addresses belong to several wallets' },
+  DerivationUnknown: { status: 422, retryable: false, state: 'an address without a stored derivation' },
+  BadRequest: { status: 400, retryable: false, state: 'a request the route does not read' },
+};
+
 export function figuresOf(prepare: Record<string, unknown>): Figures {
   return Object.fromEntries(FIGURES.filter((key) => key in prepare).map((key) => [key, prepare[key]]));
 }
 
-/** The answer of `model`'s wallet-api for its state at its rate. */
-export function expectedOf(model: Exclude<Model, { api: 'deliberate' }>): Figures | Refused {
+/** The figures and the shape of the answer of `model`'s wallet-api for its state at its rate, or its refusal. */
+function plannedOf(model: Planner): Planned | Refused {
   const { state, rate } = model;
   const limits = feeRateLimits(model.fees ?? ESTIMATES);
   const refusal = rateRefusal(rate, limits);
   if (refusal) return refusal;
-  const answer =
+  const planned =
     state.kind === 'replacement'
       ? model.api === 'develop'
-        ? developReplacement(state.live, rate)
-        : replacement204(state.live, rate, limits.max)
+        ? plannedDevelopReplacement(state.live, rate)
+        : planned204Replacement(state.live, rate, limits.max)
       : model.api === 'develop'
-        ? developChild(state.parent, rate)
-        : child204(state.parent, rate);
-  return 'refused' in answer ? answer : { ...answer, feeRateLimits: limits };
+        ? plannedDevelopChild(state.parent, rate)
+        : planned204Child(state.parent, rate);
+  return 'refused' in planned ? planned : { ...planned, figures: { ...planned.figures, feeRateLimits: limits } };
 }
 
+/** The answer of `model`'s wallet-api for its state at its rate: its figures, or its refusal. */
+export const expectedOf = (model: Planner): Figures | Refused => figuresOnly(plannedOf(model));
+
 /**
- * The refusal of `model`'s wallet-api at its rate for its state: the HTTP status, the code and the fields it names
- * (`min`, `max`); throws when that wallet-api answers with figures instead.
+ * The refusal of `model`'s wallet-api at its rate for its state: the HTTP status, the code, the fields it names (`min`,
+ * `max`) and `retryable`; throws when that wallet-api answers with figures instead.
  */
-export function refusalOf(model: Exclude<Model, { api: 'deliberate' }>): {
+export function refusalOf(model: Planner): {
   status: number;
   code: string;
   fields: { min?: number; max?: number };
+  retryable: boolean;
 } {
   const expected = expectedOf(model);
   if (!('refused' in expected)) {
@@ -583,7 +795,71 @@ export function refusalOf(model: Exclude<Model, { api: 'deliberate' }>): {
   const { refused: code, ...fields } = expected as Refused;
   const status =
     code === 'FeeRateChoiceInvalid' ? 400 : code === 'SpeedUpNotPossible' || code === 'ParentConfirmed' ? 409 : 422;
-  return { status, code, fields };
+  return { status, code, fields, retryable: RETRYABLE_CODES.has(code) };
+}
+
+/** The values a mocked answer names that are no figure of the plan: ids, the PSBT, the raw transactions, the expiry. */
+export type WireIds = {
+  prepareId: string;
+  /** The payment a replacement replaces, or the parent a child pays for. */
+  target: string;
+  /** The txid of the prepared transaction. */
+  txid: string;
+  /** The destination: the recipient of a replacement, the wallet's own address for a child. */
+  destination: string;
+  /** The wallet's address of a replacement's change and of the inputs (the destination unless named). */
+  own?: string;
+  /** The live version a replacement replaces (`target` unless named). */
+  currentTxid?: string;
+};
+
+/** A txid of the payment's inputs in a mocked replacement (wallet-api names the coins it spends). */
+const INPUT_TXID = 'f'.repeat(64);
+
+/**
+ * The answer of `model`'s wallet-api as its route sends it: every key, the figures, `kind`, `totalInput`, the `inputs`
+ * and `outputs` of the plan, and the values of `ids` and placeholders for what no plan decides (the PSBT, the raw
+ * transactions, the expiry). Throws when that wallet-api refuses.
+ */
+export function wireAnswerOf(model: Planner, ids: WireIds): Record<string, unknown> {
+  const planned = plannedOf(model);
+  if ('refused' in planned)
+    throw new Error(`wallet-api ${model.api} refuses ${model.rate} sat/vB here: ${planned.refused}`);
+  const { figures, shape } = planned;
+  const own = ids.own ?? ids.destination;
+  const common = {
+    prepareId: ids.prepareId,
+    expiresAt: '2026-12-15T00:15:00.000Z',
+    blockchain: 'BitcoinRegtest',
+    kind: shape.kind,
+    psbt: 'cHNidP8B',
+    txid: ids.txid,
+    destination: ids.destination,
+    ...figures,
+    totalInput: shape.totalInput,
+    inputs: shape.inputs.map((value, vout) => ({
+      txid: shape.kind === 'childPaysForParent' ? ids.target : INPUT_TXID,
+      vout,
+      value,
+      address: own,
+    })),
+    outputs: shape.outputs.map(({ kind, value }) => ({
+      address: kind === 'change' ? own : ids.destination,
+      value,
+      kind,
+    })),
+    originalTransactionHex: '00',
+  };
+  return shape.kind === 'speedUp'
+    ? {
+        ...common,
+        replacesTxid: ids.target,
+        currentTxid: ids.currentTxid ?? ids.target,
+        versionTransactionsHex: [],
+        changeAddress: (figures.change as number) > 0 ? own : null,
+        changeAddedToFee: shape.changeAddedToFee,
+      }
+    : { ...common, parentTxid: ids.target };
 }
 
 const canonical = (value: unknown): string =>
@@ -594,6 +870,49 @@ const canonical = (value: unknown): string =>
   );
 
 const isCount = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
+
+/** The destination first, then the change (wallet-api orders a replacement's outputs as the live version did). */
+const destinationFirst = <T extends { kind?: unknown }>(outputs: T[]): T[] =>
+  [...outputs].sort((a, b) => Number(a.kind !== 'destination') - Number(b.kind !== 'destination'));
+
+/** What the guard judges of an answer besides its figures: its keys, `kind`, `totalInput`, inputs, outputs, target. */
+function shapeOfAnswer(prepare: Record<string, unknown>): unknown {
+  const list = (value: unknown) => (Array.isArray(value) ? (value as Record<string, unknown>[]) : undefined);
+  const inputs = list(prepare.inputs);
+  const outputs = list(prepare.outputs);
+  return {
+    keys: Object.keys(prepare)
+      .filter((key) => key !== 'fiat')
+      .sort(),
+    kind: prepare.kind,
+    totalInput: prepare.totalInput,
+    changeAddedToFee: prepare.changeAddedToFee,
+    inputs: inputs ? inputs.map((each) => each?.value).sort((a, b) => Number(b) - Number(a)) : prepare.inputs,
+    outputs: outputs
+      ? destinationFirst(outputs.map((each) => ({ kind: each?.kind, value: each?.value })))
+      : prepare.outputs,
+    changeAddress:
+      prepare.changeAddress === null || prepare.changeAddress === undefined
+        ? prepare.changeAddress
+        : typeof prepare.changeAddress,
+    target: prepare.kind === 'childPaysForParent' ? prepare.parentTxid : prepare.replacesTxid,
+  };
+}
+
+function expectedShape(planned: Planned, target: Target): unknown {
+  const { figures, shape } = planned;
+  const replacement = shape.kind === 'speedUp';
+  return {
+    keys: [...new Set([...ANSWER_KEYS[shape.kind], ...Object.keys(figures)])].sort(),
+    kind: shape.kind,
+    totalInput: shape.totalInput,
+    changeAddedToFee: shape.changeAddedToFee,
+    inputs: shape.inputs,
+    outputs: destinationFirst(shape.outputs),
+    changeAddress: replacement ? ((figures.change as number) > 0 ? 'string' : null) : undefined,
+    target: target.txid,
+  };
+}
 
 /** Why the guard cannot judge an ancestor list (a state wallet-api's sync service never stores), or null. */
 function ancestorsFault(ancestors: Ancestor[]): string | null {
@@ -620,8 +939,12 @@ function ancestorsFault(ancestors: Ancestor[]): string | null {
   return null;
 }
 
-/** Why the guard cannot judge a state, or null: only what wallet-api's stores can hold is judged. */
-function stateFault(model: Exclude<Model, { api: 'deliberate' }>): string | null {
+/**
+ * Why the guard cannot judge a state, or null: only what wallet-api's stores can hold is judged. A parent may have any
+ * number of free outputs (the child spends the largest that fit, {@link childInputs}); its ancestors are the parent and
+ * its unconfirmed ancestors, nothing else (`speedUpParents` walks them from the parent).
+ */
+function stateFault(model: Planner): string | null {
   const { state, fees = ESTIMATES } = model;
   if (![fees.fast, fees.normal, fees.slow].every(isValidFeeRate)) {
     return `fee estimates wallet-api never stores: ${canonical(fees)}`;
@@ -644,95 +967,188 @@ function stateFault(model: Exclude<Model, { api: 'deliberate' }>): string | null
     return ancestorsFault(live.ancestors ?? []);
   }
   const { parent } = state;
-  if (parent.outputs.length === 0 || parent.outputs.length > MAX_INPUTS)
-    return `a parent of ${parent.outputs.length} free outputs`;
+  if (parent.outputs.length === 0) return 'a parent without free output';
   if (!parent.outputs.every((value) => isCount(value) && value > 0)) return 'a parent output without value';
   if (parent.bytes !== undefined && (!isCount(parent.bytes) || parent.bytes < 60)) {
     return `a parent of ${parent.bytes} bytes`;
   }
   if (!parent.ancestors.some((each) => each.txid === parent.txid)) return 'a parent not among its own ancestors';
-  return ancestorsFault(parent.ancestors);
+  const fault = ancestorsFault(parent.ancestors);
+  if (fault) return fault;
+  const ofParent = ancestorSet(parent.txid, mapOf(parent.ancestors));
+  const unrelated = parent.ancestors.find((each) => !ofParent.has(each.txid));
+  return unrelated ? `an ancestor that is no ancestor of the parent: ${unrelated.txid}` : null;
 }
 
+const reasonOf = (model: Model): string | undefined =>
+  model.api === 'deliberate' || model.api === 'state' ? model.why : undefined;
+
 /**
- * The guard of a test's mocked prepares: every answer and every refusal of a planned code ({@link PLANNED_CODES}) must
- * be what its wallet-api answers for its state at the rate the review asked, the rate must be one the app sends (a
- * multiple of 0.1 sat/vB from 0.1 to 1000), and the states of one test must follow each other as the chain allows: a
- * new live version of the payment keeps its inputs and pays at least the earlier one's fee plus 0.1 sat/vB of its own
- * size (BIP 125 rule 4, as both wallet-apis plan it), never less; an unconfirmed transaction keeps its size, its fee
- * (once known) and its parents while it waits (its txid commits to them; a parent may only leave, into a block). Only a
- * model `deliberate` (a test of the app's defensive handling of what wallet-api cannot answer) is exempt.
+ * The guard of a test's mocked prepares. Every answer must be exactly what its wallet-api answers for its state at the
+ * rate the review asked: its figures and its whole shape (every key of the route's answer and no other, `kind`,
+ * `totalInput`, the values of its inputs and outputs, the transaction it replaces or pays for), wrapped as the wallet
+ * package wraps it (`direction`, and `feeRate`, the rate asked). Every refusal with a code must name how it came about:
+ * a planner model, whose refusal must be exactly its wallet-api's (HTTP status, code, `min`, `max`, `retryable`); a
+ * state of the route, whose refusal must be one of {@link ROUTE_REFUSALS} with its status and `retryable` (so never a
+ * code only the planners answer); or `deliberate`. A state model and a deliberate one
+ * must say why. The rate must be a number the app sends (a multiple of 0.1 sat/vB from 0.1 to 1000), all planner models
+ * of one test must be of one wallet-api unless the test declares both ({@link bothContracts}), and the states of one
+ * test must follow each other as the chain allows: a new live version of the payment keeps its inputs and pays at
+ * least the earlier one's fee plus 0.1 sat/vB of its own size (BIP 125 rule 4, as both wallet-apis plan it), never
+ * less; an unconfirmed transaction keeps its size, its fee (once known) and its parents while it waits (its txid commits
+ * to them; a parent may only leave, into a block). Only a model `deliberate` (a test of the app's defensive handling of
+ * what wallet-api cannot answer) is exempt from the checks of its answer.
  */
 export class AnswerGuard {
   readonly answers: { rate: number; model: Model; figures: Figures | Refused }[] = [];
   readonly faults: string[] = [];
   private lives: Live[] = [];
   private known = new Map<string, Ancestor>();
+  private apis = new Set<string>();
+  private both = false;
+
+  /** Declares that this test mocks the answers of both wallet-apis on purpose (a test of both contracts at once). */
+  bothContracts(): void {
+    this.both = true;
+  }
 
   /**
    * Checks the answer a prepare gave for `target` (the direction and txid the review asked for) at the rate of
    * `options`: an outgoing prepare is answered by a replacement, an incoming one by a child of exactly that parent.
    */
-  check(answer: unknown, options: { feeRateSatPerVb?: number } | undefined, target: Target): void {
+  check(answer: unknown, options: { feeRateSatPerVb?: unknown } | undefined, target: Target): void {
     if (answer === undefined) return;
-    const rate = Number(options?.feeRateSatPerVb);
+    const rate = this.rateOf(options);
     const model = (answer as { [MODEL]?: Model })[MODEL];
     const prepare = { ...((answer as { prepare?: Record<string, unknown> }).prepare ?? {}) };
-    if (model && model.api !== 'deliberate') model.hypothetical?.forEach((key) => delete prepare[key]);
+    if (model && model.api !== 'deliberate' && model.api !== 'state') {
+      model.hypothetical?.forEach((key) => delete prepare[key]);
+    }
     const figures = figuresOf(prepare);
     if (!model) {
       this.faults.push(`an answer at ${rate} sat/vB without a model: ${JSON.stringify(figures)}`);
       return;
     }
     this.answers.push({ rate, model, figures });
+    if (model.api === 'state') {
+      this.faults.push(`an answer at ${rate} sat/vB that names a state of the route, which only refuses`);
+      return;
+    }
     const expected = this.expected(model, rate, target);
     if (expected === null) return;
     if ('refused' in expected) {
       this.faults.push(`an answer at ${rate} sat/vB that wallet-api ${model.api} refuses: ${JSON.stringify(expected)}`);
       return;
     }
-    const want = canonical(figuresOf(expected as Figures));
+    const wrapped = answer as { direction?: unknown; feeRate?: unknown };
+    if (wrapped.direction !== target.direction || wrapped.feeRate !== rate) {
+      this.faults.push(
+        `an answer at ${rate} sat/vB that the wallet package wraps as ${canonical({
+          direction: wrapped.direction,
+          feeRate: wrapped.feeRate,
+        })}, not as ${canonical({ direction: target.direction, feeRate: rate })}`,
+      );
+    }
+    const want = canonical(figuresOf(expected.figures));
     if (canonical(figures) !== want) {
       this.faults.push(`an answer at ${rate} sat/vB: ${canonical(figures)}, wallet-api ${model.api} answers ${want}`);
     }
-  }
-
-  /**
-   * Checks a refusal a prepare threw for `target` at the rate of `options`: a refusal of a planned code must name its
-   * model and be exactly the refusal (code, `min`, `max`) its wallet-api answers there; a refusal of another code is
-   * checked only when it names a model.
-   */
-  checkRefusal(error: unknown, options: { feeRateSatPerVb?: number } | undefined, target: Target): void {
-    const code = (error as { code?: unknown })?.code;
-    if (typeof code !== 'string') return;
-    const rate = Number(options?.feeRateSatPerVb);
-    const model = (error as { [MODEL]?: Model })[MODEL];
-    const { min, max } = error as { min?: number; max?: number };
-    const got: Refused = {
-      refused: code,
-      ...(min !== undefined ? { min } : {}),
-      ...(max !== undefined ? { max } : {}),
-    };
-    if (!model) {
-      if (PLANNED_CODES.has(code)) this.faults.push(`a refusal at ${rate} sat/vB without a model: ${canonical(got)}`);
-      else if (!isValidFeeRate(rate)) this.faults.push(`a prepare at ${rate} sat/vB, a rate the app never sends`);
-      return;
-    }
-    this.answers.push({ rate, model, figures: got });
-    const expected = this.expected(model, rate, target);
-    if (expected === null) return;
-    if (canonical(expected) !== canonical(got)) {
+    const shape = canonical(shapeOfAnswer(prepare));
+    const wantShape = canonical(expectedShape(expected, target));
+    if (shape !== wantShape) {
       this.faults.push(
-        `a refusal at ${rate} sat/vB: ${canonical(got)}, wallet-api ${model.api} answers ${canonical(expected)}`,
+        `an answer at ${rate} sat/vB of the shape ${shape}, wallet-api ${model.api} answers ${wantShape}`,
       );
     }
   }
 
-  /** What `model`'s wallet-api answers, after the checks of rate, target and state; null when it is not judged. */
-  private expected(model: Model, rate: number, target: Target): Figures | Refused | null {
-    if (model.api === 'deliberate') return null;
+  /**
+   * Checks a refusal a prepare threw for `target` at the rate of `options`: every refusal with a code names its model; a
+   * planner model's refusal is exactly the one (HTTP status, code, `min`, `max`, `retryable`) its wallet-api answers
+   * there; a planned code is never a state of the route.
+   */
+  checkRefusal(error: unknown, options: { feeRateSatPerVb?: unknown } | undefined, target: Target): void {
+    const code = (error as { code?: unknown })?.code;
+    if (typeof code !== 'string') return;
+    // The wallet package's own refusal of an answer (its WalletError: a code in lower case with hyphens, no HTTP status)
+    // is no refusal of wallet-api.
+    if (/^[a-z]+(-[a-z]+)*$/.test(code) && (error as { statusCode?: unknown }).statusCode === undefined) return;
+    const rate = this.rateOf(options);
+    const model = (error as { [MODEL]?: Model })[MODEL];
+    const { statusCode, min, max, retryable } = error as {
+      statusCode?: unknown;
+      min?: unknown;
+      max?: unknown;
+      retryable?: unknown;
+    };
+    const got = {
+      status: statusCode,
+      refused: code,
+      ...(min !== undefined ? { min } : {}),
+      ...(max !== undefined ? { max } : {}),
+      retryable: retryable === true,
+    };
+    if (!model) {
+      this.faults.push(`a refusal at ${rate} sat/vB without a model: ${canonical(got)}`);
+      return;
+    }
+    this.answers.push({ rate, model, figures: got as Refused });
+    if (model.api === 'deliberate' || model.api === 'state') {
+      this.expected(model, rate, target);
+      if (model.api === 'state') {
+        const route = ROUTE_REFUSALS[code] as (typeof ROUTE_REFUSALS)[string] | undefined;
+        const want = route && { status: route.status, refused: code, retryable: route.retryable };
+        if (!want || !Object.prototype.hasOwnProperty.call(ROUTE_REFUSALS, code)) {
+          this.faults.push(`a refusal at ${rate} sat/vB of ${code}, which no guard or state of the route answers`);
+        } else if (canonical(want) !== canonical(got)) {
+          this.faults.push(`a refusal at ${rate} sat/vB: ${canonical(got)}, the route answers ${canonical(want)}`);
+        }
+      }
+      return;
+    }
+    const expected = this.expected(model, rate, target);
+    if (expected === null) return;
+    if (!('refused' in expected)) {
+      this.faults.push(
+        `a refusal at ${rate} sat/vB: ${canonical(got)}, wallet-api ${model.api} answers ${canonical(
+          figuresOf(expected.figures),
+        )}`,
+      );
+      return;
+    }
+    const { status, code: wantCode, fields, retryable: wantRetryable } = refusalOf(model);
+    const want = { status, refused: wantCode, ...fields, retryable: wantRetryable };
+    if (canonical(want) !== canonical(got)) {
+      this.faults.push(
+        `a refusal at ${rate} sat/vB: ${canonical(got)}, wallet-api ${model.api} answers ${canonical(want)}`,
+      );
+    }
+  }
+
+  /** The rate a prepare asked: a number, else NaN and a fault. */
+  private rateOf(options: { feeRateSatPerVb?: unknown } | undefined): number {
+    const asked = options?.feeRateSatPerVb;
+    if (typeof asked === 'number') return asked;
+    this.faults.push(`a prepare whose rate is no number: ${JSON.stringify(asked) ?? 'undefined'}`);
+    return NaN;
+  }
+
+  /**
+   * What `model`'s wallet-api answers, after the checks of the reason, rate, target, contract and state; null when it is
+   * not judged (a deliberate or state model, or a state the guard cannot judge).
+   */
+  private expected(model: Model, rate: number, target: Target): Planned | Refused | null {
     if (!isValidFeeRate(rate)) this.faults.push(`a prepare at ${rate} sat/vB, a rate the app never sends`);
+    if (model.api === 'deliberate' || model.api === 'state') {
+      const why = reasonOf(model);
+      if (typeof why !== 'string' || why.trim() === '') this.faults.push(`a ${model.api} model without a reason`);
+      return null;
+    }
     if (model.rate !== rate) this.faults.push(`an answer for ${model.rate} sat/vB to a prepare at ${rate}`);
+    this.apis.add(model.api);
+    if (this.apis.size > 1 && !this.both) {
+      this.faults.push(`answers of wallet-api ${[...this.apis].join(' and ')} in one test that declares one contract`);
+    }
     const answered =
       model.state.kind === 'replacement'
         ? { direction: 'outgoing', txid: target.txid }
@@ -746,7 +1162,7 @@ export class AnswerGuard {
       return null;
     }
     this.follow(model.state);
-    return expectedOf(model);
+    return plannedOf(model);
   }
 
   reset(): void {
@@ -754,9 +1170,11 @@ export class AnswerGuard {
     this.faults.splice(0);
     this.lives = [];
     this.known = new Map();
+    this.apis = new Set();
+    this.both = false;
   }
 
-  private follow(state: Exclude<Model, { api: 'deliberate' }>['state']): void {
+  private follow(state: Planner['state']): void {
     const ancestors = state.kind === 'replacement' ? (state.live.ancestors ?? []) : state.parent.ancestors;
     for (const each of ancestors) {
       const before = this.known.get(each.txid);

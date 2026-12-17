@@ -218,7 +218,7 @@ export const SPEED_UP_REASON_TEXTS: Readonly<Record<string, string>> = {
 
 // The reasons without a sentence of their own: the page already says why. PaymentAlreadyConfirmed (a faster version is
 // in a block: «Faster transaction»), PaymentCancelled (the cancellation is in a block), CancelPending (the cancellation
-// on its way) and PaymentNotBroadcast (the payment or its speed-up is still being sent: «Sending…», «Speeding up…»);
+// on its way) and PaymentNotBroadcast (the payment or its speed-up is still being sent: «Being sent», «Speeding up…»);
 // ParentConfirmed only comes with a confirmed row.
 export const SPEED_UP_REASONS_SHOWN: readonly string[] = [
   'PaymentAlreadyConfirmed',

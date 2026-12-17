@@ -150,7 +150,8 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
         if (/\/speed-up$/.test(new URL(request.url()).pathname)) speedUpRequests.push(request.url());
       });
 
-      // The page reloads: nothing of the review is kept on the device, so nothing opens it or prepares again by itself.
+      // The page reloads: the review keeps nothing that survives it (no key of localStorage or sessionStorage names a
+      // speed-up), so nothing opens it or prepares again by itself.
       // The reloaded route is the entry of the merged history (the hand-off to the Bitcoin page is in memory): the
       // visitor opens the payment's Bitcoin page again through its history row, the page with Speed up, and the review is
       // not there either.

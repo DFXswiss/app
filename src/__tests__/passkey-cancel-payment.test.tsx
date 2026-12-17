@@ -433,11 +433,18 @@ describe('Cancel payment on the transaction page', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Close' }));
         await settle();
       }
-      // A refusal without `replacedBy` and with a code of its own does not reload.
-      mockPrepare.mockRejectedValueOnce(Object.assign(new Error('other'), { code: 'SomethingElse', replacedBy: 7 }));
-      const reads = mockReceiveAccount.mock.calls.length;
-      await openReview();
-      expect(mockReceiveAccount.mock.calls.length).toBe(reads);
+      // A refusal with a code of its own and without a transaction ID in `replacedBy` (none, or a number) does not reload.
+      for (const error of [
+        Object.assign(new Error('other'), { code: 'SomethingElse' }),
+        Object.assign(new Error('other'), { code: 'SomethingElse', replacedBy: 7 }),
+      ]) {
+        mockPrepare.mockRejectedValueOnce(error);
+        const reads = mockReceiveAccount.mock.calls.length;
+        await openReview();
+        expect(mockReceiveAccount.mock.calls.length).toBe(reads);
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+        await settle();
+      }
     });
 
     it("cancels the payment's own txid for a row without a live version (wallet-api's switch off), as before", async () => {

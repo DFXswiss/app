@@ -197,9 +197,11 @@ export function lowestReplacementRate(error: unknown): number | undefined {
   return code === 'FeeRateTooLow' && typeof min === 'number' && Number.isFinite(min) ? min : undefined;
 }
 
-// The bounds of a custom fee rate wallet-api names in its refusal FeeRateOutOfRange (`min` and `max`, wallet-api develop
-// and DFXswiss/wallet-api#204 alike: `custom` of GET fees as of that request), or undefined when it names no usable pair.
-// They are the newest word on the field's bounds. FeeRateTooLow's `min` is no bound of the field (it is the lowest
+// The bounds wallet-api names in its refusal FeeRateOutOfRange (`min` and `max`), or undefined when it names no usable
+// pair: for a rate outside the bounds of a custom fee rate, `custom` of GET fees as of that request (wallet-api develop
+// and DFXswiss/wallet-api#204 alike); with #204 also, for a replacement whose rate guards refuse every rate from the one
+// asked up to that maximum, the lowest and the highest step below the asked rate they let through. Either way they are
+// the newest word on the field's bounds. FeeRateTooLow's `min` is no bound of the field (it is the lowest
 // rate of this one speed-up, which the review prepares at), and no other refusal names bounds.
 export function refusedRateBounds(error: unknown): { min: number; max: number } | undefined {
   if (typeof error !== 'object' || error === null) return undefined;

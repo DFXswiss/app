@@ -5,8 +5,9 @@
  * each reads that answer of the wallet-api it runs against and checks the position it finds.
  *
  * - On (the DEV pair: the DEV build and `wallet-api-dev`, whose `bitcoinSpeedUp` is on): no link, query parameter,
- *   history state or stored value opens the review or prepares a speed-up; only the click on Speed up does, and nothing
- *   of it is stored on the device. If that wallet-api answers off, the case checks the off position instead.
+ *   history state or stored value opens the review or prepares a speed-up; only the click on Speed up does, and no key
+ *   of localStorage or sessionStorage names a speed-up afterwards. If that wallet-api answers off, the case checks the
+ *   off position instead.
  * - Off (the STG pair: the STG build and `wallet-api-stg`, ENVIRONMENT stg, whose `bitcoinSpeedUp` is off in wallet-api
  *   `develop`, with Bitcoin and its own sync service, as passkey-transaction-confirmation.spec.ts uses it). Both builds
  *   of the harness use test.json (merged history on); wallet-api in stg has `dfxHistory` on and `opaqueHistoryIds` off.
@@ -182,7 +183,8 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
       await signInAfterOpening(page);
       await reenter();
 
-      // Only the click prepares; the device stores nothing of it (the values planted above are the only ones).
+      // Only the click prepares; after it no key of localStorage or sessionStorage names a speed-up (the keys planted
+      // above, removed here, were the only ones).
       await page.evaluate(() => {
         localStorage.removeItem('speedUp');
         sessionStorage.removeItem('speedUp');
@@ -320,7 +322,7 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
         });
         await expectNoSpeedUp(page, speedUpRequests, parent);
 
-        // Nothing of a speed-up is stored on the device.
+        // No key of localStorage or sessionStorage names a speed-up.
         const stored = await page.evaluate(() =>
           [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((key) => /speed/i.test(key)),
         );

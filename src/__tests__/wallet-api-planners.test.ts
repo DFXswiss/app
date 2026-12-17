@@ -1,9 +1,10 @@
 // The guard of the mocked prepare answers (src/test-support/wallet-api-planners.ts). Its transcriptions answer as the
 // planners of DFXswiss/wallet-api do: every row of REAL holds the answers that wallet-api's own code gave for the state at
-// the rate, develop at b1b46a302036eb412998e438fd4561fa9b2e6dc7 and #204 at 8b89bda5920da39b0e55456217a95d36ab027d2c
+// the rate, develop at b1b46a302036eb412998e438fd4561fa9b2e6dc7 and #204 at 2e3c959695974fa58d52930b611d8409750bc5fb
 // (planSpeedUp and planChildPaysForParent of src/bitcoin/bitcoin-speed-up.ts with the figures of the prepare answers of
-// src/bitcoin/bitcoin-send.service.ts). And it fails every answer no wallet-api gives, every state it cannot judge and
-// every state that cannot follow the one before it in a test.
+// src/bitcoin/bitcoin-send.service.ts; each row also as #204 answered at 8b89bda5920da39b0e55456217a95d36ab027d2c,
+// which differs only where no step from the asked rate up passes and a lower one does). And it fails every answer no
+// wallet-api gives, every state it cannot judge and every state that cannot follow the one before it in a test.
 import {
   AnswerGuard,
   child204,
@@ -19,15 +20,18 @@ import {
   PLANNED_CODES,
   refusalOf,
   replacement204,
+  ROUTE_REFUSALS,
   type Ancestor,
   type Estimates,
   type Figures,
   type Live,
   type Model,
   type Parent,
+  type Planner,
   type Refused,
   type Target,
   vsizeOf,
+  wireAnswerOf,
 } from '../test-support/wallet-api-planners';
 
 const PARENT = 'c'.repeat(64);
@@ -1348,91 +1352,7 @@ const REAL: Array<
     },
   ],
   [
-    'a rate between two steps: 12.34',
-    'child',
-    12.34,
-    parentPaying(141),
-    {
-      additionalFee: 2972,
-      amount: 57028,
-      currentFee: 141,
-      currentFeeRate: 1,
-      fee: 2972,
-      feeRate: 12.5,
-      packageFee: { ancestorCount: 1, ancestorVsize: 141, fee: 1608 },
-      remaining: 57028,
-      vsize: 110,
-    },
-    {
-      additionalFee: 2972,
-      amount: 57028,
-      currentFee: 141,
-      currentFeeRate: 1,
-      fee: 2972,
-      feeRate: 12.4,
-      packageFee: { ancestorCount: 1, ancestorVsize: 141, fee: 1608 },
-      remaining: 57028,
-      vsize: 110,
-    },
-  ],
-  [
-    'a rate between two steps: 12.30005',
-    'child',
-    12.30005,
-    parentPaying(141),
-    {
-      additionalFee: 2972,
-      amount: 57028,
-      currentFee: 141,
-      currentFeeRate: 1,
-      fee: 2972,
-      feeRate: 12.5,
-      packageFee: { ancestorCount: 1, ancestorVsize: 141, fee: 1608 },
-      remaining: 57028,
-      vsize: 110,
-    },
-    {
-      additionalFee: 2972,
-      amount: 57028,
-      currentFee: 141,
-      currentFeeRate: 1,
-      fee: 2972,
-      feeRate: 12.4,
-      packageFee: { ancestorCount: 1, ancestorVsize: 141, fee: 1608 },
-      remaining: 57028,
-      vsize: 110,
-    },
-  ],
-  [
-    'a rate between two steps: 12.3000005',
-    'child',
-    12.3000005,
-    parentPaying(141),
-    {
-      additionalFee: 2972,
-      amount: 57028,
-      currentFee: 141,
-      currentFeeRate: 1,
-      fee: 2972,
-      feeRate: 12.5,
-      packageFee: { ancestorCount: 1, ancestorVsize: 141, fee: 1608 },
-      remaining: 57028,
-      vsize: 110,
-    },
-    {
-      additionalFee: 2972,
-      amount: 57028,
-      currentFee: 141,
-      currentFeeRate: 1,
-      fee: 2972,
-      feeRate: 12.4,
-      packageFee: { ancestorCount: 1, ancestorVsize: 141, fee: 1608 },
-      remaining: 57028,
-      vsize: 110,
-    },
-  ],
-  [
-    'a rate between two steps: 12.30000005',
+    'a rate within float precision of the step 12.3: 12.30000005',
     'child',
     12.30000005,
     parentPaying(141),
@@ -1947,7 +1867,7 @@ describe("the transcriptions answer as wallet-api's planners", () => {
   });
 });
 
-type Judged = Exclude<Model, { api: 'deliberate' }>;
+type Judged = Planner;
 const replacement = (api: Judged['api'], rate: number, live: Live, fees?: Estimates): Judged => ({
   api,
   rate,
@@ -1962,26 +1882,41 @@ const child = (api: Judged['api'], rate: number, parent: Parent, fees?: Estimate
 });
 const WIDE: Estimates = { ...ESTIMATES, wide: true };
 
-type Mocked = { prepare?: Record<string, unknown>; [MODEL]?: Model };
+type Mocked = { direction?: string; feeRate?: unknown; prepare?: Record<string, unknown>; [MODEL]?: Model };
 
-// A mocked answer: the figures of the model's wallet-api, with `change` laid over them.
-function answer(model: Model, change: Record<string, unknown> = {}): Mocked {
-  const plan = model.api === 'deliberate' ? {} : expectedOf(model);
-  return { prepare: { prepareId: 'x', ...plan, ...change }, [MODEL]: model };
-}
+const isPlanner = (model: Model | undefined): model is Planner => model?.api === 'develop' || model?.api === '204';
 
 // The prepare a model answers: a replacement of P, or a child of its parent.
 const targetOf = (model: Model | undefined): Target =>
-  model?.api !== 'deliberate' && model?.state.kind === 'child'
+  isPlanner(model) && model.state.kind === 'child'
     ? { direction: 'incoming', txid: model.state.parent.txid }
     : { direction: 'outgoing', txid: P };
+
+// A mocked answer: the model's wallet-api's whole answer (only a prepare id where it refuses), wrapped as the wallet
+// package wraps it, with `change` laid over the answer.
+function answer(model: Model, change: Record<string, unknown> = {}): Mocked {
+  if (!isPlanner(model)) return { prepare: { prepareId: 'x', ...change }, [MODEL]: model };
+  const target = targetOf(model);
+  const incoming = target.direction === 'incoming';
+  const wire =
+    'refused' in expectedOf(model)
+      ? { prepareId: 'x' }
+      : wireAnswerOf(model, {
+          prepareId: 'x',
+          target: target.txid,
+          txid: H,
+          destination: incoming ? 'bcrt1qown' : 'bcrt1qdestination',
+          own: 'bcrt1qown',
+        });
+  return { direction: target.direction, feeRate: model.rate, prepare: { ...wire, ...change }, [MODEL]: model };
+}
 
 // The faults of one guard for the answers, each given at the rate of its model to the prepare it answers.
 function faultsOf(...answers: Mocked[]): string[] {
   const guard = new AnswerGuard();
   for (const each of answers) {
     const model = each[MODEL];
-    guard.check(each, { feeRateSatPerVb: model && model.api !== 'deliberate' ? model.rate : 10 }, targetOf(model));
+    guard.check(each, { feeRateSatPerVb: isPlanner(model) ? model.rate : 10 }, targetOf(model));
   }
   return guard.faults;
 }
@@ -1989,6 +1924,8 @@ function faultsOf(...answers: Mocked[]): string[] {
 describe('the guard fails what no wallet-api answers', () => {
   it('passes the answers of either wallet-api, an answer given on purpose and no answer, and keeps them', () => {
     const guard = new AnswerGuard();
+    // Both contracts in one test, declared.
+    guard.bothContracts();
     const develop = answer(replacement('develop', 10, LIVE_P));
     guard.check(develop, { feeRateSatPerVb: 10 }, { direction: 'outgoing', txid: P });
     guard.check(
@@ -1996,27 +1933,43 @@ describe('the guard fails what no wallet-api answers', () => {
       { feeRateSatPerVb: 10 },
       targetOf(child('204', 10, parentPaying(211))),
     );
-    guard.check(answer({ api: 'deliberate', why: 'a test of the guard' }, { fee: 1 }), undefined, {
-      direction: 'outgoing',
-      txid: P,
-    });
+    guard.check(
+      answer({ api: 'deliberate', why: 'a test of the guard' }, { fee: 1 }),
+      { feeRateSatPerVb: 10 },
+      {
+        direction: 'outgoing',
+        txid: P,
+      },
+    );
     guard.check(undefined, { feeRateSatPerVb: 10 }, { direction: 'outgoing', txid: P });
     expect(guard.faults).toEqual([]);
     expect(guard.answers.map((each) => [each.rate, each.model.api, each.figures.fee])).toEqual([
       [10, 'develop', 1_410],
       [10, '204', 2_299],
-      [NaN, 'deliberate', 1],
+      [10, 'deliberate', 1],
     ]);
     guard.reset();
     expect([guard.answers, guard.faults]).toEqual([[], []]);
+    // After the reset the declaration is gone: two contracts fail again.
+    guard.check(develop, { feeRateSatPerVb: 10 }, { direction: 'outgoing', txid: P });
+    guard.check(
+      answer(child('204', 10, parentPaying(211))),
+      { feeRateSatPerVb: 10 },
+      targetOf(child('204', 10, parentPaying(211))),
+    );
+    expect(guard.faults).toEqual(['answers of wallet-api develop and 204 in one test that declares one contract']);
   });
 
   it('fails a #204 answer whose figures are not its planner’s (a fee of 1 sat, 281 sat less than the live one)', () => {
     expect(faultsOf(answer(replacement('204', 10, LIVE_P), { fee: 1, additionalFee: -281 }))).toEqual([
       expect.stringContaining('wallet-api 204 answers'),
     ]);
-    // A figure #204 does not send fails as well, unless it is named as a field of a later wallet-api.
-    expect(faultsOf(answer(child('204', 10, parentPaying(211)), { packageFeeRate: 10.5 }))).toHaveLength(1);
+    // A figure #204 does not send fails as well (a figure and a key too many), unless it is named as a field of a later
+    // wallet-api.
+    expect(faultsOf(answer(child('204', 10, parentPaying(211)), { packageFeeRate: 10.5 }))).toEqual([
+      expect.stringContaining('wallet-api 204 answers'),
+      expect.stringMatching(/^an answer at 10 sat\/vB of the shape .*"packageFeeRate"/),
+    ]);
     const hypothetical = { ...child('204', 10, parentPaying(211)), hypothetical: ['packageFeeRate'] };
     expect(faultsOf(answer(hypothetical, { packageFeeRate: 10.5 }))).toEqual([]);
   });
@@ -2050,7 +2003,11 @@ describe('the guard fails what no wallet-api answers', () => {
     expect(guard.faults).toEqual([
       'an answer at 10 sat/vB without a model: {"fee":1410}',
       'an answer for 10 sat/vB to a prepare at 12',
+      'an answer at 12 sat/vB that the wallet package wraps as {"direction":"outgoing","feeRate":10}, not as ' +
+        '{"direction":"outgoing","feeRate":12}',
+      'an answer at 10 sat/vB that the wallet package wraps as {}, not as {"direction":"outgoing","feeRate":10}',
       expect.stringMatching(/^an answer at 10 sat\/vB: \{\}, wallet-api develop answers \{/),
+      expect.stringMatching(/^an answer at 10 sat\/vB of the shape \{"keys":\[\]\}, wallet-api develop answers \{/),
     ]);
   });
 
@@ -2064,10 +2021,16 @@ describe('the guard fails what no wallet-api answers', () => {
       { feeRateSatPerVb: 10 },
       { direction: 'incoming', txid: P },
     );
+    const wrapped = (as: string, not: string) =>
+      `an answer at 10 sat/vB that the wallet package wraps as {"direction":"${as}","feeRate":10}, not as ` +
+      `{"direction":"${not}","feeRate":10}`;
     expect(guard.faults).toEqual([
       `an incoming answer for ${PARENT} to a prepare of {"direction":"outgoing","txid":"${PARENT}"}`,
+      wrapped('incoming', 'outgoing'),
       `an incoming answer for ${PARENT} to a prepare of {"direction":"incoming","txid":"${G}"}`,
+      expect.stringMatching(new RegExp(`^an answer at 10 sat/vB of the shape .*"target":"${PARENT}"`)),
       `an outgoing answer for ${P} to a prepare of {"direction":"incoming","txid":"${P}"}`,
+      wrapped('outgoing', 'incoming'),
     ]);
   });
 
@@ -2110,10 +2073,6 @@ describe('the guard fails what no wallet-api answers', () => {
       replacement('204', 10, { ...LIVE_P, ancestors: [tx(G, 100, 100, [A]), tx(A, 100, 100, [G])] }),
     ],
     ['a parent without free output', child('develop', 10, parentPaying(141, { outputs: [] }))],
-    [
-      'a parent of more than 200 free outputs',
-      child('develop', 10, parentPaying(141, { outputs: Array(201).fill(1_000) })),
-    ],
     ['an output without value', child('develop', 10, parentPaying(141, { outputs: [0] }))],
     [
       'a parent not among its own ancestors',
@@ -2207,6 +2166,11 @@ describe('the guard fails what no wallet-api answers', () => {
     ]);
     expect(faultsOf(answer(replacement('develop', 423.6, { ...LIVE_P, fee: 59_706 }, WIDE)))).toEqual([]);
     expect(faultsOf(answer(child('develop', 10, parentPaying(141, { outputs: Array(200).fill(1_000) }))))).toEqual([]);
+    // More free outputs than a child spends: wallet-api spends the 200 largest (childInputs), and the guard judges it.
+    const many = child('develop', 10, parentPaying(141, { outputs: [...Array(200).fill(1_000), 500] }));
+    expect(faultsOf(answer(many))).toEqual([]);
+    expect((answer(many).prepare?.inputs as unknown[]).length).toBe(200);
+    expect(faultsOf(answer(many, { totalInput: 200_500 }))).toEqual([expect.stringContaining('of the shape')]);
     expect(
       faultsOf(
         answer(
@@ -2363,6 +2327,7 @@ describe("the rate check of both routes (wallet-api's speedUpRate before either 
       status: 422,
       code: 'FeeRateOutOfRange',
       fields: { min: 0.1, max: 50 },
+      retryable: false,
     });
     expect(refusalOf(replacement('develop', 12.34, LIVE_P)).status).toBe(400);
     expect(refusalOf(replacement('204', 2, { ...NO_CHANGE, fee: 1_342 }, WIDE))).toMatchObject({ status: 422 });
@@ -2394,36 +2359,60 @@ describe("the rate check of both routes (wallet-api's speedUpRate before either 
 });
 
 describe('the guard checks refusals and the rate asked', () => {
-  function refusalFaults(error: unknown, rate: number, target: Target = { direction: 'outgoing', txid: P }): string[] {
+  function refusalFaults(error: unknown, rate: unknown, target: Target = { direction: 'outgoing', txid: P }): string[] {
     const guard = new AnswerGuard();
     guard.checkRefusal(error, { feeRateSatPerVb: rate }, target);
     return guard.faults;
   }
-  const refused = (model: Model, fields: Record<string, unknown> = {}) => {
-    const expected = model.api === 'deliberate' ? { refused: 'FeeRateTooLow' } : (expectedOf(model) as Refused);
-    const { refused: code, ...rest } = expected;
-    return Object.assign(new Error(code), { code, ...rest, ...fields, [MODEL]: model });
+  // The refusal of `model`'s wallet-api as the SDK throws it (status, code, fields, `retryable`), `fields` laid over it.
+  const refused = (model: Planner, fields: Record<string, unknown> = {}) => {
+    const { status, code, fields: named, retryable } = refusalOf(model);
+    return Object.assign(new Error(code), { statusCode: status, code, ...named, retryable, ...fields, [MODEL]: model });
   };
+  const routeRefused = (code: string, fields: Record<string, unknown> = {}, why = ROUTE_REFUSALS[code]?.state) =>
+    Object.assign(new Error(code), {
+      statusCode: ROUTE_REFUSALS[code]?.status,
+      code,
+      retryable: ROUTE_REFUSALS[code]?.retryable,
+      ...fields,
+      [MODEL]: { api: 'state', why },
+    });
 
   it('passes a refusal of the planners exactly as its wallet-api answers it', () => {
     expect(refusalFaults(refused(replacement('develop', 10, { ...LIVE_P, fee: 1_720 })), 10)).toEqual([]);
     expect(refusalFaults(refused(replacement('develop', 60, LIVE_P)), 60)).toEqual([]);
+    // `retryable` true, as wallet-api's catalog marks the ancestor refusals.
+    const chain = Array.from({ length: 25 }, (_each, i) => tx(chainId(i + 1), 100, 100));
+    expect(refusalFaults(refused(replacement('develop', 3, { ...LIVE_P, ancestors: chain })), 3)).toEqual([]);
   });
 
-  it('fails a refusal of a planned code without a model, and passes one of another code', () => {
-    for (const code of PLANNED_CODES) {
-      expect(refusalFaults(Object.assign(new Error(code), { code }), 10)).toEqual([
+  it('fails every refusal with a code but without a model, and passes the wallet package’s own refusals', () => {
+    for (const code of [...PLANNED_CODES, 'TooManyAddresses', 'CancelPending']) {
+      expect(refusalFaults(Object.assign(new Error(code), { statusCode: 409, code }), 10)).toEqual([
         expect.stringContaining('without a model'),
       ]);
     }
-    expect(refusalFaults(Object.assign(new Error('x'), { code: 'TooManyAddresses' }), 10)).toEqual([]);
+    // The wallet package's WalletError (a code in lower case, no HTTP status) and an error without a code are no
+    // refusal of wallet-api.
+    expect(refusalFaults(Object.assign(new Error('x'), { code: 'speed-up-mismatch' }), 10)).toEqual([]);
     expect(refusalFaults(new Error('no code'), 10)).toEqual([]);
+    // A lower-case code with an HTTP status is judged.
+    expect(refusalFaults(Object.assign(new Error('x'), { code: 'speed-up-mismatch', statusCode: 409 }), 10)).toEqual([
+      expect.stringContaining('without a model'),
+    ]);
   });
 
-  it('fails a refusal whose code, `min` or bounds differ from its model, or that answers another rate', () => {
+  it('fails a refusal whose status, code, `min`, bounds or `retryable` differ from its model, or that answers another rate', () => {
     const model = replacement('develop', 10, { ...LIVE_P, fee: 1_720 });
     expect(refusalFaults(refused(model, { min: 12.4 }), 10)).toEqual([expect.stringContaining('develop answers')]);
     expect(refusalFaults(refused(model, { code: 'InsufficientFunds', min: undefined }), 10)).toEqual([
+      expect.stringContaining('develop answers'),
+    ]);
+    expect(refusalFaults(refused(model, { statusCode: 409 }), 10)).toEqual([
+      'a refusal at 10 sat/vB: {"min":12.3,"refused":"FeeRateTooLow","retryable":false,"status":409}, wallet-api ' +
+        'develop answers {"min":12.3,"refused":"FeeRateTooLow","retryable":false,"status":422}',
+    ]);
+    expect(refusalFaults(refused(model, { retryable: true }), 10)).toEqual([
       expect.stringContaining('develop answers'),
     ]);
     expect(refusalFaults(refused(replacement('develop', 60, LIVE_P), { max: 60 }), 60)).toEqual([
@@ -2433,7 +2422,11 @@ describe('the guard checks refusals and the rate asked', () => {
     // A modelled refusal at a rate the planners answer with figures.
     expect(
       refusalFaults(
-        Object.assign(new Error('x'), { code: 'InsufficientFunds', [MODEL]: replacement('develop', 10, LIVE_P) }),
+        Object.assign(new Error('x'), {
+          statusCode: 422,
+          code: 'InsufficientFunds',
+          [MODEL]: replacement('develop', 10, LIVE_P),
+        }),
         10,
       ),
     ).toEqual([expect.stringContaining('develop answers')]);
@@ -2443,7 +2436,7 @@ describe('the guard checks refusals and the rate asked', () => {
     expect(refusalFaults(refused(replacement('develop', 12.34, LIVE_P)), 12.34)).toEqual([
       'a prepare at 12.34 sat/vB, a rate the app never sends',
     ]);
-    expect(refusalFaults(Object.assign(new Error('x'), { code: 'TooManyAddresses' }), 2_000)).toEqual([
+    expect(refusalFaults(routeRefused('TooManyAddresses'), 2_000)).toEqual([
       'a prepare at 2000 sat/vB, a rate the app never sends',
     ]);
     expect(faultsOf(answer(replacement('develop', 12.34, LIVE_P)))).toEqual([
@@ -2452,7 +2445,28 @@ describe('the guard checks refusals and the rate asked', () => {
     ]);
   });
 
-  it('passes a deliberate refusal and records it', () => {
+  it('fails a rate that is no number, also a number as text', () => {
+    expect(refusalFaults(refused(replacement('develop', 10, { ...LIVE_P, fee: 1_720 })), '10')).toEqual([
+      'a prepare whose rate is no number: "10"',
+      'a prepare at NaN sat/vB, a rate the app never sends',
+      'an answer for 10 sat/vB to a prepare at NaN',
+    ]);
+    const guard = new AnswerGuard();
+    guard.check(
+      answer(replacement('develop', 10, LIVE_P)),
+      { feeRateSatPerVb: '10' },
+      { direction: 'outgoing', txid: P },
+    );
+    expect(guard.faults[0]).toBe('a prepare whose rate is no number: "10"');
+    guard.reset();
+    guard.checkRefusal(routeRefused('TooManyAddresses'), undefined, { direction: 'outgoing', txid: P });
+    expect(guard.faults).toEqual([
+      'a prepare whose rate is no number: undefined',
+      'a prepare at NaN sat/vB, a rate the app never sends',
+    ]);
+  });
+
+  it('passes a deliberate refusal and a refusal of a state of the route, each with its reason, and records them', () => {
     const guard = new AnswerGuard();
     const error = Object.assign(new Error('x'), {
       code: 'FeeRateTooLow',
@@ -2460,8 +2474,50 @@ describe('the guard checks refusals and the rate asked', () => {
       [MODEL]: { api: 'deliberate', why: 'a `min` equal to the rate asked' },
     });
     guard.checkRefusal(error, { feeRateSatPerVb: 20 }, { direction: 'outgoing', txid: P });
+    for (const code of Object.keys(ROUTE_REFUSALS)) {
+      guard.checkRefusal(routeRefused(code), { feeRateSatPerVb: 20 }, { direction: 'outgoing', txid: P });
+    }
     expect(guard.faults).toEqual([]);
-    expect(guard.answers).toHaveLength(1);
+    expect(guard.answers).toHaveLength(1 + Object.keys(ROUTE_REFUSALS).length);
+  });
+
+  it('fails a deliberate or state model without a reason', () => {
+    for (const why of ['', '  ', undefined]) {
+      const deliberate = Object.assign(new Error('x'), { code: 'FeeRateTooLow', [MODEL]: { api: 'deliberate', why } });
+      expect(refusalFaults(deliberate, 10)).toEqual(['a deliberate model without a reason']);
+      expect(
+        refusalFaults(Object.assign(routeRefused('CancelPending'), { [MODEL]: { api: 'state', why } }), 10),
+      ).toEqual(['a state model without a reason']);
+      expect(faultsOf(answer({ api: 'deliberate', why } as Model, { fee: 1 }))).toEqual([
+        'a deliberate model without a reason',
+      ]);
+    }
+  });
+
+  it('fails a state refusal that no guard of the route answers, a planned code, or another status or `retryable`', () => {
+    expect(refusalFaults(routeRefused('SomethingElse', { statusCode: 409, retryable: false }, 'made up'), 10)).toEqual([
+      'a refusal at 10 sat/vB of SomethingElse, which no guard or state of the route answers',
+    ]);
+    for (const code of PLANNED_CODES) {
+      expect(refusalFaults(routeRefused(code, { statusCode: 422, retryable: false }, 'a planned code'), 10)).toEqual([
+        `a refusal at 10 sat/vB of ${code}, which no guard or state of the route answers`,
+      ]);
+    }
+    expect(refusalFaults(routeRefused('CancelPending', { statusCode: 422 }), 10)).toEqual([
+      'a refusal at 10 sat/vB: {"refused":"CancelPending","retryable":false,"status":422}, the route answers ' +
+        '{"refused":"CancelPending","retryable":false,"status":409}',
+    ]);
+    expect(refusalFaults(routeRefused('AccountSyncPending', { retryable: false }), 10)).toEqual([
+      expect.stringContaining('the route answers {"refused":"AccountSyncPending","retryable":true,"status":409}'),
+    ]);
+    // An inherited key is no refusal of the route.
+    expect(refusalFaults(routeRefused('toString', { statusCode: 409 }, 'a key of every object'), 10)).toEqual([
+      expect.stringContaining('which no guard or state of the route answers'),
+    ]);
+    // A state model never answers with figures.
+    expect(faultsOf({ prepare: { fee: 1 }, [MODEL]: { api: 'state', why: 'a state' } })).toEqual([
+      'an answer at 10 sat/vB that names a state of the route, which only refuses',
+    ]);
   });
 
   it('fails an answer whose limits are not the ones of its estimates, and estimates wallet-api never stores', () => {
@@ -2487,19 +2543,173 @@ describe('the guard checks refusals and the rate asked', () => {
     ]);
   });
 
-  it('judges no refusal without an error, a code or a rate option, and forgets the chain on reset', () => {
+  it('judges no refusal without an error or a code, and forgets the chain on reset', () => {
     const guard = new AnswerGuard();
     const target = { direction: 'outgoing', txid: P };
     guard.checkRefusal(null, { feeRateSatPerVb: 10 }, target);
     guard.checkRefusal(new Error('no code'), { feeRateSatPerVb: 12.34 }, target);
-    guard.checkRefusal(Object.assign(new Error('x'), { code: 'TooManyAddresses' }), undefined, target);
-    expect(guard.faults).toEqual(['a prepare at NaN sat/vB, a rate the app never sends']);
+    guard.checkRefusal(Object.assign(new Error('x'), { code: 7 }), { feeRateSatPerVb: 12.34 }, target);
+    expect(guard.faults).toEqual([]);
     // An unconfirmed ancestor keeps its fee within a test; reset starts the next test afresh.
     const live = (fee: number): Live => ({ ...LIVE_P, ancestors: [tx(A, 1_000, fee)] });
+    guard.check(answer(replacement('develop', 10, live(100))), { feeRateSatPerVb: 10 }, target);
+    guard.check(answer(replacement('develop', 10, live(200))), { feeRateSatPerVb: 10 }, target);
+    expect(guard.faults).toEqual([expect.stringContaining(`the unconfirmed ${A} changed`)]);
     guard.reset();
     guard.check(answer(replacement('develop', 10, live(100))), { feeRateSatPerVb: 10 }, target);
     guard.reset();
     guard.check(answer(replacement('develop', 10, live(200))), { feeRateSatPerVb: 10 }, target);
     expect(guard.faults).toEqual([]);
+  });
+});
+
+describe('the guard compares the whole answer, as the route builds it and the wallet package wraps it', () => {
+  const live = replacement('develop', 10, LIVE_SMALL);
+  const kid = child('204', 10, parentPaying(211, { outputs: [60_000, 1_000] }));
+
+  it('passes the whole answer of a replacement and of a child, with or without `fiat`', () => {
+    expect(faultsOf(answer(live))).toEqual([]);
+    expect(faultsOf(answer(kid))).toEqual([]);
+    expect(faultsOf(answer(live, { fiat: { currency: 'CHF', amount: 1, fee: 1 } }))).toEqual([]);
+    // The answer of LIVE_SMALL at 10 sat/vB: the coin of 1,500 sat added, 41,000 + 1,500 in, the change of 410 out.
+    expect(answer(live).prepare).toMatchObject({
+      kind: 'speedUp',
+      totalInput: 42_500,
+      changeAddedToFee: 0,
+      inputs: [{ value: 41_000 }, { value: 1_500 }],
+      outputs: [
+        { kind: 'destination', value: 40_000 },
+        { kind: 'change', value: 410 },
+      ],
+      replacesTxid: P,
+    });
+    // The child spends both outputs of the parent to the wallet.
+    expect(answer(kid).prepare).toMatchObject({
+      kind: 'childPaysForParent',
+      totalInput: 61_000,
+      parentTxid: PARENT,
+      outputs: [{ kind: 'destination' }],
+    });
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['a missing key', { totalInput: undefined }],
+    ['a key no route sends', { parentTxid: PARENT }],
+    ['another kind', { kind: 'childPaysForParent' }],
+    ['another total of the inputs', { totalInput: 42_499 }],
+    ['the rest added to the fee', { changeAddedToFee: 410 }],
+    ['an input left out', { inputs: [{ txid: H, vout: 0, value: 41_000, address: 'bcrt1qown' }] }],
+    ['another input', { inputs: [{ value: 41_000 }, { value: 1_200 }] }],
+    ['no change output', { outputs: [{ address: 'bcrt1qdestination', value: 40_000, kind: 'destination' }] }],
+    [
+      'a change output of another value',
+      {
+        outputs: [
+          { kind: 'destination', value: 40_000 },
+          { kind: 'change', value: 411 },
+        ],
+      },
+    ],
+    ['the outputs as no list', { outputs: 'two' }],
+    ['no change address with a change', { changeAddress: null }],
+    ['another payment replaced', { replacesTxid: G }],
+  ])('fails a replacement with %s', (_name, change) => {
+    const prepare = { ...answer(live).prepare, ...change };
+    if ('totalInput' in change && change.totalInput === undefined) delete prepare.totalInput;
+    expect(faultsOf({ ...answer(live), prepare })).toEqual([expect.stringContaining('of the shape')]);
+  });
+
+  it('fails a child for another parent, or with another output', () => {
+    expect(faultsOf(answer(kid, { parentTxid: G }))).toEqual([expect.stringContaining('of the shape')]);
+    expect(faultsOf(answer(kid, { outputs: [{ kind: 'change', value: 1 }] }))).toEqual([
+      expect.stringContaining('of the shape'),
+    ]);
+  });
+
+  it('fails the wallet package’s `feeRate` when it is not the rate asked (the planned rate, say), and another direction', () => {
+    // LIVE_SMALL once its coin of 1,500 sat is spent: the coin of 1,200 sat and the rest of 110 sat go in, 2,200 sat
+    // for 209 vB, a planned rate of 10.6 sat/vB for the 10 asked.
+    const shown = answer(replacement('develop', 10, { ...LIVE_SMALL, coins: [1_200] }));
+    const planned = (shown.prepare as { feeRate: number }).feeRate;
+    expect(planned).not.toBe(10);
+    expect(faultsOf({ ...shown, feeRate: planned })).toEqual([
+      `an answer at 10 sat/vB that the wallet package wraps as {"direction":"outgoing","feeRate":${planned}}, not as ` +
+        '{"direction":"outgoing","feeRate":10}',
+    ]);
+    expect(faultsOf({ ...shown, direction: 'incoming' })).toEqual([expect.stringContaining('wraps as')]);
+  });
+});
+
+describe('the guard refuses the states wallet-api never stores', () => {
+  it('fails an ancestor of a child that is no ancestor of its parent', () => {
+    const unrelated = { ...parentPaying(141), ancestors: [...parentPaying(141).ancestors, tx(G, 100, 100)] };
+    expect(faultsOf(answer(child('develop', 10, unrelated)))).toEqual([
+      `a state the guard cannot judge: an ancestor that is no ancestor of the parent: ${G}`,
+    ]);
+    // An ancestor of an ancestor of the parent is one.
+    expect(
+      faultsOf(answer(child('develop', 10, parentPaying(141, { more: [tx(G, 100, 100), tx(A, 100, 100, [G])] })))),
+    ).toEqual([]);
+  });
+});
+
+describe('the planners refuse a rate off the grid as the route does', () => {
+  it.each([12.34, 12.30005, 12.3000005, 0.05, 1000.1, NaN])('refuses %s with FeeRateChoiceInvalid', (rate) => {
+    const refusal = { refused: 'FeeRateChoiceInvalid' };
+    expect([
+      developReplacement(LIVE_P, rate),
+      replacement204(LIVE_P, rate, 100),
+      developChild(parentPaying(141), rate),
+      child204(parentPaying(141), rate),
+    ]).toEqual([refusal, refusal, refusal, refusal]);
+  });
+
+  it('plans a rate within float precision of a step as that step', () => {
+    expect(child204(parentPaying(141), 12.30000005)).toEqual(child204(parentPaying(141), 12.3));
+  });
+});
+
+describe("#204's refusal that names the accepted range below the asked rate", () => {
+  // As DFXswiss/wallet-api#204's own test of it: a live version paying 120,692 sat for 141 vB over an ancestor of
+  // 10,000 vB paying 1,000 sat, with 3,000 sat of change and one further coin of 200,000 sat. The change pays the steps
+  // 12.1 and 12.2; from 12.3 the coin is needed, and the larger replacement's own rate is not above the live version's
+  // up to 17.6.
+  const LOWER_ONLY: Live = {
+    inputs: [163_692],
+    amount: 40_000,
+    fee: 120_692,
+    vsize: 141,
+    coins: [200_000],
+    ancestors: [tx(G, 10_000, 1_000)],
+  };
+
+  it('answers FeeRateOutOfRange with the lowest and the highest step below the asked rate that pass', () => {
+    const answers = [3, 12, 12.1, 12.2, 12.3, 13, 15].map((rate) => {
+      const answer = replacement204(LOWER_ONLY, rate, 15);
+      return 'refused' in answer ? answer : { fee: answer.fee };
+    });
+    expect(answers).toEqual([
+      { refused: 'FeeRateTooLow', min: 12.1 },
+      { refused: 'FeeRateTooLow', min: 12.1 },
+      { fee: 121_707 },
+      { fee: 122_721 },
+      { refused: 'FeeRateOutOfRange', min: 12.1, max: 12.2 },
+      { refused: 'FeeRateOutOfRange', min: 12.1, max: 12.2 },
+      { refused: 'FeeRateOutOfRange', min: 12.1, max: 12.2 },
+    ]);
+    // With a wide maximum a higher step passes: FeeRateTooLow names it.
+    expect(replacement204(LOWER_ONLY, 13, 1_000)).toEqual({ refused: 'FeeRateTooLow', min: 17.7 });
+    // develop names its own floor, the live version's own rate plus 0.1.
+    expect(developReplacement(LOWER_ONLY, 12.3)).toEqual({ refused: 'FeeRateTooLow', min: 856.1 });
+  });
+
+  it('is the refusal a prepare at that rate answers, as the guard checks it (bounds of fast 3: 0.1 to 15)', () => {
+    const model = replacement('204', 12.3, LOWER_ONLY, { fast: 3, normal: 2, slow: 1 });
+    expect(refusalOf(model)).toEqual({
+      status: 422,
+      code: 'FeeRateOutOfRange',
+      fields: { min: 12.1, max: 12.2 },
+      retryable: false,
+    });
   });
 });

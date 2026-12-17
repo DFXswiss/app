@@ -459,20 +459,13 @@ export default function PasskeyTxDetail({
         ...(answer.outgoing ?? []),
       ];
       // wallet-api's bitcoinSpeedUp: a faster version stands for the payment it speeds up (one entry), found by its own
-      // row or, for the chain row of the live version, by the payment's `currentTxid`.
-      const payment =
-        paymentOfRow(
-          payments.find((candidate) => matches(candidate, id, opaque)),
-          payments,
-        ) ??
-        (row
-          ? payments.find(
-              (candidate) =>
-                !candidate.replacesTxid &&
-                candidate.currentTxid !== candidate.txid &&
-                candidate.currentTxid === row.txid,
-            )
-          : undefined);
+      // outbox row. wallet-api lists a live version's row whenever it lists its payment (outgoingOfAccount, newest first:
+      // a newer row of the same account and wallet, its inputs being the payment's, queued, broadcast, or confirmed
+      // in the same pass that marks the payment replaced).
+      const payment = paymentOfRow(
+        payments.find((candidate) => matches(candidate, id, opaque)),
+        payments,
+      );
       if (row) {
         setView({ status: 'found', row, payment, payments, history: rows });
         return;

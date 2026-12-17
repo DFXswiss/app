@@ -23,7 +23,7 @@
  * - Relay minimum (`minrelaytxfee`, and `mempoolminfee` while the mempool is not full) 0.1 sat/vB; the mempool holds
  *   at most 300 MB (`maxmempool`), which regtest never reaches.
  * - The rate a miner gives a transaction together with its unconfirmed parents is the rate of its chunk (the
- *   linearisation of the cluster mempool): `fees.chunk` over `chunkweight` / 4 of `getmempoolentry`; {@link chunkRate}.
+ *   linearisation of the cluster mempool): `fees.chunk` over `chunkweight` / 4 of `getmempoolentry` (`chunkRate` of {@link childOfUnconfirmedParent}).
  *
  * Play money only. The funding wallet is the one scripts/up.sh creates and funds (regtest.ts `FUNDING_WALLET`).
  */
@@ -197,20 +197,6 @@ export async function inMempool(txid: string): Promise<boolean> {
 export async function ownRate(txid: string): Promise<number> {
   const entry = await mempoolEntry(txid);
   return entry.fee / entry.vsize;
-}
-
-/** The rate of a set of mempool transactions together: their fees over their vsizes, in sat/vB. */
-export async function packageRate(txids: readonly string[]): Promise<number> {
-  const entries = await Promise.all(txids.map((txid) => mempoolEntry(txid)));
-  const fee = entries.reduce((sum, entry) => sum + entry.fee, 0);
-  const vsize = entries.reduce((sum, entry) => sum + entry.vsize, 0);
-  return fee / vsize;
-}
-
-/** The rate of the chunk of `txid`: what a miner earns per vB when it takes it with its unconfirmed parents. */
-export async function chunkRate(txid: string): Promise<number> {
-  const entry = await mempoolEntry(txid);
-  return entry.chunkFee / (entry.chunkWeight / 4);
 }
 
 /**

@@ -100,6 +100,7 @@ import {
   PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW,
   PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW as SPEED_UP_RATE_TOO_LOW_TEXT,
   PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
+  PASSKEY_ERROR_SPEED_UP_SPED_UP,
   PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD,
   PASSKEY_ERROR_SPEED_UP_TOO_LARGE,
   PASSKEY_ERROR_FALLBACK,
@@ -233,16 +234,18 @@ import italian from '../translations/languages/it.json';
 import { FeatureFlags } from '../config/feature-flags';
 import {
   AnswerGuard,
-  expectedOf,
   feesOf,
   MODEL,
   PLANNED_CODES,
   refusalOf,
+  ROUTE_REFUSALS,
+  wireAnswerOf,
   type Ancestor,
   type Estimates,
   type Live,
   type Model,
   type Parent,
+  type Planner,
   type Target,
 } from '../test-support/wallet-api-planners';
 
@@ -477,10 +480,9 @@ function prepared(
   prepareId = 'su-1',
   proven: Record<string, unknown> = {},
 ) {
-  const model: Model = { api, rate, state: { kind: 'replacement', live }, fees, hypothetical };
-  const plan = expectedOf(model);
-  if ('refused' in plan) throw new Error(`wallet-api ${api} refuses ${rate} sat/vB here: ${plan.refused}`);
-  return answerOf({ prepareId, kind: 'speedUp', destination: DEST, ...plan, ...extra }, model, proven);
+  const model: Planner = { api, rate, state: { kind: 'replacement', live }, fees, hypothetical };
+  const wire = wireAnswerOf(model, { prepareId, target: P, txid: S, destination: DEST, own: OWN });
+  return answerOf({ ...wire, ...extra }, model, proven);
 }
 
 // The refusal wallet-api answers at `rate` (10 unless named) for the live version `live` (P unless named) or, with
@@ -494,8 +496,8 @@ function refusedAt({
 }: Asked & { live?: Live; parent?: Parent } = {}): ApiException {
   const state = parent ? { kind: 'child' as const, parent } : { kind: 'replacement' as const, live };
   const model: Model = { api, rate, state, fees };
-  const { status, code, fields } = refusalOf(model);
-  return Object.assign(refusal(status, code, fields), { [MODEL]: model });
+  const { status, code, fields, retryable } = refusalOf(model);
+  return Object.assign(refusal(status, code, { ...fields, retryable }), { [MODEL]: model });
 }
 
 // A refusal that is no refusal of wallet-api, on purpose, and why.
@@ -503,11 +505,54 @@ function deliberateRefusal(error: ApiException, why: string): ApiException {
   return Object.assign(error, { [MODEL]: { api: 'deliberate', why } });
 }
 
+// A refusal of the route's own guards and states (the payment, the parent, the sync, the budget), which the planners do
+// not decide, and the state it names.
+function stateRefusal(error: ApiException, why: string): ApiException {
+  return Object.assign(error, { [MODEL]: { api: 'state', why } });
+}
+
+// The refusal of the route's guard or state `code` as wallet-api sends it: the status of its `walletError` and
+// `retryable` of its catalog (ROUTE_REFUSALS of src/test-support/wallet-api-planners.ts), with the state it names.
+function routeRefusal(code: string, extra: Record<string, unknown> = {}): ApiException {
+  const route = ROUTE_REFUSALS[code];
+  return stateRefusal(refusal(route.status, code, { retryable: route.retryable, ...extra }), route.state);
+}
+
+// Every text of the speed-up the modules export: the strings of the review (passkey-speed-up.tsx) and of its states
+// (passkey-speed-up-state.ts, with the values of its maps), the speed-up texts of the error texts and of a sale, and the
+// replaced row of the breakdown. Lists of codes and numbers are no texts.
+function exportedSpeedUpTexts(): { name: string; text: string }[] {
+  const texts: { name: string; text: string }[] = [];
+  const sources: [string, Record<string, unknown>, (name: string) => boolean][] = [
+    ['passkey-speed-up', speedUpTexts, () => true],
+    ['passkey-speed-up-state', stateTexts, () => true],
+    ['passkey-error-text', errorTexts, (name) => /SPEED_UP/.test(name)],
+    ['passkey-sale', saleTexts, (name) => /SPEED|SPED/.test(name)],
+    ['passkey-tx-breakdown', breakdownTexts, (name) => /SPEED|SPED|FASTER/.test(name)],
+  ];
+  for (const [module, exports, picks] of sources) {
+    for (const [name, value] of Object.entries(exports)) {
+      if (!picks(name)) continue;
+      if (typeof value === 'string') texts.push({ name: `${module}.${name}`, text: value });
+      else if (value && typeof value === 'object' && !Array.isArray(value)) {
+        for (const [key, each] of Object.entries(value)) {
+          if (typeof each === 'string') texts.push({ name: `${module}.${name}.${key}`, text: each });
+        }
+      }
+    }
+  }
+  return texts;
+}
+
+// The answer as BitcoinSend.prepareSpeedUp of the wallet package wraps wallet-api's: `feeRate` is the rate asked.
+const askedRate = (prepare: Record<string, unknown>, model: Model) =>
+  model.api === 'develop' || model.api === '204' ? model.rate : prepare.feeRate;
+
 function answerOf(prepare: Record<string, unknown>, model: Model, proven: Record<string, unknown> = {}) {
   return {
     direction: 'outgoing',
     blockchain: 'BitcoinRegtest',
-    feeRate: prepare.feeRate,
+    feeRate: askedRate(prepare, model),
     originalFee: 282n,
     originalVsize: 141,
     originalTxid: P,
@@ -539,17 +584,16 @@ function preparedChild(
   }: Asked & { parent?: Parent } & Record<string, unknown> = {},
   prepareId = 'cp-1',
 ) {
-  const model: Model = { api, rate, state: { kind: 'child', parent }, fees, hypothetical };
-  const plan = expectedOf(model);
-  if ('refused' in plan) throw new Error(`wallet-api ${api} refuses ${rate} sat/vB here: ${plan.refused}`);
-  return childAnswerOf({ prepareId, kind: 'childPaysForParent', destination: OWN, ...plan, ...extra }, model);
+  const model: Planner = { api, rate, state: { kind: 'child', parent }, fees, hypothetical };
+  const wire = wireAnswerOf(model, { prepareId, target: parent.txid, txid: CHILD, destination: OWN });
+  return childAnswerOf({ ...wire, ...extra }, model);
 }
 
 function childAnswerOf(prepare: Record<string, unknown>, model: Model) {
   return {
     direction: 'incoming',
     blockchain: 'BitcoinRegtest',
-    feeRate: prepare.feeRate,
+    feeRate: askedRate(prepare, model),
     summary: {
       inputs: [],
       fee: BigInt(prepare.fee as number),
@@ -745,7 +789,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     async (_case, button, ends) => {
       await renderPage();
       await openReview();
-      if (ends) mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'TooManyAddresses'));
+      if (ends) mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('TooManyAddresses'));
       // The reload after the review stays on its way.
       mockReceiveAccount.mockReturnValueOnce(new Promise(() => undefined));
       fireEvent.click(screen.getByRole('button', { name: button }));
@@ -786,7 +830,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
         return;
       }
       await openReview();
-      if (how === 'an ended review') mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'TooManyAddresses'));
+      if (how === 'an ended review') mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('TooManyAddresses'));
       mockReceiveAccount.mockReturnValueOnce(new Promise(() => undefined));
       fireEvent.click(screen.getByRole('button', { name: how === 'Keep as it is' ? SPEED_UP_KEEP : SPEED_UP_CONFIRM }));
       await settle();
@@ -1390,7 +1434,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       expect(planned !== undefined).toBe(PLANNED_CODES.has(code));
       if (planned?.open) mockFees.mockResolvedValue(feesOf(planned.open));
       // As wallet-api sends it: `retryable` from its error catalog (src/common/wallet-error-catalog.ts).
-      const first = planned ? planned.first() : refusal(status, code);
+      const first = planned ? planned.first() : routeRefusal(code);
       if (WALLET_API_RETRYABLE.has(code)) Object.assign(first, { retryable: true });
       expect([first.statusCode, first.code]).toEqual([status, code]);
       mockPrepareSpeedUp.mockRejectedValueOnce(first);
@@ -1613,13 +1657,20 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('12');
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_KEEP }));
     await settle();
-    // A new review knows no named rate yet: the estimates moved to a fast rate of 15, and InsufficientFunds at that
-    // suggested rate may be helped by a lower one.
-    const moved = { fast: 15, normal: 5, slow: 1 };
+    // A new review knows no named rate yet: the estimates moved to a fast rate of exactly 12, the rate the earlier review
+    // named, and InsufficientFunds at that suggested rate reads as one a lower rate may help, not as the named one.
+    const moved = { fast: 12, normal: 5, slow: 1 };
     mockFees.mockResolvedValue(feesOf(moved));
-    mockPrepareSpeedUp.mockRejectedValueOnce(refusedAt({ rate: 15, live, fees: moved }));
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusedAt({ rate: 12, live, fees: moved }));
     await openReview();
-    expect(screen.getByText(SPEED_UP_RATE_FUNDS.replace('{{rate}}', '15'))).toBeInTheDocument();
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 12 }),
+    );
+    expect(screen.getByText(SPEED_UP_RATE_FUNDS.replace('{{rate}}', '12'))).toBeInTheDocument();
+    expect(
+      screen.queryByText('At 12 sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet.'),
+    ).not.toBeInTheDocument();
   });
 
   // develop names the replacement's floor whatever the bounds: P's live version pays 149.9 sat/vB (21,135 sat), or
@@ -1725,6 +1776,8 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   const FEES_2 = { fast: 2, normal: 2, slow: 1 };
 
   it('shows the package rate as the new fee rate when wallet-api sends it, and the own rate without it', async () => {
+    // Both contracts: develop sends no package rate, DFXswiss/wallet-api#204 does.
+    guard.bothContracts();
     mockFees.mockResolvedValue(feesOf(FEES_2));
     mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ api: '204', rate: 2, live: LIVE_ANCESTOR, fees: FEES_2 }));
     await renderPage();
@@ -1929,7 +1982,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     mockPrepareSpeedUp.mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = reject)));
     const review = await renderReview();
     review.view.unmount();
-    await act(async () => refuse(refusal(409, 'PaymentAlreadyConfirmed')));
+    await act(async () => refuse(routeRefusal('PaymentAlreadyConfirmed')));
     await settle();
     expect(review.onRefused).not.toHaveBeenCalled();
     expect(review.onEnded).not.toHaveBeenCalled();
@@ -2056,7 +2109,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     it('never asks the passkey for a prepare: not for a wait, a raised rate or changed figures', async () => {
       mockGate.mockResolvedValue(CONFIRMATION);
       mockPrepareSpeedUp
-        .mockRejectedValueOnce(refusal(409, 'AccountSyncPending', { retryable: true }))
+        .mockRejectedValueOnce(routeRefusal('AccountSyncPending'))
         .mockRejectedValueOnce(refusedAt({ live: AT_12.live }))
         .mockResolvedValueOnce(prepared(AT_12, 'su-1'));
       jest.useFakeTimers();
@@ -2178,6 +2231,27 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
         expect(screen.queryByRole('button', { name: SPEED_UP_RETRY })).not.toBeInTheDocument();
       },
     );
+
+    // wallet-api's submit answers 409 PaymentSpedUp with `replacedBy` when a speed-up of the payment is in a block
+    // meanwhile (submit of bitcoin-send.service.ts; its prepare of a speed-up never answers it): the review ends with
+    // that sentence, offers no Try again, and the page reads wallet-api's answer again.
+    it('ends with the sped-up sentence and reads again when the submit is refused with PaymentSpedUp', async () => {
+      await renderPage();
+      await openReview();
+      const reads = mockReceiveAccount.mock.calls.length;
+      mockSign.mockRejectedValueOnce(
+        submitError('submit-refused', prepared({}, 'su-2'), {
+          code: 'PaymentSpedUp',
+          replacedBy: S,
+          userMessage: 'x',
+          retryable: false,
+        }),
+      );
+      await confirmSpeedUp();
+      expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_SPED_UP);
+      expect(screen.queryByRole('button', { name: SPEED_UP_RETRY })).not.toBeInTheDocument();
+      expect(mockReceiveAccount.mock.calls.length).toBeGreaterThan(reads);
+    });
   });
 
   it("names no recipient in the review of a sale's payment: DFX's deposit address is never shown as one", async () => {
@@ -2230,7 +2304,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   });
 
   it('names a refusal of the prepare and reads the page again when it says the data is old', async () => {
-    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'PaymentAlreadyConfirmed'));
+    mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('PaymentAlreadyConfirmed'));
     await renderPage();
     const reads = mockReceiveAccount.mock.calls.length;
     await openReview();
@@ -2300,7 +2374,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   it('ends a resubmit quietly that finishes or fails after the page was left', async () => {
     const errors = jest.spyOn(console, 'error');
     const warnings = jest.spyOn(console, 'warn');
-    let round = 0;
+    let attempt = 0;
     for (const outcome of ['done', 'failed'] as const) {
       const view = await renderPage();
       await openReview();
@@ -2320,16 +2394,20 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       fireEvent.click(screen.getByRole('button', { name: SPEED_UP_RETRY }));
       await settle();
       // The same signed speed-up is submitted again; the wallet lock of Try again is held until it ends.
-      expect(mockSubmit).toHaveBeenCalledTimes(round + 1);
+      expect(mockSubmit).toHaveBeenCalledTimes(attempt + 1);
       const held = mockHoldRelease.mock.calls.length;
+      const reads = mockReceiveAccount.mock.calls.length;
+      const submits = mockSubmit.mock.calls.length;
       view.unmount();
       await act(async () =>
         outcome === 'done' ? settleSubmit({ txid: S }) : failSubmit(submitError('submit-unknown')),
       );
-      // Ended after the page was left: the lock is released, nothing else happens (no sentence, no error, no warning).
+      await settle();
+      // Ended after the page was left: the lock is released, nothing else happens (no read of wallet-api, no further
+      // submit, no error, no warning).
       expect(mockHoldRelease).toHaveBeenCalledTimes(held + 1);
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-      round += 1;
+      expect([mockReceiveAccount.mock.calls.length, mockSubmit.mock.calls.length]).toEqual([reads, submits]);
+      attempt += 1;
     }
     expect(mockHoldRelease).toHaveBeenCalledTimes(4);
     expect(errors).not.toHaveBeenCalled();
@@ -2547,7 +2625,7 @@ describe('the guards of the page around the review', () => {
     mockReceiveAccount.mockResolvedValue(
       account([outRow()], [payment({ speedUp: { possible: false, reason: 'PaymentSpentOnward' } })]),
     );
-    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'TooManyAddresses'));
+    mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('TooManyAddresses'));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(
@@ -2560,7 +2638,7 @@ describe('the guards of the page around the review', () => {
   it('keeps the page when a stale refusal ends the review and the read after it fails', async () => {
     // A refusal that says the shown state is old reads wallet-api at once in the background (onRefused): a failure of
     // that read keeps the page with the refusal's sentence instead of replacing it by the load error.
-    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'PaymentAlreadyConfirmed'));
+    mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('PaymentAlreadyConfirmed'));
     await renderPage();
     // The review's own read of the account answers; the page's read after the refusal fails.
     mockReceiveAccount.mockRejectedValue(new Error('offline'));
@@ -2738,7 +2816,7 @@ describe('the page: guards of its reads, its pairs and its offers', () => {
   it.each(endings)('moves the focus to Cancel payment after %s', async (_case, button, ends) => {
     await renderPage();
     await openReview();
-    if (ends) mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'TooManyAddresses'));
+    if (ends) mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('TooManyAddresses'));
     fireEvent.click(screen.getByRole('button', { name: button }));
     await settle();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: CANCEL_PAYMENT }));
@@ -2746,10 +2824,10 @@ describe('the page: guards of its reads, its pairs and its offers', () => {
 
   it.each(endings)('reads wallet-api again after every review that ends with %s', async (_case, button, ends) => {
     await renderPage();
-    for (let round = 0; round < 2; round += 1) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
       const reads = mockReceiveAccount.mock.calls.length;
       await openReview();
-      if (ends) mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'TooManyAddresses'));
+      if (ends) mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('TooManyAddresses'));
       fireEvent.click(screen.getByRole('button', { name: button }));
       await settle();
       // The review's own read of the account, and the page's read after the review.
@@ -2761,7 +2839,10 @@ describe('the page: guards of its reads, its pairs and its offers', () => {
 describe('the guards of the review: its opening read, the text of its field, rates off the 0.1 grid', () => {
   // A refusal that only asks to wait, as wallet-api sends it (`retryable: true`).
   const waitAnswer = () =>
-    new ApiException(503, 'FeeEstimatesStale', 'FeeEstimatesStale', undefined, true, undefined, 'Wait.');
+    stateRefusal(
+      new ApiException(503, 'FeeEstimatesStale', 'FeeEstimatesStale', undefined, true, undefined, 'Wait.'),
+      ROUTE_REFUSALS.FeeEstimatesStale.state,
+    );
 
   it('ends the review with the wait sentence when its opening read of the fees is asked to wait (no rate asked yet)', async () => {
     await renderPage();
@@ -2916,7 +2997,7 @@ describe('the guards of the review: its opening read, the text of its field, rat
 
   it('takes the end of a speed-up away when Cancel payment is pressed', async () => {
     await renderPage();
-    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'TooManyAddresses'));
+    mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('TooManyAddresses'));
     await openReview();
     expect(screen.getByTestId('passkey-speed-up-end')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: CANCEL_PAYMENT }));
@@ -3030,20 +3111,21 @@ describe('the guards of the review', () => {
     ['outgoing', 'PaymentSpentOnward', 409],
     ['outgoing', 'PaymentNotReplaceable', 409],
     ['outgoing', 'SpeedUpNotPossible', 409],
-    ['outgoing', 'PaymentSpedUp', 409],
     ['incoming', 'ParentNotFound', 404],
     ['incoming', 'ParentConfirmed', 409],
     ['incoming', 'ParentReplaced', 409],
     ['incoming', 'OutputAlreadySpent', 409],
   ] as const)('%s, %s: reads the state of the transaction again', async (direction, code, status) => {
-    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(status, code));
+    const refused = routeRefusal(code);
+    expect(refused.statusCode).toBe(status);
+    mockPrepareSpeedUp.mockRejectedValueOnce(refused);
     const review = await renderReview({ direction, txid: direction === 'incoming' ? PARENT : P });
     expect(review.onRefused).toHaveBeenCalledTimes(1);
     expect(review.onEnded).toHaveBeenCalledTimes(1);
   });
 
   it('reads nothing again for a refusal that says nothing of the state', async () => {
-    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'TooManyAddresses'));
+    mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('TooManyAddresses'));
     const review = await renderReview();
     expect(review.onRefused).not.toHaveBeenCalled();
     expect(review.onEnded).toHaveBeenCalledTimes(1);
@@ -3052,7 +3134,10 @@ describe('the guards of the review', () => {
 
 describe('the review: guards of its steps, its focus and its prepares', () => {
   const waitAnswer = () =>
-    new ApiException(409, 'AccountSyncPending', 'AccountSyncPending', undefined, true, undefined, 'Wait.');
+    stateRefusal(
+      new ApiException(409, 'AccountSyncPending', 'AccountSyncPending', undefined, true, undefined, 'Wait.'),
+      ROUTE_REFUSALS.AccountSyncPending.state,
+    );
   const title = () => screen.getByRole('heading', { name: SPEED_UP_TITLE_OUTGOING });
 
   it('reads no settings of wallet-api without an open session', async () => {
@@ -3226,13 +3311,13 @@ describe("the review's callbacks to its page", () => {
   };
 
   it('asks the page to read wallet-api again for a refusal that says its data is old, and only for such a refusal', async () => {
-    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'PaymentAlreadyConfirmed'));
+    mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('PaymentAlreadyConfirmed'));
     const stale = await renderReview();
     expect(stale.onRefused).toHaveBeenCalledTimes(1);
     expect(stale.onEnded).toHaveBeenCalledWith(PASSKEY_ERROR_SPEED_UP_CONFIRMED);
     stale.view.unmount();
 
-    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'PaymentUnresolved'));
+    mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('PaymentUnresolved'));
     const other = await renderReview();
     expect(other.onRefused).not.toHaveBeenCalled();
     expect(other.onEnded).toHaveBeenCalledTimes(1);
@@ -3252,7 +3337,7 @@ describe("the review's callbacks to its page", () => {
     mockPrepareSpeedUp.mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = reject)));
     const late = await renderReview();
     late.view.unmount();
-    await act(async () => refuse(refusal(409, 'PaymentAlreadyConfirmed')));
+    await act(async () => refuse(routeRefusal('PaymentAlreadyConfirmed')));
     await settle();
     noCallback(late);
   });
@@ -3523,10 +3608,17 @@ describe('the states of a speed-up on the transaction page', () => {
     view.unmount();
   });
 
-  it('finds the payment of the live version by its currentTxid when the faster row is not in the answer', async () => {
+  // wallet-api lists a live version's outbox row whenever it lists its payment (outgoingOfAccount); an answer without it
+  // is none of wallet-api's, so this fixture is deliberate: the page of S then shows S's chain row as it is, its own fee
+  // and total, and none of P's figures.
+  it('shows the chain row of a faster version as it is when the answer lacks its outbox row (deliberate)', async () => {
+    const value = (label: string) => screen.getAllByText(label)[0].nextSibling?.textContent;
     mockReceiveAccount.mockResolvedValue(account([outRow(S, false, 1_410)], [payment({ currentTxid: S })]));
     await renderPage(S);
-    expect(screen.getByTestId('passkey-tx-recipient')).toHaveTextContent(DEST);
+    expect(value('Network fee')).toBe('0.0000141 BTC');
+    expect(value('Transaction ID')).toContain(S);
+    expect(screen.queryByText('0.00000282 BTC')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-cancel-txs')).not.toBeInTheDocument();
   });
 
   it('shows a sped-up payment as confirmed, and one the original beat as confirmed without the speed-up', async () => {
@@ -3830,6 +3922,60 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(
       'No fee rate up to 60 sat/vB can speed up this transaction.',
     );
+  });
+
+  // DFXswiss/wallet-api#204 answers FeeRateOutOfRange also for a replacement whose rate guards refuse every rate from the
+  // asked one up to the bounds' maximum while a lower step passes: `min` and `max` are the lowest and the highest step
+  // below the asked rate that pass. P here pays 120,692 sat for 141 vB over an ancestor of 10,000 vB paying 1,000 sat,
+  // with 3,000 sat of change and a further coin of 200,000 sat (as #204's own test): the change pays 12.1 and 12.2; from
+  // 12.3 the coin is needed and the larger replacement's own rate is not above P's up to 17.6, beyond the bounds of fast
+  // 3 (0.1 to 15). The field takes the named range, says so, and a rate in it prepares.
+  it('takes the range below the asked rate that #204 names with FeeRateOutOfRange, and prepares a rate in it', async () => {
+    const fees = { fast: 3, normal: 2, slow: 1 };
+    const live: Live = {
+      inputs: [163_692],
+      amount: 40_000,
+      fee: 120_692,
+      vsize: 141,
+      coins: [200_000],
+      ancestors: [unconfirmed(ANCESTOR, 10_000, 1_000)],
+    };
+    mockFees.mockResolvedValue(feesOf(fees));
+    mockPrepareSpeedUp
+      .mockRejectedValueOnce(refusedAt({ api: '204', rate: 3, live, fees }))
+      .mockResolvedValueOnce(prepared({ api: '204', rate: 12.1, live, fees }));
+    await renderPage();
+    await openReview();
+    const review = screen.getByTestId('passkey-speed-up');
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 12.1 }),
+    );
+    expect(within(review).getByText('0.1 to 15 sat/vB')).toBeInTheDocument();
+    const outOfRange = refusedAt({ api: '204', rate: 12.3, live, fees });
+    expect([outOfRange.code, outOfRange.min, outOfRange.max]).toEqual(['FeeRateOutOfRange', 12.1, 12.2]);
+    mockPrepareSpeedUp.mockRejectedValueOnce(outOfRange);
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '12.3' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(within(review).getByText(PASSKEY_ERROR_FEE_RATE)).toBeInTheDocument();
+    expect(within(review).getByText('12.1 to 12.2 sat/vB')).toBeInTheDocument();
+    // A rate above the named range is refused at the field; nothing is prepared.
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '13' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    expect(within(review).getByRole('alert')).toHaveTextContent('Enter a fee rate from 12.1 to 12.2 sat/vB.');
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(3);
+    // 12.2, in the range, prepares: 122,721 sat for 141 vB.
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ api: '204', rate: 12.2, live, fees }, 'su-2'));
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '12.2' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 12.2 }),
+    );
+    expect(within(review).queryByText(PASSKEY_ERROR_FEE_RATE)).not.toBeInTheDocument();
+    expect(within(review).getByText('0.00122721 BTC')).toBeInTheDocument();
   });
 
   // The suggested rate (the fast estimate) above the field's maximum is no answer of wallet-api (its maximum is at
@@ -4303,7 +4449,10 @@ describe('the incoming review shows the hint once a child is prepared, and a ref
   };
   // wallet-api's answer while the sync service has not read the named addresses yet (retryable, with Retry-After).
   const waitRefusal = (code = 'AccountSyncPending', status = 409) =>
-    new ApiException(status, code, code, undefined, true, undefined, 'Your wallet is still being synchronised.');
+    stateRefusal(
+      new ApiException(status, code, code, undefined, true, undefined, 'Your wallet is still being synchronised.'),
+      ROUTE_REFUSALS[code]?.state ?? 'never mocked: a code only isWaitRefusal reads here',
+    );
   const hint = () => screen.getByTestId('passkey-speed-up-hint');
 
   async function pause(): Promise<void> {
@@ -4376,9 +4525,9 @@ describe('the incoming review shows the hint once a child is prepared, and a ref
     ['AncestryUnknown', () => refusedAt({ parent: PARENT_UNKNOWN_PARENTS }), false],
     ['TooManyUnconfirmedAncestors', () => refusedAt({ parent: parentPaying(141, ancestorChain(24)) }), false],
     ['PsbtTooLarge', () => refusedAt({ parent: { ...PARENT_ALONE, bytes: 600_001 } }), false],
-    ['ParentReplaced', () => refusal(409, 'ParentReplaced'), true],
-    ['ParentConfirmed', () => refusal(409, 'ParentConfirmed'), true],
-    ['OutputAlreadySpent', () => refusal(409, 'OutputAlreadySpent'), true],
+    ['ParentReplaced', () => routeRefusal('ParentReplaced'), true],
+    ['ParentConfirmed', () => routeRefusal('ParentConfirmed'), true],
+    ['OutputAlreadySpent', () => routeRefusal('OutputAlreadySpent'), true],
   ] as const)('shows no hint once %s ends the review', async (_code, answer, afterChild) => {
     mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
     mockPrepareSpeedUp.mockRejectedValueOnce(answer());
@@ -4596,135 +4745,212 @@ describe('the incoming review shows the hint once a child is prepared, and a ref
 describe('the helpers of the review', () => {
   // Every sentence and label of the speed-up this pull request adds or changes, as the customer reads it in English (the
   // tests above compare most of them with their constants only).
-  it('writes every text of the speed-up as it reads', () => {
-    expect(SPEED_UP_TITLE_OUTGOING).toBe('Speed up this payment?');
-    expect(SPEED_UP_TITLE_INCOMING).toBe('Speed up this incoming payment?');
-    expect(SPEED_UP_BODY_OUTGOING).toBe(
+  // Every text of the speed-up, derived from the modules that hold them: each must be pinned here, so a text added or
+  // changed there and not here fails.
+  it('writes every text of the speed-up as it reads, and pins every one the modules hold', () => {
+    const pinned = new Set<unknown>();
+    const pin = (value: unknown) => {
+      pinned.add(value);
+      return expect(value);
+    };
+    pin(SPEED_UP_TITLE_OUTGOING).toBe('Speed up this payment?');
+    pin(SPEED_UP_TITLE_INCOMING).toBe('Speed up this incoming payment?');
+    pin(SPEED_UP_BODY_OUTGOING).toBe(
       'The wallet sends this payment again with a higher network fee, so that it is confirmed sooner. Recipient and amount stay the same. Only one of the two transactions can be confirmed.',
     );
-    expect(SPEED_UP_BODY_INCOMING).toBe(
+    pin(SPEED_UP_BODY_INCOMING).toBe(
       'The wallet sends the incoming amount on to itself with a higher network fee. That fee also pays for the incoming payment, so both are confirmed sooner.',
     );
-    expect(SPEED_UP_INCOMING_HINT).toBe(
+    pin(SPEED_UP_INCOMING_HINT).toBe(
       'You do not need to wait for this payment to be confirmed. You can already send the amount on: unconfirmed incoming amounts can be sent directly.',
     );
-    expect(SPEED_UP_PREPARING).toBe('Preparing the speed-up…');
-    expect(SPEED_UP_SENDING).toBe('Sending the speed-up…');
-    expect(SPEED_UP_SENT).toBe('The speed-up was sent. Its status is shown on this page.');
-    expect(SPEED_UP_MAY_BE_SENT).toBe('The speed-up may have been sent. Try again submits this same speed-up again.');
-    expect(SPEED_UP_NOT_SENT).toBe('The speed-up was not sent. Nothing changed for this transaction.');
-    expect(SPEED_UP_EXPIRED).toBe('This speed-up has expired. Nothing was sent. Speed up prepares a new one.');
-    expect(SPEED_UP_CHANGED).toBe('The figures of the speed-up changed. Check them and confirm again.');
-    expect(SPEED_UP_RATE_FUNDS).toBe(
+    pin(SPEED_UP_PREPARING).toBe('Preparing the speed-up…');
+    pin(SPEED_UP_SENDING).toBe('Sending the speed-up…');
+    pin(SPEED_UP_SENT).toBe('The speed-up was sent. Its status is shown on this page.');
+    pin(SPEED_UP_MAY_BE_SENT).toBe('The speed-up may have been sent. Try again submits this same speed-up again.');
+    pin(SPEED_UP_NOT_SENT).toBe('The speed-up was not sent. Nothing changed for this transaction.');
+    pin(SPEED_UP_EXPIRED).toBe('This speed-up has expired. Nothing was sent. Speed up prepares a new one.');
+    pin(SPEED_UP_CHANGED).toBe('The figures of the speed-up changed. Check them and confirm again.');
+    pin(SPEED_UP_RATE_FUNDS).toBe(
       'At {{rate}} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.',
     );
-    expect(SPEED_UP_RATE_EVERYTHING).toBe(
+    pin(SPEED_UP_RATE_EVERYTHING).toBe(
       'At {{rate}} sat/vB this payment cannot be sped up: it sent everything, and the wallet has no further confirmed coins worth more than their own network fee at this rate.',
     );
-    expect(SPEED_UP_RATE_TOO_LARGE).toBe(
+    pin(SPEED_UP_RATE_TOO_LARGE).toBe(
       'At {{rate}} sat/vB the speed-up would need more coins than fit into one transaction of this wallet. A lower fee rate may need fewer coins.',
     );
-    expect(SPEED_UP_RATE_TOO_LARGE_AT_MIN).toBe(
+    pin(SPEED_UP_RATE_TOO_LARGE_AT_MIN).toBe(
       'At {{rate}} sat/vB the speed-up would need more coins than fit into one transaction of this wallet.',
     );
-    expect(SPEED_UP_RATE_TOO_SMALL).toBe(
+    pin(SPEED_UP_RATE_TOO_SMALL).toBe(
       'At {{rate}} sat/vB the network fee would use up this incoming amount. A lower fee rate, still above the rate it pays already, may speed it up.',
     );
-    expect(SPEED_UP_ADDITIONAL_FEE).toBe('Additional network fee');
-    expect(SPEED_UP_TOTAL_FEE).toBe('New total network fee');
-    expect(SPEED_UP_REMAINING).toBe('Stays in your wallet');
-    expect(SPEED_UP_OFFLINE).toBe('You are offline. Sending, receiving and changes need a connection.');
-    expect(PASSKEY_ERROR_SPEED_UP_FUNDS).toBe(
+    pin(SPEED_UP_ADDITIONAL_FEE).toBe('Additional network fee');
+    pin(SPEED_UP_TOTAL_FEE).toBe('New total network fee');
+    pin(SPEED_UP_REMAINING).toBe('Stays in your wallet');
+    pin(SPEED_UP_OFFLINE).toBe('You are offline. Sending, receiving and changes need a connection.');
+    pin(PASSKEY_ERROR_SPEED_UP_FUNDS).toBe(
       'The higher network fee cannot be paid from the confirmed coins of this wallet.',
     );
-    expect(PASSKEY_ERROR_SPEED_UP_NOT_FOUND).toBe(
+    pin(PASSKEY_ERROR_SPEED_UP_NOT_FOUND).toBe(
       'This transaction cannot be sped up here: it is not among the recent payments this wallet sent.',
     );
-    expect(PASSKEY_ERROR_SPEED_UP_TOO_LARGE).toBe(
+    pin(PASSKEY_ERROR_SPEED_UP_TOO_LARGE).toBe(
       'The speed-up would be too large for one transaction of this wallet. It cannot be prepared.',
     );
-    expect(PASSKEY_ERROR_SPEED_UP_CHAIN).toBe(
+    pin(PASSKEY_ERROR_SPEED_UP_CHAIN).toBe(
       'This transaction depends on too many unconfirmed transactions. Please wait for a confirmation and try again.',
     );
-    expect(SPED_UP_TX).toBe('Faster transaction');
-    expect(CONFIRMED_WITHOUT_SPEED_UP).toBe('Confirmed, without the speed-up');
-    expect(SPEED_UP_TEXTS.pending).toBe('A faster version of this payment is being sent. It waits for confirmation.');
-    expect(SPEED_UP_TEXTS.spedUp).toBe('This payment was confirmed with the higher network fee.');
-    expect(SPEED_UP_TEXTS.confirmedFirst).toBe(
+    pin(SPED_UP_TX).toBe('Faster transaction');
+    pin(CONFIRMED_WITHOUT_SPEED_UP).toBe('Confirmed, without the speed-up');
+    pin(SPEED_UP_TEXTS.pending).toBe('A faster version of this payment is being sent. It waits for confirmation.');
+    pin(SPEED_UP_TEXTS.spedUp).toBe('This payment was confirmed with the higher network fee.');
+    pin(SPEED_UP_TEXTS.confirmedFirst).toBe(
       'This payment was confirmed before its faster version. It was confirmed without the speed-up.',
     );
-    expect(SPEED_UP_TEXTS.failed).toBe(
+    pin(SPEED_UP_TEXTS.failed).toBe(
       'The Bitcoin network refused the faster transaction. The original one is still waiting for confirmation.',
     );
-    expect(SPEED_UP_TEXTS.notSent).toBe(
+    pin(SPEED_UP_TEXTS.notSent).toBe(
       'The faster transaction could not be sent. The original one is still waiting for confirmation.',
     );
-    expect(CHILD_TEXTS.before).toBe(
+    pin(CHILD_TEXTS.before).toBe(
       'This payment was confirmed before the transaction that was meant to speed it up. It was confirmed without the speed-up.',
     );
-    expect(CHILD_TEXTS.pending).toBe(
+    pin(CHILD_TEXTS.pending).toBe(
       'A transaction that speeds up this payment is being sent. It waits for confirmation.',
     );
-    expect(CHILD_TEXTS.confirmed).toBe(
+    pin(CHILD_TEXTS.confirmed).toBe(
       'This payment and the transaction that was meant to speed it up are both confirmed.',
     );
-    expect(CHILD_TEXTS.refused).toBe(
+    pin(CHILD_TEXTS.refused).toBe(
       'The Bitcoin network refused the transaction that was meant to speed up this payment. This payment is still waiting for confirmation.',
     );
-    expect(CHILD_TEXTS.notSent).toBe(
+    pin(CHILD_TEXTS.notSent).toBe(
       'The transaction that was meant to speed up this payment could not be sent. This payment is still waiting for confirmation.',
     );
-    expect(CHILD_TEXTS.cancelling).toBe(
+    pin(CHILD_TEXTS.cancelling).toBe(
       'The transaction that was meant to speed up this payment is being cancelled. This payment is still waiting for confirmation.',
     );
-    expect(CHILD_TEXTS.cancellingAfter).toBe(
+    pin(CHILD_TEXTS.cancellingAfter).toBe(
       'This payment is confirmed. The transaction that was meant to speed it up is being cancelled.',
     );
-    expect(CHILD_TEXTS.cancelled).toBe('The transaction that was meant to speed up this payment was cancelled.');
-    expect(CHILD_OWN_TEXTS.pending).toBe(
+    pin(CHILD_TEXTS.cancelled).toBe('The transaction that was meant to speed up this payment was cancelled.');
+    pin(CHILD_OWN_TEXTS.pending).toBe(
       'This transfer to your wallet was made to speed up an incoming payment. It waits for confirmation.',
     );
-    expect(CHILD_OWN_TEXTS.before).toBe(
+    pin(CHILD_OWN_TEXTS.before).toBe(
       'The incoming payment was confirmed without this transfer. This transfer now only moves the amount within your wallet and waits for confirmation.',
     );
-    expect(CHILD_OWN_TEXTS.after).toBe(
+    pin(CHILD_OWN_TEXTS.after).toBe(
       'The incoming payment was confirmed without this transfer. This transfer only moved the amount within your wallet and was confirmed later.',
     );
-    expect(CHILD_OWN_TEXTS.together).toBe(
+    pin(CHILD_OWN_TEXTS.together).toBe(
       'This transfer to your wallet sped up an incoming payment. Both were confirmed in the same block.',
     );
-    expect(CHILD_OWN_TEXTS.confirmed).toBe(
+    pin(CHILD_OWN_TEXTS.confirmed).toBe(
       'This transfer to your wallet was made to speed up an incoming payment. It was confirmed.',
     );
-    expect(CHILD_OWN_TEXTS.refused).toBe(
+    pin(CHILD_OWN_TEXTS.refused).toBe(
       'The Bitcoin network refused this transfer to your wallet. It does not speed up the incoming payment.',
     );
-    expect(CHILD_OWN_TEXTS.notSent).toBe(
+    pin(CHILD_OWN_TEXTS.notSent).toBe(
       'This transfer to your wallet could not be sent. It does not speed up the incoming payment.',
     );
-    expect(SALE_SPEEDING_UP).toBe('Sale is being sped up…');
-    expect(SALE_CONFIRMED_WITHOUT_SPEED_UP).toBe('Sale confirmed without the speed-up, DFX is processing it');
-    expect(SALE_SPEED_UP_TEXTS.pending).toBe('A faster version of this sale is being sent. It waits for confirmation.');
-    expect(SALE_SPEED_UP_TEXTS.spedUp).toBe(
-      'This sale was confirmed with the higher network fee. DFX is processing it.',
-    );
-    expect(SALE_SPEED_UP_TEXTS.confirmedFirst).toBe(
+    pin(SALE_SPEEDING_UP).toBe('Sale is being sped up…');
+    pin(SALE_CONFIRMED_WITHOUT_SPEED_UP).toBe('Sale confirmed without the speed-up, DFX is processing it');
+    pin(SALE_SPEED_UP_TEXTS.pending).toBe('A faster version of this sale is being sent. It waits for confirmation.');
+    pin(SALE_SPEED_UP_TEXTS.spedUp).toBe('This sale was confirmed with the higher network fee. DFX is processing it.');
+    pin(SALE_SPEED_UP_TEXTS.confirmedFirst).toBe(
       'This sale was confirmed before its faster version. It was confirmed without the speed-up. DFX is processing it.',
     );
-    expect(SALE_SPEED_UP_TEXTS.failed).toBe(
+    pin(SALE_SPEED_UP_TEXTS.failed).toBe(
       'The Bitcoin network refused the faster transaction. The sale is still waiting for confirmation.',
     );
-    expect(SALE_SPEED_UP_TEXTS.notSent).toBe(
+    pin(SALE_SPEED_UP_TEXTS.notSent).toBe(
       'The faster transaction could not be sent. The sale is still waiting for confirmation.',
     );
-    expect(SALE_SPEED_UP_RATE_EVERYTHING).toBe(
+    pin(SALE_SPEED_UP_RATE_EVERYTHING).toBe(
       'At {{rate}} sat/vB this sale cannot be sped up: it sold everything, and the wallet has no further confirmed coins worth more than their own network fee at this rate.',
     );
-    expect(SALE_SPEED_UP_REVIEW_TITLE).toBe('Speed up this sale?');
-    expect(SALE_SPEED_UP_REVIEW_BODY).toBe(
+    pin(SALE_SPEED_UP_REVIEW_TITLE).toBe('Speed up this sale?');
+    pin(SALE_SPEED_UP_REVIEW_BODY).toBe(
       'The wallet sends the payment of this sale to DFX again with a higher network fee, so that it is confirmed sooner. The amount sold stays the same. Only one of the two transactions can be confirmed.',
     );
-    expect(REPLACED_BY_FASTER).toBe('Replaced by the faster transaction');
+    pin(speedUpTexts.SPEED_UP_AMOUNT).toBe('Amount');
+    pin(speedUpTexts.SPEED_UP_APPLY).toBe('Apply');
+    pin(speedUpTexts.SPEED_UP_CONFIRM).toBe('Speed up');
+    pin(speedUpTexts.SPEED_UP_CURRENT_RATE).toBe('Current fee rate');
+    pin(speedUpTexts.SPEED_UP_KEEP).toBe('Keep as it is');
+    pin(speedUpTexts.SPEED_UP_NEW_RATE).toBe('New fee rate');
+    pin(speedUpTexts.SPEED_UP_RATE_ABOVE_MAX).toBe(
+      'At {{requested}} sat/vB this speed-up is not possible, and the next fee rate to try, {{rate}} sat/vB, is above {{max}} sat/vB, the highest fee rate offered here.',
+    );
+    pin(speedUpTexts.SPEED_UP_RATE_FUNDS_AT_MIN).toBe(
+      'At {{rate}} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet.',
+    );
+    pin(speedUpTexts.SPEED_UP_RATE_MIN).toBe(
+      'At {{requested}} sat/vB this speed-up is not possible. The next fee rate to try is {{rate}} sat/vB.',
+    );
+    pin(speedUpTexts.SPEED_UP_RATE_PAID).toBe(
+      'At {{rate}} sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.',
+    );
+    pin(speedUpTexts.SPEED_UP_RATE_PAID_AT_MAX).toBe('No fee rate up to {{max}} sat/vB can speed up this transaction.');
+    pin(speedUpTexts.SPEED_UP_RATE_RAISED).toBe(
+      'At {{requested}} sat/vB this speed-up is not possible. The figures below are prepared at {{rate}} sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.',
+    );
+    pin(speedUpTexts.SPEED_UP_RECIPIENT).toBe('Recipient');
+    pin(speedUpTexts.SPEED_UP_RETRY).toBe('Try again');
+    pin(stateTexts.INCOMING_TX).toBe('Incoming transaction');
+    pin(stateTexts.SPEEDING_UP_TITLE).toBe('Speeding up…');
+    pin(stateTexts.SPEED_UP).toBe('Speed up');
+    pin(stateTexts.CHILD_TEXTS.together).toBe(
+      'This payment was confirmed together with the transaction that sped it up.',
+    );
+    pin(stateTexts.CHILD_TEXTS.without).toBe('This payment was confirmed without the speed-up.');
+    pin(errorTexts.PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT).toBe(
+      'The amount of this transaction is already used by another payment, so it cannot be sped up now.',
+    );
+    pin(errorTexts.PASSKEY_ERROR_SPEED_UP_ANCESTRY).toBe(
+      'Not everything about this transaction or the unconfirmed transactions it depends on is known yet, so it cannot be sped up now. Please try again later.',
+    );
+    pin(errorTexts.PASSKEY_ERROR_SPEED_UP_CONFIRMED).toBe(
+      'This transaction is already confirmed. It does not need to be sped up.',
+    );
+    pin(errorTexts.PASSKEY_ERROR_SPEED_UP_MISMATCH).toBe(
+      'The prepared speed-up does not match this transaction. Nothing was signed.',
+    );
+    pin(errorTexts.PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE).toBe('This transaction cannot be sped up.');
+    pin(errorTexts.PASSKEY_ERROR_SPEED_UP_NO_FUNDS).toBe(
+      'This payment sent everything, and the wallet has no further confirmed coins for the higher network fee.',
+    );
+    pin(errorTexts.PASSKEY_ERROR_SPEED_UP_OWN_PAYMENT).toBe(
+      'This transaction is a payment your account sent. It cannot be sped up as an incoming transaction here.',
+    );
+    pin(errorTexts.PASSKEY_ERROR_SPEED_UP_RATE_PAID).toBe(
+      'This transaction cannot be sped up at this fee rate. Only a higher fee rate can speed it up.',
+    );
+    pin(errorTexts.PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW).toBe(
+      'The new fee rate must be higher than the current one. Choose a higher fee rate.',
+    );
+    pin(errorTexts.PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED).toBe(
+      'This transaction was replaced, or is being replaced, by another transaction, or the Bitcoin network dropped it. It cannot be sped up.',
+    );
+    pin(errorTexts.PASSKEY_ERROR_SPEED_UP_SPED_UP).toBe('A faster version of this transaction takes its place.');
+    pin(errorTexts.PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD).toBe(
+      'Another payment already spends part of this transaction, so it cannot be sped up now.',
+    );
+    pin(errorTexts.PASSKEY_ERROR_SPEED_UP_TOO_SMALL).toBe(
+      'This incoming amount is too small to pay for a faster confirmation.',
+    );
+    pin(errorTexts.SPEED_UP_ERROR_TEXTS.TooManyAddresses).toBe(
+      'The service cannot follow more addresses for this wallet right now. Please try again later.',
+    );
+    pin(REPLACED_BY_FASTER).toBe('Replaced by the faster transaction');
+    const derived = exportedSpeedUpTexts();
+    expect(derived.length).toBeGreaterThan(80);
+    expect(derived.filter((each) => !pinned.has(each.text)).map((each) => each.name)).toEqual([]);
   });
 
   // The changed prepares here change one figure each, so each figure is shown to be compared on its own: inputs of the
@@ -7066,11 +7292,15 @@ describe('the sentences the review shows, and the guards of the page around it',
     expect(screen.queryByText(CUSTOM_APPLY_HINT)).not.toBeInTheDocument();
   });
 
+  // The rate the speed-up was asked at (the wallet package's `feeRate`, 10) and the rate it pays (wallet-api's
+  // `feeRate`, 10.6: LIVE_SMALL_SPENT adds its coin of 1,200 sat and gives the rest of 110 sat to the fee) differ here,
+  // so the field and the new fee rate show which one each reads.
   it('keeps the rate of the signed speed-up while Try again submits it again: applied, no hint to apply', async () => {
+    mockPrepareSpeedUp.mockResolvedValue(prepared({ live: LIVE_SMALL_SPENT }));
     await renderPage();
     await openReview();
-    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
-    mockSign.mockRejectedValueOnce(submitError('submit-unknown', prepared({}, 'su-2')));
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ live: LIVE_SMALL_SPENT }, 'su-2'));
+    mockSign.mockRejectedValueOnce(submitError('submit-unknown', prepared({ live: LIVE_SMALL_SPENT }, 'su-2')));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     mockSubmit.mockReturnValueOnce(new Promise(() => undefined));
@@ -7079,7 +7309,7 @@ describe('the sentences the review shows, and the guards of the page around it',
     expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('10');
     expect(screen.queryByText(CUSTOM_APPLY_HINT)).not.toBeInTheDocument();
-    expect(screen.getByText(SPEED_UP_NEW_RATE).nextSibling?.textContent).toBe('10 sat/vB');
+    expect(screen.getByText(SPEED_UP_NEW_RATE).nextSibling?.textContent).toBe('10.6 sat/vB');
   });
 
   it('closes the review with Keep as it is after a submit without an answer, and submits nothing again', async () => {
@@ -7182,7 +7412,7 @@ describe('the translations of every text of the speed-up', () => {
   });
 });
 
-describe('the guards of the review the mutant pass names', () => {
+describe('the guards of the review: its pause, its rates, its confirmation, its newest render, its release', () => {
   function standalone(target: BitcoinSpeedUpTarget = { direction: 'outgoing', txid: P }) {
     const send = (createWalletClient() as unknown as { bitcoinSend: () => unknown }).bitcoinSend();
     const callbacks = { onClose: jest.fn(), onSent: jest.fn(), onRefused: jest.fn(), onEnded: jest.fn() };
@@ -7254,7 +7484,7 @@ describe('the guards of the review the mutant pass names', () => {
     await settle();
     const newest = { onSent: jest.fn(), onEnded: jest.fn(), onRefused: jest.fn(), onClose: jest.fn() };
     second.view.rerender(second.element(newest));
-    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'PaymentAlreadyConfirmed'));
+    mockPrepareSpeedUp.mockRejectedValueOnce(routeRefusal('PaymentAlreadyConfirmed'));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     expect(newest.onRefused).toHaveBeenCalledTimes(1);
