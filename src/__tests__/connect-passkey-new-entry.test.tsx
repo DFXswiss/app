@@ -124,9 +124,9 @@ jest.mock('@dfx.swiss/react-components', () => ({
   StyledVerticalStack: ({ children }: { children?: unknown }) => <div>{children as never}</div>,
 }));
 
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createRef } from 'react';
-import ConnectPasskey from '../components/home/wallet/connect-passkey';
+import ConnectPasskey, { RESTORE_CLAIM_TRIES, RESTORE_CLAIM_WAIT_MS } from '../components/home/wallet/connect-passkey';
 import { FeatureFlags } from '../config/feature-flags';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import {
@@ -273,11 +273,14 @@ describe('ConnectPasskey on /wallet/new (switch walletNewEntry)', () => {
       const realSetTimeout = global.setTimeout;
       const spy = jest
         .spyOn(global, 'setTimeout')
-        .mockImplementation(((handler: () => void) => realSetTimeout(handler, 1)) as typeof setTimeout);
+        .mockImplementation(((handler: () => void, ms?: number) =>
+          realSetTimeout(handler, ms === RESTORE_CLAIM_WAIT_MS ? 1 : ms)) as typeof setTimeout);
       mockClaim.mockResolvedValue('busy');
       try {
         await renderReady();
-        await act(async () => new Promise((resolve) => realSetTimeout(resolve, 50)));
+        // the restore asks for the claim RESTORE_CLAIM_TRIES times before it gives up, however slow the machine is
+        await waitFor(() => expect(mockClaim).toHaveBeenCalledTimes(RESTORE_CLAIM_TRIES), { timeout: 5000 });
+        await waitFor(() => expect(screen.getByRole('heading', { name: WELCOME })).toBeInTheDocument());
       } finally {
         spy.mockRestore();
       }
