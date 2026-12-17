@@ -5,15 +5,17 @@ import { onRequest } from '../../functions/csp-report.js';
 // policy decision without the user data a URL can hold.
 
 const ENDPOINT = 'https://app.dfx.swiss/csp-report';
+// A browser reports to the host of the page the report is about (public/_headers names a relative path).
+const PAGE = 'https://app.dfx.swiss/buy';
 
-function post(body: string, contentType: string, headers: Record<string, string> = {}): any {
+function post(body: string, contentType: string, headers: Record<string, string> = {}, endpoint = ENDPOINT): any {
   return {
-    request: new Request(ENDPOINT, { method: 'POST', body, headers: { 'content-type': contentType, ...headers } }),
+    request: new Request(endpoint, { method: 'POST', body, headers: { 'content-type': contentType, ...headers } }),
   };
 }
 
 function cspReport(fields: Record<string, unknown>): string {
-  return JSON.stringify({ 'csp-report': fields });
+  return JSON.stringify({ 'csp-report': { 'document-uri': PAGE, ...fields } });
 }
 
 function reportingBatch(reports: unknown[]): string {
@@ -21,7 +23,7 @@ function reportingBatch(reports: unknown[]): string {
 }
 
 function cspViolation(body: Record<string, unknown>): Record<string, unknown> {
-  return { type: 'csp-violation', age: 10, url: 'https://app.dfx.swiss/buy', user_agent: 'Test', body };
+  return { type: 'csp-violation', age: 10, url: PAGE, user_agent: 'Test', body: { documentURL: PAGE, ...body } };
 }
 
 let log: jest.SpyInstance;
@@ -86,7 +88,9 @@ describe('csp report function', () => {
       ),
     );
 
-    expect(logged()).toEqual([{ event: 'csp-violation', directive: 'script-src', disposition: 'enforce' }]);
+    expect(logged()).toEqual([
+      { event: 'csp-violation', directive: 'script-src', disposition: 'enforce', documentUrl: PAGE },
+    ]);
   });
 
   it('logs every csp-violation of a Reporting API batch and skips everything else in it', async () => {
@@ -144,16 +148,16 @@ describe('csp report function', () => {
     await onRequest(
       post(
         reportingBatch([
-          cspViolation({ blockedURL: 'data:image/png;base64,c2VjcmV0', documentURL: 'about:blank' }),
+          cspViolation({ blockedURL: 'data:image/png;base64,c2VjcmV0', sourceFile: 'chrome-extension://abc/x.js' }),
           cspViolation({ blockedURL: 'blob:https://app.dfx.swiss/0b1c' }),
         ]),
         'application/reports+json',
       ),
     );
 
-    expect(logged().map(({ blockedUrl, documentUrl }) => ({ blockedUrl, documentUrl }))).toEqual([
-      { blockedUrl: 'data', documentUrl: 'about' },
-      { blockedUrl: 'blob', documentUrl: undefined },
+    expect(logged().map(({ blockedUrl, sourceFile }) => ({ blockedUrl, sourceFile }))).toEqual([
+      { blockedUrl: 'data', sourceFile: 'chrome-extension' },
+      { blockedUrl: 'blob', sourceFile: undefined },
     ]);
   });
 
@@ -164,7 +168,7 @@ describe('csp report function', () => {
           'effective-directive': 'img-src;{"forged":true}',
           disposition: 'block everything',
           'blocked-uri': 'not a url at all',
-          'document-uri': 42,
+          referrer: 42,
           'line-number': '12',
           'column-number': 1.5,
         }),
@@ -172,13 +176,15 @@ describe('csp report function', () => {
       ),
     );
 
-    expect(logged()).toEqual([{ event: 'csp-violation', directive: 'unrecognised', blockedUrl: 'unparseable' }]);
+    expect(logged()).toEqual([
+      { event: 'csp-violation', directive: 'unrecognised', blockedUrl: 'unparseable', documentUrl: PAGE },
+    ]);
   });
 
   it('drops a directive name that is not text', async () => {
     await onRequest(post(cspReport({ 'effective-directive': ['img-src'] }), 'application/csp-report'));
 
-    expect(logged()).toEqual([{ event: 'csp-violation' }]);
+    expect(logged()).toEqual([{ event: 'csp-violation', documentUrl: PAGE }]);
   });
 
   it('does not log a transaction id or secret from an application path', async () => {
@@ -230,16 +236,34 @@ describe('csp report function', () => {
     'https://dfx-app-prd.pages.dev/tx/T123/secret-value',
     'https://abc123.dfx-app-stg.pages.dev/tx/T123/secret-value',
     'https://preview.dfx-app-dev.pages.dev/tx/T123/secret-value',
-    'https://other.example/tx/T123/secret-value',
   ])('does not log a transaction secret from %s', async (documentUri) => {
+    const origin = new URL(documentUri).origin;
     await onRequest(
-      post(cspReport({ 'document-uri': documentUri, 'effective-directive': 'img-src' }), 'application/csp-report'),
+      post(
+        cspReport({ 'document-uri': documentUri, 'effective-directive': 'img-src' }),
+        'application/csp-report',
+        {},
+        `${origin}/csp-report`,
+      ),
     );
 
     const line = JSON.stringify(logged());
     expect(line).not.toContain('secret-value');
     expect(line).not.toContain('T123');
-    expect(logged()[0].documentUrl).toBe(`${new URL(documentUri).origin}/tx/:id/:id`);
+    expect(logged()[0].documentUrl).toBe(`${origin}/tx/:id/:id`);
+  });
+
+  it('does not log a transaction secret from a referrer on a foreign host', async () => {
+    await onRequest(
+      post(
+        cspReport({ referrer: 'https://other.example/tx/T123/secret-value', 'effective-directive': 'img-src' }),
+        'application/csp-report',
+      ),
+    );
+
+    const line = JSON.stringify(logged());
+    expect(line).not.toContain('secret-value');
+    expect(logged()[0].referrer).toBe('https://other.example/tx/:id/:id');
   });
 
   it.each(['https://dev-app.dfx.swiss', 'https://stg-app.dfx.swiss', 'https://app.dfx.swiss'])(
@@ -249,6 +273,8 @@ describe('csp report function', () => {
         post(
           cspReport({ 'document-uri': `${origin}/kyc/secret-value`, 'effective-directive': 'img-src' }),
           'application/csp-report',
+          {},
+          `${origin}/csp-report`,
         ),
       );
 
@@ -259,18 +285,104 @@ describe('csp report function', () => {
 
   // The retired test hosts only redirect; they are no longer application hosts.
   it.each(['https://dev.app.dfx.swiss', 'https://stg.app.dfx.swiss'])(
-    'keeps a path on the retired host %s as sent',
+    'keeps a referrer path on the retired host %s as sent',
     async (origin) => {
       await onRequest(
+        post(cspReport({ referrer: `${origin}/kyc/step`, 'effective-directive': 'img-src' }), 'application/csp-report'),
+      );
+
+      expect(logged()[0].referrer).toBe(`${origin}/kyc/step`);
+    },
+  );
+
+  describe('origin constraints', () => {
+    it.each([
+      ['no Origin header', {}],
+      ['an opaque Origin', { origin: 'null' }],
+      ['its own Origin', { origin: 'https://app.dfx.swiss' }],
+    ])('accepts a report with %s', async (_name, headers) => {
+      const result = await onRequest(
+        post(cspReport({ 'effective-directive': 'img-src' }), 'application/csp-report', headers),
+      );
+
+      expect(result.status).toBe(204);
+      expect(logged()).toHaveLength(1);
+    });
+
+    it.each([
+      'https://evil.example',
+      'https://stg-app.dfx.swiss',
+      'http://app.dfx.swiss',
+      'https://app.dfx.swiss.evil.example',
+    ])('refuses a request whose Origin is %s and logs nothing', async (origin) => {
+      const result = await onRequest(
+        post(cspReport({ 'effective-directive': 'img-src' }), 'application/csp-report', { origin }),
+      );
+
+      expect(result.status).toBe(403);
+      expect(result.headers.get('cache-control')).toBe('no-store');
+      expect(logged()).toEqual([]);
+    });
+
+    it('refuses a foreign Origin before reading the body', async () => {
+      const text = jest.fn(async () => cspReport({}));
+      const result = await onRequest({
+        request: {
+          url: ENDPOINT,
+          method: 'POST',
+          headers: new Headers({ 'content-type': 'application/csp-report', origin: 'https://evil.example' }),
+          text,
+        },
+      } as any);
+
+      expect(result.status).toBe(403);
+      expect(text).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a foreign site', 'https://other.example/page'],
+      ['another DFX app host', 'https://stg-app.dfx.swiss/buy'],
+      ['a look-alike host', 'https://app.dfx.swiss.evil.example/buy'],
+      ['a page without a web origin', 'about:blank'],
+      ['an unparseable value', 'not a url'],
+      ['a keyword', 'inline'],
+    ])('logs no violation whose document is on %s', async (_name, documentUri) => {
+      const result = await onRequest(
+        post(cspReport({ 'document-uri': documentUri, 'effective-directive': 'img-src' }), 'application/csp-report'),
+      );
+
+      expect(result.status).toBe(204);
+      expect(logged()).toEqual([]);
+    });
+
+    it('logs no violation without a document or with a document that is no text', async () => {
+      await onRequest(
         post(
-          cspReport({ 'document-uri': `${origin}/kyc/step`, 'effective-directive': 'img-src' }),
+          JSON.stringify({ 'csp-report': { 'effective-directive': 'img-src', 'document-uri': 42 } }),
           'application/csp-report',
         ),
       );
+      await onRequest(
+        post(JSON.stringify({ 'csp-report': { 'effective-directive': 'img-src' } }), 'application/csp-report'),
+      );
 
-      expect(logged()[0].documentUrl).toBe(`${origin}/kyc/step`);
-    },
-  );
+      expect(logged()).toEqual([]);
+    });
+
+    it('keeps the own violations of a Reporting API batch and drops the foreign ones', async () => {
+      await onRequest(
+        post(
+          reportingBatch([
+            cspViolation({ effectiveDirective: 'img-src' }),
+            cspViolation({ effectiveDirective: 'font-src', documentURL: 'https://other.example/' }),
+          ]),
+          'application/reports+json',
+        ),
+      );
+
+      expect(logged().map(({ directive }) => directive)).toEqual(['img-src']);
+    });
+  });
 
   it('stops reading a stream once the byte cap is passed', async () => {
     let cancelled = false;
@@ -278,6 +390,7 @@ describe('csp report function', () => {
     const chunk = new Uint8Array(128 * 1024);
     const request = {
       method: 'POST',
+      url: ENDPOINT,
       headers: new Headers({ 'content-type': 'application/csp-report' }),
       body: {
         getReader: () => ({
@@ -319,6 +432,7 @@ describe('csp report function', () => {
       return {
         request: {
           method: 'POST',
+          url: ENDPOINT,
           headers: new Headers({ 'content-type': 'application/csp-report' }),
           body: {
             getReader: () => ({
@@ -336,7 +450,7 @@ describe('csp report function', () => {
       // Copied into this realm's Uint8Array, which the Function checks with instanceof.
       const bytes = Uint8Array.from(
         new TextEncoder().encode(
-          cspReport({ 'effective-directive': 'img-src', 'document-uri': 'https://partner.example/€' }),
+          cspReport({ 'effective-directive': 'img-src', referrer: 'https://partner.example/€' }),
         ) as Uint8Array,
       );
       const split = bytes.indexOf(0xe2) + 1; // inside the three bytes of €
@@ -357,7 +471,12 @@ describe('csp report function', () => {
       expect(result.status).toBe(204);
       expect(text).not.toHaveBeenCalled();
       expect(logged()).toEqual([
-        { event: 'csp-violation', directive: 'img-src', documentUrl: 'https://partner.example/%E2%82%AC' },
+        {
+          event: 'csp-violation',
+          directive: 'img-src',
+          documentUrl: PAGE,
+          referrer: 'https://partner.example/%E2%82%AC',
+        },
       ]);
     });
 
@@ -368,7 +487,7 @@ describe('csp report function', () => {
 
       expect(result.status).toBe(204);
       expect(text).toHaveBeenCalledTimes(1);
-      expect(logged()).toEqual([{ event: 'csp-violation', directive: 'img-src' }]);
+      expect(logged()).toEqual([{ event: 'csp-violation', directive: 'img-src', documentUrl: PAGE }]);
     });
 
     it('refuses an empty stream of a request that has no text', async () => {
@@ -383,6 +502,7 @@ describe('csp report function', () => {
     return {
       request: {
         method: 'POST',
+        url: ENDPOINT,
         headers: new Headers({ 'content-type': 'application/csp-report' }),
         body: {},
         text: async () => text,
@@ -392,7 +512,7 @@ describe('csp report function', () => {
 
   it('counts a surrogate pair as four UTF-8 bytes, so a body of emoji under the cap is accepted', async () => {
     const emoji = '😀'.repeat(60_000);
-    const text = `{"csp-report":{"effective-directive":"img-src","x":"${emoji}"}}`;
+    const text = `{"csp-report":{"document-uri":"https://app.dfx.swiss/buy","effective-directive":"img-src","x":"${emoji}"}}`;
     const wrapper = text.length - emoji.length;
     // 4 bytes per pair stays under the cap; counting each half as 3 bytes (6 per pair) would exceed it.
     expect(wrapper + 60_000 * 4).toBeLessThanOrEqual(256 * 1024);
@@ -401,17 +521,17 @@ describe('csp report function', () => {
     const result = await onRequest(noStream(text));
 
     expect(result.status).toBe(204);
-    expect(logged()).toEqual([{ event: 'csp-violation', directive: 'img-src' }]);
+    expect(logged()).toEqual([{ event: 'csp-violation', directive: 'img-src', documentUrl: PAGE }]);
   });
 
   it('accepts two-byte characters and lone or unpaired surrogates inside the cap', async () => {
     // ä (2 bytes), a lone low surrogate, and a high surrogate followed by a non-low surrogate.
-    const text = `{"csp-report":{"effective-directive":"img-src","x":"ä\uDC00\uD800"}}`;
+    const text = `{"csp-report":{"document-uri":"https://app.dfx.swiss/buy","effective-directive":"img-src","x":"ä\uDC00\uD800"}}`;
 
     const result = await onRequest(noStream(text));
 
     expect(result.status).toBe(204);
-    expect(logged()).toEqual([{ event: 'csp-violation', directive: 'img-src' }]);
+    expect(logged()).toEqual([{ event: 'csp-violation', directive: 'img-src', documentUrl: PAGE }]);
   });
 
   it('refuses a body that ends in a lone high surrogate as no JSON', async () => {
@@ -498,6 +618,7 @@ describe('csp report function', () => {
     expect(utf8Bytes).toBeGreaterThan(256 * 1024);
     const request = {
       method: 'POST',
+      url: ENDPOINT,
       headers: new Headers({ 'content-type': 'application/csp-report' }),
       body: {},
       text: async () => text,
@@ -517,6 +638,7 @@ describe('csp report function', () => {
     const result = await onRequest({
       request: {
         method: 'POST',
+        url: ENDPOINT,
         headers: new Headers({ 'content-type': 'application/csp-report' }),
         body: {},
         text: async () => text,
@@ -536,7 +658,7 @@ describe('csp report function', () => {
   it.each([
     [
       'a report-uri body without a csp-report object',
-      cspReport('text' as unknown as Record<string, unknown>),
+      JSON.stringify({ 'csp-report': 'text' }),
       'application/csp-report',
     ],
     ['a report-uri body that is an array', '[]', 'application/csp-report'],

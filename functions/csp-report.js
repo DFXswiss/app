@@ -13,6 +13,16 @@
  *
  * public/_routes.json lists /csp-report so this Function runs for it. A specific route takes
  * precedence over functions/[[path]].js, so the missing-asset check never sees this path.
+ *
+ * Only this origin's own pages report here: public/_headers names the endpoint by a relative path,
+ * so a browser sends a report to the host of the page it is about. A request whose Origin header
+ * names another site is refused, and a violation whose document is not on this endpoint's origin is
+ * not logged, so a foreign page cannot fill the inventory. Browsers that send no Origin, or
+ * `null`, still get through the document check.
+ *
+ * This stays at the edge on purpose: it serves the hosting policy of these pages (public/_headers),
+ * carries no credentials and no business decision, and a cross-origin endpoint at front-api or the
+ * DFX API would need its own CORS answer and would see reports of every host that names it.
  */
 
 // A Reporting API batch repeats the whole policy in every report (about 1 KB each), so this leaves
@@ -46,6 +56,9 @@ export async function onRequest(context) {
 
   if (request.method !== 'POST') return answer(405, { allow: 'POST' });
 
+  const ownOrigin = new URL(request.url).origin;
+  if (!fromOwnOrigin(request.headers.get('origin'), ownOrigin)) return answer(403);
+
   const contentType = (request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
   const parse = FORMATS.get(contentType);
   if (!parse) return answer(415);
@@ -60,14 +73,32 @@ export async function onRequest(context) {
     return answer(400);
   }
 
-  const violations = parse(payload);
-  if (!violations) return answer(400);
+  const reports = parse(payload);
+  if (!reports) return answer(400);
 
-  for (const violation of violations.slice(0, MAX_REPORTS)) {
-    console.log(JSON.stringify(violation));
+  for (const report of reports.slice(0, MAX_REPORTS)) {
+    if (!onOrigin(report.documentUrl, ownOrigin)) continue;
+    console.log(JSON.stringify(violation(report)));
   }
 
   return answer(204);
+}
+
+// An absent Origin or the opaque `null` decides nothing here; the document check below still applies.
+function fromOwnOrigin(origin, ownOrigin) {
+  if (origin === null || origin === '' || origin === 'null') return true;
+  return origin === ownOrigin;
+}
+
+// Whether the raw document URL of a report is a page of this endpoint's origin. Checked on the raw
+// value, before sanitizing, so a keyword or an unparseable value never passes.
+function onOrigin(value, ownOrigin) {
+  if (typeof value !== 'string') return false;
+  try {
+    return new URL(value).origin === ownOrigin;
+  } catch {
+    return false;
+  }
 }
 
 function fromCspReport(payload) {
@@ -75,7 +106,7 @@ function fromCspReport(payload) {
   if (!isObject(report)) return undefined;
 
   return [
-    violation({
+    {
       documentUrl: report['document-uri'],
       blockedUrl: report['blocked-uri'],
       // Older browsers send only violated-directive, which may carry the source list after the name.
@@ -86,7 +117,7 @@ function fromCspReport(payload) {
       column: report['column-number'],
       statusCode: report['status-code'],
       referrer: report.referrer,
-    }),
+    },
   ];
 }
 
@@ -97,19 +128,17 @@ function fromReportingApi(payload) {
   // not what this endpoint collects.
   return payload
     .filter((report) => isObject(report) && report.type === 'csp-violation' && isObject(report.body))
-    .map(({ body }) =>
-      violation({
-        documentUrl: body.documentURL,
-        blockedUrl: body.blockedURL,
-        directive: body.effectiveDirective,
-        disposition: body.disposition,
-        sourceFile: body.sourceFile,
-        line: body.lineNumber,
-        column: body.columnNumber,
-        statusCode: body.statusCode,
-        referrer: body.referrer,
-      }),
-    );
+    .map(({ body }) => ({
+      documentUrl: body.documentURL,
+      blockedUrl: body.blockedURL,
+      directive: body.effectiveDirective,
+      disposition: body.disposition,
+      sourceFile: body.sourceFile,
+      line: body.lineNumber,
+      column: body.columnNumber,
+      statusCode: body.statusCode,
+      referrer: body.referrer,
+    }));
 }
 
 function violation(fields) {
