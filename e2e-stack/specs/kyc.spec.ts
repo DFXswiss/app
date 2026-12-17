@@ -25,6 +25,9 @@ import {
   withDb,
 } from './fixtures';
 import { proveStaffSession } from './fixtures/hardware-key-proof';
+import { testSwitch } from './fixtures/feature-switches';
+
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 test.describe.configure({ mode: 'serial' });
 
@@ -892,11 +895,16 @@ test.describe('KYC area e2e', () => {
     );
   });
 
-  test('/kyc/log denies plain User role (useComplianceGuard, redirectPath default "/")', async ({ page }) => {
+  test('/kyc/log sends a plain User role through the root according to rootLoginRedirect', async ({ page }) => {
     const { jwt } = await loginAs('User');
     await gotoWithSession(page, '/kyc/log', jwt);
-    await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/', { timeout: 15000 });
-    expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/');
+    if (ROOT_LOGIN_REDIRECT) {
+      await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/account', { timeout: 15000 });
+      expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/account');
+    } else {
+      await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/', { timeout: 15000 });
+      expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/');
+    }
   });
 
   // ---------------------------------------------------------------------------
@@ -928,11 +936,16 @@ test.describe('KYC area e2e', () => {
     expect(download.suggestedFilename().length).toBeGreaterThan(0);
   });
 
-  test('/file/download denies plain User role (useComplianceGuard, redirectPath default "/")', async ({ page }) => {
+  test('/file/download sends a plain User role through the root according to rootLoginRedirect', async ({ page }) => {
     const { jwt } = await loginAs('User');
     await gotoWithSession(page, '/file/download', jwt);
-    await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/', { timeout: 15000 });
-    expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/');
+    if (ROOT_LOGIN_REDIRECT) {
+      await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/account', { timeout: 15000 });
+      expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/account');
+    } else {
+      await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/', { timeout: 15000 });
+      expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/');
+    }
   });
 
   // ---------------------------------------------------------------------------
