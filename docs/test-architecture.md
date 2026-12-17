@@ -809,7 +809,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   the page without it (the dialogs by wallet address alone) runs here only for no caller; it is pinned by the
   visual spec below and the unit tests.
 - **The partner customer-overview visual answers every API call itself.** `e2e/partner-customer-overview.spec.ts`
-  builds a JWT with role `VipPartner`, answers `GET /v1/partner/customers`,
+  builds a JWT with role `VipPartner` (`Admin` in the case without attribution), answers `GET /v1/partner/customers`,
   `GET /v1/partner/commission` and `GET /v1/partner/customer` with synthetic customers (some with synthetic first
   names, surnames and organization names), buys and commissions (fake addresses, ids 92101 and up), answers `PUT` and `DELETE /v1/partner/onboardingFee` with an empty 200 or,
   in the refusal case, a 409, only to bring the page to its notice or its error; it answers the bootstrap GETs,

@@ -144,13 +144,14 @@ const DETAIL = {
   commissions: [COMMISSION.commissions[1]],
 };
 
-function jwt(): string {
+// The dashboard's own role by default: only a VipPartner session sees the customer names the API sends. The case of a
+// caller the API does not attribute customers to is an Admin session, which sees no names.
+function jwt(role: 'VipPartner' | 'Admin' = 'VipPartner'): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     account: PARTNER_ACCOUNT,
     user: PARTNER_ACCOUNT,
-    // The dashboard's own role: only a VipPartner session sees the customer names the API sends.
-    role: 'VipPartner',
+    role,
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
 }
@@ -349,9 +350,13 @@ async function installSyntheticApi(
 }
 
 // The page is ready once its actions by address show; they are there in both branches of the capability.
-async function gotoScreen(page: Page, viewport: Viewport = 'desktop'): Promise<void> {
+async function gotoScreen(
+  page: Page,
+  viewport: Viewport = 'desktop',
+  role: 'VipPartner' | 'Admin' = 'VipPartner',
+): Promise<void> {
   await page.setViewportSize(VIEWPORTS[viewport]);
-  await page.goto(`/partner/onboarding-fee?session=${jwt()}`);
+  await page.goto(`/partner/onboarding-fee?session=${jwt(role)}`);
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('button', { name: 'Assign by address', exact: true })).toBeVisible({ timeout: 20000 });
 }
@@ -748,12 +753,15 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
       partnerOnboardingFeeAttributesToCaller: false,
     });
 
-    await gotoScreen(page);
+    await gotoScreen(page, 'desktop', 'Admin');
 
     await expect(
       page.getByText('Enter the wallet address of your customer and the onboarding fee.', { exact: true }),
     ).toBeVisible();
     await expect(page.getByText(/attributed to your referral code/)).toHaveCount(0);
+    // An Admin session is no VipPartner: the rows show no names, even where the answer held them.
+    await expect(page.getByTestId('partner-customer').first()).toBeVisible();
+    await expect(page.getByTestId('vip-partner-customer-name')).toHaveCount(0);
     await customerItem(page, CUSTOMERS.customers[1].address).getByRole('button', { name: 'Assign fee' }).click();
     const assign = dialog(page, 'Assign onboarding fee');
     await expect(assign.getByLabel('Onboarding fee (CHF)', { exact: true })).toBeFocused();
