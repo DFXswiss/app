@@ -121,6 +121,12 @@ jest.mock('../hooks/sign-in-challenge.hook', () => ({
   useSignInChallenge: () => ({ getSignInfo: mockGetSignInfo, authenticate: mockAuthenticateWithChallenge }),
 }));
 
+// The restore of the chosen browser wallet has its own tests (injected-wallet-restore.hook.test.ts).
+const mockUseInjectedWalletRestore = jest.fn();
+jest.mock('../hooks/wallets/injected-wallet-restore.hook', () => ({
+  useInjectedWalletRestore: (isActive: boolean) => mockUseInjectedWalletRestore(isActive),
+}));
+
 // The link-login decision has its own tests (url-login-gate.test.tsx).
 jest.mock('../components/url-login-gate', () => ({
   UrlLoginGate: ({ children }: { children?: unknown }) => children,
