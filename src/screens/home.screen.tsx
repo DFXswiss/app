@@ -33,6 +33,7 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
 import { HOME_SCREEN_STATE } from '../util/home-screen-state';
 import { loginTarget } from '../util/login-redirect';
+import { loginReturnPath } from '../util/login-return';
 import { Stack } from '../util/stack';
 
 export default function HomeScreen(): JSX.Element {
@@ -145,7 +146,8 @@ function HomeScreenContent(): JSX.Element {
   const { isLoggedIn, isInitialized: isSessionInitialized } = useSessionContext();
   const { session } = useAuthContext();
   const { user, isUserLoading, hasAddress } = useUserContext();
-  const { hasSession, canClose, service, isEmbedded, redirectPath, closeServices } = useAppHandlingContext();
+  const { hasSession, canClose, service, isEmbedded, redirectPath, setRedirectPath, closeServices } =
+    useAppHandlingContext();
   const { isInitialized, activeWallet } = useWalletContext();
   const { navigate, goBack } = useNavigation();
   const { pathname } = useLocation();
@@ -280,6 +282,8 @@ function HomeScreenContent(): JSX.Element {
         ? goBack()
         : setConnectTo({ type: WalletType.ADDRESS });
     } else if (specialMode && pages.size === 1) {
+      // Leaving the sign-in cancels the return to the page that asked for it (LOGIN_RETURN_PATHS).
+      if (loginReturnPath(redirectPath)) setRedirectPath(undefined);
       // The state keeps the home screen at / while a bare / otherwise redirects to the login.
       navigate('/', { replace: true, state: HOME_SCREEN_STATE });
     } else if (currentPageId) {
@@ -297,6 +301,13 @@ function HomeScreenContent(): JSX.Element {
 
       default:
         const path = loginTarget(redirectPath, pathname) ?? (session?.address ? '/account' : undefined);
+        // The page of LOGIN_RETURN_PATHS that sent the visitor to sign in is opened once: its target is consumed here.
+        const loginReturn = loginReturnPath(redirectPath);
+        if (loginReturn) {
+          setRedirectPath(undefined);
+          navigate(loginReturn, { replace: true });
+          break;
+        }
         path && navigate(path);
         break;
     }

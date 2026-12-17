@@ -7,6 +7,7 @@ import { useLocation } from 'react-router-dom';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
+import { pendingLoginReturn } from '../../../util/login-return';
 import PasskeyAssetList, { type AssetAddresses } from './passkey-asset-list';
 import PasskeyBalanceChart from './passkey-balance-chart';
 import {
@@ -1144,6 +1145,29 @@ export default function PasskeyDesk({
       }
     });
   }, [dfxAccount.invitationPending, token, keys, busy]);
+
+  // A sign-in the main app asked for: a page of LOGIN_RETURN_PATHS sent the signed-out visitor to /login, whose Passkey
+  // tile opened this wallet. As soon as the passkey is open the wallet signs in to DFX with its login address and the
+  // tab returns to that page, which decides on its own whether the DFX account may use it (owner order of 2026-12-17
+  // for /partner/onboarding-fee). Once per open passkey: a failed or cancelled sign-in keeps the wallet open, shows the
+  // failure as the invitation sign-in does, and the target stays until it expires or another sign-in consumes it.
+  const loginReturnAttempt = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!token || !keys || busy || loginReturnAttempt.current === token || !pendingLoginReturn()) return;
+    void run(async (_client, session, isCurrent) => {
+      loginReturnAttempt.current = session.token;
+      if (!canUseKeys(session)) return;
+      try {
+        if (!(await connectDfx(session)) || !isCurrent()) return;
+      } catch (caught) {
+        if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
+        return;
+      }
+      // read again: a sign-in elsewhere in this tab may have consumed or replaced it meanwhile
+      const loginReturn = pendingLoginReturn();
+      if (loginReturn) navigate(loginReturn, { replace: true });
+    });
+  }, [token, keys, busy]);
 
   // Total and chart for the chosen currency and period, from the wallet-api balance history (or the
   // BTC price history for an empty wallet). On a currency or period change a cached answer of the same

@@ -1,8 +1,11 @@
 import { useAuthContext, UserRole, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import { useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { REALUNIT_DASHBOARD_ROLES, REALUNIT_QUOTES_ROLES } from '../config/realunit-dashboard-roles';
+import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { useSessionUser } from '../contexts/session-user.context';
 import { useWalletContext } from '../contexts/wallet.context';
+import { loginReturnPath } from '../util/login-return';
 import { onboardingFeeCapabilities } from '../util/onboarding-fee-capability.util';
 import { useNavigation } from './navigation.hook';
 import { usePendingHardwareKeySession } from './pending-hardware-key-session.hook';
@@ -53,19 +56,34 @@ export function useDebugQueryGuard(redirectPath = '/', isActive = true) {
 }
 
 // The partner onboarding-fee screen is open to whoever the API grants the capability: the API
-// decides, the app holds no role list for it. Logged out sends the visitor away at once; the user of
-// the current session without the capability is sent away too. Until that user is loaded (also after
-// a switch of the session, see SessionUserProvider) the guard waits and decides nothing.
-export function usePartnerOnboardingFeeGuard(redirectPath = '/', isActive = true) {
+// decides, the app holds no role list for it. Logged out sends the visitor to the sign-in at once,
+// which returns to this page after any sign-in (LOGIN_RETURN_PATHS); the address bar's query stays
+// behind, so /login opens with its own defaults. The user of the current session without the
+// capability is sent to `deniedPath` and the sign-in target is dropped, so no later sign-in leads back
+// into a page that sends it away again. Until that user is loaded (also after a switch of the
+// session, see SessionUserProvider) the guard waits and decides nothing. An allowed user consumes the
+// target.
+export function usePartnerOnboardingFeeGuard(deniedPath = '/', isActive = true) {
   const { isLoggedIn } = useSessionContext();
   const { isInitialized } = useWalletContext();
   const { user } = useSessionUser();
+  const { redirectPath, setRedirectPath } = useAppHandlingContext();
+  const { pathname, search } = useLocation();
   const { navigate } = useNavigation();
 
   useEffect(() => {
     if (!isActive || !isInitialized) return;
-    const denied = user && !onboardingFeeCapabilities(user).canManagePartnerOnboardingFee;
-    if (!isLoggedIn || denied) navigate(redirectPath, { setRedirect: true });
+    if (!isLoggedIn) {
+      navigate(
+        { pathname: '/login' },
+        { setRedirect: true, replace: true, clearParams: Array.from(new URLSearchParams(search).keys()) },
+      );
+      return;
+    }
+    if (!user) return;
+    const target = loginReturnPath(redirectPath);
+    if (target && target === loginReturnPath(pathname)) setRedirectPath(undefined);
+    if (!onboardingFeeCapabilities(user).canManagePartnerOnboardingFee) navigate(deniedPath, { replace: true });
   }, [user, isLoggedIn, isInitialized, navigate, isActive]);
 }
 
