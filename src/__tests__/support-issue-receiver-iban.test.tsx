@@ -14,9 +14,19 @@ const mockNavigate = jest.fn();
 const mockClearParams = jest.fn();
 const mockTranslate = jest.fn((_ns: string, key: string) => key);
 const mockUseUserContext = jest.fn(() => ({
-  user: undefined as { mail?: string; kyc?: { level: number } } | undefined,
+  user: undefined as { mail?: string; kyc?: { level: number }; capabilities?: object } | undefined,
   isUserLoading: false,
 }));
+
+// The /v2/user capabilities of the two gates of this screen, as the API sends them.
+const WITH_MAIL = {
+  createSupportTicket: { available: true },
+  requestLimitIncrease: { available: true },
+};
+const WITHOUT_MAIL = {
+  createSupportTicket: { available: false, missingPrerequisite: 'Email' },
+  requestLimitIncrease: { available: true },
+};
 const mockUseSessionContext = jest.fn(() => ({
   isLoggedIn: false,
   logout: jest.fn(),
@@ -285,7 +295,6 @@ const mockUseUserGuard = jest.fn();
 
 jest.mock('src/hooks/guard.hook', () => ({
   useUserGuard: (...args: unknown[]) => mockUseUserGuard(...args),
-  useKycLevelGuard: () => undefined,
 }));
 
 jest.mock('src/hooks/layout-config.hook', () => ({
@@ -1049,7 +1058,7 @@ describe('SupportIssueScreen mail gate', () => {
 
   it('redirects logged-in users without mail to /account/mail and hides the form', () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 } }, isUserLoading: false });
+    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL }, isUserLoading: false });
     renderScreen('');
 
     expect(mockNavigate).toHaveBeenCalledWith('/account/mail', { setRedirect: true });
@@ -1071,7 +1080,7 @@ describe('SupportIssueScreen mail gate', () => {
 
   it('shows the form for logged-in users with mail and does not send mail on create', async () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: { mail: 'a@b.c', kyc: { level: 50 } }, isUserLoading: false });
+    mockUseUserContext.mockReturnValue({ user: { mail: 'a@b.c', kyc: { level: 50 }, capabilities: WITH_MAIL }, isUserLoading: false });
     mockCheckReceiveIban.mockResolvedValue({ status: ReceiveIbanStatus.DFX_IBAN });
     renderScreen('');
 
@@ -1110,7 +1119,7 @@ describe('SupportIssueScreen mail gate', () => {
 
   it('does not redirect logged-in users without mail to /account/mail on the guest/quote path', () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 } }, isUserLoading: false });
+    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL }, isUserLoading: false });
     renderScreen('?quote=Qtest');
 
     expect(mockNavigate).not.toHaveBeenCalledWith('/account/mail', expect.anything());
@@ -1119,7 +1128,7 @@ describe('SupportIssueScreen mail gate', () => {
 
   it('keeps the quote-path latch after the URL quote param is cleared on the same instance', async () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 } }, isUserLoading: false });
+    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL }, isUserLoading: false });
     const { router } = renderScreen('?quote=Qtest');
 
     expect(mockNavigate).not.toHaveBeenCalledWith('/account/mail', expect.anything());
@@ -1133,12 +1142,96 @@ describe('SupportIssueScreen mail gate', () => {
     expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
   });
 
+  // The API decides the mail gate (capability createSupportTicket); the account's mail field and KYC level decide
+  // nothing in the app any more.
+  it('follows the API, not the mail field: a user with mail the API asks a mail for is sent to /account/mail', () => {
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: 'a@b.c', kyc: { level: 50 }, capabilities: WITHOUT_MAIL },
+      isUserLoading: false,
+    });
+    renderScreen('');
+
+    expect(mockNavigate).toHaveBeenCalledWith('/account/mail', { setRedirect: true });
+    expect(screen.queryByText('Issue type', { selector: 'label' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['without mail and at KYC level 0', { mail: undefined, kyc: { level: 0 }, capabilities: WITH_MAIL }],
+    ['of an older API without capabilities', { mail: undefined, kyc: { level: 0 } }],
+  ])('shows the form for a user %s when the API asks for no mail', (_, user) => {
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    mockUseUserContext.mockReturnValue({ user, isUserLoading: false });
+    renderScreen('');
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+  });
+
   it('does not redirect logged-in users without mail to /account/mail on the guest/tx path', () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 } }, isUserLoading: false });
+    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL }, isUserLoading: false });
     renderScreen('?tx=T1E448FF200A877DC');
 
     expect(mockNavigate).not.toHaveBeenCalledWith('/account/mail', expect.anything());
+    expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+  });
+});
+
+// The limit increase request follows the API's capability requestLimitIncrease, not the KYC level.
+describe('SupportIssueScreen limit increase gate', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockTranslate.mockImplementation((_ns: string, key: string) => key);
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+  });
+
+  function withLimitIncrease(requestLimitIncrease: object | undefined, level: number) {
+    mockUseUserContext.mockReturnValue({
+      user: {
+        mail: 'a@b.c',
+        kyc: { level },
+        capabilities: { createSupportTicket: { available: true }, ...(requestLimitIncrease && { requestLimitIncrease }) },
+      },
+      isUserLoading: false,
+    });
+  }
+
+  function issueTypeOptions(): string[] {
+    fireEvent.click(screen.getByRole('button', { name: /Select\.\.\./i }));
+    return screen.getAllByRole('button').map((b) => b.textContent ?? '');
+  }
+
+  it('offers the limit increase request when the API allows it, whatever the level', () => {
+    withLimitIncrease({ available: true }, 0);
+    renderScreen('');
+
+    expect(issueTypeOptions()).toContain('Limit increase request');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/kyc');
+  });
+
+  it.each([
+    ['the API names the missing KYC', { available: false, missingPrerequisite: 'Kyc' }, 50],
+    ['an older API sends no capability', undefined, 50],
+  ])('hides the limit increase request when %s', (_, capability, level) => {
+    withLimitIncrease(capability, level);
+    renderScreen('');
+
+    expect(issueTypeOptions()).not.toContain('Limit increase request');
+  });
+
+  it('sends a limit increase link to the KYC flow when the API names the missing KYC', () => {
+    withLimitIncrease({ available: false, missingPrerequisite: 'Kyc' }, 50);
+    renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
+
+    expect(mockNavigate).toHaveBeenCalledWith('/kyc');
+  });
+
+  it('opens a limit increase link when the API allows it', () => {
+    withLimitIncrease({ available: true }, 0);
+    renderScreen(`?issue-type=${SupportIssueType.LIMIT_REQUEST}`);
+
+    expect(mockNavigate).not.toHaveBeenCalledWith('/kyc');
     expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
   });
 });

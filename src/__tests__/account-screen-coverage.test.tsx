@@ -479,7 +479,11 @@ describe('layout states', () => {
   });
 
   it('opens and closes the recommendation layout state', async () => {
-    mockUserState = { user: makeUser({ kyc: { level: 50 } }), isUserLoading: false, userAddresses: [] };
+    mockUserState = {
+      user: makeUser({ kyc: { level: 50 }, capabilities: { canRecommend: true } }),
+      isUserLoading: false,
+      userAddresses: [],
+    };
     await renderLoaded();
 
     expect(screen.getByText('Recommendations')).toBeInTheDocument();
@@ -492,10 +496,35 @@ describe('layout states', () => {
     expect(mockLastLayoutOptions).toEqual({ title: 'Account', backButton: true, onBack: undefined });
   });
 
-  it('does not render recommendations below the required level', async () => {
+  it('does not render recommendations when the API denies them', async () => {
+    mockUserState = {
+      user: makeUser({ kyc: { level: 50 }, capabilities: { canRecommend: false } }),
+      isUserLoading: false,
+      userAddresses: [],
+    };
     await renderLoaded();
 
     expect(screen.queryByText('Recommendations')).toBeNull();
+  });
+
+  // The app holds no KYC threshold any more: the level alone shows nothing, and an API without the capability hides
+  // the section (it would refuse the recommendation anyway).
+  it('does not render recommendations from the KYC level alone', async () => {
+    mockUserState = { user: makeUser({ kyc: { level: 50 } }), isUserLoading: false, userAddresses: [] };
+    await renderLoaded();
+
+    expect(screen.queryByText('Recommendations')).toBeNull();
+  });
+
+  it('renders recommendations whenever the API allows them', async () => {
+    mockUserState = {
+      user: makeUser({ kyc: { level: 0 }, capabilities: { canRecommend: true } }),
+      isUserLoading: false,
+      userAddresses: [],
+    };
+    await renderLoaded();
+
+    expect(screen.getByText('Recommendations')).toBeInTheDocument();
   });
 });
 

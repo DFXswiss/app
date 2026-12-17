@@ -49,6 +49,7 @@ import { useKycHelper } from 'src/hooks/kyc-helper.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { usePendingHardwareKeySession } from 'src/hooks/pending-hardware-key-session.hook';
+import { customerKycCapabilities } from 'src/util/customer-kyc-capability.util';
 import { displayWalletAddress } from 'src/util/lnurl';
 import {
   downloadPdfFromString,
@@ -116,7 +117,8 @@ export default function AccountScreen(): JSX.Element {
   const recommendationsRef = useRef<HTMLHeadingElement>(null);
   useAnchor('recommendation', recommendationsRef, !isUserLoading && !isDataLoading);
 
-  const isKycLevel50 = user && user.kyc.level >= 50;
+  // the API decides whether the account may recommend (capability canRecommend of /v2/user)
+  const canRecommend = customerKycCapabilities(user).canRecommend;
 
   useUserGuard('/login');
 
@@ -525,7 +527,7 @@ export default function AccountScreen(): JSX.Element {
             </>
           )}
 
-          {isKycLevel50 && (
+          {canRecommend && (
             <>
               <div className="border-b my-2.5 border-dfxGray-400 w-full"></div>
 

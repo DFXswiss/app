@@ -3,7 +3,6 @@ import {
   CreateSupportIssue,
   FundOrigin,
   InvestmentDate,
-  KycLevel,
   Limit,
   ReceiveIbanStatus,
   SupportIssueReason,
@@ -41,9 +40,10 @@ import useDebounce from 'src/hooks/debounce.hook';
 import { ErrorHint } from '../components/error-hint';
 import { IssueReasonLabels, IssueTypeLabels } from '../config/labels';
 import { useSettingsContext } from '../contexts/settings.context';
-import { useKycLevelGuard, useUserGuard } from '../hooks/guard.hook';
+import { useUserGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import { customerKycCapabilities, isMissing, MissingPrerequisite } from '../util/customer-kyc-capability.util';
 import { blankedAddress, toBase64 } from '../util/utils';
 import { TransactionList } from './transaction.screen';
 
@@ -210,25 +210,32 @@ export default function SupportIssueScreen(): JSX.Element {
   }, [issueTypeParam, reasonParam, txParam]);
 
   useUserGuard('/login', !orderParam && !txParam);
-  useKycLevelGuard(KycLevel.Link, '/contact');
 
   function startChat(issueUid: string) {
     navigate({ pathname: `/support/chat/${issueUid}` });
   }
 
-  useEffect(() => {
-    const kycCompleted = user && user.kyc.level >= KycLevel.Completed;
+  // The API decides both gates of this screen (capabilities of /v2/user); the app only routes to the capture flow of
+  // the prerequisite it names.
+  const capabilities = user ? customerKycCapabilities(user) : undefined;
+  const ticketNeedsMail =
+    capabilities !== undefined && isMissing(capabilities.createSupportTicket, MissingPrerequisite.EMAIL);
 
-    if (kycCompleted === false && selectedType === SupportIssueType.LIMIT_REQUEST) {
+  useEffect(() => {
+    const limitIncreaseAvailable = capabilities?.requestLimitIncrease.available;
+
+    if (limitIncreaseAvailable === false && selectedType === SupportIssueType.LIMIT_REQUEST) {
       navigate('/kyc');
       return;
     }
 
-    setIsKycComplete(kycCompleted);
+    setIsKycComplete(limitIncreaseAvailable);
   }, [user, selectedType]);
 
+  // Only the account's own ticket waits for the mail the API asks for; a ticket about a quote or a transaction keeps
+  // its own path, as before.
   useEffect(() => {
-    if (!isQuotePath && isLoggedIn && !isUserLoading && user && !user.mail) {
+    if (!isQuotePath && isLoggedIn && !isUserLoading && ticketNeedsMail) {
       navigate('/account/mail', { setRedirect: true });
     }
   }, [isLoggedIn, isUserLoading, user, navigate, isQuotePath]);
@@ -437,7 +444,7 @@ export default function SupportIssueScreen(): JSX.Element {
     <>
       {(selectedType === SupportIssueType.LIMIT_REQUEST && isKycComplete === undefined) ||
       isIssueLoading ||
-      (!isQuotePath && isLoggedIn && (isUserLoading || !user || !user.mail)) ? (
+      (!isQuotePath && isLoggedIn && (isUserLoading || !user || ticketNeedsMail)) ? (
         <StyledLoadingSpinner size={SpinnerSize.LG} />
       ) : selectTransaction ? (
         <>
