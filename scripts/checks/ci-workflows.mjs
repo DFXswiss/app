@@ -1,18 +1,29 @@
 // The CI workflow table (docs/ci-workflows.md) against the workflow files (.github/workflows/*.yml and *.yaml).
 //
-// The file is one table and nothing else, of three columns: the workflow (a short name linked to its YAML; one row may
-// link several files that share the other two cells, as the cancellers do), when it starts automatically, and its mean
-// active runtime. WORKFLOWS below holds for every file the canonical text of the second column and the digest of its
-// full triggers and job conditions; the sample sizes are in MEASUREMENTS. checkTable() fails when
+// The file is one table and nothing else, of five columns: the workflow (a short name linked to its YAML; one row may
+// link several files that share the other cells, as the cancellers do), what starts it automatically for each of the
+// branches main, staging and develop, and its mean active runtime. A branch cell names only automatic starts that do
+// work, as labels joined by ` + `, or is `—`:
+// - `push`: a push to that branch;
+// - `PR`: a pull request into that branch (the target branch); `release PR`: only the release pull request into it
+//   (develop → staging, staging → main), as its job conditions require;
+// - `PR after Review 1`: a pull request into develop once its Review 1 comment exists (the gate ci-after-review-1.yml
+//   starts on the comment and dispatches pr.yml by itself, so both count as automatic);
+// - `schedule`, `comment`, `CI run`: schedule, issue_comment and workflow_run, which GitHub takes from the default
+//   branch's file only, so they belong to the develop cell.
+// Every cell of a workflow that starts only by hand (workflow_dispatch), of a workflow disabled on GitHub and of a
+// canceller (every job skipped on every trigger) is `—`; a canceller's runtime is `—` as well, the others keep theirs.
+// WORKFLOWS holds the canonical cells of every file and the digest of its full triggers and job conditions; the sample
+// sizes are in MEASUREMENTS. checkTable() fails when
 // - a workflow file is linked by no row or by two, a link names no workflow file, or a row without a link is no
 //   GitHub-managed workflow of DYNAMIC (a one-to-one match); also a file without a WORKFLOWS entry and an entry
 //   without a file;
+// - a branch cell differs from the canonical cell of a file of its row (a swapped or missing branch included);
 // - the digest of a file's `on` and the `if` of each of its jobs (digestOf) differs from WORKFLOWS: any change of an
 //   event, activity type, branch, path, cron, input or job condition, that is of the startup logic, fails until its
-//   text is reviewed and its digest updated;
-// - the text contradicts the YAML: a push branch is not named, `disabled` does not start the text of exactly the
-//   workflows disabled on GitHub, or `manual` is not the text of exactly the workflows that start only by hand;
-// - the runtime cell is not `skipped` for exactly the cancellers (every job skipped on every trigger, no runner time),
+//   cells are reviewed and its digest updated;
+// - the canonical cells contradict the YAML by the rules of the labels above (checkEntry);
+// - the runtime cell is not `—` for exactly the cancellers (every job skipped on every trigger, no runner time),
 //   or not mm:ss of the file's entry in MEASUREMENTS (rounded to the nearest second, half up) for every other file;
 // - anything but the table is in the file.
 //
@@ -20,10 +31,10 @@
 // GET /repos/DFXswiss/app (default_branch) and GET /repos/DFXswiss/app/actions/workflows (state). Registrations of
 // workflows whose file no longer exists (for example chromatic.yml, visual-regression.yml, e2e-paired-push-event.yml,
 // and the GitHub-managed dynamic/github-code-scanning/codeql) are not listed: they have no file and no run that counts.
-// The default branch develop is where GitHub takes issue_comment, schedule and workflow_run workflows from.
 import { createHash } from 'node:crypto';
 
 export const DEFAULT_BRANCH = 'develop';
+export const BRANCHES = ['main', 'staging', 'develop'];
 export const DISABLED = new Set(['handbook-deploy.yaml', 'prd.yml']);
 
 // Measurements (mean seconds, sample size n). Method: GitHub Actions REST API, queried 2026-12-17 19:39 UTC.
@@ -60,45 +71,50 @@ export const MEASUREMENTS = {
   'visual.yml': { mean: 439.1, n: 20 },
 };
 
-// GitHub-managed workflows without a file that run today: the workflow cell and the text of their row. Code Quality
-// was observed on pull request refs.
+const NONE = '—';
+const cells = (main, staging, develop) => ({ main, staging, develop });
+const OFF = cells(NONE, NONE, NONE);
+const RELEASE = cells('release PR', 'release PR', NONE);
+
+// GitHub-managed workflows without a file that run today: the workflow cell and the branch cells of their row. Code
+// Quality was observed on pull request refs; it analyses pull requests into the default branch.
 export const DYNAMIC = {
-  'dynamic/github-code-quality/codeql': { name: 'Code Quality (GitHub-managed)', auto: 'PR' },
+  'dynamic/github-code-quality/codeql': { name: 'Code Quality (GitHub-managed)', ...cells(NONE, NONE, 'PR') },
 };
 
-const MANUAL = 'manual';
-const CANCEL = 'push, PR closed';
-const RELEASE_PRS = 'PR develop → staging, staging → main';
-
-// The text of the column "Automatic on" and the digest (digestOf) of every workflow file.
+// The canonical branch cells and the digest (digestOf) of every workflow file.
 export const WORKFLOWS = {
-  'a38-guard.yml': { auto: 'A38 comment, PR CI run, every 30 min', digest: '43166e4db5577b37' },
-  'a38-pr-event.yml': { auto: RELEASE_PRS, digest: 'bf8423f37e8d705b' },
-  'auto-release-pr.yaml': { auto: 'push develop, staging', digest: '1752b9f8c6e0f52b' },
-  'ci-after-review-1.yml': { auto: 'PR → develop (Review 1; draft: ci)', digest: 'e83e7c840736bf48' },
-  'codeql.yml': { auto: MANUAL, digest: 'ff6b21ca1ecafe83' },
-  'dev.yml': { auto: 'push develop', digest: '163a2f0290b60338' },
-  'full-stack-e2e.yml': { auto: MANUAL, digest: '9b77f3811ef2c106' },
-  'handbook-check.yaml': { auto: MANUAL, digest: 'c4a313e3701a4505' },
-  'handbook-deploy.yaml': { auto: 'disabled (push develop)', digest: 'c1d3944fec7a0c99' },
-  'heavy-cancel-codeql.yml': { auto: CANCEL, digest: 'e4189889b237fecb' },
-  'heavy-cancel-full-stack-e2e.yml': { auto: CANCEL, digest: 'e4189889b237fecb' },
-  'heavy-cancel-handbook-check.yml': { auto: CANCEL, digest: 'e4189889b237fecb' },
-  'heavy-cancel-pr-review-bot.yml': { auto: CANCEL, digest: 'e4189889b237fecb' },
-  'heavy-cancel-visual-update.yml': { auto: CANCEL, digest: 'e4189889b237fecb' },
-  'heavy-cancel-visual.yml': { auto: CANCEL, digest: 'e4189889b237fecb' },
-  'light-cancel-pr-ci.yml': { auto: 'push (not develop, staging, main), PR closed', digest: 'c3a733b550af8b5e' },
-  'pr-review-bot.yml': { auto: MANUAL, digest: 'fefa3d20db4db215' },
-  'pr.yml': { auto: 'push develop, staging, main; PR → develop (Review 1); release PRs', digest: '5a60c0c8bf7cbb49' },
-  'prd.yml': { auto: 'disabled (push main)', digest: '33fd63b22ec94cbd' },
-  'release-gate-main.yml': { auto: 'PR staging → main, release record, every 15 min', digest: 'e63e045325110b32' },
-  'release-source-branch.yml': { auto: RELEASE_PRS, digest: '3072d6a8cdfbb813' },
-  'stg.yml': { auto: 'push staging', digest: '7bcdcf9ad0b56ba2' },
-  'visual-update.yml': { auto: MANUAL, digest: 'f2139db40aa0b782' },
-  'visual.yml': { auto: MANUAL, digest: '1555e158341f9d73' },
+  'a38-guard.yml': { ...cells(NONE, NONE, 'schedule + comment + CI run'), digest: '43166e4db5577b37' },
+  'a38-pr-event.yml': { ...RELEASE, digest: 'bf8423f37e8d705b' },
+  'auto-release-pr.yaml': { ...cells(NONE, 'push', 'push'), digest: '1752b9f8c6e0f52b' },
+  'ci-after-review-1.yml': { ...cells(NONE, NONE, 'PR after Review 1'), digest: 'e83e7c840736bf48' },
+  'codeql.yml': { ...OFF, digest: 'ff6b21ca1ecafe83' },
+  'dev.yml': { ...cells(NONE, NONE, 'push'), digest: '163a2f0290b60338' },
+  'full-stack-e2e.yml': { ...OFF, digest: '9b77f3811ef2c106' },
+  'handbook-check.yaml': { ...OFF, digest: 'c4a313e3701a4505' },
+  'handbook-deploy.yaml': { ...OFF, digest: 'c1d3944fec7a0c99' },
+  'heavy-cancel-codeql.yml': { ...OFF, digest: 'e4189889b237fecb' },
+  'heavy-cancel-full-stack-e2e.yml': { ...OFF, digest: 'e4189889b237fecb' },
+  'heavy-cancel-handbook-check.yml': { ...OFF, digest: 'e4189889b237fecb' },
+  'heavy-cancel-pr-review-bot.yml': { ...OFF, digest: 'e4189889b237fecb' },
+  'heavy-cancel-visual-update.yml': { ...OFF, digest: 'e4189889b237fecb' },
+  'heavy-cancel-visual.yml': { ...OFF, digest: 'e4189889b237fecb' },
+  'light-cancel-pr-ci.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
+  'pr-review-bot.yml': { ...OFF, digest: 'fefa3d20db4db215' },
+  'pr.yml': {
+    ...cells('push + release PR', 'push + release PR', 'push + PR after Review 1'),
+    digest: '5a60c0c8bf7cbb49',
+  },
+  'prd.yml': { ...OFF, digest: '33fd63b22ec94cbd' },
+  'release-gate-main.yml': { ...cells('release PR', NONE, 'schedule + comment + CI run'), digest: 'e63e045325110b32' },
+  'release-source-branch.yml': { ...RELEASE, digest: '3072d6a8cdfbb813' },
+  'stg.yml': { ...cells(NONE, 'push', NONE), digest: '7bcdcf9ad0b56ba2' },
+  'visual-update.yml': { ...OFF, digest: 'f2139db40aa0b782' },
+  'visual.yml': { ...OFF, digest: '1555e158341f9d73' },
 };
 
-export const HEADER = ['Workflow', 'Automatic on', 'Ø mm:ss'];
+export const HEADER = ['Workflow', ...BRANCHES, 'Ø mm:ss'];
+const LABELS = ['push', 'PR', 'release PR', 'PR after Review 1', 'schedule', 'comment', 'CI run'];
 
 // The job condition of every canceller: false on both of its triggers (push and pull_request closed).
 const CANCELLER_IF = "github.event_name != 'push' && github.event_name != 'pull_request'";
@@ -128,40 +144,77 @@ export function digestOf(doc) {
 }
 
 function eventsOf(on) {
-  if (typeof on === 'string') return [[on, null]];
-  if (Array.isArray(on)) return on.map((e) => [e, null]);
-  return Object.entries(on ?? {});
+  if (typeof on === 'string') return { [on]: null };
+  if (Array.isArray(on)) return Object.fromEntries(on.map((e) => [e, null]));
+  return on ?? {};
 }
 
+const conditionsOf = (doc) => Object.values(doc.jobs ?? {}).map((j) => String(j.if));
+
 export function isCanceller(doc) {
-  const conds = Object.values(doc.jobs ?? {}).map((j) => String(j.if));
+  const conds = conditionsOf(doc);
   return conds.length > 0 && conds.every((c) => c === CANCELLER_IF || c === 'false');
 }
 
 export function isManualOnly(doc) {
-  const events = eventsOf(doc.on);
-  return events.length > 0 && events.every(([e]) => e === 'workflow_dispatch');
+  const events = Object.keys(eventsOf(doc.on));
+  return events.length > 0 && events.every((e) => e === 'workflow_dispatch');
 }
 
-export function pushBranches(doc) {
-  return eventsOf(doc.on).flatMap(([event, cfg]) => (event === 'push' ? (cfg?.branches ?? []) : []));
+// Whether a push or pull_request filter of a trigger matches a branch.
+function matches(cfg, branch) {
+  if (cfg?.branches) return cfg.branches.includes(branch);
+  return !(cfg?.['branches-ignore'] ?? []).includes(branch);
+}
+
+// The labels the YAML gives a branch cell, by the rules at the top of this file: none for a workflow that starts only
+// by hand, is disabled on GitHub or only skips.
+export function expectedLabels(file, doc, branch) {
+  const on = eventsOf(doc.on);
+  const ifs = conditionsOf(doc).join('\n');
+  const labels = new Set();
+  if (isManualOnly(doc) || DISABLED.has(file) || isCanceller(doc)) return labels;
+  if ('push' in on && matches(on.push, branch)) labels.add('push');
+  if ('pull_request' in on && matches(on.pull_request, branch)) {
+    labels.add(
+      new RegExp(`github\\.base_ref == '${branch}' && github\\.head_ref == '`).test(ifs) ? 'release PR' : 'PR',
+    );
+  }
+  if (branch === DEFAULT_BRANCH) {
+    const gate = ifs.includes('First review with ') || 'head' in (on.workflow_dispatch?.inputs ?? {});
+    if (gate) labels.add('PR after Review 1');
+    if ('schedule' in on) labels.add('schedule');
+    if ('issue_comment' in on && !gate) labels.add('comment');
+    if ('workflow_run' in on) labels.add('CI run');
+  }
+  return labels;
+}
+
+export function parseCell(cell) {
+  if (cell === NONE) return { labels: new Set() };
+  const parts = cell.split(' + ');
+  const bad = parts.find((p) => !LABELS.includes(p));
+  if (bad !== undefined) return { error: `unknown label "${bad}" (allowed: ${LABELS.join(', ')}, ${NONE})` };
+  if (new Set(parts).size !== parts.length) return { error: `a label repeats in "${cell}"` };
+  return { labels: new Set(parts) };
 }
 
 // The errors of a WORKFLOWS entry against its YAML.
-export function checkEntry(file, doc, { auto, digest }) {
+export function checkEntry(file, doc, entry) {
   const errors = [];
   const actual = digestOf(doc);
-  if (digest !== actual) {
-    errors.push(`${file}: triggers or job conditions changed (digest ${actual}); review its text and digest`);
+  if (entry.digest !== actual) {
+    errors.push(`${file}: triggers or job conditions changed (digest ${actual}); review its cells and digest`);
   }
-  for (const branch of pushBranches(doc)) {
-    if (!auto.includes(branch)) errors.push(`${file}: the text must name the push branch "${branch}"`);
-  }
-  if (DISABLED.has(file) !== auto.startsWith('disabled')) {
-    errors.push(`${file}: "disabled" starts the text exactly when the workflow is disabled on GitHub`);
-  }
-  if (isManualOnly(doc) !== (auto === MANUAL)) {
-    errors.push(`${file}: "${MANUAL}" is the text exactly when the workflow starts only by hand`);
+  for (const branch of BRANCHES) {
+    const cell = parseCell(entry[branch]);
+    if (cell.error) {
+      errors.push(`${file} ${branch}: ${cell.error}`);
+      continue;
+    }
+    const want = [...expectedLabels(file, doc, branch)].sort().join(' + ');
+    const got = [...cell.labels].sort().join(' + ');
+    if (want !== got) errors.push(`${file} ${branch}: the YAML gives "${want || NONE}", the cell "${entry[branch]}"`);
   }
   return errors;
 }
@@ -177,13 +230,13 @@ export function parseTable(md) {
       errors.push(`line ${i + 1}: the file holds only the table: ${line}`);
       return;
     }
-    const cells = line
+    const parts = line
       .slice(1, line.endsWith('|') ? -1 : undefined)
       .split('|')
       .map((c) => c.trim());
-    if (!header) header = cells;
-    else if (cells.every((c) => /^:?-+:?$/.test(c))) return;
-    else rows.push({ line: i + 1, cells });
+    if (!header) header = parts;
+    else if (parts.every((c) => /^:?-+:?$/.test(c))) return;
+    else rows.push({ line: i + 1, cells: parts });
   });
   if (!header || header.join('|') !== HEADER.join('|')) errors.push(`the table header must be: ${HEADER.join(' | ')}`);
   return { rows, errors };
@@ -208,13 +261,14 @@ export function checkTable(md, files, opts = {}) {
   const workflows = opts.workflows ?? WORKFLOWS;
   const { rows, errors } = parseTable(md);
   const seen = new Set();
-  for (const { line, cells } of rows) {
+  for (const { line, cells: row } of rows) {
     const at = `line ${line}`;
-    if (cells.length !== HEADER.length) {
-      errors.push(`${at}: ${cells.length} cells, expected ${HEADER.length}`);
+    if (row.length !== HEADER.length) {
+      errors.push(`${at}: ${row.length} cells, expected ${HEADER.length}`);
       continue;
     }
-    const [wfCell, autoCell, meanCell] = cells;
+    const [wfCell, ...rest] = row;
+    const meanCell = rest[BRANCHES.length];
     const linked = filesOf(wfCell, dynamic);
     if (linked.error) {
       errors.push(`${at}: ${linked.error}`);
@@ -231,11 +285,15 @@ export function checkTable(md, files, opts = {}) {
         errors.push(`${at}: ${file} is no file under .github/workflows`);
         continue;
       }
-      const auto = isDynamic ? dynamic[file].auto : workflows[file]?.auto;
-      if (auto === undefined) errors.push(`${at}: WORKFLOWS has no entry for ${file}`);
-      else if (autoCell !== auto) errors.push(`${at}: "Automatic on" of ${file} must be: ${auto}`);
+      const entry = isDynamic ? dynamic[file] : workflows[file];
+      if (!entry) errors.push(`${at}: WORKFLOWS has no entry for ${file}`);
+      else {
+        BRANCHES.forEach((branch, i) => {
+          if (rest[i] !== entry[branch]) errors.push(`${at}: ${branch} of ${file} must be: ${entry[branch]}`);
+        });
+      }
       if (!isDynamic && isCanceller(files[file])) {
-        if (meanCell !== 'skipped') errors.push(`${at}: ${file} has only skipped jobs: skipped`);
+        if (meanCell !== NONE) errors.push(`${at}: ${file} has only skipped jobs: ${NONE}`);
         continue;
       }
       const m = measurements[file];
