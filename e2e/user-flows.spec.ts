@@ -11,7 +11,7 @@ test.beforeAll(async ({ request }) => {
 
 test.describe('Public Pages', () => {
   test('should load homepage', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     await expect(page.locator('body')).toBeVisible();
   });
@@ -23,7 +23,7 @@ test.describe('Public Pages', () => {
   });
 
   test('visual regression - homepage', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(1000);
 

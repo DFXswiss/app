@@ -148,69 +148,77 @@ describe('fit-screen', () => {
     expect(root.dataset.density).toBe('0');
   });
 
-  it('takes the compact step only for a screen that asks for it, and lets a low screen held across scroll', () => {
-    document.body.innerHTML = '<div id="root"></div>';
-    const root = document.getElementById('root') as HTMLElement;
-    box(root, { bottom: 300, right: 600 });
-    const overflow = { value: 900 };
-    size(root, { clientHeight: 300, clientWidth: 600, scrollWidth: 600, scrollHeight: () => overflow.value });
-    const window_ = { innerWidth: window.innerWidth, innerHeight: window.innerHeight };
-    const viewport = (width: number, height: number) => {
+  describe('a window too low for the compact step', () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    function windowSize(width: number, height: number): void {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
-    };
-    try {
-      // Without `compact` nothing beyond the densest step.
-      viewport(568, 300);
-      fitScreen(root);
-      expect(root.dataset.compact).toBeUndefined();
-      expect(root.dataset.scroll).toBeUndefined();
+    }
+    afterEach(() => windowSize(viewport.width, viewport.height));
 
-      // Held across below 320px and still too long: compact, then the content area scrolls.
-      fitScreen(root, true);
-      expect(root.dataset.compact).toBe('true');
+    function overflowing(): HTMLElement {
+      document.body.innerHTML = '<div id="root"></div>';
+      const root = document.getElementById('root') as HTMLElement;
+      box(root, { bottom: 200, right: 600 });
+      size(root, { clientHeight: 200, clientWidth: 600, scrollWidth: 600, scrollHeight: 400 });
+      return root;
+    }
+
+    it('scrolls the content area held across below 320px, on the compact step only', () => {
+      windowSize(667, 250);
+      const root = overflowing();
+      expect(fitScreen(root)).toBe(4);
       expect(root.dataset.scroll).toBe('true');
 
-      // Held upright: compact, never scrolling.
-      viewport(300, 568);
-      fitScreen(root, true);
-      expect(root.dataset.compact).toBe('true');
+      // Fitting again starts without scrolling: content that fits scrolls no more.
+      size(root, { scrollHeight: 200 });
+      expect(fitScreen(root)).toBe(0);
       expect(root.dataset.scroll).toBeUndefined();
+    });
 
-      // Held across at 320px or more: compact, never scrolling.
-      viewport(640, 320);
-      fitScreen(root, true);
-      expect(root.dataset.scroll).toBeUndefined();
+    it('never scrolls at 320px or more, nor upright', () => {
+      windowSize(568, 320);
+      const across = overflowing();
+      fitScreen(across);
+      expect(across.dataset.scroll).toBeUndefined();
 
-      // Fitting on the compact step: no scrolling.
-      viewport(568, 300);
-      size(root, { scrollHeight: () => (root.dataset.compact ? 300 : 900) });
-      fitScreen(root, true);
-      expect(root.dataset.compact).toBe('true');
-      expect(root.dataset.scroll).toBeUndefined();
-
-      // Fitting without it: neither mark stays.
-      overflow.value = 200;
-      size(root, { scrollHeight: () => overflow.value });
-      fitScreen(root, true);
-      expect(root.dataset.compact).toBeUndefined();
-      expect(root.dataset.scroll).toBeUndefined();
-    } finally {
-      viewport(window_.innerWidth, window_.innerHeight);
-    }
+      windowSize(250, 300);
+      const upright = overflowing();
+      fitScreen(upright);
+      expect(upright.dataset.scroll).toBeUndefined();
+    });
   });
 
-  it('marks a screen that asks for the compact step and reads the mark on a refit', async () => {
-    const view = render(<FitScreen main={<p>x</p>} actions={<button>go</button>} compact testId="compact" />);
-    const root = screen.getByTestId('compact');
-    expect(root).toHaveAttribute('data-allow-compact', 'true');
-    root.dataset.density = '2';
+  it('fits nothing after the screen is gone, also when the fonts are ready only then', async () => {
+    let fontsReady!: () => void;
+    const ready = new Promise<void>((resolve) => (fontsReady = resolve));
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { ready } });
+    const frames: FrameRequestCallback[] = [];
+    const raf = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => {
+      frames.push(run);
+      return frames.length;
+    });
+    // A browser may still run a frame it was asked for before the screen left.
+    const cancel = jest.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    const view = render(<FitScreen main={<p>late fonts</p>} actions={<button>go</button>} testId="late" />);
+    const root = screen.getByTestId('late');
     act(() => {
       window.dispatchEvent(new Event('resize'));
     });
-    await waitFor(() => expect(root.dataset.density).toBe('0'));
-    view.rerender(<FitScreen main={<p>x</p>} actions={<button>go</button>} testId="compact" />);
-    expect(root).not.toHaveAttribute('data-allow-compact');
+    expect(frames).toHaveLength(1);
+    view.unmount();
+    root.dataset.density = '3';
+    await act(async () => {
+      fontsReady();
+      await ready;
+    });
+    frames.forEach((run) => run(0));
+    // The fonts' promise came after the screen left: no further frame, and the late frame writes no fit.
+    expect(frames).toHaveLength(1);
+    expect(root.dataset.density).toBe('3');
+    raf.mockRestore();
+    cancel.mockRestore();
+    delete (document as unknown as { fonts?: unknown }).fonts;
   });
 
   it('lays out content, side and actions and fits again on resize, with and without ResizeObserver', async () => {
@@ -355,6 +363,41 @@ describe('trade parts', () => {
   it('falls back to the first option and stays text without a change handler', () => {
     render(<TradeUnit options={[BTC, ETH]} value="unknown" menuLabel="Choose" changeLabel={() => 'change'} />);
     expect(screen.getByRole('img', { name: 'Bitcoin' })).toBeInTheDocument();
+  });
+
+  it('places an open menu again from its field when the window changes', () => {
+    const innerHeight = window.innerHeight;
+    const { unmount } = render(
+      <TradeUnit
+        options={[BTC, ETH]}
+        value="Bitcoin/BTC"
+        onChange={jest.fn()}
+        menuLabel="Choose an asset"
+        changeLabel={(option) => `${option.name}, change`}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Bitcoin, change' }));
+    const menu = screen.getByRole('listbox', { name: 'Choose an asset' });
+    expect(menu).not.toHaveAttribute('data-up');
+
+    const rect = Element.prototype.getBoundingClientRect;
+    try {
+      // The field now ends close above the bottom of the window: no room below, the menu turns upwards.
+      Element.prototype.getBoundingClientRect = function () {
+        return { bottom: innerHeight - 10 } as DOMRect;
+      };
+      fireEvent(window, new Event('resize'));
+      expect(menu).toHaveAttribute('data-up', 'true');
+      // Room below again: it opens downwards.
+      Element.prototype.getBoundingClientRect = function () {
+        return { bottom: 40 } as DOMRect;
+      };
+      fireEvent(window, new Event('resize'));
+      expect(menu).not.toHaveAttribute('data-up');
+    } finally {
+      Element.prototype.getBoundingClientRect = rect;
+    }
+    unmount();
   });
 
   it('opens the menu of several units at the field, chooses one and closes on Escape or outside', () => {

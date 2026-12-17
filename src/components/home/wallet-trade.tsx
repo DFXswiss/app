@@ -2,7 +2,7 @@ import { Blockchain } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { lazy, Suspense, type JSX } from 'react';
 import { FeatureFlags } from '../../config/feature-flags';
-import { walletSellFlowOn } from './wallet-sell/wallet-sell-switch';
+import { walletSellFlowOn } from './wallet/passkey-sell-switch';
 
 // The DFX buy and sell forms on the passkey wallet's own pages /wallet/buy and /wallet/sell. They run on the DFX API
 // (the buy and sell exception of the wallet client rule, CONTRIBUTING.md), so they live outside the wallet folder:

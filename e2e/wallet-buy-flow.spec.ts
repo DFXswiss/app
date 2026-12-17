@@ -19,6 +19,9 @@ const SIZES: { width: number; height: number }[] = [
   { width: 375, height: 667 },
   { width: 390, height: 844 },
   { width: 430, height: 932 },
+  { width: 568, height: 320 },
+  { width: 640, height: 320 },
+  { width: 740, height: 320 },
   { width: 667, height: 375 },
   { width: 844, height: 390 },
   { width: 768, height: 1024 },
@@ -86,11 +89,11 @@ async function measure(page: Page): Promise<Fit> {
     const root = document.querySelector('.wtk-fit') as HTMLElement | null;
     const density = root?.dataset.density ?? '-';
     // The title bar keeps its distance from the top (no notch in the test): clamp(8px, 2.6dvh, 28px), 4px on the
-    // densest step, and its height clamp(44px, 6.5dvh, 60px).
+    // two densest steps, and its height clamp(44px, 6.5dvh, 60px).
     const bar = document.querySelector('main.passkey-fit-main > section > div:first-child');
     if (bar) {
       const box = bar.getBoundingClientRect();
-      const margin = density === '3' ? 4 : Math.min(28, Math.max(8, 0.026 * height));
+      const margin = density === '3' || density === '4' ? 4 : Math.min(28, Math.max(8, 0.026 * height));
       if (box.top < margin - 1) problems.push(`title bar at ${Math.round(box.top)}px, below its margin ${margin}px`);
       if (box.height < Math.min(60, Math.max(44, 0.065 * height)) - 1) problems.push(`title bar ${box.height}px high`);
     }
@@ -158,10 +161,77 @@ async function fitsEverywhere(page: Page, state: string): Promise<void> {
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await settle(page);
-  if (failures.length)
-    console.log(`::notice title=wallet buy fit::${failures.length} of ${SIZES.length} sizes overflow in ${state}`);
-  // Soft: a case goes on to its further states, so a run names every state and size that does not fit.
-  expect.soft(failures, `${state} must fit every size`).toEqual([]);
+  // Soft: a case goes on to its further states, so a run names every state and size that does not fit, and the
+  // message counts them (the counter-checks read that number).
+  expect
+    .soft(failures, `${state}: ${failures.length} of ${SIZES.length} sizes overflow; it must fit every size`)
+    .toEqual([]);
+}
+
+// Below a window 320px high held across the content area may scroll instead of cutting anything off. Checks that the
+// page itself does not scroll, that only the content area does, that nothing sticks out sideways or is cut off, and
+// that the primary action can be scrolled to and pressed.
+// Returns whether the content area scrolled.
+async function reachableBelow320(page: Page, state: string, size = { width: 667, height: 250 }): Promise<boolean> {
+  await page.setViewportSize(size);
+  await settle(page);
+  const scrolled = await page.evaluate(
+    () => (document.querySelector('.wtk-fit') as HTMLElement | null)?.dataset.scroll === 'true',
+  );
+  const problems = await page.evaluate(() => {
+    const found: string[] = [];
+    const page = document.scrollingElement as Element;
+    const { innerHeight: height, innerWidth: width } = window;
+    if (page.scrollHeight > height + 1) found.push(`page scrollHeight ${page.scrollHeight} > ${height}`);
+    if (page.scrollWidth > width + 1) found.push(`page scrollWidth ${page.scrollWidth} > ${width}`);
+    const root = document.querySelector('.wtk-fit') as HTMLElement | null;
+    const body = document.querySelector('.wtk-body') as HTMLElement | null;
+    if (!root || !body) return ['no screen'];
+    // The content area scrolls only on the compact step; on any other step it fits as it is.
+    if (root.dataset.scroll && root.dataset.density !== '4') found.push(`scrolls on density ${root.dataset.density}`);
+    if (!root.dataset.scroll && body.scrollHeight > body.clientHeight + 1) found.push('cut off without scrolling');
+    if (body.scrollWidth > body.clientWidth + 1) found.push('content area scrolls sideways');
+    document.querySelectorAll('*').forEach((element) => {
+      if (element === body) return;
+      const style = window.getComputedStyle(element);
+      const scrolls = /(auto|scroll)/.test(style.overflowY) || /(auto|scroll)/.test(style.overflowX);
+      if (scrolls && (element.scrollHeight > element.clientHeight + 1 || element.scrollWidth > element.clientWidth + 1))
+        found.push(`${element.tagName.toLowerCase()}.${element.className} scrolls`);
+    });
+    // Nothing reaches beyond the content area sideways or above it; below it, the content area scrolls.
+    const area = body.getBoundingClientRect();
+    body.querySelectorAll('*').forEach((element) => {
+      if (element.closest('.wtk-menu')) return;
+      const box = element.getBoundingClientRect();
+      if (box.width === 0 && box.height === 0) return;
+      if (box.right > Math.min(area.right, width) + 1 || box.left < area.left - 1 || box.top < area.top - 1)
+        found.push(`${element.tagName.toLowerCase()}.${element.className} sticks out`);
+      // Without scrolling, nothing may reach below the window either.
+      if (!root.dataset.scroll && box.bottom > height + 1)
+        found.push(`${element.tagName.toLowerCase()}.${element.className} below the window`);
+    });
+    document.querySelectorAll('[data-fit-text]').forEach((element) => {
+      const text = element as HTMLElement;
+      const value = text instanceof HTMLInputElement ? text.value : (text.textContent ?? '');
+      if (value && text.scrollWidth > text.clientWidth + 1) found.push(`${text.className} cut off`);
+    });
+    return found;
+  });
+  expect.soft(problems, `${state} at ${size.width}x${size.height}: ${problems.length} problems`).toEqual([]);
+  // The primary action: scrolled into view inside the content area, whole in the window, and it takes a press.
+  const action = page.locator('.wtk-actions .wtk-primary').first();
+  await action.scrollIntoViewIfNeeded();
+  const box = await action.boundingBox();
+  expect.soft(box, `${state}: the primary action has a box`).not.toBeNull();
+  if (box) {
+    expect
+      .soft(box.y >= -1 && box.y + box.height <= size.height + 1, `${state}: the primary action shows whole`)
+      .toBe(true);
+  }
+  await action.click({ trial: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settle(page);
+  return scrolled;
 }
 
 async function openForm(page: Page, scenario: BuyScenario, kycLevel?: number): Promise<void> {
@@ -175,11 +245,12 @@ async function quoted(page: Page): Promise<void> {
   await expect(page.getByTestId('wallet-buy-primary')).toBeEnabled();
 }
 
-async function openTransfer(page: Page): Promise<void> {
+async function openTransfer(page: Page, remittance = true): Promise<void> {
   await quoted(page);
   await page.getByTestId('wallet-buy-primary').click();
   await expect(page.getByTestId('wallet-buy-transfer')).toBeVisible();
-  await expect(page.getByTestId('wallet-buy-remittance')).toBeVisible();
+  await expect(page.getByTestId('wallet-buy-remittance')).toHaveCount(remittance ? 1 : 0);
+  await expect(page.getByTestId('wallet-buy-details')).toBeVisible();
 }
 
 test.describe('wallet buy flow: every step fits the screen without scrolling', () => {
@@ -231,10 +302,46 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     // An account that has not completed its verification (KYC level 10).
     await openForm(page, 'kyc', 10);
     await expect(page.getByTestId('wallet-buy-kyc')).toContainText('Verify identity', { timeout: 30_000 });
-    await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Verify identity');
+    // No way into the app's verification from the wallet (owner decision of 2026-12-17): the notice, the button off.
+    await expect(page.getByTestId('wallet-buy-kyc').getByRole('button')).toHaveCount(0);
+    await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
+    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    // The standard estimate with its rate and fees.
     await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0');
+    await expect(page.getByTestId('wallet-trade-rate')).toHaveText('1 BTC = 86 420.50 CHF');
     await shot(page, 'wallet-buy-kyc-390.png');
     await fitsEverywhere(page, 'kyc');
+  });
+
+  test('step 1 above the maximum', async ({ page }) => {
+    await openForm(page, 'max');
+    await expect(page.getByTestId('wallet-buy-limit')).toHaveText('Maximum amount: 50 000.00 CHF', {
+      timeout: 30_000,
+    });
+    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await shot(page, 'wallet-buy-max-390.png');
+    await fitsEverywhere(page, 'maximum');
+  });
+
+  test('step 1 with an amount the buy does not take', async ({ page }) => {
+    await openForm(page, 'ok');
+    await quoted(page);
+    await page.getByRole('textbox', { name: 'You spend' }).fill('1,000.50');
+    await expect(page.getByTestId('wallet-buy-limit')).toHaveText(
+      'Enter the amount without sign and thousands separator, with at most two decimals.',
+    );
+    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await shot(page, 'wallet-buy-invalid-390.png');
+    await fitsEverywhere(page, 'invalid amount');
+  });
+
+  test('step 1 when the DFX login expired', async ({ page }) => {
+    // A refused DFX login (401) ends the session of the app: the wallet locks and asks for the passkey again, before
+    // the buy could say anything (the buy's own notice stays for a refusal the app lets through).
+    await openForm(page, 'expired');
+    await expect(page.getByRole('heading', { name: 'Log in with your passkey' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('wallet-buy-form')).toHaveCount(0);
+    await shot(page, 'wallet-buy-expired-390.png');
   });
 
   test('step 1 when DFX cannot be reached', async ({ page }) => {
@@ -259,6 +366,8 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
 
     await page.getByRole('button', { name: 'QR Code' }).click();
     await expect(page.getByTestId('wallet-buy-qr')).toBeVisible();
+    // CHF: the Swiss QR bill's code is the API's SVG, shown as the image it is.
+    await expect(page.getByTestId('wallet-buy-qr').getByRole('img', { name: 'Swiss QR Bill' })).toBeVisible();
     await shot(page, 'wallet-buy-transfer-qr-390.png');
     await fitsEverywhere(page, 'transfer as QR code');
 
@@ -285,5 +394,93 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await expect(page.getByTestId('wallet-buy-transferred')).toHaveCount(0);
     await shot(page, 'wallet-buy-transfer-provisional-390.png');
     await fitsEverywhere(page, 'transfer provisional and unverified');
+  });
+
+  test('step 2 in EUR as a GiroCode', async ({ page }) => {
+    await openForm(page, 'ok');
+    await quoted(page);
+    await page.getByRole('button', { name: 'EUR', exact: true }).click();
+    await expect(page.getByTestId('wallet-trade-rate')).toHaveText('1 BTC = 92 150.00 EUR', { timeout: 30_000 });
+    await openTransfer(page);
+    await page.getByRole('button', { name: 'QR Code' }).click();
+    // EUR: the GiroCode text, drawn by the app as a QR code (no image of the API).
+    await expect(page.getByTestId('wallet-buy-qr').locator('svg')).toBeVisible();
+    await expect(page.getByTestId('wallet-buy-qr').getByRole('img', { name: 'Swiss QR Bill' })).toHaveCount(0);
+    await shot(page, 'wallet-buy-transfer-qr-eur-390.png');
+    await fitsEverywhere(page, 'transfer in EUR as QR code');
+  });
+
+  test('step 2 with the personal IBAN and its alternatives', async ({ page }) => {
+    await openForm(page, 'personal');
+    // A personal IBAN needs no remittance info: the transfer shows without it.
+    await openTransfer(page, false);
+    await expect(page.getByTestId('wallet-buy-bank')).toHaveText(/Bank Frick/);
+    await expect(page.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeVisible();
+    await shot(page, 'wallet-buy-transfer-personal-390.png');
+    await fitsEverywhere(page, 'transfer with personal IBAN');
+
+    // The legacy Yapeal IBAN: a new quote for that provider, checked before it shows.
+    await page.getByRole('button', { name: 'Show legacy Yapeal IBAN' }).click();
+    await expect(page.getByTestId('wallet-buy-iban')).toContainText('CH00 0000 0000 0000 0000 1', { timeout: 30_000 });
+    await expect(page.getByTestId('wallet-buy-bank')).toHaveCount(0);
+    await expect(page.getByTestId('wallet-buy-transferred')).toBeEnabled();
+    await shot(page, 'wallet-buy-transfer-yapeal-390.png');
+    await fitsEverywhere(page, 'transfer with legacy Yapeal IBAN');
+  });
+
+  test('step 2 when the confirmation fails', async ({ page }) => {
+    await openForm(page, 'confirm-error');
+    await openTransfer(page);
+    await page.getByTestId('wallet-buy-transferred').click();
+    await expect(page.getByTestId('wallet-buy-confirm-error')).toHaveText('Internal server error');
+    await expect(page.getByTestId('wallet-buy-transferred')).toBeEnabled();
+    await shot(page, 'wallet-buy-confirm-error-390.png');
+    await fitsEverywhere(page, 'confirmation failed');
+  });
+
+  test('a purchase confirmed before', async ({ page }) => {
+    await openForm(page, 'earlier');
+    await openTransfer(page);
+    await page.getByTestId('wallet-buy-transferred').click();
+    await expect(page.getByText('Purchase confirmed before')).toBeVisible();
+    await expect(page.getByText('Waiting for the payment')).toHaveCount(0);
+    await shot(page, 'wallet-buy-done-earlier-390.png');
+    await fitsEverywhere(page, 'confirmed before');
+  });
+
+  test('an offer that is no longer valid', async ({ page }) => {
+    await openForm(page, 'dead');
+    await openTransfer(page);
+    await page.getByTestId('wallet-buy-transferred').click();
+    await expect(page.getByTestId('wallet-buy-dead')).toContainText('do not transfer it again');
+    await expect(page.getByTestId('wallet-buy-transferred')).toHaveCount(0);
+    await shot(page, 'wallet-buy-dead-390.png');
+    await fitsEverywhere(page, 'offer no longer valid');
+    await page.getByTestId('wallet-buy-new-offer').click();
+    await expect(page.getByTestId('wallet-buy-form')).toBeVisible();
+  });
+});
+
+test.describe('wallet buy flow: below a window 320px high held across', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+  test.describe.configure({ timeout: 120_000 });
+
+  // 667x250 and 568x300: not even the compact step fits; the content area scrolls, nothing is cut off, and the
+  // primary action is reachable and takes a press.
+  test('the content area scrolls instead of cutting anything off', async ({ page }) => {
+    await openForm(page, 'ok');
+    await quoted(page);
+    const scrolled: string[] = [];
+    if (await reachableBelow320(page, 'form')) scrolled.push('form');
+    await page.getByRole('button', { name: /Exchange rate/ }).click();
+    if (await reachableBelow320(page, 'form with fees')) scrolled.push('form with fees');
+    if (await reachableBelow320(page, 'form with fees', { width: 568, height: 300 })) scrolled.push('fees 568x300');
+    await page.getByRole('button', { name: /Exchange rate/ }).click();
+    await openTransfer(page);
+    if (await reachableBelow320(page, 'transfer')) scrolled.push('transfer');
+    await page.getByRole('button', { name: 'QR Code' }).click();
+    if (await reachableBelow320(page, 'transfer as QR code')) scrolled.push('transfer as QR code');
+    // At least one of these states really needs the scrolling content area, so the case proves it, not only fits.
+    expect(scrolled.length, `states that scrolled: ${scrolled.join(', ')}`).toBeGreaterThan(0);
   });
 });

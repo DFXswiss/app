@@ -295,7 +295,7 @@ test.describe('wallet sell: an amount above the wallet balance', () => {
   }
 });
 
-// The runtime switch-off of walletSellFlow (src/components/home/wallet-sell/wallet-sell-switch.ts), before the page loads.
+// The runtime switch-off of walletSellFlow (src/components/home/wallet/passkey-sell-switch.ts), before the page loads.
 async function switchSellFlowOff(page: Page): Promise<void> {
   await page.addInitScript(() => {
     (window as unknown as { __dfxWalletSellFlowOff?: boolean }).__dfxWalletSellFlowOff = true;

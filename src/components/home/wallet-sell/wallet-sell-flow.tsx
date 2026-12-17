@@ -161,7 +161,6 @@ function LoadFailed({ onRetry }: { onRetry: () => void }): JSX.Element {
   const { translate } = useSettingsContext();
   return (
     <FitScreen
-      compact
       testId="wallet-sell-load-failed"
       main={
         <TradeNotice tone="danger" testId="wallet-sell-lists-error">
@@ -302,7 +301,6 @@ function SellForm({
   return (
     <>
       <FitScreen
-        compact
         testId="wallet-sell-form"
         main={
           <>
@@ -367,10 +365,8 @@ function SellForm({
                 />
               ) : null}
             </AmountCard>
-          </>
-        }
-        side={
-          <>
+            {/* The payout account closes the left column: held across, the right one keeps its room for the rate
+                with its open fee details and the button. Upright the order is the same. */}
             {noAccount ? null : (
               <AccountRow
                 accounts={quote.accounts as BankAccount[]}
@@ -379,6 +375,10 @@ function SellForm({
                 onAdd={() => setAdding(true)}
               />
             )}
+          </>
+        }
+        side={
+          <>
             {likelyReturn ? (
               <TradeNotice tone="danger" testId="wallet-sell-address-check">
                 <span>{s(SELL_ADDRESS_CHECK_WARNING)}</span>
@@ -617,7 +617,6 @@ function SellReview({
 
   return (
     <FitScreen
-      compact
       testId="wallet-sell-review"
       main={
         <>
@@ -718,7 +717,6 @@ function SellKept({ kept, payment }: { kept: KeptSellPayment; payment: SellPayme
   const { translate } = useSettingsContext();
   return (
     <FitScreen
-      compact
       testId="sell-kept-payment"
       main={
         <TradeNotice tone="danger" title={translate('screens/home', paymentFailure(kept.failure).text)}>
@@ -792,7 +790,6 @@ function SellDone({
 
   return (
     <FitScreen
-      compact
       testId="wallet-sell-done"
       main={
         <div className="wtk-done" role="status">
@@ -809,7 +806,7 @@ function SellDone({
             <i className="wtk-status-dot" aria-hidden="true" />
             {s('Payout in preparation')}
           </span>
-          <p className="wtk-done-text">
+          <p className="wtk-done-text wsf-done-text">
             {s('Your {{amount}} {{asset}} go to DFX. As soon as they have arrived, we pay out to {{account}}.', {
               amount: cryptoAmount(order.amount),
               asset: order.asset.name,

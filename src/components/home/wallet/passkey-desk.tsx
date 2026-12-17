@@ -5,7 +5,7 @@ import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformRep
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject, type JSX } from 'react';
 import { useLocation } from 'react-router-dom';
 import { FeatureFlags } from '../../../config/feature-flags';
-import { walletSellFlowOn } from '../wallet-sell/wallet-sell-switch';
+import { walletSellFlowOn } from './passkey-sell-switch';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyAssetList, { type AssetAddresses } from './passkey-asset-list';

@@ -17,8 +17,92 @@ const LOGIN_TEXT =
 
 export const BTC_REGTEST = { ...BTC, id: 334, uniqueName: 'BitcoinRegtest/BTC', blockchain: 'BitcoinRegtest' };
 
-// What the quote answers: an offer, the amount below the minimum, a verification first, DFX unreachable, or no answer.
-export type BuyScenario = 'ok' | 'min' | 'kyc' | 'dfx' | 'loading' | 'provisional';
+// What the quote answers: an offer, the amount below the minimum or above the maximum, a verification first, DFX
+// unreachable, no answer, a provisional approval, a refused login, or an offer whose confirmation fails
+// (`confirm-error`), was confirmed before (`earlier`) or is no longer valid (`dead`); `personal` is a verified account
+// with its Yapeal IBAN, which gets Bank Frick by default and may switch back.
+export type BuyScenario =
+  | 'ok'
+  | 'min'
+  | 'max'
+  | 'kyc'
+  | 'dfx'
+  | 'loading'
+  | 'provisional'
+  | 'expired'
+  | 'confirm-error'
+  | 'earlier'
+  | 'dead'
+  | 'personal';
+
+// The encoder react-qr-code draws with (a dev dependency of the app).
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const encodeQr = require('qr.js') as (text: string, options: { errorCorrectLevel: number }) => { modules: boolean[][] };
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const QR_LEVEL = require('qr.js/lib/ErrorCorrectLevel') as { M: number };
+
+// The Swiss payment part's QR code as the DFX API sends it for CHF: an SVG of the code of the SPC text with the Swiss
+// cross in its middle (7 of 46 mm, as the standard of the QR bill says).
+export function swissQrSvg(payload: string): string {
+  const modules = encodeQr(payload, { errorCorrectLevel: QR_LEVEL.M }).modules;
+  const size = modules.length;
+  const dark: string[] = [];
+  modules.forEach((row, y) => row.forEach((on, x) => on && dark.push(`M${x} ${y}h1v1h-1z`)));
+  const cross = (size * 7) / 46;
+  const at = (size - cross) / 2;
+  const unit = cross / 32;
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges">`,
+    `<rect width="${size}" height="${size}" fill="#fff"/>`,
+    `<path fill="#000" d="${dark.join('')}"/>`,
+    `<rect x="${at}" y="${at}" width="${cross}" height="${cross}" fill="#fff"/>`,
+    `<rect x="${at + 2 * unit}" y="${at + 2 * unit}" width="${cross - 4 * unit}" height="${cross - 4 * unit}" fill="#000"/>`,
+    `<rect x="${at + 13 * unit}" y="${at + 7 * unit}" width="${6 * unit}" height="${18 * unit}" fill="#fff"/>`,
+    `<rect x="${at + 7 * unit}" y="${at + 13 * unit}" width="${18 * unit}" height="${6 * unit}" fill="#fff"/>`,
+    '</svg>',
+  ].join('');
+}
+
+// The payment text of a quote: the Swiss QR bill's SPC text for CHF, the GiroCode (EPC) for EUR.
+function paymentText(amount: number, currency: 'CHF' | 'EUR', iban: string, remittance: string): string {
+  const value = amount.toFixed(2);
+  if (currency === 'EUR') {
+    return ['BCD', '002', '1', 'SCT', 'XXXXLI22', 'DFX AG', iban, `EUR${value}`, '', '', remittance].join('\n');
+  }
+  return [
+    'SPC',
+    '0200',
+    '1',
+    iban,
+    'S',
+    'DFX AG',
+    'Bahnhofstrasse',
+    '7',
+    '6300',
+    'Zug',
+    'CH',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    value,
+    'CHF',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    'NON',
+    '',
+    remittance,
+    'EPD',
+  ].join('\n');
+}
 
 function unsignedToken(address: string): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -48,6 +132,17 @@ function dfxUser(address: string, kycLevel: number): Record<string, unknown> {
   };
 }
 
+// The account's existing Yapeal IBAN of the `personal` scenario, a placeholder of zeros.
+const YAPEAL_ROW = {
+  id: 1,
+  iban: 'CH0000000000000000001',
+  currency: 'CHF',
+  bank: 'Yapeal',
+  active: true,
+  acceptsPayments: true,
+  status: 'Active',
+};
+
 const FEES = { rate: 0.0099, fixed: 0, min: 0, dfx: 0.99, bank: 0, network: 0.45, total: 1.44, platform: 0 };
 
 // A buy quote of `amount` in `currency` for regtest BTC, its bank details placeholders of zeros.
@@ -55,6 +150,9 @@ export function buyQuote(amount: number, currency: 'CHF' | 'EUR', overrides: Rec
   const fiat = currency === 'CHF' ? CHF : EUR;
   const exchangeRate = currency === 'CHF' ? 86420.5 : 92150;
   const estimatedAmount = Math.max(amount - FEES.total, 0) / exchangeRate;
+  const iban =
+    (overrides.iban as string | undefined) ?? (currency === 'CHF' ? 'CH0000000000000000000' : 'LI0000000000000000000');
+  const text = paymentText(amount, currency, iban, '8A6F-2C1D-94B7');
   return {
     id: 4711,
     uid: 'Q0000000000000000',
@@ -66,7 +164,7 @@ export function buyQuote(amount: number, currency: 'CHF' | 'EUR', overrides: Rec
     zip: '6300',
     city: 'Zug',
     country: 'Switzerland',
-    iban: currency === 'CHF' ? 'CH0000000000000000000' : 'LI0000000000000000000',
+    iban,
     bic: currency === 'CHF' ? 'XXXXCHZZ' : 'XXXXLI22',
     sepaInstant: false,
     remittanceInfo: '8A6F-2C1D-94B7',
@@ -84,8 +182,8 @@ export function buyQuote(amount: number, currency: 'CHF' | 'EUR', overrides: Rec
     exactPrice: true,
     estimatedAmount: Number(estimatedAmount.toFixed(8)),
     asset: BTC_REGTEST,
-    paymentRequest:
-      'SPC\n0200\n1\nCH0000000000000000000\nS\nDFX AG\nBahnhofstrasse\n7\n6300\nZug\nCH\n\n\n\n\n\n\n\n100.00\nCHF\n\n\n\n\n\n\n\nNON\n\n8A6F-2C1D-94B7\nEPD',
+    // CHF: the Swiss QR bill's code as an SVG; EUR: the GiroCode text the app draws itself.
+    paymentRequest: currency === 'CHF' ? swissQrSvg(text) : text,
     isValid: true,
     ...overrides,
   };
@@ -120,16 +218,39 @@ export async function installBuyRoutes(
     if (method === 'GET' && path === '/v1/asset') return fulfillJson(route, [BTC_REGTEST]);
     if (method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
     if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
-    if (method === 'GET' && path === '/v1/buy/personalIban') return fulfillJson(route, []);
+    if (method === 'GET' && path === '/v1/buy/personalIban') {
+      return fulfillJson(route, scenario === 'personal' ? [YAPEAL_ROW] : []);
+    }
     if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
     if (method === 'PUT' && path === '/v1/buy/paymentInfos') {
-      const body = (request.postDataJSON() ?? {}) as { amount?: number; currency?: { name?: string } };
+      const body = (request.postDataJSON() ?? {}) as {
+        amount?: number;
+        currency?: { name?: string };
+        personalIbanProvider?: string;
+      };
       const currency = body.currency?.name === 'EUR' ? 'EUR' : 'CHF';
       const amount = body.amount ?? 100;
       if (scenario === 'loading') return; // never answered: the offer keeps loading
       if (scenario === 'dfx') return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
+      if (scenario === 'expired') return fulfillJson(route, { statusCode: 401, message: 'Unauthorized' }, 401);
       if (scenario === 'min')
         return fulfillJson(route, buyQuote(amount, currency, { error: 'AmountTooLow', isValid: false }));
+      if (scenario === 'max')
+        return fulfillJson(route, buyQuote(amount, currency, { error: 'AmountTooHigh', isValid: false }));
+      if (scenario === 'personal') {
+        // Bank Frick when the wallet asks for it, the account's Yapeal IBAN otherwise; both placeholders of zeros.
+        const frick = body.personalIbanProvider === 'Frick';
+        return fulfillJson(
+          route,
+          buyQuote(amount, currency, {
+            isPersonalIban: true,
+            bank: frick ? 'Bank Frick' : 'Yapeal',
+            iban: frick ? 'LI0000000000000000000' : YAPEAL_ROW.iban,
+            bic: frick ? 'XXXXLI22' : 'XXXXCHZZ',
+            remittanceInfo: undefined,
+          }),
+        );
+      }
       if (scenario === 'kyc')
         return fulfillJson(route, buyQuote(amount, currency, { error: 'KycRequired', isValid: false }));
       if (scenario === 'provisional')
@@ -149,6 +270,15 @@ export async function installBuyRoutes(
       });
     }
     if (method === 'PUT' && /^\/v1\/buy\/paymentInfos\/\d+\/confirm$/.test(path)) {
+      if (scenario === 'confirm-error') {
+        return fulfillJson(route, { statusCode: 500, message: 'Internal server error' }, 500);
+      }
+      if (scenario === 'earlier') {
+        return fulfillJson(route, { statusCode: 409, message: 'Transaction request is already confirmed' }, 409);
+      }
+      if (scenario === 'dead') {
+        return fulfillJson(route, { statusCode: 409, message: 'Transaction request is deactivated' }, 409);
+      }
       return route.fulfill({ status: 200, contentType: 'application/json', body: '' });
     }
     unexpected.push(`${method} ${path}`);

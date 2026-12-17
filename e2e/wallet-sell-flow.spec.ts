@@ -1,34 +1,35 @@
 import { expect, test, type Page } from './visual/fixtures';
-import { counterChecks, fitsEverywhere, settle, type TradeFitOptions } from './helpers/trade-fit';
+import { counterChecks, fitsEverywhere, reachableBelow320, settle, type TradeFitOptions } from './helpers/trade-fit';
 import { openWalletSell, SELL_PAYABLE, type SellScenario } from './helpers/wallet-sell-fixtures';
 import type { DeskRouteOptions } from './helpers/passkey-wallet';
 
 /**
  * The passkey wallet's own sale on /wallet/sell (switch walletSellFlow): the amount, the review and the confirmation.
  * Every screen fits the display in every state, also with the fee details and the account menu open: nothing scrolls,
- * nothing sticks out, no amount is cut off. Only a phone held across lower than 320px may let the content area scroll,
- * and even then nothing is cut off (e2e/helpers/trade-fit.ts). The DFX API is answered by the synthetic fixtures of
- * helpers/wallet-sell-fixtures.ts, wallet-api by the fixture wallet of helpers/passkey-wallet.ts.
+ * nothing sticks out, no amount is cut off. Only below a window 320px high held across the content area may scroll,
+ * nothing is cut off and the main button can be reached (e2e/helpers/trade-fit.ts, measured as the buy measures). The
+ * DFX API is answered by the synthetic fixtures of helpers/wallet-sell-fixtures.ts, wallet-api by the fixture wallet of
+ * helpers/passkey-wallet.ts.
  *
- * Counter-checks: with WALLET_SELL_FIT_OFF=1 every screen is held at its loosest step (densification and compact step
- * switched off), and the fit check must then fail for the states that only fit dense; with WALLET_SELL_TOP_OFF=1 the
- * space above the title bar is taken away, and the check that the title bar keeps its margin must fail. The figures of
- * both are in the pull request that added this spec. A run without either variable is the gate.
+ * Counter-checks: with WALLET_SELL_FIT_OFF=1 every screen is held at its loosest step (densification switched off),
+ * and the fit check must then fail for the states that only fit dense; with WALLET_SELL_TOP_OFF=1 the space above the
+ * title bar is taken away, and the check that the title bar keeps its margin must fail. The figures of both are in the
+ * pull request that added this spec. A run without either variable is the gate.
  */
 
 const FIT: TradeFitOptions = {
+  // The sizes of e2e/wallet-buy-flow.spec.ts: three of them a phone held across in a window 320px high.
   sizes: [
     { width: 320, height: 568 },
     { width: 360, height: 640 },
     { width: 375, height: 667 },
     { width: 390, height: 844 },
     { width: 430, height: 932 },
-    { width: 667, height: 375 },
-    { width: 844, height: 390 },
     { width: 568, height: 320 },
     { width: 640, height: 320 },
     { width: 740, height: 320 },
-    { width: 640, height: 280 },
+    { width: 667, height: 375 },
+    { width: 844, height: 390 },
     { width: 768, height: 1024 },
     { width: 1280, height: 720 },
     { width: 1440, height: 900 },
@@ -73,8 +74,7 @@ async function openReview(page: Page): Promise<void> {
 
 // The open account menu lies whole inside the window, also where it turns upwards.
 async function menuInside(page: Page): Promise<void> {
-  // Below 320px of height a phone held across lets the content area scroll, the menu with it.
-  for (const size of FIT.sizes.filter((item) => item.height >= 320)) {
+  for (const size of FIT.sizes) {
     await page.setViewportSize(size);
     await settle(page);
     const box = await page.getByRole('listbox', { name: 'Payout account' }).boundingBox();
@@ -254,5 +254,30 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
     await expect(page.getByTestId('sell-kept-order')).toContainText('0.0005 BTC');
     await shot(page, 'wallet-sell-kept-390.png');
     await fits(page, 'kept');
+  });
+});
+
+test.describe('wallet sell flow: below a window 320px high held across', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+  test.describe.configure({ timeout: 180_000 });
+
+  // 667x250 and 568x300: not even the compact step fits; the content area scrolls, nothing is cut off, and the
+  // primary action is reachable and takes a press.
+  test('the content area scrolls instead of cutting anything off', async ({ page }) => {
+    await openForm(page, 'ok');
+    await quoted(page);
+    const scrolled: string[] = [];
+    if (await reachableBelow320(page, 'form')) scrolled.push('form');
+    await page.getByRole('button', { name: /Exchange rate/ }).click();
+    if (await reachableBelow320(page, 'form with fees')) scrolled.push('form with fees');
+    if (await reachableBelow320(page, 'form with fees', { width: 568, height: 300 })) scrolled.push('fees 568x300');
+    await page.getByRole('button', { name: /Exchange rate/ }).click();
+    await openReview(page);
+    if (await reachableBelow320(page, 'review')) scrolled.push('review');
+    await page.getByTestId('wallet-sell-confirm').click();
+    await expect(page.getByTestId('wallet-sell-done')).toBeVisible({ timeout: 60_000 });
+    if (await reachableBelow320(page, 'done')) scrolled.push('done');
+    // At least one of these states really needs the scrolling content area, so the case proves it, not only fits.
+    expect(scrolled.length, `states that scrolled: ${scrolled.join(', ')}`).toBeGreaterThan(0);
   });
 });

@@ -69,13 +69,23 @@ export function useMenuDismiss(
   }, [open]);
 }
 
-// An open menu turns upwards where the window has no room below it, and puts the focus on its chosen entry.
+// An open menu turns upwards where the window has no room below it, and puts the focus on its chosen entry. When the
+// window changes while it is open (a phone turned), it is placed again from its field, the `.wtk-anchor` the CSS places
+// it at: below it where the window has room for it there (6px gap, 8px margin, as the CSS), else above it.
 export function useMenuPlacement(menu: RefObject<HTMLElement | null>, chosen: string): boolean {
   const [up, setUp] = useState(false);
   useLayoutEffect(() => {
     const element = menu.current as HTMLElement;
     if (element.getBoundingClientRect().bottom > window.innerHeight - 8) setUp(true);
     (element.querySelector(chosen) as HTMLElement | null)?.focus();
+    const place = () => {
+      const field = (
+        (element.offsetParent as HTMLElement | null) ?? (element.parentElement as HTMLElement)
+      ).getBoundingClientRect();
+      setUp(field.bottom + 6 + element.offsetHeight > window.innerHeight - 8);
+    };
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
   }, []);
   return up;
 }

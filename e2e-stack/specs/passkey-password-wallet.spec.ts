@@ -94,6 +94,7 @@ import {
   walletApiFeatureOn,
   WRONG_PASSWORD,
 } from './fixtures/password-wallet';
+import { walletBuyCases } from './fixtures/wallet-buy';
 import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
@@ -307,6 +308,28 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await submitPassword(page, PASSWORD);
     await expect(step.getByText(RATE_LIMITED)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+  });
+
+  // A password account buys like a PRF account (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): the
+  // wallet's bank purchase with the same cases (walletBuyCases of fixtures/wallet-buy.ts, the PRF session in
+  // passkey-wallet.spec.ts); the reload after the account was made ready opens it with the password.
+  test('the wallet buy with a password session: verification, currencies, fees, QR codes and the confirmation', async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    if (!(await passwordWalletOn(page))) return;
+    await registerPasswordWallet(page, 'E2E password buy', { keepUnlocked: false });
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await walletBuyCases(page, {
+      address,
+      openReceive: () => page.getByRole('button', { name: 'Receive', exact: true }).click(),
+      reopen: async () => {
+        await page.reload();
+        await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+        await loginWithPassword(page, PASSWORD);
+      },
+    });
   });
 
   test('Keep the wallet unlocked on this device: no password at the next sign-in, the settings say until when, Ask for the password ends it, and it ends after its 7 days', async ({

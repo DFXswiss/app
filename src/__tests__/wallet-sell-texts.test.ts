@@ -6,7 +6,7 @@ jest.mock('@dfx.swiss/react', () => ({
 
 import { FeatureFlags } from '../config/feature-flags';
 import { defaultBankAccount } from '../util/bank-account-choice';
-import { walletSellFlowOn } from '../components/home/wallet-sell/wallet-sell-switch';
+import { walletSellFlowOn } from '../components/home/wallet/passkey-sell-switch';
 import {
   amountInput,
   BTC_DECIMALS,

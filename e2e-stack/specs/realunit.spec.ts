@@ -37,6 +37,7 @@ import {
   withDb,
 } from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 
 /** Routes owned by this lane's RealUnit half (17 paths). */
 const REALUNIT_ROUTES = [
@@ -184,10 +185,10 @@ test.describe('RealUnit area', () => {
       await page.waitForLoadState('networkidle');
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `User must be redirected away from ${target}`,
+          message: `User must be sent through the root from ${target}`,
           timeout: 15000,
         })
-        .not.toBe(normPath(target));
+        .toBe(testSwitch('rootLoginRedirect') ? '/account' : '/');
     }
   });
 
@@ -712,10 +713,10 @@ test.describe('RealUnit area', () => {
       await page.waitForLoadState('networkidle');
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `Marketing must be redirected away from ${target}`,
+          message: `Marketing must be sent through the root from ${target}`,
           timeout: 15000,
         })
-        .not.toBe(normPath(target));
+        .toBe(testSwitch('rootLoginRedirect') ? '/account' : '/');
     }
   });
 

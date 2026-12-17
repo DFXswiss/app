@@ -160,7 +160,8 @@ main.passkey-fit-main {
   font-family: var(--passkey-font);
 }
 
-main.passkey-fit-main:has(.wtk-fit[data-density='3']) {
+main.passkey-fit-main:has(.wtk-fit[data-density='3']),
+main.passkey-fit-main:has(.wtk-fit[data-density='4']) {
   padding-top: calc(env(safe-area-inset-top, 0px) + 4px);
 }
 

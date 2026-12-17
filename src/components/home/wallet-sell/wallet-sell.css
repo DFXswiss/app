@@ -19,9 +19,18 @@
     cursor: pointer;
   }
 
-  .wtk-fit[data-density='3'] .wsf-account,
-  .wtk-fit[data-compact] .wsf-account {
+  .wtk-fit[data-density='3'] .wsf-account {
     padding: 6px 12px;
+  }
+
+  /* The kit's step 4 (fit-screen.tsx) for the parts only the sale has: the payout row and the balance line take the
+     tight spacing of the kit's cards on that step, so the form with its open fee details fits 320x568. */
+  .wtk-fit[data-density='4'] .wsf-account {
+    padding: 3px 12px;
+  }
+
+  .wtk-fit[data-density='4'] .wsf-hint-line {
+    line-height: 16px;
   }
 
   .wsf-bank {
@@ -59,7 +68,7 @@
   /* On the densest steps the row drops its label. Where the row has no room for the whole IBAN, the flow shows it as
      country, check digits and its last four characters (AccountRow). */
   .wtk-fit[data-density='3'] .wsf-account-key,
-  .wtk-fit[data-compact] .wsf-account-key {
+  .wtk-fit[data-density='4'] .wsf-account-key {
     display: none;
   }
 
@@ -85,8 +94,17 @@
     color: #65728a;
   }
 
-  /* Beside the kit's centred small print, which is not layered yet. */
-  .wsf-left {
-    text-align: left !important;
+  /* The sale's confirmation says more than the purchase's (where the coins go, the payout account, the e-mail): on the
+     kit's step 4 of a phone held across its sentence takes the size of the kit's small text, so it fits 568x320. */
+  @media (max-height: 500px) and (min-aspect-ratio: 4/3) {
+    .wtk-fit[data-density='4'] .wsf-done-text {
+      font-size: 13px;
+      line-height: 1.35;
+    }
+  }
+
+  /* Beside the kit's centred small print. */
+  .wtk-micro.wsf-left {
+    text-align: left;
   }
 }
