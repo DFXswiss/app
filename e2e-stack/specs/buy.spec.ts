@@ -1293,13 +1293,13 @@ test.describe('Buy flow', () => {
     const user = await createUser({ tag: 'buy-piban-unflagged', kycLevel: 50, completePersonalData: true });
     await queryRows(`UPDATE user_data SET "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
     const fiats = await apiGet<(ApiFiat & { personalIbanAvailable?: unknown })[]>('fiat');
-    // scripts/up.sh offers GBP for buying, a currency without a personal IBAN.
+    // scripts/up.sh offers AED on the buy screen, a priced currency without a personal IBAN.
     const unflagged = required(
-      fiats.find((fiat) => fiat.name === 'GBP'),
-      'GBP in GET /fiat',
+      fiats.find((fiat) => fiat.name === 'AED'),
+      'AED in GET /fiat',
     );
-    expect(unflagged.sellable, 'GET /fiat offers GBP for buying').toBe(true);
-    expect(unflagged.personalIbanAvailable, 'GET /fiat offers no personal IBAN for GBP').toBe(false);
+    expect(unflagged.sellable, 'GET /fiat offers AED on the buy screen').toBe(true);
+    expect(unflagged.personalIbanAvailable, 'GET /fiat offers no personal IBAN for AED').toBe(false);
     const requests = recordQuoteRequests(page);
 
     await openScreen(page, '/buy', user.jwt);
