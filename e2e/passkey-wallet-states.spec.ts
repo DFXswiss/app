@@ -3034,6 +3034,15 @@ async function installReferral(page: Page, fixture: ReferralFixture = {}): Promi
     if (method === 'POST' && path === '/v1/recommendation') {
       return fulfillJson(route, { statusCode: 400, message: 'Trade history required', error: 'Bad Request' }, 400);
     }
+    // What the app's DFX contexts load after every sign-in, as installDfxLink answers it. The asset context of
+    // @dfx.swiss/react catches no failure of its load, so a refused GET /v1/asset would end as an uncaught error.
+    if (method === 'GET' && path === '/v1/asset') {
+      return fulfillJson(route, [
+        { ...BTC, id: 334, uniqueName: 'BitcoinRegtest/BTC', blockchain: 'BitcoinRegtest', buyable: false },
+      ]);
+    }
+    if (method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
+    if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
     if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
     return fulfillJson(route, { statusCode: 404, message: 'No fixture' }, 404);
   });

@@ -250,8 +250,9 @@ export default function WalletReferral(): JSX.Element {
   const { referral, level50 } = state;
   const code = referral?.code;
 
-  // Not verified yet (no ref code and below KYC level 50, the conditions of the account page): only the hint. The
-  // KYC of the wallet has no page of its own on this branch, and the wallet leads nowhere into the main app.
+  // Not verified yet (no ref code and below KYC level 50, the conditions of the account page): only the hint. It offers
+  // no way to the KYC: the wallet leads nowhere into the main app, and a way to a KYC page of the wallet itself is
+  // added together with that page.
   if (!code && !level50) {
     return (
       <div className="px-4">

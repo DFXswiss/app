@@ -6,10 +6,10 @@
  *
  * What the tests plant: the starting state of the wallet's own DFX account after its first sign-in, and nothing of the
  * outcome. First a verified account (KYC level 50, a trade approval and a ref code, no trade volume), then a recommender
- * (with trade volume), written into user_data and "user" as fixtures/invitation.ts writes a referrer (no public route sets them).
- * A pending request is
- * made the way a customer makes it: another account's KYC step Recommendation receives the wallet's ref code through
- * PUT /v2/kyc/data/recommendation/:id (the step itself is created by SQL, as in compliance.spec.ts). The visitor's
+ * (with trade volume), written into user_data and "user" as fixtures/invitation.ts writes a referrer (no public route
+ * sets them). A pending request is made the way a customer makes it: another account's KYC step Recommendation receives
+ * the wallet's ref code through PUT /v2/kyc/data/recommendation/:id (the step itself is created by SQL, as in
+ * compliance.spec.ts). The visitor's
  * actions (opening the page from the settings, the DFX sign-in, the stats, copying the referral link and an invitation
  * code, Confirm, Reject, Create Invitation without and with an e-mail address, and the refusal of an account without
  * trade history) run through the screen, and their outcome is read on the screen, in the clipboard, in the DFX API's
