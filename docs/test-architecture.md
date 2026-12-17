@@ -271,8 +271,10 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   grants the RealUnit role its areas: there the RealUnit role stays on every RealUnit route, sees the menu entry,
   deactivates a quote without seeing `Confirm Payment Received` and approves a pending relation without seeing
   `Award manual prize`, which Compliance sees, and the staff sign-in opens `/realunit` for it. The denial runs against
-  the real answers too: a plain User is sent through the root from every RealUnit route, Support from the routes
-  outside the quotes and Marketing from the quotes. The service switch `realUnitStaffRoleAccess` is a deploy-time
+  the real answers too: a plain User is sent through the root from every RealUnit route and has no RealUnit menu
+  entry, Support is sent away from the routes outside the quotes and Marketing from the quotes. A Compliance account
+  outside the seeded clearance list, whose dashboard the API holds back only for the staff KYC clearance
+  (`missingPrerequisite: StaffKyc`), keeps the menu entry and is led from `/realunit` to `/staff-kyc-required`. The service switch `realUnitStaffRoleAccess` is a deploy-time
   setting of the API and stays on in the e2e API, and no case replaces its answers, so a green run does not prove how
   the app treats the RealUnit role when the API does not grant it its areas (sent away from every RealUnit route, no
   menu entry, the staff sign-in through the root), nor the API's answers to that role with the switch off (its `403` on

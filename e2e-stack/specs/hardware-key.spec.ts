@@ -1608,8 +1608,8 @@ test.describe('Staff hardware-key login', () => {
   test.describe('first YubiKey of every staff role', () => {
     // the first page of each role after the proof from the home page (STAFF_HOME in src/screens/hardware-key.screen.tsx;
     // SuperAdmin and the RealUnit role have none there and land on the RealUnit dashboard, which the e2e API grants both
-    // in their capabilities of GET /v2/user; without them the case "/hardware-key sends the RealUnit role through the
-    // root when the API withholds the dashboard" above)
+    // in their capabilities of GET /v2/user; the landing of a role the API does not grant it is listed as unproven in
+    // docs/test-architecture.md, because the e2e API keeps its deploy-time switch realUnitStaffRoleAccess on)
     const ROLES: { role: string; helper: HardwareKeyStaffWallet; webAuthn: HardwareKeyStaffWallet; home: string }[] = [
       { role: 'Admin', helper: 20, webAuthn: 26, home: '/sitemap' },
       { role: 'SuperAdmin', helper: 21, webAuthn: 27, home: '/realunit' },

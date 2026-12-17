@@ -37,12 +37,14 @@ import {
   queryOne,
   queryRows,
   required,
+  signatureLogin,
   test,
   TRANSACTIONS_PAUSED,
   withDb,
 } from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
+import { proveStaffSession } from './fixtures/hardware-key-proof';
 
 /** Routes owned by this lane's RealUnit half (17 paths). */
 const REALUNIT_ROUTES = [
@@ -220,6 +222,41 @@ test.describe('RealUnit area', () => {
         })
         .toBe(testSwitch('rootLoginRedirect') ? '/account' : '/');
     }
+  });
+
+  // The real GET /v2/user of a plain User grants no RealUnit area: the menu offers no RealUnit entry.
+  test('plain User sees no RealUnit menu entry', async ({ page }) => {
+    const { jwt } = await loginAs('User');
+
+    await gotoWithSession(page, '/', jwt);
+    const menu = await openNavigationMenu(page);
+    await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(0);
+  });
+
+  // A Compliance account outside the seeded clearance list (createUser, as in kyc.spec.ts): the real API admits its role
+  // on the dashboard but holds it back for the staff KYC clearance (missingPrerequisite StaffKyc). The menu keeps the
+  // entry, and the dashboard leads to the identification instead of showing the screen.
+  test('a staff account without the staff KYC clearance is led from /realunit to /staff-kyc-required', async ({
+    page,
+  }) => {
+    const staff = await createUser({ tag: 'realunit-no-clearance', role: 'Compliance', kycLevel: 0, language: 'EN' });
+    // createUser's jwt still carries the role before the SQL update; the new login carries Compliance, proven as the
+    // starting session while the API requires the hardware-key proof.
+    const jwt = await proveStaffSession(await signatureLogin(staff.wallet));
+
+    await gotoWithSession(page, '/', jwt);
+    const menu = await openNavigationMenu(page);
+    await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(1);
+
+    await gotoWithSession(page, '/realunit', jwt);
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), {
+        message: 'the dashboard leads to the identification',
+        timeout: 20000,
+      })
+      .toBe('/staff-kyc-required');
+    await expect(page.getByText('Identification required', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Pending Transactions' })).toHaveCount(0);
   });
 
   // The e2e API grants the RealUnit role its staff areas (its service switch realUnitStaffRoleAccess is on): the role
