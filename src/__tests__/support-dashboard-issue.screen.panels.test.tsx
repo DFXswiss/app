@@ -267,6 +267,17 @@ function rowText(label: string): string | null {
   return screen.getByTestId(`row-${label}`).textContent;
 }
 
+// The API checks every composer text before Send is allowed; this waits for that answer.
+async function waitForSendReady(): Promise<void> {
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+}
+
+// Waits until the API answered the check of `text`, for a composer whose Send stays disabled for another reason.
+async function waitForCheckOf(text: string): Promise<void> {
+  await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledWith(text));
+  await act(async () => undefined);
+}
+
 async function renderLoaded(): Promise<ReturnType<typeof render>> {
   const view = render(<SupportDashboardIssueScreen />);
   expect(await screen.findByTestId('row-UID')).toBeInTheDocument();
@@ -797,6 +808,7 @@ describe('SupportDashboardIssueScreen composer', () => {
     mockDraftText = 'hello';
     mockSendMessage.mockReturnValue(new Promise(() => undefined));
     await renderLoaded();
+    await waitForSendReady();
     const textarea = screen.getByPlaceholderText(/Type a message/);
 
     await act(async () => fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true }));
@@ -822,6 +834,7 @@ describe('SupportDashboardIssueScreen composer', () => {
   it('sends a text message on the shortcut and ignores other keys', async () => {
     mockDraftText = 'hello';
     await renderLoaded();
+    await waitForSendReady();
 
     const textarea = screen.getByPlaceholderText(/Type a message/);
     fireEvent.keyDown(textarea, { key: 'Enter' });
@@ -872,20 +885,35 @@ describe('SupportDashboardIssueScreen composer', () => {
     expect(mockSendMessage).not.toHaveBeenCalled();
   });
 
-  it('asks the API only for a text with a dollar sign and sends nothing while it has not answered', async () => {
-    mockDraftText = 'hello';
+  it('asks the API for every text, also one without a dollar sign, and sends nothing before it answered', async () => {
+    mockCheckPlaceholders.mockReturnValueOnce(new Promise(() => undefined));
     await renderLoaded();
     await act(async () => new Promise((r) => setTimeout(r, 350)));
+    // A blank composer sends no text, so there is nothing to check.
     expect(mockCheckPlaceholders).not.toHaveBeenCalled();
 
-    mockCheckPlaceholders.mockReturnValueOnce(new Promise(() => undefined));
-    fireEvent.change(screen.getByPlaceholderText(/Type a message/), { target: { value: 'costs $5' } });
+    fireEvent.change(screen.getByPlaceholderText(/Type a message/), { target: { value: 'hello' } });
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     await act(async () =>
       fireEvent.keyDown(screen.getByPlaceholderText(/Type a message/), { key: 'Enter', metaKey: true }),
     );
-    await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledWith('costs $5'));
+    await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledWith('hello'));
+    expect(mockCheckPlaceholders).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     expect(mockSendMessage).not.toHaveBeenCalled();
+  });
+
+  it('asks the API once per pause, not once per keystroke', async () => {
+    await renderLoaded();
+    const textarea = screen.getByPlaceholderText(/Type a message/);
+
+    fireEvent.change(textarea, { target: { value: 'h' } });
+    fireEvent.change(textarea, { target: { value: 'he' } });
+    fireEvent.change(textarea, { target: { value: 'hey' } });
+    await waitForSendReady();
+
+    expect(mockCheckPlaceholders).toHaveBeenCalledTimes(1);
+    expect(mockCheckPlaceholders).toHaveBeenCalledWith('hey');
   });
 
   it('sends a text with a dollar sign once the API found no placeholder', async () => {
@@ -1028,7 +1056,8 @@ describe('SupportDashboardIssueScreen composer', () => {
       await act(async () => finish());
 
       expect(screen.queryByText(/Der Text enthält noch Platzhalter/)).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+      await waitForSendReady();
+      expect(mockCheckPlaceholders).toHaveBeenLastCalledWith('Dear Ada');
     },
   );
 
@@ -1036,6 +1065,7 @@ describe('SupportDashboardIssueScreen composer', () => {
     mockDraftText = 'hello';
     mockStaff.isLoading = true;
     await renderLoaded();
+    await waitForCheckOf('hello');
 
     expect(screen.getByTitle('Author')).toHaveTextContent('…');
     await act(async () =>
@@ -1049,6 +1079,7 @@ describe('SupportDashboardIssueScreen composer', () => {
     mockDraftText = 'hello';
     mockStaff.name = undefined;
     const { unmount } = await renderLoaded();
+    await waitForCheckOf('hello');
 
     expect(screen.getByTitle('Author')).toHaveTextContent('—');
     expect(screen.getByTestId('error-hint')).toHaveTextContent('Staff name missing');
@@ -1057,9 +1088,11 @@ describe('SupportDashboardIssueScreen composer', () => {
     );
     expect(screen.getAllByTestId('error-hint')[0]).toHaveTextContent('Staff name missing');
     unmount();
+    mockCheckPlaceholders.mockClear();
 
     mockStaff.error = 'lookup failed';
     await renderLoaded();
+    await waitForCheckOf('hello');
     await act(async () =>
       fireEvent.keyDown(screen.getByPlaceholderText(/Type a message/), { key: 'Enter', metaKey: true }),
     );
@@ -1070,6 +1103,7 @@ describe('SupportDashboardIssueScreen composer', () => {
   it('attaches files, removes one and sends the rest with the text on the last file', async () => {
     mockDraftText = 'see attached';
     await renderLoaded();
+    await waitForSendReady();
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     const click = jest.spyOn(input, 'click').mockImplementation(() => undefined);
 
@@ -1127,6 +1161,7 @@ describe('SupportDashboardIssueScreen composer', () => {
     mockDraftText = 'hello';
     mockSendMessage.mockRejectedValueOnce(new Error('server down'));
     await renderLoaded();
+    await waitForSendReady();
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
 
@@ -1207,6 +1242,62 @@ describe('SupportDashboardIssueScreen composer', () => {
 
     expect(screen.getByPlaceholderText(/Type a message/)).toHaveValue('');
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+
+    // The insert left behind on ticket 1 does not hold the send of ticket 2.
+    fireEvent.change(screen.getByPlaceholderText(/Type a message/), { target: { value: 'hi' } });
+    await waitForSendReady();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    expect(mockSendMessage).toHaveBeenCalledWith(2, { author: 'Rita', message: 'hi' });
+  });
+
+  it('holds Send while a template insert is under way and sends the text with the template', async () => {
+    mockDraftText = 'Hi';
+    await renderLoaded();
+    await waitForSendReady();
+    let finish: () => void = () => undefined;
+    mockResolveTemplate.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () =>
+          resolve({ content: 'Filled', placeholders: [], missing: [], requiresTransactionSelection: false });
+      }),
+    );
+
+    await act(async () => fireEvent.click(screen.getByTitle('Vorlage einfügen')));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'insert-simple' })));
+    const textarea = screen.getByPlaceholderText(/Type a message/);
+
+    // Send and the shortcut do nothing while the API fills the template.
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await act(async () => fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true }));
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(mockClearDraft).not.toHaveBeenCalled();
+
+    await act(async () => finish());
+    expect(textarea).toHaveValue('Hi\nFilled');
+    await waitForSendReady();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
+    expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'Hi\nFilled' });
+  });
+
+  it('inserts no template while a send is under way and says so', async () => {
+    mockDraftText = 'Hi';
+    mockSendMessage.mockReturnValue(new Promise(() => undefined));
+    await renderLoaded();
+    await waitForSendReady();
+
+    await act(async () => fireEvent.click(screen.getByTitle('Vorlage einfügen')));
+    await act(async () =>
+      fireEvent.keyDown(screen.getByPlaceholderText(/Type a message/), { key: 'Enter', metaKey: true }),
+    );
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'insert-simple' })));
+
+    expect(mockResolveTemplate).not.toHaveBeenCalled();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent(
+      'Vorlage nicht eingefügt – die Nachricht wird gerade gesendet. Bitte danach erneut einfügen.',
+    );
   });
 
   it('shows why the user data for templates could not be loaded', async () => {

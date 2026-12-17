@@ -91,6 +91,10 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   const [isUserDataLoading, setIsUserDataLoading] = useState(false);
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const [pendingTemplateContent, setPendingTemplateContent] = useState<string>();
+  // Template inserts whose fill the API has not answered yet. Send waits for them, so a filled template never lands in
+  // a composer whose text is already on its way.
+  const insertsInFlightRef = useRef(0);
+  const [isInsertingTemplate, setIsInsertingTemplate] = useState(false);
 
   // File preview state
   const [filePreview, setFilePreview] = useState<FilePreviewSource & { name: string; messageId: number }>();
@@ -212,6 +216,8 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     setPendingCount(0);
     setTemplatePickerOpen(false);
     setPendingTemplateContent(undefined);
+    insertsInFlightRef.current = 0;
+    setIsInsertingTemplate(false);
     setIsUserDataLoading(false);
     setUserDataDetail(undefined);
     setUserTransactions([]);
@@ -297,6 +303,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
 
   async function handleSendMessage(): Promise<void> {
     if (!id || sendingIssueIdsRef.current.has(id)) return;
+    if (insertsInFlightRef.current > 0) return;
     if (!messageText.trim() && selectedFiles.length === 0) return;
     // The API decides whether the text still holds placeholders; nothing is sent before it answered for this text.
     if (!messageCheck) return;
@@ -398,10 +405,18 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   }
 
   // The API fills the template for this issue; when it needs a transaction of the customer, the clerk chooses one
-  // first. A late answer for a ticket the clerk has left is dropped.
-  async function insertTemplate(issueId: number, content: string, transactionId?: number): Promise<void> {
+  // first. A late answer for a ticket the clerk has left is dropped. While a send of this ticket is under way nothing
+  // is inserted, and while an insert is under way Send waits, so a filled template is never lost behind a send.
+  async function insertTemplate(ticketId: string, content: string, transactionId?: number): Promise<void> {
     const gen = requestGenRef.current;
+    const issueId = +ticketId;
     setPendingTemplateContent(undefined);
+    if (sendingIssueIdsRef.current.has(ticketId)) {
+      setActionError('Vorlage nicht eingefügt – die Nachricht wird gerade gesendet. Bitte danach erneut einfügen.');
+      return;
+    }
+    insertsInFlightRef.current += 1;
+    setIsInsertingTemplate(true);
     try {
       const resolved = await resolveTemplate(content, { issueId }, transactionId);
       if (requestGenRef.current !== gen) return;
@@ -413,6 +428,11 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     } catch (e: unknown) {
       if (requestGenRef.current !== gen) return;
       setActionError(e instanceof Error ? e.message : 'Failed to fill template');
+    } finally {
+      if (requestGenRef.current === gen) {
+        insertsInFlightRef.current -= 1;
+        setIsInsertingTemplate(insertsInFlightRef.current > 0);
+      }
     }
   }
 
@@ -462,11 +482,12 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     };
   }, [filePreview]);
 
-  // The placeholders the API finds in the composer text, checked after a short pause. A text without a dollar sign
-  // holds none; until the API answered for the current text, the check is pending and nothing is sent.
+  // The placeholders the API finds in the composer text, checked after a short pause for every text the clerk could
+  // send. A blank text sends no message text, so there is nothing to check; until the API answered for the current
+  // text, the check is pending and nothing is sent.
   const [checkedMessage, setCheckedMessage] = useState<MessageCheck>();
   useEffect(() => {
-    if (!messageText.includes('$')) return;
+    if (!messageText.trim()) return;
     let current = true;
     const timer = setTimeout(() => {
       checkPlaceholders(messageText)
@@ -486,7 +507,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
       clearTimeout(timer);
     };
   }, [messageText, checkPlaceholders]);
-  const messageCheck: MessageCheck | undefined = !messageText.includes('$')
+  const messageCheck: MessageCheck | undefined = !messageText.trim()
     ? { text: messageText, placeholders: [] }
     : checkedMessage?.text === messageText
       ? checkedMessage
@@ -840,6 +861,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
               onClick={() => handleSendMessage()}
               disabled={
                 isSending ||
+                isInsertingTemplate ||
                 isLoadingAuthor ||
                 !messageAuthor ||
                 (!messageText.trim() && selectedFiles.length === 0) ||
@@ -899,14 +921,14 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
           languageSymbol: issueData.account.language?.symbol,
         }}
         onClose={() => setTemplatePickerOpen(false)}
-        onInsert={(content) => void insertTemplate(issueData.id, content)}
+        onInsert={(content) => void insertTemplate(id, content)}
       />
 
       <TemplateArrayPickerModal
         isOpen={pendingTemplateContent != null}
         transactions={userTransactions}
         onSelect={(transactionId) =>
-          pendingTemplateContent != null && void insertTemplate(issueData.id, pendingTemplateContent, transactionId)
+          pendingTemplateContent != null && void insertTemplate(id, pendingTemplateContent, transactionId)
         }
         onCancel={() => setPendingTemplateContent(undefined)}
       />

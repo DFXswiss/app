@@ -241,6 +241,11 @@ function issue(id: number, extra: Record<string, unknown> = {}) {
   };
 }
 
+// The API checks the composer text before Send is allowed; this waits for that answer.
+async function waitForSendReady(): Promise<void> {
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+}
+
 function navigateTo(id: string, rerender: (ui: React.ReactElement) => void): void {
   mockParams.id = id;
   rerender(<SupportDashboardIssueScreen />);
@@ -408,11 +413,13 @@ describe('SupportDashboardIssueScreen ticket switches', () => {
     const { rerender } = render(<SupportDashboardIssueScreen />);
 
     expect(await screen.findByText('Ticket 1')).toBeInTheDocument();
+    await waitForSendReady();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(screen.getByRole('button', { name: '...' })).toBeDisabled();
 
     navigateTo('2', rerender);
     expect(await screen.findByText('Ticket 2')).toBeInTheDocument();
+    await waitForSendReady();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(mockSendMessage).toHaveBeenCalledTimes(2);
 
@@ -431,6 +438,7 @@ describe('SupportDashboardIssueScreen ticket switches', () => {
     const { rerender } = render(<SupportDashboardIssueScreen />);
 
     expect(await screen.findByText('Ticket 1')).toBeInTheDocument();
+    await waitForSendReady();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(mockSendMessage).toHaveBeenCalledTimes(1);
 
@@ -453,6 +461,7 @@ describe('SupportDashboardIssueScreen ticket switches', () => {
     const { rerender } = render(<SupportDashboardIssueScreen />);
 
     expect(await screen.findByText('Ticket 1')).toBeInTheDocument();
+    await waitForSendReady();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 
     navigateTo('2', rerender);
@@ -526,6 +535,7 @@ describe('SupportDashboardIssueScreen ticket switches', () => {
     const { rerender } = render(<SupportDashboardIssueScreen />);
 
     expect(await screen.findByText('Ticket 1')).toBeInTheDocument();
+    await waitForSendReady();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(mockSendMessage).toHaveBeenCalledTimes(1);
 
