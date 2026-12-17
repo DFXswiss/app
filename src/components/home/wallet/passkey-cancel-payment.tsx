@@ -153,7 +153,7 @@ export default function PasskeyCancelPayment({
   const onRefusedRef = useRef(onRefused);
   onRefusedRef.current = onRefused;
   // The answer to the SDK's confirm callback while the review is shown.
-  const decision = useRef<(confirmed: boolean) => void>();
+  const decision = useRef<((confirmed: boolean) => void) | undefined>(undefined);
 
   function failed(error: unknown): void {
     const code = passkeyErrorCode(error);
