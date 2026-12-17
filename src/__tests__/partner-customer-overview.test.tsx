@@ -875,15 +875,20 @@ describe('PartnerCustomerOverview', () => {
 
     it('shows an entry the next page repeats only once, also for commissions, buys and customers', async () => {
       // A commission, a buy and a customer booked meanwhile push the last loaded entry into the next page again.
+      // Each total grows by the entry booked meanwhile; the paging continues at the API offset and ends there.
       mockGetCustomers
-        .mockResolvedValueOnce({ total: 3, customers: [own] })
+        .mockResolvedValueOnce({ total: 2, customers: [own] })
         .mockResolvedValueOnce({ total: 3, customers: [own, legacy] });
-      mockGetCommission
-        .mockResolvedValueOnce(accountSummary)
-        .mockResolvedValueOnce({ ...accountSummary, commissions: [accountSummary.commissions[1], olderCommission] });
+      mockGetCommission.mockResolvedValueOnce(accountSummary).mockResolvedValueOnce({
+        ...accountSummary,
+        commissionTotal: 4,
+        commissions: [accountSummary.commissions[1], olderCommission],
+      });
       mockGetCustomer.mockResolvedValueOnce(accountDetail).mockResolvedValueOnce({
         ...accountDetail,
+        transactionTotal: 3,
         transactions: [detail.transactions[0], detail.transactions[1]],
+        commissionTotal: 2,
         commissions: [accountDetail.commissions[0]],
       });
       const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -892,16 +897,25 @@ describe('PartnerCustomerOverview', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
       expect(await screen.findByText('0xassigned', { selector: 'p' })).toBeInTheDocument();
       expect(screen.getAllByTestId('partner-customer')).toHaveLength(2);
+      expect(mockGetCustomers).toHaveBeenLastCalledWith(1, PARTNER_CUSTOMER_PAGE_SIZE);
+      expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
 
       fireEvent.click(screen.getByRole('button', { name: 'Show more commissions' }));
       expect(await screen.findByText('CHF 5.00')).toBeInTheDocument();
       expect(screen.getAllByText('0.00118 BTC')).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: 'Show more commissions' })).toBeNull();
 
       fireEvent.click(within(customerItem('0xcharged')).getByRole('button', { name: 'Show details' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Show more history' }));
       expect(await within(customerItem('0xcharged')).findByText('Paid out', { selector: 'span' })).toBeInTheDocument();
       expect(within(customerItem('0xcharged')).getAllByText('Pending', { selector: 'span' })).toHaveLength(1);
       expect(within(customerItem('0xcharged')).getAllByText('Complete')).toHaveLength(1);
+      expect(mockGetCustomer).toHaveBeenLastCalledWith('0xcharged', {
+        transactionSkip: 1,
+        commissionSkip: 1,
+        take: PARTNER_HISTORY_PAGE_SIZE,
+      });
+      expect(within(customerItem('0xcharged')).queryByRole('button', { name: 'Show more history' })).toBeNull();
 
       expect(consoleError).not.toHaveBeenCalled();
       consoleError.mockRestore();

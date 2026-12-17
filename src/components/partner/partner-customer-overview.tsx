@@ -28,6 +28,12 @@ function appendNew<T>(loaded: T[], page: T[], keyOf: (entry: T) => string | numb
 
 const byId = (entry: { id: number }): number => entry.id;
 
+// How far the pages of a customer's buys and commissions were read.
+interface HistoryOffsets {
+  transactions: number;
+  commissions: number;
+}
+
 // Commissions and buys one page of a history loads, the largest page the API answers. The API pages through the whole
 // history only in its account-wide overview; it then sends the totals that offer the next page.
 export const PARTNER_HISTORY_PAGE_SIZE = 100;
@@ -78,6 +84,11 @@ export function PartnerCustomerOverview({
 
   const [customers, setCustomers] = useState<PartnerCustomer[]>();
   const [total, setTotal] = useState(0);
+  // The offsets of the pages read so far, apart from the lists shown: a repeated entry the de-duplication drops still
+  // moves the offset, so the next page continues where the API stopped and the paging ends at the total.
+  const [customerOffset, setCustomerOffset] = useState(0);
+  const [commissionOffset, setCommissionOffset] = useState(0);
+  const [historyOffsets, setHistoryOffsets] = useState<Record<string, HistoryOffsets>>({});
   const [accountTotal, setAccountTotal] = useState<number>();
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isLoadingMoreCommissions, setIsLoadingMoreCommissions] = useState(false);
@@ -106,6 +117,9 @@ export function PartnerCustomerOverview({
     // failed reload never shows them next to its error and "Show more" starts again from the first page.
     setCustomers(undefined);
     setTotal(0);
+    setCustomerOffset(0);
+    setCommissionOffset(0);
+    setHistoryOffsets({});
     setAccountTotal(undefined);
     setCommission(undefined);
     setListError(undefined);
@@ -121,6 +135,7 @@ export function PartnerCustomerOverview({
       .then((list) => {
         if (attempt !== attemptRef.current) return;
         setCustomers(list.customers);
+        setCustomerOffset(list.customers.length);
         setTotal(list.total);
         setAccountTotal(list.accountTotal);
       })
@@ -131,7 +146,9 @@ export function PartnerCustomerOverview({
 
     getCommission()
       .then((summary) => {
-        if (attempt === attemptRef.current) setCommission(summary);
+        if (attempt !== attemptRef.current) return;
+        setCommission(summary);
+        setCommissionOffset(summary.commissions.length);
       })
       .catch((e: unknown) => {
         if (attempt === attemptRef.current)
@@ -144,14 +161,15 @@ export function PartnerCustomerOverview({
   }, [reloadKey]);
 
   // Only offered below a loaded list, which it extends.
-  async function loadMore(loaded: PartnerCustomer[]): Promise<void> {
+  async function loadMore(loaded: PartnerCustomer[], offset: number): Promise<void> {
     const attempt = attemptRef.current;
     setListError(undefined);
     setIsLoadingMore(true);
     try {
-      const list = await getCustomers(loaded.length, PARTNER_CUSTOMER_PAGE_SIZE);
+      const list = await getCustomers(offset, PARTNER_CUSTOMER_PAGE_SIZE);
       if (attempt !== attemptRef.current) return;
       setCustomers(appendNew(loaded, list.customers, (c) => c.address));
+      setCustomerOffset(offset + list.customers.length);
       setTotal(list.total);
       setAccountTotal(list.accountTotal);
     } catch (e: unknown) {
@@ -164,14 +182,15 @@ export function PartnerCustomerOverview({
 
   // Only offered below a loaded commission list the API reports more commissions for. The sums come with every page
   // and replace the earlier ones.
-  async function loadMoreCommissions(loaded: PartnerCommissionSummary): Promise<void> {
+  async function loadMoreCommissions(loaded: PartnerCommissionSummary, offset: number): Promise<void> {
     const attempt = attemptRef.current;
     setCommissionError(undefined);
     setIsLoadingMoreCommissions(true);
     try {
-      const page = await getCommission({ skip: loaded.commissions.length, take: PARTNER_HISTORY_PAGE_SIZE });
+      const page = await getCommission({ skip: offset, take: PARTNER_HISTORY_PAGE_SIZE });
       if (attempt !== attemptRef.current) return;
       setCommission({ ...page, commissions: appendNew(loaded.commissions, page.commissions, byId) });
+      setCommissionOffset(offset + page.commissions.length);
     } catch (e: unknown) {
       if (attempt === attemptRef.current)
         setCommissionError(failureMessage(e, translate('screens/partner', 'Failed to load your commission')));
@@ -182,17 +201,28 @@ export function PartnerCustomerOverview({
 
   // Only offered below an open customer whose buys or commissions the API reports more of: the next page of both,
   // appended to what is loaded. An answer after a reload changes nothing.
-  async function loadMoreHistory(address: string, loaded: PartnerCustomerDetail): Promise<void> {
+  async function loadMoreHistory(
+    address: string,
+    loaded: PartnerCustomerDetail,
+    offsets: HistoryOffsets,
+  ): Promise<void> {
     const attempt = attemptRef.current;
     setDetailErrors(({ [address]: _previous, ...others }) => others);
     setLoadingHistoryOf((current) => ({ ...current, [address]: true }));
     try {
       const page = await getCustomer(address, {
-        transactionSkip: loaded.transactions.length,
-        commissionSkip: loaded.commissions.length,
+        transactionSkip: offsets.transactions,
+        commissionSkip: offsets.commissions,
         take: PARTNER_HISTORY_PAGE_SIZE,
       });
       if (attempt !== attemptRef.current) return;
+      setHistoryOffsets((current) => ({
+        ...current,
+        [address]: {
+          transactions: offsets.transactions + page.transactions.length,
+          commissions: offsets.commissions + page.commissions.length,
+        },
+      }));
       setDetails((current) => ({
         ...current,
         [address]: {
@@ -235,7 +265,12 @@ export function PartnerCustomerOverview({
     setDetailErrors(({ [address]: _previous, ...others }) => others);
     try {
       const detail = await getCustomer(address);
-      if (isCurrent()) setDetails((current) => ({ ...current, [address]: detail }));
+      if (!isCurrent()) return;
+      setDetails((current) => ({ ...current, [address]: detail }));
+      setHistoryOffsets((current) => ({
+        ...current,
+        [address]: { transactions: detail.transactions.length, commissions: detail.commissions.length },
+      }));
     } catch (e: unknown) {
       if (isCurrent()) {
         const message = failureMessage(e, translate('screens/partner', 'Failed to load the customer details'));
@@ -347,10 +382,9 @@ export function PartnerCustomerOverview({
     );
   }
 
-  function renderDetail(address: string, detail: PartnerCustomerDetail): JSX.Element {
+  function renderDetail(address: string, detail: PartnerCustomerDetail, offsets: HistoryOffsets): JSX.Element {
     const hasMoreHistory =
-      hasMore(detail.transactions.length, detail.transactionTotal) ||
-      hasMore(detail.commissions.length, detail.commissionTotal);
+      hasMore(offsets.transactions, detail.transactionTotal) || hasMore(offsets.commissions, detail.commissionTotal);
 
     return (
       <div className="w-full flex flex-col gap-3 pt-2">
@@ -385,7 +419,7 @@ export function PartnerCustomerOverview({
           <button
             type="button"
             className="px-3 py-1 text-sm text-dfxBlue-800 border border-dfxGray-400 rounded-md bg-white hover:bg-dfxGray-300 disabled:opacity-50"
-            onClick={() => loadMoreHistory(address, detail)}
+            onClick={() => loadMoreHistory(address, detail, offsets)}
             disabled={!!loadingHistoryOf[address]}
           >
             {translate('screens/partner', 'Show more history')}
@@ -438,11 +472,11 @@ export function PartnerCustomerOverview({
             </dl>
             {commission.refs && renderRefCommissions(commission.refs)}
             {renderCommissions(commission.commissions)}
-            {hasMore(commission.commissions.length, commission.commissionTotal) && (
+            {hasMore(commissionOffset, commission.commissionTotal) && (
               <button
                 type="button"
                 className="px-3 py-1 text-sm text-dfxBlue-800 border border-dfxGray-400 rounded-md bg-white hover:bg-dfxGray-300 disabled:opacity-50"
-                onClick={() => loadMoreCommissions(commission)}
+                onClick={() => loadMoreCommissions(commission, commissionOffset)}
                 disabled={isLoadingMoreCommissions}
               >
                 {translate('screens/partner', 'Show more commissions')}
@@ -547,17 +581,17 @@ export function PartnerCustomerOverview({
                 )}
                 {openAddress === customer.address &&
                   details[customer.address] &&
-                  renderDetail(customer.address, details[customer.address])}
+                  renderDetail(customer.address, details[customer.address], historyOffsets[customer.address])}
               </li>
             ))}
           </ul>
         )}
 
-        {customers && customers.length < total && (
+        {customers && customerOffset < total && (
           <button
             type="button"
             className="px-3 py-1 text-sm text-dfxBlue-800 border border-dfxGray-400 rounded-md bg-white hover:bg-dfxGray-300 disabled:opacity-50"
-            onClick={() => loadMore(customers)}
+            onClick={() => loadMore(customers, customerOffset)}
             disabled={isLoadingMore}
           >
             {translate('screens/partner', 'Show more')}

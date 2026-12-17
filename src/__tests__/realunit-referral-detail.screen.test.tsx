@@ -13,6 +13,18 @@ jest.mock('react-router-dom', () => ({
   useLocation: () => ({ pathname: mockPathname }),
 }));
 
+// The session role decides the manual prize (REALUNIT_PRIVILEGED_ROLES); Admin unless a case sets another one.
+let mockRole: string | undefined = 'Admin';
+jest.mock('@dfx.swiss/react', () => ({
+  UserRole: {
+    ADMIN: 'Admin',
+    COMPLIANCE: 'Compliance',
+    SUPPORT: 'Support',
+    REALUNIT: 'RealUnit',
+  },
+  useAuthContext: () => ({ session: mockRole ? { role: mockRole } : undefined }),
+}));
+
 jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerSize: { SM: 'sm', LG: 'lg' },
   StyledLoadingSpinner: () => <div>loading</div>,
@@ -122,6 +134,53 @@ describe('RealunitReferralDetailScreen', () => {
     jest.clearAllMocks();
     mockId = '1';
     mockPathname = '/realunit/referral/1';
+    mockRole = 'Admin';
+  });
+
+  // The API refuses POST realunit/referral/admin/relations/:id/manual-prize to every role but Admin and Compliance
+  // (SuperAdmin is Admin in this app), so only those see the action; the review actions stay with every dashboard role.
+  it.each(['Admin', 'Compliance'])(
+    'shows Award manual prize to %s for an approved, uncredited relation',
+    async (role) => {
+      mockRole = role;
+      mockId = '2';
+      mockGetRelation.mockResolvedValue(APPROVED);
+      render(<RealunitReferralDetailScreen />);
+
+      await waitFor(() => expect(screen.getByText('Award manual prize')).toBeInTheDocument());
+    },
+  );
+
+  it.each([['RealUnit'], ['Support'], [undefined]])(
+    'hides Award manual prize from the role %p for an approved, uncredited relation',
+    async (role) => {
+      mockRole = role;
+      mockId = '2';
+      mockGetRelation.mockResolvedValue(APPROVED);
+      render(<RealunitReferralDetailScreen />);
+
+      await waitFor(() => expect(screen.getByText('AB12CD')).toBeInTheDocument());
+      expect(screen.queryByText('Award manual prize')).not.toBeInTheDocument();
+      expect(screen.getByText('Back')).toBeInTheDocument();
+    },
+  );
+
+  it('shows Approve and Reject to the RealUnit role and approves with its reason', async () => {
+    mockRole = 'RealUnit';
+    mockGetRelation.mockResolvedValue(PENDING);
+    mockApprove.mockResolvedValue({ ...PENDING, reviewStatus: RealUnitManualReviewStatus.APPROVED });
+    render(<RealunitReferralDetailScreen />);
+    await waitFor(() => expect(screen.getByText('Approve')).toBeInTheDocument());
+    expect(screen.getByText('Reject')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Approve'));
+    fireEvent.change(screen.getByPlaceholderText('Enter a reason'), { target: { value: 'checked' } });
+    fireEvent.click(screen.getByText('confirm:Approve'));
+
+    await waitFor(() => expect(mockApprove).toHaveBeenCalledWith(1, 'checked'));
+    // Approved and uncredited now, but the manual prize stays hidden from the RealUnit role.
+    await waitFor(() => expect(screen.queryByText('Approve')).not.toBeInTheDocument());
+    expect(screen.queryByText('Award manual prize')).not.toBeInTheDocument();
   });
 
   it('loads the relation by its id from the single-relation read and never the list', async () => {

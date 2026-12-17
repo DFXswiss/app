@@ -335,6 +335,16 @@ describe('parsers', () => {
     );
   });
 
+  it('leaves a pending wallet request as the key, so ErrorHint shows its hint and reports the key', () => {
+    const german = (ns: string, key: string) =>
+      key === 'Please confirm or close the pending request in your wallet.'
+        ? 'Bitte bestätige oder schliesse die offene Anfrage in deiner Wallet.'
+        : `${ns}:${key}`;
+    const key = 'Please confirm or close the pending request in your wallet.';
+    expect(walletPaymentText(new Error(key), german)).toBe(key);
+    expect(walletPaymentText(new Error('Already processing eth_sendTransaction. Please wait.'), german)).toBe(key);
+  });
+
   it('formats fiat amounts like the wallet and asset amounts with every decimal', () => {
     expect(formatFiat(1234.5, 'CHF', 'en-US')).toBe('CHF 1,234.50');
     expect(formatFiat(1, 'EUR', 'en-US')).toBe('€ 1.00');
