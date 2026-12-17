@@ -99,6 +99,18 @@ available.** Auf dem iPhone zeigt der Hinweis, wo du das Browsersymbol findest.
 
 ![Passkey-Hinweis für den Browser innerhalb einer App auf dem iPhone](../screenshots/baseline/passkey-login.spec.ts-passkey-login-inapp-ios-chromium-linux.png)
 
+### Direkt eine neue Wallet erstellen (/wallet/new)
+
+Mit dem Schalter `walletNewEntry` (Wert in `src/config/features/`) öffnet `/wallet/new` sofort den Willkommensschritt
+einer neuen Wallet, für alle, mit oder ohne Einladung (`/wallet/new?invite=…`). Vor **Create wallet** gibt es keine
+Anmeldung und keine Passkey-Abfrage. **Log in with existing wallet** und der Weg zurück führen zur Anmeldung unter
+`/wallet`; die Einladung bleibt dabei erhalten, wie unter `/wallet?invite=…`. `/wallet` selbst bleibt unverändert.
+
+Ist auf dem Gerät schon eine Wallet (offen, in der Offline-Ansicht oder nach einem Neuladen beim Passwortschritt),
+fragt die Seite zuerst: **Open my wallet** öffnet sie, **Create a new wallet** zeigt eine Bestätigung. Erst **Sign out
+and create a new wallet** meldet diese Wallet ab, wie **Sign out** in ihren Einstellungen; gelöscht wird sie nicht.
+Solange eine Zahlung noch gesendet wird, meldet die Seite nichts ab.
+
 ### Mit E-Mail und Passwort, ohne Passkey
 
 Bietet der Wallet-Server die Anmeldung mit E-Mail und Passwort an (seine Funktion `emailPasswordLogin`, die die App

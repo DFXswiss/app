@@ -8,7 +8,8 @@
     "passkey-pull-refresh.spec.ts",
     "wallet-entry.spec.ts",
     "passkey-imports.spec.ts",
-    "passkey-email.spec.ts"
+    "passkey-email.spec.ts",
+    "passkey-new-entry.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -19,10 +20,47 @@
     "/wallet/send/address": "send-camera",
     "/wallet/sell": "trade-sell-dfx-error",
     "/wallet/ultra": "ultra-intro",
+    "/wallet/new": "new-entry-welcome",
     "/wallet/referral": "referral-page",
     "/wallet/tx/:txid": "tx-received"
   },
   "states": [
+    {
+      "id": "new-entry-welcome",
+      "source": "src/components/home/wallet/passkey-welcome.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-welcome",
+      "description": "/wallet/new: the welcome step of a new wallet at once, with Log in with existing wallet"
+    },
+    {
+      "id": "new-entry-welcome-phone",
+      "source": "src/components/home/wallet/passkey-welcome.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-welcome-phone",
+      "description": "/wallet/new: the welcome step of a new wallet at once, with Log in with existing wallet (phone)"
+    },
+    {
+      "id": "new-entry-open",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-open",
+      "description": "/wallet/new while a wallet is open on this device: Open my wallet or Create a new wallet"
+    },
+    {
+      "id": "new-entry-open-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-open-phone",
+      "description": "/wallet/new while a wallet is open on this device: Open my wallet or Create a new wallet (phone)"
+    },
+    {
+      "id": "new-entry-confirm",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-confirm",
+      "description": "/wallet/new: the confirmation that signs the wallet of this device out before a new wallet"
+    },
+    {
+      "id": "new-entry-confirm-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-confirm-phone",
+      "description": "/wallet/new: the confirmation that signs the wallet of this device out before a new wallet (phone)"
+    },
     {
       "id": "entry-tile",
       "source": "src/components/home/wallet/passkey-glyph.tsx",

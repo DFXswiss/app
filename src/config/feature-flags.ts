@@ -57,6 +57,7 @@ export const FEATURE_FLAG_NAMES = [
   'realUnitStaffRoleAccess', // RealUnit dashboard: the RealUnit role sees /realunit, its menu entry and tabs, without payment confirmation and manual prize; off means DFX staff only
   'walletLoginResilience', // wallet login: the browser wallet screen (EIP-6963 choice, the chosen wallet kept for the tab, bounded phases, cancel, retry) and the bounded, cancel-safe connect path of every other wallet; off means the earlier screens and path
   'walletLoginMetrics', // with walletLoginResilience: one privacy-safe outcome record per login attempt to POST /v1/telemetry/wallet-login; off means no request
+  'walletNewEntry', // passkey wallet: /wallet/new (optionally ?invite=) opens the welcome step of a new wallet without a login first; off means no route
   'walletReferral', // passkey wallet: the DFX referral link and invitations on /wallet/referral with its Settings row; off means no row, no route and no request
 ] as const;
 

@@ -52,10 +52,15 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
 const WALLET_TX_PREFIX = `${WALLET_ROOT}/tx/`;
 export const WALLET_TX_ROUTE = `${WALLET_TX_PREFIX}:txid`;
 
+// The direct entry for a new wallet (switch walletNewEntry, App.tsx answers 404 for it while the switch is off): it
+// opens the welcome step of a new wallet at once, with or without ?invite=, and asks for no passkey before the
+// customer creates the wallet. It is no page of the desk: walletPage() gives the wallet home for it.
+export const WALLET_NEW = `${WALLET_ROOT}/new`;
+
 // Every route of the passkey wallet. App.tsx declares each of these paths literally (the full-stack
 // route-coverage gate reads it statically); app-routes.test.tsx checks that both lists stay equal, and
 // isWalletPath (and with it getMode) accepts exactly these routes.
-export const WALLET_ROUTES: string[] = [...Object.values(WALLET_PATHS), WALLET_TX_ROUTE];
+export const WALLET_ROUTES: string[] = [...Object.values(WALLET_PATHS), WALLET_NEW, WALLET_TX_ROUTE];
 
 // The order page of the EUR and CHF balances (fiat-balance.screen.tsx, no app switch): a wallet page with a
 // screen of its own, so the wallet's orders never leave /wallet. It is no page of the desk: App.tsx declares it with
@@ -84,9 +89,14 @@ export function isWalletTxPath(pathname: string): boolean {
   return txid.length > 0 && !txid.includes('/');
 }
 
+// /wallet/new, with or without a trailing slash and in any letter case, like the router.
+export function isWalletNewPath(pathname: string): boolean {
+  return trimSlash(pathname).toLowerCase() === WALLET_NEW;
+}
+
 // True exactly for the routes in WALLET_ROUTES (each with or without a trailing slash).
 export function isWalletPath(pathname: string): boolean {
-  return findPage(trimSlash(pathname)) !== undefined || isWalletTxPath(pathname);
+  return findPage(trimSlash(pathname)) !== undefined || isWalletNewPath(pathname) || isWalletTxPath(pathname);
 }
 
 // Every path at or below /wallet, known route or not, matched like the router (case-insensitive). The wallet is a

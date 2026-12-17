@@ -715,10 +715,7 @@ test.describe('Partner onboarding fee', () => {
 
     await page.reload();
     const item = page.getByTestId('partner-customer').filter({ hasText: customer.address });
-    await expect(item.getByText(new RegExp(`^CHF 600 on transaction ${buy.transactionId} \\(`))).toBeVisible({
-      timeout: 20000,
-    });
-    await expect(item.getByText('Charged', { exact: true })).toBeVisible();
+    await expect(item.getByText('Charged', { exact: true })).toBeVisible({ timeout: 20000 });
     // The cells of the row: buys, commission and bonus.
     await expect(item.getByText('EUR 4.75', { exact: true })).toBeVisible();
     await expect(item.getByText('CHF 12.50', { exact: true })).toBeVisible();
@@ -728,6 +725,8 @@ test.describe('Partner onboarding fee', () => {
     );
     await item.getByRole('button', { name: 'Show details', exact: true }).click();
     expect((await detailResponse).status()).toBe(200);
+    // The charge with its transaction is in the details of the row.
+    await expect(item.getByText(new RegExp(`^CHF 600 on transaction ${buy.transactionId} \\(`))).toBeVisible();
     await expect(item.getByText('Paid out', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(item.getByText('Onboarding fee charged', { exact: true })).toBeVisible();
     await expect(item.getByText('Commission: EUR 4.75', { exact: true })).toBeVisible();
@@ -843,11 +842,7 @@ test.describe('Partner onboarding fee', () => {
       await expect(item(legacyCustomer.address).getByRole('button', { name: 'Assign fee', exact: true })).toHaveCount(
         0,
       );
-      await expect(
-        item(legacyCustomer.address).getByText('The onboarding fee of this customer is managed through its ref.', {
-          exact: true,
-        }),
-      ).toBeVisible();
+      await expect(item(legacyCustomer.address).getByText('Managed via ref', { exact: true })).toBeVisible();
 
       // The commission per ref: the legacy wallet's CHF rewards and, apart from them, its EUR credit.
       await expect(page.getByTestId('partner-ref-commission').filter({ hasText: `${legacyRef}:` })).toHaveText(

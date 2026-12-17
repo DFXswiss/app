@@ -812,9 +812,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   in the refusal case, a 409, only to bring the page to its notice or its error; it answers the bootstrap GETs,
   `/v2/user` (with `canManagePartnerOnboardingFee` granted, `canViewPartnerCustomerOverview` granted in every case
   but the one of the page without the overview, and `partnerOnboardingFeeAttributesToCaller` denied in the Admin
-  case) and the client-error report `POST /v1/log/clientError`, and asserts that no other request was made. A green
-  run proves how the page renders those answers on the desktop and the mobile width, not which requests its dialogs
-  send, that the API reports these states for any customer, that it stores or removes a fee, nor that it grants the
+  case) and the client-error report `POST /v1/log/clientError`, and asserts that no other request was made. Its
+  German case (1c) also answers `GET /v1/language` with English and German, by a route registered after the others,
+  and runs with a German browser. A green run proves how the page renders those answers on the desktop and the mobile
+  width, and that the customer rows stay compact (the address whole on one line, the text of each amount, also a
+  five-digit one, inside its cell with its digits on one line, Commission and Bonus right-aligned from row to row in the
+  table, actions inside their cell, no row wider than itself) in German at 320, 390, 768, 1024 and 1280 px, not which
+  requests its dialogs send,
+  that the API reports these states for any customer, that it stores or removes a fee, nor that it grants the
   capabilities to a Partner.
 - **The settings verification-call visual spec answers GET /v2/user itself.**
   `e2e/settings-verification-call.spec.ts` fulfils `/v2/user` with three synthetic kyc payloads
