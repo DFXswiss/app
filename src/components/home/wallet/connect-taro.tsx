@@ -12,7 +12,7 @@ import { WalletType } from 'src/contexts/wallet.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useDeferredPromise } from '../../../hooks/deferred-promise.hook';
 import { QrCopy } from '../../payment/qr-code';
-import { ConnectBase, USER_PACED_DEADLINE } from '../connect-base';
+import { ConnectBase } from '../connect-base';
 import { Account, ConnectContentProps, ConnectError, ConnectProps } from '../connect-shared';
 
 // the API's cleanup job removes LNURL challenges once they are older than 5 minutes; keep in sync with the API
@@ -96,7 +96,6 @@ export default function ConnectTaro(props: ConnectProps): JSX.Element {
       signMessage={getSignature}
       renderContent={(p) => <Content link={link} {...p} />}
       autoConnect
-      accountDeadline={USER_PACED_DEADLINE}
       {...props}
     />
   );

@@ -73,6 +73,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ComponentProps, createRef } from 'react';
 import { BitcoinAddressType } from '../config/key-path';
 import { ConnectBase, USER_PACED_DEADLINE, boundedErrorText } from '../components/home/connect-base';
+// USER_PACED_WALLETS of connect-base.tsx: WalletConnect (and DFX Taro) get USER_PACED_DEADLINE for the account step
 import { FeatureFlags } from '../config/feature-flags';
 import { WalletLoginError, WalletLoginErrorKind } from '../util/wallet-login/wallet-login-error';
 import { WalletLoginPhase } from '../util/wallet-login/wallet-login-phase';
@@ -656,7 +657,7 @@ describe('ConnectBase with walletLoginResilience', () => {
   it('gives a step the user paces outside the app (a QR code, an LNURL) its own longer deadline', async () => {
     jest.useFakeTimers();
     mockGetAccount.mockReturnValue(new Promise(() => undefined));
-    await renderReady({ accountDeadline: USER_PACED_DEADLINE });
+    await renderReady({ wallet: WalletType.WALLET_CONNECT });
 
     act(() => {
       content().connect();
@@ -826,17 +827,24 @@ describe('ConnectBase with walletLoginResilience', () => {
     expect(screen.getByText('error: thrown at once')).toBeInTheDocument();
   });
 
-  it('sets a session the wallet returns and switches the chain of the same session as before', async () => {
+  it('sets a session the wallet returns as before', async () => {
     mockGetAccount.mockResolvedValueOnce({ session: 'access-token' });
     await renderReady();
     await act(() => content().connect());
-    expect(mockSetSession).toHaveBeenCalledWith('access-token', WalletType.META_MASK, Blockchain.ETHEREUM);
 
+    expect(mockSetSession).toHaveBeenCalledWith('access-token', WalletType.META_MASK, Blockchain.ETHEREUM);
+    expect(mockOnLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches the chain of the same session as before', async () => {
     mockActiveWallet = WalletType.META_MASK;
     mockSession = { address: '0xABC' };
     mockGetAccount.mockResolvedValueOnce({ address: '0xabc' });
+    await renderReady();
     await act(() => content().connect(Blockchain.POLYGON));
+
     expect(mockSwitchBlockchain).toHaveBeenCalledWith(Blockchain.POLYGON);
+    expect(mockLogin).not.toHaveBeenCalled();
   });
 });
 

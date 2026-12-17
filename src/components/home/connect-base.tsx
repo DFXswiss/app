@@ -24,6 +24,9 @@ import { SignHint } from './sign-hint';
 // (WalletConnect) or confirming an LNURL login in a wallet app (DFX Taro, whose challenge itself expires earlier).
 export const USER_PACED_DEADLINE = 600_000;
 
+// The wallets whose account step the user paces outside the app.
+export const USER_PACED_WALLETS: readonly WalletType[] = [WalletType.WALLET_CONNECT, WalletType.DFX_TARO];
+
 interface Props extends ConnectProps {
   isSupported: () => boolean | Promise<boolean>;
   fallback?: WalletType;
@@ -38,8 +41,6 @@ interface Props extends ConnectProps {
   ) => Promise<string>;
   renderContent: (props: ConnectContentProps) => JSX.Element;
   autoConnect?: boolean;
-  /** With walletLoginResilience: the deadline of the account step in ms (default: the permission deadline). */
-  accountDeadline?: number;
 }
 
 /** The text of an error that ended a bounded step (walletLoginResilience); the other errors keep their own text. */
@@ -72,7 +73,6 @@ export function ConnectBase({
   onCancel,
   onSwitch,
   autoConnect,
-  accountDeadline,
 }: Props): JSX.Element {
   const { login, setSession, switchBlockchain, activeWallet } = useWalletContext();
   const { logout, isLoggedIn } = useSessionContext();
@@ -93,8 +93,10 @@ export function ConnectBase({
 
   const deadlines = useMemo(() => {
     const configured = walletLoginDeadlines(process.env.REACT_APP_WALLET_LOGIN_DEADLINES);
-    return accountDeadline ? { ...configured, [WalletLoginPhase.PERMISSION]: accountDeadline } : configured;
-  }, [accountDeadline]);
+    return USER_PACED_WALLETS.includes(wallet)
+      ? { ...configured, [WalletLoginPhase.PERMISSION]: USER_PACED_DEADLINE }
+      : configured;
+  }, [wallet]);
 
   useEffect(() => {
     isMounted.current = true;
@@ -228,7 +230,8 @@ export function ConnectBase({
       account.key,
       account.signInfo,
       replacesSession,
-      attempt && { run: step, isCurrent: () => attempt.isActive },
+      // with the switch off the login is called exactly as before, without steps
+      ...(attempt ? [{ run: step, isCurrent: () => attempt.isActive }] : []),
     );
   }
 
