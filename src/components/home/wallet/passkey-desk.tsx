@@ -944,9 +944,9 @@ export default function PasskeyDesk({
         // this sign-in carries a pending invitation too: a failed one is not followed by a second for the invitation
         invitationAttempt.current = session.token;
         if (!(await connectDfx(session))) {
-          // Cancel opens nothing. A trade page that signs in on its own (only a trade page has the origin page) leads
-          // back to its parent instead of waiting for a sign-in that does not come; a page left meanwhile is not left
-          // twice.
+          // Cancel opens nothing. A DFX page that signs in on its own (only a trade page and the referral page have the
+          // origin page) leads back to its parent instead of waiting for a sign-in that does not come; a page left
+          // meanwhile is not left twice.
           if (origin === 'page' && isCurrent()) leavePage(target as DfxPage);
           return;
         }

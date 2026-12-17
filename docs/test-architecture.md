@@ -1283,7 +1283,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   Recommendation by SQL and sends the wallet's ref code through the real `PUT /v2/kyc/data/recommendation/:id`.
   Confirm, Reject and Create Invitation without and with an e-mail address run on the screen, and their outcome is read
   on the screen, in the clipboard and in the `recommendation` table. The password case runs on the build of the password
-  pair and ends at the hint of the unverified account. A green run does not prove how an account reaches KYC level 50,
+  pair, reads the hint of the unverified account, goes Back and finds Settings focused. A green run does not prove how an
+  account reaches KYC level 50,
   its trade approval or its trade history (they are written), the other refusals of `POST /v1/recommendation` (Jest shows
   each known message), the invitation mail, the page while the DFX API does not answer, or the page with the switch
   `walletReferral` off (the harness builds with every switch on; Jest covers that position).

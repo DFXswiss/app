@@ -2947,6 +2947,10 @@ type ReferralFixture = {
   code?: boolean;
   recommendations?: Record<string, unknown>[];
   failRef?: boolean;
+  // GET /v2/user/ref gets no answer, so the page keeps its loading outline.
+  holdRef?: boolean;
+  // A Confirm is refused with the DFX API's message for an account below KYC level 50.
+  failConfirm?: boolean;
 };
 
 const REFERRAL_DATA = {
@@ -3025,6 +3029,7 @@ async function installReferral(page: Page, fixture: ReferralFixture = {}): Promi
       });
     }
     if (method === 'GET' && path === '/v2/user/ref') {
+      if (fixture.holdRef) return;
       if (fixture.failRef) return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
       return fulfillJson(route, fixture.code === false ? { ...REFERRAL_DATA, code: undefined } : REFERRAL_DATA);
     }
@@ -3033,6 +3038,9 @@ async function installReferral(page: Page, fixture: ReferralFixture = {}): Promi
     }
     if (method === 'POST' && path === '/v1/recommendation') {
       return fulfillJson(route, { statusCode: 400, message: 'Trade history required', error: 'Bad Request' }, 400);
+    }
+    if (method === 'PUT' && /^\/v1\/recommendation\/\d+\/confirm$/.test(path) && fixture.failConfirm) {
+      return fulfillJson(route, { statusCode: 400, message: 'Missing KYC', error: 'Bad Request' }, 400);
     }
     // What the app's DFX contexts load after every sign-in, as installDfxLink answers it. The asset context of
     // @dfx.swiss/react catches no failure of its load, so a refused GET /v1/asset would end as an uncaught error.
@@ -3090,6 +3098,35 @@ for (const [suffix, size] of [
       await expect(referral.getByRole('button', { name: 'Create Invitation' })).toBeVisible();
       await expect(referral.getByText('Referral commission')).toBeVisible();
       await shot(page, `passkey-referral-empty${suffix}.png`);
+    });
+
+    test('shows Create Invitation first on a page without ref code and requests', async ({ page }) => {
+      const referral = await openReferral(page, size, { code: false, recommendations: REFERRAL_INVITATIONS });
+      await expect(referral.getByRole('button', { name: 'Create Invitation' })).toBeVisible();
+      await expect(referral.getByRole('heading', { name: 'Your Invitations' })).toBeVisible();
+      await expect(referral.getByText('Referral link')).toHaveCount(0);
+      await shot(page, `passkey-referral-no-code${suffix}.png`);
+    });
+
+    test('shows the referral group alone for a ref code below KYC level 50', async ({ page }) => {
+      const referral = await openReferral(page, size, { level: 20 });
+      await expect(referral.getByText('Referral commission')).toBeVisible();
+      await expect(referral.getByRole('button', { name: 'Create Invitation' })).toHaveCount(0);
+      await shot(page, `passkey-referral-code-only${suffix}.png`);
+    });
+
+    test('shows a refused Confirm at its request', async ({ page }) => {
+      const referral = await openReferral(page, size, { failConfirm: true });
+      const request = referral.getByRole('region', { name: 'Mira Beispiel' });
+      await request.getByRole('button', { name: 'Confirm' }).click();
+      await expect(request.getByRole('alert')).toHaveText('For an invitation, your account must be verified first.');
+      await shot(page, `passkey-referral-request-error${suffix}.png`);
+    });
+
+    test('shows the loading outline in the order of the page', async ({ page }) => {
+      const referral = await openReferral(page, size, { holdRef: true });
+      await expect(referral.getByTestId('wallet-referral-loading')).toBeVisible();
+      await shot(page, `passkey-referral-loading${suffix}.png`);
     });
 
     test('shows the hint of an account that is not verified yet', async ({ page }) => {

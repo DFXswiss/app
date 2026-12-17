@@ -3028,6 +3028,54 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-error-desktop",
       "description": "The sheet Create Invitation with a refusal of the DFX API, translated (Trade history required) (desktop)"
+    },
+    {
+      "id": "referral-no-code",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-code",
+      "description": "/wallet/referral without ref code and requests: Create Invitation first, at the distance of a first group, then the invitations (390 px)"
+    },
+    {
+      "id": "referral-no-code-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-no-code-desktop",
+      "description": "/wallet/referral without ref code and requests: Create Invitation first, at the distance of a first group, then the invitations (desktop)"
+    },
+    {
+      "id": "referral-code-only",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-code-only",
+      "description": "/wallet/referral of an account with a ref code below KYC level 50: the referral group alone (390 px)"
+    },
+    {
+      "id": "referral-code-only-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-code-only-desktop",
+      "description": "/wallet/referral of an account with a ref code below KYC level 50: the referral group alone (desktop)"
+    },
+    {
+      "id": "referral-request-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-request-error",
+      "description": "/wallet/referral with a Confirm refused by the DFX API, translated at its request (Missing KYC) (390 px)"
+    },
+    {
+      "id": "referral-request-error-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-request-error-desktop",
+      "description": "/wallet/referral with a Confirm refused by the DFX API, translated at its request (Missing KYC) (desktop)"
+    },
+    {
+      "id": "referral-loading",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-loading",
+      "description": "/wallet/referral while its data load: the outline in the order of the page (390 px)"
+    },
+    {
+      "id": "referral-loading-desktop",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-referral-loading-desktop",
+      "description": "/wallet/referral while its data load: the outline in the order of the page (desktop)"
     }
   ]
 }

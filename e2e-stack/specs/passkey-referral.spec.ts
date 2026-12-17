@@ -298,7 +298,7 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
     await invitedRow.click();
     await expect(referral.getByText(invitedMail, { exact: true })).toBeVisible();
 
-    // The page shows what the DFX API answers the same session: the two requests and the two invitations.
+    // The DFX API holds for the same session at least the two requests and the two invitations the page acted on.
     const listed = await apiGet<{ id: number }[]>('recommendation', { jwt });
     expect(listed.length).toBeGreaterThanOrEqual(4);
   });
