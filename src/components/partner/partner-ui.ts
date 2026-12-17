@@ -19,6 +19,9 @@ export const ROW_SECONDARY_BUTTON = `${BUTTON_BASE} h-9 px-3 text-dfxBlue-800 ho
 // A square icon action inside a customer row, without the text padding, so its icon keeps its size.
 export const ROW_ICON_BUTTON = `${BUTTON_BASE} h-9 w-9 shrink-0 border border-dfxGray-500 text-dfxBlue-800 hover:bg-dfxGray-300`;
 
+// A small icon action next to a value in a row, such as copying a wallet address.
+export const ROW_COPY_BUTTON = `${BUTTON_BASE} h-7 w-7 shrink-0 text-dfxGray-800 hover:bg-dfxGray-300 hover:text-dfxBlue-800`;
+
 // A quiet text action: show more, clear the search.
 export const LINK_BUTTON = `${BUTTON_BASE} h-9 px-3 border border-dfxGray-500 bg-white text-dfxBlue-800 hover:bg-dfxGray-300`;
 

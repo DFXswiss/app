@@ -2378,7 +2378,12 @@
     "Remove by address": "Rimuovi per indirizzo",
     "Dismiss": "Nascondi",
     "Manage by wallet address": "Gestisci per indirizzo wallet",
-    "Assign the onboarding fee to a customer wallet, or remove it again. You need the wallet address of the customer.": "Assegna la commissione di onboarding al wallet di un cliente o rimuovila. Ti serve l'indirizzo wallet del cliente."
+    "Assign the onboarding fee to a customer wallet, or remove it again. You need the wallet address of the customer.": "Assegna la commissione di onboarding al wallet di un cliente o rimuovila. Ti serve l'indirizzo wallet del cliente.",
+    "Charged {{count}} times": "Addebitata {{count}} volte",
+    "Managed via ref": "Gestita tramite codice di referenza",
+    "Copy address": "Copia indirizzo",
+    "Address copied": "Indirizzo copiato",
+    "Wallet address": "Indirizzo wallet"
   },
   "components/service-notice": {
     "All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.": "Tutte le funzionalità principali di DFX sono di nuovo disponibili. Non inviare token crypto agli indirizzi di deposito ricevuti da DFX prima del 18 novembre 2026.",

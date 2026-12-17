@@ -345,6 +345,60 @@ function overview(page: Page): Locator {
   return page.getByTestId('partner-customer-overview');
 }
 
+// Nothing is wider than the page.
+async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+  const overflow = await page.locator('.dfx-wallet-scroll').evaluate((node) => node.scrollWidth - node.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+// One line of text-sm or text-xs is at most about 20 px high; a second line makes it 40.
+const ONE_LINE = 26;
+
+// Every customer row is compact, at every width and in every language: its address, each amount with its currency and
+// each fee badge take one line, and no action leaves its cell. In the table (from 1024 px) the actions begin after the
+// Bonus value, and the amounts of a column end at the same right edge from row to row.
+async function expectCompactRows(page: Page): Promise<void> {
+  const rows = page.getByTestId('partner-customer');
+  const count = await rows.count();
+  expect(count).toBeGreaterThan(0);
+  const width = page.viewportSize()?.width ?? 0;
+  const bonusRight = new Set<number>();
+  for (let index = 0; index < count; index++) {
+    const row = rows.nth(index);
+    const address = await row.locator('p.font-mono').first().boundingBox();
+    if (!address) throw new Error(`row ${index} shows no address`);
+    expect(address.height).toBeLessThan(ONE_LINE);
+
+    const figures = row.locator('span.tabular-nums');
+    for (let f = 0; f < (await figures.count()); f++) {
+      const box = await figures.nth(f).boundingBox();
+      if (!box) throw new Error(`figure ${f} of row ${index} is not shown`);
+      expect(box.height).toBeLessThan(ONE_LINE);
+    }
+
+    const actions = row.getByTestId('partner-customer-actions');
+    const cell = await actions.boundingBox();
+    if (!cell) throw new Error(`row ${index} has no action cell`);
+    const buttons = actions.getByRole('button');
+    for (let b = 0; b < (await buttons.count()); b++) {
+      const box = await buttons.nth(b).boundingBox();
+      if (!box) throw new Error(`button ${b} of row ${index} is not shown`);
+      expect(box.x).toBeGreaterThanOrEqual(cell.x - 0.5);
+      expect(box.x + box.width).toBeLessThanOrEqual(cell.x + cell.width + 0.5);
+    }
+
+    if (width >= 1024) {
+      const bonus = await row.getByTestId('partner-customer-bonus').boundingBox();
+      if (!bonus) throw new Error(`row ${index} has no bonus cell`);
+      expect(cell.x).toBeGreaterThanOrEqual(bonus.x + bonus.width);
+      const value = await row.getByTestId('partner-customer-bonus').locator('span.tabular-nums').boundingBox();
+      if (!value) throw new Error(`row ${index} shows no bonus`);
+      bonusRight.add(Math.round(value.x + value.width));
+    }
+  }
+  if (width >= 1024) expect(bonusRight.size).toBe(1);
+}
+
 function dialog(page: Page, name: string): Locator {
   return page.getByRole('dialog', { name, exact: true });
 }
@@ -369,21 +423,62 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
 
       await expect(page.getByRole('heading', { name: 'Your customers', exact: true })).toBeVisible({ timeout: 20000 });
       const charged = customerItem(page, CUSTOMERS.customers[0].address);
-      await expect(charged.getByText('CHF 400 on transaction 92101 (25.11.2026)', { exact: true })).toBeVisible();
+      // The row shortens the address and keeps the charges for the details; the repeated charge warns in the row.
+      await expect(charged.getByText('0x111111…111111', { exact: true })).toBeVisible();
+      await expect(charged.getByText('CHF 400 on transaction 92101 (25.11.2026)', { exact: true })).toHaveCount(0);
       await expect(customerItem(page, CUSTOMERS.customers[2].address).getByText('Not assigned')).toBeVisible();
-      await expect(page.getByText('The onboarding fee was charged 2 times.', { exact: true })).toBeVisible();
+      await expect(
+        customerItem(page, CUSTOMERS.customers[3].address).getByText('Charged 2 times', { exact: true }),
+      ).toBeVisible();
       await expect(page.getByRole('button', { name: 'Show more', exact: true })).toBeVisible();
       // The table and the cards are one list: every customer once, whatever the width.
       await expect(page.getByTestId('partner-customer')).toHaveCount(4);
-      // Nothing is wider than the page.
-      const overflow = await page.locator('.dfx-wallet-scroll').evaluate((node) => node.scrollWidth - node.clientWidth);
-      expect(overflow).toBeLessThanOrEqual(0);
+      await expectCompactRows(page);
+      await expectNoHorizontalOverflow(page);
 
       await expectRegionScreenshot(page, overview(page), `partner-onboarding-fee-01-customers-${viewport}.png`);
 
       expect(api.unexpectedRequests).toEqual([]);
     });
   }
+
+  // German has long labels ("Zugewiesen, noch nicht abgezogen", "Über Empfehlungscode verwaltet"): the rows stay
+  // compact from the smallest phone to the smallest table, with the account-wide overview's ref and its note in the
+  // row. The browser speaks German too, so the page does not depend on the timing of the visit language (#2212).
+  test.describe('in German', () => {
+    test.use({ locale: 'de-DE' });
+
+    for (const width of [320, 390, 768, 1024, 1280]) {
+      test(`1c. the rows stay compact (${width} px)`, async ({ page }) => {
+        const api = await installSyntheticApi(page, ok(ACCOUNT_CUSTOMERS), ok(ACCOUNT_COMMISSION), {
+          detail: ACCOUNT_DETAIL,
+        });
+        // Registered after the synthetic API, so it answers the languages first.
+        await page.route('**/v1/language', (route) =>
+          fulfillJson(route, [
+            { id: 1, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
+            { id: 2, name: 'German', symbol: 'DE', foreignName: 'Deutsch', enable: true },
+          ]),
+        );
+
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto(`/partner/onboarding-fee?session=${jwt()}&lang=de`);
+        await page.waitForLoadState('networkidle');
+        await expect(page.getByRole('button', { name: 'Gebühr zuweisen', exact: true }).first()).toBeVisible({
+          timeout: 20000,
+        });
+        await expect(page.getByText('Über Empfehlungscode verwaltet', { exact: true })).toBeVisible();
+        await expect(page.getByText('2-mal abgezogen', { exact: true })).toBeVisible();
+
+        await expectCompactRows(page);
+        await expectNoHorizontalOverflow(page);
+        if (width === 320 || width === 1024)
+          await expectRegionScreenshot(page, overview(page), `partner-onboarding-fee-21-compact-de-${width}.png`);
+
+        expect(api.unexpectedRequests).toEqual([]);
+      });
+    }
+  });
 
   test('2. the details of a customer and the search', async ({ page }) => {
     const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
@@ -394,6 +489,9 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
     await charged.getByRole('button', { name: 'Show details', exact: true }).click();
     await expect(charged.getByText('Onboarding fee charged', { exact: true })).toBeVisible({ timeout: 10000 });
     await expect(charged.getByText('Paid out', { exact: true })).toBeVisible();
+    // The details hold the full address and every charge.
+    await expect(charged.locator('code').getByText(CUSTOMERS.customers[0].address, { exact: true })).toBeVisible();
+    await expect(charged.getByText('CHF 400 on transaction 92101 (25.11.2026)', { exact: true })).toBeVisible();
 
     await expectRegionScreenshot(page, overview(page), 'partner-onboarding-fee-02-details.png');
 
@@ -416,6 +514,24 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
     expect(api.seenGets).toEqual(
       expect.arrayContaining(['/v1/partner/customers', '/v1/partner/commission', '/v1/partner/customer']),
     );
+    expect(api.unexpectedRequests).toEqual([]);
+  });
+
+  test('2b. the details of a customer charged twice on a phone', async ({ page }) => {
+    const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
+
+    await gotoScreen(page, 'mobile');
+
+    const twice = customerItem(page, CUSTOMERS.customers[3].address);
+    await twice.getByRole('button', { name: 'Show details', exact: true }).click();
+    await expect(twice.getByText('Paid out', { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(twice.getByText('The onboarding fee was charged 2 times.', { exact: true })).toBeVisible();
+    await expect(twice.getByText(/^CHF 1.200 on transaction 92111 \(16\.11\.2026\)$/)).toBeVisible();
+    await expect(twice.getByText(/^CHF 1.200 on transaction 92112 \(18\.11\.2026\)$/)).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    await expectRegionScreenshot(page, twice, 'partner-onboarding-fee-22-details-mobile.png');
+
     expect(api.unexpectedRequests).toEqual([]);
   });
 
@@ -546,10 +662,9 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
     await expect(page.getByText('Commission per ref', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Show more commissions', exact: true })).toBeVisible();
     const otherRef = customerItem(page, ACCOUNT_CUSTOMERS.customers[1].address);
-    await expect(
-      otherRef.getByText('The onboarding fee of this customer is managed through its ref.', { exact: true }),
-    ).toBeVisible();
+    await expect(otherRef.getByText('Managed via ref', { exact: true })).toBeVisible();
     await expect(otherRef.getByRole('button', { name: 'Assign fee', exact: true })).toHaveCount(0);
+    await expectCompactRows(page);
 
     const own = customerItem(page, ACCOUNT_CUSTOMERS.customers[0].address);
     await own.getByRole('button', { name: 'Show details', exact: true }).click();
