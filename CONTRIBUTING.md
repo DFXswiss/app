@@ -335,15 +335,19 @@ with the switch off has it; and `window.__dfxWalletPasskeyTilePromptOff` (`passk
   "Create a new wallet" under it; the button opens the existing welcome step and has no route and no backend request
   of its own, and `src/__tests__/connect-passkey.test.tsx` tests both positions.
 - `walletPasskeyTilePrompt` (product owner order of 2026-12-17): when it is on, a click on the Passkey tile of `/login`
-  hands `/wallet` a one-time request in the history state, never in the URL, and the wallet opens the passkey prompt
+  without a sign-in target of `LOGIN_RETURN_PATHS` hands `/wallet` a one-time request in the history state, never in the URL, and the wallet opens the passkey prompt
   itself where its login card would show, behind it the preparing view with Cancel (`handleNext` of
   `src/screens/home.screen.tsx`, `src/components/home/wallet/passkey-login-start.ts`). The wallet reads the request
   once and takes it out of the history entry before a prompt can start; every other view of the sign-in (an open or
   restored wallet, the password step, an e-mail account of this tab, the offline view, another tab, the platform views)
   ends it without a prompt. A reload, Back or Forward before the wallet screen mounted (its code or the session still
   loading) keeps the request, and the prompt then opens once after it. When the switch is off, the tile is a plain link
-  to `/wallet` as before: the login card with Log in. It has no route, menu entry or backend request of its own; the
-  other three entry points never carry the request. `src/__tests__/home-screen.test.tsx` and
+  to `/wallet` as before: the login card with Log in. With a sign-in target of `LOGIN_RETURN_PATHS` the tile signs in
+  on `/login` itself with its prompt at once (`autoLogin`, #2183), in either position of this switch. The two automatic
+  starts of `connect-passkey.tsx` exclude each other: the request is read on `/wallet` only, `autoLogin` comes only
+  outside the wallet pages, and `autoLogin` stays off while a request was read. It has no route, menu entry or backend
+  request of its own; the home Wallet tile, the menu entry Wallet and the DFX Wallet tile of the wallet selection never
+  carry the request. `src/__tests__/home-screen.test.tsx` and
   `src/__tests__/passkey-login-start.test.ts` test both positions, `src/__tests__/connect-passkey.test.tsx` the wallet's
   side of the request, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs the tile in the position of the test
   switch set and off (with `window.__dfxWalletPasskeyTilePromptOff`).

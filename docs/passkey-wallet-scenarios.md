@@ -144,10 +144,12 @@ Harness facts the E2E column depends on:
 The tile `login-with-passkey` of the page `login` (`src/config/feature-tree.ts`) shows with `walletEntryPoints` on, and
 with it off only with `?feature=Passkey`. In the sign-in card it reads "Passkey" (French "Clé d’accès") and shows the
 passkey icon of the wallet's sign-in as a blue line icon in the same light field as the icons of "Crypto wallet" and
-"Email". It is a link to `/wallet` like the other entry points: a click leaves `/login`
-for the passkey wallet on its own page, never a sign-in in place on `/login`, and `?feature=Passkey` stays in the URL.
-With the app switch `walletPasskeyTilePrompt` (product owner order of 2026-12-17), unlike the other entry points, the
-click is the choice of the passkey sign-in: it hands `/wallet` a one-time request in the history state, and the wallet
+"Email". Without a sign-in target it is a link to `/wallet` like the other entry points: a click leaves `/login` for
+the passkey wallet on its own page, and `?feature=Passkey` stays in the URL. With a sign-in target of
+`LOGIN_RETURN_PATHS` (`src/util/login-return.ts`, today only `/partner/onboarding-fee`) it signs in on `/login` itself,
+with its prompt at once (`autoLogin`, #2183), and returns to that page; the switch below does not change that. Without
+a target, with the app switch `walletPasskeyTilePrompt` (product owner order of 2026-12-17), unlike the other entry
+points, the click is the choice of the passkey sign-in: it hands `/wallet` a one-time request in the history state, and the wallet
 opens the passkey prompt itself, without a click on Log in, where its login card would show; behind the prompt it shows
 the preparing view with Cancel. It does so once, and only there: an open or restored wallet, the password step, the
 offline view, another tab and the platform views show as without the switch, and an e-mail account of this tab gets its

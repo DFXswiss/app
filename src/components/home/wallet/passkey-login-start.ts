@@ -1,7 +1,8 @@
 import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
 
 // The one-time hand-off of the Passkey tile of /login to the wallet (product owner order of 2026-12-17; switch
-// `walletPasskeyTilePrompt`): that click is the choice of the passkey sign-in, so /wallet opens the passkey prompt
+// `walletPasskeyTilePrompt`), when no page asked for the sign-in (with a target of LOGIN_RETURN_PATHS the tile signs in
+// on /login itself, autoLogin of ConnectPasskey): that click is the choice of the passkey sign-in, so /wallet opens the passkey prompt
 // itself instead of waiting for Log in on its login card. It travels in the history state of the navigation, never in
 // the URL, so no link of another site, no bookmark and no typed /wallet can open a passkey prompt. ConnectPasskey reads
 // it once when it mounts on /wallet and takes it out of the history entry in the same commit, before any prompt can

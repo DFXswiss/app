@@ -91,9 +91,10 @@ function startPages(specialMode: SpecialMode | undefined, mode: string | undefin
   return page ? new Stack([{ page, allowedTiles: undefined }]) : new Stack<Page>();
 }
 
-// The passkey login tile of /login: a link to /wallet; with the switch walletPasskeyTilePrompt it asks /wallet to open
-// the passkey prompt itself (handleNext). In the sign-in card it shows the passkey icon in the same field as the signs of its neighbours; the older layout without the
-// card keeps its picture (TileComponent).
+// The passkey login tile of /login (handleNext): for a page of LOGIN_RETURN_PATHS it signs in here with autoLogin;
+// otherwise it is a link to /wallet, which with the switch walletPasskeyTilePrompt it asks to open the passkey prompt
+// itself. In the sign-in card it shows the passkey icon in the same field as the signs of its neighbours; the older
+// layout without the card keeps its picture (TileComponent).
 const PASSKEY_LOGIN_TILE = 'login-with-passkey';
 
 const AuthTileLabelOverrides: Record<string, string> = {
@@ -264,9 +265,10 @@ function HomeScreenContent(): JSX.Element {
       connectToRef.current = wallet;
       setConnectTo(wallet);
     } else if (tile.link) {
-      // Only the Passkey tile of /login, and only with the switch walletPasskeyTilePrompt, hands /wallet the request of
-      // its passkey prompt (passkey-login-start.ts). Every other entry into the wallet (home Wallet tile, menu, DFX
-      // Bitcoin Wallet of the wallet selection), and this tile with the switch off, opens /wallet without it, as before.
+      // Without a sign-in target of LOGIN_RETURN_PATHS (that case is the branch above), only the Passkey tile of /login,
+      // and only with the switch walletPasskeyTilePrompt, hands /wallet the request of its passkey prompt
+      // (passkey-login-start.ts). The other links into the wallet (home Wallet tile, DFX Bitcoin Wallet of the wallet
+      // selection), and this tile with the switch off, open /wallet without it, as before.
       if (tile.id === PASSKEY_LOGIN_TILE && passkeyTilePromptOn()) navigate(tile.link, { state: PASSKEY_LOGIN_START });
       else navigate(tile.link);
     } else if (tile.next) {

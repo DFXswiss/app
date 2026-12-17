@@ -4647,6 +4647,59 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
+  // The two automatic starts of the screen (this request and autoLogin of a sign-in target, #2183) never come together
+  // in the app; given both, still at most one prompt opens by itself, also after the visitor returns to the login card.
+  it('opens at most one prompt when the request and autoLogin come together', async () => {
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    mockCheckPasskeyPlatform.mockResolvedValue(READY);
+    render(
+      <ConnectPasskey
+        rootRef={createRef<HTMLDivElement>()}
+        wallet={'Passkey' as never}
+        isConnect={false}
+        autoLogin
+        onLogin={mockOnLogin}
+        onCancel={mockOnCancel}
+        onSwitch={mockOnSwitch}
+      />,
+    );
+    await act(async () => undefined);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
+
+    await flowBack();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    await act(async () => undefined);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+  });
+
+  // The request ended without a prompt (the password step of the kept session): autoLogin, given as well, opens none on
+  // the later return to the login card either.
+  it('opens no prompt with the request and autoLogin after the password step and its Back', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(lockedSession());
+    mockSeedState.mockResolvedValue({ seedProtection: 'password' });
+    mockCheckPasskeyPlatform.mockResolvedValue(READY);
+    render(
+      <ConnectPasskey
+        rootRef={createRef<HTMLDivElement>()}
+        wallet={'Passkey' as never}
+        isConnect={false}
+        autoLogin
+        onLogin={mockOnLogin}
+        onCancel={mockOnCancel}
+        onSwitch={mockOnSwitch}
+      />,
+    );
+    await act(async () => undefined);
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+
+    await flowBack();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    await act(async () => undefined);
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
   it('a failed prompt ends on the error card and opens no second one', async () => {
     mockLogin.mockRejectedValueOnce(new Error('boom'));
     await renderReady();
