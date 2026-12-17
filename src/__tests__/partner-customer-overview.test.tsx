@@ -358,6 +358,34 @@ describe('PartnerCustomerOverview', () => {
     expect(charges(customerItem('0xassigned'))).toEqual([]);
   });
 
+  it('shows a fee removed after it was charged as not assigned together with that charge', async () => {
+    const removedAfterCharge: PartnerCustomer = {
+      ...none,
+      address: '0xremoved',
+      onboardingFee: {
+        state: PartnerOnboardingFeeState.NOT_ASSIGNED,
+        chargeCount: 1,
+        charges: [{ transactionId: 210, date: DATE, amount: 400 }],
+      },
+    };
+    mockGetCustomers.mockResolvedValue({ total: 2, customers: [removedAfterCharge, none] });
+
+    renderOverview();
+
+    // No fee is assigned any more, but the customer paid one: the row names both, never "never charged" alone.
+    const item = await waitFor(() => customerItem('0xremoved'));
+    expect(cellValue(item, 'Onboarding fee')).toHaveTextContent(/^Not assignedCharged$/);
+    expect(within(item).queryByTestId('partner-customer-repeated-charge')).toBeNull();
+    // A customer that never paid shows the state alone.
+    expect(cellValue(customerItem('0xnone'), 'Onboarding fee')).toHaveTextContent(/^Not assigned$/);
+
+    mockGetCustomer.mockResolvedValue({ ...emptyDetail, address: '0xremoved' });
+    const panel = await openDetails(item);
+    expect(within(panel).getByText('Not assigned')).toBeInTheDocument();
+    expect(within(panel).getByText('Charged')).toBeInTheDocument();
+    expect(charges(item)).toEqual(['CHF 400 on transaction 210 (01.12.2026)']);
+  });
+
   it('shows a fee assigned after an earlier charge whose transaction the API does not report', async () => {
     const reassignedWithoutCharge: PartnerCustomer = {
       ...assigned,
@@ -496,11 +524,16 @@ describe('PartnerCustomerOverview', () => {
         fireEvent.click(within(item).getByRole('button', { name: 'Copy address' }));
         expect(mockCopy).toHaveBeenCalledWith(LONG);
         expect(within(item).getByRole('button', { name: 'Address copied' })).toHaveAttribute('title', 'Address copied');
+        // A polite live region announces it to a screen reader.
+        const status = screen.getByTestId('partner-copy-status');
+        expect(status).toHaveAttribute('aria-live', 'polite');
+        expect(status).toHaveTextContent(/^Address copied$/);
 
         act(() => {
           jest.advanceTimersByTime(ADDRESS_COPIED_MS);
         });
         expect(within(item).getByRole('button', { name: 'Copy address' })).toBeInTheDocument();
+        expect(status).toBeEmptyDOMElement();
 
         fireEvent.click(within(item).getByRole('button', { name: 'Show details' }));
         await act(async () => undefined);

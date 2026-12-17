@@ -577,6 +577,16 @@ test.describe('Partner onboarding fee', () => {
     await expect(page.getByTestId('partner-customer')).toHaveCount(1);
     await expect(page.getByText(foreignCustomer.address)).toHaveCount(0);
 
+    // The row shows the address the API listed shortened in the middle, with the whole address as its tooltip, and its
+    // copy button puts the whole address on the clipboard.
+    const shortened = `${customer.address.slice(0, 8)}…${customer.address.slice(-6)}`;
+    await expect(item.getByText(shortened, { exact: true })).toBeVisible();
+    await expect(item.locator('p.font-mono').first()).toHaveAttribute('title', customer.address);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await item.getByRole('button', { name: 'Copy address', exact: true }).click();
+    await expect(item.getByRole('button', { name: 'Address copied', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(customer.address);
+
     // The search finds the customer by a part of its address, in any case, and nothing for the foreign one.
     const search = page.getByRole('searchbox', { name: 'Search customers' });
     await search.fill(customer.address.slice(2, 12).toUpperCase());
@@ -593,6 +603,8 @@ test.describe('Partner onboarding fee', () => {
     await item.getByRole('button', { name: 'Show details', exact: true }).click();
     expect((await detailResponse).status()).toBe(200);
     await expect(item.getByText('No buys yet.', { exact: true })).toBeVisible({ timeout: 20000 });
+    // The details spell the whole address out.
+    await expect(item.locator('code').getByText(customer.address, { exact: true })).toBeVisible();
 
     // "Assign fee" of the row opens the dialog with the customer's address, shown in full and read-only, and its fee;
     // the partner changes the amount.
