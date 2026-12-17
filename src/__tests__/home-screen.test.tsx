@@ -7,6 +7,7 @@ import { FeatureTree } from '../config/feature-tree';
 import { WalletDesignProvider } from '../contexts/wallet-design.context';
 import HomeScreen from '../screens/home.screen';
 import { HOME_SCREEN_STATE } from '../util/home-screen-state';
+import { LOGIN_RETURN_TTL_MS, rememberLoginReturn } from '../util/login-return';
 
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
@@ -130,7 +131,7 @@ jest.mock('../components/home/connect-wrapper', () => ({
     onLogin: () => void;
     onCancel: () => void;
     onSwitch: (type: string) => void;
-    autoLogin?: boolean;
+    loginReturn?: string;
   }) => {
     const mounted = jest.requireActual<typeof import('react')>('react').useRef(false);
     if (!mounted.current) {
@@ -148,7 +149,8 @@ jest.mock('../components/home/connect-wrapper', () => ({
         <span>{`wallet:${props.wallet}`}</span>
         <span>{`chain:${chain}`}</span>
         <span>{`connect:${props.isConnect ? 'yes' : 'no'}`}</span>
-        <span>{`auto:${props.autoLogin ? 'yes' : 'no'}`}</span>
+        <span>{`auto:${props.loginReturn ? 'yes' : 'no'}`}</span>
+        <span>{`return:${props.loginReturn ?? ''}`}</span>
         <button type="button" onClick={props.onLogin}>
           complete-login
         </button>
@@ -686,6 +688,7 @@ describe('HomeScreen', () => {
       mockState.pages.login = login as unknown as TestPage;
       mockState.appParams = {};
       mockState.redirectPath = PAGE;
+      rememberLoginReturn(PAGE);
 
       setup('/login', true);
       fireEvent.click(screen.getByRole('button', { name: 'Passkey' }));
@@ -693,6 +696,8 @@ describe('HomeScreen', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
       expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
       expect(screen.getByText('auto:yes')).toBeInTheDocument();
+      // the screen hands the page down; the wallet reads no target itself
+      expect(screen.getByText(`return:${PAGE}`)).toBeInTheDocument();
 
       // Back leaves the passkey sign-in for the choice of methods, the target stays
       pressBack();
@@ -710,6 +715,7 @@ describe('HomeScreen', () => {
       mockState.pages['hw-wallets'] = hardwareWallets as unknown as TestPage;
       mockState.appParams = {};
       mockState.redirectPath = PAGE;
+      rememberLoginReturn(PAGE);
 
       setup('/login', true);
       fireEvent.click(screen.getByRole('button', { name: 'Crypto wallet' }));
@@ -717,6 +723,37 @@ describe('HomeScreen', () => {
 
       expect(mockNavigate).not.toHaveBeenCalled();
       expect(screen.getByText('auto:yes')).toBeInTheDocument();
+    });
+
+    // A target that is no longer fresh in this tab (expired, consumed elsewhere): the Passkey tile keeps its link to
+    // /wallet and the wallet gets no page to return to.
+    it('keeps the link of the Passkey tile and hands down no page for a stale target', () => {
+      const login = FeatureTree.find((candidate) => candidate.id === 'login');
+      if (login == null) throw new Error('real login page missing');
+      mockState.pages.login = login as unknown as TestPage;
+      mockState.appParams = {};
+      mockState.redirectPath = PAGE;
+      rememberLoginReturn(PAGE, Date.now() - LOGIN_RETURN_TTL_MS - 1);
+
+      setup('/login', true);
+      fireEvent.click(screen.getByRole('button', { name: 'Passkey' }));
+
+      expect(navigatedTo()).toEqual(['/wallet']);
+      expect(mockWrapperMounts).toBe(0);
+    });
+
+    it('hands down no page when the stored target names another page than the screen', () => {
+      mockState.redirectPath = PAGE;
+      sessionStorage.setItem('dfx.login.return', JSON.stringify({ path: '/kyc', at: Date.now() }));
+      mockState.appParams = {};
+      const login = FeatureTree.find((candidate) => candidate.id === 'login');
+      if (login == null) throw new Error('real login page missing');
+      mockState.pages.login = login as unknown as TestPage;
+
+      setup('/login', true);
+      fireEvent.click(screen.getByRole('button', { name: 'Passkey' }));
+
+      expect(navigatedTo()).toEqual(['/wallet']);
     });
 
     it('keeps other wallet sign-ins without the passkey prompt', () => {

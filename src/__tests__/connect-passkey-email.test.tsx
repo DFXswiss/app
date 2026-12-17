@@ -156,7 +156,7 @@ async function renderReady() {
   return view;
 }
 
-// The passkey sign-in of /login for a page that asked for it (autoLogin of ConnectPasskey).
+// The passkey sign-in of /login for a page that asked for it (loginReturn of ConnectPasskey).
 async function renderAutoLogin() {
   mockCheckPasskeyPlatform.mockResolvedValue(READY);
   const view = render(
@@ -165,7 +165,7 @@ async function renderAutoLogin() {
       scrollRef={createRef<HTMLDivElement>()}
       wallet={'Passkey' as never}
       isConnect={false}
-      autoLogin
+      loginReturn="/partner/onboarding-fee"
       onLogin={jest.fn()}
       onCancel={jest.fn()}
       onSwitch={jest.fn()}

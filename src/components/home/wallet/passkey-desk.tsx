@@ -7,7 +7,6 @@ import { useLocation } from 'react-router-dom';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import { pendingLoginReturn } from '../../../util/login-return';
 import PasskeyAssetList, { type AssetAddresses } from './passkey-asset-list';
 import PasskeyBalanceChart from './passkey-balance-chart';
 import {
@@ -322,9 +321,10 @@ export interface PasskeyDeskProps {
   scrollRef?: RefObject<HTMLDivElement | null>;
   // The page came through an invitation link: the wallet signs in to DFX as soon as it is open.
   invitation?: boolean;
-  // The Passkey tile of /login opened this wallet for a page of LOGIN_RETURN_PATHS (ConnectPasskey's autoLogin): the
-  // wallet signs in to DFX and returns to that page. Without it (the wallet's own pages) it never leaves.
-  loginReturn?: boolean;
+  // The page the Passkey tile of /login opened this wallet for (a page of LOGIN_RETURN_PATHS, handed down by the screen
+  // through ConnectPasskey's loginReturn while its target is fresh): the wallet signs in to DFX and returns there.
+  // Without it (the wallet's own pages, no or a stale target) it never leaves. The wallet reads no target itself.
+  returnTo?: string;
   // The DFX buy or sell form of /wallet/buy and /wallet/sell (connect-wrapper.tsx). Without it those pages stay empty.
   trade?: WalletTradeSlot;
   onCancel: () => void;
@@ -426,7 +426,7 @@ export default function PasskeyDesk({
   history,
   scrollRef,
   invitation,
-  loginReturn,
+  returnTo,
   receiveError,
   send: handbookSend,
   trade,
@@ -1151,16 +1151,20 @@ export default function PasskeyDesk({
   }, [dfxAccount.invitationPending, token, keys, busy]);
 
   // A sign-in the main app asked for: a page of LOGIN_RETURN_PATHS sent the signed-out visitor to /login, whose Passkey
-  // tile opened this wallet in place (`loginReturn`). As soon as the passkey is open the wallet signs in to DFX with its
+  // tile opened this wallet in place (`returnTo`). As soon as the passkey is open the wallet signs in to DFX with its
   // login address and the tab returns to that page, which decides on its own whether the DFX account may use it (owner
   // order of 2026-12-17 for /partner/onboarding-fee). Only then: the wallet opened on its own pages (/wallet) never
   // signs in for a target or leaves, also while one is pending. Once per open passkey: a failed or cancelled sign-in
   // keeps the wallet open, shows the failure as the invitation sign-in does, and the target stays until it expires or
   // another sign-in consumes it.
   const loginReturnAttempt = useRef<string | undefined>(undefined);
+  // The newest `returnTo`, read again after the sign-in: a sign-in elsewhere in this tab may have consumed it meanwhile.
+  const returnToRef = useRef(returnTo);
   useEffect(() => {
-    if (!loginReturn || !token || !keys || busy || loginReturnAttempt.current === token || !pendingLoginReturn())
-      return;
+    returnToRef.current = returnTo;
+  }, [returnTo]);
+  useEffect(() => {
+    if (!returnTo || !token || !keys || busy || loginReturnAttempt.current === token) return;
     // run() takes the open passkey of this render (the store and this render agree when the effect runs), whose keys
     // the check above found unlocked; a passkey that changes meanwhile makes the run stale (isCurrent), so nothing opens.
     const unlocked = keys;
@@ -1172,11 +1176,10 @@ export default function PasskeyDesk({
         if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
         return;
       }
-      // read again: a sign-in elsewhere in this tab may have consumed or replaced it meanwhile
-      const loginReturn = pendingLoginReturn();
+      const loginReturn = returnToRef.current;
       if (loginReturn) navigate(loginReturn, { replace: true });
     });
-  }, [loginReturn, token, keys, busy]);
+  }, [returnTo, token, keys, busy]);
 
   // Total and chart for the chosen currency and period, from the wallet-api balance history (or the
   // BTC price history for an empty wallet). On a currency or period change a cached answer of the same

@@ -2011,7 +2011,7 @@ passkey tile of `/login`), since the wallet never returns there. A `/wallet` lin
 still opens the wallet, and its "Back to DFX" keeps the partner's return of that visit, so `/` then shows the way
 back to the partner. One exit follows a sign-in the main app asked for (owner order of 2026-12-17): when a page of
 `LOGIN_RETURN_PATHS` (`src/util/login-return.ts`, today only `/partner/onboarding-fee`) sent a signed-out visitor to
-`/login` and its Passkey tile opened the wallet there (`loginReturn` of `passkey-desk.tsx`), the open wallet signs in
+`/login` and its Passkey tile opened the wallet there (`returnTo` of `passkey-desk.tsx`, handed down by the screen; the wallet imports nothing of the target), the open wallet signs in
 to DFX and the tab returns to that page; the target is a constant of that list, kept for this tab only and for at most
 30 minutes. The wallet opened on its own pages (`/wallet`) never takes this exit, also while a target waits. A new
 exit into the main app needs the owner's decision.

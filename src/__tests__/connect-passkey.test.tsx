@@ -352,6 +352,7 @@ describe('ConnectPasskey', () => {
   // once, without the login card's Log in.
   describe('autoLogin', () => {
     async function renderAuto(report: unknown = READY, autoLogin = true) {
+      const loginReturn = autoLogin ? '/partner/onboarding-fee' : undefined;
       mockCheckPasskeyPlatform.mockResolvedValue(report);
       const view = render(
         <ConnectPasskey
@@ -359,7 +360,7 @@ describe('ConnectPasskey', () => {
           scrollRef={createRef<HTMLDivElement>()}
           wallet={'Passkey' as never}
           isConnect={false}
-          autoLogin={autoLogin}
+          loginReturn={loginReturn}
           onLogin={mockOnLogin}
           onCancel={mockOnCancel}
           onSwitch={mockOnSwitch}
@@ -376,21 +377,21 @@ describe('ConnectPasskey', () => {
       expect(screen.getByTestId('desk')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
       // the wallet opened for the page that asked for the sign-in: it signs in to DFX and returns there
-      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ loginReturn: true }));
+      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: '/partner/onboarding-fee' }));
     });
 
     it('gives the wallet no return without autoLogin, and none on a wallet page', async () => {
       mockLogin.mockResolvedValue(session());
       const plain = await renderAuto(READY, false);
       await click('Log in');
-      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ loginReturn: false }));
+      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: undefined }));
       plain.unmount();
       setOpenPasskey(undefined);
 
       mockPathname = '/wallet';
       try {
         await renderAuto();
-        expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ loginReturn: false }));
+        expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: undefined }));
       } finally {
         mockPathname = '/login';
       }
@@ -412,7 +413,7 @@ describe('ConnectPasskey', () => {
           rootRef={createRef<HTMLDivElement>()}
           wallet={'Passkey' as never}
           isConnect={false}
-          autoLogin
+          loginReturn="/partner/onboarding-fee"
           onLogin={mockOnLogin}
           onCancel={mockOnCancel}
           onSwitch={mockOnSwitch}

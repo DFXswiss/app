@@ -239,7 +239,7 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 export default function ConnectPasskey(
   props: ConnectProps & { invitation?: boolean; invite?: string; trade?: WalletTradeSlot },
 ): JSX.Element {
-  const { onCancel, scrollRef, invitation, invite, trade, autoLogin } = props;
+  const { onCancel, scrollRef, invitation, invite, trade, loginReturn } = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
@@ -1095,14 +1095,15 @@ export default function ConnectPasskey(
     );
   }
 
-  // `autoLogin`: the visitor chose Passkey on /login for a page that asked for a sign-in (LOGIN_RETURN_PATHS). That click
+  // `loginReturn` (the page, handed down by the screen): the visitor chose Passkey on /login for a page that asked for a
+  // sign-in (LOGIN_RETURN_PATHS). That click
   // is the choice of this login, so the passkey prompt opens at once, once, as Log in would: no login card and no second
   // click. Only when the login card itself would show (the check of a kept session is over, the platform is ready, no
   // e-mail account of this tab and no offline view wait); every other view stays as it is. An e-mail account of this tab
   // opens with its e-mail step, never with a passkey (owner decision of 2026-12-15): the prompt waits until the person
   // leaves that step for the passkey, also while wallet-api's answer on the e-mail sign-in is still out. A dismissed or
   // failed prompt ends on its usual card, whose buttons start it again.
-  const autoLoginRef = useRef(autoLogin === true);
+  const autoLoginRef = useRef(loginReturn !== undefined);
   useEffect(() => {
     if (!autoLoginRef.current || open || busy || restoring || passwordBusy || view !== 'idle') return;
     if (passkeyPlatformView(report) !== 'ready' || offlineDisplay) return;
@@ -1151,7 +1152,7 @@ export default function ConnectPasskey(
           send={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeySend}
           scrollRef={scrollRef}
           invitation={invitation}
-          loginReturn={autoLogin === true && !onWalletPage}
+          returnTo={onWalletPage ? undefined : loginReturn}
           trade={trade}
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}
