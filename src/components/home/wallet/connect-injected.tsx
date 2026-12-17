@@ -314,7 +314,8 @@ export default function ConnectInjected({
       if (error.kind === WalletLoginErrorKind.CANCELLED) return;
 
       report(attempt, error.kind, error.code);
-      // a rejection in the wallet is the user's cancel: back to the wallet selection, no error and no report
+      // a rejection in the wallet is the user's cancel: back to the wallet selection, no error shown and no error
+      // report (the metrics record above counts it as rejected)
       if (error.kind === WalletLoginErrorKind.REJECTED) {
         onCancel();
         return;

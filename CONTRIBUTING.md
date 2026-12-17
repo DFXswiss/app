@@ -441,6 +441,28 @@ with the switch off has it.
   that override for the cases of the position off (routes, menu entry, detail screens and the staff sign-in); the API
   of the harness keeps its own switch on in both, so its refusal of the RealUnit role with that switch off is covered
   by the API's tests, not here.
+- `walletLoginResilience`: when it is on, the MetaMask tile of the login opens the browser wallet screen of
+  `src/components/home/wallet/connect-injected.tsx`: the injected wallets are found by EIP-6963 (else
+  `window.ethereum.providers`, else `window.ethereum`), several of them are chosen explicitly, the chosen one is kept in
+  the memory of the tab for every later request of `useMetaMask` and chosen again after a reload only when it is the
+  one wallet that shares the session address (`src/hooks/wallets/injected-provider.ts`, `injected-wallet-restore.hook.ts`;
+  when several could be, every request is refused until the user chooses), each phase ends by its deadline, and the
+  screen offers Cancel, Try again and Change wallet. The common connect path of every other wallet
+  (`src/components/home/connect-base.tsx`: Ledger, Trezor, BitBox, WalletConnect, DFX Taro, Phantom, the Tron wallets
+  and the command line) bounds its account step, logout and login steps by their deadlines (the account step of
+  WalletConnect and DFX Taro ten minutes), ends the attempt on Back, a new connect or the closing screen so that no late
+  answer signs in, and shows Cancel under the signing hint. When it is off, the earlier MetaMask screen and the earlier
+  common path run unchanged, every request goes to `window.ethereum` and nothing searches for wallets after a reload.
+  Neither position has a backend request of its own. `src/__tests__/connect-metamask.test.tsx`,
+  `connect-base.test.tsx`, `metamask-calls.hook.test.ts` and `injected-wallet-restore.hook.test.tsx` test both
+  positions; `connect-wallet-rejection.test.tsx`, `connect-tron-wallets.test.tsx`, `connect-cli.test.tsx`,
+  `connect-trezor.test.tsx` and `connect-invite-switch.test.tsx` pin the position off, and
+  `e2e-stack/specs/wallet-login.spec.ts` runs the position on as `test.json` holds it.
+- `walletLoginMetrics`: when it is on together with `walletLoginResilience`, the browser wallet screen sends one
+  privacy-safe record per login attempt to `POST /v1/telemetry/wallet-login` (`src/util/wallet-login/wallet-login-metrics.ts`;
+  answered by DFXswiss/front-api while its own switch of the same name is on, and ignored in every other answer). When
+  it is off, or `walletLoginResilience` is off, no such request is sent. `src/__tests__/connect-injected.test.tsx` tests
+  both positions; `e2e-stack/specs/wallet-login-metrics.spec.ts` runs the position on.
 - `walletTradePages`: when it is off, the passkey wallet's Bank purchase and To bank tiles keep the earlier hand-off:
   after the DFX sign-in they push the app's `/buy` and `/sell`, and `/wallet/buy` and `/wallet/sell` replace
   themselves with them after their sign-in, so the wallet's own buy and sell pages show no form. Neither position has
