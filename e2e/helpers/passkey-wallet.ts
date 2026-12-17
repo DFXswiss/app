@@ -801,9 +801,9 @@ export async function openDesk(
   );
   await installLoginRoutes(page);
   await installDeskRoutes(page, options);
-  // The wallet's own login card with its Log in, which the cases press themselves: /wallet opened directly. The Passkey
-  // tile of /login has the wallet open the passkey prompt instead while walletPasskeyTilePrompt is on (passkey-login.spec.ts,
-  // "the Passkey tile of /login").
+  // The wallet's own login card with its Log in, which the cases press themselves: /wallet opened directly. The
+  // Passkey tile of /login has the wallet open the passkey prompt instead while walletPasskeyTilePrompt is on
+  // (passkey-login.spec.ts, "the Passkey tile of /login").
   await page.goto('/wallet?feature=Passkey&lang=en');
   await waitForPlatform(page);
 }

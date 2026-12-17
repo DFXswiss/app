@@ -14,12 +14,13 @@ Passwort offen hatte (dann erscheint deren Anmeldeschritt, oder die Anmeldekarte
 nicht angeboten wird). Lehnst du die Abfrage ab, erscheint die Auswahl **Do you already have a DFX wallet?**, mit
 **Back** oben links kommst du zur Anmeldekarte. Mit **Cancel** zeigt die Wallet ihre Anmeldekarte. Eine zweite Abfrage
 öffnet sich in keinem dieser Fälle von selbst, auch nicht nach dem Neuladen oder mit **Zurück** und **Vorwärts** im
-Browser, sobald die Wallet-Seite geladen war. Ohne den Schalter, und über `/wallet`, die Wallet-Kachel der Startseite,
-den Menüpunkt Wallet oder **DFX Bitcoin Wallet** der Wallet-Auswahl, zeigt die Wallet ihre Anmeldekarte mit **Log in**.
-Hat dich eine Seite von DFX vor höchstens 30 Minuten zur Anmeldung geschickt (heute nur `/partner/onboarding-fee`) und
-ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt, meldet dich **Passkey** direkt in `/login` an, mit oder
-ohne den Schalter: Die Passkey-Abfrage öffnet sich dort sofort, und nach der Anmeldung kehrst du zu dieser Seite
-zurück. Ist das Ziel abgelaufen, verhält sich **Passkey** wie ohne Ziel.
+Browser, sobald die Wallet-Seite geladen war. Ohne den Schalter, und über `/wallet`, die Wallet-Kachel der Startseite
+oder den Menüpunkt Wallet, zeigt die Wallet ihre Anmeldekarte mit **Log in**, ebenso über **DFX Bitcoin Wallet** der
+Wallet-Auswahl, solange kein frisches Ziel wartet (siehe nächster Satz). Hat dich eine Seite von DFX vor höchstens
+30 Minuten zur Anmeldung geschickt (heute nur `/partner/onboarding-fee`) und ist dieses Ziel noch frisch, also weder
+verbraucht noch ersetzt, melden dich **Passkey** und **DFX Bitcoin Wallet** der Wallet-Auswahl direkt in `/login` an,
+mit oder ohne den Schalter: Die Passkey-Abfrage öffnet sich dort sofort, und nach der Anmeldung kehrst du zu dieser
+Seite zurück. Ist das Ziel abgelaufen, verhalten sich beide wie ohne Ziel.
 
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in

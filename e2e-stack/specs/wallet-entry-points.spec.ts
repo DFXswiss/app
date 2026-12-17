@@ -100,7 +100,10 @@ function tilePromptOn(): boolean {
   return testSwitch('walletPasskeyTilePrompt');
 }
 
-/** The passkey tile of /login clicked, and the login form of /wallet it opens without the prompt request. */
+/**
+ * The passkey tile of /login clicked, and the login form of /wallet it opens: only while walletPasskeyTilePrompt is off
+ * (by the test switch set or its runtime override) and no fresh sign-in target waits; the callers call it only then.
+ */
 async function openLoginTile(page: Page, position: Position): Promise<void> {
   await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
   await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20000 });

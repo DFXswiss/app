@@ -266,10 +266,11 @@ function HomeScreenContent(): JSX.Element {
       connectToRef.current = wallet;
       setConnectTo(wallet);
     } else if (tile.link) {
-      // Without a fresh sign-in target of LOGIN_RETURN_PATHS (that case is the branch above; an expired one lands
-      // here), only the Passkey tile of /login, and only with the switch walletPasskeyTilePrompt, hands /wallet the
-      // request of its passkey prompt (passkey-login-start.ts). The other links into the wallet (home Wallet tile, DFX Bitcoin Wallet of the wallet
-      // selection), and this tile with the switch off, open /wallet without it, as before.
+      // Without a fresh sign-in target of LOGIN_RETURN_PATHS (that case is the branch above, for this tile and for
+      // DFX Bitcoin Wallet of the wallet selection; an expired one lands here), only the Passkey tile of /login, and
+      // only with the switch walletPasskeyTilePrompt, hands /wallet the request of its passkey prompt
+      // (passkey-login-start.ts). The other links into the wallet (home Wallet tile, DFX Bitcoin Wallet of the
+      // wallet selection), and this tile with the switch off, open /wallet without it, as before.
       if (tile.id === PASSKEY_LOGIN_TILE && passkeyTilePromptOn()) navigate(tile.link, { state: PASSKEY_LOGIN_START });
       else navigate(tile.link);
     } else if (tile.next) {

@@ -207,6 +207,7 @@ describe('exactFeatureFlags', () => {
       walletAssetIcons: false,
       walletOnchainIcon: false,
       walletSettingsGroups: true,
+      walletPasskeyTilePrompt: true,
       rootLoginRedirect: false,
       realUnitStaffRoleAccess: false,
     };
