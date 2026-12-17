@@ -28,7 +28,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
       fees: mockFees,
       prepareSpeedUp: async (target: unknown, options: { feeRateSatPerVb?: number }) => {
         const answer = await mockPrepareSpeedUp(target, options);
-        mockCheckAnswer(answer, options);
+        mockCheckAnswer(answer, options, target);
         return answer;
       },
       speedUp: async (
@@ -38,7 +38,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
       ) => {
         mockSpeedUp(target, options);
         const prepared = (await mockPrepareSpeedUp(target, options)) as { prepare: { prepareId: string; fee: number } };
-        mockCheckAnswer(prepared, options);
+        mockCheckAnswer(prepared, options, target);
         if (options.maxFee !== undefined && prepared.prepare.fee > options.maxFee) {
           await mockRelease(prepared.prepare.prepareId);
           throw Object.assign(new Error('over'), { code: 'speed-up-mismatch' });
@@ -87,7 +87,6 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 
-import { appendFileSync } from 'fs';
 import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import type { BitcoinSpeedUpTarget } from '@dfx.swiss/wallet';
 import { ApiException } from '@dfx.swiss/core';
@@ -229,6 +228,7 @@ import {
   type Live,
   type Model,
   type Parent,
+  type Target,
 } from '../test-support/wallet-api-planners';
 
 const P = 'a'.repeat(64);
@@ -366,8 +366,8 @@ function account(history: unknown[], outgoing: WalletBitcoinOutgoing[]) {
 // (mockCheckAnswer, below): an answer wallet-api cannot give, or a state that cannot follow the one before, fails the
 // test.
 const guard = new AnswerGuard();
-function mockCheckAnswer(answer: unknown, options: { feeRateSatPerVb?: number } | undefined): void {
-  guard.check(answer, options);
+function mockCheckAnswer(answer: unknown, options: { feeRateSatPerVb?: number } | undefined, target: unknown): void {
+  guard.check(answer, options, target as Target);
 }
 
 // P: 40,000 sat to DEST from one coin of 100,000 sat at 2 sat/vB (282 sat for 141 vB), no further coins.
@@ -573,12 +573,6 @@ beforeEach(() => {
 
 afterEach(() => {
   // Every mocked answer of a prepare follows from the rate asked and the modelled state (mockCheckAnswer).
-  if (process.env.PREP_LOG) {
-    const test = expect.getState().currentTestName;
-    for (const each of guard.answers) {
-      appendFileSync(process.env.PREP_LOG, JSON.stringify({ test, ...each }) + '\n');
-    }
-  }
   const faults = [...guard.faults];
   guard.reset();
   expect(faults).toEqual([]);

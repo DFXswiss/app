@@ -1,6 +1,6 @@
 import type { WalletBitcoinFees, WalletSubmitConfirmation } from '@dfx.swiss/core';
 import type { BitcoinSend, BitcoinSpeedUpTarget, PreparedBitcoinSpeedUp } from '@dfx.swiss/wallet';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { decimalSeparator, formatBtc, MAX_ADDRESSES } from './passkey-bitcoin';
 import { PASSKEY_CONFIRM_CANCELLED } from './passkey-confirm-request';
@@ -441,20 +441,20 @@ export default function PasskeySpeedUp({
   const onEndedRef = useRef(onEnded);
   onEndedRef.current = onEnded;
   const alive = useRef(true);
-  const context = useRef<Context>();
+  const context = useRef<Context | undefined>(undefined);
   // The shown preview, released when it is left, replaced or confirmed. A new prepare starts only from a shown review
   // or an answer, never while another one runs, so an answer is always that of the latest prepare.
-  const preview = useRef<PreparedBitcoinSpeedUp>();
+  const preview = useRef<PreparedBitcoinSpeedUp | undefined>(undefined);
   // The last lowest rate wallet-api named (`min` of FeeRateTooLow), as the field would send it: a refusal at exactly that
   // rate says no lower rate helps (rateRefusal `atMin`).
-  const namedMin = useRef<number>();
+  const namedMin = useRef<number | undefined>(undefined);
 
   // wallet-api's newest word on the bounds of a custom fee rate during this review: the `feeRateLimits` of the newest
   // prepare it answered, or the `min` and `max` of its newest FeeRateOutOfRange, whichever came last (a prepare without
   // limits keeps the earlier word). They come before the bounds of GET fees read when the review opened (the maximum is
   // a multiple of the live fast estimate and moves), in every step: the figures, the rate-only step after a refusal,
   // Apply's range check and the decisions at the highest rate.
-  const limits = useRef<{ min: number; max: number }>();
+  const limits = useRef<{ min: number; max: number } | undefined>(undefined);
 
   // The rates the field accepts now (speedUpRateBounds). Asked only once the review's context is read.
   function fieldBounds(): { min: number; max: number } {

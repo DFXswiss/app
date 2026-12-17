@@ -1,6 +1,6 @@
 import type { WalletSubmitConfirmation } from '@dfx.swiss/core';
 import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { formatBtc } from './passkey-bitcoin';
 import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
 import { checkCancelFee } from './passkey-send-review';

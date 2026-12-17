@@ -1,7 +1,7 @@
 import type { WalletBitcoinCancellationState, WalletBitcoinOutgoing, WalletBitcoinSpeedUpState } from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
 import type { BitcoinSpeedUpTarget } from '@dfx.swiss/wallet';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   bitcoinExplorerTxUrl,
@@ -371,7 +371,7 @@ export default function PasskeyTxDetail({
   // (`currentTxid`, absent while its switch bitcoinSpeedUp is off). One hop per refusal; nothing without the click.
   const [namedLive, setNamedLive] = useState<{ payment: string; txid: string }>();
   // The payment whose cancellation the open review requests.
-  const cancelFor = useRef<string>();
+  const cancelFor = useRef<string | undefined>(undefined);
   // wallet-api's bitcoinSpeedUp: the transaction whose review of Speed up is open. Only the click on Speed up sets it;
   // no route, query parameter, history state or stored value does, and nothing of it is kept beyond this page.
   const [speedUpTarget, setSpeedUpTarget] = useState<BitcoinSpeedUpTarget>();
@@ -404,7 +404,7 @@ export default function PasskeyTxDetail({
   // answer again (a behaviour of develop this pull request leaves unchanged).
   const readAfterClose = loaded.attempt === attempt && (loaded.read || !speedUpOn);
   // The id of the last run: a background read keeps only a page shown for the same id.
-  const viewId = useRef<string>();
+  const viewId = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     const session = getOpenPasskey();

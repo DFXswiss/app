@@ -32,8 +32,8 @@ export type Coin = number | { value: number; previousBytes: number };
 
 /**
  * The live version of an outgoing payment and the wallet's further confirmed coins (largest first), as planSpeedUp reads
- * them: its inputs (all P2WPKH), the amount to a P2WPKH destination, its fee and vsize, the unconfirmed ancestors of its
- * inputs, and what the added coins' previous transactions may still put into the PSBT.
+ * them: its inputs (all P2WPKH), the amount to a P2WPKH destination, its fee and vsize, and the unconfirmed ancestors of
+ * its inputs. The previous transactions of its inputs take {@link PREVIOUS_BYTES} each of the PSBT bound.
  */
 export type Live = {
   inputs: number[];
@@ -42,7 +42,6 @@ export type Live = {
   vsize: number;
   coins: Coin[];
   ancestors?: Ancestor[];
-  previousBytesBudget?: number;
 };
 
 /** An incoming payment: its txid, it and its unconfirmed ancestors, and the wallet's free outputs of it. */
@@ -73,10 +72,12 @@ const reachedRateOf = (fee: number, vsize: number): number => Math.floor((fee * 
 const stepsOf = (rate: number): number => Math.round(rate * 10);
 const ofSteps = (steps: number): number => steps / 10;
 
-/** estimateVsize for P2WPKH inputs and `outputs` P2WPKH outputs: 141 vB for one input and two outputs, 110 for 1/1. */
+/**
+ * estimateVsize for P2WPKH inputs and `outputs` P2WPKH outputs: 141 vB for one input and two outputs, 110 for 1/1. The
+ * counts are one byte each: a plan has at most {@link MAX_INPUTS} inputs and two outputs.
+ */
 export function vsizeOf(inputs: number, outputs: number): number {
-  const varInt = (n: number) => (n < 0xfd ? 1 : n <= 0xffff ? 3 : 5);
-  const base = 4 + varInt(inputs) + inputs * 41 + varInt(outputs) + outputs * (8 + 1 + P2WPKH_SCRIPT_LENGTH) + 4;
+  const base = 4 + 1 + inputs * 41 + 1 + outputs * (8 + 1 + P2WPKH_SCRIPT_LENGTH) + 4;
   return Math.ceil((base * 4 + 2 + inputs * 108) / 4);
 }
 
@@ -100,12 +101,13 @@ function exceedsLimits(ancestors: Map<string, Ancestor>, vsize: number): boolean
   return ancestors.size + 1 > MAX_ANCESTOR_COUNT || total + vsize > MAX_ANCESTOR_VSIZE;
 }
 
+// Every parent is an ancestor of the same list (the guard refuses any other state).
 function ancestorSet(txid: string, ancestors: Map<string, Ancestor>, left?: Set<string>): Set<string> {
   const set = new Set<string>();
   const queue = [txid];
   while (queue.length > 0) {
     const next = queue.pop() as string;
-    if (set.has(next) || !ancestors.has(next) || (left && !left.has(next))) continue;
+    if (set.has(next) || (left && !left.has(next))) continue;
     set.add(next);
     queue.push(...(ancestors.get(next) as Ancestor).parents);
   }
@@ -147,7 +149,7 @@ type CoinPlan = { added: number; vsize: number; fee: number; change: number; pac
 function planCoins(live: Live, rate: number, feeAt: (vsize: number) => [fee: number, packageFee: PackageFee | null]) {
   const candidates = live.coins.filter((coin) => valueOf(coin) > feeFor(INPUT_VBYTES, rate));
   const hasChange = sum(live.inputs) - live.amount - live.fee > 0;
-  let budget = live.previousBytesBudget ?? MAX_PREVIOUS_TRANSACTIONS_BYTES - live.inputs.length * PREVIOUS_BYTES;
+  let budget = MAX_PREVIOUS_TRANSACTIONS_BYTES - live.inputs.length * PREVIOUS_BYTES;
   let skipped = false;
   let next = 0;
   const added: Coin[] = [];
@@ -188,13 +190,13 @@ function replacementFigures(live: Live, plan: CoinPlan, currentFeeRate: number):
   };
 }
 
+// The planners throw only their refusals.
 const refused = (run: () => Figures): Figures | Refused => {
   try {
     return run();
   } catch (error) {
-    if (error instanceof Refusal)
-      return error.min === undefined ? { refused: error.code } : { refused: error.code, min: error.min };
-    throw error;
+    const { code, min } = error as Refusal;
+    return min === undefined ? { refused: code } : { refused: code, min };
   }
 };
 
@@ -425,6 +427,9 @@ export type Model =
 
 export const MODEL = Symbol('how wallet-api answered');
 
+/** What a prepare asked for: the direction of the speed-up and the transaction it speeds up. */
+export type Target = { direction: string; txid: string };
+
 export const FIGURES = [
   'fee',
   'feeRate',
@@ -456,7 +461,7 @@ export function expectedOf(model: Exclude<Model, { api: 'deliberate' }>): Figure
 const canonical = (value: unknown): string =>
   JSON.stringify(value, (_key, each) =>
     each && typeof each === 'object' && !Array.isArray(each)
-      ? Object.fromEntries(Object.entries(each).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      ? Object.fromEntries(Object.entries(each).sort(([a], [b]) => a.localeCompare(b)))
       : each,
   );
 
@@ -527,7 +532,11 @@ export class AnswerGuard {
   private lives: Live[] = [];
   private known = new Map<string, Ancestor>();
 
-  check(answer: unknown, options: { feeRateSatPerVb?: number } | undefined): void {
+  /**
+   * Checks the answer a prepare gave for `target` (the direction and txid the review asked for) at the rate of
+   * `options`: an outgoing prepare is answered by a replacement, an incoming one by a child of exactly that parent.
+   */
+  check(answer: unknown, options: { feeRateSatPerVb?: number } | undefined, target: Target): void {
     if (answer === undefined) return;
     const rate = Number(options?.feeRateSatPerVb);
     const model = (answer as { [MODEL]?: Model })[MODEL];
@@ -541,6 +550,13 @@ export class AnswerGuard {
     this.answers.push({ rate, model, figures });
     if (model.api === 'deliberate') return;
     if (model.rate !== rate) this.faults.push(`an answer for ${model.rate} sat/vB to a prepare at ${rate}`);
+    const answered =
+      model.state.kind === 'replacement'
+        ? { direction: 'outgoing', txid: target.txid }
+        : { direction: 'incoming', txid: model.state.parent.txid };
+    if (answered.direction !== target.direction || answered.txid !== target.txid) {
+      this.faults.push(`an ${answered.direction} answer for ${answered.txid} to a prepare of ${canonical(target)}`);
+    }
     const fault = stateFault(model.state);
     if (fault) {
       this.faults.push(`a state the guard cannot judge: ${fault}`);
@@ -584,10 +600,8 @@ export class AnswerGuard {
     if (state.kind !== 'replacement') return;
     const { live } = state;
     const last = this.lives[this.lives.length - 1];
-    if (
-      last &&
-      (last.fee !== live.fee || last.vsize !== live.vsize || canonical(last.inputs) !== canonical(live.inputs))
-    ) {
+    const version = (each: Live) => canonical([each.fee, each.vsize, each.inputs]);
+    if (last && version(last) !== version(live)) {
       const kept = [...live.inputs];
       const keepsInputs = last.inputs.every((value) => {
         const at = kept.indexOf(value);

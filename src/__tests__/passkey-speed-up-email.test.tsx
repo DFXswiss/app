@@ -42,7 +42,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
       fees: () => mockFees(),
       prepareSpeedUp: async (target: unknown, prepareOptions: { feeRateSatPerVb?: number }) => {
         const answer = await mockPrepareSpeedUp(target, prepareOptions);
-        mockCheckAnswer(answer, prepareOptions);
+        mockCheckAnswer(answer, prepareOptions, target);
         return answer;
       },
       cancel: (...args: unknown[]) => mockRelease(...args),
@@ -58,7 +58,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
           blockchain: string;
           prepare: { prepareId: string; fee: number };
         };
-        mockCheckAnswer(prepared, speedUpOptions);
+        mockCheckAnswer(prepared, speedUpOptions, target);
         const { prepareId } = prepared.prepare;
         if (speedUpOptions.maxFee !== undefined && prepared.prepare.fee > speedUpOptions.maxFee) {
           await mockRelease(prepareId);
@@ -134,7 +134,6 @@ jest.mock('../components/home/wallet/passkey-guard', () => ({
   },
 }));
 
-import { appendFileSync } from 'fs';
 import type { BitcoinSpeedUpTarget } from '@dfx.swiss/wallet';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import {
@@ -157,6 +156,7 @@ import {
   type Live,
   type Model,
   type Parent,
+  type Target,
 } from '../test-support/wallet-api-planners';
 
 const P = 'a'.repeat(64);
@@ -193,8 +193,8 @@ function passkeySession(): OpenPasskey {
 // checks it against the rate the review really asked (mockCheckAnswer); an answer wallet-api cannot give, or a state
 // that cannot follow the one before, fails the test.
 const guard = new AnswerGuard();
-function mockCheckAnswer(answer: unknown, options: { feeRateSatPerVb?: number } | undefined): void {
-  guard.check(answer, options);
+function mockCheckAnswer(answer: unknown, options: { feeRateSatPerVb?: number } | undefined, target: unknown): void {
+  guard.check(answer, options, target as Target);
 }
 // P: 40,000 sat to DEST from one coin of 100,000 sat at 2 sat/vB (282 sat for 141 vB), no further coins.
 const LIVE_P: Live = { inputs: [100_000], amount: 40_000, fee: 282, vsize: 141, coins: [] };
@@ -324,12 +324,6 @@ describe('Speed up of an e-mail session (the password confirmation of DFXswiss/a
 
   afterEach(() => {
     // Every mocked answer of a prepare follows from the rate asked and the modelled state (mockCheckAnswer).
-    if (process.env.PREP_LOG) {
-      const test = expect.getState().currentTestName;
-      for (const each of guard.answers) {
-        appendFileSync(process.env.PREP_LOG, JSON.stringify({ test, ...each }) + '\n');
-      }
-    }
     const faults = [...guard.faults];
     guard.reset();
     expect(faults).toEqual([]);
