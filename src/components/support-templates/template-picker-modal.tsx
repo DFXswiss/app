@@ -73,10 +73,20 @@ function useResolvedTemplate(
   return state;
 }
 
-// The placeholders the API finds in a text the clerk edited, checked after a short pause; undefined while pending.
-function usePlaceholderCheck(text: string | undefined): TemplatePlaceholder[] | undefined {
+interface PlaceholderCheck {
+  // the placeholders the API found in the current text; undefined while pending or after a failed check
+  placeholders?: TemplatePlaceholder[];
+  // why the check of the current text failed
+  error?: string;
+  // checks the current text again
+  retry: () => void;
+}
+
+// The placeholders the API finds in a text the clerk edited, checked after a short pause.
+function usePlaceholderCheck(text: string | undefined): PlaceholderCheck {
   const { checkPlaceholders } = useTemplates();
-  const [checked, setChecked] = useState<{ text: string; placeholders: TemplatePlaceholder[] }>();
+  const [checked, setChecked] = useState<{ text: string; placeholders?: TemplatePlaceholder[]; error?: string }>();
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (text == null) return;
@@ -84,15 +94,26 @@ function usePlaceholderCheck(text: string | undefined): TemplatePlaceholder[] | 
     const timer = setTimeout(() => {
       checkPlaceholders(text)
         .then((placeholders) => current && setChecked({ text, placeholders }))
-        .catch(() => current && setChecked(undefined));
+        .catch(
+          (e: unknown) =>
+            current && setChecked({ text, error: e instanceof Error ? e.message : 'Placeholder check failed' }),
+        );
     }, CHECK_DEBOUNCE_MS);
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [text, checkPlaceholders]);
+  }, [text, attempt, checkPlaceholders]);
 
-  return checked && checked.text === text ? checked.placeholders : undefined;
+  const result = checked?.text === text ? checked : undefined;
+  return {
+    placeholders: result?.placeholders,
+    error: result?.error,
+    retry: () => {
+      setChecked(undefined);
+      setAttempt((n) => n + 1);
+    },
+  };
 }
 
 function pickContent(
@@ -211,9 +232,11 @@ export function TemplatePickerModal({
   // --- copyMode computed values ---
   const baseResolved = resolution?.content ?? '';
   const currentText = editedText ?? baseResolved;
-  const checkedEdit = usePlaceholderCheck(editedText);
+  const editCheck = usePlaceholderCheck(editedText);
+  // a failed check of the edited text is named and the action button checks it again
+  const checkError = editedText !== undefined ? editCheck.error : undefined;
   // undefined while the API has not answered for the current text yet
-  const remainingTokens = editedText !== undefined ? checkedEdit : resolution?.placeholders;
+  const remainingTokens = editedText !== undefined ? editCheck.placeholders : resolution?.placeholders;
   const isPending = !resolution || remainingTokens === undefined;
   // Array-Pick nur anbieten, solange keine TX gewählt wurde — sonst nützt eine erneute Auswahl nichts.
   const canPickArray = needsArraySelection && selections.transactionId == null;
@@ -223,6 +246,10 @@ export function TemplatePickerModal({
   // The action button is disabled without a selected template and, in copyMode, while the API has not answered or
   // placeholders remain open (finalButtonDisabled), so it runs only with a template and a complete text.
   function handleAction(): void {
+    if (checkError) {
+      editCheck.retry();
+      return;
+    }
     if (copyMode && canPickArray && !inEditMode) {
       setArrayPickerOpen(true);
       return;
@@ -231,8 +258,9 @@ export function TemplatePickerModal({
     onClose();
   }
 
-  const copyButtonLabel = canPickArray && !inEditMode ? 'Ausfüllen' : 'Kopieren';
-  const copyButtonDisabled = isPending || (!(canPickArray && !inEditMode) && openTokens.length > 0);
+  const copyButtonLabel = checkError ? 'Erneut prüfen' : canPickArray && !inEditMode ? 'Ausfüllen' : 'Kopieren';
+  const copyButtonDisabled =
+    !checkError && (isPending || (!(canPickArray && !inEditMode) && openTokens.length > 0));
   const insertButtonLabel = actionLabel ?? (needsArraySelection ? 'Ausfüllen' : 'Einfügen');
   const finalButtonLabel = copyMode ? copyButtonLabel : insertButtonLabel;
   const finalButtonDisabled = !selected || (copyMode && copyButtonDisabled);
@@ -288,9 +316,9 @@ export function TemplatePickerModal({
           </div>
         </div>
 
-        {(error ?? resolveError) && (
+        {(error ?? resolveError ?? checkError) && (
           <div className="p-3">
-            <ErrorHint message={(error ?? resolveError) as string} />
+            <ErrorHint message={(error ?? resolveError ?? checkError) as string} />
           </div>
         )}
 

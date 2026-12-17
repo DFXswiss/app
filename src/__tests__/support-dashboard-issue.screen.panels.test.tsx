@@ -898,22 +898,73 @@ describe('SupportDashboardIssueScreen composer', () => {
     expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'costs $5' });
   });
 
-  it.each([
-    [new Error('check down'), 'check down'],
-    ['broken', 'Placeholder check failed'],
-  ])('sends nothing and names the reason when the check failed (%p)', async (failure, text) => {
+  // The composer check of 'costs $5' fails once; the send then checks the text again.
+  async function renderWithFailedCheck(): Promise<ReturnType<typeof render>> {
     mockDraftText = 'costs $5';
-    mockCheckPlaceholders.mockRejectedValueOnce(failure);
-    await renderLoaded();
+    mockCheckPlaceholders.mockRejectedValueOnce(new Error('check down'));
+    const view = await renderLoaded();
     await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledWith('costs $5'));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    return view;
+  }
+
+  it.each([
+    [new Error('still down'), 'still down'],
+    ['broken', 'Placeholder check failed'],
+  ])('checks again on send after a failed check and names a second failure (%p)', async (failure, text) => {
+    await renderWithFailedCheck();
+    mockCheckPlaceholders.mockRejectedValueOnce(failure);
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
 
+    expect(mockCheckPlaceholders).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('error-hint')).toHaveTextContent(text);
     expect(mockSendMessage).not.toHaveBeenCalled();
     expect(mockClearDraft).not.toHaveBeenCalled();
   });
+
+  it('sends once the check on send succeeds after a failed check', async () => {
+    await renderWithFailedCheck();
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+
+    expect(mockCheckPlaceholders).toHaveBeenCalledTimes(2);
+    expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'costs $5' });
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('refuses to send when the check on send finds placeholders', async () => {
+    await renderWithFailedCheck();
+    mockCheckPlaceholders.mockResolvedValueOnce([{ key: 'userData.mail' }]);
+
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('unausgefüllte Platzhalter: $userData.mail');
+    expect(screen.getByText(/Der Text enthält noch Platzhalter/)).toBeInTheDocument();
+    expect(mockSendMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([[[]], [new Error('late failure')]])(
+    'sends nothing and shows nothing when the clerk left the ticket during the check on send (%#)',
+    async (answer) => {
+      const view = await renderWithFailedCheck();
+      let finish: () => void = () => undefined;
+      mockCheckPlaceholders.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          finish = () => (Array.isArray(answer) ? resolve(answer) : reject(answer));
+        }),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+      mockParams.id = '2';
+      view.rerender(<SupportDashboardIssueScreen />);
+      expect(await screen.findByText('Ticket 2')).toBeInTheDocument();
+      await act(async () => finish());
+
+      expect(mockSendMessage).not.toHaveBeenCalled();
+      expect(screen.queryByText('late failure')).not.toBeInTheDocument();
+    },
+  );
 
   it.each([[[{ key: 'x' }]], [new Error('late failure')]])(
     'drops a check answer that arrives after the text changed (%#)',

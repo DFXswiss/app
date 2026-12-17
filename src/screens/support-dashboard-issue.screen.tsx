@@ -300,12 +300,25 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     if (!messageText.trim() && selectedFiles.length === 0) return;
     // The API decides whether the text still holds placeholders; nothing is sent before it answered for this text.
     if (!messageCheck) return;
-    if (messageCheck.error) {
-      setActionError(messageCheck.error);
-      return;
+    let check = messageCheck;
+    // After a failed check, the send checks the text again; a ticket switch during that check sends nothing.
+    if (check.error) {
+      const checkIssueId = id;
+      const text = messageText;
+      try {
+        check = { text, placeholders: await checkPlaceholders(text) };
+      } catch (e: unknown) {
+        if (idRef.current !== checkIssueId) return;
+        const error = e instanceof Error ? e.message : 'Placeholder check failed';
+        setCheckedMessage({ text, placeholders: [], error });
+        setActionError(error);
+        return;
+      }
+      if (idRef.current !== checkIssueId) return;
+      setCheckedMessage(check);
     }
-    if (unresolvedInMessage.length > 0) {
-      const keys = unresolvedInMessage.map((t) => `$${t.key}`).join(', ');
+    if (check.placeholders.length > 0) {
+      const keys = check.placeholders.map((t) => `$${t.key}`).join(', ');
       setActionError(
         `Senden nicht möglich – der Text enthält noch unausgefüllte Platzhalter: ${keys}. Bitte manuell korrigieren.`,
       );

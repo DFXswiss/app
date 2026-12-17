@@ -413,9 +413,47 @@ describe('TemplatePickerModal', () => {
     expect(onInsert).toHaveBeenCalledWith('Uid T-2');
   });
 
-  it('keeps the copy action disabled while the check of the edited text fails', async () => {
+  it.each([
+    [new Error('down'), 'down'],
+    ['nope', 'Placeholder check failed'],
+  ])('names a failed check of the edited text (%p), checks again on request and copies after success', async (failure, text) => {
     fakeApi({}, TXS);
-    mockCheckPlaceholders = jest.fn().mockRejectedValue(new Error('down'));
+    const onInsert = jest.fn();
+    mockCheckPlaceholders = jest
+      .fn()
+      .mockRejectedValueOnce(failure)
+      .mockImplementation(async (value: string) => placeholders(value));
+    await open([template(1, 'Uid', true, 'Uid $transaction.uid')], {
+      copyMode: true,
+      context: { ...ISSUE, transactions: TXS },
+      onInsert,
+    });
+    await settle();
+    fireEvent.click(action('Ausfüllen'));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Transaktion auswählen' })).getAllByRole('row')[2]);
+    await settle();
+    fireEvent.change(within(preview()).getByRole('textbox'), { target: { value: 'Uid T-2' } });
+
+    // the failure is shown and the action button offers to check again
+    await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent(text));
+    expect(action('Erneut prüfen')).toBeEnabled();
+    expect(onInsert).not.toHaveBeenCalled();
+
+    fireEvent.click(action('Erneut prüfen'));
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(action('Kopieren')).toBeEnabled());
+    fireEvent.click(action('Kopieren'));
+    expect(onInsert).toHaveBeenCalledWith('Uid T-2');
+  });
+
+  it('drops a failed check that arrives after the text changed', async () => {
+    fakeApi({}, TXS);
+    let fail: (e: unknown) => void = () => undefined;
+    mockCheckPlaceholders = jest
+      .fn()
+      .mockReturnValueOnce(new Promise((_r, reject) => (fail = reject)))
+      .mockImplementation(async (value: string) => placeholders(value));
     await open([template(1, 'Uid', true, 'Uid $transaction.uid')], {
       copyMode: true,
       context: { ...ISSUE, transactions: TXS },
@@ -424,10 +462,13 @@ describe('TemplatePickerModal', () => {
     fireEvent.click(action('Ausfüllen'));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Transaktion auswählen' })).getAllByRole('row')[2]);
     await settle();
+    fireEvent.change(within(preview()).getByRole('textbox'), { target: { value: 'Uid T' } });
+    await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledTimes(1));
     fireEvent.change(within(preview()).getByRole('textbox'), { target: { value: 'Uid T-2' } });
-    await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalled());
-    await settle();
-    expect(action('Kopieren')).toBeDisabled();
+    await act(async () => fail(new Error('late')));
+
+    expect(screen.queryByText('late')).not.toBeInTheDocument();
+    await waitFor(() => expect(action('Kopieren')).toBeEnabled());
   });
 
   it('edits open placeholders in copyMode without transactions', async () => {
