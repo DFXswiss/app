@@ -1261,8 +1261,8 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   branch), its job `evaluate` runs without a pull request number from `resolve`, its `pull_request` is not filtered to
   `main`, it has a workflow-level concurrency group, `evaluate` has another group than one per pull request number (and
   one of its own for a run without a number) or `cancel-in-progress: true`, its permissions are not exactly
-  `permissions: {}`, on `resolve` `pull-requests: read` and on `evaluate` `actions: write` (only to cancel its own
-  pending run), `contents`, `issues` and `pull-requests` read and `statuses: write`, it takes its recorders from
+  `permissions: {}`, on `resolve` `pull-requests: read` and on `evaluate` `contents`, `issues` and `pull-requests`
+  read and `statuses: write` (no right on runs, `actions`), it takes its recorders from
   anything but the repository variable `A38_RELEASE_RECORDERS`, it does not read its run number, it is not named
   `release gate` or a name of it or of its jobs or statuses holds the protocol's code name, it does not set exactly the
   status `release gate`, or it does not require, and run again on the completion of, every heavy suite but

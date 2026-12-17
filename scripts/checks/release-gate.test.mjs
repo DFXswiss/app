@@ -35,8 +35,8 @@ export const KIND_NAMES = {
 };
 const itemContext = (key) => `${CONTEXT} / ${SUITE_NAMES[key] ?? KIND_NAMES[key]}`;
 export const ITEM_CONTEXTS = [...Object.keys(SUITE_NAMES), ...Object.keys(KIND_NAMES)].map(itemContext);
-// The status the gate set before `release gate`; main requires it until an admin switches, so a judged head that carries
-// it with any state but error gets it once as error with this text.
+// The status the gate set before `release gate`; no rule may require it any more, so only a judged head that carries it
+// as success gets it once as error with this text.
 export const OLD_CONTEXT = 'Release gate (main)';
 const REPLACED_TEXT = 'replaced by release gate';
 const RUN_ID = '1';
@@ -2005,7 +2005,11 @@ export const MUTATIONS = [
     `[ "$overall" != 'success' ]; then\n  echo "::error::`,
   ],
   ['the exit of a failed job', 'this run fails."\n  exit 1', 'this run fails."\n  exit 0'],
-  ['only the pull_request run fails', `if [ "$EVENT" = 'pull_request' ] && [ "$overall" = 'failure' ]`, `if [ "$overall" = 'failure' ]`],
+  [
+    'only the pull_request run fails',
+    `if [ "$EVENT" = 'pull_request' ] && [ "$overall" = 'failure' ]`,
+    `if [ "$overall" = 'failure' ]`,
+  ],
   [
     'the failed job of a case variant of the release pull request',
     `if [ "$EVENT" = 'pull_request' ]; then\n    echo "::error::#\${NUMBER}: a pull request into main`,
