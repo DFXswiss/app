@@ -4,6 +4,7 @@ import { Buffer } from 'buffer';
 import { useMemo } from 'react';
 import { isMobile } from 'react-device-detect';
 import { AssetBalance } from '../../contexts/balance.context';
+import { PENDING_WALLET_REQUEST_HINT } from '../../util/pending-wallet-request';
 import { TranslatedError } from '../../util/translated-error';
 import { USER_REJECTED_CODE, UserRejectedError } from '../../util/user-rejection';
 import { timeout } from '../../util/utils';
@@ -98,6 +99,9 @@ export interface MetaMaskInterface {
   supportsEip5792Paymaster: (chainId: number) => Promise<boolean>;
   signEip7702Authorization: (authData: Eip7702AuthorizationData) => Promise<SignedEip7702Authorization>;
 }
+
+// JSON-RPC 'resource unavailable', which MetaMask sends while a request of the same page is still open
+const PENDING_REQUEST_CODE = -32002;
 
 interface MetaMaskError {
   code: number;
@@ -477,8 +481,9 @@ export function useMetaMask(): MetaMaskInterface {
       case USER_REJECTED_CODE:
         throw new UserRejectedError();
 
-      case -32002:
-        throw new TranslatedError('There is already a request pending. Please confirm it in your MetaMask and retry.');
+      // a request of the same page is still open in the wallet
+      case PENDING_REQUEST_CODE:
+        throw new TranslatedError(PENDING_WALLET_REQUEST_HINT);
     }
 
     // a wallet may reject without any value

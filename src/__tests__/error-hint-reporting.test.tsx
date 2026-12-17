@@ -4,6 +4,7 @@ jest.mock('src/dto/safe.dto', () => ({}));
 
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { JSX } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { ErrorHint } from '../components/error-hint';
 
@@ -119,6 +120,26 @@ describe('ErrorHint reporting', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'Back' }));
       expect(onBack).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('pending wallet request', () => {
+    it('shows and reports the pending-request hint instead of the wallet text', async () => {
+      renderHint(<ErrorHint message="Already processing eth_sendTransaction. Please wait." />);
+
+      expect(screen.getByText('Please confirm or close the pending request in your wallet.')).toBeInTheDocument();
+      expect(screen.queryByText('Already processing eth_sendTransaction. Please wait.')).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(
+          'Something went wrong. Please try again. If the issue persists please reach out to our support.',
+        ),
+      ).not.toBeInTheDocument();
+
+      await waitFor(() => expect(mockReportClientError).toHaveBeenCalledTimes(1));
+      expect(mockReportClientError.mock.calls[0][0]).toMatchObject({
+        message: 'Please confirm or close the pending request in your wallet.',
+        name: 'HandledError',
+      });
     });
   });
 });
