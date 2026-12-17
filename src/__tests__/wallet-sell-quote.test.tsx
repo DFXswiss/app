@@ -1,0 +1,369 @@
+import { act, renderHook } from '@testing-library/react';
+
+const mockReceiveFor = jest.fn();
+const mockGetAssets = jest.fn();
+const mockGetBalances = jest.fn();
+const mockLists = jest.fn();
+let mockAssetsLoading = false;
+let mockAssetMap = new Map<string, unknown>([['x', {}]]);
+let mockPrefCurrency: { name: string } | undefined;
+let mockParamIban: string | undefined;
+let mockSession: { account?: number } | undefined;
+
+jest.mock('@dfx.swiss/react', () => ({
+  AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
+  TransactionError: {
+    AMOUNT_TOO_LOW: 'AmountTooLow',
+    AMOUNT_TOO_HIGH: 'AmountTooHigh',
+    LIMIT_EXCEEDED: 'LimitExceeded',
+    KYC_REQUIRED: 'KycRequired',
+    KYC_DATA_REQUIRED: 'KycDataRequired',
+    KYC_REQUIRED_INSTANT: 'KycRequiredInstant',
+    BANK_TRANSACTION_MISSING: 'BankTransactionMissing',
+    BANK_TRANSACTION_OR_VIDEO_MISSING: 'BankTransactionOrVideoMissing',
+    VIDEO_IDENT_REQUIRED: 'VideoIdentRequired',
+    NATIONALITY_NOT_ALLOWED: 'NationalityNotAllowed',
+    IBAN_CURRENCY_MISMATCH: 'IbanCurrencyMismatch',
+    PAYMENT_METHOD_NOT_ALLOWED: 'PaymentMethodNotAllowed',
+    TRADING_NOT_ALLOWED: 'TradingNotAllowed',
+    RECOMMENDATION_REQUIRED: 'RecommendationRequired',
+    EMAIL_REQUIRED: 'EmailRequired',
+  },
+  useAsset: () => ({ isSameAsset: (asset: { name: string }, name: string) => asset.name === name }),
+  useAssetContext: () => ({ assets: mockAssetMap, assetsLoading: mockAssetsLoading, getAssets: mockGetAssets }),
+  useAuthContext: () => ({ session: mockSession }),
+  useBankAccount: () => ({
+    getAccount: (list: { iban: string }[], iban: string) => list.find((item) => item.iban === iban),
+  }),
+  useFiat: () => ({
+    getCurrency: (list: { name: string }[], name?: string) => list.find((item) => item.name === name),
+    getDefaultCurrency: (list: { name: string }[]) => list[0],
+  }),
+  useSell: () => ({ receiveFor: mockReceiveFor }),
+}));
+
+jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => ({ currency: mockPrefCurrency }) }));
+jest.mock('../contexts/wallet.context', () => ({ useWalletContext: () => ({}) }));
+jest.mock('../contexts/app-handling.context', () => ({ useAppHandlingContext: () => ({}) }));
+jest.mock('../hooks/app-params.hook', () => ({ useAppParams: () => ({ bankAccount: mockParamIban }) }));
+jest.mock('../hooks/tx-helper.hook', () => ({ useTxHelper: () => ({ getBalances: mockGetBalances }) }));
+jest.mock('../hooks/sell-shared.hook', () => ({
+  ...jest.requireActual('../hooks/sell-shared.hook'),
+  useSellLists: (...args: unknown[]) => mockLists(...args),
+}));
+
+import {
+  judgeSellAnswer,
+  SELL_OFFER_MISMATCH,
+  SELL_QUOTE_DEBOUNCE_MS,
+  useWalletSellQuote,
+} from '../components/home/wallet-sell/wallet-sell-quote.hook';
+
+const CHF = { name: 'CHF', sellable: true };
+const EUR = { name: 'EUR', sellable: true };
+const BTC = { id: 334, name: 'BTC', uniqueName: 'BitcoinRegtest/BTC', category: 'Public' };
+const PRIVATE = { id: 9, name: 'P', uniqueName: 'BitcoinRegtest/P', category: 'Private' };
+const MAIN = { id: 1, iban: 'CH0000000000000000001', default: false, active: true, preferredCurrency: EUR };
+const OTHER = { id: 2, iban: 'CH0000000000000000002', default: false, active: true };
+const ADDED = { id: 3, iban: 'CH0000000000000000003', default: false, active: true };
+
+function sale(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 815,
+    amount: 0.001,
+    asset: BTC,
+    currency: CHF,
+    estimatedAmount: 84.95,
+    minVolume: 0.0001,
+    maxVolume: 10,
+    isValid: true,
+    ...overrides,
+  };
+}
+
+function lists(overrides: Record<string, unknown> = {}) {
+  return {
+    bankAccounts: [MAIN],
+    sellableCurrencies: [CHF, EUR],
+    formLoadFailed: false,
+    usesOwnAccounts: true,
+    reload: jest.fn(),
+    addAccount: jest.fn(),
+    ...overrides,
+  };
+}
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    jest.advanceTimersByTime(SELL_QUOTE_DEBOUNCE_MS);
+  });
+  await act(async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  });
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.clearAllMocks();
+  mockAssetsLoading = false;
+  mockAssetMap = new Map<string, unknown>([['x', {}]]);
+  mockPrefCurrency = undefined;
+  mockParamIban = undefined;
+  mockSession = { account: 7 };
+  mockGetAssets.mockReturnValue([BTC, PRIVATE]);
+  mockGetBalances.mockResolvedValue([{ asset: BTC, amount: 0.0123 }]);
+  mockLists.mockReturnValue(lists());
+  mockReceiveFor.mockImplementation((data: { exactPrice?: boolean; amount: number; currency: unknown }) =>
+    Promise.resolve(sale({ amount: data.amount, currency: data.currency, exactPrice: data.exactPrice === true })),
+  );
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+describe('judgeSellAnswer', () => {
+  it.each([
+    [sale({ error: 'AmountTooLow' }), { kind: 'amount', error: 'AmountTooLow', limit: 0.0001 }],
+    [sale({ error: 'AmountTooHigh' }), { kind: 'amount', error: 'AmountTooHigh', limit: 10 }],
+    [sale({ error: 'KycRequired', isValid: false }), { kind: 'kyc', error: 'KycRequired' }],
+    [sale({ amount: 0.00001 }), { kind: 'amount', error: 'AmountTooLow', limit: 0.0001 }],
+    [sale({ amount: 11 }), { kind: 'amount', error: 'AmountTooHigh', limit: 10 }],
+    [sale({ isValid: false, error: 'AssetNotSellable' }), { kind: 'error', message: 'AssetNotSellable' }],
+    [sale({ isValid: false }), { kind: 'error', message: 'Unknown error' }],
+  ])('refuses %p', (answer, expected) => {
+    expect(judgeSellAnswer(answer as never, (answer as { amount: number }).amount)).toMatchObject(expected);
+  });
+
+  it('refuses an answer of another amount than the one entered, and passes a good one', () => {
+    expect(judgeSellAnswer(sale() as never, 0.002)).toEqual({
+      kind: 'error',
+      message: SELL_OFFER_MISMATCH,
+      unreachable: false,
+    });
+    expect(judgeSellAnswer(sale() as never, 0.001)).toBeUndefined();
+  });
+});
+
+describe('useWalletSellQuote', () => {
+  it('offers the public sellable asset of the chain with its default amount, the balance and the account', async () => {
+    const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    expect(mockGetAssets).toHaveBeenCalledWith(['BitcoinRegtest'], { sellable: true, comingSoon: false });
+    expect(mockLists).toHaveBeenCalledWith(true);
+    expect(result.current.asset).toBe(BTC);
+    expect(result.current.amount).toBe('0.001');
+    expect(result.current.account).toBe(MAIN);
+    // The account's preferred currency, without a choice.
+    expect(result.current.currency).toBe(EUR);
+    expect(result.current.listsLoaded).toBe(true);
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    await settle();
+    expect(result.current.balance).toBe(0.0123);
+    expect(mockGetBalances).toHaveBeenCalledWith([BTC], undefined);
+    expect(mockReceiveFor).toHaveBeenNthCalledWith(1, { amount: 0.001, currency: EUR, asset: BTC, iban: MAIN.iban });
+    expect(mockReceiveFor).toHaveBeenNthCalledWith(2, {
+      amount: 0.001,
+      currency: EUR,
+      asset: BTC,
+      iban: MAIN.iban,
+      exactPrice: true,
+    });
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true, sell: { exactPrice: true } });
+  });
+
+  it('waits for the assets and offers nothing on a chain without a sellable asset', () => {
+    mockAssetsLoading = true;
+    mockGetAssets.mockReturnValue([]);
+    const { result, rerender } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    expect(result.current.assetsLoaded).toBe(false);
+    expect(result.current.asset).toBeUndefined();
+    expect(result.current.amount).toBe('');
+    expect(result.current.state).toEqual({ kind: 'idle' });
+    mockAssetsLoading = false;
+    mockAssetMap = new Map();
+    rerender();
+    expect(result.current.assetsLoaded).toBe(false);
+    expect(mockGetBalances).not.toHaveBeenCalled();
+  });
+
+  it('takes only amounts, never with more than 8 decimals, and asks for nothing without one', async () => {
+    const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    act(() => result.current.setAmount('-1'));
+    expect(result.current.amount).toBe('0.001');
+    act(() => result.current.setAmount("1'000"));
+    expect(result.current.amount).toBe('0.001');
+    act(() => result.current.setAmount('0.123456789'));
+    expect(result.current.amount).toBe('0.001');
+    act(() => result.current.setAmount('0,002'));
+    expect(result.current.amount).toBe('0.002');
+    act(() => result.current.setAmount(''));
+    expect(result.current.amount).toBe('');
+    expect(result.current.state).toEqual({ kind: 'idle' });
+    await settle();
+    expect(mockReceiveFor).not.toHaveBeenCalled();
+  });
+
+  it('asks for no quote above the balance', async () => {
+    const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    await settle();
+    mockReceiveFor.mockClear();
+    act(() => result.current.setAmount('0.02'));
+    expect(result.current.overBalance).toBe(true);
+    expect(result.current.state).toEqual({ kind: 'idle' });
+    await settle();
+    expect(mockReceiveFor).not.toHaveBeenCalled();
+  });
+
+  it('checks no balance the wallet does not know', async () => {
+    mockGetBalances.mockResolvedValue(undefined);
+    const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    await settle();
+    act(() => result.current.setAmount('5'));
+    expect(result.current.balance).toBeUndefined();
+    expect(result.current.overBalance).toBe(false);
+  });
+
+  it('drops a balance that arrives after the page closed', async () => {
+    const balance = deferred<unknown>();
+    mockGetBalances.mockReturnValue(balance.promise);
+    const { result, unmount } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    unmount();
+    await act(async () => balance.resolve([{ asset: BTC, amount: 1 }]));
+    expect(result.current.balance).toBeUndefined();
+  });
+
+  it('stops at what the plain answer says stands before the sale, and checks the exact answer as well', async () => {
+    mockReceiveFor.mockResolvedValueOnce(sale({ error: 'KycRequired', isValid: false }));
+    const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    await settle();
+    expect(result.current.state).toEqual({ kind: 'kyc', error: 'KycRequired' });
+    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+
+    mockReceiveFor
+      .mockResolvedValueOnce(sale())
+      .mockResolvedValueOnce(sale({ isValid: false, error: 'AmountTooHigh', maxVolume: 0.0005 }));
+    act(() => result.current.retry());
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'amount', error: 'AmountTooHigh', limit: 0.0005 });
+  });
+
+  it('keeps a plain quote that is not final while the exact price is asked for', async () => {
+    const exact = deferred<unknown>();
+    mockReceiveFor.mockResolvedValueOnce(sale()).mockReturnValueOnce(exact.promise);
+    const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: false });
+    await act(async () => exact.resolve(undefined));
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: false });
+  });
+
+  it('drops a plain answer without content', async () => {
+    mockReceiveFor.mockResolvedValueOnce(undefined);
+    const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    await settle();
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [{ statusCode: 400, message: 'Ident data incomplete' }, { kind: 'profile' }],
+    [{ statusCode: 401, message: 'Unauthorized' }, { kind: 'expired' }],
+    [
+      { statusCode: 403, message: 'KYC required' },
+      { kind: 'kyc', error: 'KycRequired' },
+    ],
+    [
+      { statusCode: 503, message: 'Service Unavailable' },
+      { kind: 'error', message: 'Service Unavailable', unreachable: true },
+    ],
+    [
+      { statusCode: 400, message: 'Asset not sellable' },
+      { kind: 'error', message: 'Asset not sellable', unreachable: false },
+    ],
+  ])('names a refused request %p', async (error, expected) => {
+    mockReceiveFor.mockRejectedValueOnce(error);
+    const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    await settle();
+    expect(result.current.state).toEqual(expected);
+  });
+
+  it('drops the answer of a request that is no longer current, and asks anew for a new currency', async () => {
+    const first = deferred<unknown>();
+    mockReceiveFor.mockReturnValueOnce(first.promise);
+    const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    await settle();
+    act(() => result.current.setCurrency('CHF'));
+    expect(result.current.currency).toBe(CHF);
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    await act(async () => first.resolve(sale({ currency: EUR })));
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    await settle();
+    expect(mockReceiveFor).toHaveBeenLastCalledWith(expect.objectContaining({ currency: CHF, exactPrice: true }));
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true, sell: { currency: CHF } });
+
+    const late = deferred<unknown>();
+    mockReceiveFor.mockReturnValueOnce(late.promise);
+    act(() => result.current.retry());
+    await settle();
+    act(() => result.current.setAmount('0.002'));
+    await act(async () => late.reject({ statusCode: 503, message: 'late' }));
+    expect(result.current.state).toEqual({ kind: 'loading' });
+  });
+
+  it('asks anew for another DFX session', async () => {
+    const { result, rerender } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    await settle();
+    const calls = mockReceiveFor.mock.calls.length;
+    mockSession = { account: 8 };
+    rerender();
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    await settle();
+    expect(mockReceiveFor.mock.calls.length).toBe(calls + 2);
+  });
+
+  it('chooses the account of the link, the chosen one, and joins an added one; a choice resets the currency', async () => {
+    mockLists.mockReturnValue(lists({ bankAccounts: [MAIN, OTHER] }));
+    mockParamIban = OTHER.iban;
+    mockPrefCurrency = CHF;
+    const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    expect(result.current.account).toBe(OTHER);
+    expect(result.current.currency).toBe(CHF);
+    act(() => result.current.setCurrency('EUR'));
+    expect(result.current.currency).toBe(EUR);
+    act(() => result.current.setAccount(MAIN));
+    expect(result.current.account).toBe(MAIN);
+    expect(result.current.currency).toBe(EUR);
+    act(() => result.current.addAccount(ADDED));
+    expect(mockLists.mock.results[0].value.addAccount).toHaveBeenCalledWith(ADDED);
+  });
+
+  it('chooses no account among several without a default, and quotes nothing then', async () => {
+    mockLists.mockReturnValue(lists({ bankAccounts: [MAIN, OTHER] }));
+    const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    expect(result.current.account).toBeUndefined();
+    await settle();
+    expect(result.current.state).toEqual({ kind: 'idle' });
+  });
+
+  it('reports lists that load or failed, and reloads them', () => {
+    const failed = lists({ bankAccounts: undefined, sellableCurrencies: undefined, formLoadFailed: true });
+    mockLists.mockReturnValue(failed);
+    const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    expect(result.current.listsLoaded).toBe(false);
+    expect(result.current.listsFailed).toBe(true);
+    expect(result.current.currencies).toEqual([]);
+    expect(result.current.currency).toBeUndefined();
+    result.current.reloadLists();
+    expect(failed.reload).toHaveBeenCalledTimes(1);
+  });
+});

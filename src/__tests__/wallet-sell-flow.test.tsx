@@ -1,0 +1,625 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+const mockQuote = jest.fn();
+const mockPayment = jest.fn();
+const mockReport = jest.fn();
+const mockSetBack = jest.fn();
+const mockStatus = jest.fn();
+let mockPageStep: { report: jest.Mock; setBack: jest.Mock } | undefined;
+let mockUser: { kyc: { level: number }; mail?: string } | undefined;
+let mockLikelyReturn = false;
+let mockOpenPasskey: { email?: { address?: string } } | undefined;
+
+jest.mock('@dfx.swiss/react', () => ({
+  Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
+  TransactionError: {
+    AMOUNT_TOO_LOW: 'AmountTooLow',
+    AMOUNT_TOO_HIGH: 'AmountTooHigh',
+    KYC_REQUIRED: 'KycRequired',
+    KYC_DATA_REQUIRED: 'KycDataRequired',
+  },
+  TransactionType: { BUY: 'Buy', SELL: 'Sell', SWAP: 'Swap' },
+  Utils: {
+    formatAmount: (value: number) => value.toFixed(2),
+    formatAmountCrypto: (value: number) => String(value),
+    formatIban: (iban?: string) => (!iban || iban.startsWith('XX') ? null : iban.replace(/(.{4})/g, '$1 ').trim()),
+  },
+  useUserContext: () => ({ user: mockUser }),
+}));
+
+jest.mock('@dfx.swiss/react-components', () => ({
+  AssetIconSize: { MD: 'md' },
+  AssetIconVariant: { BTC: 'BTC', CHF: 'CHF', EUR: 'EUR' },
+  DfxAssetIcon: () => <svg />,
+  SpinnerSize: { LG: 'lg' },
+  StyledLoadingSpinner: () => <div data-testid="spinner" />,
+}));
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_scope: string, value: string, interpolation?: Record<string, string | number>) =>
+      Object.entries(interpolation ?? {}).reduce(
+        (text, [key, replacement]) => text.split(`{{${key}}}`).join(String(replacement)),
+        value,
+      ),
+  }),
+}));
+
+jest.mock('../hooks/sell-shared.hook', () => ({
+  SELL_FORM_LOAD_FAILED: 'The sell form could not be loaded. Please try again.',
+  WALLET_SELL_UNAVAILABLE: 'Selling from this wallet is not available yet.',
+  useSellPayment: (...args: unknown[]) => mockPayment(...args),
+}));
+jest.mock('../hooks/sell-address-check.hook', () => ({
+  ...jest.requireActual('../hooks/sell-address-check.hook'),
+  useSellAddressCheck: () => mockLikelyReturn,
+}));
+jest.mock('../components/home/wallet/passkey-spendable', () => ({
+  loadPasskeyPaymentStatus: (...args: unknown[]) => mockStatus(...args),
+}));
+jest.mock('../components/home/wallet/passkey-session', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-session'),
+  getOpenPasskey: () => mockOpenPasskey,
+}));
+jest.mock('../components/home/wallet/passkey-wallet-page', () => ({ useSendPageStep: () => mockPageStep }));
+jest.mock('../components/modal', () => ({
+  Modal: ({ isOpen, onClose, label, children }: any) =>
+    isOpen ? (
+      <div role="dialog" aria-label={label}>
+        {children}
+        <button onClick={onClose}>Close</button>
+      </div>
+    ) : null,
+}));
+jest.mock('../components/payment/add-bank-account', () => ({
+  AddBankAccount: ({ onSubmit, withoutExits }: any) => (
+    <button
+      data-without-exits={String(withoutExits)}
+      onClick={() => onSubmit({ id: 9, iban: 'CH9900000000000000009' })}
+    >
+      add-form
+    </button>
+  ),
+}));
+jest.mock('../components/home/wallet-sell/wallet-sell-quote.hook', () => ({
+  useWalletSellQuote: (...args: unknown[]) => mockQuote(...args),
+}));
+
+import WalletSellFlow, { ibanFit, textWidth } from '../components/home/wallet-sell/wallet-sell-flow';
+
+const CHF = { name: 'CHF' };
+const EUR = { name: 'EUR' };
+const USD = { name: 'USD' };
+const GBP = { name: 'GBP' };
+const BTC = {
+  id: 334,
+  name: 'BTC',
+  uniqueName: 'BitcoinRegtest/BTC',
+  description: 'Bitcoin',
+  blockchain: 'BitcoinRegtest',
+};
+const FEES = { rate: 0.0099, fixed: 0, min: 0, dfx: 0.86, bank: 0, network: 0.61, total: 1.47, platform: 0 };
+const ACCOUNT = { id: 1, iban: 'CH0000000000000000001', label: 'Main account', default: true, active: true };
+const SECOND = { id: 2, iban: 'DE00000000000000000002', label: undefined, default: false, active: true };
+
+function sale(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 815,
+    amount: 0.001,
+    asset: BTC,
+    currency: CHF,
+    estimatedAmount: 84.95,
+    exchangeRate: 1 / 86420.5,
+    rate: 1 / 84950,
+    fees: FEES,
+    feesTarget: FEES,
+    minVolume: 0.0001,
+    maxVolume: 10,
+    isValid: true,
+    exactPrice: true,
+    beneficiary: { iban: 'CH0000000000000000001', name: 'Test' },
+    depositAddress: 'bcrt1qdeposit',
+    ...overrides,
+  };
+}
+
+function quote(overrides: Record<string, unknown> = {}) {
+  return {
+    assetsLoaded: true,
+    asset: BTC,
+    amount: '0.001',
+    setAmount: jest.fn(),
+    balance: 0.0123,
+    overBalance: false,
+    currencies: [CHF, EUR],
+    currency: CHF,
+    setCurrency: jest.fn(),
+    accounts: [ACCOUNT, SECOND],
+    account: ACCOUNT,
+    setAccount: jest.fn(),
+    addAccount: jest.fn(),
+    listsLoaded: true,
+    listsFailed: false,
+    reloadLists: jest.fn(),
+    state: { kind: 'quote', sell: sale(), final: true },
+    retry: jest.fn(),
+    ...overrides,
+  };
+}
+
+function payment(overrides: Record<string, unknown> = {}) {
+  return {
+    isProcessing: false,
+    keptPayment: undefined,
+    keptError: undefined,
+    walletError: undefined,
+    setWalletError: jest.fn(),
+    isTxDone: false,
+    confirmedPaymentInfo: undefined,
+    sellTxId: undefined,
+    pay: jest.fn().mockResolvedValue('done'),
+    resubmitKept: jest.fn().mockResolvedValue('done'),
+    ...overrides,
+  };
+}
+
+function show(value: Record<string, unknown>, pay: Record<string, unknown> = payment()) {
+  mockQuote.mockReturnValue(value);
+  mockPayment.mockReturnValue(pay);
+  const onDone = jest.fn();
+  const onBusy = jest.fn();
+  const view = render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />);
+  return { ...view, onDone, onBusy, pay };
+}
+
+const primary = () => screen.getByTestId('wallet-sell-primary');
+const lastBack = () => mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as (() => void) | undefined;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockPageStep = { report: mockReport, setBack: mockSetBack };
+  mockUser = { kyc: { level: 50 }, mail: 'person@example.com' };
+  mockLikelyReturn = false;
+  mockOpenPasskey = {};
+  mockStatus.mockResolvedValue(undefined);
+  // jsdom draws nothing: no text width, so an IBAN shows whole unless a case measures one.
+  mockTextWidth = undefined;
+});
+
+let mockTextWidth: number | undefined;
+const realGetContext = HTMLCanvasElement.prototype.getContext;
+beforeAll(() => {
+  HTMLCanvasElement.prototype.getContext = function getContext() {
+    return mockTextWidth === undefined
+      ? null
+      : ({ font: '', measureText: () => ({ width: mockTextWidth }) } as unknown as CanvasRenderingContext2D);
+  } as typeof realGetContext;
+});
+afterAll(() => {
+  HTMLCanvasElement.prototype.getContext = realGetContext;
+});
+
+describe('the IBAN of the payout row', () => {
+  afterEach(() => {
+    delete (window as unknown as { ResizeObserver?: unknown }).ResizeObserver;
+  });
+
+  it('shows the IBAN short where the row has no room for it, and whole again once it has, watching its width', () => {
+    // Every observer of the screen (the row's and the screen's own fit) hears the change of size.
+    const observers: (() => void)[] = [];
+    const resize = () => observers.forEach((run) => run());
+    const disconnect = jest.fn();
+    (window as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
+      constructor(run: () => void) {
+        observers.push(run);
+      }
+      observe = jest.fn();
+      disconnect = disconnect;
+    };
+    mockTextWidth = 500;
+    const { unmount } = show(quote());
+    const iban = screen.getByTestId('wallet-sell-iban');
+    expect(iban).toHaveTextContent('CH00 … 0001');
+    expect(iban).toHaveAttribute('data-fit', 'short');
+    mockTextWidth = 0;
+    act(() => resize());
+    expect(iban).toHaveTextContent('CH00 0000 0000 0000 0000 1');
+    expect(iban).toHaveAttribute('data-fit', 'full');
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+  });
+
+  it('fits the IBAN whole at its size, whole at the small size, or short, from its width in its own font', () => {
+    const plain = document.createElement('span');
+    const small = document.createElement('span');
+    small.style.fontSize = '12px';
+    // 14px: 140 wide; 12px: 120 wide.
+    expect(ibanFit(140, plain, 140)).toBe('full');
+    expect(ibanFit(140, plain, 130)).toBe('small');
+    expect(ibanFit(120, small, 130)).toBe('small');
+    expect(ibanFit(140, plain, 100)).toBe('short');
+    expect(ibanFit(0, plain, 0)).toBe('full');
+  });
+
+  it('measures a text in the font of its element, and nothing where the browser cannot', () => {
+    const element = document.createElement('span');
+    mockTextWidth = 123;
+    expect(textWidth('CH00', element)).toBe(123);
+    mockTextWidth = undefined;
+    expect(textWidth('CH00', element)).toBe(0);
+  });
+
+  it('measures nothing without an account', () => {
+    mockTextWidth = 500;
+    show(quote({ account: undefined, state: { kind: 'idle' } }));
+    expect(screen.queryByTestId('wallet-sell-iban')).not.toBeInTheDocument();
+  });
+});
+
+describe('WalletSellFlow', () => {
+  it('waits for the assets and the lists, says when the chain sells nothing and when a list failed', () => {
+    const { rerender, onBusy } = show(quote({ assetsLoaded: false }));
+    expect(screen.getByTestId('wallet-sell-loading')).toBeInTheDocument();
+    expect(mockPayment).toHaveBeenLastCalledWith(expect.objectContaining({ wallet: true, onBusy }));
+
+    mockQuote.mockReturnValue(quote({ asset: undefined }));
+    rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={onBusy} />);
+    expect(screen.getByTestId('wallet-trade-unavailable')).toHaveTextContent(
+      'Selling from this wallet is not available yet.',
+    );
+
+    mockQuote.mockReturnValue(quote({ listsLoaded: false }));
+    rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={onBusy} />);
+    expect(screen.getByTestId('wallet-sell-loading')).toBeInTheDocument();
+
+    const failed = quote({ listsLoaded: false, listsFailed: true });
+    mockQuote.mockReturnValue(failed);
+    rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={onBusy} />);
+    expect(screen.getByTestId('wallet-sell-lists-error')).toHaveTextContent(
+      'The sell form could not be loaded. Please try again.',
+    );
+    fireEvent.click(primary());
+    expect(failed.reloadLists).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the offer: the amount, the balance, the proceeds, the payout account and the rate', () => {
+    const value = quote();
+    show(value);
+    expect(screen.getByRole('textbox', { name: 'You sell' })).toHaveValue('0.001');
+    expect(screen.getByTestId('wallet-sell-limit')).toHaveTextContent('Available 0.0123 BTC');
+    expect(screen.getByTestId('wallet-sell-received')).toHaveTextContent('84.95');
+    expect(screen.getByTestId('wallet-sell-iban')).toHaveTextContent('CH00 0000 0000 0000 0000 1');
+    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('1 BTC = 86420.50 CHF');
+    expect(primary()).toHaveTextContent('Continue to review');
+    expect(primary()).toBeEnabled();
+    expect(mockReport).toHaveBeenLastCalledWith(undefined);
+    expect(lastBack()).toBeUndefined();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'You sell' }), { target: { value: '0.002' } });
+    expect(value.setAmount).toHaveBeenCalledWith('0.002');
+    fireEvent.click(screen.getByRole('button', { name: 'EUR' }));
+    expect(value.setCurrency).toHaveBeenCalledWith('EUR');
+  });
+
+  it('shows no balance line while the balance is unknown, and many currencies as a menu at the unit', () => {
+    const value = quote({ balance: undefined, currencies: [CHF, EUR, USD, GBP] });
+    show(value);
+    expect(screen.queryByTestId('wallet-sell-limit')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-sell-currency')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'CHF, change' }));
+    fireEvent.click(screen.getByRole('option', { name: /EUR/ }));
+    expect(value.setCurrency).toHaveBeenCalledWith('EUR');
+  });
+
+  it('keeps the button off while the offer loads and while it is not final', () => {
+    const { rerender } = show(quote({ state: { kind: 'loading' } }));
+    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('Loading offer');
+    expect(screen.getByTestId('wallet-sell-received')).toHaveTextContent('0');
+    expect(primary()).toBeDisabled();
+    fireEvent.click(primary());
+
+    mockQuote.mockReturnValue(quote({ state: { kind: 'quote', sell: sale(), final: false } }));
+    rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    expect(primary()).toBeDisabled();
+    expect(screen.queryByTestId('wallet-sell-review')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['AmountTooLow', 'Minimum amount: 0.0001 BTC'],
+    ['AmountTooHigh', 'Maximum amount: 10 BTC'],
+  ])('names the limit of an amount out of range (%s) and keeps the button off', (error, text) => {
+    const limit = error === 'AmountTooLow' ? 0.0001 : 10;
+    show(quote({ state: { kind: 'amount', sell: sale(), error, limit } }));
+    expect(screen.getByTestId('wallet-sell-limit')).toHaveTextContent(text);
+    expect(screen.getByTestId('wallet-sell-limit')).toHaveAttribute('role', 'alert');
+    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('1 BTC = 86420.50 CHF');
+    expect(primary()).toBeDisabled();
+  });
+
+  it('names the balance of an amount above it and keeps the button off', () => {
+    show(quote({ overBalance: true, state: { kind: 'idle' } }));
+    expect(screen.getByTestId('wallet-sell-limit')).toHaveTextContent('More than your balance of 0.0123 BTC');
+    expect(primary()).toBeDisabled();
+  });
+
+  it.each([
+    [{ kind: 'kyc', error: 'KycRequired' }, 'For a payout to your bank account we first need a few details about you.'],
+    [{ kind: 'kyc', error: 'KycDataRequired' }, 'Your personal data with DFX is incomplete.'],
+    [{ kind: 'profile' }, 'Your personal data with DFX is incomplete.'],
+  ])('shows the KYC path %p as a notice without a way out and keeps the button off', (state, text) => {
+    show(quote({ state }));
+    const notice = screen.getByTestId('wallet-sell-kyc');
+    expect(notice).toHaveTextContent('Verify identity');
+    expect(notice).toHaveTextContent(text);
+    expect(notice.querySelector('button')).toBeNull();
+    expect(primary()).toBeDisabled();
+    expect(primary()).toHaveTextContent('Continue to review');
+  });
+
+  it('says when DFX could not be reached, and when it refused, each with Try again', () => {
+    const value = quote({ state: { kind: 'error', message: 'Service Unavailable', unreachable: true } });
+    const { rerender } = show(value);
+    expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent('DFX could not be reached');
+    expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent('Your wallet is fine. Try again in a moment.');
+    fireEvent.click(primary());
+    expect(value.retry).toHaveBeenCalledTimes(1);
+
+    mockQuote.mockReturnValue(quote({ state: { kind: 'error', message: 'Asset not sellable', unreachable: false } }));
+    rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent('Asset not sellable');
+    expect(screen.getByTestId('wallet-sell-error')).not.toHaveTextContent('DFX could not be reached');
+  });
+
+  it('leads back into the wallet when the DFX login expired', () => {
+    const { onDone } = show(quote({ state: { kind: 'expired' } }));
+    expect(screen.getByTestId('wallet-sell-expired')).toHaveTextContent('Your login has expired.');
+    fireEvent.click(primary());
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns when DFX will likely return deposits from this wallet', () => {
+    mockLikelyReturn = true;
+    show(quote());
+    expect(screen.getByTestId('wallet-sell-address-check')).toHaveTextContent(/most likely not be processed/);
+  });
+
+  it('offers to add a bank account when the account has none, in a dialog on the page without exits', () => {
+    const value = quote({ accounts: [], account: undefined, state: { kind: 'idle' } });
+    show(value);
+    expect(screen.queryByTestId('wallet-sell-account')).not.toBeInTheDocument();
+    const notice = screen.getByTestId('wallet-sell-no-account');
+    expect(notice).toHaveTextContent('No bank account yet');
+    expect(primary()).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Add bank account' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add bank account' });
+    expect(screen.getByText('add-form')).toHaveAttribute('data-without-exits', 'true');
+    fireEvent.click(screen.getByText('Close'));
+    expect(dialog).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add bank account' }));
+    fireEvent.click(screen.getByText('add-form'));
+    expect(value.addAccount).toHaveBeenCalledWith({ id: 9, iban: 'CH9900000000000000009' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('opens the accounts at the row: choose one, add one, close with Escape or a press outside', () => {
+    const value = quote();
+    show(value);
+    const row = screen.getByRole('button', { name: /Payout to/ });
+    expect(row).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(row);
+    const menu = screen.getByRole('listbox', { name: 'Payout account' });
+    expect(menu).toHaveTextContent('Main account');
+    expect(screen.getByRole('option', { name: /CH00 0000/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('option', { name: /DE00 0000/ })).toHaveAttribute('aria-selected', 'false');
+    fireEvent.click(screen.getByRole('option', { name: /DE00 0000/ }));
+    expect(value.setAccount).toHaveBeenCalledWith(SECOND);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    fireEvent.click(row);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(row).toHaveFocus();
+
+    fireEvent.click(row);
+    fireEvent.keyDown(document, { key: 'a' });
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByRole('listbox'));
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    fireEvent.click(row);
+    fireEvent.click(screen.getByRole('option', { name: 'Add bank account' }));
+    expect(screen.getByRole('dialog', { name: 'Add bank account' })).toBeInTheDocument();
+    expect(value.setAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks to choose an account while none is chosen', () => {
+    show(quote({ account: undefined, state: { kind: 'idle' } }));
+    expect(screen.getByRole('button', { name: /Payout to/ })).toHaveTextContent('Choose an account');
+    expect(primary()).toBeDisabled();
+  });
+
+  it('reviews the sale: amounts, payout account, rate, fees and the network fee set when sending', () => {
+    const value = quote();
+    show(value);
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-sell-review')).toBeInTheDocument();
+    expect(mockReport).toHaveBeenLastCalledWith('Check the sale');
+    expect(screen.getByTestId('wallet-sell-summary')).toHaveTextContent('0.001 BTC');
+    expect(screen.getByTestId('wallet-sell-summary')).toHaveTextContent('for ≈ 84.95 CHF to your account');
+    expect(screen.getByTestId('wallet-sell-send')).toHaveTextContent('You send to DFX0.001 BTCfrom this wallet');
+    expect(screen.getByTestId('wallet-sell-payout')).toHaveTextContent('CH00 0000 0000 0000 0000 1Main account');
+    expect(screen.getByTestId('wallet-sell-rate')).toHaveTextContent('1 BTC = 86420.50 CHF');
+    expect(screen.getByTestId('wallet-sell-fees')).toHaveTextContent('0.86 CHF (0.99%)');
+    expect(screen.getByTestId('wallet-sell-fees')).toHaveTextContent('Bank fee 0 CHF');
+    expect(screen.getByTestId('wallet-sell-network')).toHaveTextContent('Set when sending');
+    expect(screen.getByTestId('wallet-sell-network')).toHaveTextContent('paid by your wallet');
+    expect(screen.getByText('Confirm with your passkey. The Bitcoin go to DFX at once.')).toBeInTheDocument();
+    expect(screen.getByText('The effective rate is set when DFX has received the Bitcoin.')).toBeInTheDocument();
+    // One way back only: the arrow at the top left, no Back at the bottom.
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-sell-sanction')).not.toBeInTheDocument();
+
+    act(() => lastBack()?.());
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+  });
+
+  it('names the password for an e-mail account and the sanction note for an unverified one', () => {
+    mockOpenPasskey = { email: { address: 'person@example.com' } };
+    mockUser = { kyc: { level: 20 } };
+    show(quote({ account: { ...ACCOUNT, label: undefined } }));
+    fireEvent.click(primary());
+    expect(screen.getByText('Confirm with your password. The Bitcoin go to DFX at once.')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-sell-sanction')).toBeInTheDocument();
+  });
+
+  it('pays the reviewed quote once, also for a second click, and again after a payment that sent nothing', async () => {
+    let finish: (result: string) => void = () => undefined;
+    const pay = payment({ pay: jest.fn(() => new Promise((resolve) => (finish = resolve))) });
+    const value = quote();
+    show(value, pay);
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
+    fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
+    expect(pay.pay).toHaveBeenCalledTimes(1);
+    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF);
+    await act(async () => finish('failed'));
+    fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
+    expect(pay.pay).toHaveBeenCalledTimes(2);
+    await act(async () => finish('kept'));
+    fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
+    expect(pay.pay).toHaveBeenCalledTimes(2);
+  });
+
+  it('holds the way back and the button while the payment runs, and shows why it failed', () => {
+    mockPayment.mockReturnValue(payment());
+    mockQuote.mockReturnValue(quote());
+    const { rerender } = render(
+      <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />,
+    );
+    fireEvent.click(primary());
+    expect(lastBack()).toBeInstanceOf(Function);
+
+    mockPayment.mockReturnValue(payment({ isProcessing: true }));
+    rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    expect(screen.getByTestId('wallet-sell-confirm')).toBeDisabled();
+    expect(lastBack()).toBeUndefined();
+
+    const failed = payment({ walletError: 'Your balance is not enough for this amount and the network fee.' });
+    mockPayment.mockReturnValue(failed);
+    rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('Your balance is not enough');
+    act(() => lastBack()?.());
+    expect(failed.setWalletError).toHaveBeenCalledWith(undefined);
+  });
+
+  it('shows the general failure the payment reports on the screen', () => {
+    mockQuote.mockReturnValue(quote());
+    mockPayment.mockImplementation(({ setErrorMessage }: { setErrorMessage: (text?: string) => void }) => ({
+      ...payment(),
+      pay: jest.fn(async () => {
+        setErrorMessage('The payment from your wallet failed. Please try again.');
+        return 'failed';
+      }),
+    }));
+    render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
+    return waitFor(() =>
+      expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('The payment from your wallet failed.'),
+    );
+  });
+
+  it('shows only a kept payment and its Try again, which submits exactly it again', () => {
+    const kept = {
+      failure: Object.assign(new Error('x'), { code: 'submit-unknown' }),
+      paymentInfo: sale(),
+      iban: 'CH0000000000000000001',
+    };
+    const pay = payment({ keptPayment: kept, keptError: 'The payment from your wallet failed. Please try again.' });
+    show(quote(), pay);
+    expect(screen.getByTestId('sell-kept-payment')).toBeInTheDocument();
+    expect(screen.getByTestId('sell-kept-order')).toHaveTextContent('0.001 BTC → CH00 0000 0000 0000 0000 1 (CHF)');
+    expect(screen.getByTestId('sell-kept-error')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('wallet-sell-resubmit'));
+    expect(pay.resubmitKept).toHaveBeenCalledWith(kept);
+  });
+
+  it('names a kept payment that was refused unsent without the resubmit hint, and holds Try again while it runs', () => {
+    const kept = { failure: new Error('refused'), paymentInfo: sale(), iban: undefined };
+    show(quote(), payment({ keptPayment: kept, isProcessing: true }));
+    expect(screen.getByTestId('wallet-sell-resubmit')).toBeDisabled();
+    expect(screen.queryByTestId('sell-kept-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('sell-kept-order')).toHaveTextContent('0.001 BTC → (CHF)');
+  });
+
+  it("confirms with the payment's real state at wallet-api and the e-mail note of an account with a mail", async () => {
+    mockStatus.mockResolvedValue('broadcast');
+    const { onDone } = show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-1' }));
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of Bitcoin');
+    expect(await screen.findByText('Sale waits for confirmation')).toBeInTheDocument();
+    expect(mockStatus).toHaveBeenCalledWith('txid-1');
+    expect(screen.getByText('≈ 84.95 CHF')).toBeInTheDocument();
+    expect(screen.getByText('Payout in preparation')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Your 0.001 BTC go to DFX. As soon as they have arrived, we pay out to CH…0001. We will keep you informed about the progress by email.',
+    );
+    expect(lastBack()).toBe(onDone);
+    fireEvent.click(screen.getByTestId('wallet-sell-to-wallet'));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('promises no e-mail without a mail address, and names no state without a transaction', () => {
+    mockUser = { kyc: { level: 50 } };
+    show(
+      quote({ account: undefined }),
+      payment({ isTxDone: true, confirmedPaymentInfo: sale({ beneficiary: undefined }) }),
+    );
+    expect(screen.getByRole('status')).not.toHaveTextContent('by email');
+    expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of Bitcoin');
+    expect(mockStatus).not.toHaveBeenCalled();
+  });
+
+  it('drops a status that arrives after the confirmation left the screen', async () => {
+    let answer: (status: string) => void = () => undefined;
+    mockStatus.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { unmount } = show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-2' }));
+    unmount();
+    await act(async () => answer('confirmed'));
+    expect(mockReport).toHaveBeenLastCalledWith(undefined);
+    expect(mockSetBack).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('names an asset without description by its name, an IBAN the formatter does not take as it came, and no bank fee', () => {
+    const plain = { ...BTC, description: undefined };
+    const odd = { id: 4, iban: 'XX12345', label: undefined, default: true, active: true };
+    const order = sale({ asset: plain, feesTarget: { ...FEES, bank: undefined } });
+    show(
+      quote({
+        asset: plain,
+        accounts: [odd],
+        account: odd,
+        currencies: [],
+        currency: undefined,
+        state: { kind: 'quote', sell: order, final: true },
+      }),
+    );
+    expect(screen.queryByTestId('wallet-sell-currency')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Payout to/ })).toHaveTextContent('XX12345');
+    fireEvent.click(screen.getByRole('button', { name: /Payout to/ }));
+    expect(screen.getByRole('option', { name: /XX12345/ })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-sell-payout')).toHaveTextContent('XX12345');
+    expect(screen.getByTestId('wallet-sell-fees')).not.toHaveTextContent('Bank fee');
+    expect(screen.getByText('Confirm with your passkey. The BTC go to DFX at once.')).toBeInTheDocument();
+  });
+
+  it('works without the page step of the wallet page', () => {
+    mockPageStep = undefined;
+    show(quote());
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-sell-review')).toBeInTheDocument();
+  });
+});

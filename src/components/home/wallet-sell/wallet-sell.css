@@ -1,0 +1,110 @@
+/* The parts of the passkey wallet's own sale (/wallet/sell) that the trade kit (wallet-trade-kit.css) has not: the
+   payout account row with its menu at the row, and the hint line of the balance. In the utilities layer, as new CSS of
+   the app is (see wallet-transfer.css). Colours from the Tailwind theme as in the kit: dfxBlue-800 #072440 text,
+   dfxBlue-400 #124370 labels, dfxGray-800 #65728A secondary text, dfxGray-500 #D6DBE2 borders. */
+@layer utilities {
+  .wsf-account {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    border: 1px solid #d6dbe2;
+    border-radius: 16px;
+    background: #fff;
+    padding: clamp(8px, 1.5dvh, 14px) 16px;
+    font-family: inherit;
+    text-align: left;
+    color: #072440;
+    cursor: pointer;
+  }
+
+  .wtk-fit[data-density='3'] .wsf-account {
+    padding: 6px 12px;
+  }
+
+  /* The kit's step 4 (fit-screen.tsx) for the parts only the sale has: the payout row and the balance line take the
+     tight spacing of the kit's cards on that step, so the form with its open fee details fits 320x568. */
+  .wtk-fit[data-density='4'] .wsf-account {
+    padding: 3px 12px;
+  }
+
+  .wtk-fit[data-density='4'] .wsf-hint-line {
+    line-height: 16px;
+  }
+
+  .wsf-bank {
+    flex: none;
+  }
+
+  .wsf-account-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .wsf-account-key {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: #65728a;
+  }
+
+  .wsf-account-iban {
+    overflow: hidden;
+    white-space: nowrap;
+    font-family: 'Source Code Pro', ui-monospace, Menlo, monospace;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .wsf-account-iban[data-fit='small'] {
+    font-size: 12px;
+  }
+
+  /* On the densest steps the row drops its label. Where the row has no room for the whole IBAN, the flow shows it as
+     country, check digits and its last four characters (AccountRow). */
+  .wtk-fit[data-density='3'] .wsf-account-key,
+  .wtk-fit[data-density='4'] .wsf-account-key {
+    display: none;
+  }
+
+  .wsf-account-change {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .wsf-menu-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 400;
+    color: #65728a;
+  }
+
+  .wsf-hint-line {
+    margin: 0;
+    font-size: 13px;
+    color: #65728a;
+  }
+
+  /* The sale's confirmation says more than the purchase's (where the coins go, the payout account, the e-mail): on the
+     kit's step 4 of a phone held across in two columns (the kit's condition) its sentence takes the size of the kit's small text, so it fits 568x320. */
+  @media (max-height: 500px) and (min-aspect-ratio: 4/3) and (min-width: 480px) {
+    .wtk-fit[data-density='4'] .wsf-done-text {
+      font-size: 13px;
+      line-height: 1.35;
+    }
+  }
+
+  /* Beside the kit's centred small print. */
+  .wtk-micro.wsf-left {
+    text-align: left;
+  }
+}

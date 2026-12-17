@@ -280,19 +280,31 @@ async function closeCancel(page: Page): Promise<void> {
   await expectDesk(page);
 }
 
-/** The wallet's sell page with a DFX account ready to trade and a deposit address; answers that address. */
+/**
+ * The wallet's own sale (switch walletSellFlow, on in the test switch set) with a DFX account ready to trade and a
+ * deposit address, up to its review: step 1 quotes the amount against the real API, Continue to review opens step 2.
+ * Answers that address.
+ */
 async function openSale(page: Page, wallet: Wallet): Promise<string> {
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
   await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
   const deposit = await seedRegtestDeposit();
   await makeTradeReady(page, wallet.address);
-  await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
+  await reviewSale(page);
   return deposit;
 }
 
-const completeSale = (page: Page) =>
-  walletPage(page, 'Sell').getByRole('button', { name: 'Complete transaction in your wallet' });
+/** From step 1 of the sale, once its exact quote is there, to its review. */
+async function reviewSale(page: Page): Promise<void> {
+  const form = walletPage(page, 'Sell');
+  await expect(form.getByTestId('wallet-sell-primary')).toBeEnabled({ timeout: 60_000 });
+  await form.getByRole('button', { name: 'Continue to review' }).click();
+  await expect(walletPage(page, 'Check the sale').getByTestId('wallet-sell-review')).toBeVisible({ timeout: 30_000 });
+}
+
+// "Sell now" of the review; the person's one action that pays the sale.
+const completeSale = (page: Page) => walletPage(page, 'Check the sale').getByRole('button', { name: 'Sell now' });
 
 /** A sent payment of the desk: Payment sent, then back to the desk. */
 async function expectSent(page: Page): Promise<void> {
@@ -627,7 +639,8 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       // Confirmed: the wallet pays the deposit address.
       await reloadSell(page);
       await completeSale(page).click();
-      await expect(page.getByText(/Nice! You are all set!/)).toBeVisible({ timeout: 90_000 });
+      await expect(page.getByTestId('wallet-sell-done')).toBeVisible({ timeout: 90_000 });
+      await expect(page.getByText('Payout in preparation')).toBeVisible();
       await expectNoPasswordPrompt(page);
       const [sent] = await waitFor(
         'the sale to be broadcast',
@@ -792,8 +805,9 @@ async function makeTradeReady(page: Page, address: string): Promise<void> {
 async function reloadSell(page: Page): Promise<void> {
   await page.reload();
   const login = page.getByRole('button', { name: 'Log in' });
-  const form = walletPage(page, 'Sell').getByTestId('wallet-sell-info');
+  const form = walletPage(page, 'Sell').getByTestId('wallet-sell-form');
   await expect(login.or(form).first()).toBeVisible({ timeout: 60_000 });
   if (await login.isVisible()) await login.click();
   await expect(form).toBeVisible({ timeout: 60_000 });
+  await reviewSale(page);
 }

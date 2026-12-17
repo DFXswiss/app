@@ -1,0 +1,439 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+
+const mockGetAccounts = jest.fn();
+const mockGetCurrencies = jest.fn();
+const mockUpdateAccount = jest.fn();
+const mockHandOff = jest.fn();
+const mockSend = jest.fn();
+const mockResubmit = jest.fn();
+const mockCanSend = jest.fn();
+const mockKeep = jest.fn();
+const mockDrop = jest.fn();
+let mockKept: unknown;
+let mockOpen: unknown;
+let mockSession: { account?: unknown } | undefined;
+let mockLoggedIn = true;
+let mockContextAccounts: unknown[] | undefined;
+let mockContextAccountsError: unknown;
+let mockContextCurrencies: unknown[] | undefined;
+let mockActiveWallet: string | undefined;
+
+jest.mock('@dfx.swiss/react', () => ({
+  AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
+  TransactionError: {
+    AMOUNT_TOO_LOW: 'AmountTooLow',
+    AMOUNT_TOO_HIGH: 'AmountTooHigh',
+    LIMIT_EXCEEDED: 'LimitExceeded',
+    KYC_REQUIRED: 'KycRequired',
+    KYC_DATA_REQUIRED: 'KycDataRequired',
+    KYC_REQUIRED_INSTANT: 'KycRequiredInstant',
+    BANK_TRANSACTION_MISSING: 'BankTransactionMissing',
+    BANK_TRANSACTION_OR_VIDEO_MISSING: 'BankTransactionOrVideoMissing',
+    VIDEO_IDENT_REQUIRED: 'VideoIdentRequired',
+    NATIONALITY_NOT_ALLOWED: 'NationalityNotAllowed',
+    IBAN_CURRENCY_MISMATCH: 'IbanCurrencyMismatch',
+    PAYMENT_METHOD_NOT_ALLOWED: 'PaymentMethodNotAllowed',
+    TRADING_NOT_ALLOWED: 'TradingNotAllowed',
+    RECOMMENDATION_REQUIRED: 'RecommendationRequired',
+    EMAIL_REQUIRED: 'EmailRequired',
+  },
+  useAuthContext: () => ({ session: mockSession, isLoggedIn: mockLoggedIn }),
+  useBankAccount: () => ({ getAccounts: mockGetAccounts }),
+  useBankAccountContext: () => ({
+    bankAccounts: mockContextAccounts,
+    error: mockContextAccountsError,
+    updateAccount: mockUpdateAccount,
+  }),
+  useFiat: () => ({ getCurrencies: mockGetCurrencies }),
+  useSell: () => ({ currencies: mockContextCurrencies }),
+}));
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({ translate: (scope: string, text: string) => `${scope}:${text}` }),
+}));
+jest.mock('../contexts/app-handling.context', () => ({
+  CloseType: { SELL: 'sell' },
+  useAppHandlingContext: () => ({ handOff: mockHandOff }),
+}));
+jest.mock('../contexts/wallet.context', () => ({ useWalletContext: () => ({ activeWallet: mockActiveWallet }) }));
+jest.mock('../hooks/tx-helper.hook', () => ({
+  useTxHelper: () => ({
+    sendTransaction: mockSend,
+    resubmitTransaction: mockResubmit,
+    canSendTransaction: mockCanSend,
+  }),
+}));
+jest.mock('../components/home/wallet/passkey-session', () => ({
+  getOpenPasskey: () => mockOpen,
+  keptSellPayment: () => mockKept,
+  keepSellPayment: (...args: unknown[]) => mockKeep(...args),
+  dropKeptSellPayment: (...args: unknown[]) => mockDrop(...args),
+}));
+jest.mock('../components/home/wallet/passkey-submit', () => ({
+  submitFailureCode: (error: { code?: string }) => error?.code,
+  paymentFailure: (error: { retry?: boolean; text?: string }) => ({
+    text: error.text ?? 'failure',
+    retry: !!error.retry,
+  }),
+  paymentRefusal: (error: { refusal?: { userMessage: string } }) => error?.refusal,
+}));
+jest.mock('../components/home/wallet/passkey-error-text', () => ({
+  passkeyErrorText: (error: { known?: string }) => error?.known,
+}));
+
+import {
+  defaultSellAmount,
+  exceedsSellBalance,
+  filterSellAssets,
+  offeredSellAssets,
+  receiveSellQuote,
+  SELL_FAILED_MANUAL,
+  sellBalance,
+  sellQuoteFailure,
+  sellQuoteProblem,
+  useSellLists,
+  useSellPayment,
+  WALLET_SELL_FAILED,
+} from '../hooks/sell-shared.hook';
+
+const BTC = { id: 1, name: 'BTC', category: 'Public' };
+const ETH = { id: 2, name: 'ETH', category: 'Public' };
+const SECRET = { id: 3, name: 'SECRET', category: 'Private' };
+const CHF = { name: 'CHF', sellable: true };
+const USD = { name: 'USD', sellable: false };
+const ACCOUNT = { id: 5, iban: 'CH01', active: true };
+const ORDER = { id: 815, amount: 0.001, asset: BTC, currency: CHF } as never;
+const same = (asset: { name: string }, name: string) => asset.name === name;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockKept = undefined;
+  mockOpen = { token: 't' };
+  mockSession = { account: 7 };
+  mockLoggedIn = true;
+  mockContextAccounts = [ACCOUNT];
+  mockContextAccountsError = undefined;
+  mockContextCurrencies = [CHF, USD];
+  mockActiveWallet = 'Passkey';
+  mockCanSend.mockReturnValue(true);
+  mockUpdateAccount.mockResolvedValue(ACCOUNT);
+  mockSend.mockResolvedValue('txid');
+  mockResubmit.mockResolvedValue('txid-2');
+});
+
+describe('the pure parts of a sell', () => {
+  it('starts with an amount per asset', () => {
+    expect(defaultSellAmount({ name: 'BTC' })).toBe('0.001');
+    expect(defaultSellAmount({ name: 'ETH' })).toBe('0.1');
+    expect(defaultSellAmount({ name: 'USDT' })).toBe('300');
+  });
+
+  it('offers public sellable assets and the asked one, within the filter', () => {
+    const getAssets = jest.fn(() => [BTC, ETH, SECRET] as never[]);
+    expect(offeredSellAssets(getAssets, ['Bitcoin' as never], undefined, undefined, same as never)).toEqual([BTC, ETH]);
+    expect(getAssets).toHaveBeenCalledWith(['Bitcoin'], { sellable: true, comingSoon: false });
+    expect(offeredSellAssets(getAssets, [], 'SECRET', 'BTC,SECRET', same as never)).toEqual([BTC, SECRET]);
+    expect(filterSellAssets([BTC, ETH] as never[], undefined, same as never)).toEqual([BTC, ETH]);
+  });
+
+  it('reads a balance only where the answer names the asset, and blocks only a paying wallet above it', () => {
+    const balances = [{ asset: BTC, amount: 0.01 }] as never[];
+    expect(sellBalance(balances, BTC)).toBe(0.01);
+    expect(sellBalance(balances, ETH)).toBeUndefined();
+    expect(sellBalance(undefined, BTC)).toBeUndefined();
+    expect(exceedsSellBalance({ asset: BTC, amount: 0.02 } as never, balances, true)).toBe(true);
+    expect(exceedsSellBalance({ asset: BTC, amount: 0.02 } as never, balances, false)).toBe(false);
+    expect(exceedsSellBalance({ asset: BTC, amount: 0.005 } as never, balances, true)).toBe(false);
+    expect(exceedsSellBalance({ asset: ETH, amount: 5 } as never, balances, true)).toBe(false);
+  });
+
+  it.each([
+    ['AmountTooLow', { kind: 'amount', error: 'AmountTooLow', limit: 0.0001 }],
+    ['AmountTooHigh', { kind: 'amount', error: 'AmountTooHigh', limit: 10 }],
+    ...[
+      'LimitExceeded',
+      'KycRequired',
+      'KycDataRequired',
+      'KycRequiredInstant',
+      'BankTransactionMissing',
+      'BankTransactionOrVideoMissing',
+      'VideoIdentRequired',
+      'NationalityNotAllowed',
+      'IbanCurrencyMismatch',
+      'PaymentMethodNotAllowed',
+      'TradingNotAllowed',
+      'RecommendationRequired',
+      'EmailRequired',
+    ].map((error) => [error, { kind: 'kyc', error }]),
+    [undefined, undefined],
+  ])('reads the quote error %p', (error, expected) => {
+    expect(sellQuoteProblem({ error, minVolume: 0.0001, maxVolume: 10 } as never)).toEqual(expected);
+  });
+
+  it.each([
+    [{ statusCode: 400, message: 'Ident data incomplete' }, { kind: 'profile' }],
+    [{ statusCode: 401 }, { kind: 'expired' }],
+    [
+      { statusCode: 403, message: 'KycRequired' },
+      { kind: 'kyc', error: 'KycRequired' },
+    ],
+    [
+      { statusCode: 500, message: 'down' },
+      { kind: 'error', message: 'down', unreachable: true },
+    ],
+    [{}, { kind: 'error', message: 'Unknown error', unreachable: true }],
+    [
+      { statusCode: 400, message: 'bad' },
+      { kind: 'error', message: 'bad', unreachable: false },
+    ],
+  ])('reads the refusal %p', (error, expected) => {
+    expect(sellQuoteFailure(error as never)).toEqual(expected);
+  });
+
+  it('asks the exact price only when the plain quote lets it', async () => {
+    const receiveFor = jest.fn((info: { exactPrice?: boolean }) =>
+      Promise.resolve({ exact: info.exactPrice } as never),
+    );
+    await expect(receiveSellQuote(receiveFor, { amount: 1 } as never, () => true)).resolves.toEqual({ exact: true });
+    expect(receiveFor).toHaveBeenLastCalledWith({ amount: 1, exactPrice: true });
+    receiveFor.mockClear();
+    await expect(receiveSellQuote(receiveFor, { amount: 1 } as never, () => false)).resolves.toBeUndefined();
+    expect(receiveFor).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useSellLists', () => {
+  it('uses the app-wide accounts and currencies, and loads its own after Try again', async () => {
+    mockGetAccounts.mockResolvedValue([ACCOUNT, { id: 6, iban: 'CH02', active: false }]);
+    const { result } = renderHook(() => useSellLists(false));
+    expect(result.current.usesOwnAccounts).toBe(false);
+    expect(result.current.bankAccounts).toEqual([ACCOUNT]);
+    expect(result.current.sellableCurrencies).toEqual([CHF]);
+    expect(mockGetAccounts).not.toHaveBeenCalled();
+    expect(mockGetCurrencies).not.toHaveBeenCalled();
+    act(() => result.current.reload());
+    expect(result.current.usesOwnAccounts).toBe(true);
+    await waitFor(() => expect(result.current.bankAccounts).toEqual([ACCOUNT]));
+  });
+
+  it('loads the accounts of the signed-in account itself, joins an added one once, and drops another account', async () => {
+    mockGetAccounts.mockResolvedValue([ACCOUNT]);
+    const { result, rerender } = renderHook(() => useSellLists(true));
+    expect(result.current.bankAccounts).toBeUndefined();
+    await waitFor(() => expect(result.current.bankAccounts).toEqual([ACCOUNT]));
+    const added = { id: 9, iban: 'CH09', active: true };
+    act(() => result.current.addAccount(added as never));
+    act(() => result.current.addAccount(added as never));
+    expect(result.current.bankAccounts).toEqual([ACCOUNT, added]);
+    mockSession = { account: 'other' };
+    mockGetAccounts.mockReturnValue(new Promise(() => undefined));
+    rerender();
+    expect(result.current.bankAccounts).toBeUndefined();
+  });
+
+  it('adds nothing before its own list is there, and loads nothing signed out', () => {
+    mockLoggedIn = false;
+    const { result } = renderHook(() => useSellLists(true));
+    act(() => result.current.addAccount(ACCOUNT as never));
+    expect(result.current.bankAccounts).toBeUndefined();
+    expect(mockGetAccounts).not.toHaveBeenCalled();
+  });
+
+  it('says when its own accounts or the currencies could not be loaded', async () => {
+    mockContextCurrencies = undefined;
+    mockGetAccounts.mockRejectedValue(new Error('down'));
+    mockGetCurrencies.mockRejectedValue(new Error('down'));
+    const { result } = renderHook(() => useSellLists(true));
+    await waitFor(() => expect(result.current.formLoadFailed).toBe(true));
+    mockGetCurrencies.mockResolvedValue([CHF]);
+    mockGetAccounts.mockResolvedValue([ACCOUNT]);
+    act(() => result.current.reload());
+    await waitFor(() => expect(result.current.sellableCurrencies).toEqual([CHF]));
+    await waitFor(() => expect(result.current.formLoadFailed).toBe(false));
+  });
+
+  it('says when the app-wide accounts failed', () => {
+    mockContextAccounts = undefined;
+    mockContextAccountsError = new Error('down');
+    const { result } = renderHook(() => useSellLists(false));
+    expect(result.current.formLoadFailed).toBe(true);
+  });
+
+  it('drops answers that arrive after the screen closed', async () => {
+    mockContextCurrencies = undefined;
+    let accounts: (list: unknown[]) => void = () => undefined;
+    let currencies: (list: unknown[]) => void = () => undefined;
+    mockGetAccounts.mockReturnValue(new Promise((resolve) => (accounts = resolve)));
+    mockGetCurrencies.mockReturnValue(new Promise((resolve) => (currencies = resolve)));
+    const { result, unmount } = renderHook(() => useSellLists(true));
+    unmount();
+    await act(async () => {
+      accounts([ACCOUNT]);
+      currencies([CHF]);
+    });
+    expect(result.current.bankAccounts).toBeUndefined();
+
+    let failAccounts: (error: unknown) => void = () => undefined;
+    let failCurrencies: (error: unknown) => void = () => undefined;
+    mockGetAccounts.mockReturnValue(new Promise((_, reject) => (failAccounts = reject)));
+    mockGetCurrencies.mockReturnValue(new Promise((_, reject) => (failCurrencies = reject)));
+    const second = renderHook(() => useSellLists(true));
+    second.unmount();
+    await act(async () => {
+      failAccounts(new Error('late'));
+      failCurrencies(new Error('late'));
+    });
+    expect(second.result.current.formLoadFailed).toBe(false);
+  });
+});
+
+describe('useSellPayment', () => {
+  function pay(wallet = true) {
+    const setErrorMessage = jest.fn();
+    const onBusy = jest.fn();
+    const hook = renderHook(() => useSellPayment({ wallet, onBusy, setErrorMessage }));
+    return { ...hook, setErrorMessage, onBusy };
+  }
+
+  it('keeps the payout currency, pays with the wallet and holds the way back meanwhile', async () => {
+    const { result, onBusy, unmount } = pay();
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.pay(ORDER, ACCOUNT as never, CHF as never);
+    });
+    expect(outcome).toBe('done');
+    expect(mockUpdateAccount).toHaveBeenCalledWith(5, { preferredCurrency: CHF });
+    expect(mockSend).toHaveBeenCalledWith(ORDER);
+    expect(result.current.isTxDone).toBe(true);
+    expect(result.current.sellTxId).toBe('txid');
+    expect(result.current.confirmedPaymentInfo).toBe(ORDER);
+    expect(onBusy).toHaveBeenLastCalledWith(false);
+    unmount();
+    expect(onBusy).toHaveBeenLastCalledWith(false);
+  });
+
+  it('sends nothing from a wallet that cannot pay on the wallet page', async () => {
+    mockCanSend.mockReturnValue(false);
+    const { result, setErrorMessage } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+    expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${WALLET_SELL_FAILED}`);
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('hands the order off to an integrator without a wallet, and confirms a manual transfer elsewhere', async () => {
+    mockActiveWallet = undefined;
+    const { result } = pay(false);
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('handoff'));
+    expect(mockHandOff).toHaveBeenCalledWith({ type: 'sell', isComplete: false, sell: ORDER });
+
+    mockActiveWallet = 'MetaMask';
+    mockCanSend.mockReturnValue(false);
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('done'));
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(result.current.isTxDone).toBe(true);
+  });
+
+  it('stays on the form when the customer refused in the wallet', async () => {
+    mockSend.mockRejectedValue({ code: 4001 });
+    const { result, setErrorMessage } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+    expect(setErrorMessage).not.toHaveBeenCalledWith(expect.stringContaining('failed'));
+    expect(result.current.walletError).toBeUndefined();
+  });
+
+  it('keeps a signed payment wallet-api allows again, and names a final refusal', async () => {
+    mockSend.mockRejectedValueOnce({ code: 'submit-unknown', retry: true });
+    const { result } = pay();
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('kept'));
+    expect(result.current.keptPayment).toEqual({
+      failure: { code: 'submit-unknown', retry: true },
+      paymentInfo: ORDER,
+      iban: 'CH01',
+    });
+    expect(mockKeep).toHaveBeenCalled();
+
+    mockSend.mockRejectedValueOnce({ code: 'submit-refused', text: 'refused for good' });
+    await act(async () => expect(await result.current.pay(ORDER, ACCOUNT as never, CHF as never)).toBe('failed'));
+    expect(result.current.walletError).toBe('screens/home:refused for good');
+
+    // Without an account the payout currency cannot be kept: nothing is sent.
+    await act(async () => expect(await result.current.pay(ORDER, undefined, CHF as never)).toBe('failed'));
+    expect(mockSend).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers the manual transfer for a final refusal and an unknown failure on the app page', async () => {
+    mockSend.mockRejectedValueOnce({ code: 'submit-refused' }).mockRejectedValueOnce(new Error('x'));
+    const { result, setErrorMessage } = pay(false);
+    await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
+    expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${SELL_FAILED_MANUAL}`);
+    await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
+    expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${SELL_FAILED_MANUAL}`);
+  });
+
+  it("names wallet-api's sentence, the code's text or the general failure of a payment that sent nothing", async () => {
+    mockSend
+      .mockRejectedValueOnce({ refusal: { userMessage: 'Your balance is not enough.' } })
+      .mockRejectedValueOnce({ known: 'Open your passkey wallet first.' })
+      .mockRejectedValueOnce(new Error('x'));
+    const { result, setErrorMessage } = pay();
+    await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
+    expect(result.current.walletError).toBe('screens/home:Your balance is not enough.');
+    await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
+    expect(result.current.walletError).toBe('screens/home:Open your passkey wallet first.');
+    await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
+    expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${WALLET_SELL_FAILED}`);
+    act(() => result.current.setWalletError(undefined));
+    expect(result.current.walletError).toBeUndefined();
+  });
+
+  it('restores a kept payment of the open session and submits exactly it again, once at a time', async () => {
+    const kept = { failure: { code: 'submit-unknown' }, paymentInfo: ORDER, iban: 'CH01' };
+    mockKept = kept;
+    let finish: (txid: string) => void = () => undefined;
+    mockResubmit.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const { result, onBusy } = pay();
+    expect(result.current.keptPayment).toBe(kept);
+    expect(onBusy).toHaveBeenCalledWith(true);
+    let first: Promise<unknown> = Promise.resolve();
+    let second: unknown;
+    await act(async () => {
+      first = result.current.resubmitKept(kept);
+      second = await result.current.resubmitKept(kept);
+    });
+    expect(second).toBeUndefined();
+    await act(async () => {
+      finish('txid-3');
+      expect(await first).toBe('done');
+    });
+    expect(mockResubmit).toHaveBeenCalledTimes(1);
+    expect(mockDrop).toHaveBeenCalled();
+    expect(result.current.sellTxId).toBe('txid-3');
+    expect(result.current.isTxDone).toBe(true);
+  });
+
+  it('keeps the payment after a resubmit without an answer or one wallet-api allows again, and drops a final refusal', async () => {
+    const kept = { failure: { code: 'submit-unknown' }, paymentInfo: ORDER, iban: 'CH01' };
+    mockKept = kept;
+    mockResubmit
+      .mockRejectedValueOnce(new Error('in flight'))
+      .mockRejectedValueOnce({ code: 'submit-unknown', retry: true })
+      .mockRejectedValueOnce({ code: 'submit-refused', text: 'gone' });
+    const { result } = pay();
+    await act(async () => expect(await result.current.resubmitKept(kept)).toBe('kept'));
+    expect(result.current.keptError).toBe(`screens/sell:${WALLET_SELL_FAILED}`);
+    await act(async () => expect(await result.current.resubmitKept(kept)).toBe('kept'));
+    expect(result.current.keptPayment?.failure).toEqual({ code: 'submit-unknown', retry: true });
+    await act(async () => expect(await result.current.resubmitKept(kept)).toBe('failed'));
+    expect(result.current.keptPayment).toBeUndefined();
+    expect(result.current.walletError).toBe('screens/home:gone');
+  });
+
+  it('keeps no payment in a session store that is gone', async () => {
+    mockOpen = undefined;
+    mockSend.mockRejectedValueOnce({ code: 'submit-unknown', retry: true });
+    const { result } = pay();
+    await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
+    expect(mockKeep).not.toHaveBeenCalled();
+    expect(mockDrop).toHaveBeenCalled();
+    expect(result.current.keptPayment).toBeDefined();
+  });
+});

@@ -1,7 +1,7 @@
-import { Blockchain, SellAddressCheckResult, useAuthContext, useSell } from '@dfx.swiss/react';
+import { Blockchain } from '@dfx.swiss/react';
 import { IconColor, StyledInfoText } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
+import { SELL_ADDRESS_CHECK_WARNING, useSellAddressCheck } from '../hooks/sell-address-check.hook';
 
 interface SellAddressCheckHintProps {
   blockchain?: Blockchain;
@@ -11,37 +11,11 @@ interface SellAddressCheckHintProps {
 // the sell flow and never blocks it: a pending, failed or non-LikelyReturn answer renders nothing.
 export function SellAddressCheckHint({ blockchain }: SellAddressCheckHintProps): JSX.Element {
   const { translate } = useSettingsContext();
-  const { session } = useAuthContext();
-  const { checkAddress } = useSell();
-  const [likelyReturn, setLikelyReturn] = useState(false);
-
-  const address = session?.address;
-  const canCheck = Boolean(address && blockchain && session?.blockchains?.includes(blockchain));
-
-  useEffect(() => {
-    setLikelyReturn(false);
-    if (!canCheck || !blockchain) return;
-
-    let active = true;
-    checkAddress(blockchain)
-      .then(({ result }) => {
-        if (active) setLikelyReturn(result === SellAddressCheckResult.LIKELY_RETURN);
-      })
-      .catch(() => undefined);
-
-    return () => {
-      active = false;
-    };
-  }, [address, blockchain, canCheck, checkAddress]);
+  const likelyReturn = useSellAddressCheck(blockchain);
 
   return likelyReturn ? (
     <div className="w-full rounded-lg border-2 border-dfxRed-100 p-3" data-testid="sell-address-check-banner">
-      <StyledInfoText iconColor={IconColor.RED}>
-        {translate(
-          'screens/sell',
-          'Warning: According to our blockchain analysis, cryptocurrencies sent from this wallet address will most likely not be processed but returned to you.',
-        )}
-      </StyledInfoText>
+      <StyledInfoText iconColor={IconColor.RED}>{translate('screens/sell', SELL_ADDRESS_CHECK_WARNING)}</StyledInfoText>
     </div>
   ) : (
     <></>

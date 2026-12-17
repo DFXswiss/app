@@ -1,0 +1,542 @@
+import {
+  ApiError,
+  Asset,
+  AssetCategory,
+  Blockchain,
+  Buy,
+  BuyPaymentInfo,
+  Fiat,
+  FiatPaymentMethod,
+  PersonalIbanProvider,
+  TransactionError,
+  useAsset,
+  useAssetContext,
+  useBuy,
+  useFiat,
+  useFiatContext,
+  useUserContext,
+} from '@dfx.swiss/react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import { useWalletContext } from '../../../contexts/wallet.context';
+import { BuyEstimate, isEstimateQuoteError, useBuyEstimate } from '../../../hooks/buy-estimate.hook';
+import useDebounce from '../../../hooks/debounce.hook';
+import { usePersonalIbanRows } from '../../../hooks/personal-iban-rows.hook';
+import { usePersonalIbanSelection } from '../../../hooks/personal-iban.hook';
+import { getKycErrorFromMessage } from '../../../util/api-error';
+import { displayedFrickCurrencies, isPersonalIbanApplicable } from '../../../util/personal-iban';
+import {
+  planPersonalIbanRequest,
+  readPersonalIbanAnswer,
+  readPersonalIbanRefusal,
+} from '../../../util/personal-iban-choice';
+import { isProvisionalApproval } from '../../../util/provisional-approval';
+
+// The amount the wallet's buy starts with.
+export const DEFAULT_BUY_AMOUNT = '100';
+// How long the typing settles before a quote is asked for (as the app's buy form).
+export const QUOTE_DEBOUNCE_MS = 500;
+// How long the currencies and assets of the DFX API may take before the page says it could not load them.
+export const CATALOG_TIMEOUT_MS = 10_000;
+// How long a confirmation may take before the page says its result is unknown.
+export const CONFIRM_TIMEOUT_MS = 20_000;
+
+// The quote errors the API answers in the quote that verification, data, a limit or a restriction stand behind.
+const KYC_QUOTE_ERRORS: readonly TransactionError[] = [
+  TransactionError.LIMIT_EXCEEDED,
+  TransactionError.KYC_REQUIRED,
+  TransactionError.KYC_DATA_REQUIRED,
+  TransactionError.KYC_REQUIRED_INSTANT,
+  TransactionError.BANK_TRANSACTION_MISSING,
+  TransactionError.BANK_TRANSACTION_OR_VIDEO_MISSING,
+  TransactionError.VIDEO_IDENT_REQUIRED,
+  TransactionError.NATIONALITY_NOT_ALLOWED,
+  TransactionError.IBAN_CURRENCY_MISMATCH,
+  TransactionError.PAYMENT_METHOD_NOT_ALLOWED,
+  TransactionError.TRADING_NOT_ALLOWED,
+  TransactionError.RECOMMENDATION_REQUIRED,
+  TransactionError.EMAIL_REQUIRED,
+];
+
+// A typed amount as the buy takes it: digits with at most one decimal separator (a point, or a comma) and at most two
+// decimals, as CHF and EUR are paid. Anything else (a sign, a thousands separator, a third decimal, letters) is
+// refused, never read another way. Empty is no amount yet.
+export type ParsedAmount = { kind: 'empty' } | { kind: 'invalid' } | { kind: 'amount'; value: number; text: string };
+
+export function parseBuyAmount(typed: string): ParsedAmount {
+  const text = typed.trim();
+  if (text === '') return { kind: 'empty' };
+  // At most nine digits before the separator: every such amount with two decimals is exactly the number it reads as,
+  // never rounded, never Infinity.
+  const match = /^(\d{1,9})(?:[.,](\d{1,2}))?$/.exec(text);
+  if (!match) return { kind: 'invalid' };
+  const normalized = match[2] === undefined ? match[1] : `${match[1]}.${match[2]}`;
+  return { kind: 'amount', value: Number(normalized), text: normalized };
+}
+
+// What the buy's first step shows.
+export type WalletBuyQuoteState =
+  // No amount to quote (empty or zero).
+  | { kind: 'idle' }
+  // The typed amount is not one the buy takes.
+  | { kind: 'invalid' }
+  // A quote is asked for (or the typing has not settled).
+  | { kind: 'loading' }
+  // The account's quote, checked; `final` once the exact price came back valid (only a final quote is confirmed).
+  | { kind: 'quote'; buy: Buy; final: boolean; provider?: PersonalIbanProvider; key: string }
+  // The amount is below the minimum or above the maximum.
+  | { kind: 'amount'; buy: Buy; error: TransactionError.AMOUNT_TOO_LOW | TransactionError.AMOUNT_TOO_HIGH }
+  // Verification, data, a limit or a restriction stands before the buy; `message` replaces the standard hint.
+  | { kind: 'kyc'; error: TransactionError; message?: string; estimate?: BuyEstimate }
+  // DFX refused (its message) or could not be reached (`unreachable`: no answer, status 0, or a server fault);
+  // `providerUnavailable` when the personal IBAN provider is not available.
+  | { kind: 'error'; message: string; providerUnavailable: boolean; unreachable: boolean }
+  // The DFX login was refused: the wallet signs in again.
+  | { kind: 'expired' }
+  // The personal IBAN selector of the link is not recognized.
+  | { kind: 'unrecognized' };
+
+// The currencies and assets of the DFX API the buy needs: loading, could not be loaded (the page offers to try again),
+// or there.
+export type CatalogState = 'loading' | 'failed' | 'ready';
+
+// The account-scoped choices around the personal IBAN, valid only for the account, selector and currency they were
+// made for.
+interface PersonalIbanChoices {
+  scope: string;
+  providerOverride?: PersonalIbanProvider;
+  automaticFrickSuppressed?: boolean;
+  frickFallbackHint?: boolean;
+  suppressSelector?: boolean;
+  continueWithout?: boolean;
+}
+
+// What a confirmation proved: the order now waits for the payment (`confirmed`), it was confirmed before and the API
+// does not say how far it is (`earlier`), the quote is no longer valid (`dead`: deactivated or expired, never to be
+// confirmed again), it failed otherwise (`failed`), a confirmation of the same quote runs already (`busy`), or no
+// answer came within CONFIRM_TIMEOUT_MS (`unknown`: the same quote may be confirmed again).
+export type ConfirmResult = 'confirmed' | 'earlier' | 'dead' | 'failed' | 'busy' | 'unknown';
+
+const ALREADY_CONFIRMED = 'Transaction request is already confirmed';
+// The refusals of a confirmation that end a quote for good (400 of the DFX API).
+export const DEAD_QUOTE_MESSAGES: readonly string[] = [
+  'Transaction request is expired',
+  'Transaction request is not valid',
+];
+
+export interface WalletBuyQuote {
+  catalog: CatalogState;
+  retryCatalog: () => void;
+  assets: Asset[];
+  currencies: Fiat[];
+  amount: string;
+  currency?: Fiat;
+  asset?: Asset;
+  state: WalletBuyQuoteState;
+  setAmount: (amount: string) => void;
+  setCurrency: (name: string) => void;
+  setAsset: (uniqueName: string) => void;
+  retry: () => void;
+  // Personal IBAN.
+  needsPersonalIbanAcknowledgement: boolean;
+  personalIbanVerificationFailed: boolean;
+  personalIbanMismatch: boolean;
+  frickFallbackHint: boolean;
+  showBank: boolean;
+  providerSwitchTarget?: PersonalIbanProvider;
+  frickCurrencies: string[];
+  activeFiatNames?: string[];
+  continueWithoutPersonalIban: () => void;
+  showAvailableIban: () => void;
+  switchProvider: (provider: PersonalIbanProvider) => void;
+  // Confirms the final quote the customer saw (PUT /buy/paymentInfos/:id/confirm), once per quote at a time; a quote
+  // the API called dead is never confirmed again.
+  confirm: (buy: Buy) => Promise<ConfirmResult>;
+  confirmError?: string;
+  deadQuotes: number[];
+}
+
+// A quote answer as the buy reads it: an offer, a limit of the amount, a reason that stands before the buy, or no valid
+// offer at all. The same for the first answer and the exact price.
+type Classified =
+  | { kind: 'offer' }
+  | { kind: 'amount'; error: TransactionError.AMOUNT_TOO_LOW | TransactionError.AMOUNT_TOO_HIGH }
+  | { kind: 'kyc'; error: TransactionError }
+  | { kind: 'invalid' };
+
+export function classifyBuy(buy: Buy): Classified {
+  // A provisional approval shows its deposit details although the quote itself stays invalid.
+  if (isProvisionalApproval(buy)) return { kind: 'offer' };
+  if (buy.error === TransactionError.AMOUNT_TOO_LOW || buy.error === TransactionError.AMOUNT_TOO_HIGH) {
+    return { kind: 'amount', error: buy.error };
+  }
+  if (buy.error !== undefined && KYC_QUOTE_ERRORS.includes(buy.error)) return { kind: 'kyc', error: buy.error };
+  if (buy.error !== undefined || buy.isValid === false) return { kind: 'invalid' };
+  return { kind: 'offer' };
+}
+
+// The answer of a refused request: no answer reaches the browser (status 0 or none) or the server failed.
+function unreachable(error: ApiError): boolean {
+  return error.statusCode === undefined || error.statusCode === 0 || error.statusCode >= 500;
+}
+
+export function useWalletBuyQuote(blockchain: Blockchain): WalletBuyQuote {
+  const { currency: prefCurrency } = useSettingsContext();
+  const { currencies: buyCurrencies, receiveFor, confirmFor } = useBuy();
+  const { receiveEstimate } = useBuyEstimate();
+  const { currencies: fiatCurrencies } = useFiatContext();
+  const { getCurrency, getDefaultCurrency, getCurrencies } = useFiat();
+  const { assets: assetMap, assetsLoading, getAssets } = useAssetContext();
+  const { getAssets: fetchAssets } = useAsset();
+  const { user, isUserLoading } = useUserContext();
+  const { isInitialized: isWalletInitialized } = useWalletContext();
+  const { requestedPersonalIban, personalIban, customerIdentity, hasAuthenticatedCustomer } =
+    usePersonalIbanSelection();
+  const activeUser = user !== undefined && user.accountId === customerIdentity ? user : undefined;
+  const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
+  const { activePersonalIbans, personalIbanRowsSettled, userLoadTimedOut } = usePersonalIbanRows(
+    customerIdentity,
+    hasAuthenticatedCustomer,
+    isActiveUserLoading,
+  );
+
+  const [amount, setAmount] = useState(DEFAULT_BUY_AMOUNT);
+  const [currencyName, setCurrencyName] = useState<string>();
+  const [assetName, setAssetName] = useState<string>();
+  const [retryToken, setRetryToken] = useState(0);
+  const [stored, setState] = useState<WalletBuyQuoteState>({ kind: 'idle' });
+  const [choicesState, setChoices] = useState<PersonalIbanChoices>({ scope: '' });
+  const [confirmError, setConfirmError] = useState<string>();
+  const [deadQuotes, setDeadQuotes] = useState<number[]>([]);
+  const [ownCurrencies, setOwnCurrencies] = useState<Fiat[]>();
+  const [ownAssets, setOwnAssets] = useState<Asset[]>();
+  const [catalogTimedOut, setCatalogTimedOut] = useState(false);
+  const [catalogToken, setCatalogToken] = useState(0);
+  const generation = useRef(0);
+  const confirming = useRef<number | undefined>(undefined);
+
+  // The assets the buy offers: the public, buyable assets of the wallet's chain, from the DFX API's list (the app's
+  // list, or the one fetched again after a failure).
+  const assets = useMemo(
+    () =>
+      (ownAssets ?? getAssets([blockchain], { buyable: true, comingSoon: false })).filter(
+        (asset) => asset.category === AssetCategory.PUBLIC,
+      ),
+    [getAssets, blockchain, assetMap, ownAssets],
+  );
+  const asset = assets.find((item) => item.uniqueName === assetName) ?? assets[0];
+
+  // The currencies a buy is paid in, from the DFX API (the app's list, or the one fetched again after a failure); the
+  // first choice the one of the settings.
+  const currencyList = ownCurrencies ?? buyCurrencies;
+  const currencies = useMemo(() => (currencyList ?? []).filter((item) => item.sellable), [currencyList]);
+  const currency =
+    getCurrency(currencies, currencyName) ??
+    getCurrency(currencies, prefCurrency?.name) ??
+    getDefaultCurrency(currencies);
+
+  const assetsLoaded = ownAssets !== undefined || (!assetsLoading && assetMap.size > 0);
+  const catalogLoaded = currencyList !== undefined && assetsLoaded;
+  const catalog: CatalogState = catalogLoaded ? 'ready' : catalogTimedOut ? 'failed' : 'loading';
+
+  // Neither list may keep the page loading for ever: after CATALOG_TIMEOUT_MS it says so and offers to try again.
+  useEffect(() => {
+    if (catalogLoaded) return;
+    const timer = setTimeout(() => setCatalogTimedOut(true), CATALOG_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [catalogLoaded, catalogToken]);
+
+  // Try again asks for both lists that are still missing; a refusal of either fails again.
+  const retryCatalog = () => {
+    setCatalogTimedOut(false);
+    setCatalogToken((token) => token + 1);
+    const fail = () => setCatalogTimedOut(true);
+    if (currencyList === undefined) {
+      getCurrencies()
+        .then((list) => setOwnCurrencies(list.filter((item) => item.buyable || item.sellable)))
+        .catch(fail);
+    }
+    if (!assetsLoaded) {
+      fetchAssets([blockchain])
+        .then((list) =>
+          setOwnAssets(list.filter((item) => item.blockchain === blockchain && item.buyable && !item.comingSoon)),
+        )
+        .catch(fail);
+    }
+  };
+
+  const activeFiatNames = fiatCurrencies == null ? undefined : fiatCurrencies.map((item) => item.name);
+  const scope = `${customerIdentity}|${requestedPersonalIban}|${currency?.name}`;
+  const choices: PersonalIbanChoices = choicesState.scope === scope ? choicesState : { scope };
+  const updateChoices = (change: Omit<PersonalIbanChoices, 'scope'>) =>
+    setChoices((previous) => ({ ...(previous.scope === scope ? previous : {}), ...change, scope }));
+
+  const effectivePersonalIban = choices.suppressSelector ? undefined : personalIban;
+  const personalIbanSelector = choices.suppressSelector ? undefined : requestedPersonalIban;
+  const kycAllowsFrick = activeUser !== undefined && activeUser.kyc.level >= 50;
+  // The choice of the personal IBAN, shared with the app's buy page (src/util/personal-iban-choice.ts).
+  const plan = planPersonalIbanRequest({
+    currencyName: currency?.name,
+    paymentMethod: FiatPaymentMethod.BANK,
+    activeFiatNames,
+    activePersonalIbans,
+    providerOverride: choices.providerOverride,
+    requestedPersonalIban,
+    personalIbanSelector,
+    effectivePersonalIban,
+    automaticFrickSuppressed: choices.automaticFrickSuppressed === true,
+    isUserLoading: isActiveUserLoading,
+    userLoadTimedOut,
+    kycAllowsFrick,
+    personalIbanRowsSettled,
+    hasAuthenticatedCustomer,
+    isWalletInitialized,
+  });
+  const requestProvider = plan.requestProvider;
+
+  const parsed = parseBuyAmount(amount);
+  // Everything a quote answers for: amount, currency, asset, provider and the account. A quote of another key is not
+  // shown (QuoteState binds it).
+  const live =
+    parsed.kind === 'amount' && parsed.value > 0 && currency && asset
+      ? JSON.stringify({
+          amount: parsed.value,
+          currency: currency.name,
+          asset: asset.uniqueName,
+          provider: requestProvider ?? null,
+          account: customerIdentity ?? null,
+        })
+      : undefined;
+  const settled = useDebounce(live, QUOTE_DEBOUNCE_MS);
+
+  useEffect(() => {
+    generation.current += 1;
+    const run = generation.current;
+    // A request of an earlier key, or of a page that is gone, changes nothing and asks for nothing more.
+    let active = true;
+    const current = () => active && run === generation.current;
+    const cleanup = () => {
+      active = false;
+    };
+
+    if (parsed.kind === 'invalid') {
+      setState({ kind: 'invalid' });
+      return cleanup;
+    }
+    if (!live || !currency || !asset || parsed.kind !== 'amount') {
+      setState({ kind: 'idle' });
+      return cleanup;
+    }
+    if (settled !== live || plan.waitForExplicitCustomer || plan.waitForRows) {
+      setState({ kind: 'loading' });
+      return cleanup;
+    }
+    if (plan.unsupportedSelector) {
+      setState({ kind: 'unrecognized' });
+      return cleanup;
+    }
+
+    const data: BuyPaymentInfo = {
+      amount: parsed.value,
+      currency,
+      asset,
+      paymentMethod: FiatPaymentMethod.BANK,
+      ...(requestProvider !== undefined ? { personalIbanProvider: requestProvider } : {}),
+    };
+
+    // A quote refused until verification still shows its price (switch buyPriceEstimate): display only.
+    const kycState = (error: TransactionError, message?: string) => {
+      setState({ kind: 'kyc', error, message });
+      if (!FeatureFlags.buyPriceEstimate || !isEstimateQuoteError(error)) return;
+      receiveEstimate({ currency, asset, amount: parsed.value, paymentMethod: FiatPaymentMethod.BANK })
+        .then((estimate) => {
+          if (current()) setState({ kind: 'kyc', error, message, estimate });
+        })
+        .catch(() => undefined);
+    };
+
+    // Shows an answer as the buy reads it; true when it is an offer.
+    const show = (buy: Buy, final: boolean): boolean => {
+      const read = classifyBuy(buy);
+      if (read.kind === 'amount') setState({ kind: 'amount', buy, error: read.error });
+      else if (read.kind === 'kyc') kycState(read.error);
+      else if (read.kind === 'invalid') {
+        // An error code the buy does not know, or an answer marked invalid: no offer, never shown as one.
+        setState({ kind: 'error', message: INVALID_OFFER, providerUnavailable: false, unreachable: false });
+      } else setState({ kind: 'quote', buy, final, provider: data.personalIbanProvider, key: live });
+      return read.kind === 'offer';
+    };
+
+    setState({ kind: 'loading' });
+    receiveFor(data)
+      .then(async (buy) => {
+        if (!current() || !show(buy, false)) return;
+        const exact = await receiveFor({ ...data, exactPrice: true });
+        if (!current()) return;
+        // The exact price is read like the first answer; only a valid exact price (or a provisional approval) is final.
+        if (!show(exact, true)) return;
+        if (exact.exactPrice !== true && !isProvisionalApproval(exact)) {
+          setState({ kind: 'error', message: INVALID_OFFER, providerUnavailable: false, unreachable: false });
+        }
+      })
+      .catch((error: ApiError) => {
+        if (!current()) return;
+        // The login was refused: a retry would resend the same request.
+        if (error.statusCode === 401) {
+          setState({ kind: 'expired' });
+          return;
+        }
+        const refusal = readPersonalIbanRefusal(error.message, {
+          requestProvider,
+          automaticFrickSuppressed: choices.automaticFrickSuppressed === true,
+          providerOverride: choices.providerOverride,
+          requestedPersonalIban,
+          personalIbanErrorApplies: plan.personalIbanErrorApplies,
+          activeFiatNames,
+        });
+        // The automatic Bank Frick default was refused by the server's KYC check: ask again without a selector and
+        // say why the existing IBAN shows.
+        if (refusal?.kind === 'frick-fallback') {
+          updateChoices({ automaticFrickSuppressed: true, frickFallbackHint: true });
+          return;
+        }
+        if (refusal?.kind === 'kyc') {
+          kycState(TransactionError.KYC_REQUIRED, refusal.message);
+          return;
+        }
+        if (refusal?.kind === 'error') {
+          setState({ ...refusal, unreachable: false });
+          return;
+        }
+        const kycError = getKycErrorFromMessage(error.message);
+        if (kycError) {
+          kycState(kycError);
+          return;
+        }
+        setState({
+          kind: 'error',
+          message: error.message ?? 'Unknown error',
+          providerUnavailable: false,
+          unreachable: unreachable(error),
+        });
+      });
+    return cleanup;
+    // The request is keyed by what it sends; the callbacks of the SDK are stable.
+  }, [
+    live,
+    settled,
+    parsed.kind,
+    plan.waitForExplicitCustomer,
+    plan.waitForRows,
+    plan.unsupportedSelector,
+    retryToken,
+  ]);
+
+  // A quote shows only for the key it was asked for; until the request of the new key starts, the page loads.
+  const state: WalletBuyQuoteState = stored.kind === 'quote' && stored.key !== live ? { kind: 'loading' } : stored;
+  const buy = state.kind === 'quote' ? state.buy : undefined;
+  const answer = readPersonalIbanAnswer(buy, {
+    sentProvider: state.kind === 'quote' ? state.provider : undefined,
+    personalIbanSelector,
+    paymentMethod: FiatPaymentMethod.BANK,
+    activeFiatNames,
+    continueWithout: choices.continueWithout === true,
+    hasYapealAlternative: plan.hasYapealAlternative,
+    kycAllowsFrick,
+  });
+
+  const confirm = useCallback(
+    async (quote: Buy): Promise<ConfirmResult> => {
+      // One confirmation per quote at a time, never one of a quote the API called dead.
+      if (confirming.current === quote.id) return 'busy';
+      if (deadQuotes.includes(quote.id)) return 'dead';
+      confirming.current = quote.id;
+      setConfirmError(undefined);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        // Without an answer within CONFIRM_TIMEOUT_MS the result is unknown: the quote may be confirmed or not. The
+        // same quote may be confirmed again (the API then answers that it is confirmed already).
+        const answered = await Promise.race([
+          confirmFor(quote.id).then(() => true),
+          new Promise<false>((resolve) => (timer = setTimeout(() => resolve(false), CONFIRM_TIMEOUT_MS))),
+        ]);
+        return answered ? 'confirmed' : 'unknown';
+      } catch (e) {
+        const error = e as ApiError;
+        // The API answers 409 when the quote was confirmed already (a lost first answer); it does not say whether the
+        // order still waits for the payment or is complete.
+        if (error.statusCode === 409 && error.message === ALREADY_CONFIRMED) return 'earlier';
+        // A quote the API no longer takes (PUT buy/paymentInfos/:id/confirm of DFXswiss/backend: older than its waiting
+        // days, or not valid) and one that is gone: no further confirmation of it.
+        if (
+          error.statusCode === 404 ||
+          (error.statusCode === 400 && DEAD_QUOTE_MESSAGES.includes(error.message as string))
+        ) {
+          setDeadQuotes((list) => [...list, quote.id]);
+          return 'dead';
+        }
+        setConfirmError(error.message ?? 'Unknown error');
+        return 'failed';
+      } finally {
+        clearTimeout(timer);
+        confirming.current = undefined;
+      }
+    },
+    [confirmFor, deadQuotes],
+  );
+
+  return {
+    catalog,
+    retryCatalog,
+    assets,
+    currencies,
+    amount,
+    currency,
+    asset,
+    state,
+    setAmount,
+    setCurrency: setCurrencyName,
+    setAsset: setAssetName,
+    retry: () => setRetryToken((token) => token + 1),
+    needsPersonalIbanAcknowledgement: answer.needsAcknowledgement,
+    personalIbanVerificationFailed: answer.verificationFailed,
+    personalIbanMismatch:
+      buy !== undefined &&
+      effectivePersonalIban !== undefined &&
+      !isPersonalIbanApplicable(buy.currency.name, FiatPaymentMethod.BANK, activeFiatNames),
+    frickFallbackHint: choices.frickFallbackHint === true,
+    showBank: answer.verifiedFrick,
+    providerSwitchTarget: answer.switchTarget,
+    frickCurrencies: displayedFrickCurrencies(activeFiatNames),
+    activeFiatNames,
+    continueWithoutPersonalIban: () => {
+      // An unverifiable provider answer is dropped completely; an inapplicable selector only needs the acknowledgement.
+      if (answer.verificationFailed) {
+        updateChoices({
+          suppressSelector: true,
+          providerOverride: undefined,
+          automaticFrickSuppressed: true,
+          continueWithout: undefined,
+        });
+      } else {
+        updateChoices({ continueWithout: true });
+      }
+    },
+    showAvailableIban: () =>
+      updateChoices({
+        suppressSelector: true,
+        automaticFrickSuppressed: true,
+        providerOverride: undefined,
+        continueWithout: undefined,
+      }),
+    switchProvider: (provider) =>
+      updateChoices({ providerOverride: provider, automaticFrickSuppressed: undefined, frickFallbackHint: undefined }),
+    confirm,
+    confirmError,
+    deadQuotes,
+  };
+}
+
+// The sentence of an answer that is no valid offer (screens/buy).
+export const INVALID_OFFER = 'This offer is not available. Please try again.';

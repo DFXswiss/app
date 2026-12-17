@@ -28,9 +28,16 @@ import { ErrorHint } from '../error-hint';
 interface AddBankAccountProps {
   onSubmit: (bankAccount: BankAccount) => void;
   confirmationText?: string;
+  // The passkey wallet's own sale (/wallet/sell): the refusals name their cause without a link into the main app (the
+  // support issue, /connect), which the wallet never leaves (owner decision of 2026-12-17).
+  withoutExits?: boolean;
 }
 
-export function AddBankAccount({ onSubmit, confirmationText }: AddBankAccountProps): JSX.Element {
+// The refusal of a multi-account IBAN and of an account that has no wallet yet, without the way out of the main app.
+export const IBAN_MULTI_ACCOUNT = 'This is a multi-account IBAN and cannot be added as a personal account.';
+export const IBAN_KYC_ONLY = 'A bank account can only be added once a wallet is linked to this account.';
+
+export function AddBankAccount({ onSubmit, confirmationText, withoutExits = false }: AddBankAccountProps): JSX.Element {
   const { translate, translateError } = useSettingsContext();
   const { navigate } = useNavigation();
 
@@ -56,7 +63,11 @@ export function AddBankAccount({ onSubmit, confirmationText }: AddBankAccountPro
     createAccount(newAccount)
       .then(!confirmationText ? onSubmit : setConfirmBankAccount)
       .catch((e: ApiError) => {
-        if (e.statusCode === 400 && e.message?.includes('Multi-account IBAN')) {
+        if (withoutExits && e.statusCode === 400 && e.message?.includes('Multi-account IBAN')) {
+          setCustomError(translate('screens/sell', IBAN_MULTI_ACCOUNT));
+        } else if (withoutExits && e.statusCode === 400 && e.message?.includes('KYC only account')) {
+          setCustomError(translate('screens/sell', IBAN_KYC_ONLY));
+        } else if (e.statusCode === 400 && e.message?.includes('Multi-account IBAN')) {
           setCustomError(
             <Trans i18nKey="general/errors.iban">
               {`This is a multi-account IBAN and cannot be added as a personal account. Please open a support ticket at `}

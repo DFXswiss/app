@@ -95,6 +95,9 @@ async function installDfxRoutes(page: Page, bankAccounts: unknown[] = []): Promi
 }
 
 async function openSellDialog(page: Page, viewport: keyof typeof VIEWPORTS): Promise<string[]> {
+  // The app's sell form in the page, as a build with the switch walletSellFlow off shows it (the wallet's own sale and
+  // its dialog are in wallet-sell-flow.spec.ts).
+  await switchSellFlowOff(page);
   await page.setViewportSize(VIEWPORTS[viewport]);
   await openDesk(page, 'unlocked', true);
   await registerThroughGuidance(page);
@@ -134,7 +137,14 @@ function appSessionToken(): string {
 
 async function installAppSellRoutes(page: Page): Promise<string[]> {
   const unexpected: string[] = [];
-  const bankAccount = { id: 501, iban: APP_PAYOUT_IBAN, preferredCurrency: CHF, label: 'Payout', default: true, active: true };
+  const bankAccount = {
+    id: 501,
+    iban: APP_PAYOUT_IBAN,
+    preferredCurrency: CHF,
+    label: 'Payout',
+    default: true,
+    active: true,
+  };
   const address = { address: APP_ADDRESS, wallet: 'DFX', blockchains: ['Ethereum'], isCustody: false };
   await page.route('**/*', async (route: Route) => {
     if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
@@ -255,6 +265,7 @@ test.describe('wallet sell: an amount above the wallet balance', () => {
 
   for (const viewport of ['desktop', 'mobile'] as const) {
     test(`${viewport}: one blocked state with a disabled confirmation`, async ({ page }) => {
+      await switchSellFlowOff(page);
       await page.setViewportSize(VIEWPORTS[viewport]);
       await openDesk(page, 'unlocked', true);
       await registerThroughGuidance(page);
@@ -283,3 +294,10 @@ test.describe('wallet sell: an amount above the wallet balance', () => {
     });
   }
 });
+
+// The runtime switch-off of walletSellFlow (src/components/home/wallet/passkey-sell-switch.ts), before the page loads.
+async function switchSellFlowOff(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { __dfxWalletSellFlowOff?: boolean }).__dfxWalletSellFlowOff = true;
+  });
+}

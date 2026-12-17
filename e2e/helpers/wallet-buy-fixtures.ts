@@ -1,0 +1,328 @@
+import { expect, type Page, type Route } from '@playwright/test';
+import { BTC, CHF, EUR } from './handbook-api-fixtures';
+import { fulfillJson, openDesk, registerThroughGuidance } from './passkey-wallet';
+
+/**
+ * The DFX API as the passkey wallet's own bank purchase (/wallet/buy, switch walletBuyFlow) asks it, for the visual
+ * gate and the handbook. Every answer is a synthetic fixture shaped like the DFX API's answer (docs/test-architecture.md,
+ * "The wallet buy flow visuals answer the DFX API themselves"): the wallet's DFX login, the user, the fiat and asset
+ * catalogues and the buy quote (`PUT /v1/buy/paymentInfos`), its exact price and its confirmation. The bank details are
+ * placeholders of zeros, the figures invented for the picture. A green run proves the screens' layout and states, not
+ * what the real API answers: that is the full-stack case in e2e-stack/specs/passkey-wallet.spec.ts.
+ */
+
+// The local API's login text (prefix `[loc]_` of @dfx.swiss/wallet's SIGN_MESSAGE_PREFIX, its `general` template).
+const LOGIN_TEXT =
+  '[loc]_By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_address._Your_ID:_';
+
+export const BTC_REGTEST = { ...BTC, id: 334, uniqueName: 'BitcoinRegtest/BTC', blockchain: 'BitcoinRegtest' };
+
+// What the DFX API answers (an amount below 10 or above 50 000 is refused with its limit in every scenario; `min` and
+// `max` name the cases that type such an amount): an offer, a verification first, DFX
+// unreachable, no answer, a provisional approval, a refused login, or an offer whose confirmation fails
+// (`confirm-error`), was confirmed before (`earlier`) or is no longer valid (`dead`); `personal` is a verified account
+// with its Yapeal IBAN, which gets Bank Frick by default and may switch back (`switch-wait`: the same, but the quote
+// of the Yapeal IBAN never answers); `catalog`: the asset list fails; `confirm-hang`: the confirmation never answers;
+// `incomplete`: the quote names no IBAN.
+export type BuyScenario =
+  | 'ok'
+  | 'min'
+  | 'max'
+  | 'kyc'
+  | 'dfx'
+  | 'loading'
+  | 'provisional'
+  | 'expired'
+  | 'confirm-error'
+  | 'earlier'
+  | 'dead'
+  | 'personal'
+  | 'switch-wait'
+  | 'catalog'
+  | 'confirm-hang'
+  | 'incomplete';
+
+// The encoder react-qr-code draws with (a dev dependency of the app).
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const encodeQr = require('qr.js') as (text: string, options: { errorCorrectLevel: number }) => { modules: boolean[][] };
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const QR_LEVEL = require('qr.js/lib/ErrorCorrectLevel') as { M: number };
+
+// The Swiss payment part's QR code as the DFX API sends it for CHF: an SVG of the code of the SPC text with the Swiss
+// cross in its middle (7 of 46 mm, as the standard of the QR bill says).
+export function swissQrSvg(payload: string): string {
+  const modules = encodeQr(payload, { errorCorrectLevel: QR_LEVEL.M }).modules;
+  const size = modules.length;
+  const dark: string[] = [];
+  modules.forEach((row, y) => row.forEach((on, x) => on && dark.push(`M${x} ${y}h1v1h-1z`)));
+  const cross = (size * 7) / 46;
+  const at = (size - cross) / 2;
+  const unit = cross / 32;
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges">`,
+    `<rect width="${size}" height="${size}" fill="#fff"/>`,
+    `<path fill="#000" d="${dark.join('')}"/>`,
+    `<rect x="${at}" y="${at}" width="${cross}" height="${cross}" fill="#fff"/>`,
+    `<rect x="${at + 2 * unit}" y="${at + 2 * unit}" width="${cross - 4 * unit}" height="${cross - 4 * unit}" fill="#000"/>`,
+    `<rect x="${at + 13 * unit}" y="${at + 7 * unit}" width="${6 * unit}" height="${18 * unit}" fill="#fff"/>`,
+    `<rect x="${at + 7 * unit}" y="${at + 13 * unit}" width="${18 * unit}" height="${6 * unit}" fill="#fff"/>`,
+    '</svg>',
+  ].join('');
+}
+
+// The payment text of a quote: the Swiss QR bill's SPC text for CHF, the GiroCode (EPC) for EUR.
+function paymentText(amount: number, currency: 'CHF' | 'EUR', iban: string, remittance: string): string {
+  const value = amount.toFixed(2);
+  if (currency === 'EUR') {
+    return ['BCD', '002', '1', 'SCT', 'XXXXLI22', 'DFX AG', iban, `EUR${value}`, '', '', remittance].join('\n');
+  }
+  return [
+    'SPC',
+    '0200',
+    '1',
+    iban,
+    'S',
+    'DFX AG',
+    'Bahnhofstrasse',
+    '7',
+    '6300',
+    'Zug',
+    'CH',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    value,
+    'CHF',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    'NON',
+    '',
+    remittance,
+    'EPD',
+  ].join('\n');
+}
+
+function unsignedToken(address: string): string {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+    account: 7,
+    user: 17,
+    address,
+    role: 'User',
+    blockchains: ['BitcoinRegtest'],
+    exp: 4102444800,
+  })}.visual`;
+}
+
+function dfxUser(address: string, kycLevel: number): Record<string, unknown> {
+  const active = { address, wallet: 'DFX', blockchains: ['BitcoinRegtest'], isCustody: false };
+  return {
+    id: 17,
+    accountId: 7,
+    activeAddress: active,
+    addresses: [active],
+    mail: 'wallet-buy-flow@example.com',
+    currency: CHF,
+    language: { id: 2, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
+    kyc: { level: kycLevel, status: 'Completed', hash: '', dataComplete: true },
+    tradingLimit: { limit: 50000, period: 'Month' },
+    disabledAddresses: [],
+  };
+}
+
+// The account's existing Yapeal IBAN of the `personal` scenario, a placeholder of zeros.
+const YAPEAL_ROW = {
+  id: 1,
+  iban: 'CH0000000000000000001',
+  currency: 'CHF',
+  bank: 'Yapeal',
+  active: true,
+  acceptsPayments: true,
+  status: 'Active',
+};
+
+const FEES = { rate: 0.0099, fixed: 0, min: 0, dfx: 0.99, bank: 0, network: 0.45, total: 1.44, platform: 0 };
+
+// A buy quote of `amount` in `currency` for regtest BTC, its bank details placeholders of zeros.
+export function buyQuote(amount: number, currency: 'CHF' | 'EUR', overrides: Record<string, unknown> = {}) {
+  const fiat = currency === 'CHF' ? CHF : EUR;
+  const exchangeRate = currency === 'CHF' ? 86420.5 : 92150;
+  const estimatedAmount = Math.max(amount - FEES.total, 0) / exchangeRate;
+  const iban =
+    (overrides.iban as string | undefined) ?? (currency === 'CHF' ? 'CH0000000000000000000' : 'LI0000000000000000000');
+  const text = paymentText(amount, currency, iban, '8A6F-2C1D-94B7');
+  return {
+    id: 4711,
+    uid: 'Q0000000000000000',
+    timestamp: '2026-12-16T09:00:00.000Z',
+    routeId: 42,
+    name: 'DFX AG',
+    street: 'Bahnhofstrasse',
+    number: '7',
+    zip: '6300',
+    city: 'Zug',
+    country: 'Switzerland',
+    iban,
+    bic: currency === 'CHF' ? 'XXXXCHZZ' : 'XXXXLI22',
+    sepaInstant: false,
+    remittanceInfo: '8A6F-2C1D-94B7',
+    fees: FEES,
+    feesTarget: FEES,
+    minVolume: 10,
+    maxVolume: 50000,
+    minVolumeTarget: 0.0001,
+    maxVolumeTarget: 0.5,
+    amount,
+    currency: fiat,
+    exchangeRate,
+    rate: amount / Math.max(estimatedAmount, 1e-12),
+    priceSteps: [],
+    exactPrice: true,
+    estimatedAmount: Number(estimatedAmount.toFixed(8)),
+    asset: BTC_REGTEST,
+    // CHF: the Swiss QR bill's code as an SVG; EUR: the GiroCode text the app draws itself.
+    paymentRequest: currency === 'CHF' ? swissQrSvg(text) : text,
+    isValid: true,
+    ...overrides,
+  };
+}
+
+/**
+ * Answers the DFX API of the wallet's bank purchase. Registered after the wallet's own routes, so it answers first;
+ * the wallet's own calls go on to them (`fallback`). Every other DFX API call is recorded and answered 404.
+ */
+export async function installBuyRoutes(
+  page: Page,
+  scenario: BuyScenario,
+  { kycLevel = 50 }: { kycLevel?: number } = {},
+): Promise<string[]> {
+  const unexpected: string[] = [];
+  let address = '';
+  await page.route(/\/v[12]\//, async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const method = request.method();
+    if (path.startsWith('/v1/wallet/')) return route.fallback();
+    if (method === 'GET' && path === '/v1/auth/signMessage') {
+      address = url.searchParams.get('address') ?? '';
+      return fulfillJson(route, { message: `${LOGIN_TEXT}${address}`, blockchains: ['BitcoinRegtest'] });
+    }
+    if (method === 'POST' && path === '/v1/auth') {
+      const body = (request.postDataJSON() ?? {}) as { address?: string };
+      return fulfillJson(route, { accessToken: unsignedToken(body.address ?? address) }, 201);
+    }
+    if (method === 'GET' && path === '/v2/user') return fulfillJson(route, dfxUser(address, kycLevel));
+    if (method === 'GET' && path === '/v1/asset') {
+      // `catalog`: the asset list of the DFX API does not come (no answer; a refusal ends in an uncaught error of the
+      // app's asset context, outside the wallet buy).
+      if (scenario === 'catalog') return;
+      return fulfillJson(route, [BTC_REGTEST]);
+    }
+    if (method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
+    if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
+    if (method === 'GET' && path === '/v1/buy/personalIban') {
+      return fulfillJson(route, scenario === 'personal' || scenario === 'switch-wait' ? [YAPEAL_ROW] : []);
+    }
+    if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
+    if (method === 'PUT' && path === '/v1/buy/paymentInfos') {
+      const body = (request.postDataJSON() ?? {}) as {
+        amount?: number;
+        currency?: { name?: string };
+        personalIbanProvider?: string;
+      };
+      const currency = body.currency?.name === 'EUR' ? 'EUR' : 'CHF';
+      const amount = body.amount ?? 100;
+      if (scenario === 'loading') return; // never answered: the offer keeps loading
+      if (scenario === 'dfx') return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
+      if (scenario === 'expired') return fulfillJson(route, { statusCode: 401, message: 'Unauthorized' }, 401);
+      // The limits of the quote (10 to 50 000): an amount outside them is refused with its limit.
+      if (amount < 10) return fulfillJson(route, buyQuote(amount, currency, { error: 'AmountTooLow', isValid: false }));
+      if (amount > 50000) {
+        return fulfillJson(route, buyQuote(amount, currency, { error: 'AmountTooHigh', isValid: false }));
+      }
+      if (scenario === 'incomplete') return fulfillJson(route, buyQuote(amount, currency, { iban: '' }));
+      // `switch-wait`: the quote of the legacy Yapeal IBAN never answers, so the transfer keeps waiting for it.
+      if (scenario === 'switch-wait' && body.personalIbanProvider === 'Yapeal') return;
+      if (scenario === 'personal' || scenario === 'switch-wait') {
+        // Bank Frick when the wallet asks for it, the account's Yapeal IBAN otherwise; both placeholders of zeros.
+        const frick = body.personalIbanProvider === 'Frick';
+        return fulfillJson(
+          route,
+          buyQuote(amount, currency, {
+            isPersonalIban: true,
+            bank: frick ? 'Bank Frick' : 'Yapeal',
+            iban: frick ? 'LI0000000000000000000' : YAPEAL_ROW.iban,
+            bic: frick ? 'XXXXLI22' : 'XXXXCHZZ',
+            remittanceInfo: undefined,
+          }),
+        );
+      }
+      if (scenario === 'kyc')
+        return fulfillJson(route, buyQuote(amount, currency, { error: 'KycRequired', isValid: false }));
+      if (scenario === 'provisional')
+        return fulfillJson(route, buyQuote(amount, currency, { provisionalApproval: true, isValid: false }));
+      return fulfillJson(route, buyQuote(amount, currency));
+    }
+    if (method === 'PUT' && path === '/v1/buy/quote') {
+      const body = (request.postDataJSON() ?? {}) as { amount?: number };
+      const quote = buyQuote(body.amount ?? 100, 'CHF');
+      return fulfillJson(route, {
+        amount: quote.amount,
+        estimatedAmount: quote.estimatedAmount,
+        rate: quote.rate,
+        exchangeRate: quote.exchangeRate,
+        fees: quote.fees,
+        priceSteps: [],
+      });
+    }
+    if (method === 'PUT' && /^\/v1\/buy\/paymentInfos\/\d+\/confirm$/.test(path)) {
+      if (scenario === 'confirm-hang') return; // never answered: the result stays unknown
+      if (scenario === 'confirm-error') {
+        return fulfillJson(route, { statusCode: 500, message: 'Internal server error' }, 500);
+      }
+      if (scenario === 'earlier') {
+        return fulfillJson(route, { statusCode: 409, message: 'Transaction request is already confirmed' }, 409);
+      }
+      if (scenario === 'dead') {
+        return fulfillJson(route, { statusCode: 400, message: 'Transaction request is expired' }, 400);
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '' });
+    }
+    unexpected.push(`${method} ${path}`);
+    return fulfillJson(route, { statusCode: 404, message: 'No fixture' }, 404);
+  });
+  return unexpected;
+}
+
+/**
+ * Opens the fixture wallet, then /wallet/buy by an in-app navigation, as the wallet's tile makes it: the wallet stays
+ * unlocked and signs in to DFX against the routes above.
+ */
+export async function openWalletBuy(
+  page: Page,
+  scenario: BuyScenario,
+  options: { kycLevel?: number; form?: boolean } = {},
+): Promise<string[]> {
+  // The app loads its currencies at the start: the buy offers CHF and EUR.
+  await openDesk(page, 'unlocked', true, {}, [CHF, EUR]);
+  await registerThroughGuidance(page);
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+  const unexpected = await installBuyRoutes(page, scenario, options);
+  await page.evaluate(() => {
+    window.history.pushState({}, '', '/wallet/buy');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  // `form: false`: a state before the form (the catalog that does not come).
+  if (options.form !== false) await expect(page.getByTestId('wallet-buy-form')).toBeVisible({ timeout: 30_000 });
+  return unexpected;
+}

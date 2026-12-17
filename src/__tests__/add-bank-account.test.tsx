@@ -141,6 +141,25 @@ describe('AddBankAccount', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/support/issue?issue-type=GenericIssue');
   });
 
+  it.each([
+    ['Multi-account IBAN not allowed', 'This is a multi-account IBAN and cannot be added as a personal account.'],
+    [
+      'You cannot add an IBAN to a KYC only account',
+      'A bank account can only be added once a wallet is linked to this account.',
+    ],
+  ])('names the refusal %p without a link into the main app on the wallet page', async (message, text) => {
+    mockCreateAccount.mockRejectedValue({ statusCode: 400, message });
+    render(<AddBankAccount onSubmit={jest.fn()} withoutExits />);
+
+    submit();
+
+    const hint = await screen.findByTestId('info-text');
+    expect(hint).toHaveTextContent(text);
+    expect(hint.querySelector('a, button')).toBeNull();
+    expect(screen.queryByText('Connect your wallet')).not.toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   it('shows and reports the generic error for any other rejection', async () => {
     mockCreateAccount.mockRejectedValue({ statusCode: 400, message: 'Invalid IBAN' });
     render(<AddBankAccount onSubmit={jest.fn()} />);

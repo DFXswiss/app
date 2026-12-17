@@ -140,6 +140,68 @@ main.passkey-receive-main {
   }
 }
 
+/* A wallet page that fills the screen and never scrolls (the bank purchase of the switch walletBuyFlow): the height
+   of the receive page, its title bar below the notch or Dynamic Island, the content fitted by FitScreen
+   (wallet-trade-kit). */
+main.passkey-fit-main {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 560px;
+  min-height: 0;
+  height: calc(100dvh - 24px);
+  margin-left: auto;
+  margin-right: auto;
+  overflow: hidden;
+  /* Space above the title bar: the notch or Dynamic Island plus a margin. It stays the same on every density step but
+     the densest (wtk-trade-kit), so the title never jumps when the details open. */
+  padding-top: calc(env(safe-area-inset-top, 0px) + clamp(8px, 2.6dvh, 28px));
+  font-family: var(--passkey-font);
+}
+
+main.passkey-fit-main:has(.wtk-fit[data-density='3']),
+main.passkey-fit-main:has(.wtk-fit[data-density='4']) {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 4px);
+}
+
+/* The title bar of the page (PasskeyWalletPage): as high as the screen allows, between 44 and 60px. */
+main.passkey-fit-main > section > div:first-child {
+  height: clamp(44px, 6.5dvh, 60px);
+  min-height: clamp(44px, 6.5dvh, 60px);
+}
+
+/* The page padding below the page would let the app's scroll container scroll by its height (the selector outweighs
+   the padding of wallet-design.css). */
+.dfx-wallet-shell .dfx-wallet-content.dfx-layout-content[data-dfx-padding]:has(main.passkey-fit-main) {
+  padding-bottom: 0;
+}
+
+main.passkey-fit-main #passkey-wallet-page-title {
+  font-family: var(--passkey-font);
+}
+
+@media (min-width: 640px) {
+  main.passkey-fit-main {
+    margin-top: calc(24px - var(--dfx-page-padding-top, 20px));
+  }
+}
+
+@media (max-width: 639px) {
+  main.passkey-fit-main {
+    height: 100dvh;
+  }
+}
+
+/* A phone held across: as wide as the screen, for the two columns, and as high, without the page padding above. */
+@media (max-height: 500px) and (min-aspect-ratio: 4/3) {
+  main.passkey-fit-main {
+    max-width: 920px;
+    height: 100dvh;
+    margin-top: calc(-1 * var(--dfx-page-padding-top, 20px));
+  }
+}
+
 .passkey-receive-stage {
   display: flex;
   flex: 1 1 auto;

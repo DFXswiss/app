@@ -5,6 +5,7 @@ import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformRep
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject, type JSX } from 'react';
 import { useLocation } from 'react-router-dom';
 import { FeatureFlags } from '../../../config/feature-flags';
+import { walletSellFlowOn } from './passkey-sell-switch';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import { pendingLoginReturn } from '../../../util/login-return';
@@ -1915,10 +1916,15 @@ export default function PasskeyDesk({
     const sendBusy = isTradePage(current)
       ? submissionPending || tradeBusy
       : (current === 'send' || current === 'send-address') && sendProgress?.status === 'submitting';
+    // The wallet's own bank purchase and sale (switches walletTradePages with walletBuyFlow or walletSellFlow) fill the
+    // screen and never scroll.
+    const tradeFit =
+      FeatureFlags.walletTradePages &&
+      ((current === 'buy' && FeatureFlags.walletBuyFlow) || (current === 'sell' && walletSellFlowOn()));
     return (
       <main
         className={`relative text-left text-dfxBlue-800 max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)] ${
-          receiveStage ? 'passkey-receive-main' : 'mx-auto w-full max-w-[560px] pb-10'
+          receiveStage ? 'passkey-receive-main' : tradeFit ? 'passkey-fit-main' : 'mx-auto w-full max-w-[560px] pb-10'
         }`}
       >
         <PasskeyWalletPage
@@ -1926,7 +1932,7 @@ export default function PasskeyDesk({
           title={t(WALLET_TITLES[current])}
           heading={receiveStage ? t('Receive') : undefined}
           busy={busy || sendBusy}
-          fit={receiveStage}
+          fit={receiveStage || tradeFit}
           onBack={() => leavePage(current)}
         >
           {subpage(current)}

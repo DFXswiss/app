@@ -1151,7 +1151,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-wallet.spec.ts`: DFX account sign-in is not exercised.**
   Receive opens the QR page at `/wallet/receive` and Send opens the camera at `/wallet/send`. There is no choice list and no `/wallet/pay` route. `Bank purchase` and `To bank` are pressed. While `**/v1/**` outside `/wallet/` and every `**/v2/**` never answer, the page stays on Receive or Send and the button stays disabled. When those routes answer 400 `PasskeyInvalid`, the same pages show `DFX could not be reached` with `Your wallet is fine. Try again in a moment.` The error shots assert `DFX sign-in failed.` is absent. The shots never reach `/buy`, `/sell`, `/wallet/buy` or `/wallet/sell`. So the `LoginAutoSigner` sign-in (BIP-137 P2WPKH) of the passkey Bitcoin login address to the DFX API never runs in a browser. A green run does not prove that the backend accepts the `bcrt1` address or its signature, or that the SDK accepts the login text the backend sends. It does not prove that the buy or sell page opens, or a reload on an unlocked subpage followed by a real unlock. `e2e/wallet-entry.spec.ts` is not this declaration.
 - **`e2e/passkey-wallet.spec.ts`: send and receive baselines.**
-  Receive is the QR page and Send is the camera, amount, review and sent pages. The named send and receive baselines come from the CI update workflow (`visual-update.yml`) like every gate baseline. The wallet's own pages `/wallet/buy` and `/wallet/sell` have baselines of their frame only (`e2e/passkey-wallet-states.spec.ts`: connecting, and the failed DFX sign-in with Try again, the sign-in answered by the fixture); the forms inside are the app's buy and sell screens with their own baselines.
+  Receive is the QR page and Send is the camera, amount, review and sent pages. The named send and receive baselines come from the CI update workflow (`visual-update.yml`) like every gate baseline. The wallet's own pages `/wallet/buy` and `/wallet/sell` have baselines of their frame (`e2e/passkey-wallet-states.spec.ts`: connecting, and the failed DFX sign-in with Try again, the sign-in answered by the fixture). The form inside `/wallet/sell` is the app's sell screen with its own baselines; the form inside `/wallet/buy` is the wallet's own bank purchase while the switch `walletBuyFlow` is on (its baselines and fixtures: "The wallet buy flow visuals answer the DFX API themselves" below) and the app's buy screen while it is off.
 - **`e2e/passkey-wallet-states.spec.ts`: wallet-api fixtures (`e2e/helpers/passkey-wallet.ts`).**
   The states spec uses its own copy of the wallet-api fixtures: a Bitcoin-only config that, unlike the config of
   `e2e/helpers/passkey-spec.ts` above (which names no feature), switches wallet-api's `transactionPasskeyConfirmation`
@@ -2402,6 +2402,59 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/v2/**` call outside `/v1/wallet/` gets `404` and fails the test. A green run proves how `/wallet/sell` and
   `/wallet/buy` render their notice instead of the form. It does not prove what the real API reports for a chain;
   the closed-chain case of `e2e-stack/specs/passkey-wallet.spec.ts` drives both notices against the real API.
+- **The wallet buy flow visuals answer the DFX API themselves.** `e2e/wallet-buy-flow.spec.ts` opens the fixture
+  wallet of `e2e/helpers/passkey-wallet.ts` (its login routes load CHF and EUR at the start) and answers the DFX API of
+  `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above,
+  `GET /v2/user` (KYC level 50, or 20 for the unverified case, 10 for the verification case), one BitcoinRegtest BTC,
+  `GET /v1/fiat`, `GET /v1/asset` (or a `503` for the case of the catalog that does not come), `GET /v1/bankAccount`,
+  `GET /v1/buy/personalIban` (empty, or one Yapeal IBAN for the personal IBAN cases), `PUT /v1/buy/paymentInfos` with a
+  quote whose bank details are placeholders of zeros (`AmountTooLow` below 10, `AmountTooHigh` above 50 000, or
+  `KycRequired`, a provisional approval, a personal Bank Frick or Yapeal IBAN, a quote without an IBAN, a `503`, a `401`,
+  or no answer at all), `PUT /v1/buy/quote` for the estimate, `PUT /v1/buy/paymentInfos/:id/confirm` (`200`, `500`, `409`
+  already confirmed, `400` expired, or no answer) and `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets
+  `404`. The payment request of a CHF quote is an SVG of the Swiss QR code of its SPC text, drawn by the fixture with
+  the app's own QR encoder (`qr.js`), that of a EUR quote a GiroCode text. A green run proves that every step and state
+  of the flow fits the thirteen sizes of the spec without scrolling (three of them a phone held across in a window
+  320px high), that below a window 320px high held across only the content area scrolls, nothing is cut off and the
+  main button can be reached, that nothing sticks out of the window, no amount is cut off, and how the screens look. It
+  does not prove a quote, a fee, a QR bill or bank details of the real API, nor that the confirmation sets the order to
+  waiting for the payment; a `401` of the fixture shows only that the app locks the wallet. The real tests are the buy
+  cases of `e2e-stack/specs/passkey-wallet.spec.ts` and `e2e-stack/specs/passkey-password-wallet.spec.ts` below; no
+  real bank transfer is part of either.
+- **The full-stack wallet buy plants the starting state of a purchase.** The buy cases of
+  `e2e-stack/specs/passkey-wallet.spec.ts` (a PRF session) and `e2e-stack/specs/passkey-password-wallet.spec.ts` (a
+  password session) share `e2e-stack/specs/fixtures/wallet-buy.ts`. The account the wallet's sign-in opened starts
+  without KYC, as a new visitor's: its quote must ask for verification, which proves the notice without a way into the
+  app. Then `makeBuyReady` writes by SQL what no public endpoint sets: KYC level 50, complete personal data and a
+  deposit limit; it adds an IBAN through the API (`TEST_IBAN`, invented per run) and starts the DFX session again with
+  a reload and the sign-in of the session kind. Each quote the cases read is the exact-price answer of
+  `PUT /v1/buy/paymentInfos` picked by its own request (amount, currency, `exactPrice`), and the confirmed request is
+  checked on the quote's own route (`routeId`), never as the newest buy of the user. Further planted starting states of
+  `passkey-wallet.spec.ts`: a provisional approval (KYC level 30, no trade approval, the approval set through the API's
+  own support endpoint `support/<userDataId>/provisionalApproval`, as `buy.spec.ts` does); a quote confirmed through the
+  API before the wallet confirms it (the real 409); a quote made older than the API's waiting days by SQL (the real 400
+  `Transaction request is expired`); and, for the provider switch, an active Bank Frick and a legacy Yapeal row in
+  `virtual_iban` with IBANs invented per run, because the stack issues no personal IBAN. A green run proves quotes, fees,
+  QR codes, the provider switch and the confirmation of the real API for an account in those planted states; it does not
+  prove how an account reaches them, a personal IBAN issued by a provider, or a bank transfer.
+- **The wallet sell flow visuals answer the DFX API and wallet-api themselves.** `e2e/wallet-sell-flow.spec.ts` opens
+  the fixture wallet of `e2e/helpers/passkey-wallet.ts` and answers the DFX API of `/wallet/sell` with the synthetic
+  fixtures of `e2e/helpers/wallet-sell-fixtures.ts`: the DFX sign-in as above, `GET /v2/user` (KYC level 50, or 10 for
+  the verification case), one BitcoinRegtest BTC (sellable, or not for the chain without a sale), `GET /v1/fiat`, `GET /v1/bankAccount` with two accounts of
+  placeholder IBANs of zeros (or none, or a `503`), `PUT /v1/bankAccount/:id`, `/v1/sell/address-check`,
+  `PUT /v1/sell/paymentInfos` with a quote whose deposit is the fixture wallet's payment destination (or `AmountTooLow`,
+  `KycRequired`, a `400`, a `503`, or no answer at all) and `POST /v1/log/clientError`; any other call outside
+  `/v1/wallet/` gets `404`. wallet-api is the fixture wallet's: it prepares a payment of 0.0005 BTC the device verifies,
+  confirms it with the desk passkey and accepts its submit (or refuses it, or lets it wait), and after the submit its
+  account answer names the payment as broadcast. A green run proves that every step and state of the flow fits the
+  thirteen sizes of the spec without scrolling (three of them a phone held across in a window 320px high), that below
+  a window 320px high held across (667x250, 568x300, 400x300, 360x300) only the content area itself scrolls and nothing
+  else has scrolled, nothing is cut off and the main button can be
+  reached, that the open account menu lies inside the window, and how the screens look; it does not prove a quote, a fee,
+  a bank account or a payment of the real API and wallet-api, nor that DFX books the sale. The real tests are the sell
+  cases of `e2e-stack/specs/passkey-wallet.spec.ts` and `e2e-stack/specs/passkey-transaction-confirmation.spec.ts`,
+  which quote against the real API and pay the quoted deposit address from a real regtest wallet; no real bank payout is
+  part of either.
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,

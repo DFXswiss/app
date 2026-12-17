@@ -8,7 +8,8 @@
     "passkey-pull-refresh.spec.ts",
     "wallet-entry.spec.ts",
     "passkey-imports.spec.ts",
-    "passkey-email.spec.ts"
+    "passkey-email.spec.ts",
+    "wallet-buy-flow.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -2937,6 +2938,162 @@
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-password-change-address",
       "description": "The password change of a reopened e-mail account, which asks for its address"
+    },
+    {
+      "id": "wallet-buy-form-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-390",
+      "description": "Step 1 of the wallet buy (/wallet/buy, switch walletBuyFlow) with an offer: amount, currency segment, what it buys, the exchange rate"
+    },
+    {
+      "id": "wallet-buy-form-fees-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-fees-390",
+      "description": "Step 1 with the fee details open in place"
+    },
+    {
+      "id": "wallet-buy-form-fees-320",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-fees-320",
+      "description": "Step 1 with the fee details open on the narrowest phone, denser and without scrolling"
+    },
+    {
+      "id": "wallet-buy-loading-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-loading-390",
+      "description": "Step 1 while the offer loads: Loading offer, the main button off"
+    },
+    {
+      "id": "wallet-buy-min-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-min-390",
+      "description": "Step 1 with 5 CHF, below the minimum amount, with the minimum in the card"
+    },
+    {
+      "id": "wallet-buy-max-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-max-390",
+      "description": "Step 1 with 60 000 CHF, above the maximum amount, with the maximum in the card"
+    },
+    {
+      "id": "wallet-buy-invalid-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-invalid-390",
+      "description": "Step 1 with an amount the buy does not take (sign, thousands separator, a third decimal): the hint, the main button off"
+    },
+    {
+      "id": "wallet-buy-kyc-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-kyc-390",
+      "description": "Step 1 of an account that must verify first: the notice explains it without a way into the app, the estimate with rate and fees, the main button off"
+    },
+    {
+      "id": "wallet-buy-dfx-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-dfx-390",
+      "description": "Step 1 when DFX cannot be reached: the notice and Try again"
+    },
+    {
+      "id": "wallet-buy-expired-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-expired-390",
+      "description": "A refused DFX login during the buy: the wallet locks and asks for the passkey again"
+    },
+    {
+      "id": "wallet-buy-transfer-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-390",
+      "description": "Step 2, the bank transfer: amount, remittance info, IBAN, BIC and recipient of the current quote"
+    },
+    {
+      "id": "wallet-buy-transfer-320",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-320",
+      "description": "Step 2 on the narrowest phone"
+    },
+    {
+      "id": "wallet-buy-transfer-qr-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-qr-390",
+      "description": "Step 2 as the QR code: the Swiss QR bill of a CHF quote as the API sends it"
+    },
+    {
+      "id": "wallet-buy-transfer-qr-eur-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-qr-eur-390",
+      "description": "Step 2 as the QR code of a EUR quote: the GiroCode the app draws"
+    },
+    {
+      "id": "wallet-buy-transfer-provisional-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-provisional-390",
+      "description": "Step 2 of a provisionally approved, unverified account: its notes, no confirmation"
+    },
+    {
+      "id": "wallet-buy-transfer-personal-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-personal-390",
+      "description": "Step 2 with the personal Bank Frick IBAN and the switch to the legacy Yapeal IBAN"
+    },
+    {
+      "id": "wallet-buy-transfer-yapeal-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-yapeal-390",
+      "description": "Step 2 after the switch to the legacy Yapeal IBAN: the new, checked quote"
+    },
+    {
+      "id": "wallet-buy-confirm-error-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-confirm-error-390",
+      "description": "Step 2 after a failed confirmation: its message, the button again"
+    },
+    {
+      "id": "wallet-buy-dead-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-dead-390",
+      "description": "Step 2 after the API no longer takes the quote (expired or not valid): do not transfer again, New offer"
+    },
+    {
+      "id": "wallet-buy-done-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-done-390",
+      "description": "The confirmation: purchase confirmed, waiting for the payment"
+    },
+    {
+      "id": "wallet-buy-done-320",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-done-320",
+      "description": "The confirmation on the narrowest phone"
+    },
+    {
+      "id": "wallet-buy-done-earlier-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-done-earlier-390",
+      "description": "The confirmation of a quote confirmed before: no claim that it waits for the payment"
+    },
+    {
+      "id": "wallet-buy-catalog-failed-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-catalog-failed-390",
+      "description": "The wallet buy when the currencies or assets of the DFX API did not come: the notice and Try again"
+    },
+    {
+      "id": "wallet-buy-updating-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-updating-390",
+      "description": "Step 2 while the provider switch of the customer asks for the new quote: no details, nothing to confirm"
+    },
+    {
+      "id": "wallet-buy-unknown-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-unknown-390",
+      "description": "Step 2 after a confirmation without an answer in time: result unknown, no second transfer, Check again"
+    },
+    {
+      "id": "wallet-buy-incomplete-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-incomplete-390",
+      "description": "Step 1 with a quote whose bank details are incomplete: the notice and New offer, no transfer"
     }
   ]
 }
