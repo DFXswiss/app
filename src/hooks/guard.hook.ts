@@ -1,6 +1,6 @@
 import { useAuthContext, UserRole, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import { useEffect } from 'react';
-import { REALUNIT_DASHBOARD_ROLES, REALUNIT_QUOTES_ROLES } from '../config/realunit-dashboard-roles';
+import { realunitDashboardRoles, realunitQuotesRoles } from '../config/realunit-dashboard-roles';
 import { useSessionUser } from '../contexts/session-user.context';
 import { useWalletContext } from '../contexts/wallet.context';
 import { onboardingFeeCapabilities } from '../util/onboarding-fee-capability.util';
@@ -20,11 +20,11 @@ export function useAdminGuard(redirectPath = '/', isActive = true) {
 }
 
 export function useRealunitGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard(REALUNIT_DASHBOARD_ROLES, redirectPath, isActive);
+  useUserRoleGuard(realunitDashboardRoles(), redirectPath, isActive);
 }
 
 export function useRealunitQuotesGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard(REALUNIT_QUOTES_ROLES, redirectPath, isActive);
+  useUserRoleGuard(realunitQuotesRoles(), redirectPath, isActive);
 }
 
 export function useComplianceGuard(redirectPath = '/', isActive = true) {

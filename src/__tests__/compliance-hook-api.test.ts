@@ -309,6 +309,23 @@ describe('useCompliance API wrappers', () => {
     expect(mockDownloadPdfFromString).toHaveBeenCalledWith('AA==', 'DFX_Transactions_7_20260907.pdf');
   });
 
+  describe.each([NaN, 0, -1, 1.5])('with the invalid account id %p', (id) => {
+    it.each<[string, (a: Api) => Promise<unknown>]>([
+      ['getUserData', (a) => a.getUserData(id)],
+      ['downloadIpLogPdf', (a) => a.downloadIpLogPdf(id)],
+      ['downloadTransactionPdf', (a) => a.downloadTransactionPdf(id)],
+      ['generateOnboardingPdf', (a) => a.generateOnboardingPdf(id, { finalDecision: 'Accepted', processedBy: 'JR' })],
+      [
+        'generateLimitRequestPdf',
+        (a) => a.generateLimitRequestPdf(id, { decision: 'Accepted' as never, clerk: 'JR', requestedLimit: 100 }),
+      ],
+    ])('%s rejects without sending a request', async (_name, invoke) => {
+      await expect(invoke(api())).rejects.toThrow('Invalid ID');
+      expect(mockCall).not.toHaveBeenCalled();
+      expect(mockDownloadPdfFromString).not.toHaveBeenCalled();
+    });
+  });
+
   it('getKycFile requests the v2 file endpoint with access=View', async () => {
     await api().getKycFile('uid-1', 'View');
     expect(mockCall).toHaveBeenCalledWith({

@@ -30,12 +30,13 @@
   "complianceOrganizationEdit": false,
   "walletSettingsGroups": false,
   "complianceCustomerBankData": true,
-  "complianceBankTxStaffAssign": false,
+  "complianceBankTxStaffAssign": true,
   "walletEntryPoints": true,
   "walletLiveUpdates": true,
   "buyPriceEstimate": false,
   "walletPullToRefresh": false,
   "walletAssetIcons": false,
   "walletOnchainIcon": false,
-  "rootLoginRedirect": true
+  "rootLoginRedirect": true,
+  "realUnitStaffRoleAccess": false
 }
