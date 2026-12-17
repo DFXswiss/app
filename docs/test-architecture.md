@@ -814,7 +814,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   but the one of the page without the overview, and `partnerOnboardingFeeAttributesToCaller` denied in the Admin
   case) and the client-error report `POST /v1/log/clientError`, and asserts that no other request was made. A green
   run proves how the page renders those answers on the desktop and the mobile width, and that the row actions stay in
-  their column in English and Italian at 1024 and 1280 px, not which requests its dialogs
+  their column in English at 1280 px and in Italian at 1024 and 1280 px (with an Italian browser, see #2212), not which requests its dialogs
   send, that the API reports these states for any customer, that it stores or removes a fee, nor that it grants the
   capabilities to a Partner.
 - **The settings verification-call visual spec answers GET /v2/user itself.**
