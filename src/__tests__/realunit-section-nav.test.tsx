@@ -24,15 +24,31 @@ jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
 }));
 
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { RealunitWorkspace } from 'src/components/realunit/workspace';
+const mockNavigate = jest.fn();
+jest.mock('src/hooks/navigation.hook', () => ({
+  useNavigation: () => ({ navigate: mockNavigate }),
+}));
 
-function renderAt(path: string) {
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
+import { RealunitSectionNav } from 'src/components/realunit/section-nav';
+import { RealunitWorkspace, realunitAreaOf } from 'src/components/realunit/workspace';
+
+// The tabs alone, without the workspace's gate, so every position of the tabs themselves shows.
+function NavLayout(): JSX.Element {
+  return (
+    <>
+      <RealunitSectionNav />
+      <Outlet />
+    </>
+  );
+}
+
+function renderAt(path: string, layout: JSX.Element = <NavLayout />) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/realunit" element={<RealunitWorkspace />}>
+        <Route path="/realunit" element={layout}>
           <Route index element={<div>index</div>} />
           <Route path="quotes/:id" element={<div>quote</div>} />
           <Route path="promo/:id" element={<div>promo</div>} />
@@ -103,5 +119,60 @@ describe('RealunitSectionNav', () => {
     renderAt('/realunit/quotes/42');
     expect(screen.getByRole('link', { name: 'Pending Transactions' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Overview' })).not.toHaveAttribute('aria-current', 'page');
+  });
+});
+
+describe('RealunitWorkspace', () => {
+  beforeEach(() => {
+    mockNavigate.mockClear();
+    mockAccess.state = 'ready';
+    mockAccess.dashboard = { available: true };
+    mockAccess.quotes = { available: true };
+  });
+
+  it.each([
+    ['/realunit', 'dashboard'],
+    ['/realunit/treasury', 'dashboard'],
+    ['/realunit/quotes', 'quotes'],
+    ['/realunit/quotes/42', 'quotes'],
+    ['/realunit/Quotes/42', 'quotes'],
+    ['/realunit/quotesx', 'dashboard'],
+  ])('asks the API for the area of %s: %s', (path, area) => {
+    expect(realunitAreaOf(path)).toBe(area);
+  });
+
+  it('shows the tabs and the screen of a granted dashboard route', () => {
+    renderAt('/realunit', <RealunitWorkspace />);
+    expect(screen.getByText('index')).toBeInTheDocument();
+    expect(screen.getAllByRole('link')).toHaveLength(10);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('opens a quotes route on the quotes alone (Support) and sends the same session away from the dashboard', () => {
+    mockAccess.dashboard = { available: false };
+    const { unmount } = renderAt('/realunit/quotes/42', <RealunitWorkspace />);
+    expect(screen.getByText('quote')).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    unmount();
+
+    renderAt('/realunit', <RealunitWorkspace />);
+    expect(screen.queryByText('index')).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+    expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true });
+  });
+
+  it('sends a session without the quotes away from a quotes route, though it has the dashboard', () => {
+    mockAccess.quotes = { available: false };
+    renderAt('/realunit/quotes/42', <RealunitWorkspace />);
+    expect(screen.queryByText('quote')).not.toBeInTheDocument();
+    expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true });
+  });
+
+  it('shows neither tabs nor screen while the capabilities load', () => {
+    mockAccess.state = 'loading';
+    renderAt('/realunit', <RealunitWorkspace />);
+    expect(screen.queryByText('index')).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 });

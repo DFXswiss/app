@@ -4,7 +4,7 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { useRealunitAccess } from 'src/hooks/realunit-access.hook';
 import { RealunitArea, RealunitStaffPrerequisite } from 'src/util/realunit-capability.util';
 
-// The route gate of every RealUnit staff screen (App.tsx): it renders the screen only once the API granted its area to
+// The route gate of every RealUnit staff screen (RealunitWorkspace, the layout of /realunit): it renders the screen only once the API granted its area to
 // this session (src/util/realunit-capability.util.ts), so no screen starts its requests, or shows a form, for a session
 // the API refuses.
 // - While the capabilities of the session load: a spinner, no decision.

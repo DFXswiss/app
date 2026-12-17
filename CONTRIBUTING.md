@@ -2287,8 +2287,9 @@ no role list, switch or prerequisite of its own for it.
   nothing. `src/hooks/realunit-access.hook.ts` adds the state of the load: `loading` until the user of this very
   session has answered (`isSettled` of `SessionUserProvider`, so no answer of an earlier session decides), `loggedOut`,
   `ready`; a failed load is `ready` with nothing granted.
-- Every `/realunit` route renders through `RealunitAccessGate` (`App.tsx`, area `dashboard`, or `quotes` for the
-  pending transactions): a spinner while loading, the screen once granted, `/staff-kyc-required` when only the staff
+- Every `/realunit` route renders through `RealunitAccessGate` in its layout `RealunitWorkspace`
+  (`src/components/realunit/workspace.tsx`, area `dashboard`, or `quotes` for the pending transactions under
+  `/realunit/quotes`): a spinner while loading, the screen once granted, `/staff-kyc-required` when only the staff
   KYC clearance is missing (`missingPrerequisite: StaffKyc`), else the root (`/`) without remembering the page. The
   menu entry shows a granted dashboard and one held back only by that clearance; the tabs, the payment confirmation
   and the manual prize show only what is granted. The staff sign-in (`/hardware-key`) keeps the staff areas of the DFX
