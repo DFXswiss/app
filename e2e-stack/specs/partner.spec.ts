@@ -65,6 +65,7 @@ import {
 } from './fixtures';
 import { cleanupCreatedData, createTransaction, createUser, trackRow } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
+import { recordCopiedTexts } from './fixtures/wallet-connect';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -557,6 +558,9 @@ test.describe('Partner onboarding fee', () => {
     const foreignCustomer = await createUser({ tag: 'partner-overview-foreign', kycLevel: 30 });
     await queryRows(`UPDATE "user" SET "usedRef" = $2 WHERE id = $1`, [foreignCustomer.userId, foreignRef]);
 
+    // The stack serves the app over plain http, where the browser offers no navigator.clipboard: the app copies through
+    // copy-to-clipboard, and the test records what that copies (set up before the page loads).
+    const copied = await recordCopiedTexts(page);
     await openScreen(page, '/partner/onboarding-fee', jwt);
     await expect(page.getByRole('heading', { name: 'Your customers', exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('heading', { name: 'Your commission', exact: true })).toBeVisible();
@@ -582,10 +586,9 @@ test.describe('Partner onboarding fee', () => {
     const shortened = `${customer.address.slice(0, 8)}…${customer.address.slice(-6)}`;
     await expect(item.getByText(shortened, { exact: true })).toBeVisible();
     await expect(item.locator('p.font-mono').first()).toHaveAttribute('title', customer.address);
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await item.getByRole('button', { name: 'Copy address', exact: true }).click();
     await expect(item.getByRole('button', { name: 'Address copied', exact: true })).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(customer.address);
+    await expect.poll(() => copied, { timeout: 10000 }).toEqual([customer.address]);
 
     // The search finds the customer by a part of its address, in any case, and nothing for the foreign one.
     const search = page.getByRole('searchbox', { name: 'Search customers' });
