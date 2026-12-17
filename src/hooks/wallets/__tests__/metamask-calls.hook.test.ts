@@ -41,7 +41,7 @@ import { TranslatedError } from '../../../util/translated-error';
 import { UserRejectedError } from '../../../util/user-rejection';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { WalletFamily, WalletSource } from '../../../util/wallet-login/injected-wallets';
-import { pinInjectedWallet, resetInjectedWallet } from '../injected-provider';
+import { beginInjectedWalletRestore, pinInjectedWallet, resetInjectedWallet } from '../injected-provider';
 import { Eip7702AuthorizationData, WalletType, useMetaMask } from '../metamask.hook';
 
 const ADDRESS = '0x52908400098527886E0F7030069857D2E4169EE7';
@@ -153,6 +153,43 @@ describe('the chosen wallet', () => {
     choose({ request: jest.fn(), isRabby: true, isMetaMask: true });
 
     expect(setup().getWalletType()).toBe(WalletType.RABBY);
+  });
+
+  // a payment link opened in the browser of a wallet app right after a reload: the restore of the session's wallet still
+  // runs when the payment checks the wallet and subscribes to its changes (payment-link.context.tsx)
+  it('keeps the wallet type and the change events of the in-app browser while the restore runs and after it', async () => {
+    FeatureFlags.walletLoginResilience = true;
+    const userAgent = window.navigator.userAgent;
+    Object.defineProperty(window.navigator, 'userAgent', { configurable: true, value: 'Mozilla/5.0 MetaMaskMobile' });
+    Object.assign(ethereum, { isMetaMask: true });
+    const restored = { request: jest.fn(), on: jest.fn(), removeListener: jest.fn() };
+    let finish!: (wallet: never) => void;
+    const restore = new Promise<never>((resolve) => (finish = resolve));
+    beginInjectedWalletRestore(restore);
+    const hook = setup();
+
+    expect(hook.isInstalled()).toBe(true);
+    expect(hook.getWalletType()).toBe(WalletType.IN_APP_BROWSER);
+    const listener = jest.fn();
+    const unsubscribe = hook.onWalletChange(listener);
+    expect(ethereum.on).toHaveBeenCalledWith('chainChanged', listener);
+
+    finish({
+      key: 'k',
+      name: 'MetaMask',
+      family: WalletFamily.METAMASK,
+      source: WalletSource.EIP6963,
+      provider: restored,
+    } as never);
+    await restore;
+
+    // the subscription made during the restore now hears the restored wallet
+    expect(ethereum.removeListener).toHaveBeenCalledWith('chainChanged', listener);
+    expect(restored.on).toHaveBeenCalledWith('chainChanged', listener);
+    unsubscribe();
+    expect(restored.removeListener).toHaveBeenCalledWith('accountsChanged', listener);
+    expect(restored.removeListener).toHaveBeenCalledWith('chainChanged', listener);
+    Object.defineProperty(window.navigator, 'userAgent', { configurable: true, value: userAgent });
   });
 
   it('is ignored with walletLoginResilience off', async () => {

@@ -41,7 +41,17 @@ jest.mock('../contexts/wallet.context', () => {
   const WalletBlockchains: Record<string, string[] | undefined> = { MetaMask: ['Ethereum', 'Polygon'] };
 
   return {
-    WalletType: { META_MASK: 'MetaMask', WALLET_CONNECT: 'WalletConnect', MAIL: 'Mail' },
+    WalletType: {
+      META_MASK: 'MetaMask',
+      WALLET_CONNECT: 'WalletConnect',
+      MAIL: 'Mail',
+      LEDGER_BTC: 'LedgerBtc',
+      LEDGER_ETH: 'LedgerEth',
+      TREZOR_BTC: 'TrezorBtc',
+      TREZOR_ETH: 'TrezorEth',
+      BITBOX_BTC: 'BitBoxBtc',
+      BITBOX_ETH: 'BitBoxEth',
+    },
     WalletBlockchains,
     supportsBlockchain: (wallet: string, blockchain: string) => {
       const chains = WalletBlockchains[wallet];
@@ -677,6 +687,51 @@ describe('ConnectBase with walletLoginResilience', () => {
     expect(
       screen.getByText('error: Your wallet did not answer in time. Check your wallet and try again.'),
     ).toBeInTheDocument();
+  });
+
+  // the user picks the address of a hardware wallet on DFX's own screen, at their own pace (connect-ledger.tsx,
+  // connect-trezor.tsx, connect-bitbox.tsx): no deadline cuts that off, and Back still ends the attempt
+  it.each([['LedgerEth'], ['TrezorBtc'], ['BitBoxEth']])(
+    'lets the user choose the address of a hardware wallet without a deadline (%s), then bounds the rest',
+    async (hardware) => {
+      jest.useFakeTimers();
+      const chosen = deferred<{ address: string }>();
+      mockGetAccount.mockReturnValue(chosen.promise);
+      mockSignMessage.mockReturnValue(new Promise(() => undefined));
+      await renderReady({ wallet: hardware as WalletType });
+
+      act(() => {
+        content().connect();
+      });
+      await advance(USER_PACED_DEADLINE + 60_000);
+      expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
+
+      await act(async () => chosen.resolve({ address: '0xabc' }));
+      await advance(0);
+      expect(mockLogout).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('sign hint')).toBeInTheDocument();
+      // the signature on the device keeps its own deadline
+      await advance(120_000);
+      expect(
+        screen.getByText('error: Your wallet did not answer in time. Check your wallet and try again.'),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it('ends the address choice of a hardware wallet with Back, and the address chosen afterwards signs nothing in', async () => {
+    const chosen = deferred<{ address: string }>();
+    mockGetAccount.mockReturnValue(chosen.promise);
+    await renderReady({ wallet: 'LedgerBtc' as WalletType });
+
+    act(() => {
+      content().connect();
+    });
+    act(() => content().back());
+    await act(async () => chosen.resolve({ address: 'bc1qabc' }));
+
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(mockLogout).not.toHaveBeenCalled();
+    expect(mockLogin).not.toHaveBeenCalled();
   });
 
   it('ends a logout that never answers by its deadline', async () => {

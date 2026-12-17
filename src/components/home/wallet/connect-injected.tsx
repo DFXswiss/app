@@ -360,7 +360,7 @@ export default function ConnectInjected({
   };
   const canChangeWallet = discovered.current.length > 1;
 
-  const backButton = (
+  const backControl = (
     <StyledButton
       label={translate('general/actions', 'Back')}
       onClick={cancel}
@@ -408,7 +408,7 @@ export default function ConnectInjected({
               </li>
             ))}
           </ul>
-          {backButton}
+          {backControl}
         </div>
       );
 
@@ -441,7 +441,7 @@ export default function ConnectInjected({
               />
             )}
             {changeButton}
-            {backButton}
+            {backControl}
           </div>
         </div>
       );
