@@ -251,6 +251,12 @@ test.describe('Financial dashboard', () => {
     await expect(page.getByRole('heading', { name: 'Net Total (cumulative)' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Total Balance vs BTC Price' })).toBeVisible();
 
+    // A chart is drawn once it comes near the visible area: the last one holds its place until it is scrolled to.
+    const lastChart = page.getByRole('heading', { name: 'Net Balance by Type' }).locator('xpath=..');
+    await expect(lastChart.getByTestId('lazy-chart-placeholder')).toHaveCount(1);
+    await lastChart.scrollIntoViewIfNeeded();
+    await expect(lastChart.getByTestId('lazy-chart-placeholder')).toHaveCount(0);
+
     assertNoErrors(pageErrors, consoleErrors);
   });
 
