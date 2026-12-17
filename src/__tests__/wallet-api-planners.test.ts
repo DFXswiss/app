@@ -1,9 +1,10 @@
 // The guard of the mocked prepare answers (src/test-support/wallet-api-planners.ts). Its transcriptions answer as the
 // planners of DFXswiss/wallet-api do: every row of REAL holds the answers that wallet-api's own code gave for the state at
-// the rate, develop at b1b46a302036eb412998e438fd4561fa9b2e6dc7 and #204 at 2e3c959695974fa58d52930b611d8409750bc5fb
+// the rate, develop at b1b46a302036eb412998e438fd4561fa9b2e6dc7 and #204 at 8d4d984aebe7a98f54c6eb295d57e3540afeef4d
 // (planSpeedUp and planChildPaysForParent of src/bitcoin/bitcoin-speed-up.ts with the figures of the prepare answers of
-// src/bitcoin/bitcoin-send.service.ts; each row also as #204 answered at 8b89bda5920da39b0e55456217a95d36ab027d2c,
-// which differs only where no step from the asked rate up passes and a lower one does). And it fails every answer no
+// src/bitcoin/bitcoin-send.service.ts; each row also as #204 answered at 2e3c959695974fa58d52930b611d8409750bc5fb, and
+// at 8b89bda5920da39b0e55456217a95d36ab027d2c, which differs only where no step from the asked rate up passes and a lower
+// one does). And it fails every answer no
 // wallet-api gives, every state it cannot judge and every state that cannot follow the one before it in a test.
 import {
   AnswerGuard,
@@ -2361,6 +2362,65 @@ describe("the rate check of both routes (wallet-api's speedUpRate before either 
     expect(expectedOf(replacement('204', 10, live, { fast: 9, normal: 1, slow: 1 }))).toEqual({
       refused: 'SpeedUpNotPossible',
     });
+  });
+
+  // DFXswiss/wallet-api#204 at 8d4d984, "names the ancestors a miner takes with the child at the 1 sat more it pays, not
+  // at its least fee": at its least fee (2,101 sat) a miner takes the child after `02` alone, with 10,506 vB; at the
+  // 2,102 sat the prepared child pays, before `02`, with all 12,258 vB. #204 at 2e3c959 named 10,506.
+  it('names the ancestors taken with a 1-sat child at the fee it pays (#204 at 8d4d984)', () => {
+    const id = (i: number) => i.toString(16).padStart(2, '0') + 'ab'.repeat(31);
+    const parent: Parent = {
+      txid: id(4),
+      ancestors: [
+        tx(id(0), 2_634, 49_781),
+        tx(id(1), 1_608, 31_196, [id(0)]),
+        tx(id(2), 1_752, 33_464),
+        tx(id(3), 4_763, 91_448, [id(0)]),
+        tx(id(4), 1_501, 28_369, [id(1), id(2), id(3)]),
+      ],
+      outputs: [100_000],
+    };
+    expect(expectedOf(child('204', 19.1, parent))).toEqual({
+      additionalFee: 2_102,
+      amount: 97_898,
+      currentFee: 234_258,
+      currentFeeRate: 19,
+      fee: 2_102,
+      feeRate: 19.1,
+      feeRateLimits: { min: 0.1, max: 50 },
+      packageFee: { fee: 1, ancestorCount: 5, ancestorVsize: 12_258 },
+      remaining: 97_898,
+      vsize: 110,
+    });
+    // The whole answer, as wallet-api's planChild of that test gives it (vsize, fee, value, totalInput, packageFee,
+    // currentFee, currentFeeRate, feeRate) with the route's further fields.
+    const ids = { prepareId: 'x', target: id(4), txid: H, destination: 'bcrt1qown' };
+    expect(wireAnswerOf(child('204', 19.1, parent), ids)).toEqual({
+      prepareId: 'x',
+      expiresAt: '2026-12-15T00:15:00.000Z',
+      blockchain: 'BitcoinRegtest',
+      kind: 'childPaysForParent',
+      psbt: 'cHNidP8B',
+      txid: H,
+      destination: 'bcrt1qown',
+      fee: 2_102,
+      feeRate: 19.1,
+      currentFee: 234_258,
+      currentFeeRate: 19,
+      additionalFee: 2_102,
+      amount: 97_898,
+      remaining: 97_898,
+      vsize: 110,
+      packageFee: { fee: 1, ancestorCount: 5, ancestorVsize: 12_258 },
+      feeRateLimits: { min: 0.1, max: 50 },
+      totalInput: 100_000,
+      inputs: [{ txid: id(4), vout: 0, value: 100_000, address: 'bcrt1qown' }],
+      outputs: [{ address: 'bcrt1qown', value: 97_898, kind: 'destination' }],
+      originalTransactionHex: '00',
+      parentTxid: id(4),
+    });
+    // develop counts the ancestors by the sum of their fees: the parent with them pays the rate already.
+    expect(expectedOf(child('develop', 19.1, parent))).toEqual({ refused: 'ParentFeeSufficient' });
   });
 
   it("refuses a child whose parent's raw transaction alone fills the PSBT bound, and spends as many outputs as fit", () => {

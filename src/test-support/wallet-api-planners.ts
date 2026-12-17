@@ -9,8 +9,9 @@
 //   MAX_INPUTS), src/bitcoin/bitcoin-limits.ts (MAX_PREVIOUS_TRANSACTIONS_BYTES) and the answers of prepareSpeedUp and
 //   prepareChildPaysForParent in src/bitcoin/bitcoin-send.service.ts (speedUpRate before either plan; the child's route
 //   refuses `unknownParents` with AncestryUnknown before it plans);
-// - DFXswiss/wallet-api#204 at 2e3c959695974fa58d52930b611d8409750bc5fb: src/bitcoin/bitcoin-speed-up.ts
-//   (assertAncestorLimits, assertAncestryKnown, AncestorPackage with its order by ancestor score and txid, planSpeedUp
+// - DFXswiss/wallet-api#204 at 8d4d984aebe7a98f54c6eb295d57e3540afeef4d: src/bitcoin/bitcoin-speed-up.ts
+//   (assertAncestorLimits, assertAncestryKnown, AncestorPackage with its order by ancestor score and txid, leastFee and
+//   takenWith from its take-points, planSpeedUp
 //   with lowestAcceptedRate and highestAcceptedBelow, planCoins, ownRateAbove, planChildPaysForParent),
 //   src/bitcoin/fee-estimates.ts (reachedFeeRateOf) and the same two answers of src/bitcoin/bitcoin-send.service.ts
 //   (currentFeeRate, packageFeeRate, the child's feeRate).
@@ -436,19 +437,34 @@ class AncestorPackage {
   }
 
   leastFee(vsize: number, rate: number): { fee: number; ancestorVsize: number } {
+    let best = { fee: Number.POSITIVE_INFINITY, ancestorVsize: 0 };
+    for (const point of this.takePoints(vsize, rate)) if (point.fee < best.fee) best = point;
+    return best;
+  }
+
+  /**
+   * The vsize of the ancestors a miner takes with a transaction of `vsize` vB paying `fee` (at least its least fee): the
+   * first take-point, in the order a miner meets them, whose least fee it pays.
+   */
+  takenWith(vsize: number, fee: number, rate: number): number {
+    return (this.takePoints(vsize, rate).find((point) => point.fee <= fee) as { ancestorVsize: number }).ancestorVsize;
+  }
+
+  /** For each j up to the sets taken alone at the rate: the least fee taken right after the first j, and what is left. */
+  private takePoints(vsize: number, rate: number): { fee: number; ancestorVsize: number }[] {
     const index = this.taken.findIndex((step) => step.score.fee < feeFor(step.score.vsize, rate));
     const prefix = index < 0 ? this.taken.length : index;
     let left = this.total;
-    let best = { fee: Number.POSITIVE_INFINITY, ancestorVsize: 0 };
+    const points: { fee: number; ancestorVsize: number }[] = [];
     for (let j = 0; j <= prefix; j++) {
       let fee = Math.max(feeFor(vsize, rate), feeFor(vsize + left.vsize, rate) - left.fee);
       const next = this.taken[j];
       if (j < prefix)
         fee = Math.max(fee, feeAbove(next.score, vsize), feeAbove(next.score, vsize + left.vsize) - left.fee);
-      if (fee < best.fee) best = { fee, ancestorVsize: left.vsize };
+      points.push({ fee, ancestorVsize: left.vsize });
       if (j < prefix) left = { fee: left.fee - next.set.fee, vsize: left.vsize - next.set.vsize };
     }
-    return best;
+    return points;
   }
 
   /** The package rate of a live version, a tie counted for it, rounded up (`currentFeeRate`). */
@@ -564,8 +580,11 @@ function planned204Child(parent: Parent, rate: number): Planned | Refused {
     if (stepsOf(rate) <= stepsOf(currentFeeRate)) throw new Refusal('ParentFeeSufficient');
     const pack = new AncestorPackage(ancestors);
     const deficit = pack.deficit(vsize, rate);
+    // The 1 sat for the ancestors: they are named as a miner takes them with the child at the fee it pays (takenWith).
     const packageFee =
-      deficit.fee > 0 ? deficit : { ...deficit, fee: 1, ancestorVsize: pack.leastFee(vsize, rate).ancestorVsize };
+      deficit.fee > 0
+        ? deficit
+        : { ...deficit, fee: 1, ancestorVsize: pack.takenWith(vsize, feeFor(vsize, rate) + 1, rate) };
     const fee = feeFor(vsize, rate) + packageFee.fee;
     const amount = sum(inputs) - fee;
     if (amount < DUST) throw new Refusal('OutputBelowCost');
