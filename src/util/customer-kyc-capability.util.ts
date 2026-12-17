@@ -21,7 +21,7 @@ export interface CustomerKycCapabilities {
   canRecommend: boolean;
   /** POST /v1/support/issue; missing `Email` means the mail is to be captured first. */
   createSupportTicket: DiscoverableCapability;
-  /** A LimitRequest ticket; missing `Kyc` means the identification is to be completed first. */
+  /** A LimitRequest ticket; missing `Kyc` means the KYC flow is to be continued to the level the API requires. */
   requestLimitIncrease: DiscoverableCapability;
 }
 
@@ -46,7 +46,7 @@ export function customerKycCapabilities(user: object | undefined): CustomerKycCa
     canRecommend: capabilities?.canRecommend === true,
     // a missing value sends nobody away: the API refuses a ticket without mail itself
     createSupportTicket: readDiscoverable(capabilities?.createSupportTicket, { available: true }),
-    // a missing value offers no limit request: the API would refuse it without the identification
+    // a missing value offers no limit request: the API refuses it below the KYC level it requires
     requestLimitIncrease: readDiscoverable(capabilities?.requestLimitIncrease, {
       available: false,
       missingPrerequisite: MissingPrerequisite.KYC,
