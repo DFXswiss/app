@@ -22,31 +22,39 @@ const mockUserContext = {
 };
 const mockGetUser = jest.fn();
 
-jest.mock('@dfx.swiss/react', () => ({
-  SupportIssueType: {
-    GENERIC_ISSUE: 'GenericIssue',
-    TRANSACTION_ISSUE: 'TransactionIssue',
-    KYC_ISSUE: 'KycIssue',
-    BUG_REPORT: 'BugReport',
-  },
-  SupportIssueReason: { OTHER: 'Other' },
-  SupportIssueState: { CREATED: 'Created', PENDING: 'Pending', COMPLETED: 'Completed', CANCELED: 'Canceled' },
-  SupportMessageStatus: { SENT: 'Sent', RECEIVED: 'Received', FAILED: 'Failed' },
-  // The SDK's own pattern of an e-mail address (@dfx.swiss/core validations).
-  Validations: {
-    get Mail() {
-      return { pattern: { value: /^[^@\s]+@([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}$/, message: 'pattern' } };
+jest.mock('@dfx.swiss/react', () => {
+  const { createContext, createElement, useContext } = jest.requireActual('react');
+  // As the SDK: the support context exists only inside SupportChatContextProvider; outside it the hook answers
+  // undefined and a page that reads it fails (the wallet page crashed so before it gave the provider).
+  const Provided = createContext(false);
+  return {
+    SupportChatContextProvider: ({ children }: { children: unknown }) =>
+      createElement(Provided.Provider, { value: true }, children),
+    useSupportChatContext: () => (useContext(Provided) ? mockChat : undefined),
+    SupportIssueType: {
+      GENERIC_ISSUE: 'GenericIssue',
+      TRANSACTION_ISSUE: 'TransactionIssue',
+      KYC_ISSUE: 'KycIssue',
+      BUG_REPORT: 'BugReport',
     },
-  },
-  useSupportChatContext: () => mockChat,
-  // A new ticket goes through the SDK's plain request, answered with the ticket; the test's mock answers its uid.
-  useSupportChat: () => ({
-    createIssue: (request: unknown) =>
-      Promise.resolve(mockChat.createSupportIssue(request)).then((uid: unknown) => ({ uid })),
-  }),
-  useUserContext: () => mockUserContext,
-  useUser: () => ({ getUser: mockGetUser }),
-}));
+    SupportIssueReason: { OTHER: 'Other' },
+    SupportIssueState: { CREATED: 'Created', PENDING: 'Pending', COMPLETED: 'Completed', CANCELED: 'Canceled' },
+    SupportMessageStatus: { SENT: 'Sent', RECEIVED: 'Received', FAILED: 'Failed' },
+    // The SDK's own pattern of an e-mail address (@dfx.swiss/core validations).
+    Validations: {
+      get Mail() {
+        return { pattern: { value: /^[^@\s]+@([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}$/, message: 'pattern' } };
+      },
+    },
+    // A new ticket goes through the SDK's plain request, answered with the ticket; the test's mock answers its uid.
+    useSupportChat: () => ({
+      createIssue: (request: unknown) =>
+        Promise.resolve(mockChat.createSupportIssue(request)).then((uid: unknown) => ({ uid })),
+    }),
+    useUserContext: () => mockUserContext,
+    useUser: () => ({ getUser: mockGetUser }),
+  };
+});
 jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerSize: { LG: 'LG' },
   StyledLoadingSpinner: () => <div data-testid="spinner" />,
@@ -77,8 +85,12 @@ import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import {
   chooseTicket,
   chosenTicket,
+  endMailCheck,
   forgetChosenTicket,
+  pendingMailCheck,
+  startMailCheck,
   ticketSeen,
+  type MailCheckResult,
 } from '../components/wallet-support/support-memory';
 import WalletSupportScreen from '../components/wallet-support/wallet-support';
 
@@ -169,6 +181,7 @@ function ticket(fields: Record<string, unknown>): any {
 
 beforeEach(() => {
   forgetChosenTicket();
+  endMailCheck();
   onBack.mockReset();
   Object.assign(mockChat, {
     tickets: [],
@@ -204,6 +217,26 @@ describe('the chosen ticket in the page memory', () => {
     expect(chosenTicket('account-1')).toEqual({ uid: 'uid-2', sent: false });
     forgetChosenTicket();
     expect(chosenTicket('account-1')).toBeUndefined();
+  });
+});
+
+describe('the check of the merge mail in the page memory', () => {
+  it('belongs to its account and ends only with its own result', () => {
+    const first = Promise.resolve<MailCheckResult>('unconfirmed');
+    const second = Promise.resolve<MailCheckResult>('confirmed');
+    expect(pendingMailCheck('account-1')).toBeUndefined();
+    startMailCheck('account-1', 'name@example.com', first);
+    expect(pendingMailCheck('account-1')).toEqual({ mail: 'name@example.com', result: first });
+    expect(pendingMailCheck('account-2')).toBeUndefined();
+    startMailCheck('account-1', 'name@example.com', second);
+    // An older check that answers late leaves the newer one in place.
+    endMailCheck(first);
+    expect(pendingMailCheck('account-1')).toEqual({ mail: 'name@example.com', result: second });
+    endMailCheck(second);
+    expect(pendingMailCheck('account-1')).toBeUndefined();
+    startMailCheck('account-1', 'name@example.com', first);
+    endMailCheck();
+    expect(pendingMailCheck('account-1')).toBeUndefined();
   });
 });
 
@@ -669,6 +702,56 @@ describe('a new ticket (/wallet/support/new)', () => {
         view.unmount();
         await act(async () => (how === 'resolve' ? renewed.resolve() : renewed.reject(new Error('late'))));
         expect(mockUserContext.reloadUser).not.toHaveBeenCalled();
+      });
+
+      // The new DFX sign-in mounts the wallet's page afresh (the browser run of passkey-wallet-support.spec.ts showed
+      // it): the page that shows then carries on with the check of the page before it.
+      describe('after the new sign-in mounted the page afresh', () => {
+        async function remountDuringCheck(account?: string) {
+          const renewed = deferred();
+          const given = await show('support-new');
+          await toMerge();
+          given.renewSignIn.mockImplementation(() => renewed.promise);
+          await click('I have confirmed');
+          view.unmount();
+          await show('support-new', account ? { ...actions(), account } : given);
+          return renewed;
+        }
+
+        it('keeps the step of the merge mail and says that the mail is not confirmed yet', async () => {
+          mockGetUser.mockResolvedValue({});
+          const renewed = await remountDuringCheck();
+          expect(heading()).toHaveTextContent('Confirm e-mail');
+          expect(screen.getByText('name@example.com')).toBeInTheDocument();
+          expect(screen.getByRole('button', { name: 'I have confirmed' })).toBeDisabled();
+          await act(async () => renewed.resolve());
+          expect(screen.getByRole('alert')).toHaveTextContent(
+            'Your e-mail address is not confirmed yet. Please click the link in our e-mail.',
+          );
+          expect(screen.getByRole('button', { name: 'I have confirmed' })).toBeEnabled();
+          expect(pendingMailCheck('account-1')).toBeUndefined();
+        });
+
+        it('goes on to the form once the mail is confirmed', async () => {
+          mockGetUser.mockResolvedValue({ mail: 'name@example.com' });
+          const renewed = await remountDuringCheck();
+          await act(async () => renewed.resolve());
+          expect(mockUserContext.reloadUser).toHaveBeenCalled();
+          expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
+        });
+
+        it('offers to try again when the new sign-in failed', async () => {
+          const renewed = await remountDuringCheck();
+          await act(async () => renewed.reject(new Error('DFX down')));
+          expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Please try again.');
+          expect(heading()).toHaveTextContent('Confirm e-mail');
+        });
+
+        it('leaves the check to its own wallet account', async () => {
+          await remountDuringCheck('account-2');
+          expect(heading()).toHaveTextContent('E-mail address');
+          expect(screen.getByRole('textbox', { name: 'E-mail address' })).toHaveValue('');
+        });
       });
     });
 

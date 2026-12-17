@@ -4,6 +4,7 @@ import { useSettingsContext } from '../../contexts/settings.context';
 import { useFirstMail } from '../../hooks/first-mail.hook';
 import type { WalletSupportActions } from '../home/wallet/passkey-desk';
 import { useSendPageStep } from '../home/wallet/passkey-wallet-page';
+import { endMailCheck, pendingMailCheck, startMailCheck, type MailCheckResult } from './support-memory';
 import {
   SUPPORT_BUTTON,
   SUPPORT_BUTTON_SECOND,
@@ -38,16 +39,20 @@ export default function SupportMail({
   const { getUser } = useUser();
   const { saveFirstMail } = useFirstMail();
   const pageStep = useSendPageStep();
-  const [step, setStep] = useState<MailStep>('mail');
-  const [mail, setMail] = useState('');
+  // A check after the merge mail that a page before this one started (its new DFX sign-in mounted this page afresh):
+  // this page continues on the step of the merge mail and shows its result.
+  const [resumed] = useState(() => pendingMailCheck(actions.account));
+  const [step, setStep] = useState<MailStep>(resumed ? 'merge' : 'mail');
+  const [mail, setMail] = useState(resumed?.mail ?? '');
   const [invalid, setInvalid] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(resumed !== undefined);
   // The last attempt failed (another refusal than the ones the steps show), or the mail is not confirmed yet.
   const [failure, setFailure] = useState<'failed' | 'unconfirmed'>();
   const mounted = useRef(true);
 
   useEffect(() => {
     mounted.current = true;
+    if (resumed) void settle(resumed.result);
     return () => {
       mounted.current = false;
       pageStep?.name(undefined);
@@ -101,24 +106,37 @@ export default function SupportMail({
   }
 
   // After the merge mail: the account the wallet signs in to may be another one now, so the wallet signs in again with
-  // its login address, then reads the account. With an address the form follows.
+  // its login address, then reads the account. With an address the form follows. The new sign-in mounts the wallet's
+  // page afresh: the check is kept in the page memory, and the page that shows then settles it.
   async function confirmed(): Promise<void> {
     setBusy(true);
     setFailure(undefined);
+    const result = checkMail();
+    startMailCheck(actions.account, mail, result);
+    await settle(result);
+  }
+
+  async function checkMail(): Promise<MailCheckResult> {
     try {
       await actions.renewSignIn();
       const account = await getUser();
-      if (!mounted.current) return;
-      if (account?.mail) {
-        reloadUser();
-        return onDone();
-      }
-      setFailure('unconfirmed');
+      return account?.mail ? 'confirmed' : 'unconfirmed';
     } catch {
-      if (mounted.current) setFailure('failed');
-    } finally {
-      if (mounted.current) setBusy(false);
+      return 'failed';
     }
+  }
+
+  // Shows the result of a check on this page; a page that is gone leaves it to the page that replaced it.
+  async function settle(result: Promise<MailCheckResult>): Promise<void> {
+    const outcome = await result;
+    if (!mounted.current) return;
+    endMailCheck(result);
+    setBusy(false);
+    if (outcome === 'confirmed') {
+      reloadUser();
+      return onDone();
+    }
+    setFailure(outcome);
   }
 
   const failed = failure === 'failed' && (

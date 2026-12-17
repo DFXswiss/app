@@ -15,8 +15,11 @@ test.describe.configure({ mode: 'parallel' });
 
 const PHONE = { width: 390, height: 844 };
 const SMALL = { width: 320, height: 568 };
+// The DFX login text of the local API (prefix `[loc]_` of @dfx.swiss/wallet's SIGN_MESSAGE_PREFIX, its `general`
+// template), as passkey-wallet-states.spec.ts answers it. Without the prefix the wallet refuses to sign it, the DFX
+// sign-in fails and no support page appears.
 const DFX_LOGIN_TEXT =
-  'By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_address._Your_ID:_';
+  '[loc]_By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_address._Your_ID:_';
 
 type Ticket = Record<string, unknown>;
 interface SupportFixture {
@@ -93,11 +96,30 @@ function dfxUser(address: string, mail?: string): Record<string, unknown> {
   };
 }
 
+// The DFX API calls of the app shell that installLoginRoutes answers (languages, banner, invitation switches, the
+// lists of the login page): they pass on to it.
+const SHELL_CALLS = new Set([
+  'GET /v1/language',
+  'GET /v1/setting/infoBanner',
+  'GET /v1/auth/invite/config',
+  'GET /v1/auth/invite',
+  'GET /v1/country',
+  'GET /v1/bankAccount',
+]);
+
+// The DFX API calls of a test that no fixture answers, per page; shot() requires none.
+const UNEXPECTED = new WeakMap<Page, string[]>();
+
 // The DFX sign-in of the wallet and the support routes of the DFX API (GET/POST support/issue, GET support/issue/:uid,
-// its messages, PUT the first mail). Registered after the wallet's own routes, so these answer first.
+// its messages, PUT the first mail). Registered after the wallet's own routes, so these answer first. As
+// installDfxLink of passkey-wallet-states.spec.ts: a client error report is answered 204, every other DFX API call is
+// recorded and answered 404, so a call without a fixture shows up instead of the login routes' empty list.
 async function installDfxSupport(page: Page, fixture: SupportFixture): Promise<void> {
+  const unexpected: string[] = [];
+  UNEXPECTED.set(page, unexpected);
   let address = '';
   let mail = fixture.mail;
+  let created: Ticket | undefined;
   const hold = () => new Promise<void>(() => undefined);
   await page.route(/\/v[12]\//, async (route: Route) => {
     const request = route.request();
@@ -128,25 +150,24 @@ async function installDfxSupport(page: Page, fixture: SupportFixture): Promise<v
     if (method === 'GET' && path.startsWith('/v1/support/issue/')) {
       if (fixture.issue === 'hold') return hold();
       if (fixture.issue === 'fail') return fulfillJson(route, { statusCode: 404, message: 'Not found' }, 404);
+      // The ticket this page just created answers under its own uid (the chat shows only the ticket it asked for).
+      if (created && path === `/v1/support/issue/${created.uid as string}`) return fulfillJson(route, created);
       return fulfillJson(route, fixture.issue ?? OPEN);
     }
     if (method === 'POST' && path === '/v1/support/issue') {
       if (fixture.create === 'hold') return hold();
       if (fixture.create === 'fail') return fulfillJson(route, { statusCode: 500, message: 'Error' }, 500);
       const body = request.postDataJSON() as { type: string; message: string; fileName?: string };
-      return fulfillJson(
-        route,
-        ticket('new-1', body.type, 'Created', '2026-12-17T09:27:00.000Z', [
-          {
-            id: 9,
-            author: 'Customer',
-            message: body.message,
-            fileName: body.fileName,
-            created: '2026-12-17T09:27:00.000Z',
-          },
-        ]),
-        201,
-      );
+      created = ticket('new-1', body.type, 'Created', '2026-12-17T09:27:00.000Z', [
+        {
+          id: 9,
+          author: 'Customer',
+          message: body.message,
+          fileName: body.fileName,
+          created: '2026-12-17T09:27:00.000Z',
+        },
+      ]);
+      return fulfillJson(route, created, 201);
     }
     if (method === 'POST' && /\/v1\/support\/issue\/[^/]+\/message$/.test(path)) {
       return fulfillJson(route, { statusCode: 500, message: 'Error' }, 500);
@@ -156,7 +177,10 @@ async function installDfxSupport(page: Page, fixture: SupportFixture): Promise<v
     }
     if (method === 'GET' && path === '/v1/asset') return fulfillJson(route, [{ ...BTC, blockchain: 'BitcoinRegtest' }]);
     if (method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
-    return route.fallback();
+    if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
+    if (SHELL_CALLS.has(`${method} ${path}`)) return route.fallback();
+    unexpected.push(`${method} ${path}`);
+    return fulfillJson(route, { statusCode: 404, message: 'No fixture' }, 404);
   });
 }
 
@@ -174,6 +198,7 @@ function region(page: Page, title: string | RegExp): Locator {
 }
 
 async function shot(page: Page, name: string): Promise<void> {
+  expect(UNEXPECTED.get(page) ?? [], 'DFX API calls without a fixture').toEqual([]);
   await expect(page).toHaveScreenshot(name, { fullPage: true });
 }
 
@@ -215,7 +240,7 @@ test.describe('Passkey wallet support', () => {
   test('shows the list when it could not be loaded', async ({ page }) => {
     await openWallet(page, { mail: 'name@example.com', tickets: 'fail' });
     const support = await openSupport(page);
-    await expect(support.getByRole('alert')).toBeVisible();
+    await expect(support.getByRole('alert')).toHaveText('Your tickets could not be loaded.');
     await shot(page, 'passkey-support-load-error.png');
   });
 
@@ -259,7 +284,10 @@ test.describe('Passkey wallet support', () => {
     await expect(form.getByText('screenshot.png')).toBeVisible();
     await shot(page, 'passkey-support-filled.png');
     await form.getByRole('button', { name: 'Send' }).click();
-    await expect(form.getByRole('alert')).toBeVisible();
+    await expect(form.getByRole('alert')).toHaveText(
+      'That did not work. Your message is still here, please try again.',
+    );
+    await expect(form.getByRole('textbox', { name: 'Your message' })).toHaveValue(MESSAGE);
     await shot(page, 'passkey-support-send-error.png');
   });
 
@@ -283,7 +311,7 @@ test.describe('Passkey wallet support', () => {
       mimeType: 'image/png',
       buffer: Buffer.from('<!DOCTYPE html><html></html>'),
     });
-    await expect(form.getByRole('alert')).toBeVisible();
+    await expect(form.getByRole('alert')).toHaveText('This file does not work. Please choose a PDF, JPG or PNG.');
     await shot(page, 'passkey-support-file-type.png');
   });
 
@@ -295,7 +323,7 @@ test.describe('Passkey wallet support', () => {
     await shot(page, 'passkey-support-mail.png');
     await field.fill('name@example');
     await step.getByRole('button', { name: 'Next' }).click();
-    await expect(step.getByRole('alert')).toBeVisible();
+    await expect(step.getByRole('alert')).toHaveText('Please enter a valid e-mail address.');
     await shot(page, 'passkey-support-mail-invalid.png');
     await field.fill('name@example.com');
     await step.getByRole('button', { name: 'Next' }).click();
@@ -313,7 +341,9 @@ test.describe('Passkey wallet support', () => {
     await expect(merge.getByRole('button', { name: 'I have confirmed' })).toBeVisible();
     await shot(page, 'passkey-support-mail-merge.png');
     await merge.getByRole('button', { name: 'I have confirmed' }).click();
-    await expect(merge.getByRole('alert')).toBeVisible();
+    await expect(merge.getByRole('alert')).toHaveText(
+      'Your e-mail address is not confirmed yet. Please click the link in our e-mail.',
+    );
     await shot(page, 'passkey-support-mail-unconfirmed.png');
   });
 
@@ -338,6 +368,7 @@ test.describe('Passkey wallet support', () => {
     await form.getByRole('button', { name: 'Send' }).click();
     const chat = region(page, 'Generic issue');
     await expect(chat.getByText(/Your message has arrived/)).toBeVisible();
+    await expect(chat.getByText(MESSAGE)).toBeVisible();
     await shot(page, 'passkey-support-sent.png');
   });
 
@@ -386,7 +417,9 @@ test.describe('Passkey wallet support', () => {
     );
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: /Contact support/ }).click();
-    await expect(region(page, 'Support').getByTestId('passkey-trade-dfx')).toBeVisible();
+    await expect(region(page, 'Support').getByTestId('passkey-trade-dfx').getByRole('alert')).toContainText(
+      'DFX could not be reached',
+    );
     await shot(page, 'passkey-support-dfx-error.png');
   });
 });

@@ -28,3 +28,30 @@ export function ticketSeen(account: string): void {
 export function forgetChosenTicket(): void {
   chosen = undefined;
 }
+
+// The check after the merge mail ("I have confirmed"): the wallet signs in to DFX again, and that sign-in mounts the
+// wallet's page afresh, so the page that started the check is gone when it answers. The check, with the address it is
+// for, stays here (memory of the page only, like the chosen ticket) until a page of the same wallet account shows its
+// result: the step of the merge mail with "not confirmed yet", or the form.
+export type MailCheckResult = 'confirmed' | 'unconfirmed' | 'failed';
+
+interface MailCheck {
+  account: string;
+  mail: string;
+  result: Promise<MailCheckResult>;
+}
+
+let mailCheck: MailCheck | undefined;
+
+export function startMailCheck(account: string, mail: string, result: Promise<MailCheckResult>): void {
+  mailCheck = { account, mail, result };
+}
+
+export function pendingMailCheck(account: string): { mail: string; result: Promise<MailCheckResult> } | undefined {
+  return mailCheck?.account === account ? { mail: mailCheck.mail, result: mailCheck.result } : undefined;
+}
+
+// The result was shown (or the check is no longer wanted): a later visit starts with the address again.
+export function endMailCheck(result?: Promise<MailCheckResult>): void {
+  if (result === undefined || mailCheck?.result === result) mailCheck = undefined;
+}
