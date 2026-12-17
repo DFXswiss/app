@@ -5,14 +5,14 @@
  * Owns the route /wallet/referral (registry/auth-account.ts).
  *
  * What the tests plant: the starting state of the wallet's own DFX account after its first sign-in, and nothing of the
- * outcome. First a verified account (KYC level 50 and a ref code), then a recommender (with a trade approval and trade
- * volume), written into user_data and "user" as fixtures/invitation.ts writes a referrer (no public route sets them).
+ * outcome. First a verified account (KYC level 50, a trade approval and a ref code, no trade volume), then a recommender
+ * (with trade volume), written into user_data and "user" as fixtures/invitation.ts writes a referrer (no public route sets them).
  * A pending request is
  * made the way a customer makes it: another account's KYC step Recommendation receives the wallet's ref code through
  * PUT /v2/kyc/data/recommendation/:id (the step itself is created by SQL, as in compliance.spec.ts). The visitor's
  * actions (opening the page from the settings, the DFX sign-in, the stats, copying the referral link and an invitation
  * code, Confirm, Reject, Create Invitation without and with an e-mail address, and the refusal of an account without
- * trade approval) run through the screen, and their outcome is read on the screen, in the clipboard, in the DFX API's
+ * trade history) run through the screen, and their outcome is read on the screen, in the clipboard, in the DFX API's
  * answer to the same session and in the recommendation table.
  *
  * Test data: invented names and e-mail addresses under example.com. The ref code of the recommender is generated for
@@ -85,8 +85,8 @@ async function ownDfxAccount(page: Page): Promise<{ userDataId: number; userId: 
   return { userDataId: payload.account, userId: payload.user };
 }
 
-// The starting state of a verified account (see the header): KYC 50 and a ref code of this run, without trade approval
-// and trade history yet.
+// The starting state of a verified account (see the header): KYC 50, a trade approval and a ref code of this run, without
+// trade history yet.
 async function makeVerified(account: { userDataId: number; userId: number }): Promise<string> {
   let ref = '';
   for (let attempt = 0; attempt < 20 && !ref; attempt += 1) {
@@ -99,17 +99,18 @@ async function makeVerified(account: { userDataId: number; userId: number }): Pr
   expect(ref, 'a free ref code for this run').not.toBe('');
   await withDb(async (client) => {
     await client.query(`UPDATE "user" SET ref = $1 WHERE id = $2`, [ref, account.userId]);
-    await client.query(`UPDATE user_data SET "kycLevel" = 50 WHERE id = $1`, [account.userDataId]);
+    await client.query(
+      `UPDATE user_data SET "kycLevel" = 50, "tradeApprovalDate" = NOW(), "buyVolume" = 0, "sellVolume" = 0, "cryptoVolume" = 0 WHERE id = $1`,
+      [account.userDataId],
+    );
   });
   return ref;
 }
 
-// The rest of a recommender's starting state: the trade approval and trade volume.
+// The rest of a recommender's starting state: trade volume.
 async function makeRecommender(account: { userDataId: number }): Promise<void> {
   await withDb(async (client) => {
-    await client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW(), "buyVolume" = 1000 WHERE id = $1`, [
-      account.userDataId,
-    ]);
+    await client.query(`UPDATE user_data SET "buyVolume" = 1000 WHERE id = $1`, [account.userDataId]);
   });
 }
 
@@ -175,7 +176,7 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
     const jwt = (await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))) as string;
     await leaveReferral(page);
 
-    // Verified, but not approved for trading yet: the referral link and its stats show what the DFX API answers this
+    // Verified and approved, but without a trade yet: the referral link and its stats show what the DFX API answers this
     // session, the copied link is the link of the account page, and an invitation is refused with the API's reason.
     const ref = await makeVerified(account);
     referral = await openReferral(page);
@@ -191,7 +192,7 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
       paidCredit: number;
       userCount: number;
       activeUserCount: number;
-    }>('user/ref', { jwt });
+    }>('user/ref', { jwt, version: 'v2' });
     await expect(referral.getByText('Referral commission').locator('..')).toContainText(
       `${(answered.commission * 100).toFixed(2)}%`,
     );
@@ -217,7 +218,7 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
     await sheet.getByLabel('Name').blur();
     await sheet.getByRole('button', { name: 'Create Invitation' }).click();
     await expect(sheet.getByRole('alert')).toHaveText(
-      'For an invitation, your account must be approved for trading first.',
+      'For an invitation, you first need a purchase or sale with DFX.',
       { timeout: 30_000 },
     );
     expect(await recommendationRows(account.userDataId)).toBe(before);

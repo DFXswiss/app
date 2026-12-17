@@ -712,7 +712,7 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   opens `/wallet/referral`, which signs in to the DFX API the way the trade pages do and shows the referral and
   recommendation system of `/account` (`src/components/home/wallet-referral.tsx`, handed in by `connect-wrapper.tsx`)
   only over the wallet's own DFX session. When it is off, `/wallet/referral` answers 404 like an unknown path
-  (`featureRoute` in `src/App.tsx`), the settings show no row, and no request goes to `GET /v1/user/ref` or the
+  (`featureRoute` in `src/App.tsx`), the settings show no row, and no request goes to `GET /v2/user/ref` or the
   `recommendation` routes from the wallet. `src/__tests__/app-routes.test.tsx`, `src/__tests__/passkey-desk.test.tsx`
   and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions, and `e2e-stack/specs/passkey-referral.spec.ts`
   runs the page with it on.

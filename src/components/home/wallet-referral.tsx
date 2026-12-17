@@ -20,7 +20,7 @@ import { WalletReferralSkeleton } from './wallet-referral-skeleton';
 
 // The minimum KYC level of the recommendations, copied from the account page (account.screen.tsx, isKycLevel50), which
 // shows the recommendations only from this level: a declared deviation of "Where the logic lives" (pull request #2181).
-// It goes once the DFX API says itself whether the account may invite (for example a field of GET /v1/user/ref).
+// It goes once the DFX API says itself whether the account may invite (for example a field of GET /v2/user/ref).
 const RECOMMENDATION_KYC_LEVEL = 50;
 
 export const NOT_VERIFIED = 'Invitations and your referral link are available once your account is verified.';

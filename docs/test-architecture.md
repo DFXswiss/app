@@ -1275,9 +1275,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e-stack/specs/passkey-referral.spec.ts`: the verified account, the recommender and the request are starting rows.**
   A new passkey wallet is registered through the screen and opens the referral page from its settings, which signs in to
   the DFX API with the wallet's own login; the hint of an unverified account is read on the screen. Then the case writes
-  into the DFX account the wallet signed in to first `kycLevel` 50 and a ref code generated for the run (the page shows
-  the ref code, the stats of `GET /v1/user/ref` of the same session and copies the referral link; an invitation is
-  refused for the missing trade approval and nothing is stored), then `tradeApprovalDate` and `buyVolume`, as
+  into the DFX account the wallet signed in to first `kycLevel` 50, `tradeApprovalDate`, no trade volume and a ref code generated for the run (the page shows
+  the ref code, the stats of `GET /v2/user/ref` of the same session and copies the referral link; an invitation is
+  refused for the missing trade history and nothing is stored; it writes `tradeApprovalDate` too, which a new wallet account of the harness has already), then `buyVolume`, as
   `fixtures/invitation.ts` writes a referrer. It creates two customers with the factories, gives each a KYC step
   Recommendation by SQL and sends the wallet's ref code through the real `PUT /v2/kyc/data/recommendation/:id`.
   Confirm, Reject and Create Invitation without and with an e-mail address run on the screen, and their outcome is read

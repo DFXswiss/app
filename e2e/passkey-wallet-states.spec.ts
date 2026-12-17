@@ -3024,7 +3024,7 @@ async function installReferral(page: Page, fixture: ReferralFixture = {}): Promi
         kyc: { level: fixture.level ?? 50, status: 'Completed', hash: '' },
       });
     }
-    if (method === 'GET' && path === '/v1/user/ref') {
+    if (method === 'GET' && path === '/v2/user/ref') {
       if (fixture.failRef) return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
       return fulfillJson(route, fixture.code === false ? { ...REFERRAL_DATA, code: undefined } : REFERRAL_DATA);
     }
