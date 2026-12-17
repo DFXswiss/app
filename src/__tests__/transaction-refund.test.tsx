@@ -1095,7 +1095,11 @@ describe('TransactionRefund onSubmit', () => {
   it('decides on another code, not on a message that names a known refusal', async () => {
     mockGetTransactionByUid.mockResolvedValue(makeTx({ type: 'Buy', inputPaymentMethod: 'Bank', state: 'Failed' }));
     mockGetGuestRefund.mockResolvedValue(makeRefund({ refundTarget: undefined }));
-    mockSetGuestRefund.mockRejectedValue({ statusCode: 400, code: 'Other', message: 'MultiAccountIban BIC not allowed' });
+    mockSetGuestRefund.mockRejectedValue({
+      statusCode: 400,
+      code: 'Other',
+      message: 'MultiAccountIban BIC not allowed',
+    });
 
     renderRefund();
     await waitForRefundFormLoaded();

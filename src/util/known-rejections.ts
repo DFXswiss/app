@@ -43,7 +43,5 @@ export function isApiRejection(error: ApiRejection | undefined, code: string): b
 }
 
 export function findKnownRejection(message: string, code?: string): KnownRejection | undefined {
-  return KnownRejections.find((r) =>
-    code ? r.apiCode === code : (r.validationMessage?.test(message) ?? false),
-  );
+  return KnownRejections.find((r) => (code ? r.apiCode === code : (r.validationMessage?.test(message) ?? false)));
 }
