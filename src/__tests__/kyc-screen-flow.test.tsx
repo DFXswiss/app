@@ -1098,7 +1098,9 @@ describe('KycScreen results of a code that is no longer shown', () => {
       mockGetKycInfo.mockResolvedValue(info({ kycLevel: 0 }));
       mockStartStep.mockResolvedValue(session(undefined, { kycLevel: 30, identificationComplete: true }));
       mockContinueKyc.mockImplementation((code: string) =>
-        code === 'ONE' ? Promise.resolve(session(undefined, { kycLevel: 30, identificationComplete: true })) : deferred().promise,
+        code === 'ONE'
+          ? Promise.resolve(session(undefined, { kycLevel: 30, identificationComplete: true }))
+          : deferred().promise,
       );
       renderPath(`/profile/kyc${search}`);
       await waitFor(() => expect(mockReloadUser).toHaveBeenCalledTimes(1), { timeout: 10000 });
@@ -1353,8 +1355,18 @@ describe('KycScreen startup and route modes', () => {
 
   // The completion of each mode is a fact of the API's KYC answer: contact data for /contact, the identification for
   // /profile. The app compares no KYC level.
-  const CONTACT_COMPLETE = { kycLevel: 10, contactDataComplete: true, personalDataComplete: false, identificationComplete: false };
-  const IDENT_COMPLETE = { kycLevel: 30, contactDataComplete: true, personalDataComplete: true, identificationComplete: true };
+  const CONTACT_COMPLETE = {
+    kycLevel: 10,
+    contactDataComplete: true,
+    personalDataComplete: false,
+    identificationComplete: false,
+  };
+  const IDENT_COMPLETE = {
+    kycLevel: 30,
+    contactDataComplete: true,
+    personalDataComplete: true,
+    identificationComplete: true,
+  };
 
   it.each([
     ['/profile/kyc', IDENT_COMPLETE],

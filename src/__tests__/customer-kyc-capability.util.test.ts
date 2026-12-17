@@ -98,7 +98,12 @@ describe('isMissing', () => {
 describe('kycDataFacts', () => {
   it('reads the facts of a KYC answer', () => {
     expect(
-      kycDataFacts({ kycLevel: 0, contactDataComplete: true, personalDataComplete: false, identificationComplete: false }),
+      kycDataFacts({
+        kycLevel: 0,
+        contactDataComplete: true,
+        personalDataComplete: false,
+        identificationComplete: false,
+      }),
     ).toEqual({ contactDataComplete: true, personalDataComplete: false, identificationComplete: false });
     expect(
       kycDataFacts({ contactDataComplete: true, personalDataComplete: true, identificationComplete: true }),

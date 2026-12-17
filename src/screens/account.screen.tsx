@@ -51,12 +51,7 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { usePendingHardwareKeySession } from 'src/hooks/pending-hardware-key-session.hook';
 import { customerKycCapabilities } from 'src/util/customer-kyc-capability.util';
 import { displayWalletAddress } from 'src/util/lnurl';
-import {
-  downloadPdfFromString,
-  formatSwissDateTimeWithSeconds,
-  sortAddressesByBlockchain,
-  url,
-} from 'src/util/utils';
+import { downloadPdfFromString, formatSwissDateTimeWithSeconds, sortAddressesByBlockchain, url } from 'src/util/utils';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';

@@ -1058,7 +1058,10 @@ describe('SupportIssueScreen mail gate', () => {
 
   it('redirects logged-in users without mail to /account/mail and hides the form', () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL }, isUserLoading: false });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL },
+      isUserLoading: false,
+    });
     renderScreen('');
 
     expect(mockNavigate).toHaveBeenCalledWith('/account/mail', { setRedirect: true });
@@ -1080,7 +1083,10 @@ describe('SupportIssueScreen mail gate', () => {
 
   it('shows the form for logged-in users with mail and does not send mail on create', async () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: { mail: 'a@b.c', kyc: { level: 50 }, capabilities: WITH_MAIL }, isUserLoading: false });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: 'a@b.c', kyc: { level: 50 }, capabilities: WITH_MAIL },
+      isUserLoading: false,
+    });
     mockCheckReceiveIban.mockResolvedValue({ status: ReceiveIbanStatus.DFX_IBAN });
     renderScreen('');
 
@@ -1119,7 +1125,10 @@ describe('SupportIssueScreen mail gate', () => {
 
   it('does not redirect logged-in users without mail to /account/mail on the guest/quote path', () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL }, isUserLoading: false });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL },
+      isUserLoading: false,
+    });
     renderScreen('?quote=Qtest');
 
     expect(mockNavigate).not.toHaveBeenCalledWith('/account/mail', expect.anything());
@@ -1128,7 +1137,10 @@ describe('SupportIssueScreen mail gate', () => {
 
   it('keeps the quote-path latch after the URL quote param is cleared on the same instance', async () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL }, isUserLoading: false });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL },
+      isUserLoading: false,
+    });
     const { router } = renderScreen('?quote=Qtest');
 
     expect(mockNavigate).not.toHaveBeenCalledWith('/account/mail', expect.anything());
@@ -1170,7 +1182,10 @@ describe('SupportIssueScreen mail gate', () => {
 
   it('does not redirect logged-in users without mail to /account/mail on the guest/tx path', () => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
-    mockUseUserContext.mockReturnValue({ user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL }, isUserLoading: false });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: undefined, kyc: { level: 50 }, capabilities: WITHOUT_MAIL },
+      isUserLoading: false,
+    });
     renderScreen('?tx=T1E448FF200A877DC');
 
     expect(mockNavigate).not.toHaveBeenCalledWith('/account/mail', expect.anything());
@@ -1191,7 +1206,10 @@ describe('SupportIssueScreen limit increase gate', () => {
       user: {
         mail: 'a@b.c',
         kyc: { level },
-        capabilities: { createSupportTicket: { available: true }, ...(requestLimitIncrease && { requestLimitIncrease }) },
+        capabilities: {
+          createSupportTicket: { available: true },
+          ...(requestLimitIncrease && { requestLimitIncrease }),
+        },
       },
       isUserLoading: false,
     });

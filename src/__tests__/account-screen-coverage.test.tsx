@@ -109,15 +109,7 @@ jest.mock('@dfx.swiss/react-components', () => {
       </div>
     ),
     StyledInput: ({ name, type }: { name: string; type: string }) => <input name={name} type={type} />,
-    StyledButton: ({
-      label,
-      onClick,
-      disabled,
-    }: {
-      label: string;
-      onClick: () => void;
-      disabled?: boolean;
-    }) => (
+    StyledButton: ({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) => (
       <button type="button" onClick={onClick} disabled={disabled}>
         {label}
       </button>
@@ -164,11 +156,7 @@ jest.mock('src/components/overlay/confirmation-overlay', () => ({
 }));
 
 jest.mock('src/components/account/recommendations-section', () => ({
-  RecommendationsSection: ({
-    setShowRecommendationModal,
-  }: {
-    setShowRecommendationModal: (show: boolean) => void;
-  }) => (
+  RecommendationsSection: ({ setShowRecommendationModal }: { setShowRecommendationModal: (show: boolean) => void }) => (
     <button type="button" onClick={() => setShowRecommendationModal(true)}>
       Open invitation
     </button>
@@ -417,11 +405,7 @@ describe('profile data and editing', () => {
   });
 
   it.each([
-    [
-      'omits empty address parts',
-      { address: { street: 'Side Road', city: 'Bern' } },
-      'Side Road, Bern',
-    ],
+    ['omits empty address parts', { address: { street: 'Side Road', city: 'Bern' } }, 'Side Road, Bern'],
     ['renders a last-name-only profile', { lastName: 'Single' }, 'Single'],
     ['renders an address-only profile', { address: { street: 'River Road', city: 'Basel' } }, 'River Road, Basel'],
   ])('%s', async (_name, profile, expected) => {
@@ -488,9 +472,7 @@ describe('layout states', () => {
 
     expect(screen.getByText('Recommendations')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open invitation' }));
-    expect(mockLastLayoutOptions).toEqual(
-      expect.objectContaining({ title: 'Create Invitation', backButton: true }),
-    );
+    expect(mockLastLayoutOptions).toEqual(expect.objectContaining({ title: 'Create Invitation', backButton: true }));
 
     act(() => mockLastLayoutOptions?.onBack?.());
     expect(mockLastLayoutOptions).toEqual({ title: 'Account', backButton: true, onBack: undefined });

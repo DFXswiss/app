@@ -12,8 +12,7 @@ export enum MissingPrerequisite {
 }
 
 export type DiscoverableCapability =
-  | { available: true }
-  | { available: false; missingPrerequisite?: MissingPrerequisite | string };
+  { available: true } | { available: false; missingPrerequisite?: MissingPrerequisite | string };
 
 export interface CustomerKycCapabilities {
   /** The account is not identified yet: its transactions are processed only after the name screening. */
