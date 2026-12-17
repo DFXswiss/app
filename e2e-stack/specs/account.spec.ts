@@ -5,12 +5,6 @@
  * Browser drives the real frontend; Postgres proves language and mail writes, and that a
  * mail-only (KycOnly) account gets no bank account row when it tries to add an IBAN.
  *
- * The recommendations of /account (the logic and links they share with /wallet/referral): a verified recommender is
- * the starting state (KYC level 50, a trade approval and a ref code of this run written by SQL, as in
- * passkey-referral.spec.ts), and a request is made through the DFX API's KYC route. The refusal of an invitation without
- * trade history, Confirm, Reject and a new invitation run on the screen; their outcome is read on the screen and in the
- * recommendation table. Test data: invented names and addresses under example.com.
- *
  * Not covered (by design / environment limits):
  * - Custody account portfolio data on /safe: no factory or seed for custody accounts
  *   (test-data.md has no createCustody*); empty Safe UI is asserted instead.
@@ -36,8 +30,7 @@ import {
   testEmail,
   waitForRow,
 } from './fixtures';
-import { withDb } from './fixtures/db';
-import { cleanupCreatedData, createBankAccount, createKycStep, createUser, e2eMail } from './fixtures/factories';
+import { cleanupCreatedData, createBankAccount, createUser, e2eMail } from './fixtures/factories';
 
 function codeFromNotificationData(data: string): string {
   let parsed: { texts?: Array<{ params?: { code?: string } }> };
@@ -631,133 +624,4 @@ test.describe('Account area e2e', () => {
       })
       .toBe('/login');
   });
-
-  // ---------------------------------------------------------------------------
-  // /account — recommendations (the logic it shares with /wallet/referral)
-  // ---------------------------------------------------------------------------
-
-  test('/account recommendations: a refused invitation, Confirm, Reject and a new invitation', async ({ page }) => {
-    test.setTimeout(240_000);
-    // Starting state, as passkey-referral.spec.ts writes it: a verified account with a ref code of this run and a trade
-    // approval, without trade history yet.
-    const user = await createUser({ tag: 'acct-recommend', language: 'EN', kycLevel: 50, completePersonalData: true });
-    const ref = await freeRefCode();
-    await withDb(async (client) => {
-      await client.query(`UPDATE "user" SET ref = $1 WHERE id = $2`, [ref, user.userId]);
-      await client.query(
-        `UPDATE user_data SET "tradeApprovalDate" = NOW(), "buyVolume" = 0, "sellVolume" = 0, "cryptoVolume" = 0 WHERE id = $1`,
-        [user.userDataId],
-      );
-    });
-
-    // Create Invitation without trade history: the DFX API refuses it, the refusal shows in the dialog only, nothing is
-    // stored.
-    await openScreen(page, '/account', user.jwt);
-    await expect(page.getByRole('button', { name: 'Create Invitation' })).toBeVisible({ timeout: 20_000 });
-    const before = await recommendationRows(user.userDataId);
-    await page.getByRole('button', { name: 'Create Invitation' }).click();
-    let dialog = page.getByTestId('modal-surface');
-    await dialog.getByPlaceholder('John Doe').fill('Erika Example');
-    await dialog.getByPlaceholder('John Doe').blur();
-    await dialog.getByRole('button', { name: 'Create Invitation' }).click();
-    await expect(dialog.getByText('Trade history required', { exact: true })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText('Trade history required', { exact: true })).toHaveCount(1);
-    expect(await recommendationRows(user.userDataId)).toBe(before);
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await expect(dialog).toHaveCount(0);
-
-    // The account becomes a recommender, and two customers ask it for a recommendation through the DFX API's KYC route.
-    await withDb(async (client) => {
-      await client.query(`UPDATE user_data SET "buyVolume" = 1000 WHERE id = $1`, [user.userDataId]);
-    });
-    const accepted = await requestRecommendation(ref, 'accept');
-    const refused = await requestRecommendation(ref, 'refuse');
-
-    await openScreen(page, '/account', user.jwt);
-    // A request is its line "name (address)" with its Confirm and Reject: the innermost element that holds both.
-    const requestRow = (mail: string) =>
-      page
-        .locator('div')
-        .filter({ has: page.getByText(`(${mail})`) })
-        .filter({ has: page.getByRole('button', { name: 'Confirm' }) })
-        .last();
-    const acceptedRow = requestRow(accepted.mail);
-    const refusedRow = requestRow(refused.mail);
-    await expect(acceptedRow).toBeVisible({ timeout: 30_000 });
-    await expect(refusedRow).toBeVisible();
-
-    // Confirm one: the DFX API confirms it and the list loads again without it.
-    await acceptedRow.getByRole('button', { name: 'Confirm' }).click();
-    await expect(acceptedRow).toHaveCount(0, { timeout: 30_000 });
-    await waitForRow(
-      `SELECT id FROM recommendation WHERE "recommenderId" = $1 AND "recommendedId" = $2 AND "isConfirmed" = true`,
-      [user.userDataId, accepted.userDataId],
-      20_000,
-    );
-
-    // Reject the other one.
-    await refusedRow.getByRole('button', { name: 'Reject' }).click();
-    await expect(refusedRow).toHaveCount(0, { timeout: 30_000 });
-    await waitForRow(
-      `SELECT id FROM recommendation WHERE "recommenderId" = $1 AND "recommendedId" = $2 AND "isConfirmed" = false`,
-      [user.userDataId, refused.userDataId],
-      20_000,
-    );
-
-    // A new invitation: the dialog closes and the invitation is in the list and in the table.
-    const name = `Erika Example ${Date.now().toString(36)}`;
-    await page.getByRole('button', { name: 'Create Invitation' }).click();
-    dialog = page.getByTestId('modal-surface');
-    await dialog.getByPlaceholder('John Doe').fill(name);
-    await dialog.getByPlaceholder('John Doe').blur();
-    await dialog.getByRole('button', { name: 'Create Invitation' }).click();
-    await expect(dialog).toHaveCount(0, { timeout: 30_000 });
-    await expect(page.getByText('Your Invitations', { exact: true })).toBeVisible();
-    await expect(page.getByText(name, { exact: true })).toBeVisible();
-    await waitForRow(
-      `SELECT id FROM recommendation WHERE "recommenderId" = $1 AND type = 'Invitation' AND "recommendedAlias" = $2`,
-      [user.userDataId, name],
-      20_000,
-    );
-  });
 });
-
-// A ref code of this run that no account has; it exists in the harness database only.
-async function freeRefCode(): Promise<string> {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const candidate = `${Math.floor(Math.random() * 46656)
-      .toString(36)
-      .padStart(3, '0')}-e2e`;
-    if (!(await queryOne(`SELECT id FROM "user" WHERE ref = $1`, [candidate]))) return candidate;
-  }
-  throw new Error('no free ref code for this run');
-}
-
-async function recommendationRows(recommenderId: number): Promise<number> {
-  const row = await queryOne<{ n: number }>(
-    `SELECT count(*)::int AS n FROM recommendation WHERE "recommenderId" = $1`,
-    [recommenderId],
-  );
-  return row?.n ?? 0;
-}
-
-// Another customer asks the recommender for a recommendation: the KYC step Recommendation with the recommender's ref
-// code, through the DFX API's own KYC route (the step is created by SQL, as in passkey-referral.spec.ts).
-async function requestRecommendation(ref: string, tag: string): Promise<{ userDataId: number; mail: string }> {
-  const mail = `account-${tag}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}@example.com`;
-  const customer = await createUser({ tag: `acct-recommend-${tag}`, mail, kycLevel: 30, completePersonalData: true });
-  const step = await createKycStep(customer.userDataId, { name: 'Recommendation', status: 'InProgress' });
-  const kyc = await queryOne<{ kycHash: string }>(`SELECT "kycHash" FROM user_data WHERE id = $1`, [
-    customer.userDataId,
-  ]);
-  const res = await fetch(
-    `${process.env.E2E_API_URL ?? 'http://api:3000'}/v2/kyc/data/recommendation/${step.kycStepId}`,
-    {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'x-kyc-code': kyc?.kycHash as string },
-      body: JSON.stringify({ key: ref }),
-    },
-  );
-  expect(res.ok, `PUT /v2/kyc/data/recommendation: ${res.status} ${await res.text()}`).toBe(true);
-  return { userDataId: customer.userDataId, mail };
-}

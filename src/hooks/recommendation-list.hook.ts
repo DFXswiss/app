@@ -9,8 +9,9 @@ import {
 import useRecommendation from 'src/hooks/recommendation.hook';
 import { partition } from 'src/util/utils';
 
-// The recommendations of the signed-in DFX account as the account page and the passkey wallet's referral page show them:
-// loaded, split into the pending requests to confirm and the account's own invitations, confirmed, rejected and created.
+// The recommendations of the signed-in DFX account on the passkey wallet's referral page (/wallet/referral): loaded,
+// split into the pending requests to confirm and the account's own invitations, confirmed, rejected and created. It is
+// the wallet page's own copy of the list logic of the account page (/account), which keeps its code untouched.
 // The DFX API decides who may invite whom; this only sends the user's intent and keeps its answer.
 
 // The checks of the invitation form: a name, and an e-mail address only when one is given.
