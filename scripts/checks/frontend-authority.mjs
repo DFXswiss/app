@@ -11,18 +11,21 @@
 //   the app decides who may do what (#2184);
 // - authority-switch-name: a feature switch in src/config/feature-flags.ts whose name says it grants a role, access,
 //   a permission, an entitlement or eligibility;
-// - kyc-level-threshold: the KYC level is compared with a number or level;
+// - kyc-level-threshold: the KYC level (`kycLevel`, `kyc.level`) is compared, or a numeric constant names a KYC level;
 // - error-text-control-flow: control flow on the text of an error message instead of a typed error code;
-// - fee-or-limit-constant: a constant named FEE or LIMIT with a number, a fee or limit policy of the client;
+// - fee-or-limit-constant: a numeric constant named for a fee or an amount limit, a fee or limit policy of the client;
 // - secret-in-bundle: an environment variable of the build that names a secret, or a private key, in browser code.
 //
 // What existed when the check was introduced is debt, listed in scripts/checks/frontend-authority-debt.json per file,
-// rule and matched text with its count. The list only shrinks: a finding above its count fails, and a count above
-// the findings fails as well, so a removal lowers the entry in the same pull request. Every other finding fails.
-// Tests (src/__tests__/, *.test.*, *.spec.*), mocks, declaration files and comments are not scanned.
+// rule and matched text with its count. The list must match the findings exactly: a finding above its count fails, and
+// a count above the findings fails as well, so a removal lowers the entry in the same pull request. With
+// `--base-ref <ref>` the list is also compared with the list of that commit (the base of the pull request), and every
+// added file, rule, text or higher count fails: the list only shrinks. Tests (src/__tests__/, *.test.*, *.spec.*),
+// mocks, declaration files and comments are not scanned.
 //
-// The PR workflow runs it in the lint job: node scripts/checks/frontend-authority.mjs
+// The PR workflow runs it in the lint job: node scripts/checks/frontend-authority.mjs [--base-ref FETCH_HEAD]
 
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -49,11 +52,12 @@ const SOURCE_PATTERNS = {
     /\bUserRole\.[A-Za-z_]+/g,
     /\brole\s*[!=]==?\s*['"`][^'"`]*['"`]/g,
     /['"`][^'"`\n]*['"`]\s*[!=]==?\s*[\w?.]*\brole\b/g,
-    /\.includes\(\s*[\w?.]*\brole\s*\)/g,
+    /\.includes\(\s*[\w?.]*\brole\b(?:\s+as\s+\w+|\s*\?\?\s*(?:'[^'\n]*'|"[^"\n]*"))?\s*\)/g,
   ],
   'kyc-level-threshold': [
-    /\bkycLevel\s*(?:>=|<=|>|<)\s*[\w?.[\]]+/g,
-    /[\w?.[\]]+\s*(?:>=|<=|(?<![=-])>|<)\s*[\w?.]*\bkycLevel\b/g,
+    /\b(?:kycLevel|kyc\??\.level)\s*(?:>=|<=|>|<)\s*[\w?.[\]]+/g,
+    /[\w?.[\]]+\s*(?:>=|<=|(?<![=-])>|<)\s*[\w?.]*\b(?:kycLevel|kyc\??\.level)\b/g,
+    /\b(?:const|let|var)\s+(?<key>[A-Z0-9_]*KYC_LEVEL[A-Z0-9_]*)\s*(?::\s*number\s*)?=\s*\d/g,
   ],
   'error-text-control-flow': [
     /\.message\??\.(?:includes|startsWith|endsWith|match)\(\s*(?:'[^'\n]*'|"[^"\n]*"|`[^`]*`|[\w.]+)/g,
@@ -302,12 +306,65 @@ export function readDebt(root) {
   return { debt: problems.length === 0 ? list.debt : {}, problems };
 }
 
+/**
+ * Reads the debt list of a commit with git: {debt, problems}. debt is null when the commit has no list yet (the pull
+ * request that introduces it). A commit that cannot be read, or a list of it that is no valid list, is a problem.
+ */
+export function readBaseDebt(root, ref) {
+  const git = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+  } catch {
+    return { debt: null, problems: [`the base ${ref} is no commit of this repository`] };
+  }
+  let text;
+  try {
+    text = git(['show', `${ref}:${DEBT_FILE}`]);
+  } catch {
+    return { debt: null, problems: [] };
+  }
+  let list;
+  try {
+    list = JSON.parse(text);
+  } catch (cause) {
+    return { debt: null, problems: [`${DEBT_FILE} of the base ${ref} is no valid JSON: ${cause.message}`] };
+  }
+  const problems = checkDebtShape(list).map((problem) => `the base ${ref}: ${problem}`);
+  return { debt: problems.length === 0 ? list.debt : null, problems };
+}
+
+/** Every file, rule, text or count of the debt list above the base's list: the list only shrinks. */
+export function growth(baseDebt, debt) {
+  const problems = [];
+  for (const [file, rules] of Object.entries(debt))
+    for (const [rule, keys] of Object.entries(rules))
+      for (const [key, count] of Object.entries(keys)) {
+        const before = baseDebt[file]?.[rule]?.[key] ?? 0;
+        if (count > before)
+          problems.push(`grown: ${file} ${rule} "${key}" has debt ${count}, the base ${before}; the list only shrinks`);
+      }
+  return problems;
+}
+
+/** The options of the command line: none, or --base-ref <ref>. */
+export function parseArgs(args) {
+  if (args.length === 0) return {};
+  if (args.length === 2 && args[0] === '--base-ref' && args[1] !== '') return { baseRef: args[1] };
+  throw new Error(`usage: node ${DEBT_FILE.replace('-debt.json', '.mjs')} [--base-ref <commit>]`);
+}
+
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-export function main({ root = REPO_ROOT, log = console.log, error = console.error } = {}) {
+export function main({ root = REPO_ROOT, log = console.log, error = console.error, baseRef } = {}) {
   const { debt, problems: debtProblems } = readDebt(root);
   const findings = collectFindings(root);
   const problems = debtProblems.length > 0 ? debtProblems : compare(findings, debt);
+  if (baseRef !== undefined) {
+    const base = readBaseDebt(root, baseRef);
+    if (base.problems.length > 0) problems.push(...base.problems);
+    else if (base.debt === null) log(`The base ${baseRef} has no ${DEBT_FILE} yet; its growth is not compared.`);
+    else problems.push(...growth(base.debt, debt));
+  }
   if (problems.length > 0) {
     error(`The frontend authority boundary is broken (${problems.length}):`);
     for (const problem of problems) error(`  - ${problem}`);
@@ -321,7 +378,7 @@ export function main({ root = REPO_ROOT, log = console.log, error = console.erro
 /** Runs main() only when this file is the entry point, and sets the exit code. */
 export function runEntry(moduleUrl, argvPath, run = main, processRef = process) {
   if (!argvPath || moduleUrl !== pathToFileURL(path.resolve(argvPath)).href) return null;
-  const code = run();
+  const code = run(parseArgs(processRef.argv?.slice(2) ?? []));
   processRef.exitCode = code;
   return code;
 }

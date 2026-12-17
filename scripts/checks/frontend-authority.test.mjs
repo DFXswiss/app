@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +18,9 @@ import {
   main,
   nameWords,
   readDebt,
+  growth,
+  parseArgs,
+  readBaseDebt,
   runEntry,
   scanFeatureNames,
   scanSource,
@@ -68,7 +72,10 @@ test('the PR workflow runs this check and its tests at full coverage in the lint
     assert.match(stepText, new RegExp(`--test-coverage-${flag}=100`));
   assert.match(stepText, /--test-coverage-include='scripts\/checks\/frontend-authority\.mjs'/);
   assert.match(stepText, /scripts\/checks\/frontend-authority\.test\.mjs/);
-  assert.match(stepText, /\n {10}node scripts\/checks\/frontend-authority\.mjs\n/);
+  assert.match(stepText, /\n {10}BASE: \$\{\{ github\.base_ref \|\| inputs\.base \}\}\n/);
+  assert.match(stepText, /\n {12}git fetch --no-tags --depth=1 origin "refs\/heads\/\$BASE"\n/);
+  assert.match(stepText, /\n {12}node scripts\/checks\/frontend-authority\.mjs --base-ref FETCH_HEAD\n/);
+  assert.match(stepText, /\n {12}node scripts\/checks\/frontend-authority\.mjs\n/);
 });
 
 test('the repository holds its boundary: no finding beyond the debt list, and the list is exact', () => {
@@ -115,6 +122,8 @@ test('a role check is a finding: UserRole, a role compared with a text, a role i
       "const staff = user.role !== 'Support';",
       "if ('Compliance' == role) x();",
       'const ok = ALLOWED.includes(session.role);',
+      'const proof = proofFor.includes(session.role as string);',
+      "const listed = ROLES.includes(session?.role ?? '');",
     ].join('\n'),
   );
   assert.deepEqual(rulesOf(findings), [
@@ -122,10 +131,12 @@ test('a role check is a finding: UserRole, a role compared with a text, a role i
     "client-role-check role !== 'Support'",
     "client-role-check 'Compliance' == role",
     'client-role-check .includes(session.role)',
+    'client-role-check .includes(session.role as string)',
+    "client-role-check .includes(session?.role ?? '')",
   ]);
   assert.deepEqual(
     findings.map((finding) => finding.line),
-    [1, 2, 3, 4],
+    [1, 2, 3, 4, 5, 6],
   );
 });
 
@@ -173,11 +184,23 @@ test('a feature switch file without FEATURE_FLAG_NAMES fails closed', () => {
 test('a KYC level threshold is a finding on either side of the comparison', () => {
   const findings = scanSource(
     'src/x.tsx',
-    'if (info.kycLevel >= KycLevel.Completed) a();\nif (30 < user.kycLevel) b();\nconst c = (u) => u.kycLevel ?? 0;',
+    [
+      'if (info.kycLevel >= KycLevel.Completed) a();',
+      'if (30 < user.kycLevel) b();',
+      'const c = (u) => u.kycLevel ?? 0;',
+      'if (activeUser.kyc.level >= 50) d();',
+      'if (user.kyc?.level < KycLevel.Completed) e();',
+      'const ONBOARDING_COMPLETE_KYC_LEVEL = 50;',
+      'const shown = `${user.kyc.level}`;',
+      'const levelText = t(`kyc/level/${user.kyc?.level}`);',
+    ].join('\n'),
   );
   assert.deepEqual(rulesOf(findings), [
     'kyc-level-threshold kycLevel >= KycLevel.Completed',
+    'kyc-level-threshold kyc.level >= 50',
+    'kyc-level-threshold kyc?.level < KycLevel.Completed',
     'kyc-level-threshold 30 < user.kycLevel',
+    'kyc-level-threshold ONBOARDING_COMPLETE_KYC_LEVEL',
   ]);
 });
 
@@ -406,21 +429,130 @@ test('main fails when the debt list cannot be read or has the wrong shape', () =
   });
 });
 
-test('runEntry runs main only as the entry point and sets the exit code', () => {
+test('runEntry runs main only as the entry point, with the options of the command line, and sets the exit code', () => {
   const processRef = {};
   const moduleUrl = pathToFileURL(path.resolve('scripts/checks/frontend-authority.mjs')).href;
-  assert.equal(
-    runEntry(moduleUrl, undefined, () => 7, processRef),
-    null,
-  );
-  assert.equal(
-    runEntry(moduleUrl, 'other.mjs', () => 7, processRef),
-    null,
-  );
+  const seen = [];
+  const run = (options) => {
+    seen.push(options);
+    return 3;
+  };
+  assert.equal(runEntry(moduleUrl, undefined, run, processRef), null);
+  assert.equal(runEntry(moduleUrl, 'other.mjs', run, processRef), null);
   assert.equal(processRef.exitCode, undefined);
-  assert.equal(
-    runEntry(moduleUrl, 'scripts/checks/frontend-authority.mjs', () => 3, processRef),
-    3,
-  );
+  assert.equal(runEntry(moduleUrl, 'scripts/checks/frontend-authority.mjs', run, processRef), 3);
   assert.equal(processRef.exitCode, 3);
+  const withArgv = { argv: ['node', 'x.mjs', '--base-ref', 'FETCH_HEAD'] };
+  assert.equal(runEntry(moduleUrl, 'scripts/checks/frontend-authority.mjs', run, withArgv), 3);
+  assert.deepEqual(seen, [{}, { baseRef: 'FETCH_HEAD' }]);
+});
+
+test('parseArgs takes no option or --base-ref with a commit, and refuses anything else', () => {
+  assert.deepEqual(parseArgs([]), {});
+  assert.deepEqual(parseArgs(['--base-ref', 'origin/develop']), { baseRef: 'origin/develop' });
+  for (const args of [['--base-ref'], ['--base-ref', ''], ['--base', 'x'], ['--base-ref', 'x', 'y']])
+    assert.throws(
+      () => parseArgs(args),
+      /usage: node scripts\/checks\/frontend-authority\.mjs \[--base-ref <commit>\]/,
+    );
+});
+
+test('growth names every added file, rule, text or higher count against the base', () => {
+  const base = { 'a.ts': { 'client-role-check': { 'UserRole.ADMIN': 2 } } };
+  assert.deepEqual(growth(base, { 'a.ts': { 'client-role-check': { 'UserRole.ADMIN': 1 } } }), []);
+  assert.deepEqual(
+    growth(base, {
+      'a.ts': { 'client-role-check': { 'UserRole.ADMIN': 3, 'UserRole.SUPPORT': 1 }, 'kyc-level-threshold': { x: 1 } },
+      'b.ts': { 'fee-or-limit-constant': { MAX_FEE: 1 } },
+    }),
+    [
+      'grown: a.ts client-role-check "UserRole.ADMIN" has debt 3, the base 2; the list only shrinks',
+      'grown: a.ts client-role-check "UserRole.SUPPORT" has debt 1, the base 0; the list only shrinks',
+      'grown: a.ts kyc-level-threshold "x" has debt 1, the base 0; the list only shrinks',
+      'grown: b.ts fee-or-limit-constant "MAX_FEE" has debt 1, the base 0; the list only shrinks',
+    ],
+  );
+});
+
+function git(root, ...args) {
+  return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function commitAll(root, message) {
+  git(root, 'add', '-A');
+  git(root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--no-gpg-sign', '-m', message);
+  return git(root, 'rev-parse', 'HEAD').trim();
+}
+
+test('main with --base-ref fails a debt list that grew against the base and passes one that shrank', () => {
+  const role = 'if (session.role === UserRole.ADMIN) a();\n';
+  const files = { [FEATURE_FLAGS_FILE]: FLAGS(['walletCustomFee']), 'src/a.tsx': role };
+  const owed = (count) => ({ debt: { 'src/a.tsx': { 'client-role-check': { 'UserRole.ADMIN': count } } } });
+  withRepo({ ...files, 'src/a.tsx': role.repeat(2) }, owed(2), (root) => {
+    git(root, 'init', '-q');
+    const base = commitAll(root, 'base');
+    // A pull request that removes one finding and lowers its debt passes.
+    fs.writeFileSync(path.join(root, 'src/a.tsx'), role);
+    fs.writeFileSync(path.join(root, DEBT_FILE), JSON.stringify(owed(1)));
+    let out = collect();
+    assert.equal(main({ root, log: out.log, error: out.error, baseRef: base }), 0, out.lines.error.join('\n'));
+    // A pull request that adds a finding and raises the debt list with it fails, although list and findings match.
+    fs.writeFileSync(path.join(root, 'src/a.tsx'), role.repeat(3));
+    fs.writeFileSync(path.join(root, DEBT_FILE), JSON.stringify(owed(3)));
+    out = collect();
+    assert.equal(main({ root, log: out.log, error: out.error, baseRef: base }), 1);
+    assert.deepEqual(out.lines.error.slice(1, -1), [
+      '  - grown: src/a.tsx client-role-check "UserRole.ADMIN" has debt 3, the base 2; the list only shrinks',
+    ]);
+    // The same change without --base-ref only compares the findings with the list (a push run).
+    out = collect();
+    assert.equal(main({ root, log: out.log, error: out.error }), 0);
+  });
+});
+
+test('readBaseDebt reads the list of a commit and fails closed on what it cannot read', () => {
+  withRepo({ 'src/a.tsx': 'a();\n' }, undefined, (root) => {
+    git(root, 'init', '-q');
+    const without = commitAll(root, 'no list yet');
+    assert.deepEqual(readBaseDebt(root, without), { debt: null, problems: [] });
+    assert.deepEqual(readBaseDebt(root, 'no-such-ref'), {
+      debt: null,
+      problems: ['the base no-such-ref is no commit of this repository'],
+    });
+    fs.mkdirSync(path.join(root, path.dirname(DEBT_FILE)), { recursive: true });
+    fs.writeFileSync(path.join(root, DEBT_FILE), '{');
+    const broken = commitAll(root, 'broken list');
+    assert.match(
+      readBaseDebt(root, broken).problems[0],
+      /frontend-authority-debt\.json of the base \w+ is no valid JSON/,
+    );
+    fs.writeFileSync(path.join(root, DEBT_FILE), '{"debt": []}');
+    const shapeless = commitAll(root, 'shapeless list');
+    assert.deepEqual(readBaseDebt(root, shapeless), {
+      debt: null,
+      problems: [`the base ${shapeless}: the debt list has no object "debt"`],
+    });
+    fs.writeFileSync(path.join(root, DEBT_FILE), '{"debt": {"src/a.tsx": {"client-role-check": {"x": 1}}}}');
+    const valid = commitAll(root, 'valid list');
+    assert.deepEqual(readBaseDebt(root, valid), {
+      debt: { 'src/a.tsx': { 'client-role-check': { x: 1 } } },
+      problems: [],
+    });
+  });
+});
+
+test('main with --base-ref logs a base without a list, and fails on a base it cannot read', () => {
+  const files = { [FEATURE_FLAGS_FILE]: FLAGS(['walletCustomFee']), 'src/a.tsx': 'a();\n' };
+  withRepo(files, undefined, (root) => {
+    git(root, 'init', '-q');
+    const base = commitAll(root, 'base without list');
+    fs.mkdirSync(path.join(root, path.dirname(DEBT_FILE)), { recursive: true });
+    fs.writeFileSync(path.join(root, DEBT_FILE), '{"debt": {}}');
+    let out = collect();
+    assert.equal(main({ root, log: out.log, error: out.error, baseRef: base }), 0);
+    assert.equal(out.lines.log[0], `The base ${base} has no ${DEBT_FILE} yet; its growth is not compared.`);
+    out = collect();
+    assert.equal(main({ root, log: out.log, error: out.error, baseRef: 'no-such-ref' }), 1);
+    assert.equal(out.lines.error[1], '  - the base no-such-ref is no commit of this repository');
+  });
 });

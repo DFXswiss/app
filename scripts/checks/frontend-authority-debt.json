@@ -45,7 +45,8 @@
     },
     "src/components/kyc-status.tsx": {
       "kyc-level-threshold": {
-        "kycLevel >= KycLevel.Completed": 1
+        "kycLevel >= KycLevel.Completed": 1,
+        "kyc.level < KycLevel.Completed": 1
       }
     },
     "src/components/navigation.tsx": {
@@ -64,6 +65,11 @@
     "src/components/realunit/section-nav.tsx": {
       "client-role-check": {
         ".includes(role)": 2
+      }
+    },
+    "src/components/sanction-hint.tsx": {
+      "kyc-level-threshold": {
+        "kyc.level < 30": 1
       }
     },
     "src/components/support/kyc-file-transfer.tsx": {
@@ -107,6 +113,20 @@
         "UserRole.SUPPORT": 2,
         "UserRole.MARKETING": 1,
         ".includes(session.role)": 1
+      },
+      "kyc-level-threshold": {
+        "kyc.level < minLevel": 1
+      }
+    },
+    "src/hooks/hardware-key-gate.hook.ts": {
+      "client-role-check": {
+        ".includes(session.role as string)": 1,
+        ".includes(hardwareKeySession?.role as string)": 1
+      }
+    },
+    "src/hooks/kyc-helper.hook.ts": {
+      "kyc-level-threshold": {
+        "kyc.level >= KycLevel.Completed": 1
       }
     },
     "src/hooks/order.hook.ts": {
@@ -130,12 +150,23 @@
         ".message === ACCOUNTS_CHANGED_MESSAGE": 1
       }
     },
+    "src/screens/account.screen.tsx": {
+      "kyc-level-threshold": {
+        "kyc.level >= 50": 1
+      }
+    },
     "src/screens/buy-info.screen.tsx": {
+      "kyc-level-threshold": {
+        "kyc.level >= 50": 1
+      },
       "error-text-control-flow": {
         ".message?.includes('PersonalIbanProviderNotAvailable'": 1
       }
     },
     "src/screens/buy.screen.tsx": {
+      "kyc-level-threshold": {
+        "kyc.level >= 50": 1
+      },
       "error-text-control-flow": {
         ".message?.includes('PersonalIbanProviderNotAvailable'": 1,
         ".message === 'Transaction request is already confirmed'": 1
@@ -145,7 +176,8 @@
       "client-role-check": {
         "UserRole.SUPPORT": 1,
         "UserRole.COMPLIANCE": 1,
-        "UserRole.ADMIN": 1
+        "UserRole.ADMIN": 1,
+        ".includes(session?.role ?? '')": 1
       },
       "switch-gated-authority": {
         "FeatureFlags.complianceBankTxStaffAssign": 1
@@ -206,6 +238,11 @@
         ".includes(session.role)": 1
       }
     },
+    "src/screens/support-issue.screen.tsx": {
+      "kyc-level-threshold": {
+        "kyc.level >= KycLevel.Completed": 1
+      }
+    },
     "src/screens/swap.screen.tsx": {
       "error-text-control-flow": {
         ".message === 'Ident data incomplete'": 1
@@ -228,6 +265,9 @@
         "UserRole.SUPPORT": 1,
         "UserRole.COMPLIANCE": 1,
         "UserRole.ADMIN": 1
+      },
+      "kyc-level-threshold": {
+        "ONBOARDING_COMPLETE_KYC_LEVEL": 1
       }
     },
     "src/util/account-merge.util.ts": {

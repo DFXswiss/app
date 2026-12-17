@@ -655,7 +655,10 @@ with the switch off has it.
   assignment to `PUT /v1/bankTx/:id/assign`, shows the reason of each buy suggestion with a link to the suggested
   account and pre-fills the form with it. When it is off, only Admin sees Assign, every assignment goes to
   `PUT /v1/bankTx/:id` as before and no request is made to the new route; it has no route or menu entry of its own.
-  `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` tests both positions.
+  `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` tests both positions. This switch widens a role list of
+  the app and mirrors a server switch: like `realUnitStaffRoleAccess` it is listed as debt under
+  [The app holds no authority](#the-app-holds-no-authority), to be replaced by a capability of the API; no new switch
+  may take this form.
 - `walletEntryPoints` (the entry points of the passkey wallet in the main app): when it is on, the menu entry Wallet,
   the home Wallet tile, the passkey login tile of `/login` and the DFX Wallet tile of the wallet selection show to every
   visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
@@ -1609,8 +1612,9 @@ No mirrored UI flag is a way around this: turning one on grants nothing, and tur
 
 ### Existing code and its migration
 
-The app still holds such authority in places, listed with every occurrence in
-`scripts/checks/frontend-authority-debt.json`: role lists and role checks of the staff, compliance and RealUnit screens
+The app still holds such authority in places. Every occurrence the check below finds is listed in
+`scripts/checks/frontend-authority-debt.json`; authority in a shape the check does not find is debt as well, even
+though the list does not name it. Among them: role lists and role checks of the staff, compliance and RealUnit screens
 (among them `realunitDashboardRoles()`, `REALUNIT_PRIVILEGED_ROLES`, `canManuallySetAmlPass` and the role-gated
 `complianceBankTxStaffAssign`), KYC level thresholds, control flow on API error texts, and fee and amount limits of the
 passkey wallet and the onboarding fee. Each entry is debt owed to the API, not a permission. It stays until a migration
@@ -1626,10 +1630,10 @@ comments excluded) and fails on every finding that the debt list does not hold:
 
 | Rule                      | Finds                                                                                         |
 | ------------------------- | --------------------------------------------------------------------------------------------- |
-| `client-role-check`       | `UserRole.X`, a role compared with a text, `roles.includes(session.role)`                     |
+| `client-role-check`       | `UserRole.X`, a role compared with a text, `roles.includes(session.role)` and its variants    |
 | `switch-gated-authority`  | a file that checks roles and reads `FeatureFlags.x` (the #2184 shape)                         |
 | `authority-switch-name`   | a switch in `FEATURE_FLAG_NAMES` named for a role, access, a permission, admin or eligibility |
-| `kyc-level-threshold`     | `kycLevel` compared with a number or level                                                    |
+| `kyc-level-threshold`     | `kycLevel` or `kyc.level` compared, or a numeric constant named `…KYC_LEVEL…`                 |
 | `error-text-control-flow` | `.message === '...'`, `.message.includes('...')` and the like                                 |
 | `fee-or-limit-constant`   | a numeric constant named with `FEE`, or with `MIN`/`MAX`/`LIMIT` and `AMOUNT`/`VOLUME`        |
 | `secret-in-bundle`        | a `REACT_APP_` variable named for a secret, key, token or password, or a private key          |
@@ -1637,10 +1641,14 @@ comments excluded) and fails on every finding that the debt list does not hold:
 - It runs in the job `Lint and Markdown format` of the light checks (`.github/workflows/pr.yml`, step "Check the
   frontend authority boundary"), together with its tests (`scripts/checks/frontend-authority.test.mjs`, at full
   coverage), which hold a positive and a negative case of every rule, the #2184 shape and the allowed browser UI above.
-  Locally: `node scripts/checks/frontend-authority.mjs`.
-- The debt list only shrinks. A finding above its count fails; a count above the findings fails as well, so the pull
-  request that removes a finding lowers its entry. Never add a file, a rule, a text or a higher count to it: moving
-  existing authority to another file is a change of it and a declared deviation as above.
+  Locally: `node scripts/checks/frontend-authority.mjs`, or with `--base-ref origin/develop` to compare the list with
+  the base as well.
+- The debt list matches the findings exactly: a finding above its count fails; a count above the findings fails as
+  well, so the pull request that removes a finding lowers its entry.
+- The debt list only shrinks, and the check enforces it for a pull request: the step fetches the pull request's base
+  and runs with `--base-ref`, which fails on every file, rule, text or count the list holds above the base's list. A
+  push run of `develop`, `staging` or `main` has no base and compares the findings with the list only. Moving existing
+  authority to another file is a change of it and a declared deviation as above, and still fails the check.
 - The check finds shapes, not intent. A finding that is really one of the allowed kinds above is fixed in the check (a
   narrower rule with a test of that case, in a pull request of its own), never with an entry in the debt list or a
   comment that silences it. A violation the check does not find is still a violation: the rules of this section bind,

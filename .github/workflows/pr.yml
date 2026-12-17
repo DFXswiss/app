@@ -152,11 +152,20 @@ jobs:
       # The app holds no authority (CONTRIBUTING.md, "The app holds no authority"): a new role check, switch-gated
       # role, authority switch, KYC level threshold, control flow on an error text, fee or amount limit constant, or
       # secret in browser code fails here. What existed when the check came is listed in
-      # scripts/checks/frontend-authority-debt.json, which only shrinks.
+      # scripts/checks/frontend-authority-debt.json, which only shrinks: for a pull request (the gate's dispatch passes
+      # its base, a release pull request has base_ref) the list is compared with the list of the base, and an added
+      # entry or a higher count fails. A push run has no base and checks the findings against the list only.
       - name: Check the frontend authority boundary
+        env:
+          BASE: ${{ github.base_ref || inputs.base }}
         run: |
           node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/frontend-authority.mjs' scripts/checks/frontend-authority.test.mjs
-          node scripts/checks/frontend-authority.mjs
+          if [ -n "$BASE" ]; then
+            git fetch --no-tags --depth=1 origin "refs/heads/$BASE"
+            node scripts/checks/frontend-authority.mjs --base-ref FETCH_HEAD
+          else
+            node scripts/checks/frontend-authority.mjs
+          fi
 
       # The review bot (pr-review-bot.yml) builds its comment with pr-review-bot-comment.mjs and
       # reports high and critical npm audit findings with npm-audit-report.mjs, minus the accepted
