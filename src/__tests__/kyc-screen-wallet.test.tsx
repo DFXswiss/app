@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Location, MemoryRouter, MemoryRouterProps, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { MemoryRouter, MemoryRouterProps, Route, Routes } from 'react-router-dom';
 import KycScreen, { WALLET_KYC_TFA_HINT } from '../screens/kyc.screen';
 
 type Entry = NonNullable<MemoryRouterProps['initialEntries']>[number];
@@ -278,15 +278,6 @@ function session(currentStep?: Record<string, any>, overrides: Record<string, an
   return { ...info(), currentStep, ...overrides };
 }
 
-let routerNavigate: ReturnType<typeof useNavigate> | undefined;
-let routerLocation: Location | undefined;
-
-function RouterProbe(): null {
-  routerNavigate = useNavigate();
-  routerLocation = useLocation();
-  return null;
-}
-
 function tree(path: Entry) {
   return (
     <MemoryRouter initialEntries={[path]}>
@@ -295,7 +286,6 @@ function tree(path: Entry) {
           path="*"
           element={
             <>
-              <RouterProbe />
               <KycScreen />
             </>
           }
@@ -343,8 +333,6 @@ beforeEach(() => {
   mockUser.isUserLoading = false;
   mockAuth.session = undefined;
   mockWallet.isInitialized = true;
-  routerNavigate = undefined;
-  routerLocation = undefined;
   mockApp.isInitialized = true;
   mockApp.isWidget = false;
   mockApp.params = {};
@@ -387,7 +375,6 @@ function walletTree(path: Entry) {
           path="*"
           element={
             <>
-              <RouterProbe />
               <KycScreen wallet={{ redirectUri: REDIRECT_URI, onDone: mockOnDone }} />
             </>
           }
