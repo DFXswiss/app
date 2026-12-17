@@ -352,8 +352,9 @@ describe('ConnectPasskey', () => {
 
   // The visitor chose Passkey on /login for a page that asked for a sign-in (LOGIN_RETURN_PATHS): the prompt opens at
   // once, without the login card's Log in.
-  describe('autoLogin', () => {
-    async function renderAuto(report: unknown = READY, autoLogin = true) {
+  describe('the in-place passkey prompt (loginReturn)', () => {
+    async function renderAuto(report: unknown = READY, withReturn = true) {
+      const loginReturn = withReturn ? '/partner/onboarding-fee' : undefined;
       mockCheckPasskeyPlatform.mockResolvedValue(report);
       const view = render(
         <ConnectPasskey
@@ -361,7 +362,7 @@ describe('ConnectPasskey', () => {
           scrollRef={createRef<HTMLDivElement>()}
           wallet={'Passkey' as never}
           isConnect={false}
-          autoLogin={autoLogin}
+          loginReturn={loginReturn}
           onLogin={mockOnLogin}
           onCancel={mockOnCancel}
           onSwitch={mockOnSwitch}
@@ -378,21 +379,21 @@ describe('ConnectPasskey', () => {
       expect(screen.getByTestId('desk')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
       // the wallet opened for the page that asked for the sign-in: it signs in to DFX and returns there
-      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ loginReturn: true }));
+      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: '/partner/onboarding-fee' }));
     });
 
-    it('gives the wallet no return without autoLogin, and none on a wallet page', async () => {
+    it('gives the wallet no return without loginReturn, and none on a wallet page', async () => {
       mockLogin.mockResolvedValue(session());
       const plain = await renderAuto(READY, false);
       await click('Log in');
-      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ loginReturn: false }));
+      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: undefined }));
       plain.unmount();
       setOpenPasskey(undefined);
 
       mockPathname = '/wallet';
       try {
         await renderAuto();
-        expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ loginReturn: false }));
+        expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: undefined }));
       } finally {
         mockPathname = '/login';
       }
@@ -414,7 +415,7 @@ describe('ConnectPasskey', () => {
           rootRef={createRef<HTMLDivElement>()}
           wallet={'Passkey' as never}
           isConnect={false}
-          autoLogin
+          loginReturn="/partner/onboarding-fee"
           onLogin={mockOnLogin}
           onCancel={mockOnCancel}
           onSwitch={mockOnSwitch}
@@ -429,7 +430,7 @@ describe('ConnectPasskey', () => {
       expect(mockLogin).not.toHaveBeenCalled();
     });
 
-    it('keeps the login card and its Log in without autoLogin', async () => {
+    it('keeps the login card and its Log in without loginReturn', async () => {
       await renderAuto(READY, false);
       expect(mockLogin).not.toHaveBeenCalled();
       expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
@@ -4647,9 +4648,10 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
-  // The two automatic starts of the screen (this request and autoLogin of a sign-in target, #2183) never come together
-  // in the app; given both, still at most one prompt opens by itself, also after the visitor returns to the login card.
-  it('opens at most one prompt when the request and autoLogin come together', async () => {
+  // The two automatic starts of the screen (this request and loginReturn of a fresh sign-in target, #2183, #2189) never
+  // come together in the app; given both, still at most one prompt opens by itself, also after the visitor returns to
+  // the login card.
+  it('opens at most one prompt when the request and loginReturn come together', async () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     mockCheckPasskeyPlatform.mockResolvedValue(READY);
     render(
@@ -4657,7 +4659,7 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
         rootRef={createRef<HTMLDivElement>()}
         wallet={'Passkey' as never}
         isConnect={false}
-        autoLogin
+        loginReturn="/partner/onboarding-fee"
         onLogin={mockOnLogin}
         onCancel={mockOnCancel}
         onSwitch={mockOnSwitch}
@@ -4673,9 +4675,9 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
-  // The request ended without a prompt (the password step of the kept session): autoLogin, given as well, opens none on
-  // the later return to the login card either.
-  it('opens no prompt with the request and autoLogin after the password step and its Back', async () => {
+  // The request ended without a prompt (the password step of the kept session): loginReturn, given as well, opens none
+  // on the later return to the login card either.
+  it('opens no prompt with the request and loginReturn after the password step and its Back', async () => {
     FeatureFlags.passwordWallet = true;
     mockRestore.mockResolvedValue(lockedSession());
     mockSeedState.mockResolvedValue({ seedProtection: 'password' });
@@ -4685,7 +4687,7 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
         rootRef={createRef<HTMLDivElement>()}
         wallet={'Passkey' as never}
         isConnect={false}
-        autoLogin
+        loginReturn="/partner/onboarding-fee"
         onLogin={mockOnLogin}
         onCancel={mockOnCancel}
         onSwitch={mockOnSwitch}

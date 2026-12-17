@@ -1,18 +1,18 @@
 import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
 
 // The one-time hand-off of the Passkey tile of /login to the wallet (product owner order of 2026-12-17; switch
-// `walletPasskeyTilePrompt`), when no page asked for the sign-in (with a target of LOGIN_RETURN_PATHS the tile signs in
-// on /login itself, autoLogin of ConnectPasskey): that click is the choice of the passkey sign-in, so /wallet opens the passkey prompt
-// itself instead of waiting for Log in on its login card. It travels in the history state of the navigation, never in
-// the URL, so no link of another site, no bookmark and no typed /wallet can open a passkey prompt. ConnectPasskey reads
-// it once when it mounts on /wallet and takes it out of the history entry in the same commit, before any prompt can
-// start. A reload, Back or Forward after that finds no request. One that comes earlier, while the wallet screen is
-// still loading (its code, the session), keeps the request in the history entry; the prompt then opens once after it,
-// since none had opened before.
+// `walletPasskeyTilePrompt`), when no page holds a fresh sign-in target (with a fresh target of LOGIN_RETURN_PATHS the
+// tile signs in on /login itself, loginReturn of ConnectPasskey; an expired target hands off as without one): that
+// click is the choice of the passkey sign-in, so /wallet opens the passkey prompt itself instead of waiting for Log in
+// on its login card. It travels in the history state of the navigation, never in the URL, so no link of another site,
+// no bookmark and no typed /wallet can open a passkey prompt. ConnectPasskey reads it once when it mounts on /wallet
+// and takes it out of the history entry in the same commit, before any prompt can start. A reload, Back or Forward
+// after that finds no request. One that comes earlier, while the wallet screen is still loading (its code, the
+// session), keeps the request in the history entry; the prompt then opens once after it, since none had opened before.
 export const PASSKEY_LOGIN_START = { passkeyLogin: true } as const;
 
-// Whether a history state is the hand-off of the Passkey tile: its flag `passkeyLogin` is exactly true. Other keys of the
-// state are ignored.
+// Whether a history state is the hand-off of the Passkey tile: its flag `passkeyLogin` is exactly true. Other keys of
+// the state are ignored.
 export function asksPasskeyLogin(state: unknown): boolean {
   return state != null && typeof state === 'object' && (state as { passkeyLogin?: unknown }).passkeyLogin === true;
 }

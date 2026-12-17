@@ -16,9 +16,10 @@ nicht angeboten wird). Lehnst du die Abfrage ab, erscheint die Auswahl **Do you 
 öffnet sich in keinem dieser Fälle von selbst, auch nicht nach dem Neuladen oder mit **Zurück** und **Vorwärts** im
 Browser, sobald die Wallet-Seite geladen war. Ohne den Schalter, und über `/wallet`, die Wallet-Kachel der Startseite,
 den Menüpunkt Wallet oder **DFX Bitcoin Wallet** der Wallet-Auswahl, zeigt die Wallet ihre Anmeldekarte mit **Log in**.
-Hat dich eine Seite von DFX zur Anmeldung geschickt (heute nur `/partner/onboarding-fee`), meldet dich **Passkey**
-direkt in `/login` an, mit oder ohne den Schalter: Die Passkey-Abfrage öffnet sich dort sofort, und nach der Anmeldung
-kehrst du zu dieser Seite zurück.
+Hat dich eine Seite von DFX vor höchstens 30 Minuten zur Anmeldung geschickt (heute nur `/partner/onboarding-fee`) und
+ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt, meldet dich **Passkey** direkt in `/login` an, mit oder
+ohne den Schalter: Die Passkey-Abfrage öffnet sich dort sofort, und nach der Anmeldung kehrst du zu dieser Seite
+zurück. Ist das Ziel abgelaufen, verhält sich **Passkey** wie ohne Ziel.
 
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in

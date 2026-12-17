@@ -1124,10 +1124,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-login.spec.ts`: dismissed prompt.**
   The first `credentials.get` rejects with `NotAllowedError` and later calls succeed; a green run does not prove a real dismissal.
 - **`e2e/passkey-login.spec.ts`, "the Passkey tile of /login", and `e2e/login-wallets.spec.ts`: the prompt the tile opens.**
-  With the switch `walletPasskeyTilePrompt` the Passkey tile of `/login`, without a sign-in target, has `/wallet` open
-  the passkey prompt without a click on Log in (product owner order of 2026-12-17); with a target it signs in on
-  `/login` itself (`e2e/partner-onboarding-fee-login-return.spec.ts`, #2183). These cases run with the test switch set `test.json`, where it is
-  on; its position off is covered by `src/__tests__/home-screen.test.tsx` and the full-stack case named below. They
+  With the switch `walletPasskeyTilePrompt` the Passkey tile of `/login`, without a fresh sign-in target (also with an
+  expired one), has `/wallet` open the passkey prompt without a click on Log in (product owner order of 2026-12-17);
+  with a fresh target it signs in on `/login` itself (`e2e/partner-onboarding-fee-login-return.spec.ts`, #2183,
+  #2189). These cases run with the test switch set `test.json`, where it is on; its position off is covered by
+  `src/__tests__/home-screen.test.tsx` and the full-stack case named below. They
   answer `credentials.get` with the in-page authenticator of the shots (or hold it open, or reject it once), count its
   calls in `sessionStorage` across a reload, and note every login card a `MutationObserver` sees added. A green run
   proves that the click opens exactly one prompt without a Log in, that no login card is added between the click and
@@ -1140,7 +1141,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   wallet-api, in the position of the test switch set and once with the switch off by
   `window.__dfxWalletPasskeyTilePromptOff`; they prove no user activation either. In the unit tests
   (`src/__tests__/connect-passkey.test.tsx`) the request reaches the screen as a replaced router state, also together
-  with `autoLogin`, which the app never passes on `/wallet`.
+  with `loginReturn`, which the app never passes on `/wallet`.
 - **`e2e/passkey-login.spec.ts`: unknown credential.**
   The wallet-api `authenticate/finish` route (matched by suffix under `/v1/wallet/**`) returns 400 with `Unknown credential`; a green run does not prove the real wallet-api returns that response.
 - **`e2e/passkey-login.spec.ts`: registration failure.**

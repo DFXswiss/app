@@ -335,22 +335,23 @@ with the switch off has it; and `window.__dfxWalletPasskeyTilePromptOff` (`passk
   "Create a new wallet" under it; the button opens the existing welcome step and has no route and no backend request
   of its own, and `src/__tests__/connect-passkey.test.tsx` tests both positions.
 - `walletPasskeyTilePrompt` (product owner order of 2026-12-17): when it is on, a click on the Passkey tile of `/login`
-  without a sign-in target of `LOGIN_RETURN_PATHS` hands `/wallet` a one-time request in the history state, never in the URL, and the wallet opens the passkey prompt
-  itself where its login card would show, behind it the preparing view with Cancel (`handleNext` of
-  `src/screens/home.screen.tsx`, `src/components/home/wallet/passkey-login-start.ts`). The wallet reads the request
-  once and takes it out of the history entry before a prompt can start; every other view of the sign-in (an open or
-  restored wallet, the password step, an e-mail account of this tab, the offline view, another tab, the platform views)
-  ends it without a prompt. A reload, Back or Forward before the wallet screen mounted (its code or the session still
-  loading) keeps the request, and the prompt then opens once after it. When the switch is off, the tile is a plain link
-  to `/wallet` as before: the login card with Log in. With a sign-in target of `LOGIN_RETURN_PATHS` the tile signs in
-  on `/login` itself with its prompt at once (`autoLogin`, #2183), in either position of this switch. The two automatic
-  starts of `connect-passkey.tsx` exclude each other: the request is read on `/wallet` only, `autoLogin` comes only
-  outside the wallet pages, and `autoLogin` stays off while a request was read. It has no route, menu entry or backend
-  request of its own; the home Wallet tile, the menu entry Wallet and the DFX Wallet tile of the wallet selection never
-  carry the request. `src/__tests__/home-screen.test.tsx` and
-  `src/__tests__/passkey-login-start.test.ts` test both positions, `src/__tests__/connect-passkey.test.tsx` the wallet's
-  side of the request, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs the tile in the position of the test
-  switch set and off (with `window.__dfxWalletPasskeyTilePromptOff`).
+  without a fresh sign-in target of `LOGIN_RETURN_PATHS` (also with an expired one) hands `/wallet` a one-time request
+  in the history state, never in the URL, and the wallet opens the passkey prompt itself where its login card would
+  show, behind it the preparing view with Cancel (`handleNext` of `src/screens/home.screen.tsx`,
+  `src/components/home/wallet/passkey-login-start.ts`). The wallet reads the request once and takes it out of the
+  history entry before a prompt can start; every other view of the sign-in (an open or restored wallet, the password
+  step, an e-mail account of this tab, the offline view, another tab, the platform views) ends it without a prompt. A
+  reload, Back or Forward before the wallet screen mounted (its code or the session still loading) keeps the request,
+  and the prompt then opens once after it. When the switch is off, the tile is a plain link to `/wallet` as before:
+  the login card with Log in. With a fresh sign-in target of `LOGIN_RETURN_PATHS` (at most 30 minutes old, not
+  consumed or replaced) the tile signs in on `/login` itself with its prompt at once (`loginReturn`, #2183, #2189), in
+  either position of this switch. The two automatic starts of `connect-passkey.tsx` exclude each other: the request is
+  read on `/wallet` only, `loginReturn` comes only outside the wallet pages, and its start stays off while a request
+  was read. It has no route, menu entry or backend request of its own; the home Wallet tile, the menu entry Wallet and
+  the DFX Wallet tile of the wallet selection never carry the request. `src/__tests__/home-screen.test.tsx` and
+  `src/__tests__/passkey-login-start.test.ts` test both positions, `src/__tests__/connect-passkey.test.tsx` the
+  wallet's side of the request, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs the tile in the position of
+  the test switch set and off (with `window.__dfxWalletPasskeyTilePromptOff`).
 - `debugQuery`: when it is off, the route `/support/debug` answers 404 like an unknown path (`featureRoute` in
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
@@ -2030,10 +2031,11 @@ passkey tile of `/login`), since the wallet never returns there. A `/wallet` lin
 still opens the wallet, and its "Back to DFX" keeps the partner's return of that visit, so `/` then shows the way
 back to the partner. One exit follows a sign-in the main app asked for (owner order of 2026-12-17): when a page of
 `LOGIN_RETURN_PATHS` (`src/util/login-return.ts`, today only `/partner/onboarding-fee`) sent a signed-out visitor to
-`/login` and its Passkey tile opened the wallet there (`loginReturn` of `passkey-desk.tsx`), the open wallet signs in
-to DFX and the tab returns to that page; the target is a constant of that list, kept for this tab only and for at most
-30 minutes. The wallet opened on its own pages (`/wallet`) never takes this exit, also while a target waits. A new
-exit into the main app needs the owner's decision.
+`/login` and its Passkey tile opened the wallet there (`returnTo` of `passkey-desk.tsx`, handed down by the screen;
+the wallet imports nothing of the target), the open wallet signs in to DFX and the tab returns to that page; the
+target is a constant of that list, kept for this tab only and for at most 30 minutes. The wallet opened on its own
+pages (`/wallet`) never takes this exit, also while a target waits. A new exit into the main app needs the owner's
+decision.
 
 The buy and sell forms on `/wallet/buy` and `/wallet/sell` are the app's own forms (`src/screens/buy.screen.tsx`,
 `src/screens/sell.screen.tsx`, framed through `src/components/home/wallet-trade.tsx`), outside the wallet folder this

@@ -249,7 +249,7 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 export default function ConnectPasskey(
   props: ConnectProps & { invitation?: boolean; invite?: string; trade?: WalletTradeSlot },
 ): JSX.Element {
-  const { onCancel, scrollRef, invitation, invite, trade, autoLogin } = props;
+  const { onCancel, scrollRef, invitation, invite, trade, loginReturn } = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
@@ -275,19 +275,19 @@ export default function ConnectPasskey(
   useEffect(() => {
     if (paymentTxid !== undefined && paymentTxid !== txid) setPaymentTxid(undefined);
   }, [paymentTxid, txid]);
-  // The Passkey tile of /login asked for the passkey sign-in (passkey-login-start.ts, switch walletPasskeyTilePrompt).
-  // Read once when this screen mounts, on /wallet only, and taken out of the history entry by the effect of its first
-  // render, as the payment hand-off above. That render still waits for the platform check, so the request is gone before
-  // any prompt can start: a later reload, Back or Forward and every new start of this screen (Cancel) find none. Where
-  // the login card would show, the prompt opens instead (loginCardStart below). With an e-mail account of this tab
-  // there is no prompt: its e-mail step shows when wallet-api offers the e-mail sign-in (owner decision of 2026-12-15),
-  // otherwise the login card.
-  // This screen has a second automatic start, `autoLogin` (below, before the open wallet): the Passkey tile of /login
-  // for a page that asked for a sign-in, on /login itself. The two stay apart because they end differently: this
-  // request ends at the first settled view that is not the login card, while `autoLogin` waits through such views (an
-  // e-mail step until the visitor leaves it for the passkey). They exclude each other: this request is read on /wallet
-  // only, `autoLogin` comes only outside the wallet pages (home.screen.tsx), and `autoLogin` stays off while this request
-  // was read, so at most one prompt opens by itself.
+  // The Passkey tile of /login asked for the passkey sign-in (passkey-login-start.ts, switch
+  // walletPasskeyTilePrompt). Read once when this screen mounts, on /wallet only, and taken out of the history entry by
+  // the effect of its first render, as the payment hand-off above. That render still waits for the platform check, so
+  // the request is gone before any prompt can start: a later reload, Back or Forward and every new start of this
+  // screen (Cancel) find none. Where the login card would show, the prompt opens instead (loginCardStart below). With
+  // an e-mail account of this tab there is no prompt: its e-mail step shows when wallet-api offers the e-mail sign-in
+  // (owner decision of 2026-12-15), otherwise the login card.
+  // This screen has a second automatic start, `loginReturn` (autoLoginRef below, before the open wallet): the Passkey
+  // tile of /login for a fresh target of a page that asked for a sign-in, on /login itself. The two stay apart because
+  // they end differently: this request ends at the first settled view that is not the login card, while
+  // `loginReturn` waits through such views (an e-mail step until the visitor leaves it for the passkey). They exclude
+  // each other: this request is read on /wallet only, `loginReturn` comes only outside the wallet pages
+  // (home.screen.tsx), and its start stays off while this request was read, so at most one prompt opens by itself.
   const loginStartAsked = useRef(location.pathname === WALLET_ROOT && asksPasskeyLogin(location.state));
   const [loginStart, setLoginStart] = useState(() => loginStartAsked.current && lastEmailAccountOfTab() === undefined);
   useEffect(() => {
@@ -1143,16 +1143,17 @@ export default function ConnectPasskey(
     );
   }
 
-  // `autoLogin`: the visitor chose Passkey on /login for a page that asked for a sign-in (LOGIN_RETURN_PATHS). That click
-  // is the choice of this login, so the passkey prompt opens at once, once, as Log in would: no login card and no second
-  // click. Only when the login card itself would show (the check of a kept session is over, the platform is ready, no
-  // e-mail account of this tab and no offline view wait); every other view stays as it is. An e-mail account of this tab
-  // opens with its e-mail step, never with a passkey (owner decision of 2026-12-15): the prompt waits until the person
-  // leaves that step for the passkey, also while wallet-api's answer on the e-mail sign-in is still out. A dismissed or
-  // failed prompt ends on its usual card, whose buttons start it again.
-  // It is the second automatic start of this screen beside the request of the Passkey tile on /wallet (loginStart, see
-  // there why both stay); it stays off when that request was read, so the two never both open a prompt.
-  const autoLoginRef = useRef(autoLogin === true && !loginStartAsked.current);
+  // `loginReturn` (the page, handed down by the screen): the visitor chose Passkey on /login for a page that asked
+  // for a sign-in (LOGIN_RETURN_PATHS). That click is the choice of this login, so the passkey prompt opens at once,
+  // once, as Log in would: no login card and no second click. Only when the login card itself would show (the check
+  // of a kept session is over, the platform is ready, no e-mail account of this tab and no offline view wait); every
+  // other view stays as it is. An e-mail account of this tab opens with its e-mail step, never with a passkey (owner
+  // decision of 2026-12-15): the prompt waits until the person leaves that step for the passkey, also while
+  // wallet-api's answer on the e-mail sign-in is still out. A dismissed or failed prompt ends on its usual card, whose
+  // buttons start it again.
+  // It is the second automatic start of this screen beside the request of the Passkey tile on /wallet (loginStart,
+  // see there why both stay); it stays off when that request was read, so the two never both open a prompt.
+  const autoLoginRef = useRef(loginReturn !== undefined && !loginStartAsked.current);
   useEffect(() => {
     if (!autoLoginRef.current || open || busy || restoring || passwordBusy || view !== 'idle') return;
     if (passkeyPlatformView(report) !== 'ready' || offlineDisplay) return;
@@ -1201,7 +1202,7 @@ export default function ConnectPasskey(
           send={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeySend}
           scrollRef={scrollRef}
           invitation={invitation}
-          loginReturn={autoLogin === true && !onWalletPage}
+          returnTo={onWalletPage ? undefined : loginReturn}
           trade={trade}
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}
