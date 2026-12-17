@@ -46,12 +46,12 @@ describe('getKycErrorFromMessage', () => {
 
 describe('getApiErrorCode', () => {
   it('reads the code of an API error', () => {
-    expect(getApiErrorCode({ statusCode: 409, message: 'x', code: 'TransactionRequestAlreadyConfirmed' })).toBe(
-      'TransactionRequestAlreadyConfirmed',
+    expect(getApiErrorCode({ statusCode: 409, message: 'x', code: 'TRANSACTION_REQUEST_ALREADY_CONFIRMED' })).toBe(
+      'TRANSACTION_REQUEST_ALREADY_CONFIRMED',
     );
   });
 
-  it.each([undefined, null, 'IdentDataIncomplete', 42, {}, { code: 7 }, { message: 'IdentDataIncomplete' }])(
+  it.each([undefined, null, 'IDENT_DATA_INCOMPLETE', 42, {}, { code: 7 }, { message: 'IDENT_DATA_INCOMPLETE' }])(
     'reads no code from %p',
     (error) => {
       expect(getApiErrorCode(error)).toBeUndefined();
@@ -61,8 +61,8 @@ describe('getApiErrorCode', () => {
 
 describe('hasApiErrorCode', () => {
   it('is true only for the code itself', () => {
-    expect(hasApiErrorCode({ code: 'IdentDataIncomplete' }, ApiErrorCode.IDENT_DATA_INCOMPLETE)).toBe(true);
-    expect(hasApiErrorCode({ code: 'PaymentLinkNotAssigned' }, ApiErrorCode.IDENT_DATA_INCOMPLETE)).toBe(false);
+    expect(hasApiErrorCode({ code: 'IDENT_DATA_INCOMPLETE' }, ApiErrorCode.IDENT_DATA_INCOMPLETE)).toBe(true);
+    expect(hasApiErrorCode({ code: 'PAYMENT_LINK_NOT_ASSIGNED' }, ApiErrorCode.IDENT_DATA_INCOMPLETE)).toBe(false);
   });
 
   it('is false for an error that only carries the old message', () => {
@@ -82,9 +82,9 @@ describe('hasApiErrorCode', () => {
 
   it('names the codes the API sends', () => {
     expect(Object.values(ApiErrorCode)).toEqual([
-      'IdentDataIncomplete',
-      'TransactionRequestAlreadyConfirmed',
-      'PaymentLinkNotAssigned',
+      'IDENT_DATA_INCOMPLETE',
+      'TRANSACTION_REQUEST_ALREADY_CONFIRMED',
+      'PAYMENT_LINK_NOT_ASSIGNED',
     ]);
   });
 });
@@ -109,7 +109,7 @@ describe('getKycErrorFromApiError', () => {
 
   it.each([
     [{ statusCode: 400, message: 'KycRequired' }],
-    [{ statusCode: 400, message: 'KycRequired', code: 'IdentDataIncomplete' }],
+    [{ statusCode: 400, message: 'KycRequired', code: 'IDENT_DATA_INCOMPLETE' }],
     [{ statusCode: 400, message: 'x', code: 'IbanCurrencyMismatch' }],
     [{ statusCode: 400, message: 'x', code: 'AmountTooLow' }],
     [{ statusCode: 400, message: 'x', code: 'PersonalIbanCurrencyNotSupported' }],

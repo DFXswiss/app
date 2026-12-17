@@ -43,11 +43,11 @@ describe('useOrder: rejection of the payment info', () => {
 
   beforeEach(() => mockNavigate.mockClear());
 
-  it('opens the profile for the code IdentDataIncomplete', async () => {
+  it('opens the profile for the code IDENT_DATA_INCOMPLETE', async () => {
     const result = await fetchRejectedWith({
       statusCode: 400,
       message: 'Ident data incomplete',
-      code: 'IdentDataIncomplete',
+      code: 'IDENT_DATA_INCOMPLETE',
     });
 
     expect(mockNavigate).toHaveBeenCalledWith('/profile');

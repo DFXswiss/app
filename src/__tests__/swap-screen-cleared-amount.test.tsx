@@ -895,7 +895,7 @@ describe('SwapScreen', () => {
     mockReceiveFor.mockRejectedValue({
       statusCode: 400,
       message: 'Ident data incomplete',
-      code: 'IdentDataIncomplete',
+      code: 'IDENT_DATA_INCOMPLETE',
     });
     render(<SwapScreen />);
     await flushQuote();

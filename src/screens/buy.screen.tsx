@@ -1067,9 +1067,9 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
         ) {
           return;
         }
-        // Backend returns 409 with the code TransactionRequestAlreadyConfirmed when already confirmed (e.g. client missed
-        // the first response). The same status without that code is used for deactivated quotes and must not look like
-        // success.
+        // Backend returns 409 with the code TRANSACTION_REQUEST_ALREADY_CONFIRMED when already confirmed (e.g. client
+        // missed the first response). The same status without that code is used for deactivated quotes and must not
+        // look like success.
         if (hasApiErrorCode(error, ApiErrorCode.TRANSACTION_REQUEST_ALREADY_CONFIRMED)) {
           setCompletedPaymentInfo({
             info: confirmingPaymentInfo,

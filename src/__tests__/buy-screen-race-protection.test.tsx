@@ -1445,7 +1445,7 @@ describe('BuyScreen cleared amount protection', () => {
     mockConfirmFor.mockRejectedValue({
       statusCode: 409,
       message: 'Transaction request is already confirmed',
-      code: 'TransactionRequestAlreadyConfirmed',
+      code: 'TRANSACTION_REQUEST_ALREADY_CONFIRMED',
     });
     render(<BuyScreen />);
     await settle(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());

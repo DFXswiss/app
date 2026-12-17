@@ -485,7 +485,7 @@ describe('PaymentLinkProvider', () => {
       await renderWithPayRequest({
         statusCode: 400,
         message: 'Payment link not assigned',
-        code: 'PaymentLinkNotAssigned',
+        code: 'PAYMENT_LINK_NOT_ASSIGNED',
       });
 
       expect(mockNavigate).toHaveBeenCalledWith('/pl/assign');
@@ -1536,7 +1536,7 @@ describe('PaymentLinkProvider', () => {
       externalId: 'ext-1',
       statusCode: 400,
       message: 'Payment link not assigned',
-      code: 'PaymentLinkNotAssigned',
+      code: 'PAYMENT_LINK_NOT_ASSIGNED',
     });
     mockAssignPaymentLink.mockResolvedValue(undefined);
     const calls = mockFetchJson.mock.calls.length;
@@ -1556,7 +1556,7 @@ describe('PaymentLinkProvider', () => {
       id: 'pl_blank2',
       statusCode: 400,
       message: 'Payment link not assigned',
-      code: 'PaymentLinkNotAssigned',
+      code: 'PAYMENT_LINK_NOT_ASSIGNED',
     });
     mockAssignPaymentLink.mockResolvedValue(undefined);
 
@@ -1577,7 +1577,7 @@ describe('PaymentLinkProvider', () => {
       externalId: null,
       statusCode: 400,
       message: 'Payment link not assigned',
-      code: 'PaymentLinkNotAssigned',
+      code: 'PAYMENT_LINK_NOT_ASSIGNED',
     });
     mockAssignPaymentLink.mockResolvedValue(undefined);
     const calls = mockFetchJson.mock.calls.length;
@@ -1597,7 +1597,7 @@ describe('PaymentLinkProvider', () => {
       id: 'pl_blank4',
       statusCode: 400,
       message: 'Payment link not assigned',
-      code: 'PaymentLinkNotAssigned',
+      code: 'PAYMENT_LINK_NOT_ASSIGNED',
     });
     mockAssignPaymentLink.mockRejectedValue({ statusCode: 404, message: 'Payment link not found' });
     const calls = mockFetchJson.mock.calls.length;

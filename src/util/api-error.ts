@@ -1,10 +1,13 @@
 import { TransactionError } from '@dfx.swiss/react';
 
-/** The stable codes the DFX API puts into the `code` field of a rejection; the app branches on them, not on messages. */
+/**
+ * The stable codes the DFX API puts into the `code` field of a rejection; the app branches on them, not on messages.
+ * KYC and trade rejections keep their TransactionError value as code (see getKycErrorFromApiError).
+ */
 export enum ApiErrorCode {
-  IDENT_DATA_INCOMPLETE = 'IdentDataIncomplete',
-  TRANSACTION_REQUEST_ALREADY_CONFIRMED = 'TransactionRequestAlreadyConfirmed',
-  PAYMENT_LINK_NOT_ASSIGNED = 'PaymentLinkNotAssigned',
+  IDENT_DATA_INCOMPLETE = 'IDENT_DATA_INCOMPLETE',
+  TRANSACTION_REQUEST_ALREADY_CONFIRMED = 'TRANSACTION_REQUEST_ALREADY_CONFIRMED',
+  PAYMENT_LINK_NOT_ASSIGNED = 'PAYMENT_LINK_NOT_ASSIGNED',
 }
 
 /** The `code` of an API error or error body, or undefined when it carries none. */
