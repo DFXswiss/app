@@ -2954,7 +2954,7 @@ type ReferralFixture = {
   // The wallet's DFX sign-in (POST /v1/auth) gets no answer, or is refused.
   holdAuth?: boolean;
   failAuth?: boolean;
-  // A Confirm or a new invitation gets no answer, so its button keeps its loading state.
+  // A Confirm or a new invitation gets no answer, so its button stays busy.
   holdConfirm?: boolean;
   holdCreate?: boolean;
 };

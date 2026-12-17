@@ -1,5 +1,4 @@
 import { Referral, Utils, useUser } from '@dfx.swiss/react';
-import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
 import { useSettingsContext } from '../../contexts/settings.context';
@@ -515,7 +514,7 @@ export default function WalletReferral(): JSX.Element {
               disabled={!isValid || list.creating}
               aria-busy={list.creating || undefined}
             >
-              {list.creating ? <StyledLoadingSpinner size={SpinnerSize.SM} /> : r('Create Invitation')}
+              {r('Create Invitation')}
             </button>
           </form>
         </PasskeySheet>
@@ -524,6 +523,8 @@ export default function WalletReferral(): JSX.Element {
   );
 }
 
+// A busy button keeps its label, disabled and aria-busy, like Continue on the send page: a spinner on these buttons is
+// hard to see and leaves the button without a name.
 function PendingRequest({
   request,
   processing,
@@ -553,7 +554,7 @@ function PendingRequest({
           aria-busy={(processing && confirming) || undefined}
           onClick={() => onAct(true)}
         >
-          {processing && confirming ? <StyledLoadingSpinner size={SpinnerSize.SM} /> : a('Confirm')}
+          {a('Confirm')}
         </button>
         <button
           type="button"
@@ -562,7 +563,7 @@ function PendingRequest({
           aria-busy={(processing && !confirming) || undefined}
           onClick={() => onAct(false)}
         >
-          {processing && !confirming ? <StyledLoadingSpinner size={SpinnerSize.SM} /> : a('Reject')}
+          {a('Reject')}
         </button>
       </div>
       {error && (

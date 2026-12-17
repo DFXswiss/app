@@ -3105,13 +3105,13 @@
       "id": "referral-request-busy",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-request-busy",
-      "description": "/wallet/referral while a Confirm waits for the DFX API: its spinner, every request and Create Invitation held (390 px)"
+      "description": "/wallet/referral while a Confirm waits for the DFX API: it keeps its label, every request and Create Invitation held (390 px)"
     },
     {
       "id": "referral-request-busy-desktop",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-request-busy-desktop",
-      "description": "/wallet/referral while a Confirm waits for the DFX API: its spinner, every request and Create Invitation held (desktop)"
+      "description": "/wallet/referral while a Confirm waits for the DFX API: it keeps its label, every request and Create Invitation held (desktop)"
     },
     {
       "id": "referral-copied",
@@ -3153,13 +3153,13 @@
       "id": "referral-invite-busy",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-busy",
-      "description": "The sheet Create Invitation while the DFX API creates the invitation: the button's spinner, the X held (390 px)"
+      "description": "The sheet Create Invitation while the DFX API creates the invitation: the button keeps its label, held with the X (390 px)"
     },
     {
       "id": "referral-invite-busy-desktop",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-busy-desktop",
-      "description": "The sheet Create Invitation while the DFX API creates the invitation: the button's spinner, the X held (desktop)"
+      "description": "The sheet Create Invitation while the DFX API creates the invitation: the button keeps its label, held with the X (desktop)"
     }
   ]
 }

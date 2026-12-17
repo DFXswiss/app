@@ -320,7 +320,10 @@ describe('WalletReferral', () => {
     expect(confirm).toBeDisabled();
     expect(reject).toBeDisabled();
     expect(confirm).toHaveAttribute('aria-busy', 'true');
-    expect(within(confirm).getByTestId('spinner')).toBeInTheDocument();
+    // A busy button keeps its label and its name, without a spinner.
+    expect(confirm).toHaveAccessibleName('Confirm');
+    expect(confirm).toHaveTextContent('Confirm');
+    expect(within(request).queryByTestId('spinner')).not.toBeInTheDocument();
     expect(reject).toHaveTextContent('Reject');
     await act(async () => confirmAnswer.resolve());
     expect(mockGetRecommendations).toHaveBeenCalledTimes(2);
@@ -332,6 +335,10 @@ describe('WalletReferral', () => {
     expect(mockRejectRecommendation).toHaveBeenCalledWith(REQUEST);
     const [confirmNow, rejectNow] = within(again).getAllByRole('button');
     expect(rejectNow).toHaveAttribute('aria-busy', 'true');
+    expect(rejectNow).toBeDisabled();
+    expect(rejectNow).toHaveAccessibleName('Reject');
+    expect(rejectNow).toHaveTextContent('Reject');
+    expect(within(again).queryByTestId('spinner')).not.toBeInTheDocument();
     expect(confirmNow).toHaveTextContent('Confirm');
     await act(async () => rejectAnswer.resolve());
     expect(mockGetRecommendations).toHaveBeenCalledTimes(3);
@@ -566,8 +573,12 @@ describe('WalletReferral', () => {
       mockGetRecommendations.mockResolvedValue([INVITATIONS[0]]);
       await click(within(sheet()).getByRole('button', { name: 'R:Create Invitation' }));
       await waitFor(() => expect(mockCreateRecommendation).toHaveBeenCalledWith({ recommendedAlias: 'Erika Example' }));
-      const busy = within(sheet()).getByRole('button', { name: '' });
+      // The busy button keeps its label and its name, without a spinner.
+      const busy = within(sheet()).getByRole('button', { name: 'R:Create Invitation' });
       expect(busy).toHaveAttribute('aria-busy', 'true');
+      expect(busy).toBeDisabled();
+      expect(busy).toHaveTextContent('R:Create Invitation');
+      expect(within(sheet()).queryByTestId('spinner')).not.toBeInTheDocument();
       expect(within(sheet()).getByRole('button', { name: 'Close' })).toBeDisabled();
 
       await act(async () => answer.resolve(INVITATIONS[0]));
