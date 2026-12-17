@@ -1,6 +1,6 @@
 // The CI workflow table docs/ci-workflows.md matches the workflow files one to one (scripts/checks/ci-workflows.mjs
-// names every rule, the live settings and the measurement method). The first test checks the real repository; the
-// others prove each rule with a table that breaks it.
+// names every rule, the live settings, the sample sizes and the measurement method). The first test checks the real
+// repository; the others prove each rule with a table or a workflow that breaks it.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -11,21 +11,24 @@ import {
   DYNAMIC,
   HEADER,
   MEASUREMENTS,
+  WORKFLOWS,
+  checkEntry,
   checkTable,
+  digestOf,
   formatMean,
   isCanceller,
+  isManualOnly,
   parseTable,
-  renderTriggers,
-  requiredFacts,
+  pushBranches,
 } from './ci-workflows.mjs';
 
 const root = new URL('../../', import.meta.url);
-const WORKFLOWS = new URL('.github/workflows/', root);
+const DIR = new URL('.github/workflows/', root);
 
 function repoFiles() {
   const files = {};
-  for (const name of fs.readdirSync(WORKFLOWS).sort()) {
-    if (/\.ya?ml$/.test(name)) files[name] = parse(fs.readFileSync(new URL(name, WORKFLOWS), 'utf8'));
+  for (const name of fs.readdirSync(DIR).sort()) {
+    if (/\.ya?ml$/.test(name)) files[name] = parse(fs.readFileSync(new URL(name, DIR), 'utf8'));
   }
   return files;
 }
@@ -36,132 +39,157 @@ test('docs/ci-workflows.md matches every workflow file of the repository', () =>
   assert.ok(Object.keys(files).length > 0);
   assert.deepEqual(checkTable(md, files), []);
   for (const file of DISABLED) assert.ok(file in files, `${file} of DISABLED exists`);
+  for (const file of Object.keys(DYNAMIC)) assert.ok(file in MEASUREMENTS, file);
+  for (const [file, { digest }] of Object.entries(WORKFLOWS)) assert.match(digest, /^[0-9a-f]{16}$/, file);
   assert.equal(DEFAULT_BRANCH, 'develop');
 });
 
-// A small repository: a push workflow, a canceller, a disabled deploy, and a GitHub-managed workflow.
+// A small repository: a push workflow, a manual one, two cancellers, a disabled deploy (prd.yml is in DISABLED), and a
+// GitHub-managed workflow.
+const CANCELLER = {
+  on: { push: null, pull_request: { types: ['closed'] } },
+  jobs: { cancel: { if: "github.event_name != 'push' && github.event_name != 'pull_request'" } },
+};
 const FILES = {
   'build.yml': {
-    on: { push: { branches: ['develop'] }, workflow_dispatch: null },
-    jobs: { a: { if: "github.ref == 'refs/heads/develop'" }, b: {} },
+    on: { push: { branches: ['develop'] }, pull_request: { branches: ['main'] }, workflow_dispatch: null },
+    jobs: { a: { if: "github.base_ref == 'main' && github.head_ref == 'staging'" }, b: {} },
   },
-  'cancel.yml': {
-    on: { push: null, pull_request: { types: ['closed'] } },
-    concurrency: { group: 'heavy:x:${{ github.ref_name }}' },
-    jobs: { cancel: { if: "github.event_name != 'push' && github.event_name != 'pull_request'" } },
-  },
+  'hand.yaml': { on: { workflow_dispatch: { inputs: { x: { type: 'string' } } } }, jobs: { a: {} } },
+  'cancel-a.yml': CANCELLER,
+  'cancel-b.yml': CANCELLER,
   'prd.yml': { on: { push: { branches: ['main'] } }, jobs: { d: { if: "github.ref == 'refs/heads/main'" } } },
 };
+const AUTO = {
+  'build.yml': 'push develop; PR staging → main',
+  'hand.yaml': 'manual',
+  'cancel-a.yml': 'push, PR closed',
+  'cancel-b.yml': 'push, PR closed',
+  'prd.yml': 'disabled (push main)',
+};
 const OPTS = {
-  measurements: { 'build.yml': { mean: 59.5, n: 3 }, 'prd.yml': { mean: 3600, n: 1 }, 'dynamic/q': { mean: 1, n: 2 } },
-  dynamic: { 'dynamic/q': 'GitHub-managed, no YAML' },
+  measurements: {
+    'build.yml': { mean: 59.5, n: 3 },
+    'hand.yaml': { mean: 0.4, n: 1 },
+    'prd.yml': { mean: 3600, n: 1 },
+    'dynamic/q': { mean: 1, n: 2 },
+  },
+  dynamic: { 'dynamic/q': { name: 'Q (GitHub-managed)', auto: 'PR' } },
+  workflows: Object.fromEntries(Object.entries(AUTO).map(([f, auto]) => [f, { auto, digest: digestOf(FILES[f]) }])),
 };
 const ROW = {
-  build:
-    '| [`build.yml`](../.github/workflows/build.yml) | `push: develop`<br>`workflow_dispatch` | on `develop` | 01:00 | 3 |',
+  build: '| [Build](../.github/workflows/build.yml) | push develop; PR staging → main | 01:00 |',
+  hand: '| [Hand](../.github/workflows/hand.yaml) | manual | 00:00 |',
   cancel:
-    '| [`cancel.yml`](../.github/workflows/cancel.yml) | `push: all branches`<br>`pull_request [closed] into all branches` | never: job always skipped; cancels `heavy:x:<branch>` | skipped | 0 |',
-  prd: '| [`prd.yml`](../.github/workflows/prd.yml) | `push: main` | never: disabled on GitHub (`main`) | 60:00 | 1 |',
-  dyn: '| `dynamic/q` | `GitHub-managed, no YAML` | pull request refs | 00:01 | 2 |',
+    '| Cancel: [a](../.github/workflows/cancel-a.yml), [b](../.github/workflows/cancel-b.yml) | push, PR closed | skipped |',
+  prd: '| [PRD](../.github/workflows/prd.yml) | disabled (push main) | 60:00 |',
+  dyn: '| Q (GitHub-managed) | PR | 00:01 |',
 };
-const table = (rows) => [
-  '# CI workflows',
-  '',
-  `| ${HEADER.join(' | ')} |`,
-  '| --- | --- | --- | --- | --- |',
-  ...rows,
-  '',
-];
-const md = (rows = Object.values(ROW)) => table(rows).join('\n');
-const check = (text, files = FILES) => checkTable(text, files, OPTS);
+const md = (rows = Object.values(ROW)) => [`| ${HEADER.join(' | ')} |`, '| --- | --- | --- |', ...rows, ''].join('\n');
+const others = (name) =>
+  Object.entries(ROW)
+    .filter(([k]) => k !== name)
+    .map(([, r]) => r);
+const replaced = (name, from, to) => md([ROW[name].replace(from, to), ...others(name)]);
+const check = (text, files = FILES, opts = OPTS) => checkTable(text, files, opts);
 const has = (errors, part) =>
   assert.ok(
     errors.some((e) => e.includes(part)),
     `${part} in ${JSON.stringify(errors)}`,
   );
 
-test('a correct table passes', () => {
+test('a correct table passes, also without the closing pipe', () => {
   assert.deepEqual(check(md()), []);
+  assert.deepEqual(check(replaced('dyn', '00:01 |', '00:01')), []);
 });
 
-test('a workflow file without a row fails', () => {
-  has(check(md([ROW.cancel, ROW.prd, ROW.dyn])), 'missing row for build.yml');
+test('a workflow file in no row fails, also one of a combined row', () => {
+  has(check(md(others('build'))), 'missing row for build.yml');
+  has(check(replaced('cancel', ', [b](../.github/workflows/cancel-b.yml)', '')), 'missing row for cancel-b.yml');
 });
 
-test('a row without a workflow file fails', () => {
-  const extra = ROW.build.replaceAll('build.yml', 'gone.yml');
-  has(check(md([...Object.values(ROW), extra])), 'gone.yml is no file under .github/workflows');
+test('a link to no workflow file, or a row that links nothing and is no GitHub-managed workflow, fails', () => {
+  has(check(md([...Object.values(ROW), ROW.build.replaceAll('build.yml', 'gone.yml')])), 'gone.yml is no file');
+  has(check(replaced('build', '../.github/workflows/build.yml', 'build.yml')), 'link build.yml is not');
+  has(check(replaced('build', '.github/workflows/build.yml', '.github/workflows/build.json')), 'is not');
+  has(check(replaced('dyn', 'Q (GitHub-managed)', 'Old')), '"Old" links no workflow file');
+  has(check(md(others('dyn'))), 'missing row for dynamic/q');
 });
 
-test('a second row of the same file fails', () => {
-  has(check(md([...Object.values(ROW), ROW.build])), 'duplicate row for build.yml');
+test('a file in two rows fails', () => {
+  has(check(md([...Object.values(ROW), ROW.build])), 'build.yml is in two rows');
+  has(check(md([...Object.values(ROW), ROW.dyn])), 'dynamic/q is in two rows');
 });
 
-test('a GitHub-managed row must be listed, and a listed one must have a row', () => {
-  has(check(md([...Object.values(ROW), ROW.dyn.replaceAll('dynamic/q', 'dynamic/old')])), 'dynamic/old is no GitHub');
-  has(check(md([ROW.build, ROW.cancel, ROW.prd])), 'missing row for dynamic/q');
+test('an "Automatic on" cell that is not the text of each linked file fails', () => {
+  has(check(replaced('build', 'push develop; PR', 'push develop, PR')), '"Automatic on" of build.yml must be');
+  has(check(replaced('dyn', '| PR |', '| push |')), '"Automatic on" of dynamic/q must be');
+  const workflows = { ...OPTS.workflows, 'cancel-b.yml': { ...OPTS.workflows['cancel-b.yml'], auto: 'push' } };
+  has(check(md(), FILES, { ...OPTS, workflows }), '"Automatic on" of cancel-b.yml must be: push');
 });
 
-test('a link whose text and target differ, or a workflow cell without a link, fails', () => {
-  has(check(md([ROW.build.replace('workflows/build.yml', 'workflows/other.yml'), ROW.cancel])), 'link target');
-  has(check(md([ROW.build.replace('[`build.yml`](../.github/workflows/build.yml)', 'build.yml')])), 'workflow cell');
+test('a workflow file without a WORKFLOWS entry, or an entry without a file, fails', () => {
+  const { 'hand.yaml': _, ...rest } = OPTS.workflows;
+  has(check(md(), FILES, { ...OPTS, workflows: rest }), 'WORKFLOWS has no entry for hand.yaml');
+  const extra = { ...OPTS.workflows, 'gone.yml': { auto: 'manual', digest: '' } };
+  has(check(md(), FILES, { ...OPTS, workflows: extra }), 'WORKFLOWS entry gone.yml has no file');
 });
 
-test('trigger drift fails: a changed branch, a missing or an extra trigger', () => {
-  has(check(md([ROW.build.replace('push: develop', 'push: main'), ROW.cancel, ROW.prd, ROW.dyn])), 'drifted');
-  has(check(md([ROW.build.replace('<br>`workflow_dispatch`', ''), ROW.cancel, ROW.prd, ROW.dyn])), 'drifted');
-  const files = { ...FILES, 'build.yml': { ...FILES['build.yml'], on: { push: { branches: ['develop', 'main'] } } } };
-  has(check(md(), files), 'triggers of build.yml drifted');
-  has(check(md([ROW.build, ROW.cancel, ROW.prd, ROW.dyn.replace('no YAML', 'YAML')])), 'triggers of dynamic/q');
+test('changed startup logic (trigger, branch, path, cron, input or job condition) fails', () => {
+  const drift = (doc) => check(md(), { ...FILES, 'build.yml': doc });
+  const build = FILES['build.yml'];
+  has(drift({ ...build, on: { ...build.on, push: { branches: ['develop', 'x'] } } }), 'build.yml: triggers or job');
+  has(drift({ ...build, on: { ...build.on, push: { branches: ['develop'], paths: ['a'] } } }), 'digest');
+  has(drift({ ...build, on: { ...build.on, schedule: [{ cron: '1 * * * *' }] } }), 'digest');
+  has(drift({ ...build, on: { ...build.on, workflow_dispatch: { inputs: { y: {} } } } }), 'digest');
+  has(drift({ ...build, jobs: { ...build.jobs, b: { if: "github.ref == 'refs/heads/main'" } } }), 'digest');
+  has(drift({ ...build, jobs: { a: build.jobs.a } }), 'digest');
+  has(check(md(), { ...FILES, 'cancel-b.yml': { ...CANCELLER, jobs: { cancel: { if: 'true' } } } }), 'cancel-b.yml');
 });
 
-test('a condition cell without a fact of the job conditions fails', () => {
-  has(check(md([ROW.build.replace('on `develop`', 'always'), ROW.cancel, ROW.prd, ROW.dyn])), '"develop"');
-  has(check(md([ROW.build, ROW.cancel, ROW.prd.replace('disabled on GitHub', 'off'), ROW.dyn])), 'disabled on GitHub');
-  has(check(md([ROW.build, ROW.cancel.replace('heavy:x:', 'x'), ROW.prd, ROW.dyn])), '"heavy:x:"');
+test('an "Automatic on" text that contradicts the YAML fails', () => {
+  const entry = (auto, file = 'build.yml') => checkEntry(file, FILES[file], { auto, digest: digestOf(FILES[file]) });
+  assert.deepEqual(entry(AUTO['build.yml']), []);
+  has(entry('push; PR staging → main'), 'must name the push branch "develop"');
+  has(entry('disabled (push develop)'), 'disabled on GitHub');
+  has(entry('push main', 'prd.yml'), 'disabled on GitHub');
+  has(entry('manual'), 'starts only by hand');
+  has(entry('by hand', 'hand.yaml'), 'starts only by hand');
 });
 
-test('a canceller shows skipped | 0, and has no measurement', () => {
-  has(check(md([ROW.build, ROW.cancel.replace('skipped | 0', '00:01 | 1'), ROW.prd, ROW.dyn])), 'only skipped jobs');
-  const opts = { ...OPTS, measurements: { ...OPTS.measurements, 'cancel.yml': { mean: 1, n: 1 } } };
-  assert.ok(checkTable(md(), FILES, opts).some((e) => e.includes('cancel.yml, whose jobs only skip')));
+test('a canceller shows skipped and has no measurement; every other file shows its measured mean', () => {
+  has(check(replaced('cancel', '| skipped |', '| 00:01 |')), 'cancel-a.yml has only skipped jobs: skipped');
+  has(check(replaced('build', '01:00', 'skipped')), 'build.yml must show 01:00 as measured, not skipped');
+  has(check(replaced('build', '01:00', '00:59')), 'must show 01:00 as measured');
+  has(check(replaced('build', '01:00', '1:00')), 'must show 01:00 as measured');
+  has(check(replaced('build', '01:00', '01:00 (3)')), 'must show 01:00 as measured');
+  const measurements = { ...OPTS.measurements, 'cancel-a.yml': { mean: 1, n: 1 } };
+  has(check(md(), FILES, { ...OPTS, measurements }), 'cancel-a.yml, whose jobs only skip');
 });
 
-test('an invalid duration or n fails', () => {
-  for (const [mean, n] of [
-    ['1:00', '3'],
-    ['01:60', '3'],
-    ['1m', '3'],
-    ['01:00', '0'],
-    ['01:00', '-3'],
-    ['01:00', '3.5'],
-    ['', '3'],
-    ['skipped', '0'],
+test('a missing, unknown or invalid measurement fails', () => {
+  const { 'build.yml': _, ...rest } = OPTS.measurements;
+  has(check(md(), FILES, { ...OPTS, measurements: rest }), 'no measurement for build.yml');
+  const extra = { ...OPTS.measurements, 'gone.yml': { mean: 1, n: 1 } };
+  has(check(md(), FILES, { ...OPTS, measurements: extra }), 'measurement for gone.yml, which is no workflow');
+  for (const bad of [
+    { mean: 0, n: 1 },
+    { mean: 1, n: 0 },
+    { mean: 1, n: 1.5 },
+    { mean: -1, n: 2 },
   ]) {
-    has(
-      check(md([ROW.build.replace('01:00 | 3', `${mean} | ${n}`), ROW.cancel, ROW.prd, ROW.dyn])),
-      'invalid duration',
-    );
+    const measurements = { ...OPTS.measurements, 'hand.yaml': bad };
+    has(check(md(), FILES, { ...OPTS, measurements }), 'invalid measurement for hand.yaml');
   }
 });
 
-test('a duration or n that differs from the measurement fails', () => {
-  has(check(md([ROW.build.replace('01:00 | 3', '00:59 | 3'), ROW.cancel, ROW.prd, ROW.dyn])), 'must show 01:00 | 3');
-  has(check(md([ROW.build.replace('01:00 | 3', '01:00 | 4'), ROW.cancel, ROW.prd, ROW.dyn])), 'must show 01:00 | 3');
-  const opts = { ...OPTS, measurements: { 'prd.yml': { mean: 3600, n: 1 }, 'dynamic/q': { mean: 1, n: 2 } } };
-  assert.ok(checkTable(md(), FILES, opts).some((e) => e.includes('no measurement for build.yml')));
-  const extra = { ...OPTS, measurements: { ...OPTS.measurements, 'gone.yml': { mean: 1, n: 1 } } };
-  assert.ok(checkTable(md(), FILES, extra).some((e) => e.includes('measurement for gone.yml, which is no workflow')));
-});
-
-test('prose, a wrong header or a row with another number of cells fails', () => {
-  has(check(`${md()}\nSome prose.\n`), 'only one heading and one table');
-  has(check(md().replace('# CI workflows', 'Intro')), 'only one heading and one table');
-  has(check(md().replace('| Mean (mm:ss) |', '| Mean |')), 'table header');
-  has(check('# CI workflows\n'), 'table header');
-  has(check(md([ROW.build.replace(' 3 |', ' 3 | x |'), ROW.cancel, ROW.prd, ROW.dyn])), '6 cells');
-  const open = md().replace(ROW.dyn, ROW.dyn.slice(0, -2));
-  assert.deepEqual(check(open), []);
+test('a heading, prose, a wrong header or a row with another number of cells fails', () => {
+  has(check(`# CI workflows\n\n${md()}`), 'the file holds only the table');
+  has(check(`${md()}\nSome prose.\n`), 'the file holds only the table');
+  has(check(md().replace('| Ø mm:ss |', '| Mean |')), 'table header');
+  has(check(md().replace('| Ø mm:ss |', '| Ø mm:ss | n |')), 'table header');
+  has(check(''), 'table header');
+  has(check(replaced('build', '01:00 |', '01:00 | 3 |')), '4 cells, expected 3');
 });
 
 test('formatMean rounds to the nearest second, half up, as mm:ss', () => {
@@ -172,83 +200,37 @@ test('formatMean rounds to the nearest second, half up, as mm:ss', () => {
   assert.equal(formatMean(6000), '100:00');
 });
 
-test('renderTriggers writes every trigger form and refuses an unknown key', () => {
-  assert.deepEqual(renderTriggers({ on: 'push' }), ['push: all branches']);
-  assert.deepEqual(renderTriggers({ on: ['workflow_dispatch', 'workflow_call'] }), [
-    'workflow_dispatch',
-    'workflow_call',
-  ]);
-  assert.deepEqual(renderTriggers({}), []);
-  assert.deepEqual(
-    renderTriggers({
-      on: {
-        push: { 'branches-ignore': ['main'], paths: ['a/**', 'b'] },
-        pull_request: { types: ['opened'], branches: ['develop'] },
-        pull_request_target: { types: ['closed'] },
-        issue_comment: { types: ['created'] },
-        workflow_run: { workflows: ['PR CI'], types: ['completed'] },
-        schedule: [{ cron: '1 * * * *' }, { cron: '2 * * * *' }],
-        workflow_dispatch: { inputs: { pr: { type: 'string' } } },
-      },
-    }),
-    [
-      'push: all branches except main; paths: a/**, b',
-      'pull_request [opened] into develop',
-      'pull_request_target [closed]',
-      'issue_comment [created] from develop',
-      'workflow_run [completed] of PR CI from develop',
-      'schedule 1 * * * * from develop',
-      'schedule 2 * * * * from develop',
-      'workflow_dispatch',
-    ],
-  );
-  assert.deepEqual(renderTriggers({ on: { schedule: [{ cron: '0 0 * * *' }] } }, 'main'), [
-    'schedule 0 0 * * * from main',
-  ]);
-  assert.throws(() => renderTriggers({ on: { push: { tags: ['v*'] } } }), /unsupported trigger key tags/);
+test('digestOf covers on and every job condition, and nothing else', () => {
+  const doc = { name: 'x', on: { push: { branches: ['a'] } }, jobs: { j: { if: 'x', steps: [1] } } };
+  assert.match(digestOf(doc), /^[0-9a-f]{16}$/);
+  assert.equal(digestOf(doc), digestOf({ ...doc, name: 'y', jobs: { j: { if: 'x', steps: [2] } } }));
+  assert.equal(digestOf({ on: { b: 1, a: 2 } }), digestOf({ on: { a: 2, b: 1 } }));
+  assert.notEqual(digestOf(doc), digestOf({ ...doc, jobs: { j: {} } }));
+  assert.notEqual(digestOf({ on: 'push' }), digestOf({ on: ['push'] }));
+  assert.equal(digestOf({}), digestOf({ on: null, jobs: {} }));
 });
 
-test('requiredFacts reads head and base pairs, branches, markers, labels, disabled and cancellers', () => {
-  const doc = {
-    jobs: {
-      a: { if: "github.base_ref == 'main' && github.head_ref == 'staging'" },
-      b: {
-        if: "github.event.workflow_run.head_branch == 'develop' && github.event.workflow_run.pull_requests[0].base.ref == 'staging'",
-      },
-      c: { if: "contains(github.event.comment.body, '<!-- A38-REVIEW:v1 -->') && github.ref == 'refs/heads/x'" },
-      d: { if: "contains(github.event.pull_request.labels.*.name, 'ci')" },
-      e: {},
-    },
-  };
-  assert.deepEqual(requiredFacts(doc, 'any.yml'), [
-    'staging -> main',
-    'develop -> staging',
-    'x',
-    'A38-REVIEW',
-    'label',
-  ]);
-  assert.deepEqual(requiredFacts({ jobs: {} }, 'prd.yml'), ['disabled on GitHub']);
-  assert.deepEqual(requiredFacts({}, 'none.yml'), []);
-  assert.deepEqual(requiredFacts({ jobs: { a: { if: false } } }, 'c.yml'), ['job always skipped']);
-});
-
-test('isCanceller: every job skipped on every trigger', () => {
-  assert.equal(isCanceller(FILES['cancel.yml']), true);
+test('isManualOnly, isCanceller and pushBranches read the YAML', () => {
+  assert.equal(isManualOnly(FILES['hand.yaml']), true);
+  assert.equal(isManualOnly({ on: 'workflow_dispatch' }), true);
+  assert.equal(isManualOnly({ on: ['workflow_dispatch', 'push'] }), false);
+  assert.equal(isManualOnly({}), false);
+  assert.equal(isCanceller(CANCELLER), true);
   assert.equal(isCanceller({ jobs: { a: { if: false } } }), true);
   assert.equal(isCanceller({ jobs: {} }), false);
+  assert.equal(isCanceller({}), false);
   assert.equal(isCanceller(FILES['build.yml']), false);
+  assert.deepEqual(pushBranches({ on: { push: { branches: ['a', 'b'] }, pull_request: { branches: ['c'] } } }), [
+    'a',
+    'b',
+  ]);
+  assert.deepEqual(pushBranches({ on: { push: null } }), []);
+  assert.deepEqual(pushBranches({ on: 'push' }), []);
 });
 
 test('parseTable returns the rows of the table', () => {
   const { rows, errors } = parseTable(md());
   assert.deepEqual(errors, []);
-  assert.equal(rows.length, 4);
-  assert.equal(rows[0].cells[4], '3');
-});
-
-test('the measurements and GitHub-managed workflows are well formed', () => {
-  for (const [file, { mean, n }] of Object.entries(MEASUREMENTS)) {
-    assert.ok(mean > 0 && Number.isInteger(n) && n > 0, file);
-  }
-  for (const file of Object.keys(DYNAMIC)) assert.ok(file in MEASUREMENTS, file);
+  assert.equal(rows.length, 5);
+  assert.equal(rows[0].cells[2], '01:00');
 });

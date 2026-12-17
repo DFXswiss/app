@@ -1,26 +1,32 @@
 // The CI workflow table (docs/ci-workflows.md) against the workflow files (.github/workflows/*.yml and *.yaml).
 //
-// The table has one row per workflow file and nothing else but its heading. checkTable() fails when
-// - a workflow file has no row, a row names no workflow file, or a file has two rows (a one-to-one match);
-// - the trigger cell of a row differs from the triggers of its file as renderTriggers() writes them (event, activity
-//   types, branches, branches-ignore, paths, cron, the workflows of workflow_run, and "from <default branch>" for the
-//   events GitHub runs from the default branch's file), so a new, removed or changed trigger or branch fails;
-// - the condition cell of a row lacks a fact the job conditions of its file hold: every pull request head and base
-//   pair (`head -> base`), every branch a job is limited to (`github.ref == 'refs/heads/<branch>'`), every comment
-//   marker (`<NAME>:v1`), a label a condition reads, the words "disabled on GitHub" for a disabled workflow, and for a
-//   canceller (every job skipped on every trigger) the words "job always skipped" and its concurrency group prefix;
-// - the mean or n of a row is not exactly the measurement of its file in MEASUREMENTS (mean in mm:ss, rounded to the
-//   nearest second, half up; n a positive integer), or a canceller's row is not `skipped` with n `0`;
-// - a row names a GitHub-managed workflow (`dynamic/...`) that DYNAMIC does not list, or one DYNAMIC lists is missing.
+// The file is one table and nothing else, of three columns: the workflow (a short name linked to its YAML; one row may
+// link several files that share the other two cells, as the cancellers do), when it starts automatically, and its mean
+// active runtime. WORKFLOWS below holds for every file the canonical text of the second column and the digest of its
+// full triggers and job conditions; the sample sizes are in MEASUREMENTS. checkTable() fails when
+// - a workflow file is linked by no row or by two, a link names no workflow file, or a row without a link is no
+//   GitHub-managed workflow of DYNAMIC (a one-to-one match); also a file without a WORKFLOWS entry and an entry
+//   without a file;
+// - the digest of a file's `on` and the `if` of each of its jobs (digestOf) differs from WORKFLOWS: any change of an
+//   event, activity type, branch, path, cron, input or job condition, that is of the startup logic, fails until its
+//   text is reviewed and its digest updated;
+// - the text contradicts the YAML: a push branch is not named, `disabled` does not start the text of exactly the
+//   workflows disabled on GitHub, or `manual` is not the text of exactly the workflows that start only by hand;
+// - the runtime cell is not `skipped` for exactly the cancellers (every job skipped on every trigger, no runner time),
+//   or not mm:ss of the file's entry in MEASUREMENTS (rounded to the nearest second, half up) for every other file;
+// - anything but the table is in the file.
 //
 // The live settings below are no part of the repository and were read from the GitHub API on 2026-12-17:
 // GET /repos/DFXswiss/app (default_branch) and GET /repos/DFXswiss/app/actions/workflows (state). Registrations of
 // workflows whose file no longer exists (for example chromatic.yml, visual-regression.yml, e2e-paired-push-event.yml,
 // and the GitHub-managed dynamic/github-code-scanning/codeql) are not listed: they have no file and no run that counts.
+// The default branch develop is where GitHub takes issue_comment, schedule and workflow_run workflows from.
+import { createHash } from 'node:crypto';
+
 export const DEFAULT_BRANCH = 'develop';
 export const DISABLED = new Set(['handbook-deploy.yaml', 'prd.yml']);
 
-// Measurements (mean seconds, sample size). Method: GitHub Actions REST API, queried 2026-12-17 19:39 UTC.
+// Measurements (mean seconds, sample size n). Method: GitHub Actions REST API, queried 2026-12-17 19:39 UTC.
 // Per workflow GET /repos/DFXswiss/app/actions/workflows/<file>/runs?status=success&per_page=100; of these the most
 // recent up to 20 runs with run_attempt = 1 (re-runs excluded) created from 2026-11-18 to the cutoff; for a workflow
 // that starts only by hand only runs with event workflow_dispatch; for the disabled handbook-deploy.yaml from
@@ -28,8 +34,9 @@ export const DISABLED = new Set(['handbook-deploy.yaml', 'prd.yml']);
 // the active time of a run is the length of the union of the start-to-end intervals of its successful jobs, so queue
 // time and gaps between jobs are not counted and parallel jobs are not counted twice. Cancelled runs, runs whose jobs
 // were all skipped (no runner time) and failed runs do not count. The mean is the arithmetic mean of these active times.
+// The cancellers have no successful runner job (every job skipped, no runner time) and no entry.
 // Reproduce: repeat both queries with the same filters and cutoff; later runs change the sample, so a new measurement
-// replaces a whole entry (mean and n) here and in the table together. Limits: the sample is small for workflows that
+// replaces a whole entry (mean and n) here and the table cell together. Limits: the sample is small for workflows that
 // run rarely (n below 20), runner speed varies between runs, and a run's work depends on its change (for example the
 // Jest scope of pr.yml), so the mean is no limit and no estimate of one run.
 export const MEASUREMENTS = {
@@ -53,20 +60,71 @@ export const MEASUREMENTS = {
   'visual.yml': { mean: 439.1, n: 20 },
 };
 
-// GitHub-managed workflows without a file that run today (Code Quality, observed on pull request refs), with the
-// exact trigger cell of their row.
-export const DYNAMIC = { 'dynamic/github-code-quality/codeql': 'GitHub-managed, no YAML' };
+// GitHub-managed workflows without a file that run today: the workflow cell and the text of their row. Code Quality
+// was observed on pull request refs.
+export const DYNAMIC = {
+  'dynamic/github-code-quality/codeql': { name: 'Code Quality (GitHub-managed)', auto: 'PR' },
+};
 
-export const HEADER = ['Workflow', 'Triggers', 'Job runs when', 'Mean (mm:ss)', 'n'];
+const MANUAL = 'manual';
+const CANCEL = 'push, PR closed';
+const RELEASE_PRS = 'PR develop → staging, staging → main';
+
+// The text of the column "Automatic on" and the digest (digestOf) of every workflow file.
+export const WORKFLOWS = {
+  'a38-guard.yml': { auto: 'A38 comment, PR CI run, every 30 min', digest: '43166e4db5577b37' },
+  'a38-pr-event.yml': { auto: RELEASE_PRS, digest: 'bf8423f37e8d705b' },
+  'auto-release-pr.yaml': { auto: 'push develop, staging', digest: '1752b9f8c6e0f52b' },
+  'ci-after-review-1.yml': { auto: 'PR → develop (Review 1; draft: ci)', digest: 'e83e7c840736bf48' },
+  'codeql.yml': { auto: MANUAL, digest: 'ff6b21ca1ecafe83' },
+  'dev.yml': { auto: 'push develop', digest: '163a2f0290b60338' },
+  'full-stack-e2e.yml': { auto: MANUAL, digest: '9b77f3811ef2c106' },
+  'handbook-check.yaml': { auto: MANUAL, digest: 'c4a313e3701a4505' },
+  'handbook-deploy.yaml': { auto: 'disabled (push develop)', digest: 'c1d3944fec7a0c99' },
+  'heavy-cancel-codeql.yml': { auto: CANCEL, digest: 'e4189889b237fecb' },
+  'heavy-cancel-full-stack-e2e.yml': { auto: CANCEL, digest: 'e4189889b237fecb' },
+  'heavy-cancel-handbook-check.yml': { auto: CANCEL, digest: 'e4189889b237fecb' },
+  'heavy-cancel-pr-review-bot.yml': { auto: CANCEL, digest: 'e4189889b237fecb' },
+  'heavy-cancel-visual-update.yml': { auto: CANCEL, digest: 'e4189889b237fecb' },
+  'heavy-cancel-visual.yml': { auto: CANCEL, digest: 'e4189889b237fecb' },
+  'light-cancel-pr-ci.yml': { auto: 'push (not develop, staging, main), PR closed', digest: 'c3a733b550af8b5e' },
+  'pr-review-bot.yml': { auto: MANUAL, digest: 'fefa3d20db4db215' },
+  'pr.yml': { auto: 'push develop, staging, main; PR → develop (Review 1); release PRs', digest: '5a60c0c8bf7cbb49' },
+  'prd.yml': { auto: 'disabled (push main)', digest: '33fd63b22ec94cbd' },
+  'release-gate-main.yml': { auto: 'PR staging → main, release record, every 15 min', digest: 'e63e045325110b32' },
+  'release-source-branch.yml': { auto: RELEASE_PRS, digest: '3072d6a8cdfbb813' },
+  'stg.yml': { auto: 'push staging', digest: '7bcdcf9ad0b56ba2' },
+  'visual-update.yml': { auto: MANUAL, digest: 'f2139db40aa0b782' },
+  'visual.yml': { auto: MANUAL, digest: '1555e158341f9d73' },
+};
+
+export const HEADER = ['Workflow', 'Automatic on', 'Ø mm:ss'];
 
 // The job condition of every canceller: false on both of its triggers (push and pull_request closed).
 const CANCELLER_IF = "github.event_name != 'push' && github.event_name != 'pull_request'";
-const FROM_DEFAULT = new Set(['issue_comment', 'schedule', 'workflow_run']);
-const KNOWN_KEYS = new Set(['types', 'branches', 'branches-ignore', 'paths', 'workflows', 'inputs']);
 
 export function formatMean(seconds) {
   const s = Math.round(seconds);
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((k) => [k, canonical(value[k])]),
+    );
+  }
+  return value ?? null;
+}
+
+// SHA-256 (first 16 hex digits) of the canonical JSON of `on` and the `if` of every job (null without one).
+export function digestOf(doc) {
+  const ifs = Object.fromEntries(Object.entries(doc.jobs ?? {}).map(([id, j]) => [id, j.if ?? null]));
+  const text = JSON.stringify(canonical({ on: doc.on, ifs }));
+  return createHash('sha256').update(text).digest('hex').slice(0, 16);
 }
 
 function eventsOf(on) {
@@ -75,78 +133,48 @@ function eventsOf(on) {
   return Object.entries(on ?? {});
 }
 
-// One trigger item per event (one per cron of schedule), in the order of the file.
-export function renderTriggers(doc, defaultBranch = DEFAULT_BRANCH) {
-  const items = [];
-  for (const [event, cfg] of eventsOf(doc.on)) {
-    if (event === 'schedule') {
-      for (const { cron } of cfg) items.push(`schedule ${cron} from ${defaultBranch}`);
-      continue;
-    }
-    const c = cfg ?? {};
-    const unknown = Object.keys(c).filter((k) => !KNOWN_KEYS.has(k));
-    if (unknown.length) throw new Error(`${event}: unsupported trigger key ${unknown.join(', ')}`);
-    let item = event;
-    if (c.types) item += ` [${c.types.join(', ')}]`;
-    if (event === 'push' || event === 'pull_request') {
-      const into = event === 'pull_request' ? ' into' : ':';
-      if (c.branches) item += `${into} ${c.branches.join(', ')}`;
-      else if (c['branches-ignore']) item += `${into} all branches except ${c['branches-ignore'].join(', ')}`;
-      else item += `${into} all branches`;
-    }
-    if (c.paths) item += `; paths: ${c.paths.join(', ')}`;
-    if (c.workflows) item += ` of ${c.workflows.join(', ')}`;
-    if (FROM_DEFAULT.has(event)) item += ` from ${defaultBranch}`;
-    items.push(item);
-  }
-  return items;
-}
-
-function jobConditions(doc) {
-  return Object.values(doc.jobs ?? {}).map((j) => (j.if === undefined ? '' : String(j.if)));
-}
-
 export function isCanceller(doc) {
-  const conds = jobConditions(doc);
+  const conds = Object.values(doc.jobs ?? {}).map((j) => String(j.if));
   return conds.length > 0 && conds.every((c) => c === CANCELLER_IF || c === 'false');
 }
 
-// The facts of the job conditions that the condition cell must name.
-export function requiredFacts(doc, file) {
-  const text = jobConditions(doc).join('\n');
-  const facts = new Set();
-  for (const m of text.matchAll(/github\.base_ref == '([^']+)' && github\.head_ref == '([^']+)'/g)) {
-    facts.add(`${m[2]} -> ${m[1]}`);
-  }
-  for (const m of text.matchAll(
-    /head_branch == '([^']+)' && github\.event\.workflow_run\.pull_requests\[0\]\.base\.ref == '([^']+)'/g,
-  )) {
-    facts.add(`${m[1]} -> ${m[2]}`);
-  }
-  for (const m of text.matchAll(/github\.ref == 'refs\/heads\/([^']+)'/g)) facts.add(m[1]);
-  for (const m of text.matchAll(/([A-Z0-9][A-Z0-9-]*):v1/g)) facts.add(m[1]);
-  if (/label/i.test(text)) facts.add('label');
-  if (DISABLED.has(file)) facts.add('disabled on GitHub');
-  if (isCanceller(doc)) {
-    facts.add('job always skipped');
-    facts.add(String(doc.concurrency?.group ?? '').split('${{')[0]);
-  }
-  facts.delete('');
-  return [...facts];
+export function isManualOnly(doc) {
+  const events = eventsOf(doc.on);
+  return events.length > 0 && events.every(([e]) => e === 'workflow_dispatch');
 }
 
-const cellCode = (s) => s.replace(/^`|`$/g, '');
+export function pushBranches(doc) {
+  return eventsOf(doc.on).flatMap(([event, cfg]) => (event === 'push' ? (cfg?.branches ?? []) : []));
+}
 
-// The rows of the only table of the document; anything but a heading and the table is an error.
+// The errors of a WORKFLOWS entry against its YAML.
+export function checkEntry(file, doc, { auto, digest }) {
+  const errors = [];
+  const actual = digestOf(doc);
+  if (digest !== actual) {
+    errors.push(`${file}: triggers or job conditions changed (digest ${actual}); review its text and digest`);
+  }
+  for (const branch of pushBranches(doc)) {
+    if (!auto.includes(branch)) errors.push(`${file}: the text must name the push branch "${branch}"`);
+  }
+  if (DISABLED.has(file) !== auto.startsWith('disabled')) {
+    errors.push(`${file}: "disabled" starts the text exactly when the workflow is disabled on GitHub`);
+  }
+  if (isManualOnly(doc) !== (auto === MANUAL)) {
+    errors.push(`${file}: "${MANUAL}" is the text exactly when the workflow starts only by hand`);
+  }
+  return errors;
+}
+
+// The rows of the table; the file holds nothing else.
 export function parseTable(md) {
   const errors = [];
-  const lines = md.split('\n');
   const rows = [];
   let header = null;
-  lines.forEach((line, i) => {
-    if (line.trim() === '' || (i === 0 && line.startsWith('# '))) return;
+  md.split('\n').forEach((line, i) => {
+    if (line.trim() === '') return;
     if (!line.startsWith('|')) {
-      errors.push(`line ${i + 1}: only one heading and one table are allowed: ${line}`);
+      errors.push(`line ${i + 1}: the file holds only the table: ${line}`);
       return;
     }
     const cells = line
@@ -161,18 +189,23 @@ export function parseTable(md) {
   return { rows, errors };
 }
 
-function workflowOf(cell) {
-  const link = /^\[`([^`]+)`\]\(\.\.\/\.github\/workflows\/([^)]+)\)$/.exec(cell);
-  if (link) return link[1] === link[2] ? { file: link[1] } : { error: `link target ${link[2]} differs` };
-  const dyn = /^`(dynamic\/[^`]+)`$/.exec(cell);
-  if (dyn) return { file: dyn[1] };
-  return { error: 'the workflow cell must be [`<file>`](../.github/workflows/<file>) or `dynamic/<name>`' };
+// The files a workflow cell links, or the GitHub-managed workflow it names.
+function filesOf(cell, dynamic) {
+  const links = [...cell.matchAll(/\[[^\]]+\]\(([^)]*)\)/g)].map((m) => m[1]);
+  if (links.length === 0) {
+    const file = Object.keys(dynamic).find((f) => dynamic[f].name === cell);
+    return file ? { files: [file] } : { error: `"${cell}" links no workflow file and is no GitHub-managed workflow` };
+  }
+  const bad = links.find((l) => !/^\.\.\/\.github\/workflows\/[^/]+\.ya?ml$/.test(l));
+  if (bad) return { error: `link ${bad} is not ../.github/workflows/<file>.yml or .yaml` };
+  return { files: links.map((l) => l.slice('../.github/workflows/'.length)) };
 }
 
 // files: { '<file name>': <parsed YAML> } of every *.yml and *.yaml under .github/workflows.
 export function checkTable(md, files, opts = {}) {
   const measurements = opts.measurements ?? MEASUREMENTS;
   const dynamic = opts.dynamic ?? DYNAMIC;
+  const workflows = opts.workflows ?? WORKFLOWS;
   const { rows, errors } = parseTable(md);
   const seen = new Set();
   for (const { line, cells } of rows) {
@@ -181,57 +214,47 @@ export function checkTable(md, files, opts = {}) {
       errors.push(`${at}: ${cells.length} cells, expected ${HEADER.length}`);
       continue;
     }
-    const [wfCell, trigCell, condCell, meanCell, nCell] = cells;
-    const wf = workflowOf(wfCell);
-    if (wf.error) {
-      errors.push(`${at}: ${wf.error}`);
+    const [wfCell, autoCell, meanCell] = cells;
+    const linked = filesOf(wfCell, dynamic);
+    if (linked.error) {
+      errors.push(`${at}: ${linked.error}`);
       continue;
     }
-    const { file } = wf;
-    if (seen.has(file)) {
-      errors.push(`${at}: duplicate row for ${file}`);
-      continue;
-    }
-    seen.add(file);
-    const doc = files[file];
-    const isDynamic = file.startsWith('dynamic/');
-    if (isDynamic && !(file in dynamic)) {
-      errors.push(`${at}: ${file} is no GitHub-managed workflow in use`);
-      continue;
-    }
-    if (!isDynamic && !doc) {
-      errors.push(`${at}: ${file} is no file under .github/workflows`);
-      continue;
-    }
-    const triggers = trigCell.split('<br>').map((t) => cellCode(t.trim()));
-    const expected = isDynamic ? [dynamic[file]] : renderTriggers(doc);
-    if (triggers.join('\n') !== expected.join('\n')) {
-      errors.push(`${at}: triggers of ${file} drifted; expected: ${expected.map((t) => `\`${t}\``).join('<br>')}`);
-    }
-    if (!isDynamic) {
-      for (const fact of requiredFacts(doc, file)) {
-        if (!condCell.includes(fact)) errors.push(`${at}: the condition cell of ${file} must name "${fact}"`);
+    for (const file of linked.files) {
+      if (seen.has(file)) {
+        errors.push(`${at}: ${file} is in two rows`);
+        continue;
+      }
+      seen.add(file);
+      const isDynamic = file in dynamic;
+      if (!isDynamic && !files[file]) {
+        errors.push(`${at}: ${file} is no file under .github/workflows`);
+        continue;
+      }
+      const auto = isDynamic ? dynamic[file].auto : workflows[file]?.auto;
+      if (auto === undefined) errors.push(`${at}: WORKFLOWS has no entry for ${file}`);
+      else if (autoCell !== auto) errors.push(`${at}: "Automatic on" of ${file} must be: ${auto}`);
+      if (!isDynamic && isCanceller(files[file])) {
+        if (meanCell !== 'skipped') errors.push(`${at}: ${file} has only skipped jobs: skipped`);
+        continue;
+      }
+      const m = measurements[file];
+      if (!m) errors.push(`${at}: no measurement for ${file}`);
+      else if (meanCell !== formatMean(m.mean)) {
+        errors.push(`${at}: ${file} must show ${formatMean(m.mean)} as measured, not ${meanCell}`);
       }
     }
-    if (!isDynamic && isCanceller(doc)) {
-      if (meanCell !== 'skipped' || nCell !== '0') errors.push(`${at}: ${file} has only skipped jobs: skipped | 0`);
-      continue;
-    }
-    if (!/^\d{2,}:[0-5]\d$/.test(meanCell) || !/^[1-9]\d*$/.test(nCell)) {
-      errors.push(`${at}: invalid duration "${meanCell}" or n "${nCell}" for ${file}`);
-      continue;
-    }
-    const m = measurements[file];
-    if (!m) errors.push(`${at}: no measurement for ${file}`);
-    else if (meanCell !== formatMean(m.mean) || nCell !== String(m.n)) {
-      errors.push(`${at}: ${file} must show ${formatMean(m.mean)} | ${m.n} (measured), not ${meanCell} | ${nCell}`);
-    }
   }
-  for (const file of Object.keys(files)) if (!seen.has(file)) errors.push(`missing row for ${file}`);
+  for (const file of Object.keys(files)) {
+    if (!seen.has(file)) errors.push(`missing row for ${file}`);
+    if (workflows[file]) errors.push(...checkEntry(file, files[file], workflows[file]));
+  }
   for (const file of Object.keys(dynamic)) if (!seen.has(file)) errors.push(`missing row for ${file}`);
-  for (const file of Object.keys(measurements)) {
+  for (const file of Object.keys(workflows)) if (!(file in files)) errors.push(`WORKFLOWS entry ${file} has no file`);
+  for (const [file, m] of Object.entries(measurements)) {
     if (!(file in files) && !(file in dynamic)) errors.push(`measurement for ${file}, which is no workflow`);
     else if (file in files && isCanceller(files[file])) errors.push(`measurement for ${file}, whose jobs only skip`);
+    if (!(m.mean > 0 && Number.isInteger(m.n) && m.n > 0)) errors.push(`invalid measurement for ${file}`);
   }
   return errors;
 }
