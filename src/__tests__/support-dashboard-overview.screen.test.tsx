@@ -1110,4 +1110,3 @@ describe('SupportDashboardOverviewScreen wait-filter persistence', () => {
     expect(within(section('waiting')).getByText('Thirteen hours waiting')).toBeInTheDocument();
   });
 });
-

@@ -199,7 +199,10 @@ export default function SupportDashboardOverviewScreen(): JSX.Element {
     // tickets where the customer is waiting, longest wait first
     const waitingSorted = issues
       .filter((i) => i.customerWaitingSince)
-      .sort((a, b) => new Date(a.customerWaitingSince).getTime() - new Date(b.customerWaitingSince).getTime());
+      .sort(
+        (a, b) =>
+          new Date(a.customerWaitingSince as string).getTime() - new Date(b.customerWaitingSince as string).getTime(),
+      );
 
     // per tier the API names, the tickets whose waiting time falls into it
     const waitingInTier = waitTiers.map((tier) => waitingSorted.filter((i) => i.waitTiers.includes(tier.key)).length);
@@ -301,8 +304,8 @@ export default function SupportDashboardOverviewScreen(): JSX.Element {
                   selectedWaitTier.maxHours != null
                     ? translate('screens/support', 'New')
                     : selectedWaitTier.escalation
-                    ? translate('screens/support', 'Escalations')
-                    : translate('screens/support', 'Waiting tickets')
+                      ? translate('screens/support', 'Escalations')
+                      : translate('screens/support', 'Waiting tickets')
                 }
                 subtitle={
                   selectedWaitTier.maxHours != null
@@ -322,8 +325,8 @@ export default function SupportDashboardOverviewScreen(): JSX.Element {
                       selectedWaitTier.maxHours != null
                         ? translate('screens/support', 'No new waiting tickets')
                         : selectedWaitTier.escalation
-                        ? translate('screens/support', 'No escalations — all customers replied to in time')
-                        : translate('screens/support', 'No tickets waiting this long')
+                          ? translate('screens/support', 'No escalations — all customers replied to in time')
+                          : translate('screens/support', 'No tickets waiting this long')
                     }
                   />
                 ) : (
