@@ -62,16 +62,15 @@ export function TransactionDetailRows({
 }): JSX.Element {
   const { navigate } = useNavigation();
 
-  const showScorechainLink = scorechainLink != null && amlHolds?.includes('ScorechainHighRisk') === true;
-  function goToScorechain(): void {
-    if (scorechainLink == null) return;
+  const scorechainTarget = amlHolds?.includes('ScorechainHighRisk') === true ? scorechainLink : undefined;
+  function goToScorechain(target: NonNullable<typeof scorechainLink>): void {
     const value = scorechainHighlightValue({
-      buyCryptoId: scorechainLink.buyCryptoId,
-      buyFiatId: scorechainLink.buyFiatId,
+      buyCryptoId: target.buyCryptoId,
+      buyFiatId: target.buyFiatId,
     });
     navigate(
       {
-        pathname: `/compliance/scorechain/user/${scorechainLink.userDataId}`,
+        pathname: `/compliance/scorechain/user/${target.userDataId}`,
         search: value ? `?highlight=${value}` : '',
       },
       { clearParams: ['status', 'search'] },
@@ -85,11 +84,14 @@ export function TransactionDetailRows({
         <DetailRow label="Type" value={tx.type} />
         <DetailRow label="AmlCheck" value={amlCheck} />
         <DetailRow label="AmlReason" value={amlReason} />
-        {showScorechainLink ? (
+        {scorechainTarget ? (
           <tr>
             <td className="pr-3 py-0.5 font-medium whitespace-nowrap">Comment:</td>
             <td className="py-0.5">
-              <button className="text-dfxBlue-300 underline hover:text-dfxBlue-800 text-left" onClick={goToScorechain}>
+              <button
+                className="text-dfxBlue-300 underline hover:text-dfxBlue-800 text-left"
+                onClick={() => goToScorechain(scorechainTarget)}
+              >
                 {comment}
               </button>
             </td>
@@ -136,17 +138,13 @@ export function TransactionDetailRows({
         )}
         {tx.chargebackAmount != null && (
           <>
-            {tx.chargebackAmount != null && (
-              <>
-                <DetailRow label="Chargeback Amount" value={`${tx.chargebackAmount} ${tx.chargebackAsset ?? ''}`} />
-                <DetailRow label="Chargeback Target" value={tx.chargebackTarget} />
-                <DetailRow label="Chargeback TX" value={tx.chargeBackTxId} url={tx.chargeBackTxUrl} mono />
-                <DetailRow
-                  label="Chargeback Date"
-                  value={tx.chargebackDate ? formatSwissDateTimeWithSeconds(tx.chargebackDate) : undefined}
-                />
-              </>
-            )}
+            <DetailRow label="Chargeback Amount" value={`${tx.chargebackAmount} ${tx.chargebackAsset ?? ''}`} />
+            <DetailRow label="Chargeback Target" value={tx.chargebackTarget} />
+            <DetailRow label="Chargeback TX" value={tx.chargeBackTxId} url={tx.chargeBackTxUrl} mono />
+            <DetailRow
+              label="Chargeback Date"
+              value={tx.chargebackDate ? formatSwissDateTimeWithSeconds(tx.chargebackDate) : undefined}
+            />
             <DetailRow
               label="Chargeback Allowed Date Compliance"
               value={chargebackAllowedDate ? formatSwissDateTimeWithSeconds(chargebackAllowedDate) : undefined}
