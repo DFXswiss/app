@@ -25,6 +25,11 @@ import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invit
 
 const PARTNER_ACCOUNT = 9201;
 
+const LANGUAGES = [
+  { id: 1, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
+  { id: 2, name: 'Italian', symbol: 'IT', foreignName: 'Italiano', enable: true },
+];
+
 const VIEWPORTS = {
   desktop: { width: 1280, height: 800 },
   mobile: { width: 390, height: 844 },
@@ -268,10 +273,13 @@ async function installSyntheticApi(
       return;
     }
 
-    if (
-      request.method() === 'GET' &&
-      ['/v1/language', '/v1/fiat', '/v1/asset', '/v1/bankAccount', '/v1/country'].includes(path)
-    ) {
+    // The languages the app may switch to with `lang`; the Italian case of the row actions needs its own.
+    if (request.method() === 'GET' && path === '/v1/language') {
+      await fulfillJson(route, LANGUAGES);
+      return;
+    }
+
+    if (request.method() === 'GET' && ['/v1/fiat', '/v1/asset', '/v1/bankAccount', '/v1/country'].includes(path)) {
       await fulfillJson(route, []);
       return;
     }
@@ -337,6 +345,28 @@ async function gotoScreen(page: Page, viewport: Viewport = 'desktop'): Promise<v
   await expect(page.getByRole('button', { name: 'Assign by address', exact: true })).toBeVisible({ timeout: 20000 });
 }
 
+// Every customer row: its actions begin to the right of its Bonus value, so no action covers a value.
+async function expectActionsBesideValues(page: Page): Promise<void> {
+  const rows = page.getByTestId('partner-customer');
+  const count = await rows.count();
+  expect(count).toBeGreaterThan(0);
+  for (let index = 0; index < count; index++) {
+    const row = rows.nth(index);
+    const bonus = await row.getByTestId('partner-customer-bonus').boundingBox();
+    const actions = await row.getByTestId('partner-customer-actions').boundingBox();
+    if (!bonus || !actions) throw new Error(`row ${index} has no bonus or action cell`);
+    const buttons = row.getByTestId('partner-customer-actions').getByRole('button');
+    for (let b = 0; b < (await buttons.count()); b++) {
+      const box = await buttons.nth(b).boundingBox();
+      if (!box) throw new Error(`button ${b} of row ${index} is not shown`);
+      // Each button stays inside its cell, and the cell begins after the Bonus value.
+      expect(box.x).toBeGreaterThanOrEqual(actions.x - 0.5);
+      expect(box.x + box.width).toBeLessThanOrEqual(actions.x + actions.width + 0.5);
+    }
+    expect(actions.x).toBeGreaterThanOrEqual(bonus.x + bonus.width);
+  }
+}
+
 function customerItem(page: Page, address: string): Locator {
   return page.getByTestId('partner-customer').filter({ hasText: address });
 }
@@ -375,11 +405,34 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
       await expect(page.getByRole('button', { name: 'Show more', exact: true })).toBeVisible();
       // The table and the cards are one list: every customer once, whatever the width.
       await expect(page.getByTestId('partner-customer')).toHaveCount(4);
+      if (viewport === 'desktop') await expectActionsBesideValues(page);
       // Nothing is wider than the page.
       const overflow = await page.locator('.dfx-wallet-scroll').evaluate((node) => node.scrollWidth - node.clientWidth);
       expect(overflow).toBeLessThanOrEqual(0);
 
       await expectRegionScreenshot(page, overview(page), `partner-onboarding-fee-01-customers-${viewport}.png`);
+
+      expect(api.unexpectedRequests).toEqual([]);
+    });
+  }
+
+  // Italian has the longest action labels ("Assegna commissione", "Rimuovi commissione"): at the smallest table width
+  // and on a wide desktop they wrap inside their column instead of covering the Bonus and Commission values.
+  for (const width of [1024, 1280]) {
+    test(`1b. the row actions stay inside their column in Italian (${width} px)`, async ({ page }) => {
+      const api = await installSyntheticApi(page, ok(CUSTOMERS), ok(COMMISSION));
+
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`/partner/onboarding-fee?session=${jwt()}&lang=it`);
+      await page.waitForLoadState('networkidle');
+      await expect(page.getByRole('button', { name: 'Assegna commissione', exact: true }).first()).toBeVisible({
+        timeout: 20000,
+      });
+      await expect(page.getByRole('button', { name: 'Rimuovi commissione', exact: true }).first()).toBeVisible();
+
+      await expectActionsBesideValues(page);
+      if (width === 1024)
+        await expectRegionScreenshot(page, overview(page), 'partner-onboarding-fee-20-row-actions-it-1024.png');
 
       expect(api.unexpectedRequests).toEqual([]);
     });

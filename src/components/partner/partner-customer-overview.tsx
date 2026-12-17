@@ -62,14 +62,17 @@ const FEE_STATE_BADGES: Record<PartnerOnboardingFeeState, string> = {
   [PartnerOnboardingFeeState.CHARGED]: 'bg-dfxGreen-50 text-dfxGreen-300',
 };
 
-// One grid for the column headings and every row from the md breakpoint on: a table on a desktop, a compact card on a
-// phone, from the same markup, so nothing is rendered twice. Every row is a grid of its own, so no column may size to
-// its content: the actions take a fixed width, and the columns line up from row to row and with the headings.
+// One grid for the column headings and every row from the lg breakpoint on: a table on a desktop, a compact card on a
+// phone or tablet, from the same markup, so nothing is rendered twice. Every row is a grid of its own, so no column may
+// size to its content: the actions take a fixed width, and the columns line up from row to row and with the headings.
+// The table starts at lg, where the number columns keep room for their headings; below it the cards show. The actions
+// wrap inside their column, so a longer label (German, French, Italian) takes a second line instead of covering the
+// columns before it.
 const ROW_GRID =
-  'md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.8fr)_minmax(0,0.5fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_17rem] md:gap-x-4';
+  'lg:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,0.6fr)_minmax(0,1fr)_minmax(0,1fr)_17rem] lg:gap-x-4';
 
 // The label of a cell: above the value on a phone, read by a screen reader only next to the column headings.
-const CELL_LABEL = 'text-xs font-medium text-dfxGray-800 md:sr-only';
+const CELL_LABEL = 'text-xs font-medium text-dfxGray-800 lg:sr-only';
 
 const TRANSACTION_STATE_LABELS: Record<PartnerTransactionState, string> = {
   [PartnerTransactionState.PENDING]: 'Pending',
@@ -482,9 +485,9 @@ export function PartnerCustomerOverview({
       <li
         key={address}
         data-testid="partner-customer"
-        className={`grid grid-cols-3 gap-x-3 gap-y-3 p-4 md:items-center md:px-4 md:py-3 ${ROW_GRID}`}
+        className={`grid grid-cols-3 gap-x-3 gap-y-3 p-4 lg:items-center lg:px-4 lg:py-3 ${ROW_GRID}`}
       >
-        <div className="col-span-3 flex min-w-0 flex-col gap-0.5 md:col-span-1">
+        <div className="col-span-3 flex min-w-0 flex-col gap-0.5 lg:col-span-1">
           <p className="break-all font-mono text-sm font-medium text-dfxBlue-800">{address}</p>
           <p className="text-xs text-dfxGray-800">
             {translate('screens/partner', 'Registered on {{date}}', { date: formatSwissDate(customer.registered) })}
@@ -496,32 +499,35 @@ export function PartnerCustomerOverview({
           )}
         </div>
 
-        <div className="col-span-3 flex flex-col gap-1 md:col-span-1">
+        <div className="col-span-3 flex flex-col gap-1 lg:col-span-1">
           <span className={CELL_LABEL}>{translate('screens/partner', 'Onboarding fee')}</span>
           {renderFee(customer)}
         </div>
 
-        <div className="flex flex-col gap-1 md:text-right">
+        <div className="flex flex-col gap-1 lg:text-right">
           <span className={CELL_LABEL}>{translate('screens/partner', 'Buys')}</span>
           <span className="text-sm tabular-nums">{customer.transactionCount}</span>
         </div>
 
-        <div className="flex flex-col gap-1 md:text-right">
+        <div className="flex flex-col gap-1 lg:text-right">
           <span className={CELL_LABEL}>{translate('screens/partner', 'Commission')}</span>
           <span className="text-sm tabular-nums">{eurText(customer.commissionEur)}</span>
         </div>
 
-        <div className="flex flex-col gap-1 md:text-right">
+        <div data-testid="partner-customer-bonus" className="flex flex-col gap-1 lg:text-right">
           <span className={CELL_LABEL}>{translate('screens/partner', 'Bonus')}</span>
           <span className="text-sm tabular-nums">{chfText(customer.bonusChf)}</span>
         </div>
 
-        <div className="col-span-3 flex flex-wrap items-center gap-2 md:col-span-1 md:flex-nowrap md:justify-end">
+        <div
+          data-testid="partner-customer-actions"
+          className="col-span-3 flex min-w-0 flex-wrap items-center gap-2 lg:col-span-1 lg:justify-end"
+        >
           {canManage ? (
             <>
               <button
                 type="button"
-                className={`${ROW_PRIMARY_BUTTON} flex-1 md:flex-none`}
+                className={`${ROW_PRIMARY_BUTTON} flex-1 lg:flex-none`}
                 onClick={() => onAssign(customer)}
                 disabled={isSaving}
               >
@@ -539,7 +545,7 @@ export function PartnerCustomerOverview({
               )}
             </>
           ) : (
-            <p className="flex-1 text-xs text-dfxGray-800 md:max-w-40">
+            <p className="min-w-0 flex-1 text-xs text-dfxGray-800">
               {translate('screens/partner', 'The onboarding fee of this customer is managed through its ref.')}
             </p>
           )}
@@ -559,7 +565,7 @@ export function PartnerCustomerOverview({
         </div>
 
         {isOpen && (
-          <div id={detailId} className="col-span-3 border-t border-dfxGray-400 pt-3 md:col-span-6">
+          <div id={detailId} className="col-span-3 border-t border-dfxGray-400 pt-3 lg:col-span-6">
             {detailErrors[address] && <ErrorHint message={detailErrors[address]} />}
             {details[address] && renderDetail(address, details[address], historyOffsets[address])}
           </div>
@@ -608,7 +614,7 @@ export function PartnerCustomerOverview({
           <div className={`${CARD} overflow-hidden`}>
             <div
               aria-hidden="true"
-              className={`hidden border-b border-dfxGray-400 bg-dfxGray-300 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-dfxGray-800 md:grid ${ROW_GRID}`}
+              className={`hidden border-b border-dfxGray-400 bg-dfxGray-300 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-dfxGray-800 lg:grid ${ROW_GRID}`}
             >
               <span>{translate('screens/partner', 'Customer')}</span>
               <span>{translate('screens/partner', 'Onboarding fee')}</span>
