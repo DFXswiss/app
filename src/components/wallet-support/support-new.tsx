@@ -52,8 +52,6 @@ export default function SupportNew({ actions }: { actions: WalletSupportActions 
   // (reloadUser catches nothing), so the page could not tell a failed read from one that is still running.
   const { getUser } = useUser();
   const [account, setAccount] = useState<{ mail?: string } | 'loading' | 'failed'>('loading');
-  // Whether the account had an address when the page opened, or got one on this page.
-  const [mailDone, setMailDone] = useState(false);
 
   // Try again shows only after an answer, so no two reads overlap; an answer after the page was left changes nothing.
   function read(): void {
@@ -87,11 +85,16 @@ export default function SupportNew({ actions }: { actions: WalletSupportActions 
       </SupportFrame>
     );
   }
-  if (!account.mail && !mailDone) return <SupportMail onDone={() => setMailDone(true)} actions={actions} />;
-  return <SupportForm actions={actions} />;
+  // The form only with a known address: the chat names it when the ticket was sent. The mail step names the address it
+  // saved or that was confirmed; without one (the account had another address already) the page reads the account.
+  if (!account.mail) {
+    return <SupportMail onDone={(mail) => (mail ? setAccount({ ...account, mail }) : read())} actions={actions} />;
+  }
+  return <SupportForm actions={actions} mail={account.mail} />;
 }
 
-function SupportForm({ actions }: { actions: WalletSupportActions }): JSX.Element {
+// `mail`: the account's address, where the DFX API writes when the support answers.
+function SupportForm({ actions, mail }: { actions: WalletSupportActions; mail: string }): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const ts = (key: string) => translate('screens/support', key);
@@ -147,7 +150,7 @@ function SupportForm({ actions }: { actions: WalletSupportActions }): JSX.Elemen
         file,
       );
       if (!mounted.current) return;
-      chooseTicket(actions.account, uid, true);
+      chooseTicket(actions.account, uid, mail);
       // The chat takes this page's place: Back from it returns to the list, not to the form.
       actions.replace('support-ticket', true);
     } catch {

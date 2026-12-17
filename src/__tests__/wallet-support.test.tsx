@@ -208,15 +208,17 @@ beforeEach(() => {
 describe('the chosen ticket in the page memory', () => {
   it('belongs to its account and says once that its message was sent', () => {
     expect(chosenTicket('account-1')).toBeUndefined();
-    chooseTicket('account-1', 'uid-1', true);
-    expect(chosenTicket('account-1')).toEqual({ uid: 'uid-1', sent: true });
+    chooseTicket('account-1', 'uid-1', 'name@example.com');
+    expect(chosenTicket('account-1')).toEqual({ uid: 'uid-1', sentTo: 'name@example.com' });
     expect(chosenTicket('account-2')).toBeUndefined();
     ticketSeen('account-2');
-    expect(chosenTicket('account-1')).toEqual({ uid: 'uid-1', sent: true });
+    expect(chosenTicket('account-1')).toEqual({ uid: 'uid-1', sentTo: 'name@example.com' });
     ticketSeen('account-1');
-    expect(chosenTicket('account-1')).toEqual({ uid: 'uid-1', sent: false });
+    expect(chosenTicket('account-1')?.sentTo).toBeUndefined();
+    expect(chosenTicket('account-1')?.uid).toBe('uid-1');
     chooseTicket('account-1', 'uid-2');
-    expect(chosenTicket('account-1')).toEqual({ uid: 'uid-2', sent: false });
+    expect(chosenTicket('account-1')?.sentTo).toBeUndefined();
+    expect(chosenTicket('account-1')?.uid).toBe('uid-2');
     forgetChosenTicket();
     expect(chosenTicket('account-1')).toBeUndefined();
   });
@@ -279,7 +281,7 @@ describe('the support list (/wallet/support)', () => {
     await act(async () => {
       fireEvent.click(rows[1]);
     });
-    expect(chosenTicket('account-1')).toEqual({ uid: 'kyc', sent: false });
+    expect(chosenTicket('account-1')).toEqual({ uid: 'kyc', sentTo: undefined });
     expect(given.open).toHaveBeenCalledWith('support-ticket');
   });
 
@@ -403,7 +405,7 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(mockSupportChat.createIssue).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'One more question', type: 'GenericIssue' }),
     );
-    expect(chosenTicket('account-1')).toEqual({ uid: 'g', sent: true });
+    expect(chosenTicket('account-1')).toEqual({ uid: 'g', sentTo: 'name@example.com' });
   });
 
   it('shows no note when the tickets could not be loaded', async () => {
@@ -452,8 +454,26 @@ describe('a new ticket (/wallet/support/new)', () => {
       fileName: 'shot.png',
     });
     await act(async () => created.resolve('uid-new'));
-    expect(chosenTicket('account-1')).toEqual({ uid: 'uid-new', sent: true });
+    expect(chosenTicket('account-1')).toEqual({ uid: 'uid-new', sentTo: 'name@example.com' });
     expect(given.replace).toHaveBeenCalledWith('support-ticket', true);
+  });
+
+  // The address of the note comes from the account the page read, not from the SDK's user context, which holds no user
+  // when its own read failed.
+  it('hands the address of the account it read to the chat, also when the user context holds no user', async () => {
+    mockUserContext.user = undefined;
+    mockGetUser.mockReset().mockResolvedValue({ mail: 'read@example.com' });
+    mockSupportChat.createIssue = jest.fn().mockResolvedValue('uid-read');
+    await show('support-new');
+    fireEvent.change(textarea(), { target: { value: 'Hello' } });
+    await click('Send');
+    await waitFor(() => expect(chosenTicket('account-1')).toEqual({ uid: 'uid-read', sentTo: 'read@example.com' }));
+    view.unmount();
+    mockChat.supportIssue = ticket({ uid: 'uid-read', messages: [] });
+    await show('support-ticket');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Your message has arrived. We will answer you here and then send you an e-mail to read@example.com.',
+    );
   });
 
   it('keeps text and file after a failure and sends them again', async () => {
@@ -570,18 +590,30 @@ describe('a new ticket (/wallet/support/new)', () => {
       expect(mockUserContext.updateMail).toHaveBeenCalledWith('name@example.com');
       expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
       expect(heading()).toHaveTextContent('route:support-new');
+      // The chat of the ticket names the saved address, though the user context still holds none.
+      mockSupportChat.createIssue = jest.fn().mockResolvedValue('uid-saved');
+      fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), { target: { value: 'Hello' } });
+      await click('Send');
+      await waitFor(() => expect(chosenTicket('account-1')).toEqual({ uid: 'uid-saved', sentTo: 'name@example.com' }));
       // Back leaves the page again.
       fireEvent.click(backButton());
       expect(onBack).toHaveBeenCalledTimes(1);
     });
 
-    it('reads the account again and goes on when it has an address already', async () => {
+    // The account has another address already: the page reads it, and the chat names that one.
+    it('reads the account again and goes on with its address when it has one already', async () => {
       mockUserContext.updateMail = jest.fn().mockRejectedValue({ statusCode: 403, code: 'TFA_REQUIRED' });
+      mockGetUser.mockReset().mockResolvedValueOnce({}).mockResolvedValueOnce({ mail: 'old@example.com' });
       await show('support-new');
       await toCheck();
       await click('Confirm');
       expect(mockUserContext.reloadUser).toHaveBeenCalled();
+      expect(mockGetUser).toHaveBeenCalledTimes(2);
       expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
+      mockSupportChat.createIssue = jest.fn().mockResolvedValue('uid-old');
+      fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), { target: { value: 'Hello' } });
+      await click('Send');
+      await waitFor(() => expect(chosenTicket('account-1')).toEqual({ uid: 'uid-old', sentTo: 'old@example.com' }));
     });
 
     it.each([
@@ -635,6 +667,13 @@ describe('a new ticket (/wallet/support/new)', () => {
         expect(given.renewSignIn).toHaveBeenCalledTimes(2);
         expect(mockUserContext.reloadUser).toHaveBeenCalled();
         expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
+        // The chat names the confirmed address.
+        mockSupportChat.createIssue = jest.fn().mockResolvedValue('uid-merged');
+        fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), { target: { value: 'Hello' } });
+        await click('Send');
+        await waitFor(() =>
+          expect(chosenTicket('account-1')).toEqual({ uid: 'uid-merged', sentTo: 'name@example.com' }),
+        );
       });
 
       it('offers to try again when the new sign-in fails', async () => {
@@ -797,31 +836,25 @@ describe('the chat (/wallet/support/ticket)', () => {
     expect(mockChat.retryMessage).toHaveBeenCalledWith(-1);
   });
 
-  it('says after a send that the message arrived and where the answer goes, once', async () => {
-    chooseTicket('account-1', 'a', true);
-    mockChat.supportIssue = ticket({ messages: [] });
-    await show('support-ticket');
-    expect(
-      screen.getByText(
-        'Your message has arrived. We will answer you here and then send you an e-mail to name@example.com.',
-      ),
-    ).toBeInTheDocument();
-    view.unmount();
-    expect(chosenTicket('account-1')).toEqual({ uid: 'a', sent: false });
-  });
-
-  it('names the address it does not know as empty', async () => {
-    chooseTicket('account-1', 'a', true);
+  // The address comes with the chosen ticket from the page that sent it, never from the SDK's user context, which may
+  // hold no user or another address.
+  it('says after a send that the message arrived and names the address the page sent it with, once', async () => {
+    chooseTicket('account-1', 'a', 'sent@example.com');
     mockUserContext.user = undefined;
     mockChat.supportIssue = ticket({ messages: [] });
     await show('support-ticket');
-    expect(
-      screen.getByText('Your message has arrived. We will answer you here and then send you an e-mail to .'),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Your message has arrived. We will answer you here and then send you an e-mail to sent@example.com.',
+    );
+    view.unmount();
+    expect(chosenTicket('account-1')?.sentTo).toBeUndefined();
+    // Opened again, the chat says it no more.
+    await show('support-ticket');
+    expect(screen.queryByText(/Your message has arrived/)).not.toBeInTheDocument();
   });
 
   it.each(['Completed', 'Canceled'])('says that a %s ticket opens again with a new message', async (state) => {
-    chooseTicket('account-1', 'a', true);
+    chooseTicket('account-1', 'a', 'sent@example.com');
     mockChat.supportIssue = ticket({ state, messages: [] });
     await show('support-ticket');
     expect(screen.getByText('This ticket is closed. Just keep writing and it will open again.')).toBeInTheDocument();

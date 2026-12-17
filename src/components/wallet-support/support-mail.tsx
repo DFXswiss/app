@@ -31,7 +31,9 @@ export default function SupportMail({
   onDone,
 }: {
   actions: WalletSupportActions;
-  onDone: () => void;
+  // The address the account has now: the one saved, or confirmed through the merge mail. Without one the account had
+  // another address already, and the page reads it.
+  onDone: (mail?: string) => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
@@ -89,7 +91,7 @@ export default function SupportMail({
       const { outcome } = await saveFirstMail(mail);
       // A page that was left meanwhile reads no account again and opens no form.
       if (!mounted.current) return;
-      if (outcome === 'saved') return onDone();
+      if (outcome === 'saved') return onDone(mail);
       if (outcome === 'merge') return go('merge');
       if (outcome === 'exists') {
         // The account has an address already: its answer is read again, and the form follows.
@@ -135,7 +137,8 @@ export default function SupportMail({
     setBusy(false);
     if (outcome === 'confirmed') {
       reloadUser();
-      return onDone();
+      // The account the address belonged to holds it now, and the wallet's address with it.
+      return onDone(mail);
     }
     setFailure(outcome);
   }

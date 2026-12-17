@@ -5,23 +5,25 @@
 interface ChosenTicket {
   account: string;
   uid: string;
-  // Chosen right after the customer sent it: the chat says that the message arrived.
-  sent: boolean;
+  // Chosen right after the customer sent it: the address the DFX API writes to when the support answers, which the
+  // chat names in its note that the message arrived. The page that sent the ticket knows it (it read the account or
+  // saved the address); the SDK's user context may hold no user (its own read keeps no error).
+  sentTo?: string;
 }
 
 let chosen: ChosenTicket | undefined;
 
-export function chooseTicket(account: string, uid: string, sent = false): void {
-  chosen = { account, uid, sent };
+export function chooseTicket(account: string, uid: string, sentTo?: string): void {
+  chosen = { account, uid, sentTo };
 }
 
-export function chosenTicket(account: string): { uid: string; sent: boolean } | undefined {
-  return chosen?.account === account ? { uid: chosen.uid, sent: chosen.sent } : undefined;
+export function chosenTicket(account: string): { uid: string; sentTo?: string } | undefined {
+  return chosen?.account === account ? { uid: chosen.uid, sentTo: chosen.sentTo } : undefined;
 }
 
 // The chat showed the note of a sent message once; coming back to the ticket shows it no more.
 export function ticketSeen(account: string): void {
-  if (chosen?.account === account) chosen = { ...chosen, sent: false };
+  if (chosen?.account === account) chosen = { ...chosen, sentTo: undefined };
 }
 
 // For the tests: a page load starts without a chosen ticket.

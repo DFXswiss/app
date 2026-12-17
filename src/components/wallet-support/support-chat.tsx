@@ -1,4 +1,4 @@
-import { SupportMessage, SupportMessageStatus, useSupportChatContext, useUserContext } from '@dfx.swiss/react';
+import { SupportMessage, SupportMessageStatus, useSupportChatContext } from '@dfx.swiss/react';
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { IssueTypeLabels } from '../../config/labels';
 import { useSettingsContext } from '../../contexts/settings.context';
@@ -49,14 +49,14 @@ export default function SupportChat({ actions }: { actions: WalletSupportActions
   }, []);
 
   if (!chosen) return <SupportFrame>{null}</SupportFrame>;
-  return <SupportTicketChat uid={chosen.uid} sent={chosen.sent} account={actions.account} />;
+  return <SupportTicketChat uid={chosen.uid} sentTo={chosen.sentTo} account={actions.account} />;
 }
 
-function SupportTicketChat({ uid, sent, account }: { uid: string; sent: boolean; account: string }): JSX.Element {
+// `sentTo`: the ticket was just sent, and the support's answer goes to this address (named by the page that sent it).
+function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: string; account: string }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, args?: Record<string, string>) => translate('screens/home', key, args);
   const ts = (key: string) => translate('screens/support', key);
-  const { user } = useUserContext();
   const { supportIssue, loadSupportIssue, submitMessage, retryMessage, loadFileData, setSync } =
     useSupportChatContext();
   const pageStep = useSendPageStep();
@@ -223,13 +223,13 @@ function SupportTicketChat({ uid, sent, account }: { uid: string; sent: boolean;
             </div>
           );
         })}
-        {sent && !closed && (
+        {sentTo && !closed && (
           <p
             role="status"
             className="mx-auto mb-1 mt-3 max-w-[420px] text-center text-sm leading-[1.43] text-dfxBlue-400"
           >
             {t('Your message has arrived. We will answer you here and then send you an e-mail to {{mail}}.', {
-              mail: user?.mail ?? '',
+              mail: sentTo,
             })}
           </p>
         )}
