@@ -1749,6 +1749,50 @@ describe('PasskeyDesk', () => {
     },
   );
 
+  // With opaque transaction links (the app's walletOpaqueTxIds and wallet-api's opaqueHistoryIds both on) the hand-off of
+  // a pending incoming entry opens the Bitcoin page by wallet-api's historyId, never by the txid.
+  it('hands a pending incoming entry of the merged history to its Bitcoin page by its historyId with opaque links', async () => {
+    const original = FeatureFlags.walletOpaqueTxIds;
+    const ROW_ID = `h-${'I'.repeat(22)}`;
+    FeatureFlags.walletOpaqueTxIds = true;
+    mockGetConfig.mockResolvedValue({
+      families: { bitcoin: true, evm: false, spark: false },
+      features: { bitcoinSpeedUp: true, opaqueHistoryIds: true },
+    });
+    try {
+      mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+        ...(await account(2)(body)),
+        history: [{ txid: 'in1', historyId: ROW_ID, confirmed: false, netAmount: 20000, direction: 'incoming' }],
+        outgoing: [],
+      }));
+      withBusinessHistory(
+        jest.fn().mockResolvedValue({
+          entries: [
+            {
+              id: 'c-bitcoin-in1',
+              kind: 'receive',
+              state: 'pending',
+              time: '2026-12-08T00:00:01.000Z',
+              legs: [{ assetId: 'bitcoin:BTC', amount: '0.0002', direction: 'in' }],
+              chainTxIds: [{ networkId: 'bitcoin', txId: 'in1' }],
+            },
+          ],
+          nextCursor: null,
+        }),
+      );
+      open();
+      await renderDesk();
+      await waitFor(() => expect(screen.getAllByText('Pending')).toHaveLength(1));
+      mockNavigate.mockClear();
+      fireEvent.click(screen.getByText('Pending').closest('button') as HTMLElement);
+      expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${ROW_ID}`, { state: { payment: true } });
+      expect(mockNavigate.mock.calls.map(([to]) => to).join(' ')).not.toMatch(/in1/);
+    } finally {
+      FeatureFlags.walletOpaqueTxIds = original;
+      act(() => followWalletConfig(undefined));
+    }
+  });
+
   // Only a pending entry is handed over: one DFX already completed, failed or returned opens its own page, also while
   // its Bitcoin transaction is still unconfirmed and wallet-api's bitcoinSpeedUp is on (that page has no Speed up).
   it.each(['completed', 'failed', 'returned'] as const)(
