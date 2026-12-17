@@ -584,10 +584,11 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   accepts that name, not that the API returns the logged-in staff member's `verifiedName`.
   The spec covers the resettable AML-reset path, the pending ManualCheck decision form
   in the Fail (AmlReason visible, priceDefinitionAllowedDate hidden) and Reset (hint, both
-  hidden) variants, and three synthetic transaction comments, `ScorechainHighRisk`,
-  `ScorechainUnavailable` and `NameCheckUnavailable`, that are placeholder hold tokens
-  rather than a screening result. A green run does not prove live API payloads, that
-  Scorechain or the API produced those holds, that the API wrote `NameCheckUnavailable`,
+  hidden) variants, and three synthetic transactions whose `amlHolds` (with the same token as
+  `comment`) are `ScorechainHighRisk`, `ScorechainUnavailable` and `NameCheckUnavailable`,
+  placeholder holds rather than a screening result. A green run does not prove live API
+  payloads, that the API derives `amlHolds` from the comment, that Scorechain or the API
+  produced those holds, that the API wrote `NameCheckUnavailable`,
   or that a name-check refresh failed, or that the Editor label is the logged-in staff
   member's `verifiedName`. The spec also answers a synthetic level-0 account without an account
   type that has a `Statutes` step in `ManualReview`. A green run proves that the Statuten tab and

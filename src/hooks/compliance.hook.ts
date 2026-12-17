@@ -568,6 +568,8 @@ export interface TransactionInfo {
   outputAmount?: number;
   outputAsset?: string;
   comment?: string;
+  // The AML holds the API reads from the comment; absent from an API without the field, then no hold is shown.
+  amlHolds?: TransactionAmlHold[];
   amountInChf?: number;
   amountInEur?: number;
   amlCheck?: string;
@@ -579,6 +581,14 @@ export interface TransactionInfo {
   isCompleted: boolean;
   created: string;
 }
+
+// Mirrors the API enum TransactionAmlHold of GET /support/:id.
+export type TransactionAmlHold =
+  | 'ScorechainHighRisk'
+  | 'ScorechainUnavailable'
+  | 'MonthlyLimitReached'
+  | 'NameCheckUnavailable'
+  | 'InvalidKycStatusRefUser';
 
 export interface BankDataAlternative {
   id: number;

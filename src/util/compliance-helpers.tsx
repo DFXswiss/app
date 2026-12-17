@@ -1,8 +1,8 @@
 import { Transaction } from '@dfx.swiss/react';
 import { MrosStatus } from 'src/dto/mros.dto';
-import { KycStepInfo } from 'src/hooks/compliance.hook';
+import { KycStepInfo, TransactionAmlHold } from 'src/hooks/compliance.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
-import { hasScorechainHighRisk, scorechainHighlightValue } from 'src/util/scorechain.util';
+import { scorechainHighlightValue } from 'src/util/scorechain.util';
 import { formatSwissDate, formatSwissDateTimeWithSeconds } from 'src/util/utils';
 
 export function DetailRow({
@@ -46,6 +46,7 @@ export function TransactionDetailRows({
   comment,
   chargebackAllowedDate,
   chargebackAllowedDateUser,
+  amlHolds,
   scorechainLink,
 }: {
   tx: Transaction;
@@ -54,13 +55,14 @@ export function TransactionDetailRows({
   comment?: string;
   chargebackAllowedDate?: string;
   chargebackAllowedDateUser?: string;
-  // When set AND `comment` carries the ScorechainHighRisk token, the Comment value deep-links into the
+  amlHolds?: TransactionAmlHold[];
+  // When set AND the API reports the ScorechainHighRisk hold, the Comment value deep-links into the
   // customer's Scorechain screenings. Omit it and this component renders exactly as before.
   scorechainLink?: { userDataId: number; buyCryptoId?: number; buyFiatId?: number };
 }): JSX.Element {
   const { navigate } = useNavigation();
 
-  const showScorechainLink = scorechainLink != null && hasScorechainHighRisk(comment);
+  const showScorechainLink = scorechainLink != null && amlHolds?.includes('ScorechainHighRisk') === true;
   function goToScorechain(): void {
     if (scorechainLink == null) return;
     const value = scorechainHighlightValue({

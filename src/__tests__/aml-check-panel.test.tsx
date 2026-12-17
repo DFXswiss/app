@@ -74,7 +74,7 @@ import {
   RESET_REF_USER_KYC_HOLD_HINT,
   RESET_SCORECHAIN_HOLD_HINT,
 } from 'src/components/compliance/aml-check-panel';
-import { ComplianceUserData, TransactionInfo } from 'src/hooks/compliance.hook';
+import { ComplianceUserData, TransactionAmlHold, TransactionInfo } from 'src/hooks/compliance.hook';
 
 const mockNavigate = jest.fn();
 const mockStaffName: { name: string | undefined; isLoading: boolean } = {
@@ -340,9 +340,15 @@ const pendingTx: TransactionInfo = {
   amlCheck: 'Pending',
   amlReason: 'ManualCheck',
   comment: 'ScorechainHighRisk',
+  amlHolds: ['ScorechainHighRisk'],
   inputTxId: '0xabc',
   amountInChf: 1234.5,
 };
+
+// A pending transaction whose comment names the given AML errors and whose API hold list reports `amlHolds`.
+function held(comment: string, ...amlHolds: TransactionAmlHold[]): TransactionInfo {
+  return { ...pendingTx, comment, amlHolds };
+}
 
 function renderPanel(
   overrides: Partial<ComplianceUserData> = {},
@@ -593,7 +599,7 @@ describe('AmlCheckPendingPanel pending decision form', () => {
   });
 
   it('renders a plain comment when it is not a Scorechain high-risk token', () => {
-    renderPanel({ transactions: [{ ...pendingTx, comment: 'Manual note' }] });
+    renderPanel({ transactions: [held('Manual note')] });
 
     expect(screen.getByText('Manual note')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Manual note' })).not.toBeInTheDocument();
@@ -615,7 +621,14 @@ describe('AmlCheckPendingPanel pending decision form', () => {
       ],
       kycLogs: undefined,
       transactions: [
-        { ...pendingTx, comment: undefined, inputAmount: undefined, inputTxId: undefined, amountInChf: undefined },
+        {
+          ...pendingTx,
+          comment: undefined,
+          amlHolds: undefined,
+          inputAmount: undefined,
+          inputTxId: undefined,
+          amountInChf: undefined,
+        },
       ],
     } as Partial<ComplianceUserData>);
 
@@ -829,7 +842,7 @@ describe('AmlCheckPendingPanel referrer waiver row', () => {
     const onRefUserKycCleared = jest.fn().mockResolvedValue(undefined);
     render(
       <AmlCheckPendingPanel
-        data={{ ...data, transactions: [{ ...pendingTx, comment: 'InvalidKycStatusRefUser' }] }}
+        data={{ ...data, transactions: [held('InvalidKycStatusRefUser', 'InvalidKycStatusRefUser')] }}
         isSaving={true}
         onUpdate={jest.fn()}
         onReset={jest.fn()}
@@ -850,7 +863,7 @@ describe('AmlCheckPendingPanel referrer waiver row', () => {
   it('hides the waiver row when the user data id is missing', () => {
     renderPanel({
       userData: { kycStatus: 'Check', kycLevel: 50 } as ComplianceUserData['userData'],
-      transactions: [{ ...pendingTx, comment: 'InvalidKycStatusRefUser' }],
+      transactions: [held('InvalidKycStatusRefUser', 'InvalidKycStatusRefUser')],
     });
 
     expect(mockClearRow).not.toHaveBeenCalled();
@@ -894,6 +907,7 @@ describe('AmlCheckPendingPanel Scorechain acknowledgement row', () => {
           buyFiatId: 88,
           sourceType: 'BuyFiat',
           comment: 'ScorechainUnavailable',
+          amlHolds: ['ScorechainUnavailable'],
         },
       ],
     });
@@ -907,7 +921,7 @@ describe('AmlCheckPendingPanel Scorechain acknowledgement row', () => {
   });
 
   it('hides the row for any other comment', () => {
-    renderPanel({ transactions: [{ ...pendingTx, comment: 'InvalidKycStatusRefUser' }] });
+    renderPanel({ transactions: [held('InvalidKycStatusRefUser', 'InvalidKycStatusRefUser')] });
 
     expect(mockScorechainClearRow).not.toHaveBeenCalled();
   });
@@ -929,7 +943,7 @@ describe('AmlCheckPendingPanel Scorechain acknowledgement row', () => {
   });
 
   it('does not warn on Reset for an unavailable screening, which Reset may resolve', () => {
-    renderPanel({ transactions: [{ ...pendingTx, comment: 'ScorechainUnavailable' }] });
+    renderPanel({ transactions: [held('ScorechainUnavailable', 'ScorechainUnavailable')] });
 
     fireEvent.change(amlCheckSelect(), { target: { value: 'Reset' } });
 
@@ -945,7 +959,7 @@ describe('AmlCheckPendingPanel Scorechain acknowledgement row', () => {
   });
 
   it('warns that Reset does not resolve a referrer hold', () => {
-    renderPanel({ transactions: [{ ...pendingTx, comment: 'InvalidKycStatusRefUser' }] });
+    renderPanel({ transactions: [held('InvalidKycStatusRefUser', 'InvalidKycStatusRefUser')] });
 
     fireEvent.change(amlCheckSelect(), { target: { value: 'Reset' } });
 
@@ -956,7 +970,7 @@ describe('AmlCheckPendingPanel Scorechain acknowledgement row', () => {
   it('does not warn on Reset for a referrer hold without a user data id', () => {
     renderPanel({
       userData: { kycStatus: 'Check', kycLevel: 50 } as ComplianceUserData['userData'],
-      transactions: [{ ...pendingTx, comment: 'InvalidKycStatusRefUser' }],
+      transactions: [held('InvalidKycStatusRefUser', 'InvalidKycStatusRefUser')],
     });
 
     fireEvent.change(amlCheckSelect(), { target: { value: 'Reset' } });
@@ -965,29 +979,33 @@ describe('AmlCheckPendingPanel Scorechain acknowledgement row', () => {
   });
 
   it('tells the clerk that a failed name check is no hit and that Reset repeats it', () => {
-    renderPanel({ transactions: [{ ...pendingTx, comment: 'NameCheckUnavailable' }] });
+    renderPanel({ transactions: [held('NameCheckUnavailable', 'NameCheckUnavailable')] });
 
     expect(screen.getByText(NAME_CHECK_UNAVAILABLE_HINT)).toBeInTheDocument();
   });
 
   it('shows the name-check hint next to another error in the comment', () => {
-    renderPanel({ transactions: [{ ...pendingTx, comment: 'UserDataBlocked;NameCheckUnavailable' }] });
+    renderPanel({ transactions: [held('UserDataBlocked;NameCheckUnavailable', 'NameCheckUnavailable')] });
 
     expect(screen.getByText(NAME_CHECK_UNAVAILABLE_HINT)).toBeInTheDocument();
   });
 
   it('keeps the name-check hint visible when Reset is chosen', () => {
-    renderPanel({ transactions: [{ ...pendingTx, comment: 'NameCheckUnavailable' }] });
+    renderPanel({ transactions: [held('NameCheckUnavailable', 'NameCheckUnavailable')] });
 
     fireEvent.change(amlCheckSelect(), { target: { value: 'Reset' } });
 
     expect(screen.getByText(NAME_CHECK_UNAVAILABLE_HINT)).toBeInTheDocument();
   });
 
-  it.each(['ScorechainHighRisk', 'NameCheckWithBirthday', 'NameCheckWithoutKYC'])(
+  it.each<[string, TransactionAmlHold[]]>([
+    ['ScorechainHighRisk', ['ScorechainHighRisk']],
+    ['NameCheckWithBirthday', []],
+    ['NameCheckWithoutKYC', []],
+  ])(
     'shows no name-check hint for the comment %s',
-    (comment) => {
-      renderPanel({ transactions: [{ ...pendingTx, comment }] });
+    (comment, amlHolds) => {
+      renderPanel({ transactions: [held(comment, ...amlHolds)] });
 
       expect(screen.queryByText(NAME_CHECK_UNAVAILABLE_HINT)).not.toBeInTheDocument();
     },
@@ -1019,7 +1037,7 @@ describe('AmlCheckPendingPanel monthly limit acknowledgement row', () => {
     const onScorechainCleared = jest.fn().mockResolvedValue(undefined);
     render(
       <AmlCheckPendingPanel
-        data={{ ...data, transactions: [{ ...pendingTx, comment: 'MonthlyLimitReached' }] }}
+        data={{ ...data, transactions: [held('MonthlyLimitReached', 'MonthlyLimitReached')] }}
         isSaving={true}
         onUpdate={jest.fn()}
         onReset={jest.fn()}
@@ -1045,6 +1063,7 @@ describe('AmlCheckPendingPanel monthly limit acknowledgement row', () => {
           buyFiatId: 88,
           sourceType: 'BuyFiat',
           comment: 'MonthlyLimitReached',
+          amlHolds: ['MonthlyLimitReached'],
         },
       ],
     });
@@ -1056,9 +1075,9 @@ describe('AmlCheckPendingPanel monthly limit acknowledgement row', () => {
     });
   });
 
-  it('offers the row when MonthlyLimitReached is one member of the comment', () => {
+  it('offers the row when MonthlyLimitReached is one of several holds', () => {
     renderPanel({
-      transactions: [{ ...pendingTx, comment: 'OtherError; MonthlyLimitReached ;YetAnother' }],
+      transactions: [held('OtherError; MonthlyLimitReached ;NameCheckUnavailable', 'MonthlyLimitReached', 'NameCheckUnavailable')],
     });
 
     expect(mockMonthlyLimitClearRow).toHaveBeenCalledWith({
@@ -1068,32 +1087,23 @@ describe('AmlCheckPendingPanel monthly limit acknowledgement row', () => {
     });
   });
 
-  it.each(['MonthlyLimitReachedX', 'MonthlyLimitReachedLegacy'])(
-    'hides the row when the comment only contains the token as a substring: %s',
-    (comment) => {
-      renderPanel({ transactions: [{ ...pendingTx, comment }] });
-
-      expect(mockMonthlyLimitClearRow).not.toHaveBeenCalled();
-    },
-  );
-
   it('hides the row when the transaction has neither a BuyCrypto nor a BuyFiat id', () => {
     renderPanel({
-      transactions: [{ ...pendingTx, buyCryptoId: undefined, buyFiatId: undefined, comment: 'MonthlyLimitReached' }],
+      transactions: [{ ...held('MonthlyLimitReached', 'MonthlyLimitReached'), buyCryptoId: undefined, buyFiatId: undefined }],
     });
 
     expect(mockMonthlyLimitClearRow).not.toHaveBeenCalled();
   });
 
-  it.each(['ScorechainHighRisk', 'InvalidKycStatusRefUser'])('hides the row for the comment %s', (comment) => {
-    renderPanel({ transactions: [{ ...pendingTx, comment }] });
+  it.each<TransactionAmlHold>(['ScorechainHighRisk', 'InvalidKycStatusRefUser'])('hides the row for the hold %s', (hold) => {
+    renderPanel({ transactions: [held(hold, hold)] });
 
     expect(mockMonthlyLimitClearRow).not.toHaveBeenCalled();
   });
 
   it('prefers buyCrypto when both ids are set', () => {
     renderPanel({
-      transactions: [{ ...pendingTx, buyCryptoId: 130504, buyFiatId: 88, comment: 'MonthlyLimitReached' }],
+      transactions: [{ ...held('MonthlyLimitReached', 'MonthlyLimitReached'), buyCryptoId: 130504, buyFiatId: 88 }],
     });
 
     expect(mockMonthlyLimitClearRow).toHaveBeenCalledWith({
@@ -1104,7 +1114,7 @@ describe('AmlCheckPendingPanel monthly limit acknowledgement row', () => {
   });
 
   it('warns that Reset does not resolve a monthly-limit hold, and only after Reset is chosen', () => {
-    renderPanel({ transactions: [{ ...pendingTx, comment: 'MonthlyLimitReached' }] });
+    renderPanel({ transactions: [held('MonthlyLimitReached', 'MonthlyLimitReached')] });
 
     expect(screen.queryByText(RESET_MONTHLY_LIMIT_HOLD_HINT)).not.toBeInTheDocument();
     fireEvent.change(amlCheckSelect(), { target: { value: 'Reset' } });
@@ -1114,7 +1124,7 @@ describe('AmlCheckPendingPanel monthly limit acknowledgement row', () => {
 
   it('does not warn on Reset for a monthly-limit hold it cannot acknowledge', () => {
     renderPanel({
-      transactions: [{ ...pendingTx, buyCryptoId: undefined, comment: 'MonthlyLimitReached' }],
+      transactions: [{ ...held('MonthlyLimitReached', 'MonthlyLimitReached'), buyCryptoId: undefined }],
     });
 
     fireEvent.change(amlCheckSelect(), { target: { value: 'Reset' } });
@@ -1123,7 +1133,9 @@ describe('AmlCheckPendingPanel monthly limit acknowledgement row', () => {
   });
 
   it('shows the Scorechain and the monthly-limit reset hints together', () => {
-    renderPanel({ transactions: [{ ...pendingTx, comment: 'ScorechainHighRisk;MonthlyLimitReached' }] });
+    renderPanel({
+      transactions: [held('ScorechainHighRisk;MonthlyLimitReached', 'ScorechainHighRisk', 'MonthlyLimitReached')],
+    });
 
     fireEvent.change(amlCheckSelect(), { target: { value: 'Reset' } });
 
@@ -1135,5 +1147,79 @@ describe('AmlCheckPendingPanel monthly limit acknowledgement row', () => {
     expect(RESET_MONTHLY_LIMIT_HOLD_HINT).toBe(
       'Reset hilft hier nicht: Das Monatslimit kommt bei jeder Prüfung wieder. Verwende «Monatslimit quittieren».',
     );
+  });
+});
+
+// The holds come from the API's typed list only; the comment is shown, never parsed.
+describe('AmlCheckPendingPanel AML holds from the API', () => {
+  const allHolds = 'ScorechainHighRisk;ScorechainUnavailable;MonthlyLimitReached;NameCheckUnavailable;InvalidKycStatusRefUser';
+
+  beforeEach(() => {
+    mockAuth.session = { role: 'Compliance' };
+    mockNavigate.mockReset();
+    mockClearRow.mockReset();
+    mockScorechainClearRow.mockReset();
+    mockMonthlyLimitClearRow.mockReset();
+  });
+
+  it.each<[string, TransactionAmlHold[] | undefined]>([
+    ['without the hold list (an API before the field)', undefined],
+    ['with an empty hold list', []],
+  ])('shows no hold row, hint or link %s, whatever the comment says', (_case, amlHolds) => {
+    renderPanel({ transactions: [{ ...pendingTx, comment: allHolds, amlHolds }] });
+
+    expect(mockClearRow).not.toHaveBeenCalled();
+    expect(mockScorechainClearRow).not.toHaveBeenCalled();
+    expect(mockMonthlyLimitClearRow).not.toHaveBeenCalled();
+    expect(screen.queryByText(NAME_CHECK_UNAVAILABLE_HINT)).not.toBeInTheDocument();
+    expect(screen.getByText(allHolds)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: allHolds })).not.toBeInTheDocument();
+
+    fireEvent.change(amlCheckSelect(), { target: { value: 'Reset' } });
+
+    expect(screen.queryByText(RESET_SCORECHAIN_HOLD_HINT)).not.toBeInTheDocument();
+    expect(screen.queryByText(RESET_MONTHLY_LIMIT_HOLD_HINT)).not.toBeInTheDocument();
+    expect(screen.queryByText(RESET_REF_USER_KYC_HOLD_HINT)).not.toBeInTheDocument();
+  });
+
+  it('shows every reported hold although the comment names none of them', () => {
+    renderPanel({
+      transactions: [
+        held(
+          'Manual note',
+          'ScorechainHighRisk',
+          'ScorechainUnavailable',
+          'MonthlyLimitReached',
+          'NameCheckUnavailable',
+          'InvalidKycStatusRefUser',
+        ),
+      ],
+    });
+
+    expect(mockClearRow).toHaveBeenCalledWith({ userDataId: 322190, disabled: false, onCleared: undefined });
+    expect(mockScorechainClearRow).toHaveBeenCalledWith({
+      target: { kind: 'buyCrypto', id: 130504 },
+      hold: 'HighRisk',
+      disabled: false,
+      onCleared: undefined,
+    });
+    expect(mockMonthlyLimitClearRow).toHaveBeenCalledWith({
+      target: { kind: 'buyCrypto', id: 130504 },
+      disabled: false,
+      onCleared: undefined,
+    });
+    expect(screen.getByText(NAME_CHECK_UNAVAILABLE_HINT)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Manual note' }));
+    expect(mockNavigate).toHaveBeenCalledWith(
+      { pathname: '/compliance/scorechain/user/322190', search: '?highlight=buyCrypto:130504' },
+      { clearParams: ['status', 'search'] },
+    );
+
+    fireEvent.change(amlCheckSelect(), { target: { value: 'Reset' } });
+
+    expect(screen.getByText(RESET_SCORECHAIN_HOLD_HINT)).toBeInTheDocument();
+    expect(screen.getByText(RESET_MONTHLY_LIMIT_HOLD_HINT)).toBeInTheDocument();
+    expect(screen.getByText(RESET_REF_USER_KYC_HOLD_HINT)).toBeInTheDocument();
   });
 });

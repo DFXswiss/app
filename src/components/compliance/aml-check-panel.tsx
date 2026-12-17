@@ -12,10 +12,7 @@ import { canManuallySetAmlPass } from 'src/util/aml-pass.util';
 import { canResetBuyCryptoAmlForReview, hasBuyCryptoReviewResetEligibleState } from 'src/util/buy-crypto-reset.util';
 import { hasBuyFiatReviewResetEligibleState } from 'src/util/buy-fiat-reset.util';
 import { statusBadge } from 'src/util/compliance-helpers';
-import { hasMonthlyLimitReached } from 'src/util/monthly-limit.util';
-import { hasNameCheckUnavailable } from 'src/util/name-check.util';
-import { hasRefUserKycHold } from 'src/util/ref-user-kyc.util';
-import { hasScorechainHighRisk, scorechainHighlightValue, scorechainHold } from 'src/util/scorechain.util';
+import { scorechainHighlightValue, scorechainHold } from 'src/util/scorechain.util';
 import { formatSwissDate } from 'src/util/utils';
 
 function callQueueForReason(reason: string | undefined): CallQueue | undefined {
@@ -101,8 +98,10 @@ function TransactionEntry({
   // Fail never sets priceDefinitionAllowedDate (backend uses that field for Pass / payout price definition).
   const isReset = amlCheck === 'Reset';
   const isFail = amlCheck === CheckStatus.FAIL;
-  const hasRefUserHold = userDataId != null && hasRefUserKycHold(tx.comment);
-  const scorechainHoldKind = scorechainHold(tx.comment);
+  const amlHolds = tx.amlHolds ?? [];
+  const hasRefUserHold = userDataId != null && amlHolds.includes('InvalidKycStatusRefUser');
+  const hasMonthlyLimitHold = amlHolds.includes('MonthlyLimitReached');
+  const scorechainHoldKind = scorechainHold(amlHolds);
   const scorechainTarget: ScorechainClearTarget | undefined =
     tx.buyCryptoId != null
       ? { kind: 'buyCrypto', id: tx.buyCryptoId }
@@ -181,7 +180,7 @@ function TransactionEntry({
           <div className="flex items-start justify-between px-3 py-2 border-b border-dfxGray-300">
             <span className="text-sm text-dfxBlue-800">Comment</span>
             <span className="text-sm text-dfxBlue-800 text-right max-w-[60%] whitespace-pre-wrap">
-              {userDataId != null && hasScorechainHighRisk(tx.comment) ? (
+              {userDataId != null && amlHolds.includes('ScorechainHighRisk') ? (
                 <button
                   className="text-dfxBlue-300 underline hover:text-dfxBlue-800 text-right"
                   onClick={() => {
@@ -240,7 +239,7 @@ function TransactionEntry({
               Reset ist erst verfügbar, wenn der BuyCrypto noch unvollständig ist und kein Payout/Refund/Batch läuft.
             </p>
           )}
-          {hasNameCheckUnavailable(tx.comment) && (
+          {amlHolds.includes('NameCheckUnavailable') && (
             <p className="px-3 py-2 text-xs text-dfxGray-700 border-b border-dfxGray-300">
               {NAME_CHECK_UNAVAILABLE_HINT}
             </p>
@@ -256,7 +255,7 @@ function TransactionEntry({
               onCleared={onScorechainCleared}
             />
           )}
-          {hasMonthlyLimitReached(tx.comment) && scorechainTarget && (
+          {hasMonthlyLimitHold && scorechainTarget && (
             <MonthlyLimitClearRow target={scorechainTarget} disabled={isSaving} onCleared={onScorechainCleared} />
           )}
           {isReset ? (
@@ -269,7 +268,7 @@ function TransactionEntry({
               {scorechainHoldKind === 'HighRisk' && scorechainTarget && (
                 <p className="text-xs text-dfxRed-100">{RESET_SCORECHAIN_HOLD_HINT}</p>
               )}
-              {hasMonthlyLimitReached(tx.comment) && scorechainTarget && (
+              {hasMonthlyLimitHold && scorechainTarget && (
                 <p className="text-xs text-dfxRed-100">{RESET_MONTHLY_LIMIT_HOLD_HINT}</p>
               )}
             </div>
