@@ -267,8 +267,10 @@ function rowText(label: string): string | null {
   return screen.getByTestId(`row-${label}`).textContent;
 }
 
-// The API checks every composer text before Send is allowed; this waits for that answer.
+// The API checks every composer text after a 300 ms pause; this waits for that check and its answer, so a send that
+// follows uses it instead of checking the text itself.
 async function waitForSendReady(): Promise<void> {
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
 }
 
@@ -885,22 +887,49 @@ describe('SupportDashboardIssueScreen composer', () => {
     expect(mockSendMessage).not.toHaveBeenCalled();
   });
 
-  it('asks the API for every text, also one without a dollar sign, and sends nothing before it answered', async () => {
-    mockCheckPlaceholders.mockReturnValueOnce(new Promise(() => undefined));
+  it('asks the API for every text, also one without a dollar sign, but not for a blank composer', async () => {
     await renderLoaded();
     await act(async () => new Promise((r) => setTimeout(r, 350)));
-    // A blank composer sends no text, so there is nothing to check.
     expect(mockCheckPlaceholders).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByPlaceholderText(/Type a message/), { target: { value: 'hello' } });
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
-    await act(async () =>
-      fireEvent.keyDown(screen.getByPlaceholderText(/Type a message/), { key: 'Enter', metaKey: true }),
-    );
-    await waitFor(() => expect(mockCheckPlaceholders).toHaveBeenCalledWith('hello'));
+    await waitForCheckOf('hello');
     expect(mockCheckPlaceholders).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
+  it.each([['shortcut'], ['button']])(
+    'checks exactly the typed text and sends it when the %s comes before the composer check answered',
+    async (way) => {
+      await renderLoaded();
+      const textarea = screen.getByPlaceholderText(/Type a message/);
+      fireEvent.change(textarea, { target: { value: 'typed and sent' } });
+
+      // Right after typing, before the pause of the composer check ended: the send checks the text itself.
+      expect(mockCheckPlaceholders).not.toHaveBeenCalled();
+      await act(async () =>
+        way === 'shortcut'
+          ? fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true })
+          : fireEvent.click(screen.getByRole('button', { name: 'Send' })),
+      );
+
+      expect(mockCheckPlaceholders).toHaveBeenCalledWith('typed and sent');
+      expect(mockSendMessage).toHaveBeenCalledTimes(1);
+      expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'typed and sent' });
+      expect(mockClearDraft).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('sends nothing when the check on a send before the composer check answered finds placeholders', async () => {
+    await renderLoaded();
+    const textarea = screen.getByPlaceholderText(/Type a message/);
+    fireEvent.change(textarea, { target: { value: 'Dear $x' } });
+
+    await act(async () => fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true }));
+
+    expect(mockCheckPlaceholders).toHaveBeenCalledWith('Dear $x');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('unausgefüllte Platzhalter: $x');
     expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(textarea).toBeEnabled();
   });
 
   it('asks the API once per pause, not once per keystroke', async () => {

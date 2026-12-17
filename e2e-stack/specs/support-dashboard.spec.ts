@@ -665,7 +665,7 @@ test.describe('Support dashboard (staff)', () => {
       const pickerTitle = page.getByText('Vorlage auswählen', { exact: true });
       await expect(msgBox).toBeVisible({ timeout: 15000 });
 
-      // The API checks every text before Send is allowed, also one without a dollar sign.
+      // A text without placeholders can be sent at once.
       await msgBox.fill('Hallo');
       await expect(sendButton).toBeEnabled({ timeout: 15000 });
 
@@ -701,16 +701,20 @@ test.describe('Support dashboard (staff)', () => {
         'Text enthält noch Platzhalter: $transaction:issue.uid – bitte manuell korrigieren.',
       );
 
-      // The corrected text waits for its own check before Send is allowed.
+      // Send while the composer check of the corrected text is still out: the send checks that text itself and sends it.
       const corrected = `Hallo\nTicket ${seeded.uid}, Zahlung folgt`;
       const check = await holdNextRequest(page, 'support/template/placeholders');
       await msgBox.fill(corrected);
       await expect.poll(check.isHeld, { message: 'the corrected text must be checked', timeout: 15000 }).toBe(true);
-      await expect(sendButton).toBeDisabled();
-      await check.release();
-      await expect(page.getByText('Der Text enthält noch Platzhalter:')).toHaveCount(0);
-      await expect(sendButton).toBeEnabled({ timeout: 15000 });
+      await expect(sendButton).toBeEnabled();
+      const sendCheck = page.waitForRequest(
+        (request) =>
+          request.method() === 'POST' &&
+          request.url().endsWith('/support/template/placeholders') &&
+          (request.postDataJSON() as { content?: string }).content === corrected,
+      );
       await sendButton.click();
+      await sendCheck;
 
       const row = await waitForRow<{ message: string }>(
         `SELECT message FROM support_message WHERE "issueId" = $1 AND message = $2 LIMIT 1`,
@@ -718,6 +722,7 @@ test.describe('Support dashboard (staff)', () => {
         20000,
       );
       expect(row.message).toBe(corrected);
+      await check.release();
       // Neither the shortcut during the insert nor the blocked text sent anything else.
       const staffMessages = await queryOne<{ count: string }>(
         `SELECT COUNT(*) AS count FROM support_message WHERE "issueId" = $1 AND message LIKE 'Hallo%'`,

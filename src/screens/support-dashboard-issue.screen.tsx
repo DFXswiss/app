@@ -306,8 +306,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     if (insertsInFlightRef.current > 0) return;
     if (!messageText.trim() && selectedFiles.length === 0) return;
     // The API decides whether the text still holds placeholders; nothing is sent before it answered for this text.
-    if (!messageCheck) return;
-    if (!messageCheck.error && blockedByPlaceholders(messageCheck.placeholders)) return;
+    if (messageCheck && !messageCheck.error && blockedByPlaceholders(messageCheck.placeholders)) return;
     if (isLoadingAuthor) return;
     if (!messageAuthor) {
       setActionError(authorError ? staffNameLoadError(authorError) : STAFF_NAME_MISSING);
@@ -327,8 +326,9 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
       sendingIssueIdsRef.current.delete(sendIssueId);
       if (idRef.current === sendIssueId) setIsSending(false);
     };
-    // After a failed check, the send checks the text again; a ticket switch during that check sends nothing.
-    if (messageCheck.error) {
+    // While the composer check is still pending (Send or the shortcut right after typing) and after a failed check, the
+    // send checks exactly this text itself; a ticket switch during that check sends nothing.
+    if (!messageCheck || messageCheck.error) {
       let placeholders: TemplatePlaceholder[];
       try {
         placeholders = await checkPlaceholders(draft);
@@ -483,8 +483,8 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   }, [filePreview]);
 
   // The placeholders the API finds in the composer text, checked after a short pause for every text the clerk could
-  // send. A blank text sends no message text, so there is nothing to check; until the API answered for the current
-  // text, the check is pending and nothing is sent.
+  // send. A blank text sends no message text, so there is nothing to check; a send while the check of the current text
+  // is pending checks that text itself before it sends.
   const [checkedMessage, setCheckedMessage] = useState<MessageCheck>();
   useEffect(() => {
     if (!messageText.trim()) return;
@@ -865,7 +865,6 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
                 isLoadingAuthor ||
                 !messageAuthor ||
                 (!messageText.trim() && selectedFiles.length === 0) ||
-                !messageCheck ||
                 unresolvedInMessage.length > 0
               }
               title={

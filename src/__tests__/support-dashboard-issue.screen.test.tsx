@@ -241,8 +241,10 @@ function issue(id: number, extra: Record<string, unknown> = {}) {
   };
 }
 
-// The API checks the composer text before Send is allowed; this waits for that answer.
+// The API checks the composer text after a 300 ms pause; this waits for that check and its answer, so a send that
+// follows uses it instead of checking the text itself.
 async function waitForSendReady(): Promise<void> {
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
 }
 
