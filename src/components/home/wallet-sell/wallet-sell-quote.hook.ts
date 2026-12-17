@@ -1,0 +1,235 @@
+import {
+  ApiError,
+  Asset,
+  BankAccount,
+  Blockchain,
+  Fiat,
+  Sell,
+  SellPaymentInfo,
+  TransactionError,
+  useAsset,
+  useAssetContext,
+  useAuthContext,
+  useBankAccount,
+  useFiat,
+  useSell,
+} from '@dfx.swiss/react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import { AssetBalance } from '../../../contexts/balance.context';
+import { useAppParams } from '../../../hooks/app-params.hook';
+import useDebounce from '../../../hooks/debounce.hook';
+import {
+  defaultSellAmount,
+  offeredSellAssets,
+  receiveSellQuote,
+  sellBalance,
+  sellQuoteFailure,
+  sellQuoteProblem,
+  useSellLists,
+} from '../../../hooks/sell-shared.hook';
+import { useTxHelper } from '../../../hooks/tx-helper.hook';
+import { defaultBankAccount } from '../../../util/bank-account-choice';
+import { amountInput, quotableAmount } from './wallet-sell-texts';
+
+// How long the typing settles before a quote is asked for (as the app's sell form).
+export const SELL_QUOTE_DEBOUNCE_MS = 500;
+
+// The text when DFX quoted another amount than the one entered: the sale would send something else than shown.
+export const SELL_OFFER_MISMATCH = 'The offer does not match the entered amount. Please try again.';
+
+// What the sale's first step shows.
+export type WalletSellQuoteState =
+  // No amount, account or currency to quote yet, or an amount above the wallet's balance.
+  | { kind: 'idle' }
+  // A quote is asked for (or the typing has not settled).
+  | { kind: 'loading' }
+  // The account's quote; `final` once the exact price came back and passed every check (only a final quote is sold).
+  | { kind: 'quote'; sell: Sell; final: boolean }
+  // The amount is below the minimum or above the maximum.
+  | { kind: 'amount'; sell: Sell; error: TransactionError.AMOUNT_TOO_LOW | TransactionError.AMOUNT_TOO_HIGH; limit: number }
+  // Verification, data, a limit or a restriction stands before the sale (the KYC path).
+  | { kind: 'kyc'; error: TransactionError }
+  // The account's personal data is incomplete.
+  | { kind: 'profile' }
+  // DFX refused (its message) or could not be reached (`unreachable`: no answer or a server fault).
+  | { kind: 'error'; message: string; unreachable: boolean }
+  // The DFX login was refused: the wallet signs in again.
+  | { kind: 'expired' };
+
+export interface WalletSellQuote {
+  assetsLoaded: boolean;
+  asset?: Asset;
+  // The amount as the field shows it; exactly what is quoted, sent and signed.
+  amount: string;
+  setAmount: (typed: string) => void;
+  // What the wallet can spend of the asset; undefined while unknown (the wallet gives no answer).
+  balance?: number;
+  overBalance: boolean;
+  currencies: Fiat[];
+  currency?: Fiat;
+  setCurrency: (name: string) => void;
+  // The bank accounts of the signed-in DFX account; undefined while they load.
+  accounts?: BankAccount[];
+  account?: BankAccount;
+  setAccount: (account: BankAccount) => void;
+  // An account added on the page joins the list and becomes the chosen one.
+  addAccount: (account: BankAccount) => void;
+  listsLoaded: boolean;
+  listsFailed: boolean;
+  reloadLists: () => void;
+  state: WalletSellQuoteState;
+  retry: () => void;
+}
+
+// Whether an answer of the quote may be sold as it is, or what stands before it. Every answer is checked, the exact
+// one as well: its error, `isValid`, the limits it names itself and that it quotes exactly the amount entered.
+export function judgeSellAnswer(sell: Sell, amount: number): WalletSellQuoteState | undefined {
+  const problem = sellQuoteProblem(sell);
+  if (problem?.kind === 'amount') return { kind: 'amount', sell, error: problem.error, limit: problem.limit };
+  if (problem?.kind === 'kyc') return { kind: 'kyc', error: problem.error };
+  if (sell.amount < sell.minVolume)
+    return { kind: 'amount', sell, error: TransactionError.AMOUNT_TOO_LOW, limit: sell.minVolume };
+  if (sell.amount > sell.maxVolume)
+    return { kind: 'amount', sell, error: TransactionError.AMOUNT_TOO_HIGH, limit: sell.maxVolume };
+  if (!sell.isValid) return { kind: 'error', message: sell.error ?? 'Unknown error', unreachable: false };
+  if (sell.amount !== amount) return { kind: 'error', message: SELL_OFFER_MISMATCH, unreachable: false };
+  return undefined;
+}
+
+// The quote of the passkey wallet's own sale on /wallet/sell (switch walletSellFlow): the asset of the wallet's chain,
+// the amount, the payout account and currency, the wallet's balance and DFX's quote with its exact price. The lists,
+// the quote's request and what an answer means are the app's sell form's (sell-shared.hook.ts).
+export function useWalletSellQuote(blockchain: Blockchain): WalletSellQuote {
+  const { currency: prefCurrency } = useSettingsContext();
+  const { session } = useAuthContext();
+  const { assets: assetMap, assetsLoading, getAssets } = useAssetContext();
+  const { isSameAsset } = useAsset();
+  const { getAccount } = useBankAccount();
+  const { getCurrency, getDefaultCurrency } = useFiat();
+  const { receiveFor } = useSell();
+  const { getBalances } = useTxHelper();
+  const { bankAccount: paramIban } = useAppParams();
+  const lists = useSellLists(true);
+
+  const [typed, setTyped] = useState<string>();
+  const [currencyName, setCurrencyName] = useState<string>();
+  const [accountId, setAccountId] = useState<number>();
+  const [balances, setBalances] = useState<AssetBalance[]>();
+  const [state, setState] = useState<WalletSellQuoteState>({ kind: 'idle' });
+  const [retryToken, setRetryToken] = useState(0);
+
+  // The assets a sale offers on the wallet's chain: sellable and public, from the DFX API's list.
+  const assets = useMemo(
+    () => offeredSellAssets(getAssets, [blockchain], undefined, undefined, isSameAsset),
+    [getAssets, blockchain, assetMap],
+  );
+  const assetsLoaded = !assetsLoading && assetMap.size > 0;
+  const asset = assets[0];
+  const amount = typed ?? (asset ? defaultSellAmount(asset) : '');
+  const amountValue = quotableAmount(amount);
+
+  // What the wallet can spend (passkey-spendable.ts, through the balance of a sell).
+  useEffect(() => {
+    if (!asset) return;
+    let current = true;
+    void getBalances([asset], undefined as unknown as string).then((answer) => {
+      if (current) setBalances(answer);
+    });
+    return () => {
+      current = false;
+    };
+  }, [asset?.id]);
+  const balance = asset ? sellBalance(balances, asset) : undefined;
+  const overBalance = balance !== undefined && amountValue !== undefined && amountValue > balance;
+
+  const accounts = lists.bankAccounts;
+  const account =
+    accounts?.find((item) => item.id === accountId) ??
+    (accounts ? defaultBankAccount(accounts, paramIban, getAccount) : undefined);
+
+  // The payout currency: the one chosen, else the account's preferred one, else the one of the settings.
+  const currencies = lists.sellableCurrencies ?? [];
+  const currency =
+    getCurrency(currencies, currencyName) ??
+    getCurrency(currencies, account?.preferredCurrency?.name) ??
+    getCurrency(currencies, prefCurrency?.name) ??
+    getDefaultCurrency(currencies);
+
+  // The quote belongs to exactly this amount, currency, account and DFX session: a change of any of them asks anew,
+  // and an answer to an earlier request is dropped.
+  const request =
+    asset && currency && account && amountValue !== undefined && !overBalance
+      ? JSON.stringify({
+          amount: amountValue,
+          currency: currency.name,
+          asset: asset.uniqueName,
+          iban: account.iban,
+          session: session?.account,
+        })
+      : undefined;
+  const settled = useDebounce(request, SELL_QUOTE_DEBOUNCE_MS);
+
+  useEffect(() => {
+    let current = true;
+    if (!request || !asset || !currency || !account || amountValue === undefined) {
+      setState({ kind: 'idle' });
+      return;
+    }
+    setState({ kind: 'loading' });
+    if (settled !== request) return;
+
+    const data: SellPaymentInfo = { amount: amountValue, currency, asset, iban: account.iban };
+    receiveSellQuote(receiveFor, data, (sell) => {
+      if (!current || !sell) return false;
+      const problem = judgeSellAnswer(sell, amountValue);
+      if (problem) {
+        setState(problem);
+        return false;
+      }
+      setState({ kind: 'quote', sell, final: false });
+      return true;
+    })
+      .then((exact) => {
+        if (!current || !exact) return;
+        setState(judgeSellAnswer(exact, amountValue) ?? { kind: 'quote', sell: exact, final: true });
+      })
+      .catch((error: ApiError) => {
+        if (!current) return;
+        const failure = sellQuoteFailure(error);
+        setState(failure.kind === 'error' ? failure : failure.kind === 'kyc' ? failure : { kind: failure.kind });
+      });
+    // Leaving the page or a new request: no answer of this one asks further or sets the state.
+    return () => {
+      current = false;
+    };
+  }, [request, settled, retryToken]);
+
+  return {
+    assetsLoaded,
+    asset,
+    amount,
+    setAmount: (next) => setTyped(amountInput(amount, next)),
+    balance,
+    overBalance,
+    currencies,
+    currency,
+    setCurrency: setCurrencyName,
+    accounts,
+    account,
+    setAccount: (next) => {
+      setAccountId(next.id);
+      setCurrencyName(undefined);
+    },
+    addAccount: (next) => {
+      lists.addAccount(next);
+      setAccountId(next.id);
+      setCurrencyName(undefined);
+    },
+    listsLoaded: accounts !== undefined && lists.sellableCurrencies !== undefined,
+    listsFailed: lists.formLoadFailed,
+    reloadLists: lists.reload,
+    state,
+    retry: () => setRetryToken((token) => token + 1),
+  };
+}

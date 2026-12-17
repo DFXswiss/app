@@ -959,3 +959,50 @@
     transition: none;
   }
 }
+
+/* In the utilities layer, as new CSS of the app is (see wallet-transfer.css); `!important` because the rules above are
+   not layered yet and would win over a layered rule of the same element otherwise.
+   The compact step of a screen that asks for it (FitScreen `compact`, the sale on /wallet/sell): the densest step
+   still overflows, so type, spacing and the button get smaller once more. Below 320px of height a phone held across
+   then lets the content area scroll (`data-scroll`); nothing is cut off, and a phone held upright never scrolls. */
+@layer utilities {
+  .wtk-fit[data-compact] {
+    --wtk-big: 20px !important;
+    --wtk-unit: 14px !important;
+    --wtk-pad: 6px !important;
+    --wtk-gap: 4px !important;
+    --wtk-ctl: 28px !important;
+    --wtk-row: 2px !important;
+  }
+
+  .wtk-fit[data-compact] .wtk-primary {
+    min-height: 40px !important;
+  }
+
+  .wtk-fit[data-compact] .wtk-actions {
+    gap: 2px !important;
+    padding-top: 2px !important;
+  }
+
+  .wtk-fit[data-compact] .wtk-card-label,
+  .wtk-fit[data-compact] .wtk-micro {
+    font-size: 12px !important;
+  }
+
+  .wtk-fit[data-compact] .wtk-rate {
+    padding: 4px 10px !important;
+  }
+
+  .wtk-fit[data-compact] .wtk-summary {
+    font-size: 18px !important;
+  }
+
+  .wtk-fit[data-scroll] .wtk-body {
+    overflow-y: auto !important;
+    grid-template-rows: auto !important;
+  }
+
+  .wtk-fit[data-scroll] .wtk-col {
+    min-height: auto !important;
+  }
+}

@@ -48,16 +48,30 @@ export function fitTexts(root: HTMLElement): void {
   });
 }
 
+// Below this window height a phone held across may let the content area scroll (a screen with `compact`), once even
+// the compact step does not fit; nothing is ever cut off, and a phone held upright never scrolls.
+export const SCROLL_BELOW_PX = 320;
+
 // Fits the screen: from the loosest step on, one step denser while it overflows. Written straight to the element, so
-// a fit never renders the screen again.
-export function fitScreen(root: HTMLElement): number {
+// a fit never renders the screen again. With `compact`, a screen that still overflows on the densest step gets one
+// more, compact step (`data-compact`), and a phone held across lower than SCROLL_BELOW_PX that still overflows then
+// lets its content area scroll (`data-scroll`).
+export function fitScreen(root: HTMLElement, compact = false): number {
   let density = 0;
   root.dataset.density = '0';
+  delete root.dataset.compact;
+  delete root.dataset.scroll;
   fitTexts(root);
   while (density < MAX_DENSITY && overflowOf(root) > 1) {
     density += 1;
     root.dataset.density = String(density);
     fitTexts(root);
+  }
+  if (compact && overflowOf(root) > 1) {
+    root.dataset.compact = 'true';
+    fitTexts(root);
+    const across = window.innerWidth > window.innerHeight;
+    if (across && window.innerHeight < SCROLL_BELOW_PX && overflowOf(root) > 1) root.dataset.scroll = 'true';
   }
   return density;
 }
@@ -71,13 +85,16 @@ interface FitScreenProps {
   actions: ReactNode;
   // The QR code takes the room of the spacing.
   qr?: boolean;
+  // One more, compact step for very low windows, and below SCROLL_BELOW_PX across the scroll of the content area
+  // (fitScreen).
+  compact?: boolean;
   testId?: string;
 }
 
 // A trade screen that never scrolls: the content in the optical middle between the title bar and the buttons, two
 // parts of free space above it and three below, which give way first; then the screen gets denser in steps
 // (fitScreen) after every render and every change of its size.
-export function FitScreen({ main, side, actions, qr = false, testId }: FitScreenProps): JSX.Element {
+export function FitScreen({ main, side, actions, qr = false, compact = false, testId }: FitScreenProps): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
   const sizes = useRef<ResizeObserver>();
 
@@ -85,7 +102,7 @@ export function FitScreen({ main, side, actions, qr = false, testId }: FitScreen
   // screen's size (an icon that arrives after the fit).
   useLayoutEffect(() => {
     const element = root.current as HTMLDivElement;
-    fitScreen(element);
+    fitScreen(element, compact);
     element.querySelectorAll(FIT_WATCHED).forEach((part) => sizes.current?.observe(part));
   });
 
@@ -98,7 +115,8 @@ export function FitScreen({ main, side, actions, qr = false, testId }: FitScreen
       if (frame) return;
       frame = window.requestAnimationFrame(() => {
         frame = 0;
-        fitScreen(element);
+        // The screen's own mark, so a refit reads the `compact` of its newest render.
+        fitScreen(element, element.dataset.allowCompact === 'true');
       });
     };
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(refit);
@@ -123,7 +141,14 @@ export function FitScreen({ main, side, actions, qr = false, testId }: FitScreen
   }, []);
 
   return (
-    <div ref={root} className="wtk-fit" data-density="0" data-qr={qr || undefined} data-testid={testId}>
+    <div
+      ref={root}
+      className="wtk-fit"
+      data-density="0"
+      data-qr={qr || undefined}
+      data-allow-compact={compact || undefined}
+      data-testid={testId}
+    >
       <div className="wtk-body">
         <div className="wtk-col">
           <div className="wtk-space-top" />

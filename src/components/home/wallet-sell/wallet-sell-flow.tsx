@@ -1,0 +1,831 @@
+import { BankAccount, Blockchain, Sell, TransactionError, TransactionType, useUserContext, Utils } from '@dfx.swiss/react';
+import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
+import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import { SELL_ADDRESS_CHECK_WARNING, useSellAddressCheck } from '../../../hooks/sell-address-check.hook';
+import {
+  SELL_FORM_LOAD_FAILED,
+  WALLET_SELL_UNAVAILABLE,
+  useSellPayment,
+  type KeptSellPayment,
+  type SellPayment,
+} from '../../../hooks/sell-shared.hook';
+import { Modal } from '../../modal';
+import { AddBankAccount } from '../../payment/add-bank-account';
+import { walletFeeRows } from '../../exchange-rate';
+import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../wallet/passkey-submit';
+import { maskedPayoutAccount, SALE_OUTGOING_TITLES, SALE_PAYOUT_ACCOUNT, SALE_TITLE } from '../wallet/passkey-sale';
+import { getOpenPasskey } from '../wallet/passkey-session';
+import { loadPasskeyPaymentStatus } from '../wallet/passkey-spendable';
+import { useSendPageStep } from '../wallet/passkey-wallet-page';
+import { cryptoAmount, fiatAmount } from '../wallet-buy/wallet-buy-texts';
+import { FitScreen } from '../wallet-trade-kit/fit-screen';
+import { RateDisclosure } from '../wallet-trade-kit/rate-disclosure';
+import { CheckIcon, ChevronDownIcon } from '../wallet-trade-kit/trade-icons';
+import {
+  AmountCard,
+  CardArrow,
+  Segment,
+  TradeNotice,
+  TradeUnit,
+  useMenuDismiss,
+  useMenuPlacement,
+} from '../wallet-trade-kit/trade-parts';
+import { useWalletSellQuote, type WalletSellQuote } from './wallet-sell-quote.hook';
+import { sellRate, sellRateQuote, shortIban } from './wallet-sell-texts';
+import './wallet-sell.css';
+
+// Up to this many currencies the sale offers them as a segment under the proceeds; more open as a menu at the unit.
+const SEGMENT_CURRENCIES = 3;
+
+type Step = 'form' | 'review';
+
+export interface WalletSellFlowProps {
+  // The wallet's chain: the sale offers its asset and pays from the wallet's own addresses on it.
+  blockchain: Blockchain;
+  // Back into the wallet.
+  onDone: () => void;
+  // A payment runs or waits to be submitted again: the wallet page holds its Back.
+  onBusy: (busy: boolean) => void;
+}
+
+// The passkey wallet's own sale to a bank account on /wallet/sell (switch walletSellFlow): the amount (step 1), the
+// review (step 2) and the confirmation. The quote, the lists and the payment are the app's sell form's
+// (sell-shared.hook.ts); this screen shows them in the wallet's design and never scrolls (FitScreen). It has no way
+// into the main app (owner decision of 2026-12-17): the KYC path and missing data show a notice without a button.
+export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSellFlowProps): JSX.Element {
+  const quote = useWalletSellQuote(blockchain);
+  const [payError, setPayError] = useState<string>();
+  const payment = useSellPayment({ wallet: true, onBusy, setErrorMessage: setPayError });
+  const [step, setStep] = useState<Step>('form');
+  const [reviewed, setReviewed] = useState<Sell>();
+  // The quote a payment was started for. A payment runs once per quote: a second click, also before the first one
+  // rendered busy, starts nothing, and a quote that went through or whose payment is kept is never paid again.
+  const started = useRef<number | undefined>(undefined);
+  const pageStep = useSendPageStep();
+
+  const done = payment.isTxDone && payment.confirmedPaymentInfo !== undefined;
+  const busy = payment.isProcessing;
+
+  // The title bar names the step; Back of the review returns to the amount (not while the payment runs), Back of the
+  // confirmation leaves the page. One way back only, at the top left.
+  useEffect(() => {
+    const reviewing = step === 'review' && !done && !payment.keptPayment;
+    pageStep?.report(reviewing ? 'Check the sale' : undefined);
+    pageStep?.setBack(
+      done
+        ? onDone
+        : reviewing && !busy
+          ? () => {
+              setStep('form');
+              setPayError(undefined);
+              payment.setWalletError(undefined);
+            }
+          : undefined,
+    );
+  }, [step, done, busy, payment.keptPayment]);
+  useEffect(
+    () => () => {
+      pageStep?.report(undefined);
+      pageStep?.setBack(undefined);
+    },
+    [],
+  );
+
+  async function sell(order: Sell): Promise<void> {
+    if (started.current !== undefined) return;
+    started.current = order.id;
+    const result = await payment.pay(order, quote.account, quote.currency);
+    // A payment that sent nothing may be tried again for the same quote; one that went through or is kept may not.
+    if (result === 'failed') started.current = undefined;
+  }
+
+  if (done) return <SellDone payment={payment} account={quote.account} onDone={onDone} />;
+  if (payment.keptPayment) return <SellKept kept={payment.keptPayment} payment={payment} />;
+  if (!quote.assetsLoaded) return <Loading />;
+  if (!quote.asset) return <Unavailable />;
+  if (!quote.listsLoaded) {
+    return quote.listsFailed ? <LoadFailed onRetry={quote.reloadLists} /> : <Loading />;
+  }
+  if (step === 'review' && reviewed) {
+    return (
+      <SellReview
+        order={reviewed}
+        account={quote.account}
+        busy={busy}
+        error={payment.walletError ?? payError}
+        onSell={() => void sell(reviewed)}
+      />
+    );
+  }
+  return (
+    <SellForm
+      quote={quote}
+      onDone={onDone}
+      onContinue={(order) => {
+        setReviewed(order);
+        setPayError(undefined);
+        payment.setWalletError(undefined);
+        setStep('review');
+      }}
+    />
+  );
+}
+
+function Loading(): JSX.Element {
+  return (
+    <div className="wtk-loading" data-testid="wallet-sell-loading">
+      <StyledLoadingSpinner size={SpinnerSize.LG} />
+    </div>
+  );
+}
+
+function Unavailable(): JSX.Element {
+  const { translate } = useSettingsContext();
+  return (
+    <p role="alert" className="px-4 pt-4 text-left text-dfxBlue-800" data-testid="wallet-trade-unavailable">
+      {translate('screens/sell', WALLET_SELL_UNAVAILABLE)}
+    </p>
+  );
+}
+
+function LoadFailed({ onRetry }: { onRetry: () => void }): JSX.Element {
+  const { translate } = useSettingsContext();
+  return (
+    <FitScreen
+      compact
+      testId="wallet-sell-load-failed"
+      main={
+        <TradeNotice tone="danger" testId="wallet-sell-lists-error">
+          <span>{translate('screens/sell', SELL_FORM_LOAD_FAILED)}</span>
+        </TradeNotice>
+      }
+      actions={
+        <button type="button" className="wtk-primary" onClick={onRetry} data-testid="wallet-sell-primary">
+          {translate('screens/home', 'Try again')}
+        </button>
+      }
+    />
+  );
+}
+
+// Step 1: the amount, what it pays out, the payout account, the exchange rate and its fees.
+function SellForm({
+  quote,
+  onContinue,
+  onDone,
+}: {
+  quote: WalletSellQuote;
+  onContinue: (order: Sell) => void;
+  onDone: () => void;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const likelyReturn = useSellAddressCheck(quote.asset?.blockchain);
+  const [adding, setAdding] = useState(false);
+  const { state, asset, currency, account } = quote;
+  // The flow shows the form only with its asset and its lists.
+  const assetName = (asset as NonNullable<typeof asset>).name;
+  const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
+  const b = (text: string, values?: Record<string, string | number>) => translate('screens/buy', text, values);
+
+  const order = state.kind === 'quote' || state.kind === 'amount' ? state.sell : undefined;
+  const received = state.kind === 'quote' ? state.sell.estimatedAmount : undefined;
+  const ready = state.kind === 'quote' && state.final && !quote.overBalance && account !== undefined;
+  const noAccount = quote.accounts?.length === 0;
+
+  let side: ReactNode;
+  let primary: { label: string; onClick?: () => void; disabled?: boolean } = {
+    label: s('Continue to review'),
+    onClick: ready ? () => onContinue(state.sell) : undefined,
+    disabled: !ready,
+  };
+
+  if (noAccount) {
+    side = (
+      <TradeNotice
+        title={s('No bank account yet')}
+        action={{ label: translate('general/actions', 'Add bank account'), onClick: () => setAdding(true) }}
+        testId="wallet-sell-no-account"
+      >
+        <span>{s('Add the bank account the proceeds are paid out to.')}</span>
+      </TradeNotice>
+    );
+  } else if (state.kind === 'kyc' || state.kind === 'profile') {
+    // No way into the main app: the notice names what stands before the sale, the button stays off.
+    side = (
+      <TradeNotice title={b('Verify identity')} testId="wallet-sell-kyc">
+        <span>
+          {state.kind === 'profile' || state.error === TransactionError.KYC_DATA_REQUIRED
+            ? s('Your personal data with DFX is incomplete. A sale to your bank account needs it first.')
+            : s('For a payout to your bank account we first need a few details about you.')}
+        </span>
+      </TradeNotice>
+    );
+  } else if (state.kind === 'error') {
+    side = (
+      <TradeNotice
+        tone="danger"
+        title={state.unreachable ? translate('screens/home', 'DFX could not be reached') : undefined}
+        testId="wallet-sell-error"
+      >
+        <span>
+          {state.unreachable
+            ? translate('screens/home', 'Your wallet is fine. Try again in a moment.')
+            : translate('screens/sell', state.message)}
+        </span>
+      </TradeNotice>
+    );
+    primary = { label: translate('screens/home', 'Try again'), onClick: quote.retry };
+  } else if (state.kind === 'expired') {
+    side = (
+      <TradeNotice tone="danger" testId="wallet-sell-expired">
+        <span>{translate('general/errors', 'Your login has expired. Please sign in again.')}</span>
+      </TradeNotice>
+    );
+    primary = { label: translate('screens/home', 'Back to wallet'), onClick: onDone };
+  } else {
+    side = (
+      <RateDisclosure
+        texts={{ key: translate('screens/payment', 'Exchange rate'), details: translate('screens/payment', 'Details') }}
+        quote={order ? sellRateQuote(order, translate) : undefined}
+        pending={{
+          title: b('Loading offer'),
+          subtitle: b('The fees follow with the offer'),
+          details: translate('screens/payment', 'Fees are shown as soon as an offer is available.'),
+        }}
+        testId="wallet-sell-rate"
+      />
+    );
+  }
+
+  const amountLine = quote.overBalance
+    ? {
+        tone: 'danger',
+        text: s('More than your balance of {{amount}} {{asset}}', {
+          amount: Utils.formatAmountCrypto(quote.balance as number),
+          asset: assetName,
+        }),
+      }
+    : state.kind === 'amount'
+      ? {
+          tone: 'danger',
+          text: b(
+            state.error === TransactionError.AMOUNT_TOO_LOW
+              ? 'Minimum amount: {{amount}} {{currency}}'
+              : 'Maximum amount: {{amount}} {{currency}}',
+            { amount: Utils.formatAmountCrypto(state.limit), currency: assetName },
+          ),
+        }
+      : quote.balance !== undefined
+        ? {
+            tone: 'hint',
+            text: s('Available {{amount}} {{asset}}', {
+              amount: Utils.formatAmountCrypto(quote.balance),
+              asset: assetName,
+            }),
+          }
+        : undefined;
+
+  const currencyName = currency?.name ?? '';
+  const segmentCurrencies = quote.currencies.length <= SEGMENT_CURRENCIES;
+
+  return (
+    <>
+      <FitScreen
+        compact
+        testId="wallet-sell-form"
+        main={
+          <>
+            <AmountCard label={s('You sell')} labelId="wallet-sell-spend" testId="wallet-sell-spend">
+              <div className="wtk-amount-row">
+                <input
+                  className="wtk-amount"
+                  data-fit-text
+                  inputMode="decimal"
+                  autoComplete="off"
+                  aria-label={s('You sell')}
+                  placeholder="0"
+                  value={quote.amount}
+                  onChange={(event) => quote.setAmount(event.target.value)}
+                />
+                <TradeUnit
+                  options={[{ value: assetName, symbol: assetName, name: asset?.description || assetName }]}
+                  value={assetName}
+                  menuLabel={b('Choose an asset')}
+                  changeLabel={(option) => b('{{name}}, change', { name: option.name })}
+                />
+              </div>
+              {amountLine ? (
+                <p
+                  className={amountLine.tone === 'danger' ? 'wtk-danger-line' : 'wsf-hint-line'}
+                  role={amountLine.tone === 'danger' ? 'alert' : undefined}
+                  data-testid="wallet-sell-limit"
+                >
+                  {amountLine.text}
+                </p>
+              ) : null}
+            </AmountCard>
+            <CardArrow />
+            <AmountCard label={b('You get about')} labelId="wallet-sell-receive" testId="wallet-sell-receive">
+              <div className="wtk-amount-row">
+                <output
+                  className={`wtk-amount${received === undefined ? ' wtk-amount-empty' : ''}`}
+                  data-fit-text
+                  aria-live="polite"
+                  data-testid="wallet-sell-received"
+                >
+                  {received === undefined ? '0' : fiatAmount(received)}
+                </output>
+                <TradeUnit
+                  options={quote.currencies.map((item) => ({ value: item.name, symbol: item.name, name: item.name }))}
+                  value={currencyName}
+                  onChange={segmentCurrencies ? undefined : quote.setCurrency}
+                  menuLabel={b('Choose a currency')}
+                  changeLabel={(option) => b('{{name}}, change', { name: option.name })}
+                />
+              </div>
+              {segmentCurrencies && quote.currencies.length > 1 ? (
+                <Segment
+                  label={s('Pay out in')}
+                  options={quote.currencies.map((item) => ({ value: item.name, label: item.name, symbol: item.name }))}
+                  value={currencyName}
+                  onChange={quote.setCurrency}
+                  testId="wallet-sell-currency"
+                />
+              ) : null}
+            </AmountCard>
+          </>
+        }
+        side={
+          <>
+            {noAccount ? null : (
+              <AccountRow
+                accounts={quote.accounts ?? []}
+                account={account}
+                onChoose={quote.setAccount}
+                onAdd={() => setAdding(true)}
+              />
+            )}
+            {likelyReturn ? (
+              <TradeNotice tone="danger" testId="wallet-sell-address-check">
+                <span>{s(SELL_ADDRESS_CHECK_WARNING)}</span>
+              </TradeNotice>
+            ) : null}
+            {side}
+          </>
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              className="wtk-primary"
+              disabled={primary.disabled}
+              onClick={primary.onClick}
+              data-testid="wallet-sell-primary"
+            >
+              {primary.label}
+            </button>
+            <p className="wtk-micro wtk-optional">{s('Not binding yet. In the next step you check the sale.')}</p>
+          </>
+        }
+      />
+      <AddAccountDialog
+        open={adding}
+        onClose={() => setAdding(false)}
+        onAdded={(added) => {
+          setAdding(false);
+          quote.addAccount(added);
+        }}
+      />
+    </>
+  );
+}
+
+// "Add bank account": the existing way of the wallet's sell page, a dialog on the page with the IBAN form, without its
+// links into the main app.
+function AddAccountDialog({
+  open,
+  onClose,
+  onAdded,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onAdded: (account: BankAccount) => void;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const title = translate('general/actions', 'Add bank account');
+  return (
+    <Modal
+      isOpen={open}
+      onClose={onClose}
+      variant="dialog"
+      maxWidthClass="max-w-lg"
+      label={title}
+      title={<h2 className="text-lg font-semibold">{title}</h2>}
+    >
+      <div className="px-6 pb-6" data-testid="wallet-sell-add-account">
+        <AddBankAccount onSubmit={onAdded} withoutExits />
+      </div>
+    </Modal>
+  );
+}
+
+// "Payout to": the chosen account with its IBAN and "Change", whose menu opens at the row (never a sheet from below):
+// the accounts of the signed-in DFX account with their names, a tick at the chosen one, and "Add bank account".
+function AccountRow({
+  accounts,
+  account,
+  onChoose,
+  onAdd,
+}: {
+  accounts: BankAccount[];
+  account?: BankAccount;
+  onChoose: (account: BankAccount) => void;
+  onAdd: () => void;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const anchor = useRef<HTMLDivElement>(null);
+  const s = (text: string) => translate('screens/sell', text);
+  useMenuDismiss(open, () => setOpen(false), button, anchor);
+
+  const iban = account ? (Utils.formatIban(account.iban) ?? account.iban) : undefined;
+
+  return (
+    <div ref={anchor} className="wtk-anchor" data-testid="wallet-sell-account">
+      <button
+        ref={button}
+        type="button"
+        className="wsf-account"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((shown) => !shown)}
+      >
+        <BankIcon />
+        <span className="wsf-account-text">
+          <span className="wsf-account-key">{s('Payout to')}</span>
+          {iban && account ? (
+            <>
+              <span className="wsf-account-iban wsf-long" data-testid="wallet-sell-iban">
+                {iban}
+              </span>
+              <span className="wsf-account-iban wsf-short">{shortIban(account.iban)}</span>
+            </>
+          ) : (
+            <span className="wsf-account-iban">{s('Choose an account')}</span>
+          )}
+        </span>
+        <span className="wsf-account-change">
+          {translate('general/actions', 'Change')}
+          <ChevronDownIcon />
+        </span>
+      </button>
+      {open ? (
+        <AccountMenu
+          id={menuId}
+          label={translate('screens/home', SALE_PAYOUT_ACCOUNT)}
+          accounts={accounts}
+          account={account}
+          addLabel={translate('general/actions', 'Add bank account')}
+          onChoose={(next) => {
+            setOpen(false);
+            (button.current as HTMLButtonElement).focus();
+            if (next) onChoose(next);
+            else onAdd();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function AccountMenu({
+  id,
+  label,
+  accounts,
+  account,
+  addLabel,
+  onChoose,
+}: {
+  id: string;
+  label: string;
+  accounts: BankAccount[];
+  account?: BankAccount;
+  addLabel: string;
+  onChoose: (account: BankAccount | undefined) => void;
+}): JSX.Element {
+  const menu = useRef<HTMLUListElement>(null);
+  const up = useMenuPlacement(menu, '[aria-selected="true"], .wtk-menu-option');
+  return (
+    <ul ref={menu} id={id} role="listbox" aria-label={label} className="wtk-menu" data-up={up || undefined}>
+      {accounts.map((item) => (
+        <li key={item.id}>
+          <button
+            type="button"
+            role="option"
+            aria-selected={item.id === account?.id}
+            className="wtk-menu-option"
+            onClick={() => onChoose(item)}
+          >
+            <span className="wtk-menu-name">
+              <span className="wtk-mono">{Utils.formatIban(item.iban) ?? item.iban}</span>
+              {item.label ? <span className="wsf-menu-label">{item.label}</span> : null}
+            </span>
+            {item.id === account?.id ? <CheckIcon /> : null}
+          </button>
+        </li>
+      ))}
+      <li>
+        <button
+          type="button"
+          role="option"
+          aria-selected={false}
+          className="wtk-menu-option"
+          onClick={() => onChoose(undefined)}
+        >
+          <PlusIcon />
+          <span className="wtk-menu-name">{addLabel}</span>
+        </button>
+      </li>
+    </ul>
+  );
+}
+
+// Step 2: what the sale sends and pays out, then the payment from the wallet.
+function SellReview({
+  order,
+  account,
+  busy,
+  error,
+  onSell,
+}: {
+  order: Sell;
+  account?: BankAccount;
+  busy: boolean;
+  error?: string;
+  onSell: () => void;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const { user } = useUserContext();
+  const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
+  const asset = order.asset.description || order.asset.name;
+  const fees = walletFeeRows(order.feesTarget, order.currency, TransactionType.SELL);
+  const dfxFee = fees.find((row) => row.label === 'DFX fee');
+  const bankFee = fees.find((row) => row.label === 'Bank fee');
+  // An e-mail account confirms with its password, never with a passkey (CONTRIBUTING.md, e-mail and password account).
+  const emailAccount = getOpenPasskey()?.email !== undefined;
+
+  const row = (key: string, label: string, value: ReactNode, sub?: ReactNode, mono = false) => (
+    <div className="wtk-list-row" key={key} data-testid={`wallet-sell-${key}`}>
+      <div className="wtk-list-text">
+        <dt>{label}</dt>
+        <dd className={mono ? 'wtk-mono' : undefined}>
+          {value}
+          {sub ? <span className="wtk-list-sub">{sub}</span> : null}
+        </dd>
+      </div>
+    </div>
+  );
+
+  return (
+    <FitScreen
+      compact
+      testId="wallet-sell-review"
+      main={
+        <>
+          <div className="wtk-summary wtk-dense-hidden" data-testid="wallet-sell-summary">
+            <span className="wtk-summary-amount" data-fit-text>
+              {cryptoAmount(order.amount)} {order.asset.name}
+            </span>
+            <span className="wtk-summary-sub">
+              {s('for ≈ {{amount}} {{currency}} to your account', {
+                amount: fiatAmount(order.estimatedAmount),
+                currency: order.currency.name,
+              })}
+            </span>
+          </div>
+          <dl className="wtk-list" data-testid="wallet-sell-details">
+            {row(
+              'send',
+              s('You send to DFX'),
+              `${cryptoAmount(order.amount)} ${order.asset.name}`,
+              s('from this wallet'),
+            )}
+            {row(
+              'payout',
+              s('Payout to'),
+              <span className="wtk-iban" data-fit-text data-fit-min="12">
+                {Utils.formatIban(account?.iban) ?? account?.iban ?? ''}
+              </span>,
+              account?.label,
+              true,
+            )}
+            {row(
+              'rate',
+              translate('screens/payment', 'Exchange rate'),
+              `1 ${order.asset.name} = ${fiatAmount(sellRate(order))} ${order.currency.name}`,
+            )}
+            {row(
+              'fees',
+              s('DFX and bank fees'),
+              dfxFee?.value ?? '',
+              bankFee ? `${translate('screens/payment', 'Bank fee')} ${bankFee.value}` : undefined,
+            )}
+            {row(
+              'network',
+              translate('screens/payment', 'Network fee'),
+              s('Set when sending'),
+              s('paid by your wallet'),
+            )}
+          </dl>
+          <p className="wtk-micro wtk-optional wsf-left">
+            {s('The effective rate is set when DFX has received the {{asset}}.', { asset })}
+          </p>
+        </>
+      }
+      side={
+        <>
+          {user && user.kyc.level < 30 ? (
+            <TradeNotice testId="wallet-sell-sanction">
+              <span>
+                {translate(
+                  'screens/kyc',
+                  'Note: Your account is not verified. Your transaction will only be processed if you do not have the same name as a sanctioned or politically exposed person.',
+                )}
+              </span>
+            </TradeNotice>
+          ) : null}
+          {error ? (
+            <TradeNotice tone="danger" testId="wallet-sell-send-error">
+              <span>{error}</span>
+            </TradeNotice>
+          ) : null}
+        </>
+      }
+      actions={
+        <>
+          <p className="wtk-micro">
+            {emailAccount
+              ? s('Confirm with your password. The {{asset}} go to DFX at once.', { asset })
+              : s('Confirm with your passkey. The {{asset}} go to DFX at once.', { asset })}
+          </p>
+          <button
+            type="button"
+            className="wtk-primary"
+            disabled={busy}
+            aria-busy={busy || undefined}
+            onClick={onSell}
+            data-testid="wallet-sell-confirm"
+          >
+            {s('Sell now')}
+          </button>
+        </>
+      }
+    />
+  );
+}
+
+// A signed payment whose submit failed: only that order and Try again, which submits exactly it again.
+function SellKept({ kept, payment }: { kept: KeptSellPayment; payment: SellPayment }): JSX.Element {
+  const { translate } = useSettingsContext();
+  return (
+    <FitScreen
+      compact
+      testId="sell-kept-payment"
+      main={
+        <TradeNotice tone="danger" title={translate('screens/home', paymentFailure(kept.failure).text)}>
+          {submitFailureCode(kept.failure) === 'submit-unknown' ? (
+            <span>{translate('screens/home', PAYMENT_RESUBMIT_HINT)}</span>
+          ) : null}
+          {payment.keptError ? (
+            <span className="wtk-notice-hint" data-testid="sell-kept-error">
+              {payment.keptError}
+            </span>
+          ) : null}
+        </TradeNotice>
+      }
+      side={
+        <dl className="wtk-list">
+          <div className="wtk-list-row" data-testid="sell-kept-order">
+            <div className="wtk-list-text">
+              <dt>{translate('screens/sell', 'You send to DFX')}</dt>
+              <dd>
+                {Utils.formatAmountCrypto(kept.paymentInfo.amount)} {kept.paymentInfo.asset.name} →{' '}
+                {Utils.formatIban(kept.iban) ?? ''} ({kept.paymentInfo.currency.name})
+              </dd>
+            </div>
+          </div>
+        </dl>
+      }
+      actions={
+        <button
+          type="button"
+          className="wtk-primary"
+          disabled={payment.isProcessing}
+          onClick={() => void payment.resubmitKept(kept)}
+          data-testid="wallet-sell-resubmit"
+        >
+          {translate('screens/home', 'Try again')}
+        </button>
+      }
+    />
+  );
+}
+
+// The confirmation: its title is the payment's real state at wallet-api, the payout waits for DFX.
+function SellDone({
+  payment,
+  account,
+  onDone,
+}: {
+  payment: SellPayment;
+  account?: BankAccount;
+  onDone: () => void;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const { user } = useUserContext();
+  const order = payment.confirmedPaymentInfo as Sell;
+  const [status, setStatus] = useState<keyof typeof SALE_OUTGOING_TITLES>();
+  const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
+
+  useEffect(() => {
+    if (!payment.sellTxId) return;
+    let current = true;
+    void loadPasskeyPaymentStatus(payment.sellTxId).then((answer) => {
+      if (current) setStatus(answer);
+    });
+    return () => {
+      current = false;
+    };
+  }, [payment.sellTxId]);
+
+  const iban = order.beneficiary?.iban ?? account?.iban;
+  const payoutAccount = maskedPayoutAccount(iban) ?? Utils.formatIban(iban) ?? '';
+
+  return (
+    <FitScreen
+      compact
+      testId="wallet-sell-done"
+      main={
+        <div className="wtk-done" role="status">
+          <div className="wtk-done-check">
+            <CheckIcon size={24} strokeWidth={2.4} />
+          </div>
+          <h2 className="wtk-done-title" data-testid="wallet-sell-done-title">
+            {translate('screens/home', status ? SALE_OUTGOING_TITLES[status] : SALE_TITLE)}
+          </h2>
+          <div className="wtk-done-amount" data-fit-text>
+            ≈ {fiatAmount(order.estimatedAmount)} {order.currency.name}
+          </div>
+          <span className="wtk-status">
+            <i className="wtk-status-dot" aria-hidden="true" />
+            {s('Payout in preparation')}
+          </span>
+          <p className="wtk-done-text">
+            {s('Your {{amount}} {{asset}} go to DFX. As soon as they have arrived, we pay out to {{account}}.', {
+              amount: cryptoAmount(order.amount),
+              asset: order.asset.name,
+              account: payoutAccount,
+            })}
+            {user?.mail ? ` ${s('We will keep you informed about the progress by email.')}` : null}
+          </p>
+        </div>
+      }
+      actions={
+        <button type="button" className="wtk-primary" onClick={onDone} data-testid="wallet-sell-to-wallet">
+          {translate('screens/buy', 'To the wallet')}
+        </button>
+      }
+    />
+  );
+}
+
+function BankIcon(): JSX.Element {
+  return (
+    <svg
+      aria-hidden="true"
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="wsf-bank"
+    >
+      <path d="M3 9.5L12 4l9 5.5M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18" />
+    </svg>
+  );
+}
+
+function PlusIcon(): JSX.Element {
+  return (
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M12 5v14M5 12h14" strokeLinecap="round" />
+    </svg>
+  );
+}

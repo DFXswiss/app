@@ -2,6 +2,7 @@ import { Blockchain } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { lazy, Suspense, type JSX } from 'react';
 import { FeatureFlags } from '../../config/feature-flags';
+import { walletSellFlowOn } from './wallet-sell/wallet-sell-switch';
 
 // The DFX buy and sell forms on the passkey wallet's own pages /wallet/buy and /wallet/sell. They run on the DFX API
 // (the buy and sell exception of the wallet client rule, CONTRIBUTING.md), so they live outside the wallet folder:
@@ -22,6 +23,8 @@ const BuyScreen = lazy(() => import('../../screens/buy.screen'));
 const SellScreen = lazy(() => import('../../screens/sell.screen'));
 // The wallet's own two-step bank purchase (switch walletBuyFlow).
 const WalletBuyFlow = lazy(() => import('./wallet-buy/wallet-buy-flow'));
+// The wallet's own two-step bank sale (switch walletSellFlow).
+const WalletSellFlow = lazy(() => import('./wallet-sell/wallet-sell-flow'));
 
 export function WalletTrade({
   kind,
@@ -39,7 +42,11 @@ export function WalletTrade({
   return (
     <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
       {kind === 'sell' ? (
-        <SellScreen wallet={wallet} />
+        walletSellFlowOn() ? (
+          <WalletSellFlow blockchain={wallet.blockchain} onDone={onDone} onBusy={onBusy} />
+        ) : (
+          <SellScreen wallet={wallet} />
+        )
       ) : FeatureFlags.walletBuyFlow ? (
         <WalletBuyFlow blockchain={wallet.blockchain} onDone={onDone} onBusy={onBusy} />
       ) : (

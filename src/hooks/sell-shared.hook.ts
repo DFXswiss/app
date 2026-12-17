@@ -259,6 +259,10 @@ export function useSellLists(ownAccounts: boolean): SellLists {
   };
 }
 
+// How a payment ended: it went through, it is kept for a resubmit, nothing was sent (a failure or the customer's
+// refusal), or the order was handed to the integrator's wallet.
+export type SellPaymentResult = 'done' | 'kept' | 'failed' | 'handoff';
+
 export interface SellPayment {
   // A payment runs (from the click on, also a resubmit).
   isProcessing: boolean;
@@ -276,8 +280,9 @@ export interface SellPayment {
   sellTxId?: string;
   // Pays the quote: keeps the payout currency on the bank account, then the wallet pays (or the integrator's wallet
   // gets the order handed off, or the customer transfers by hand on the app's /sell).
-  pay: (paymentInfo: Sell, account: BankAccount | undefined, currency: Fiat | undefined) => Promise<void>;
-  resubmitKept: (kept: KeptSellPayment) => Promise<void>;
+  pay: (paymentInfo: Sell, account: BankAccount | undefined, currency: Fiat | undefined) => Promise<SellPaymentResult>;
+  // Undefined while another resubmit runs.
+  resubmitKept: (kept: KeptSellPayment) => Promise<SellPaymentResult | undefined>;
 }
 
 // The payment of a sell from the paying wallet. `wallet`: the passkey wallet's own page /wallet/sell, which never ends
@@ -351,8 +356,8 @@ export function useSellPayment({
   // be on its way. It is dropped once it went through, or when wallet-api refused it for good: then nothing was sent and
   // the form comes back with wallet-api's sentence. One run at a time; a second click before the first renders busy
   // does nothing.
-  async function resubmitKept(kept: KeptSellPayment): Promise<void> {
-    if (resubmitting.current) return;
+  async function resubmitKept(kept: KeptSellPayment): Promise<SellPaymentResult | undefined> {
+    if (resubmitting.current) return undefined;
     resubmitting.current = true;
     setIsProcessing(true);
     setKeptError(undefined);
@@ -362,16 +367,20 @@ export function useSellPayment({
       setSellTxId(txId);
       setConfirmedPaymentInfo(kept.paymentInfo);
       setTxDone(true);
+      return 'done';
     } catch (error) {
       if (!submitFailureCode(error)) {
         // No answer about this payment (another payment holds the wallet, the wallet closed): it stays kept.
         setKeptError(translate('screens/sell', WALLET_SELL_FAILED));
+        return 'kept';
       } else if (paymentFailure(error).retry) {
         setKeptPayment({ ...kept, failure: error });
+        return 'kept';
       } else {
         // wallet-api refused it for good: nothing was sent, so the form comes back with wallet-api's sentence.
         setKeptPayment(undefined);
         showFinalFailure(error);
+        return 'failed';
       }
     } finally {
       resubmitting.current = false;
@@ -379,7 +388,11 @@ export function useSellPayment({
     }
   }
 
-  async function pay(paymentInfo: Sell, account: BankAccount | undefined, currency: Fiat | undefined): Promise<void> {
+  async function pay(
+    paymentInfo: Sell,
+    account: BankAccount | undefined,
+    currency: Fiat | undefined,
+  ): Promise<SellPaymentResult> {
     setIsProcessing(true);
     setErrorMessage(undefined);
     setWalletError(undefined);
@@ -391,12 +404,12 @@ export function useSellPayment({
       // session that is not its own) sends nothing and the order is not marked as paid.
       if (wallet && !canSendTransaction()) {
         setErrorMessage(translate('screens/sell', WALLET_SELL_FAILED));
-        return;
+        return 'failed';
       }
 
       if (canSendTransaction() && !activeWallet) {
         handOff({ type: CloseType.SELL, isComplete: false, sell: paymentInfo });
-        return;
+        return 'handoff';
       }
 
       if (canSendTransaction()) {
@@ -404,20 +417,22 @@ export function useSellPayment({
       }
       setConfirmedPaymentInfo(paymentInfo);
       setTxDone(true);
+      return 'done';
     } catch (error: any) {
       // User rejected in wallet - silently return, user stays on form
-      if (error.code === 4001) return;
+      if (error.code === 4001) return 'failed';
       // A signed passkey payment that failed on submit is kept for the same payment again when wallet-api allows it
       // (see resubmitKept); a final refusal sent nothing and ends here with wallet-api's sentence.
       if (submitFailureCode(error)) {
         if (paymentFailure(error).retry) {
           setKeptPayment({ failure: error, paymentInfo, iban: account?.iban });
-        } else {
-          showFinalFailure(error);
+          return 'kept';
         }
-        return;
+        showFinalFailure(error);
+        return 'failed';
       }
       showPaymentFailure(error);
+      return 'failed';
     } finally {
       setIsProcessing(false);
     }

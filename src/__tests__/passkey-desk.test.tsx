@@ -2912,6 +2912,7 @@ describe('PasskeyDesk', () => {
 
     it('fits the bank purchase to the screen when it is on, and only the bank purchase', async () => {
       FeatureFlags.walletBuyFlow = true;
+      FeatureFlags.walletSellFlow = false;
       open();
       await renderDesk({}, '/wallet/buy');
       expect(page('Buy').closest('main')).toHaveClass('passkey-fit-main');
@@ -2926,6 +2927,44 @@ describe('PasskeyDesk', () => {
       await renderDesk({}, '/wallet/buy');
       expect(page('Buy').closest('main')).not.toHaveClass('passkey-fit-main');
       expect(page('Buy').closest('main')).toHaveClass('pb-10');
+    });
+  });
+
+  describe('switch walletSellFlow', () => {
+    const originalBuy = FeatureFlags.walletBuyFlow;
+    const originalSell = FeatureFlags.walletSellFlow;
+
+    afterEach(() => {
+      FeatureFlags.walletBuyFlow = originalBuy;
+      FeatureFlags.walletSellFlow = originalSell;
+      delete window.__dfxWalletSellFlowOff;
+    });
+
+    it('fits the bank sale to the screen when it is on, and only the bank sale', async () => {
+      FeatureFlags.walletBuyFlow = false;
+      FeatureFlags.walletSellFlow = true;
+      open();
+      await renderDesk({}, '/wallet/sell');
+      expect(page('Sell').closest('main')).toHaveClass('passkey-fit-main');
+      expect(page('Sell').closest('main')).not.toHaveClass('pb-10');
+      await browse('/wallet/buy');
+      expect(page('Buy').closest('main')).not.toHaveClass('passkey-fit-main');
+    });
+
+    it('frames the bank sale as before when it is off', async () => {
+      FeatureFlags.walletSellFlow = false;
+      open();
+      await renderDesk({}, '/wallet/sell');
+      expect(page('Sell').closest('main')).not.toHaveClass('passkey-fit-main');
+      expect(page('Sell').closest('main')).toHaveClass('pb-10');
+    });
+
+    it('frames the bank sale as before while the switch is switched off at runtime', async () => {
+      FeatureFlags.walletSellFlow = true;
+      window.__dfxWalletSellFlowOff = true;
+      open();
+      await renderDesk({}, '/wallet/sell');
+      expect(page('Sell').closest('main')).toHaveClass('pb-10');
     });
   });
 

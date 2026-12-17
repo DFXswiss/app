@@ -19,13 +19,15 @@ export function cryptoAmount(value: number): string {
   return new BigNumber(value).toFixed();
 }
 
-// The exchange rate area of a buy quote, from the quote's own figures: the base rate of one unit of the asset, the
-// total fee, and the fee lines of the wallet design (walletFeeRows of the exchange rate's details).
+// The exchange rate area of a quote, from the quote's own figures: the base rate of one unit of the asset in the
+// currency, the total fee, and the fee lines of the wallet design (walletFeeRows of the exchange rate's details). A buy
+// by default; the wallet's sale passes its rate per asset and its fees in the currency with `type` SELL.
 export function rateQuote(
   quote: Pick<Buy, 'exchangeRate' | 'fees'> & { currency: Fiat; asset: Asset },
   translate: Translate,
+  type: TransactionType = TransactionType.BUY,
 ): RateDisclosureQuote {
-  const rows = walletFeeRows(quote.fees, quote.currency, TransactionType.BUY).map((row) => ({
+  const rows = walletFeeRows(quote.fees, quote.currency, type).map((row) => ({
     ...row,
     label: translate('screens/payment', row.label),
   }));

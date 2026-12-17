@@ -1,5 +1,5 @@
 import { AssetIconSize, AssetIconVariant, DfxAssetIcon } from '@dfx.swiss/react-components';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from 'react';
 import { ArrowDownIcon, CheckIcon, ChevronDownIcon, FiatFlag, FLAG_SYMBOLS, InfoIcon } from './trade-icons';
 
 // The round symbol of a currency or an asset from the app's icon set (the variants are named by the symbol, as the
@@ -41,6 +41,45 @@ interface TradeUnitProps {
 
 // The unit right of an amount: the round symbol and the short name, as text. With several options it becomes a
 // button with an arrow whose menu opens at the field, not as a sheet from below. The anchor is the card around it.
+// While a menu is open, Escape (which gives the focus back to the button that opened it) and a press outside its anchor
+// close it. A menu of the trade screens opens at its field (the unit, the payout account), never as a sheet.
+export function useMenuDismiss(
+  open: boolean,
+  close: () => void,
+  button: RefObject<HTMLElement | null>,
+  anchor: RefObject<HTMLElement | null>,
+): void {
+  useEffect(() => {
+    if (!open) return;
+    const onEvent = (event: Event) => {
+      if (event.type === 'keydown') {
+        if ((event as KeyboardEvent).key !== 'Escape') return;
+        (button.current as HTMLElement).focus();
+      } else if ((anchor.current as HTMLElement).contains(event.target as Node)) {
+        return;
+      }
+      close();
+    };
+    document.addEventListener('keydown', onEvent);
+    document.addEventListener('pointerdown', onEvent);
+    return () => {
+      document.removeEventListener('keydown', onEvent);
+      document.removeEventListener('pointerdown', onEvent);
+    };
+  }, [open]);
+}
+
+// An open menu turns upwards where the window has no room below it, and puts the focus on its chosen entry.
+export function useMenuPlacement(menu: RefObject<HTMLElement | null>, chosen: string): boolean {
+  const [up, setUp] = useState(false);
+  useLayoutEffect(() => {
+    const element = menu.current as HTMLElement;
+    if (element.getBoundingClientRect().bottom > window.innerHeight - 8) setUp(true);
+    (element.querySelector(chosen) as HTMLElement | null)?.focus();
+  }, []);
+  return up;
+}
+
 export function TradeUnit({ options, value, onChange, menuLabel, changeLabel }: TradeUnitProps): JSX.Element {
   const [open, setOpen] = useState(false);
   const menuId = useId();
@@ -49,24 +88,7 @@ export function TradeUnit({ options, value, onChange, menuLabel, changeLabel }: 
   const current = options.find((option) => option.value === value) ?? options[0];
 
   // Escape and a press outside the unit and its menu close the menu.
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: Event) => {
-      if (event.type === 'keydown') {
-        if ((event as KeyboardEvent).key !== 'Escape') return;
-        (button.current as HTMLButtonElement).focus();
-      } else if ((anchor.current as HTMLSpanElement).contains(event.target as Node)) {
-        return;
-      }
-      setOpen(false);
-    };
-    document.addEventListener('keydown', close);
-    document.addEventListener('pointerdown', close);
-    return () => {
-      document.removeEventListener('keydown', close);
-      document.removeEventListener('pointerdown', close);
-    };
-  }, [open]);
+  useMenuDismiss(open, () => setOpen(false), button, anchor);
 
   if (options.length < 2 || !onChange) {
     return (
@@ -126,13 +148,7 @@ function UnitMenu({
   onChoose: (value: string) => void;
 }): JSX.Element {
   const menu = useRef<HTMLUListElement>(null);
-  const [up, setUp] = useState(false);
-
-  useLayoutEffect(() => {
-    const element = menu.current as HTMLUListElement;
-    if (element.getBoundingClientRect().bottom > window.innerHeight - 8) setUp(true);
-    (element.querySelector('[aria-selected="true"]') as HTMLButtonElement).focus();
-  }, []);
+  const up = useMenuPlacement(menu, '[aria-selected="true"]');
 
   return (
     <ul ref={menu} id={id} role="listbox" aria-label={label} className="wtk-menu" data-up={up || undefined}>

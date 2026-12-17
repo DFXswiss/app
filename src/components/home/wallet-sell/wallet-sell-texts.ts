@@ -1,0 +1,47 @@
+import { Sell, TransactionType } from '@dfx.swiss/react';
+import BigNumber from 'bignumber.js';
+import { rateQuote } from '../wallet-buy/wallet-buy-texts';
+import type { RateDisclosureQuote } from '../wallet-trade-kit/rate-disclosure';
+
+type Translate = (key: string, text: string, interpolation?: Record<string, string | number>) => string;
+
+// The decimals of a bitcoin amount: an amount with more cannot be sent and is not taken.
+export const BTC_DECIMALS = 8;
+
+// What the amount field takes: digits with one decimal point or comma and at most BTC_DECIMALS decimals. Nothing else
+// is taken (no sign, no thousands separator, no letters): the field keeps what it had.
+const AMOUNT_INPUT = new RegExp(`^\\d*([.,]\\d{0,${BTC_DECIMALS}})?$`);
+
+// The text of the amount field after a keystroke: the typed text with its comma shown as the decimal point, or the
+// text before when the typed one is no amount. So the amount shown is exactly the amount quoted, sent and signed.
+export function amountInput(previous: string, typed: string): string {
+  return AMOUNT_INPUT.test(typed) ? typed.replace(',', '.') : previous;
+}
+
+// The amount of the field as a number for the quote, or undefined while it is empty, zero or no amount.
+export function quotableAmount(text: string): number | undefined {
+  if (!AMOUNT_INPUT.test(text) || text.includes(',') || text === '' || text === '.') return undefined;
+  const value = Number(text);
+  return Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+// The base rate of one unit of the sold asset in the payout currency, as the app's sell form shows it: the quote
+// names the asset per unit of the currency (`exchangeRate`).
+export function sellRate(sell: Pick<Sell, 'exchangeRate'>): number {
+  return new BigNumber(1).div(sell.exchangeRate).toNumber();
+}
+
+// The exchange rate area of a sale: the base rate, the total fee and the fee lines in the payout currency.
+export function sellRateQuote(sell: Sell, translate: Translate): RateDisclosureQuote {
+  return rateQuote(
+    { exchangeRate: sellRate(sell), fees: sell.feesTarget, currency: sell.currency, asset: sell.asset },
+    translate,
+    TransactionType.SELL,
+  );
+}
+
+// An IBAN for a very small screen: its country and check digits, then its last four characters ("CH93 … 2957").
+export function shortIban(iban: string): string {
+  const compact = iban.replace(/\s+/g, '');
+  return `${compact.slice(0, 4)} … ${compact.slice(-4)}`;
+}
