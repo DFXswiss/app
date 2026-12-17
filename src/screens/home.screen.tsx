@@ -252,8 +252,8 @@ function HomeScreenContent(): JSX.Element {
   function handleNext(tile: Tile) {
     if (tile.link && tile.walletType === WalletType.PASSKEY && passkeyLoginReturn()) {
       // A page of LOGIN_RETURN_PATHS asked for this sign-in: the passkey signs in here and its prompt opens at once
-      // (loginReturn), instead of the link to the wallet's own login card; the wallet then signs in to DFX and returns to
-      // that page (passkey-desk.tsx).
+      // (loginReturn), instead of the link to the wallet's own login card; the wallet then signs in to DFX and returns
+      // to that page (passkey-desk.tsx).
       const wallet = { type: WalletType.PASSKEY };
       connectToRef.current = wallet;
       setConnectTo(wallet);

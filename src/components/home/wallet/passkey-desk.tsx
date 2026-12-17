@@ -1158,15 +1158,16 @@ export default function PasskeyDesk({
   // keeps the wallet open, shows the failure as the invitation sign-in does, and the target stays until it expires or
   // another sign-in consumes it.
   const loginReturnAttempt = useRef<string | undefined>(undefined);
-  // The newest `returnTo`, read again after the sign-in: a sign-in elsewhere in this tab may have consumed it meanwhile.
+  // The newest `returnTo`, read again after the sign-in: another sign-in of this tab may have consumed it meanwhile.
   const returnToRef = useRef(returnTo);
   useEffect(() => {
     returnToRef.current = returnTo;
   }, [returnTo]);
   useEffect(() => {
     if (!returnTo || !token || !keys || busy || loginReturnAttempt.current === token) return;
-    // run() takes the open passkey of this render (the store and this render agree when the effect runs), whose keys
-    // the check above found unlocked; a passkey that changes meanwhile makes the run stale (isCurrent), so nothing opens.
+    // run() takes the open passkey of this render (the store and this render agree when the effect runs), whose
+    // keys the check above found unlocked; a passkey that changes meanwhile makes the run stale (isCurrent), so
+    // nothing opens.
     const unlocked = keys;
     void run(async (_client, session, isCurrent) => {
       loginReturnAttempt.current = session.token;
