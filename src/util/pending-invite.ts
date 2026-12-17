@@ -1,4 +1,3 @@
-import { FeatureFlags } from '../config/feature-flags';
 import { storageGet, storageGetJson, storageRemove, storageSet, storageSetJson } from './safe-storage';
 
 // The pending invite of an invitation link lives on the DFX API (POST auth/invite) until the first sign-in; the device
@@ -24,11 +23,6 @@ export enum PendingInviteStatus {
 export interface PendingInvite {
   key: string;
   expires: string;
-}
-
-/** Whether the DFX API keeps the invite of an invitation link: `walletPendingInvite`, only together with `walletInvitation`. */
-export function isPendingInviteOn(): boolean {
-  return FeatureFlags.walletInvitation && FeatureFlags.walletPendingInvite;
 }
 
 export function isInviteKey(value: unknown): value is string {
@@ -57,7 +51,11 @@ export function removeInviteKey(): void {
  */
 export function removeStoredInvite(): void {
   storageRemove('localStorage', DELIVERED_INVITE_STORAGE);
+  removeStoredInviteParam();
+}
 
+/** Removes a stored `invite` from the link parameters; the other stored parameters stay (SEC-275). */
+export function removeStoredInviteParam(): void {
   const stored = storageGetJson<unknown>('localStorage', QUERY_PARAMS_STORAGE);
   if (typeof stored !== 'object' || stored === null || !('invite' in stored)) return;
 

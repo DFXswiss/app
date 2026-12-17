@@ -1,7 +1,18 @@
+import type { WalletTransactionConfirmation } from '@dfx.swiss/core';
 import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState } from 'react';
 import { formatBtc } from './passkey-bitcoin';
 import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
+import { checkCancelFee } from './passkey-send-review';
+import {
+  SALE_CANCEL,
+  SALE_CANCEL_EXPIRED,
+  SALE_CANCEL_KEEP,
+  SALE_CANCEL_NOT_SENT,
+  SALE_CANCEL_REVIEW_BODY,
+  SALE_CANCEL_REVIEW_TITLE,
+} from './passkey-sale';
+import { retryKeptPayment } from './passkey-submit';
 
 export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
 export const CANCEL_REVIEW_BODY =
@@ -18,6 +29,9 @@ export const CANCEL_KEEP = 'Keep payment';
 export const CANCEL_RETRY = 'Try again';
 export const CANCEL_REFUND_LABEL = 'Refund to your wallet';
 export const CANCEL_NEW_FEE_LABEL = 'New network fee';
+// The fee of the payment it cancels, shown only when @dfx.swiss/wallet proved it on this device from the signed payment
+// wallet-api sends with the prepared cancellation (`replaced`, SEC-276); wallet-api's own figure (`originalFee`) is never
+// shown.
 export const CANCEL_PAID_FEE_LABEL = 'Network fee paid so far';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
@@ -28,6 +42,9 @@ type SubmitFailure = {
   prepared: PreparedBitcoinCancel;
   signed: Parameters<BitcoinSend['submit']>[1];
   refusal?: { retryable?: boolean };
+  // The passkey confirmation the replacement was signed after (wallet-api transactionPasskeyConfirmation): Try again
+  // sends the same one, so the same signed replacement needs no second ceremony.
+  confirmation?: WalletTransactionConfirmation;
 };
 
 // The codes of wallet-api whose text already speaks of the cancellation (or of the payment's state); every other refusal
@@ -44,10 +61,12 @@ const CANCEL_CODES = [
   'PaymentCancelled',
 ];
 
-function refusedText(error: unknown): string {
+// `sale`: the payment pays a DFX sale, so the texts speak of the sale (passkey-sale.ts).
+function refusedText(error: unknown, sale: boolean): string {
   const code = passkeyErrorCode(error);
   if (code !== undefined && CANCEL_CODES.includes(code)) return passkeyErrorMessage(error);
-  return code === 'PrepareExpired' || code === 'PrepareNotFound' ? CANCEL_EXPIRED : CANCEL_NOT_SENT;
+  if (code === 'PrepareExpired' || code === 'PrepareNotFound') return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
+  return sale ? SALE_CANCEL_NOT_SENT : CANCEL_NOT_SENT;
 }
 
 function submitFailure(error: unknown): SubmitFailure | undefined {
@@ -62,8 +81,8 @@ function submitFailure(error: unknown): SubmitFailure | undefined {
 
 type Step =
   | { status: 'preparing' }
-  | { status: 'review'; prepared: PreparedBitcoinCancel }
-  | { status: 'sending'; prepared: PreparedBitcoinCancel }
+  | { status: 'review'; prepared: PreparedBitcoinCancel; paidFee?: bigint }
+  | { status: 'sending'; prepared: PreparedBitcoinCancel; paidFee?: bigint }
   | { status: 'submit-failed'; failure: SubmitFailure; message: string; retry: boolean }
   | { status: 'error'; message: string };
 
@@ -76,6 +95,7 @@ type Step =
 export default function PasskeyCancelPayment({
   txid,
   send,
+  sale,
   t,
   onClose,
   onSent,
@@ -83,6 +103,8 @@ export default function PasskeyCancelPayment({
 }: {
   txid: string;
   send: BitcoinSend;
+  // The payment pays a DFX sale (passkey-sale.ts): the review speaks of the sale, not of a payment.
+  sale: boolean;
   t: Translate;
   onClose: () => void;
   onSent: () => void;
@@ -109,7 +131,7 @@ export default function PasskeyCancelPayment({
       setStep({
         status: 'submit-failed',
         failure,
-        message: failure.code === 'submit-unknown' ? CANCEL_MAY_BE_SENT : refusedText(error),
+        message: failure.code === 'submit-unknown' ? CANCEL_MAY_BE_SENT : refusedText(error, sale),
         retry: failure.code === 'submit-unknown' || failure.refusal?.retryable === true,
       });
       return;
@@ -120,15 +142,17 @@ export default function PasskeyCancelPayment({
   useEffect(() => {
     let alive = true;
     sendRef.current
-      .cancelPayment(
-        txid,
-        (prepared) =>
-          new Promise<boolean>((resolve) => {
-            if (!alive) return resolve(false);
-            decision.current = resolve;
-            setStep({ status: 'review', prepared });
-          }),
-      )
+      .cancelPayment(txid, async (prepared) => {
+        // The device's own limit of the replacement's fee (checkCancelFee); a refusal here throws out of confirm, so
+        // the SDK releases the prepared cancellation and nothing is shown or signed. The payment's fee is shown only
+        // when the SDK proved it from the signed payment (`replaced`).
+        checkCancelFee(prepared, await sendRef.current.fees());
+        return new Promise<boolean>((resolve) => {
+          if (!alive) return resolve(false);
+          decision.current = resolve;
+          setStep({ status: 'review', prepared, paidFee: prepared.replaced?.fee });
+        });
+      })
       .then(() => {
         if (alive) onSentRef.current();
       })
@@ -155,8 +179,8 @@ export default function PasskeyCancelPayment({
     resolve?.(confirmed);
   }
 
-  function confirm(prepared: PreparedBitcoinCancel): void {
-    setStep({ status: 'sending', prepared });
+  function confirm(prepared: PreparedBitcoinCancel, paidFee?: bigint): void {
+    setStep({ status: 'sending', prepared, paidFee });
     answer(true);
   }
 
@@ -169,9 +193,8 @@ export default function PasskeyCancelPayment({
   async function retry(failure: SubmitFailure): Promise<void> {
     setStep({ status: 'sending', prepared: failure.prepared });
     try {
-      await sendRef.current.submit(failure.prepared, failure.signed, {
-        outcomeUnknown: failure.code === 'submit-unknown',
-      });
+      // A refused confirmation after a lost answer asks wallet-api for the outcome first (retryKeptPayment).
+      await retryKeptPayment(sendRef.current, failure);
       onSentRef.current();
     } catch (error) {
       failed(error);
@@ -181,6 +204,7 @@ export default function PasskeyCancelPayment({
   const button =
     'min-h-[44px] w-full rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
   const prepared = step.status === 'review' || step.status === 'sending' ? step.prepared : undefined;
+  const paidFee = step.status === 'review' || step.status === 'sending' ? step.paidFee : undefined;
 
   return (
     <section
@@ -189,7 +213,7 @@ export default function PasskeyCancelPayment({
       data-testid="passkey-cancel-payment"
     >
       <h2 id="passkey-cancel-title" ref={heading} tabIndex={-1} className="text-[20px] font-bold focus:outline-none">
-        {t(CANCEL_REVIEW_TITLE)}
+        {t(sale ? SALE_CANCEL_REVIEW_TITLE : CANCEL_REVIEW_TITLE)}
       </h2>
       {step.status === 'preparing' && (
         <p role="status" className="py-3 text-dfxGray-700">
@@ -219,12 +243,12 @@ export default function PasskeyCancelPayment({
       )}
       {prepared && (
         <>
-          <p className="py-3 text-dfxGray-800">{t(CANCEL_REVIEW_BODY)}</p>
+          <p className="py-3 text-dfxGray-800">{t(sale ? SALE_CANCEL_REVIEW_BODY : CANCEL_REVIEW_BODY)}</p>
           <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
             {[
               [CANCEL_REFUND_LABEL, formatBtc(prepared.prepare.refund)],
               [CANCEL_NEW_FEE_LABEL, formatBtc(prepared.prepare.fee)],
-              [CANCEL_PAID_FEE_LABEL, formatBtc(prepared.prepare.originalFee)],
+              ...(paidFee === undefined ? [] : [[CANCEL_PAID_FEE_LABEL, formatBtc(paidFee.toString())]]),
             ].map(([label, value]) => (
               <div
                 key={label}
@@ -241,11 +265,15 @@ export default function PasskeyCancelPayment({
             </p>
           ) : (
             <div className="mt-4 grid gap-2">
-              <button type="button" className={`${button} bg-dfxBlue-800 text-white`} onClick={() => confirm(prepared)}>
-                {t(CANCEL_CONFIRM)}
+              <button
+                type="button"
+                className={`${button} bg-dfxBlue-800 text-white`}
+                onClick={() => confirm(prepared, paidFee)}
+              >
+                {t(sale ? SALE_CANCEL : CANCEL_CONFIRM)}
               </button>
               <button type="button" className={`${button} border border-dfxGray-500`} onClick={keep}>
-                {t(CANCEL_KEEP)}
+                {t(sale ? SALE_CANCEL_KEEP : CANCEL_KEEP)}
               </button>
             </div>
           )}

@@ -45,14 +45,21 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
 
 jest.mock('../contexts/wallet.context', () => ({
   WalletType: { PASSKEY: 'Passkey', META_MASK: 'MetaMask' },
-  useWalletContext: () => ({ login: mockLogin, activeWallet: mockActiveWallet }),
+  useWalletContext: () => ({
+    login: mockLogin,
+    activeWallet: mockActiveWallet,
+    replacesStoredSession: (wallet: string, address: string) => mockReplacesStored(wallet, address),
+  }),
 }));
+// The wallet context's check of the token stored on this device (another tab may have signed in).
+const mockReplacesStored = jest.fn();
 
 import { LoginMessageMismatchError } from '@dfx.swiss/wallet';
 import { renderHook } from '@testing-library/react';
 import {
   DFX_LOGIN_INDEX,
   DFX_LOGIN_MISMATCH,
+  DfxReplaceNotConfirmed,
   dfxLoginAddress,
   HISTORY_GRANT_INVALID,
   HISTORY_GRANT_PATH,
@@ -101,6 +108,8 @@ describe('usePasskeyDfxAccount', () => {
     mockLoggedIn = false;
     mockSessionAddress = undefined;
     mockAuthToken = DFX_TOKEN;
+    mockReplacesStored.mockReset();
+    mockReplacesStored.mockReturnValue(false);
   });
 
   it('uses receive chain 0 index 0 of the ring as the DFX login address', () => {
@@ -119,9 +128,17 @@ describe('usePasskeyDfxAccount', () => {
     );
     const { result } = renderHook(() => usePasskeyDfxAccount());
 
-    await result.current.connect(keys);
+    await result.current.connect(keys, false);
 
-    expect(mockLogin).toHaveBeenCalledWith('Passkey', LOGIN_ADDRESS, 'Bitcoin', expect.any(Function));
+    expect(mockLogin).toHaveBeenCalledWith(
+      'Passkey',
+      LOGIN_ADDRESS,
+      'Bitcoin',
+      expect.any(Function),
+      undefined,
+      undefined,
+      false,
+    );
     expect(mockWalletEnvForHost).toHaveBeenCalledWith(window.location.hostname);
     expect(mockSignerCreated).toHaveBeenCalledWith(keys, 'stg');
     expect(mockSign).toHaveBeenCalledWith('bitcoin', LOGIN_ADDRESS, LOGIN_TEXT);
@@ -136,7 +153,7 @@ describe('usePasskeyDfxAccount', () => {
     );
     const { result } = renderHook(() => usePasskeyDfxAccount());
 
-    await result.current.connect(keys);
+    await result.current.connect(keys, false);
 
     expect(mockSign).toHaveBeenCalledWith('bitcoin', LOGIN_ADDRESS, LOGIN_TEXT);
   });
@@ -146,7 +163,7 @@ describe('usePasskeyDfxAccount', () => {
     loginSigning('some other text');
     const { result } = renderHook(() => usePasskeyDfxAccount());
 
-    await expect(result.current.connect(keys)).rejects.toThrow(DFX_LOGIN_MISMATCH);
+    await expect(result.current.connect(keys, false)).rejects.toThrow(DFX_LOGIN_MISMATCH);
     expect(mockSign).toHaveBeenCalledWith('bitcoin', LOGIN_ADDRESS, 'some other text');
   });
 
@@ -156,7 +173,7 @@ describe('usePasskeyDfxAccount', () => {
     loginSigning(LOGIN_TEXT);
     const { result } = renderHook(() => usePasskeyDfxAccount());
 
-    await expect(result.current.connect(keys)).rejects.toBe(other);
+    await expect(result.current.connect(keys, false)).rejects.toBe(other);
   });
 
   it('keeps an open DFX session of the same passkey address', async () => {
@@ -165,26 +182,103 @@ describe('usePasskeyDfxAccount', () => {
     mockSessionAddress = LOGIN_ADDRESS;
     const { result } = renderHook(() => usePasskeyDfxAccount());
 
-    await result.current.connect(keys);
+    await result.current.connect(keys, false);
 
     expect(mockLogin).not.toHaveBeenCalled();
     expect(mockSignerCreated).not.toHaveBeenCalled();
   });
 
+  // SEC-275: over the live session of another account the sign-in replaces it, so the wallet context sends only what
+  // this page load's own link brought; without a live session it replaces nothing. Replacing needs the customer's yes.
   it.each([
-    ['another wallet', true, 'MetaMask', LOGIN_ADDRESS],
-    ['another address', true, 'Passkey', 'bcrt1qother'],
-    ['no session', false, 'Passkey', LOGIN_ADDRESS],
-    ['no session data', true, 'Passkey', undefined],
-  ])('signs in again with %s', async (_name, loggedIn, wallet, address: string | undefined) => {
-    mockLoggedIn = loggedIn;
-    mockActiveWallet = wallet;
-    mockSessionAddress = address;
+    ['another wallet', true, 'MetaMask', LOGIN_ADDRESS, true],
+    ['another address', true, 'Passkey', 'bcrt1qother', true],
+    ['no session', false, 'Passkey', LOGIN_ADDRESS, false],
+    ['no session data', true, 'Passkey', undefined, true],
+  ])(
+    'signs in again with %s',
+    async (_name, loggedIn, wallet, address: string | undefined, replacesSession: boolean) => {
+      mockLoggedIn = loggedIn;
+      mockActiveWallet = wallet;
+      mockSessionAddress = address;
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+
+      expect(result.current.replacesSession(keys)).toBe(replacesSession);
+      await result.current.connect(keys, replacesSession);
+
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(mockLogin.mock.calls[0][6]).toBe(replacesSession);
+    },
+  );
+
+  it.each([
+    ['another wallet', 'MetaMask', LOGIN_ADDRESS],
+    ['another address', 'Passkey', 'bcrt1qother'],
+    ['no session data', 'Passkey', undefined],
+  ])(
+    'signs nothing in over the live session with %s without the customer confirming it',
+    async (_name, wallet, address: string | undefined) => {
+      mockLoggedIn = true;
+      mockActiveWallet = wallet;
+      mockSessionAddress = address;
+      const { result, rerender } = renderHook(() => usePasskeyDfxAccount(true));
+
+      // the refusal is an error of its own, so no caller goes on as after a sign-in
+      await expect(result.current.connect(keys, false)).rejects.toBeInstanceOf(DfxReplaceNotConfirmed);
+
+      // nothing signed, sent or ended: the other account stays signed in, and the invitation stays due
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockSignerCreated).not.toHaveBeenCalled();
+      expect(mockSign).not.toHaveBeenCalled();
+      expect(mockLogout).not.toHaveBeenCalled();
+      rerender();
+      expect(result.current.invitationPending).toBe(true);
+    },
+  );
+
+  // Another tab signed in by mail after this tab loaded: this tab's SDK state still has no session, the stored token is
+  // another account's. The check reads the store at the call and asks; connect refuses without the yes.
+  it('replaces the session another tab stored, which this tab does not see', async () => {
+    mockReplacesStored.mockReturnValue(true);
     const { result } = renderHook(() => usePasskeyDfxAccount());
 
-    await result.current.connect(keys);
+    expect(result.current.replacesSession(keys)).toBe(true);
+    expect(mockReplacesStored).toHaveBeenLastCalledWith('Passkey', LOGIN_ADDRESS);
+    await expect(result.current.connect(keys, false)).rejects.toBeInstanceOf(DfxReplaceNotConfirmed);
+    expect(mockLogin).not.toHaveBeenCalled();
 
+    await result.current.connect(keys, true);
     expect(mockLogin).toHaveBeenCalledTimes(1);
+    expect(mockLogin.mock.calls[0][6]).toBe(true);
+  });
+
+  it("does not ask over the wallet's own session in this tab unless an invitation is due", async () => {
+    mockLoggedIn = true;
+    mockActiveWallet = 'Passkey';
+    mockSessionAddress = LOGIN_ADDRESS;
+    // another tab stored another account's session meanwhile; this tab keeps its own and signs nothing in
+    mockReplacesStored.mockReturnValue(true);
+    const own = renderHook(() => usePasskeyDfxAccount());
+    expect(own.result.current.replacesSession(keys)).toBe(false);
+    await own.result.current.connect(keys, false);
+    expect(mockLogin).not.toHaveBeenCalled();
+
+    // a due invitation signs in again, which would replace the stored session: it asks
+    const invited = renderHook(() => usePasskeyDfxAccount(true));
+    expect(invited.result.current.replacesSession(keys)).toBe(true);
+    await expect(invited.result.current.connect(keys, false)).rejects.toBeInstanceOf(DfxReplaceNotConfirmed);
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  it("replaces no session over the wallet's own or without a live one", () => {
+    const { result, rerender } = renderHook(() => usePasskeyDfxAccount());
+    expect(result.current.replacesSession(keys)).toBe(false);
+
+    mockLoggedIn = true;
+    mockActiveWallet = 'Passkey';
+    mockSessionAddress = LOGIN_ADDRESS;
+    rerender();
+    expect(result.current.replacesSession(keys)).toBe(false);
   });
 
   describe('sessionHistoryGrant', () => {
@@ -361,12 +455,14 @@ describe('usePasskeyDfxAccount', () => {
     const { result, rerender } = renderHook(() => usePasskeyDfxAccount(true));
 
     // the session was opened before the link: it did not carry the invitation
-    await result.current.connect(keys);
+    await result.current.connect(keys, false);
     expect(mockLogin).toHaveBeenCalledTimes(1);
+    // its own session: the sign-in replaces no other account's (SEC-275)
+    expect(mockLogin.mock.calls[0][6]).toBe(false);
 
     rerender();
     expect(result.current.invitationPending).toBe(false);
-    await result.current.connect(keys);
+    await result.current.connect(keys, false);
     expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
@@ -374,7 +470,7 @@ describe('usePasskeyDfxAccount', () => {
     mockLogin.mockRejectedValue(new Error('down'));
     const { result, rerender } = renderHook(() => usePasskeyDfxAccount(true));
 
-    await expect(result.current.connect(keys)).rejects.toThrow('down');
+    await expect(result.current.connect(keys, false)).rejects.toThrow('down');
 
     rerender();
     expect(result.current.invitationPending).toBe(true);

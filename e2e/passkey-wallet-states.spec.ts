@@ -9,10 +9,12 @@ import {
   SEND_PREPARE_FIAT,
   deskOutgoing,
   fulfillJson,
+  installDeskRoutes,
   installLoginRoutes,
   openDesk,
   openSettingsGroup,
   registerThroughGuidance,
+  waitForPlatform,
   type DeskHistoryRow,
   type DeskRouteOptions,
 } from './helpers/passkey-wallet';
@@ -150,6 +152,8 @@ test.describe('Passkey entry states', () => {
     // 127.0.0.1 is not the passkey host of the local wallet (localhost).
     await page.goto('http://127.0.0.1:3001/wallet?lang=en');
     await expect(page.getByText('The wallet is not available on this host.', { exact: true })).toBeVisible();
+    // Nothing of the wallet follows here: its way back at the top left leads to the start of DFX.
+    await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
     await shot(page, 'passkey-entry-wrong-host.png');
   });
 
@@ -164,6 +168,20 @@ test.describe('Passkey entry states', () => {
     await page.getByRole('button', { name: 'Copy link' }).click();
     await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
     await shot(page, 'passkey-entry-inapp-copied.png');
+  });
+
+  test('shows that the link of the in-app browser card could not be copied', async ({ page }) => {
+    await installDeskAuthenticator(page, true);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: `${navigator.userAgent} Telegram` });
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+      document.execCommand = () => false;
+    });
+    await installLoginRoutes(page);
+    await page.goto('/wallet?lang=en');
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    await expect(page.getByTestId('passkey-copy-link-status')).toHaveText('Clipboard is not available.');
+    await shot(page, 'passkey-entry-inapp-no-clipboard.png');
   });
 
   test('shows the seed mismatch of a passkey whose account holds another seed', async ({ page }) => {
@@ -188,8 +206,8 @@ test.describe('Passkey entry states', () => {
 });
 
 test.describe('Passkey wallet home states', () => {
-  // The switch walletPortfolio is on in test.json: the card shows the pre-computed portfolio chart at once, and
-  // the asset list follows the actions.
+  // wallet-api's feature portfolioHistory is on in the mocked config: the card shows the pre-computed portfolio chart
+  // at once, and the asset list follows the actions.
   test('shows the card, the chart and the assets while they load', async ({ page }) => {
     await page.setViewportSize(MOBILE);
     await openDesk(page, 'unlocked', true);
@@ -339,8 +357,8 @@ test.describe('Passkey wallet home states', () => {
   });
 });
 
-// The balance chart of a build with the switch walletPortfolio off. The visual gate builds
-// with test.json, where the switch is on, so these shots switch the portfolio off with the handbook flag of
+// The balance chart of a wallet-api with its feature portfolioHistory off. The mocked config has the feature
+// on, so these shots switch the portfolio off with the handbook flag of
 // passkey-desk.tsx, which exists only outside production builds and can only switch off.
 test.describe('Passkey wallet home states with the portfolio off', () => {
   test.beforeEach(async ({ page }) => {
@@ -390,9 +408,9 @@ test.describe('Passkey wallet home states with the portfolio off', () => {
   });
 });
 
-// An invitation link (?invite=<wallet name>) makes the open wallet sign in to DFX at once. With walletPendingInvite
-// (on in test.json) the DFX API keeps the invite and the device only its key: the key is in place and the API reports
-// its invite pending (installLoginRoutes). The home keeps its actions disabled while that sign-in runs and shows a toast when it fails.
+// An invitation link (?invite=<wallet name>) makes the open wallet sign in to DFX at once. With pending invites
+// on (installLoginRoutes answers GET /v1/auth/invite/config with both switches on) the DFX API keeps the invite and the
+// device only its key: the key is in place and the API reports its invite pending (installLoginRoutes). The home keeps its actions disabled while that sign-in runs and shows a toast when it fails.
 // Like the password shots of passkey-login.spec.ts, these shots switch the portfolio off with the handbook flag, so
 // they keep the balance-chart home of their baselines.
 test.describe('Passkey invitation states', () => {
@@ -425,6 +443,62 @@ test.describe('Passkey invitation states', () => {
     await expect(page.getByRole('button', { name: 'Receive', exact: true })).toBeEnabled();
     await shot(page, 'passkey-home-invitation-failed.png');
   });
+});
+
+// A DFX session of another account is live on this device (a mail sign-in): the token of wallet-entry.spec.ts, an
+// account claim without the wallet's login address, so the session is not the wallet's own. jwt-decode reads it, its
+// expiry is in the future and its signature is not checked.
+const OTHER_ACCOUNT_TOKEN =
+  'eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJleHAiOjQxMDI0NDQ4MDAsImJsb2NrY2hhaW5zIjpbXSwiYWNjb3VudCI6N30.x';
+
+// Before the wallet's DFX sign-in replaces that session it asks (passkey-replace-session-sheet.tsx): Bank purchase on
+// Receive opens the question over the page, on a phone and on a desktop. Nothing is signed in until Continue.
+test.describe('Passkey question before replacing another DFX login', () => {
+  for (const [name, size] of [
+    ['passkey-replace-session.png', MOBILE],
+    ['passkey-replace-session-desktop.png', { width: 1280, height: 720 }],
+  ] as const) {
+    test(`asks before Bank purchase signs in over another account (${name})`, async ({ page }) => {
+      await page.addInitScript((token) => {
+        window.localStorage.setItem('dfx.authenticationToken', token);
+      }, OTHER_ACCOUNT_TOKEN);
+      await page.setViewportSize(size);
+      await installDeskAuthenticator(page, true, true);
+      await installLoginRoutes(page);
+      await installDeskRoutes(page);
+      // the other account's session stays signed in: its user loads, and no sign-in may reach the DFX API
+      const signIns: string[] = [];
+      await page.route('**/v1/auth/signMessage*', (route) => {
+        signIns.push(route.request().url());
+        return route.abort();
+      });
+      await page.route('**/v2/**', (route) =>
+        fulfillJson(
+          route,
+          new URL(route.request().url()).pathname === '/v2/user'
+            ? {
+                mail: 'user@example.com',
+                language: { id: 2, name: 'English', symbol: 'EN' },
+                kyc: { hash: '' },
+                addresses: [],
+              }
+            : [],
+        ),
+      );
+      await page.goto('/wallet?lang=en');
+      await waitForPlatform(page);
+      await registerThroughGuidance(page);
+      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await region(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+
+      const dialog = page.getByRole('dialog', { name: 'Switch your DFX login?' });
+      await expect(dialog.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
+      await expect(dialog.getByText('If you cancel, you stay signed in as before.')).toBeVisible();
+      await shot(page, name);
+      expect(signIns).toEqual([]);
+    });
+  }
 });
 
 // The wallet's own buy and sell pages (switch walletTradePages, on in test.json): the page frame while the wallet
@@ -497,6 +571,29 @@ test.describe('Passkey receive and send states', () => {
     await shot(page, 'passkey-receive-reuse.png');
   });
 
+  test('shows the copied receive address', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openWallet(page);
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await page.getByRole('button', { name: 'Copy', exact: true }).click();
+    await expect(page.getByTestId('passkey-receive-copy-status')).toHaveText('Address copied');
+    await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
+    await shot(page, 'passkey-receive-copied.png');
+  });
+
+  test('shows that the receive address could not be copied', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+      document.execCommand = () => false;
+    });
+    await openWallet(page);
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await page.getByRole('button', { name: 'Copy', exact: true }).click();
+    await expect(page.getByTestId('passkey-receive-copy-status')).toHaveText('Clipboard is not available.');
+    await expect(page.getByRole('button', { name: 'Not copied', exact: true })).toBeVisible();
+    await shot(page, 'passkey-receive-no-clipboard.png');
+  });
+
   test('shows that sending is not available without Bitcoin', async ({ page }) => {
     await openWallet(page, { config: { families: { bitcoin: false, evm: true, spark: false } } });
     await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -531,6 +628,29 @@ test.describe('Passkey receive and send states', () => {
     await review.getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByText('Payment sent', { exact: true })).toBeVisible();
     await shot(page, 'passkey-send-done.png');
+  });
+
+  test('shows the copied transaction id of the sent payment', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openLoadedWallet(page, { prepare: true, submit: 'ok' });
+    await preparePayment(page);
+    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
+    await page.getByRole('button', { name: 'Copy transaction ID' }).click();
+    await expect(page.getByTestId('passkey-send-copy-status')).toHaveText('Transaction ID copied');
+    await shot(page, 'passkey-send-done-copied.png');
+  });
+
+  test('shows that the transaction id of the sent payment could not be copied', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+      document.execCommand = () => false;
+    });
+    await openLoadedWallet(page, { prepare: true, submit: 'ok' });
+    await preparePayment(page);
+    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
+    await page.getByRole('button', { name: 'Copy transaction ID' }).click();
+    await expect(page.getByTestId('passkey-send-copy-status')).toHaveText('Clipboard is not available.');
+    await shot(page, 'passkey-send-done-no-clipboard.png');
   });
 
   // Switch walletFiatValues (test.json) with wallet-api's feature fiatValues on: the value of the typed amount in
@@ -575,7 +695,55 @@ test.describe('Passkey receive and send states', () => {
     await expect(page.getByText('This payment was already submitted.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-send-already.png');
   });
+
+  // The passkey confirmation of every transaction (wallet-api transactionPasskeyConfirmation, on in BITCOIN_ONLY): after
+  // "Confirm and send" the passkey confirms exactly this payment before it is signed. A ceremony the person cancels, one
+  // that could not start, and a confirmation wallet-api refused at submit: nothing was sent, and the page says so. A PRF
+  // wallet and a password wallet show the same screens (both confirm with the passkey alone), so each has one baseline.
+  for (const [name, options, text] of [
+    ['passkey-send-not-confirmed.png', { cancelPasskey: true }, 'Not confirmed with your passkey. Nothing was sent.'],
+    [
+      'passkey-send-confirmation-failed.png',
+      { confirmBegin: { statusCode: 503, code: 'ChallengeLockBusy', message: 'ChallengeLockBusy' } },
+      'Your passkey could not confirm this. Nothing was sent. Please try again.',
+    ],
+    [
+      'passkey-send-confirmation-refused.png',
+      { submit: 'confirmation-invalid' },
+      'The confirmation of this payment is not valid. Nothing was sent.',
+    ],
+    // The tab read the feature as off (the config answers no switch) while wallet-api has it on: no ceremony ran, and
+    // wallet-api refuses the signed submit without a confirmation with its sentence.
+    [
+      'passkey-send-confirmation-required.png',
+      { config: { families: { bitcoin: true, evm: false, spark: false } }, submit: 'confirmation-required' },
+      'Please confirm this payment. Nothing was sent.',
+    ],
+  ] as const) {
+    test(`shows a payment whose passkey confirmation ended as ${name}`, async ({ page }) => {
+      const { cancelPasskey, ...routes } = { cancelPasskey: false, submit: 'ok' as const, ...options };
+      await openLoadedWallet(page, { prepare: true, ...routes });
+      await preparePayment(page);
+      if (cancelPasskey) await cancelNextPasskey(page);
+      await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
+      await expect(page.getByText(text)).toBeVisible();
+      await expect(page.getByText('Payment sent', { exact: true })).toHaveCount(0);
+      await shot(page, name);
+    });
+  }
 });
+
+// The next passkey ceremony is cancelled, as when the person closes the browser's passkey prompt.
+async function cancelNextPasskey(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const credentials = navigator.credentials;
+    const get = credentials.get;
+    credentials.get = (() => {
+      credentials.get = get;
+      return Promise.reject(new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError'));
+    }) as CredentialsContainer['get'];
+  });
+}
 
 // DFX Ultra (switch `ultra`, on in test.json, which this gate builds with): Settings → DFX Ultra.
 test.describe('DFX Ultra states', () => {
@@ -642,7 +810,7 @@ test.describe('Passkey sheet states', () => {
 
   async function confirmWords(page: Page): Promise<void> {
     await page.getByRole('button', { name: 'Settings' }).click();
-    await openSettingsGroup(page, 'Security');
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     const boxes = page.getByRole('dialog', { name: 'Export recovery phrase' }).getByRole('checkbox');
     await expect(boxes).toHaveCount(6);
@@ -779,6 +947,127 @@ test.describe('Passkey payments in the history', () => {
     // A tap on the row opens the payment's transaction page.
     await history.getByRole('button', { name: /Being sent/ }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Being sent' })).toBeVisible();
+  });
+});
+
+type FiatState = 'ok' | 'stale' | 'notLinked' | 'notSynced';
+
+// GET /v1/wallet/fiat as wallet-api answers it (amounts as decimal strings with two places). The fixture shows a
+// reservation in EUR and pending sale proceeds in CHF; notLinked and notSynced come with syncedAt null and no balances.
+function fiatBalances(state: FiatState): Record<string, unknown> {
+  if (state === 'notLinked' || state === 'notSynced') return { state, syncedAt: null, balances: [] };
+  const syncedAt = '2026-12-08T08:00:00.000Z';
+  return {
+    state,
+    syncedAt,
+    balances: [
+      {
+        currency: 'EUR',
+        available: '1250.00',
+        reserved: '200.00',
+        pending: '0.00',
+        total: '1450.00',
+        state,
+        syncedAt,
+      },
+      {
+        currency: 'CHF',
+        available: '80.50',
+        reserved: '0.00',
+        pending: '120.00',
+        total: '80.50',
+        state,
+        syncedAt,
+      },
+    ],
+  };
+}
+
+const FIAT_NOTES: { state: Exclude<FiatState, 'ok'>; text: string; name: string }[] = [
+  { state: 'stale', text: 'These balances may not be up to date.', name: 'passkey-fiat-stale.png' },
+  {
+    state: 'notLinked',
+    text: 'Your DFX account is not linked to this wallet yet. An action below signs you in to DFX.',
+    name: 'passkey-fiat-not-linked.png',
+  },
+  { state: 'notSynced', text: 'Your balances are being loaded.', name: 'passkey-fiat-not-synced.png' },
+];
+
+test.describe('Passkey fiat balances', () => {
+  test('shows the EUR and CHF balances with their actions', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: fiatBalances('ok') });
+    const section = region(page, 'Cash balances');
+    await expect(section.getByTestId('passkey-fiat-available-CHF')).toHaveText('CHF 80.50');
+    const payOut = section.getByRole('button', { name: 'Pay out CHF' });
+    await expect(payOut).toBeVisible();
+    // The page scrolls inside its container: both rows and their actions are in the picture only once the last action
+    // of the section is scrolled into view.
+    await payOut.scrollIntoViewIfNeeded();
+    await shot(page, 'passkey-fiat-balances.png');
+  });
+
+  for (const note of FIAT_NOTES) {
+    test(`explains the state ${note.state}`, async ({ page }) => {
+      await openLoadedWallet(page, { fiatBalances: fiatBalances(note.state) });
+      const section = region(page, 'Cash balances');
+      await expect(section.getByTestId('passkey-fiat-state')).toHaveText(note.text);
+      const payOut = section.getByRole('button', { name: 'Pay out CHF' });
+      await expect(payOut).toBeVisible();
+      // The note, both rows and their actions in the picture.
+      await payOut.scrollIntoViewIfNeeded();
+      await shot(page, note.name);
+    });
+  }
+
+  test('shows the section while wallet-api has not answered', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: 'hold' });
+    await expect(region(page, 'Cash balances').getByText('Loading balances…', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-fiat-loading.png');
+  });
+
+  test('shows balances that wallet-api could not answer', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: 'fail' });
+    await expect(region(page, 'Cash balances').getByRole('alert')).toHaveText('Balances are not available right now.');
+    await shot(page, 'passkey-fiat-failed.png');
+  });
+
+  // The DFX sign-in of an action: the DFX API (every /v1 route outside /v1/wallet/, and /v2) never answers, so the
+  // clicked action stays in its pending state.
+  test('shows the action whose DFX sign-in runs', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: fiatBalances('ok') });
+    await page.route('**/v1/**', async (route) => {
+      if (new URL(route.request().url()).pathname.includes('/wallet/')) await route.fallback();
+      else await new Promise<void>(() => undefined);
+    });
+    await page.route('**/v2/**', async () => new Promise<void>(() => undefined));
+    const section = region(page, 'Cash balances');
+    const deposit = section.getByRole('button', { name: 'Deposit EUR', exact: true });
+    await deposit.click();
+    await expect(deposit).toHaveText('Opening…');
+    await expect(deposit).toHaveAttribute('aria-busy', 'true');
+    await expect(section.getByRole('button', { name: 'Buy EUR', exact: true })).toBeDisabled();
+    await shot(page, 'passkey-fiat-opening.png');
+  });
+
+  // The DFX API refuses the sign-in: the section says so, the wallet stays as it is, the actions can try again.
+  test('shows a failed DFX sign-in in the section', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: fiatBalances('ok') });
+    const refused = { statusCode: 400, code: 'PasskeyInvalid', message: 'DFX sign-in failed.' };
+    await page.route('**/v1/**', async (route) => {
+      if (new URL(route.request().url()).pathname.includes('/wallet/')) await route.fallback();
+      else await fulfillJson(route, refused, 400);
+    });
+    await page.route('**/v2/**', (route) => fulfillJson(route, refused, 400));
+    const section = region(page, 'Cash balances');
+    // The desk stays on the address it was opened at; no order page opens.
+    const deskUrl = page.url();
+    await section.getByRole('button', { name: 'Deposit EUR', exact: true }).click();
+    const notice = section.getByTestId('passkey-fiat-dfx');
+    await expect(notice).toContainText('DFX could not be reached');
+    await expect(notice).toContainText('Your wallet is fine. Try again in a moment.');
+    await expect(section.getByRole('button', { name: 'Deposit EUR', exact: true })).toBeEnabled();
+    await expect(page).toHaveURL(deskUrl);
+    await shot(page, 'passkey-fiat-dfx-error.png');
   });
 });
 
@@ -1015,6 +1304,36 @@ async function installBusinessHistory(
         chainTransactions: [],
         dfx: { uid: 'T48C2A19F3B', state: 'Returned', reason: 'AccountHolderMismatch' },
       },
+      // A sale the wallet paid that DFX has not processed yet (wallet-api README "Sales"): the proceeds DFX quoted,
+      // marked estimated, and the payout account. Opened by its id only, so the history list above stays as it is.
+      'h-sale-open': {
+        id: 'h-sale-open',
+        kind: 'sell',
+        state: 'processing',
+        time: '2026-11-28T08:00:00.000Z',
+        legs: [{ assetId: 'bitcoin:BTC', amount: '0.00026', direction: 'out' }],
+        fiatLegs: [{ currency: 'EUR', amount: '10.53', direction: 'in', estimated: true }],
+        chainTxIds: [{ networkId: 'bitcoin', txId: 'c'.repeat(64) }],
+        dfxReference: null,
+        fees: [{ kind: 'network', assetId: 'bitcoin:BTC', amount: '0.00000043' }],
+        rates: [],
+        paymentMethod: 'bank',
+        times: { created: '2026-11-28T08:00:00.000Z', updated: '2026-11-28T08:20:00.000Z', completed: null },
+        chainTransactions: [
+          {
+            networkId: 'bitcoin',
+            txId: 'c'.repeat(64),
+            direction: 'out',
+            assetId: 'bitcoin:BTC',
+            amount: '0.00026',
+            synced: true,
+            confirmed: true,
+            blockTime: '2026-11-28T08:20:00.000Z',
+          },
+        ],
+        dfx: null,
+        payoutAccount: 'CH…2957',
+      },
     };
     const refuse = (route: Route, code: string) =>
       fulfillJson(route, { statusCode: REFUSAL_STATUS[code] ?? 400, code, message: code }, REFUSAL_STATUS[code] ?? 400);
@@ -1100,7 +1419,7 @@ async function openBusinessEntry(page: Page, name: RegExp, heading: string): Pro
 
 test.describe('Passkey business history', () => {
   // The business history shots are about the history, the exports and the entry pages, not the
-  // portfolio above them: they keep the balance-chart desk of the switch walletPortfolio off (switched
+  // portfolio above them: they keep the balance-chart desk of the portfolio off (switched
   // off with the handbook flag of passkey-desk.tsx, which exists only outside production builds and can only switch
   // off), so the history stays inside the 844 px of the phone shot.
   test.beforeEach(async ({ page }) => {
@@ -1285,6 +1604,16 @@ test.describe('Passkey business history', () => {
     await shot(page, 'passkey-business-detail-copied.png');
   });
 
+  test('shows a sale DFX has not processed yet with its proceeds about and its payout account', async ({ page }) => {
+    await openBusinessWallet(page);
+    await navigateInApp(page, '/wallet/tx/h-sale-open?feature=Passkey');
+    await expect(page.getByRole('heading', { level: 1, name: 'Sold' })).toBeVisible();
+    await expect(page.getByText('Sale in progress', { exact: true })).toBeVisible();
+    await expect(page.getByText('about 10.53 EUR', { exact: true })).toBeVisible();
+    await expect(page.getByText('CH…2957', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-business-detail-sale-open.png');
+  });
+
   test('shows the loading, the failed and the unknown entry', async ({ page }) => {
     const business = await openBusinessWallet(page);
     business.mode.getHistoryEntry = 'hold';
@@ -1394,6 +1723,66 @@ test.describe('Passkey cancel payment', () => {
     await shot(page, 'passkey-tx-cancel-sent.png');
   });
 
+  // SEC-276: wallet-api sends the signed payment it replaces; the device proves its fee from it and shows that fee.
+  test('shows the review of the cancellation with the fee the device proved for the payment', async ({ page }) => {
+    const pending: typeof DESK_RECEIVED = {
+      txid: TXID,
+      confirmed: false,
+      netAmount: -50282,
+      fee: 282,
+      direction: 'outgoing',
+    };
+    await openLoadedWallet(page, {
+      account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] },
+      cancel: 'proven',
+    });
+    // The payment and its history row carry the txid of the signed payment (installDeskRoutes): the row opens its
+    // transaction page.
+    await page
+      .getByRole('region', { name: 'History' })
+      .getByRole('button', { name: /Sent, waiting for confirmation/ })
+      .click();
+    await expect(page).toHaveURL(/\/wallet\/tx\/[0-9a-f]{64}/);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    const review = page.getByTestId('passkey-cancel-payment');
+    await expect(review.getByText('Network fee paid so far', { exact: true })).toBeVisible();
+    await expect(review.getByText('Refund to your wallet', { exact: true })).toBeVisible();
+    await expect(review.getByText('New network fee', { exact: true })).toBeVisible();
+    await showCancelCard(page);
+    await shot(page, 'passkey-tx-cancel-review-proven.png');
+  });
+
+  test('refuses a cancellation whose signed payment the device cannot prove, before anything is signed', async ({
+    page,
+  }) => {
+    const pending: typeof DESK_RECEIVED = {
+      txid: TXID,
+      confirmed: false,
+      netAmount: -50282,
+      fee: 282,
+      direction: 'outgoing',
+    };
+    // The payment carries the txid of the signed payment wallet-api sends, but its signature is not valid: the wallet
+    // package refuses it (`cancel-mismatch`), as it would a payment this wallet did not sign.
+    await openLoadedWallet(page, {
+      account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] },
+      cancel: 'unproven',
+    });
+    await page
+      .getByRole('region', { name: 'History' })
+      .getByRole('button', { name: /Sent, waiting for confirmation/ })
+      .click();
+    await expect(page).toHaveURL(/\/wallet\/tx\/[0-9a-f]{64}/);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    const review = page.getByTestId('passkey-cancel-payment');
+    await expect(review.getByRole('alert')).toHaveText(
+      'The cancellation could not be verified on this device. Nothing was signed.',
+    );
+    await expect(review.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+    await showCancelCard(page);
+    await shot(page, 'passkey-tx-cancel-unproven.png');
+  });
+
   test('shows the review while wallet-api prepares the cancellation', async ({ page }) => {
     await openLoadedWallet(page, { account: { outgoing: [sent()] }, cancel: 'hold' });
     await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
@@ -1411,6 +1800,42 @@ test.describe('Passkey cancel payment', () => {
     await expect(page.getByText('Sending the cancellation…', { exact: true })).toBeVisible();
     await showCancelCard(page);
     await shot(page, 'passkey-tx-cancel-sending.png');
+  });
+
+  // The cancellation is a transaction of its own and is confirmed with the passkey as well (wallet-api
+  // transactionPasskeyConfirmation): a cancelled ceremony sends no replacement, and the review says so.
+  test('shows a cancellation the passkey did not confirm', async ({ page }) => {
+    await openLoadedWallet(page, { account: { outgoing: [sent()] }, cancel: 'ok', submit: 'ok' });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByText('New network fee', { exact: true })).toBeVisible();
+    await cancelNextPasskey(page);
+    await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByTestId('passkey-cancel-payment').getByRole('alert')).toHaveText(
+      'Not confirmed with your passkey. Nothing was sent.',
+    );
+    await showCancelCard(page);
+    await shot(page, 'passkey-tx-cancel-not-confirmed.png');
+  });
+
+  // The passkey confirmation of the cancellation could not start (wallet-api refused its begin): no replacement was
+  // signed or sent, and the review says so without Try again.
+  test('shows a cancellation the passkey could not confirm', async ({ page }) => {
+    await openLoadedWallet(page, {
+      account: { outgoing: [sent()] },
+      cancel: 'ok',
+      submit: 'ok',
+      confirmBegin: { statusCode: 503, code: 'ChallengeLockBusy', message: 'ChallengeLockBusy' },
+    });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByText('New network fee', { exact: true })).toBeVisible();
+    await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByTestId('passkey-cancel-payment').getByRole('alert')).toHaveText(
+      'Your passkey could not confirm this. Nothing was sent. Please try again.',
+    );
+    await showCancelCard(page);
+    await shot(page, 'passkey-tx-cancel-confirmation-failed.png');
   });
 
   test('shows a cancellation whose submit wallet-api refused', async ({ page }) => {
@@ -1499,6 +1924,102 @@ test.describe('Passkey cancel payment', () => {
       await shot(page, name);
     });
   }
+});
+
+// A sale the wallet paid on the Sell page (wallet-api README "Sales"): wallet-api names it (`sale`) on the payment's
+// outgoing row and history row; the wallet shows it as a sale in every state, never as a payment to DFX's deposit
+// address. The rows are fixtures.
+test.describe('Passkey sale', () => {
+  const TXID = '4'.repeat(64);
+  const SALE = { currency: 'EUR', amount: '10.53', payoutAccount: 'CH…2957' };
+  const paid = (change: Record<string, unknown> = {}) => ({
+    ...deskOutgoing(TXID, 'broadcast'),
+    amount: 26_000,
+    fee: 43,
+    broadcastAt: '2026-11-28T10:00:01.000Z',
+    replacesTxid: null,
+    cancellable: true,
+    cancellation: null,
+    sale: SALE,
+    ...change,
+  });
+  const row = (confirmed: boolean) => ({
+    txid: TXID,
+    confirmed,
+    ...(confirmed ? { time: 1764324600, height: 412, confirmations: 1 } : {}),
+    netAmount: -26_043,
+    fee: 43,
+    direction: 'outgoing',
+    sale: SALE,
+  });
+  const cancellation = (state: string) => ({
+    txid: '6'.repeat(64),
+    state,
+    fee: 392,
+    refund: 25_608,
+    reason: state === 'failed' ? 'insufficient fee' : null,
+  });
+
+  test('shows the sale in the history and its page, unconfirmed, with Cancel sale', async ({ page }) => {
+    await openLoadedWallet(page, {
+      account: { outgoing: [paid()], history: [row(false), DESK_RECEIVED] },
+      cancel: 'ok',
+      submit: 'refused',
+    });
+    const history = page.getByRole('region', { name: 'History' });
+    const sold = history.getByRole('button', { name: /Sold/ });
+    await expect(sold).toHaveCount(1);
+    await expect(sold).toContainText('≈ +10.53 EUR');
+    await expect(history.getByRole('button', { name: /Sent/ })).toHaveCount(0);
+    await sold.scrollIntoViewIfNeeded();
+    await expect(sold).toBeInViewport();
+    await shot(page, 'passkey-home-sale.png');
+
+    await sold.click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Sale of Bitcoin' })).toBeVisible();
+    await expect(page.getByText('Recipient', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('about 10.53 EUR', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-sale-cancel-hint')).toBeVisible();
+    await shot(page, 'passkey-tx-sale.png');
+
+    await page.getByRole('button', { name: 'Cancel sale' }).click();
+    const review = page.getByTestId('passkey-cancel-payment');
+    await expect(review.getByRole('heading', { name: 'Cancel this sale?' })).toBeVisible();
+    const keep = review.getByRole('button', { name: 'Keep sale' });
+    await keep.scrollIntoViewIfNeeded();
+    await expect(keep).toBeInViewport();
+    await shot(page, 'passkey-tx-sale-cancel-review.png');
+
+    await review.getByRole('button', { name: 'Cancel sale' }).click();
+    await expect(review.getByRole('alert')).toHaveText(
+      'The cancellation was not sent. The sale is still waiting for confirmation.',
+    );
+    await review.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+    await expect(review).toBeInViewport({ ratio: 1 });
+    await shot(page, 'passkey-tx-sale-cancel-refused.png');
+  });
+
+  test('shows a sale in a block that DFX has not processed yet', async ({ page }) => {
+    const confirmed = paid({ status: 'confirmed', cancellable: false, blockHeight: 412 });
+    // The wallet received the coins it sold: openLoadedWallet waits for that row.
+    await openLoadedWallet(page, { account: { outgoing: [confirmed], history: [row(true), DESK_RECEIVED] } });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Sale of Bitcoin' })).toBeVisible();
+    await expect(page.getByText('Sale confirmed, DFX is processing it', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel sale' })).toHaveCount(0);
+    await shot(page, 'passkey-tx-sale-confirmed.png');
+  });
+
+  test('shows a sale whose cancellation waits for a block', async ({ page }) => {
+    const cancelling = paid({ cancellable: false, cancellation: cancellation('pending') });
+    await openLoadedWallet(page, { account: { outgoing: [cancelling], history: [row(false), DESK_RECEIVED] } });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await expect(page.getByTestId('passkey-cancellation')).toHaveText(
+      'A cancellation of this sale is being sent. It waits for confirmation.',
+    );
+    await expect(page.getByTestId('passkey-tx-original-status')).toHaveText('Sale is being cancelled…');
+    await shot(page, 'passkey-tx-sale-cancelling.png');
+  });
 });
 
 // A device account as `GET wallet/wallets?kind=xpub&blockchain=BitcoinRegtest` answers it (wallet-api filters: only
@@ -1668,7 +2189,7 @@ test.describe('Hardware wallets', () => {
 test.describe('Passkey wallet list', () => {
   // The wallet list shots are about the settings and the wallets sheet, not the desk behind them: like the
   // password shots of passkey-login.spec.ts they keep the balance chart of a build with the portfolio off
-  // (switch walletPortfolio off with the handbook flag of passkey-desk.tsx, which exists only outside
+  // (switched off with the handbook flag of passkey-desk.tsx, which exists only outside
   // production builds and can only switch off).
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
