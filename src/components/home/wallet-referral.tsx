@@ -333,9 +333,8 @@ export default function WalletReferral(): JSX.Element {
 
   const toggle = (id: string) => setOpen((current) => (current === id ? undefined : id));
   const statsOpen = open === 'stats';
-  // Opening the sheet clears the error of a request action, and the sheet holds the page while it is open, so an error
-  // while it is open is the refusal of the invitation.
-  const createError = inviting ? list.error : undefined;
+  // The sheet shows only the refusal of the invitation, never that of a confirm or reject.
+  const createError = inviting ? list.createError : undefined;
 
   return (
     <div className="px-4" data-testid="wallet-referral">
@@ -462,7 +461,12 @@ export default function WalletReferral(): JSX.Element {
             </>
           )}
 
-          <button type="button" className={`${primary} mt-5`} onClick={openInvite}>
+          <button
+            type="button"
+            className={`${primary} mt-5`}
+            onClick={openInvite}
+            disabled={list.processingId !== undefined}
+          >
             {r('Create Invitation')}
           </button>
         </>

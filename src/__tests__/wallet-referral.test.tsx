@@ -458,7 +458,7 @@ describe('WalletReferral', () => {
       await click(screen.getByRole('button', { name: 'R:Create Invitation' }));
       const dialog = sheet();
       expect(dialog).toHaveTextContent('R:Who would you like to invite?');
-      // Only the X closes it: no Cancel at the bottom (CONTRIBUTING.md, "Navigation: the way back").
+      // No Cancel at the bottom; the X closes it (CONTRIBUTING.md, "Navigation: the way back").
       expect(
         within(dialog)
           .getAllByRole('button')
@@ -577,6 +577,31 @@ describe('WalletReferral', () => {
       mockConfirmRecommendation.mockRejectedValueOnce({ message: 'Something new' });
       await click(screen.getByRole('button', { name: 'Confirm' }));
       await click(screen.getByRole('button', { name: 'R:Create Invitation' }));
+      expect(within(sheet()).queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('cannot be opened while a request action runs, and a refusal that ends later stays out of the sheet', async () => {
+      verified();
+      await renderPage();
+      const confirmAnswer = deferred<void>();
+      mockConfirmRecommendation.mockReturnValueOnce(confirmAnswer.promise);
+      await click(screen.getByRole('button', { name: 'Confirm' }));
+      const create = screen.getByRole('button', { name: 'R:Create Invitation' });
+      expect(create).toBeDisabled();
+      await click(create);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      await act(async () => confirmAnswer.reject({ message: 'Missing KYC' }));
+      expect(create).toBeEnabled();
+      await click(create);
+      expect(within(sheet()).queryByRole('alert')).not.toBeInTheDocument();
+
+      // A refusal of a request action that arrives while the sheet is open stays at its request.
+      const late = deferred<void>();
+      mockConfirmRecommendation.mockReturnValueOnce(late.promise);
+      await click(
+        within(screen.getByRole('region', { name: 'Mira Beispiel' })).getByRole('button', { name: 'Confirm' }),
+      );
+      await act(async () => late.reject({ message: 'Missing KYC' }));
       expect(within(sheet()).queryByRole('alert')).not.toBeInTheDocument();
     });
   });

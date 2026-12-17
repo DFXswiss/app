@@ -43,6 +43,7 @@ export function RecommendationsSection({
     pendingRequests,
     invitations,
     error: recommendationError,
+    createError: createRecommendationError,
     processingId: processingRecommendationId,
     confirming: isConfirmingRecommendation,
     creating: isCreatingRecommendation,
@@ -108,7 +109,7 @@ export function RecommendationsSection({
                   color={StyledButtonColor.WHITE}
                   label={translate('general/actions', 'Confirm')}
                   onClick={() => handleRecommendationAction(recommendation, true)}
-                  disabled={processingRecommendationId === recommendation.id}
+                  disabled={processingRecommendationId !== undefined}
                   isLoading={processingRecommendationId === recommendation.id && isConfirmingRecommendation}
                   deactivateMargin
                 />
@@ -117,7 +118,7 @@ export function RecommendationsSection({
                   color={StyledButtonColor.GRAY_OUTLINE}
                   label={translate('general/actions', 'Reject')}
                   onClick={() => handleRecommendationAction(recommendation, false)}
-                  disabled={processingRecommendationId === recommendation.id}
+                  disabled={processingRecommendationId !== undefined}
                   isLoading={processingRecommendationId === recommendation.id && !isConfirmingRecommendation}
                   deactivateMargin
                 />
@@ -194,6 +195,7 @@ export function RecommendationsSection({
         color={StyledButtonColor.RED}
         label={translate('screens/recommendation', 'Create Invitation')}
         onClick={openRecommendationModal}
+        disabled={processingRecommendationId !== undefined}
       />
 
       {/* Create Recommendation Modal */}
@@ -222,7 +224,7 @@ export function RecommendationsSection({
                 full
               />
 
-              {recommendationError && <ErrorHint message={recommendationError} />}
+              {createRecommendationError && <ErrorHint message={createRecommendationError} />}
 
               <StyledButton
                 type="submit"

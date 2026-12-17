@@ -946,8 +946,9 @@ sie zuerst) und zeigt ihre Daten erst, wenn die DFX-Sitzung zur offenen Wallet g
 In der Reihenfolge der Kontoseite stehen **Referral** mit dem Ref-Code und Kopieren des Referral-Links, der Provision
 und den aufklappbaren Statistiken, dann die ausstehenden Anfragen mit **Confirm** und **Reject**, dann **Your
 Invitations** mit dem Status jeder Einladung als Farbfeld; eine Einladung klappt mit E-Mail, Code, Link und
-Ablaufdatum auf. **Create Invitation** öffnet ein Fenster mit Name und freiwilliger E-Mail; es schliesst nur mit dem X
-oben links, und eine Ablehnung der DFX API steht übersetzt darin. Hat das Konto noch keinen Ref-Code und KYC-Stufe 50
+Ablaufdatum auf. **Create Invitation** öffnet ein Fenster mit Name und freiwilliger E-Mail; es hat keinen Abbrechen-Knopf
+und schliesst mit dem X oben links, mit Escape oder einem Tipp neben das Fenster, und eine Ablehnung der DFX API steht
+übersetzt darin. Hat das Konto noch keinen Ref-Code und KYC-Stufe 50
 nicht erreicht, steht nur der Hinweis, dass Einladungen und Referral-Link nach der Verifizierung kommen. Lädt etwas
 nicht, steht **DFX could not be reached** mit **Try again**. **Back** führt zur Wallet zurück, wie bei DFX Ultra. Die
 Seite speichert nichts auf dem Gerät.

@@ -1,5 +1,5 @@
 import { ApiError, Utils, Validations } from '@dfx.swiss/react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   CreateRecommendation,
   Recommendation,
@@ -37,10 +37,13 @@ export interface RecommendationList {
   invitations: Recommendation[];
   // The last load failed. The list keeps what it showed before.
   loadFailed: boolean;
-  // The message of the last failed action (create, confirm, reject) and the recommendation it was about.
+  // The message of the last failed confirm or reject and the request it was about.
   error?: string;
   errorId?: number;
-  // The request being confirmed or rejected, and which of the two.
+  // The message of the last failed create, kept apart so a refused confirm or reject never shows as the refusal of an
+  // invitation.
+  createError?: string;
+  // The request being confirmed or rejected, and which of the two. While it is set, act takes no other request.
   processingId?: number;
   confirming: boolean;
   creating: boolean;
@@ -60,7 +63,10 @@ export function useRecommendationList(): RecommendationList {
   const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState<string>();
   const [errorId, setErrorId] = useState<number>();
+  const [createError, setCreateError] = useState<string>();
   const [processingId, setProcessingId] = useState<number>();
+  // Set synchronously, so a second tap before the next render is turned away as well.
+  const acting = useRef(false);
   const [confirming, setConfirming] = useState(false);
   const [creating, setCreating] = useState(false);
 
@@ -79,7 +85,7 @@ export function useRecommendationList(): RecommendationList {
       });
   }
 
-  function fail(caught: unknown, id?: number): void {
+  function fail(caught: unknown, id: number): void {
     setError(errorText(caught));
     setErrorId(id);
   }
@@ -87,6 +93,7 @@ export function useRecommendationList(): RecommendationList {
   function clearError(): void {
     setError(undefined);
     setErrorId(undefined);
+    setCreateError(undefined);
   }
 
   async function create(data: CreateRecommendation, onCreated: () => void): Promise<void> {
@@ -98,11 +105,13 @@ export function useRecommendationList(): RecommendationList {
         onCreated();
         await load();
       })
-      .catch((caught: unknown) => fail(caught))
+      .catch((caught: unknown) => setCreateError(errorText(caught)))
       .finally(() => setCreating(false));
   }
 
   async function act(recommendation: Recommendation, confirm: boolean): Promise<void> {
+    if (acting.current) return;
+    acting.current = true;
     clearError();
     setProcessingId(recommendation.id);
     setConfirming(confirm);
@@ -115,6 +124,7 @@ export function useRecommendationList(): RecommendationList {
       })
       .catch((caught: unknown) => fail(caught, recommendation.id))
       .finally(() => {
+        acting.current = false;
         setProcessingId(undefined);
         setConfirming(false);
       });
@@ -127,6 +137,7 @@ export function useRecommendationList(): RecommendationList {
     loadFailed,
     error,
     errorId,
+    createError,
     processingId,
     confirming,
     creating,

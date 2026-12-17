@@ -121,10 +121,11 @@ jest.mock('@dfx.swiss/react-components', () => {
   };
 });
 
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { RecommendationsSection } from '../components/account/recommendations-section';
 import { RecommendationMethod, RecommendationStatus, RecommendationType } from '../dto/recommendation.dto';
+import { useRecommendationList } from '../hooks/recommendation-list.hook';
 import { invitationLink } from '../util/referral-link';
 import { formatSwissDate } from '../util/utils';
 
@@ -269,11 +270,71 @@ describe('RecommendationsSection of the account page', () => {
     mockCreateRecommendation.mockRejectedValueOnce({ message: 'Trade history required' });
     await click('Create Invitation', screen.getByRole('dialog'));
     expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('Trade history required');
+    // The refusal of the invitation shows in the dialog only, not once more among the requests behind it.
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
 
     await click('Cancel', screen.getByRole('dialog'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await click('Create Invitation');
     expect(within(screen.getByRole('dialog')).getByLabelText('Name')).toHaveValue('');
+  });
+
+  it('holds every request and Create Invitation while one request is confirmed', async () => {
+    const OTHER = { ...REQUEST, id: 11, name: 'Lena Muster', mail: 'lena@example.com' };
+    mockGetRecommendations.mockResolvedValue([REQUEST, OTHER]);
+    await renderSection();
+    let finish: () => void = () => undefined;
+    mockConfirmRecommendation.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    const rows = screen.getAllByTestId('row');
+    const first = rows.find((row) => row.textContent?.includes('Mira Beispiel')) as HTMLElement;
+    const second = rows.find((row) => row.textContent?.includes('Lena Muster')) as HTMLElement;
+    await click('Confirm', second);
+    expect(mockConfirmRecommendation).toHaveBeenCalledWith(OTHER);
+    for (const row of [first, second]) {
+      expect(within(row).getByRole('button', { name: 'Confirm' })).toBeDisabled();
+      expect(within(row).getByRole('button', { name: 'Reject' })).toBeDisabled();
+    }
+    expect(within(second).getByRole('button', { name: 'Confirm' })).toHaveAttribute('data-loading', 'true');
+    expect(screen.getByRole('button', { name: 'Create Invitation' })).toBeDisabled();
+    await act(async () => finish());
+    expect(within(first).getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Create Invitation' })).toBeEnabled();
+    expect(mockConfirmRecommendation).toHaveBeenCalledTimes(1);
+  });
+
+  it('never shows a refused confirm in the dialog of a new invitation', async () => {
+    await renderSection();
+    await click('Create Invitation');
+    await type('Name', 'Erika Example');
+    // A confirm that the API refuses while the dialog is open stays out of the dialog.
+    mockConfirmRecommendation.mockRejectedValueOnce({ message: 'Missing KYC' });
+    await click('Confirm', screen.getByRole('region', { name: 'Pending Requests' }));
+    expect(within(screen.getByRole('dialog')).queryByRole('alert')).not.toBeInTheDocument();
+    mockCreateRecommendation.mockRejectedValueOnce({ message: 'Trade history required' });
+    await click('Create Invitation', screen.getByRole('dialog'));
+    expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('Trade history required');
+  });
+});
+
+describe('useRecommendationList', () => {
+  it('takes no second confirm or reject while one runs', async () => {
+    const { result } = renderHook(() => useRecommendationList());
+    let finish: () => void = () => undefined;
+    mockConfirmRecommendation.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    let first: Promise<void> = Promise.resolve();
+    await act(async () => {
+      first = result.current.act(REQUEST, true);
+      await result.current.act(REQUEST, false);
+    });
+    expect(mockRejectRecommendation).not.toHaveBeenCalled();
+    expect(result.current.processingId).toBe(REQUEST.id);
+    await act(async () => {
+      finish();
+      await first;
+    });
+    expect(result.current.processingId).toBeUndefined();
+    await act(async () => result.current.act(REQUEST, false));
+    expect(mockRejectRecommendation).toHaveBeenCalledWith(REQUEST);
   });
 });
