@@ -499,8 +499,10 @@ services:
   # specs/passkey-tx-links.spec.ts, specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
   # specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts,
   # specs/passkey-business-history.spec.ts,
-  # specs/passkey-business-history-cases.spec.ts, specs/offline-start.spec.ts and
-  # specs/passkey-transaction-confirmation.spec.ts). Per environment: wallet-api in that environment with its own
+  # specs/passkey-business-history-cases.spec.ts, specs/passkey-offline-kept.spec.ts,
+  # specs/passkey-offline-password.spec.ts, specs/offline-start.spec.ts and
+  # specs/passkey-transaction-confirmation.spec.ts, and the password wallet cases of specs/passkey-last-passkey.spec.ts
+  # and specs/passkey-exit.spec.ts). Per environment: wallet-api in that environment with its own
   # database, its own front-api, and the app built for that environment. tls-edge answers the
   # hosted names over HTTPS with a certificate of a certificate authority made for this run; the tests trust
   # that authority and map the four names onto tls-edge (images/playwright/entrypoint.sh). Nothing leaves the
