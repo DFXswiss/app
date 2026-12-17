@@ -29,6 +29,9 @@ interface PasskeySettingsSheetProps {
   onSignOut: () => void;
   // DFX Ultra; without it (switch `ultra` off) the entry is not shown.
   onUltra?: () => void;
+  // The wallet's support pages (switch walletSupport); without it the entry is not shown, and the group Support keeps
+  // the FAQ row of the switch walletSettingsGroups.
+  onSupport?: () => void;
   // The CoinTracking exports in the Export group, only while the home page shows the merged history (switch
   // walletBusinessHistory).
   exportClient?: BusinessHistoryClient;
@@ -56,6 +59,7 @@ const icons = {
   ultra: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
   hardware: 'M7 3h10v18H7zM10 7h4M12 17h.01',
   support: 'M12 3a9 9 0 110 18 9 9 0 010-18zM9.5 9.5a2.5 2.5 0 114 2c-1 .6-1.5 1.2-1.5 2.5M12 17h.01',
+  chat: 'M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5',
 };
 
 function Icon({ path, danger = false }: { path: string; danger?: boolean }): JSX.Element {
@@ -271,9 +275,26 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </div>
         </>
       )}
-      {/* The way to the support stays visible above the groups that open in place: the DFX FAQ on docs.dfx.swiss in
-          a new tab, another site, since the wallet links nothing of the main app (passkeySupportUrl). */}
-      {grouped && (
+      {/* Switch walletSupport: the support of the wallet's own pages (/wallet/support), with the tickets of its DFX
+          account and the FAQ, in both positions of walletSettingsGroups. */}
+      {props.onSupport && (
+        <>
+          <h3 className={group}>{t('Support')}</h3>
+          <div className={card}>
+            <button className={row} disabled={props.busy} onClick={props.onSupport}>
+              <Icon path={icons.chat} />
+              <span className={text}>
+                {t('Contact support')}
+                <small className={sub}>{t('Write us a ticket')}</small>
+              </span>
+              <Chevron />
+            </button>
+          </div>
+        </>
+      )}
+      {/* Without it the way to the support stays visible above the groups that open in place: the DFX FAQ on
+          docs.dfx.swiss in a new tab, another site, since the wallet links nothing of the main app (passkeySupportUrl). */}
+      {grouped && !props.onSupport && (
         <>
           <h3 className={group}>{t('Support')}</h3>
           <div className={card}>

@@ -48,8 +48,10 @@ export interface PasskeyDfxAccount {
   // Signs in to the DFX API with the passkey Bitcoin login address unless that session is already open; while an
   // invitation is due, also over that session, which was opened without it. Over the DFX session of another account
   // (replacesSession) it signs in only with `replaceConfirmed`, the customer's yes to the wallet's question; without it
-  // it rejects with DfxReplaceNotConfirmed: nothing is signed or sent and that session stays as it is.
-  connect: (keys: KeyRing, replaceConfirmed: boolean) => Promise<void>;
+  // it rejects with DfxReplaceNotConfirmed: nothing is signed or sent and that session stays as it is. With `renew` it
+  // signs in also over the wallet's own session: the support pages after the merge of the DFX account (the account the
+  // address belongs to may be another one now, and the session the wallet holds is the merged account's).
+  connect: (keys: KeyRing, replaceConfirmed: boolean, renew?: boolean) => Promise<void>;
   // A DFX session of another account is live on this device (a mail sign-in, a crypto wallet, a launch, also one
   // another tab signed in: the stored token is read at the call): the wallet's DFX sign-in would replace it, so the
   // wallet asks first. False without a session and over the wallet's own, unless an invitation is due and the stored
@@ -100,10 +102,10 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     return (isLoggedIn && !own) || replacesStoredSession(WalletType.PASSKEY, dfxLoginAddress(keys));
   }
 
-  async function connect(keys: KeyRing, replaceConfirmed: boolean): Promise<void> {
+  async function connect(keys: KeyRing, replaceConfirmed: boolean, renew = false): Promise<void> {
     const address = dfxLoginAddress(keys);
     const due = invitationDue();
-    if (!due && isOwnSession(keys)) return;
+    if (!due && !renew && isOwnSession(keys)) return;
     // SEC-275: over the live session of another account (a mail sign-in, a launch) this sign-in replaces that session,
     // so it carries only what this page load's own link brought, never what an earlier visit or that account stored
     const replaces = replacesSession(keys);

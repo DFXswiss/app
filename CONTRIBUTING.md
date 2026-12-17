@@ -661,11 +661,6 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   shows the notice without amount and rate, and an answer with such an error shows its own amount in "You get about"
   without rate and fees. It has no route and no menu entry; `src/__tests__/buy-price-estimate.test.tsx` tests both
   positions.
-- `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security, Export and Help of the passkey
-  wallet settings start closed and open in place like Advanced and the danger zone (a heading button with
-  `aria-expanded`), and a visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a
-  new tab (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security, Export and Help are open groups with plain headings and there is
-  no Support row, as before. Display and Wallets stay open in both positions. It has no route and no backend request of
 - `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security and Help of the passkey wallet
   settings start closed and open in place like Export and the danger zone (a heading button with `aria-expanded`), and a
   visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a new tab
@@ -676,7 +671,21 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   the very bottom (owner order of 2026-12-15, #2090). It has no route and no backend request of
   its own; `src/__tests__/passkey-settings-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both
   positions, and the end-to-end and full-stack specs open a group before they use one of its entries
-  (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`).
+  (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`). With
+  `walletSupport` on, the Support row is "Contact support" to the wallet's own support pages in both positions, and the
+  FAQ moves onto those pages.
+- `walletSupport` (support tickets in the passkey wallet, owner decision of 2026-12-17; the app has the only switch,
+  since the feature has no part in an API): when it is on, the group Support of the wallet settings shows "Contact
+  support" / "Write us a ticket" in both positions of `walletSettingsGroups`, which opens the wallet's support pages
+  `/wallet/support` (a new ticket, the FAQ on docs.dfx.swiss, the account's tickets), `/wallet/support/new` and
+  `/wallet/support/ticket` (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)). They sign in
+  to DFX with the wallet's login address on arrival, like `/wallet/buy` and `/wallet/sell`, and send `GET support/issue`,
+  `GET support/issue/:uid`, `POST support/issue`, its messages and attachments and the first e-mail address of the
+  account through the SDK. When it is off, `/wallet/support` and its two pages answer 404 like an unknown path
+  (`featureRoute` in `src/App.tsx`), the settings show no entry (with `walletSettingsGroups` on, the FAQ row as before),
+  and no request of the support goes out; `src/__tests__/app-routes.test.tsx`, `src/__tests__/passkey-settings-sheet.test.tsx`
+  and `src/__tests__/passkey-desk.test.tsx` test both positions, and `e2e-stack/specs/wallet-support.spec.ts` runs the
+  pages with it on, as the test switch set has it.
 - `walletPullToRefresh` (reload of the passkey wallet home in the installed app, which has no browser bar and no reload
   of its own): when it is on and the wallet runs as an installed app (display mode `standalone`, or
   `navigator.standalone` of Safari on iOS; followed when the display mode changes), the header of the wallet home has a
@@ -1522,8 +1531,9 @@ pull request that sends any of them, or that decrypts or encrypts a seed in this
 incomplete.
 
 The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login, the
-existing buy and sell flows and the orders of the EUR and CHF balances may use the DFX API (the exception below); swap,
-KYC, and other banking are not part of it.
+existing buy and sell flows, the orders of the EUR and CHF balances, and the support tickets of the signed-in DFX
+account with the first e-mail address that a ticket needs may use the DFX API (the exception below); swap, KYC, and
+other banking are not part of it.
 
 ### The device never stores wallet data
 
@@ -1690,9 +1700,14 @@ sell flows run against it. The owner's order for the EUR and CHF balances (secti
 extends it to their orders
 (deposit, buy from the balance, sell into the balance, payout; `/wallet/fiat-balance`, `src/screens/fiat-balance.screen.tsx`):
 the wallet signs in the same way and opens that page outside the wallet files, which places the order on the DFX API.
-The balances themselves come only from wallet-api (`GET /v1/wallet/fiat`). Nothing else: not swap, not KYC, no other
-banking, and wallet data (balances, history, prices, fees, the blocklist) never comes through the DFX API, only from
-wallet-api. With the same DFX login the wallet may ask
+The balances themselves come only from wallet-api (`GET /v1/wallet/fiat`). The owner's order of 2026-12-17 extends it,
+as narrowly, to the support tickets of the signed-in DFX account (`/wallet/support`, `/wallet/support/new`,
+`/wallet/support/ticket`, switch `walletSupport`; their list, a new ticket, a message and its attachment, through
+`useSupportChatContext` of `@dfx.swiss/react`) and to the first e-mail address of that account, because the DFX API
+takes a ticket only from an account with one: the wallet signs in the same way and frames those pages, which live
+outside the wallet files (`src/components/wallet-support/`, handed to the wallet by `src/components/home/wallet-support.tsx`).
+Nothing else: not swap, not KYC, no other banking, and wallet data (balances, history, prices, fees, the blocklist)
+never comes through the DFX API, only from wallet-api. With the same DFX login the wallet may ask
 the DFX API for the read-only history credential of the user's DFX account (`POST /v1/historyGrant`) and hand only
 that credential to wallet-api (`PUT /v1/wallet/dfx-link`; the owner's order of 2026-12-08, wallet-api's
 `docs/architecture-rule.md`); a grant wallet-api did not store is revoked at once (`DELETE /v1/historyGrant/:id`).
@@ -1990,6 +2005,17 @@ owner's decision whether the wallet gets entries of its own): the KYC steps and 
 (`src/components/quote-error-hint.tsx`), "I am already verified with DFX" (`/link`), the sign-in after an expired
 session (`/login`), the personal IBAN of a buy (`/buy/personal-iban`), missing personal data of a sell (`/profile`),
 and the support issue and `/connect` of adding a bank account (`src/components/payment/add-bank-account.tsx`).
+
+The support of the wallet has pages of its own (owner decision of 2026-12-17, switch `walletSupport`): Settings ›
+Support › "Contact support" opens `/wallet/support` with a new ticket, the DFX FAQ on docs.dfx.swiss and the tickets of
+the wallet's DFX account; `/wallet/support/new` creates a ticket (with the first e-mail address of the account on the
+same page when it has none) and `/wallet/support/ticket` is its chat. No link of these pages leads into the main app.
+They live outside the wallet folder (`src/components/wallet-support/`), and `wallet-no-main-app-links.test.ts` reads
+them as well: their only declared exits are the FAQ on docs.dfx.swiss and an attachment, which opens as a `blob:` URL of
+the page. The chosen ticket and the draft of a message live only in the memory of the page, never in the URL, the
+history state or a store of the device; `/wallet/support/ticket` opened without one (a reload, a link) gives way to
+`/wallet/support`. The mail the DFX API sends when the support answers still links the chat of the main app
+(`/support/chat/<uid>`); a link into the wallet needs a change of the DFX API (see the pull request of these pages).
 
 ## Password wallets are equal to PRF wallets
 
@@ -3313,7 +3339,8 @@ content:
   the top left of every sheet of the passkey wallet, next to the title, sticky
   while the sheet scrolls; Escape and a click beside the sheet close it too.
 - **`PasskeyWalletPage`** (`passkey-wallet-page.tsx`): the back arrow of every
-  subpage of the passkey wallet (Receive, Send, Buy, Sell, hardware wallets).
+  subpage of the passkey wallet (Receive, Send, Buy, Sell, Support, hardware wallets). A step inside a page (the
+  e-mail steps of a new support ticket) takes the arrow over and returns to the step before.
 - **`PasskeyFlowFrame`** (`passkey-login-frame.tsx`): the steps of the wallet's
   sign-in take their way back as `back` and show it at the top left. On a
   wallet page (no app header) every screen after the login card has it: the

@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type JSX,
+  type ReactNode,
 } from 'react';
 import { useLayoutContext } from '../../../contexts/layout.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -30,6 +31,11 @@ export interface SendPageStep {
   report: (heading: string | null | undefined, options?: { inset?: boolean }) => void;
   setBack: (handler: (() => void) | undefined) => void;
   barHidden: boolean;
+  // A page that names itself after its content (a support ticket by its type, a step of the support's e-mail) names
+  // the bar and the document title with an already translated text, and may put a note beside it (the ticket's
+  // state). The heading takes the focus again, so a screen reader announces the new name. `undefined` restores the
+  // route's title.
+  name: (title: string | undefined, aside?: ReactNode) => void;
 }
 
 const SendPageStepContext = createContext<SendPageStep | undefined>(undefined);
@@ -66,13 +72,19 @@ export default function PasskeyWalletPage({
     // Store the handler. Passing it straight to setState would run it as an updater.
     setStepBackState(() => handler);
   }, []);
+  // The name a page gave itself (SendPageStep.name), already translated, and the note beside it.
+  const [ownName, setOwnName] = useState<{ title: string; aside?: ReactNode }>();
+  const nameStep = useCallback((next: string | undefined, aside?: ReactNode) => {
+    setOwnName(next === undefined ? undefined : { title: next, aside });
+  }, []);
   const sendPageStep = useMemo(
-    () => ({ report: reportSendStep, setBack: setStepBack, barHidden: sendBarHidden }),
-    [reportSendStep, setStepBack, sendBarHidden],
+    () => ({ report: reportSendStep, setBack: setStepBack, barHidden: sendBarHidden, name: nameStep }),
+    [reportSendStep, setStepBack, sendBarHidden, nameStep],
   );
   const shownTitle =
-    stepHeading === undefined ? title : translate('screens/home', stepHeading === null ? 'Payment sent' : stepHeading);
-  const visibleHeading = headingText ?? title;
+    ownName?.title ??
+    (stepHeading === undefined ? title : translate('screens/home', stepHeading === null ? 'Payment sent' : stepHeading));
+  const visibleHeading = ownName?.title ?? headingText ?? title;
   // The column is already inset by the page padding (--dfx-page-padding-*, 20px without the standalone
   // design). From sm, amount, review and the sent result move down by what the top padding lacks to the
   // 24px desktop inset (4px at 20px, none at the 24px of the standalone design). Camera stays put;
@@ -91,7 +103,7 @@ export default function PasskeyWalletPage({
   useEffect(() => {
     const target = titleInContent ? section.current?.querySelector<HTMLHeadingElement>('h1') : heading.current;
     target?.focus();
-  }, [titleInContent]);
+  }, [titleInContent, ownName?.title]);
 
   useEffect(() => {
     const previous = document.title;
@@ -140,12 +152,15 @@ export default function PasskeyWalletPage({
                 id="passkey-wallet-page-title"
                 ref={heading}
                 tabIndex={-1}
-                aria-label={splitName ? title : undefined}
-                className={`text-[20px] font-bold focus:outline-none${titleLeading ? ' leading-[1.3]' : ''}`}
+                aria-label={splitName && !ownName ? title : undefined}
+                className={`text-[20px] font-bold focus:outline-none${titleLeading ? ' leading-[1.3]' : ''}${
+                  ownName ? ' min-w-0 flex-1 leading-[1.3] max-[359px]:text-[18px]' : ''
+                }`}
               >
                 {stepHeading === undefined ? visibleHeading : shownTitle}
               </h1>
             ) : null}
+            {!titleInContent && ownName?.aside ? <span className="mr-3 shrink-0">{ownName.aside}</span> : null}
           </div>
         )}
         <div className={fit ? 'flex min-h-0 flex-1 flex-col' : 'pb-8'}>{children}</div>

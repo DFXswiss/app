@@ -1,4 +1,4 @@
-import { ApiError, Utils, Validations, useUserContext } from '@dfx.swiss/react';
+import { ApiError, Utils, Validations } from '@dfx.swiss/react';
 import {
   Form,
   IconColor,
@@ -10,9 +10,10 @@ import {
   StyledInput,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { useSettingsContext } from '../../contexts/settings.context';
+import { useFirstMail } from '../../hooks/first-mail.hook';
 import { useMailPrefill } from '../../hooks/kyc-prefill.hook';
 import { useMergedAccount } from '../../hooks/merged-account.hook';
 import { ErrorHint } from '../error-hint';
@@ -54,7 +55,7 @@ export function MailEdit({
     handleSubmit,
     formState: { isValid, errors },
   } = useForm<FormData>({ mode: 'onTouched', defaultValues: { email: mail } });
-  const { updateMail, isUserUpdating } = useUserContext();
+  const { saveFirstMail, isSaving: isUserUpdating } = useFirstMail();
   const { translate, translateError } = useSettingsContext();
   const { handleMergedError } = useMergedAccount();
 
@@ -78,21 +79,19 @@ export function MailEdit({
     setShowAccountHint(false);
     setIsSaving(true);
 
-    return updateMail(email)
-      .then(() => onSubmit(email))
-      .catch((e: ApiError) => {
-        if (handleMergedError(e)) return;
+    return saveFirstMail(email)
+      .then(({ outcome, error: refusal }) => {
+        if (outcome === 'saved') return onSubmit(email);
+        if (outcome === 'merged') return void handleMergedError(refusal as ApiError);
 
         // the merge mail is already out; retrying only sends another one
-        if (e.statusCode === 409 && e.message?.includes('exists') && e.message.includes('merge'))
-          return setShowLinkHint(true);
+        if (outcome === 'merge') return setShowLinkHint(true);
 
         // This step can only set a FIRST address: changing one needs 2FA plus a code this component
         // cannot collect. Its own screen, not ErrorHint, because retrying can never succeed.
-        if (e.code === 'TFA_REQUIRED') return setShowAccountHint(true);
-
-        setError(e.message);
+        setShowAccountHint(true);
       })
+      .catch((e: ApiError) => setError(e.message))
       .finally(() => setIsSaving(false));
   }
 

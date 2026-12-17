@@ -1,0 +1,363 @@
+import { SupportMessage, SupportMessageStatus, useSupportChatContext, useUserContext } from '@dfx.swiss/react';
+import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
+import { IssueTypeLabels } from '../../config/labels';
+import { useSettingsContext } from '../../contexts/settings.context';
+import {
+  SUPPORT_FILE_ACCEPT,
+  SUPPORT_MESSAGE_MAX_LENGTH,
+  isClosedTicket,
+  supportAttachments,
+} from '../../hooks/support-ticket.hook';
+import { formatSwissTime } from '../../util/utils';
+import type { WalletSupportActions } from '../home/wallet/passkey-desk';
+import { useSendPageStep } from '../home/wallet/passkey-wallet-page';
+import { chosenTicket, ticketSeen } from './support-memory';
+import {
+  SUPPORT_BUTTON_SECOND,
+  SUPPORT_COMPOSER,
+  SUPPORT_DANGER,
+  SUPPORT_ERROR,
+  SUPPORT_ICON_BUTTON,
+  SUPPORT_ICONS,
+  SupportBadge,
+  SupportFrame,
+  SupportPlaceholderRows,
+  SupportSvg,
+} from './support-parts';
+
+type LoadState = 'loading' | 'failed' | 'loaded';
+
+// How close to the end the customer must be for a new message to scroll the chat (reading further up, it stays).
+const STICK_DISTANCE_PX = 80;
+
+function fromCustomer(message: SupportMessage): boolean {
+  return !message.author || message.author === 'Customer';
+}
+
+function dayKey(value: Date): string {
+  const date = new Date(value);
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+// /wallet/support/ticket: the chat of the ticket the list or the form chose (support-memory.ts). Without one (a reload,
+// a link) the list takes this page's place. While the chat is open, the SDK asks the DFX API for new messages.
+export default function SupportChat({ actions }: { actions: WalletSupportActions }): JSX.Element {
+  const [chosen] = useState(() => chosenTicket(actions.account));
+
+  useEffect(() => {
+    if (!chosen) actions.replace('support', false);
+  }, []);
+
+  if (!chosen) return <SupportFrame>{null}</SupportFrame>;
+  return <SupportTicketChat uid={chosen.uid} sent={chosen.sent} account={actions.account} />;
+}
+
+function SupportTicketChat({ uid, sent, account }: { uid: string; sent: boolean; account: string }): JSX.Element {
+  const { translate, locale } = useSettingsContext();
+  const t = (key: string, args?: Record<string, string>) => translate('screens/home', key, args);
+  const ts = (key: string) => translate('screens/support', key);
+  const { user } = useUserContext();
+  const { supportIssue, loadSupportIssue, submitMessage, retryMessage, loadFileData, setSync } =
+    useSupportChatContext();
+  const pageStep = useSendPageStep();
+  const [load, setLoad] = useState<LoadState>('loading');
+  const [text, setText] = useState('');
+  const [file, setFile] = useState<File>();
+  const [fileError, setFileError] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
+  const attempt = useRef(0);
+  const scroller = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const sending = useRef(false);
+  // The messages shown before: a new one from the support is announced to a screen reader.
+  const known = useRef<Set<number> | undefined>(undefined);
+
+  // Only the chosen ticket shows: an issue the SDK still holds from an earlier visit (another uid) never does.
+  const issue = supportIssue?.uid === uid ? supportIssue : undefined;
+  const shown = load === 'loaded' && issue !== undefined;
+  const closed = issue !== undefined && isClosedTicket(issue.state);
+
+  function open(): void {
+    const current = ++attempt.current;
+    setLoad('loading');
+    loadSupportIssue(uid).then(
+      () => {
+        if (current === attempt.current) setLoad('loaded');
+      },
+      () => {
+        if (current === attempt.current) setLoad('failed');
+      },
+    );
+  }
+
+  useEffect(() => {
+    open();
+    // New messages are asked for only while this chat is open.
+    setSync(true);
+    return () => {
+      attempt.current += 1;
+      setSync(false);
+      pageStep?.name(undefined);
+      ticketSeen(account);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!issue) return;
+    pageStep?.name(
+      ts(IssueTypeLabels[issue.type]),
+      <SupportBadge inBar closed={closed} label={t(closed ? 'Completed' : 'Open')} />,
+    );
+  }, [issue?.type, closed]);
+
+  const messages = shown ? issue.messages : [];
+
+  useEffect(() => {
+    if (!shown) return;
+    const ids = new Set(messages.map((message) => message.id));
+    const before = known.current;
+    known.current = ids;
+    if (!before) return;
+    const reply = [...messages].reverse().find((message) => !before.has(message.id) && !fromCustomer(message));
+    if (reply) setAnnouncement(`${t('New message from support')}: ${reply.message ?? reply.fileName ?? ''}`);
+  }, [shown, messages.length]);
+
+  // A new message scrolls to the end, unless the customer reads further up.
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (box && stick.current) box.scrollTop = box.scrollHeight;
+  }, [shown, messages.length]);
+
+  function onScroll(): void {
+    const box = scroller.current as HTMLDivElement;
+    stick.current = box.scrollHeight - box.scrollTop - box.clientHeight < STICK_DISTANCE_PX;
+  }
+
+  async function pickFile(chosenFile: File | undefined): Promise<void> {
+    if (!chosenFile) return;
+    const { accepted } = await supportAttachments([chosenFile]);
+    setFileError(accepted.length === 0);
+    if (accepted.length > 0) setFile(accepted[0]);
+  }
+
+  function send(): void {
+    if (sending.current || (!text.trim() && !file)) return;
+    sending.current = true;
+    stick.current = true;
+    // The SDK shows the message at once and marks it as not sent when the DFX API refuses it; Try again sends it again.
+    void submitMessage(text.trim() ? text : undefined, file ? [file] : []).finally(() => {
+      sending.current = false;
+    });
+    setText('');
+    setFile(undefined);
+  }
+
+  function body(): JSX.Element {
+    if (load === 'failed') {
+      return (
+        <>
+          <div role="alert" className={SUPPORT_DANGER}>
+            {t('The ticket could not be loaded.')}
+          </div>
+          <button type="button" className={`${SUPPORT_BUTTON_SECOND} mt-4`} onClick={open}>
+            {t('Try again')}
+          </button>
+        </>
+      );
+    }
+    if (!shown) return <SupportPlaceholderRows label={t('Loading the ticket')} rows={3} />;
+    let previous: 'customer' | 'support' | undefined;
+    let previousDay: string | undefined;
+    return (
+      <div className="flex flex-col gap-1 pt-2" data-testid="wallet-support-messages">
+        {messages.map((message) => {
+          const day = dayKey(message.created);
+          const newDay = day !== previousDay;
+          previousDay = day;
+          if (newDay) previous = undefined;
+          const mine = fromCustomer(message);
+          const who = !mine && previous !== 'support';
+          const turn = mine && previous === 'support';
+          previous = mine ? 'customer' : 'support';
+          const failed = message.status === SupportMessageStatus.FAILED;
+          return (
+            <div key={message.id} className="flex flex-col">
+              {newDay && (
+                <p className="mb-2 mt-3 text-center text-[13px] font-semibold text-dfxGray-800">
+                  {new Date(message.created).toLocaleDateString(locale, {
+                    weekday: 'long',
+                    day: 'numeric',
+                    month: 'long',
+                  })}
+                </p>
+              )}
+              {who && <p className="mb-[2px] ml-1 mt-[10px] text-[13px] font-semibold text-dfxBlue-400">{t('Support')}</p>}
+              <div
+                className={`max-w-[min(78%,440px)] whitespace-pre-wrap rounded-[16px] px-[14px] py-[10px] text-[15px] leading-[1.47] [overflow-wrap:anywhere] ${
+                  mine
+                    ? 'self-end rounded-br-[6px] bg-[#1e6ef7] text-white'
+                    : 'self-start rounded-bl-[6px] bg-dfxGray-300 text-dfxBlue-800'
+                }${turn ? ' mt-3' : ''}`}
+              >
+                {message.fileName && <SupportAttachment message={message} onLoad={loadFileData} />}
+                {message.message}
+                <time
+                  className={`mt-[2px] block text-xs leading-[1.33] ${mine ? 'text-right' : 'text-left text-dfxBlue-400'}`}
+                >
+                  {formatSwissTime(message.created)}
+                </time>
+              </div>
+              {failed && (
+                <p role="alert" className="mt-1 flex items-center justify-end gap-2 self-end text-sm font-semibold text-dfxRedBlue-400">
+                  {t('Not sent')}
+                  <button
+                    type="button"
+                    className="min-h-11 rounded-[12px] px-2 text-sm font-semibold text-dfxBlue-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+                    onClick={() => void retryMessage(message.id)}
+                  >
+                    {t('Try again')}
+                  </button>
+                </p>
+              )}
+            </div>
+          );
+        })}
+        {sent && !closed && (
+          <p role="status" className="mx-auto mb-1 mt-3 max-w-[420px] text-center text-sm leading-[1.43] text-dfxBlue-400">
+            {t('Your message has arrived. We will answer you here and then send you an e-mail to {{mail}}.', {
+              mail: user?.mail ?? '',
+            })}
+          </p>
+        )}
+        {closed && (
+          <p className="mx-auto mb-1 mt-3 max-w-[420px] text-center text-sm leading-[1.43] text-dfxBlue-400">
+            {t('This ticket is closed. Just keep writing and it will open again.')}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  const composer = shown && (
+    <>
+      {file && (
+        <div className="mx-1 mb-2 flex min-h-[60px] items-center gap-3 rounded-[16px] bg-dfxGray-300 py-2 pl-4 pr-2">
+          <SupportSvg path={SUPPORT_ICONS.file} />
+          <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{file.name}</span>
+          <button
+            type="button"
+            className={SUPPORT_ICON_BUTTON}
+            aria-label={t('Remove attachment')}
+            onClick={() => setFile(undefined)}
+          >
+            <SupportSvg path={SUPPORT_ICONS.x} />
+          </button>
+        </div>
+      )}
+      {fileError && (
+        <p role="alert" className={`${SUPPORT_ERROR} mx-1 mb-2 mt-0`}>
+          {t('This file does not work. Please choose a PDF, JPG or PNG.')}
+        </p>
+      )}
+      <input
+        ref={fileInput}
+        type="file"
+        className="hidden"
+        accept={SUPPORT_FILE_ACCEPT}
+        data-testid="wallet-support-chat-file"
+        onChange={(event) => {
+          void pickFile(event.target.files?.[0]);
+          event.target.value = '';
+        }}
+      />
+      <div className="flex items-end gap-1">
+        <button
+          type="button"
+          className={`${SUPPORT_ICON_BUTTON} h-12`}
+          aria-label={t('Attach file')}
+          onClick={() => fileInput.current?.click()}
+        >
+          <SupportSvg path={SUPPORT_ICONS.clip} size={22} />
+        </button>
+        <textarea
+          rows={1}
+          maxLength={SUPPORT_MESSAGE_MAX_LENGTH}
+          aria-label={t('Message')}
+          placeholder={t('Write a message')}
+          className="mx-1 block max-h-[132px] min-h-12 min-w-0 flex-1 resize-none rounded-[12px] border border-dfxGray-500 bg-white px-[14px] py-[11px] text-base leading-[1.5] text-dfxBlue-800 [field-sizing:content] placeholder:text-dfxGray-800 placeholder:opacity-100 focus:outline focus:outline-2 focus:outline-offset-0 focus:outline-dfxBlue-800"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+        <button
+          type="button"
+          aria-label={t('Send')}
+          disabled={!text.trim() && !file}
+          onClick={send}
+          className="grid h-12 w-12 shrink-0 place-items-center rounded-[12px] border-0 bg-[#1e6ef7] text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800 disabled:cursor-not-allowed disabled:bg-dfxGray-400 disabled:text-dfxGray-800"
+        >
+          <SupportSvg path={SUPPORT_ICONS.up} size={22} stroke={2} />
+        </button>
+      </div>
+    </>
+  );
+
+  return (
+    <SupportFrame
+      foot={composer || undefined}
+      footClassName={SUPPORT_COMPOSER}
+      body={{ ref: scroller, onScroll, className: 'pt-0' }}
+    >
+      {body()}
+      <p className="sr-only" aria-live="polite">
+        {announcement}
+      </p>
+    </SupportFrame>
+  );
+}
+
+// The attachment of a message: the DFX API sends it only when asked (loadFileData), then it opens in a new tab from the
+// page's memory (a blob: URL), never from another address.
+function SupportAttachment({
+  message,
+  onLoad,
+}: {
+  message: SupportMessage;
+  onLoad: (messageId: number) => Promise<void>;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const t = (key: string) => translate('screens/home', key);
+  const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const look =
+    'mb-[6px] flex min-h-11 w-full min-w-0 items-center gap-2 rounded-[12px] text-left font-semibold text-inherit no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-current';
+  const name = <span className="min-w-0 flex-1 truncate">{message.fileName}</span>;
+  if (message.file) {
+    return (
+      <a className={look} href={message.file.url} target="_blank" rel="noopener noreferrer" download={message.fileName}>
+        <SupportSvg path={SUPPORT_ICONS.file} size={18} />
+        {name}
+        <span className="shrink-0 text-xs font-normal opacity-80">{t('Open file')}</span>
+      </a>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={`${look} border-0 bg-transparent p-0`}
+      disabled={state === 'loading'}
+      onClick={() => {
+        setState('loading');
+        onLoad(message.id).then(
+          () => setState('idle'),
+          () => setState('failed'),
+        );
+      }}
+    >
+      <SupportSvg path={SUPPORT_ICONS.file} size={18} />
+      {name}
+      <span className="shrink-0 text-xs font-normal opacity-80">
+        {t(state === 'loading' ? 'Loading…' : state === 'failed' ? 'Download failed' : 'Load')}
+      </span>
+    </button>
+  );
+}

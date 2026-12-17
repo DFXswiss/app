@@ -11,6 +11,11 @@ import { isWalletArea, WALLET_PATHS, WALLET_ROOT } from '../components/home/wall
 
 const WALLET_DIR = join(__dirname, '..', 'components', 'home', 'wallet');
 const WALLET_UI_FILE = /^(passkey-[\w-]+|connect-passkey|wallet-client)\.(ts|tsx)$/;
+// The support pages of the wallet (/wallet/support and below) run on the DFX API and therefore live outside the wallet
+// folder (src/components/wallet-support/, framed by the desk through components/home/wallet-support.tsx). They are pages
+// of the wallet all the same, so the same check reads them.
+const SUPPORT_DIR = join(__dirname, '..', 'components', 'wallet-support');
+const SUPPORT_UI_FILE = /^[\w-]+\.(ts|tsx)$/;
 
 // Expressions that name a wallet route: the route table of passkey-wallet-routes.ts and its helpers.
 const WALLET_TARGET = /^(WALLET_ROOT|WALLET_FIAT_BALANCE|WALLET_PATHS(\.\w+|\[.+\])|walletTxPath\([^)]*\))$/;
@@ -46,12 +51,29 @@ export const ALLOWED_EXITS: Record<string, string> = {
   // 2026-12-15 under the owner's mandate, reversible by the owner: the navigation rule of the sign-in wins there), so
   // they add no exit. The open wallet has none.
   "connect-passkey.tsx navigate('/')": 'way back of the login card and the platform views of the wallet',
+  // The support list (switch walletSupport) links the same DFX FAQ on docs.dfx.swiss in a new tab (passkeySupportUrl),
+  // the row the settings had before the wallet's own support pages.
+  'support-overview.tsx href={passkeySupportUrl(language?.symbol)}': 'external FAQ on docs.dfx.swiss',
+  // An attachment of a support message opens from the page's memory: the SDK's loadFileData (or the file the customer
+  // just picked) gives it a blob: URL of this page (URL.createObjectURL), never an address of the app or another site.
+  'support-chat.tsx href={message.file.url}': 'an attachment as a blob: URL in the page memory',
 };
 
 function walletUiFiles(): string[] {
   return readdirSync(WALLET_DIR)
     .filter((name) => WALLET_UI_FILE.test(name))
     .sort();
+}
+
+function supportUiFiles(): string[] {
+  return readdirSync(SUPPORT_DIR)
+    .filter((name) => SUPPORT_UI_FILE.test(name))
+    .sort();
+}
+
+// The folder of a file the check names: the support pages' own, else the wallet's.
+function fileDir(name: string): string {
+  return supportUiFiles().includes(name) ? SUPPORT_DIR : WALLET_DIR;
 }
 
 function isLiteral(node: ts.Node): node is ts.StringLiteral | ts.NoSubstitutionTemplateLiteral {
@@ -156,10 +178,21 @@ describe('the passkey wallet has no way into the main app', () => {
     expect(exits).toEqual([]);
   });
 
+  it('finds the support pages and holds them to the same rule', () => {
+    expect(supportUiFiles()).toEqual(
+      expect.arrayContaining(['support-chat.tsx', 'support-new.tsx', 'support-overview.tsx', 'wallet-support.tsx']),
+    );
+    const exits = supportUiFiles().flatMap((name) => findExits(name, readFileSync(join(SUPPORT_DIR, name), 'utf8')));
+    expect(exits).toEqual([]);
+    // The slot that frames them in the desk opens nothing itself.
+    const slot = join(__dirname, '..', 'components', 'home', 'wallet-support.tsx');
+    expect(findExits('wallet-support.tsx', readFileSync(slot, 'utf8'))).toEqual([]);
+  });
+
   it('keeps each declared exit in use, and the Buy/Sell hand-off limited to /buy and /sell behind the switch', () => {
     for (const key of Object.keys(ALLOWED_EXITS)) {
       const [name, ...expression] = key.split(' ');
-      const text = readFileSync(join(WALLET_DIR, name), 'utf8').replace(/\s+/g, ' ');
+      const text = readFileSync(join(fileDir(name), name), 'utf8').replace(/\s+/g, ' ');
       expect(text).toContain(expression.join(' '));
     }
     const desk = readFileSync(join(WALLET_DIR, 'passkey-desk.tsx'), 'utf8').replace(/\s+/g, ' ');

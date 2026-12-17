@@ -1,7 +1,18 @@
 // The passkey wallet lives under /wallet. Each Receive and Send entry is its own page with its own
 // route, so browser back/forward and a reload land on the same page. Further wallet pages join
 // WALLET_ROUTES below and App.tsx the same way.
-export type WalletPage = 'home' | 'receive' | 'receive-address' | 'buy' | 'send' | 'send-address' | 'sell' | 'ultra';
+export type WalletPage =
+  | 'home'
+  | 'receive'
+  | 'receive-address'
+  | 'buy'
+  | 'send'
+  | 'send-address'
+  | 'sell'
+  | 'ultra'
+  | 'support'
+  | 'support-new'
+  | 'support-ticket';
 
 export type WalletSubpage = Exclude<WalletPage, 'home'>;
 
@@ -17,6 +28,11 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   sell: `${WALLET_ROOT}/sell`,
   // DFX Ultra, behind the switch `ultra` (src/config/features/): App.tsx answers 404 for it when the switch is off.
   ultra: `${WALLET_ROOT}/ultra`,
+  // Support tickets, behind the switch `walletSupport` (src/config/features/): App.tsx answers 404 for them when the
+  // switch is off. The chat names no ticket: the chosen ticket lives only in the memory of the page.
+  support: `${WALLET_ROOT}/support`,
+  'support-new': `${WALLET_ROOT}/support/new`,
+  'support-ticket': `${WALLET_ROOT}/support/ticket`,
 };
 
 // Back on a page returns to this one: the QR or camera page for an address page and for Buy (opened from Receive) and
@@ -29,6 +45,9 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   'send-address': 'send',
   sell: 'send',
   ultra: 'home',
+  support: 'home',
+  'support-new': 'support',
+  'support-ticket': 'support',
 };
 
 // The visible heading and the document title of each page (English source, translated on screen).
@@ -40,6 +59,10 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   'send-address': 'Send Bitcoin to an address',
   sell: 'Sell',
   ultra: 'DFX Ultra',
+  support: 'Support',
+  'support-new': 'Create ticket',
+  // The chat names its ticket's type in the bar once it is loaded (the page reports it); until then this.
+  'support-ticket': 'Support ticket',
 };
 
 // One passkey history entry. HomeScreen keeps the wallet unlock flow on this URL.

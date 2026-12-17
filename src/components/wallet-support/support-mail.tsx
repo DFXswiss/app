@@ -1,0 +1,224 @@
+import { Validations, useUser, useUserContext } from '@dfx.swiss/react';
+import { useEffect, useRef, useState, type JSX } from 'react';
+import { useSettingsContext } from '../../contexts/settings.context';
+import { useFirstMail } from '../../hooks/first-mail.hook';
+import type { WalletSupportActions } from '../home/wallet/passkey-desk';
+import { useSendPageStep } from '../home/wallet/passkey-wallet-page';
+import {
+  SUPPORT_BUTTON,
+  SUPPORT_BUTTON_SECOND,
+  SUPPORT_CARD,
+  SUPPORT_DANGER,
+  SUPPORT_ERROR,
+  SUPPORT_ICONS,
+  SUPPORT_INPUT,
+  SUPPORT_LABEL,
+  SUPPORT_ROW,
+  SUPPORT_ROW_TEXT,
+  SupportFrame,
+  SupportIcon,
+} from './support-parts';
+
+type MailStep = 'mail' | 'check' | 'merge';
+
+// The first e-mail address of the wallet's DFX account, on the page of a new ticket: the DFX API takes a ticket only
+// from an account with an address, and answers it there. The steps: the address, its check, and when another DFX
+// account has it, the confirmation through the mail the DFX API sent. Back at the top left returns to the step before;
+// from the address to the list.
+export default function SupportMail({
+  actions,
+  onDone,
+}: {
+  actions: WalletSupportActions;
+  onDone: () => void;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const t = (key: string) => translate('screens/home', key);
+  const { reloadUser } = useUserContext();
+  const { getUser } = useUser();
+  const { saveFirstMail } = useFirstMail();
+  const pageStep = useSendPageStep();
+  const [step, setStep] = useState<MailStep>('mail');
+  const [mail, setMail] = useState('');
+  const [invalid, setInvalid] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // The last attempt failed (another refusal than the ones the steps show), or the mail is not confirmed yet.
+  const [failure, setFailure] = useState<'failed' | 'unconfirmed'>();
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      pageStep?.name(undefined);
+      pageStep?.setBack(undefined);
+    };
+  }, []);
+
+  useEffect(() => {
+    pageStep?.name(t(step === 'merge' ? 'Confirm e-mail' : 'E-mail address'));
+    // From the address the way back is the page's own (the list); from a later step it is the step before.
+    pageStep?.setBack(step === 'mail' ? undefined : () => go(step === 'merge' ? 'check' : 'mail'));
+  }, [step]);
+
+  function go(next: MailStep): void {
+    setFailure(undefined);
+    setStep(next);
+  }
+
+  function next(): void {
+    const value = mail.trim();
+    if (!Validations.Mail.pattern.value.test(value)) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    setMail(value);
+    go('check');
+  }
+
+  async function confirm(): Promise<void> {
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      const { outcome } = await saveFirstMail(mail);
+      if (!mounted.current) return;
+      if (outcome === 'saved') return onDone();
+      if (outcome === 'merge') return go('merge');
+      if (outcome === 'exists') {
+        // The account has an address already: its answer is read again, and the form follows.
+        reloadUser();
+        return onDone();
+      }
+      // `merged`: the session of the account was ended by the DFX API; the wallet stays where it is (no step of the
+      // app's own mail screen, which would lead out of /wallet) and the customer tries again.
+      setFailure('failed');
+    } catch {
+      if (mounted.current) setFailure('failed');
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  // After the merge mail: the account the wallet signs in to may be another one now, so the wallet signs in again with
+  // its login address, then reads the account. With an address the form follows.
+  async function confirmed(): Promise<void> {
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      await actions.renewSignIn();
+      const account = await getUser();
+      if (!mounted.current) return;
+      if (account?.mail) {
+        reloadUser();
+        return onDone();
+      }
+      setFailure('unconfirmed');
+    } catch {
+      if (mounted.current) setFailure('failed');
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  const failed = failure === 'failed' && (
+    <div role="alert" className={`${SUPPORT_DANGER} mb-3`}>
+      {t('That did not work. Please try again.')}
+    </div>
+  );
+
+  const address = (
+    <div className={SUPPORT_CARD}>
+      <div className={SUPPORT_ROW}>
+        <SupportIcon path={SUPPORT_ICONS.mail} />
+        <span className={`${SUPPORT_ROW_TEXT} font-semibold [overflow-wrap:anywhere]`}>{mail}</span>
+      </div>
+    </div>
+  );
+
+  if (step === 'check') {
+    return (
+      <SupportFrame
+        foot={
+          <>
+            {failed}
+            <div className="grid grid-cols-2 gap-3">
+              <button type="button" className={SUPPORT_BUTTON_SECOND} disabled={busy} onClick={() => go('mail')}>
+                {translate('general/actions', 'Change')}
+              </button>
+              <button type="button" className={SUPPORT_BUTTON} disabled={busy} onClick={() => void confirm()}>
+                {translate('general/actions', 'Confirm')}
+              </button>
+            </div>
+          </>
+        }
+      >
+        <p className="mb-4 text-dfxBlue-400">{translate('screens/kyc', 'Is this email address correct?')}</p>
+        {address}
+      </SupportFrame>
+    );
+  }
+
+  if (step === 'merge') {
+    return (
+      <SupportFrame
+        foot={
+          <>
+            {failed}
+            {failure === 'unconfirmed' && (
+              <div role="alert" className={`${SUPPORT_DANGER} mb-3`}>
+                {t('Your e-mail address is not confirmed yet. Please click the link in our e-mail.')}
+              </div>
+            )}
+            <button type="button" className={SUPPORT_BUTTON} disabled={busy} onClick={() => void confirmed()}>
+              {t('I have confirmed')}
+            </button>
+          </>
+        }
+      >
+        {address}
+        <p className="mt-4 text-dfxBlue-400">
+          {t(
+            'There is already a DFX account for this address. We have just sent you an e-mail. Click the link in it and then come back here.',
+          )}
+        </p>
+      </SupportFrame>
+    );
+  }
+
+  return (
+    <SupportFrame
+      foot={
+        <button type="button" className={SUPPORT_BUTTON} disabled={mail.trim().length === 0} onClick={next}>
+          {translate('general/actions', 'Next')}
+        </button>
+      }
+    >
+      <p className="mb-5 text-dfxBlue-400">
+        {t('For a ticket we need your e-mail address. We will write to you there as soon as we have answered.')}
+      </p>
+      <label htmlFor="wallet-support-mail" className={SUPPORT_LABEL}>
+        {t('E-mail address')}
+      </label>
+      <input
+        id="wallet-support-mail"
+        type="email"
+        autoComplete="email"
+        className={`${SUPPORT_INPUT} min-h-[52px]`}
+        placeholder={t('name@example.com')}
+        value={mail}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? 'wallet-support-mail-error' : undefined}
+        onChange={(event) => setMail(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && mail.trim().length > 0) next();
+        }}
+      />
+      {invalid && (
+        <p id="wallet-support-mail-error" role="alert" className={SUPPORT_ERROR}>
+          {t('Please enter a valid e-mail address.')}
+        </p>
+      )}
+    </SupportFrame>
+  );
+}
