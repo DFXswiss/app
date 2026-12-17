@@ -5047,6 +5047,7 @@ const OUTGOING_PAGE_TITLES: Record<string, string | ((kind: 'payment' | 'child')
   'broadcast, cancellation refused, the payment in a block (outbox behind)': 'SENT',
   'broadcast, one faster version waits': 'Speeding up…',
   'broadcast, one faster version queued': 'Speeding up…',
+  'broadcast, one faster version queued, cancellation refused': 'Speeding up…',
   'broadcast, one faster version in a block (outbox behind)': 'SENT',
   'broadcast, one faster version waits, cancellation waits': 'Cancelling…',
   'broadcast, one faster version waits, cancellation waits, the faster version in a block (outbox behind)': 'SENT',
@@ -5783,6 +5784,7 @@ const SALE_WORDS: Record<string, string> = {
   Unconfirmed: SALE_UNCONFIRMED,
   Confirmed: SALE_CONFIRMED,
   'Sent, waiting for confirmation': SALE_OUTGOING_TITLES.broadcast,
+  'Being sent': SALE_OUTGOING_TITLES.queued,
   [CANCELLING_TITLE]: SALE_CANCELLING,
   Cancelled: SALE_OUTGOING_TITLES.replaced,
 };
@@ -5804,6 +5806,7 @@ const SALE_PAGE_STATUS: Record<string, string> = {
   'broadcast, cancellation refused, the payment in a block (outbox behind)': SALE_CONFIRMED,
   'broadcast, one faster version waits': SALE_SPEEDING_UP,
   'broadcast, one faster version queued': SALE_SPEEDING_UP,
+  'broadcast, one faster version queued, cancellation refused': SALE_SPEEDING_UP,
   'broadcast, one faster version in a block (outbox behind)': SALE_CONFIRMED,
   'broadcast, one faster version waits, cancellation waits': SALE_CANCELLING,
   'broadcast, one faster version waits, cancellation waits, the faster version in a block (outbox behind)':
@@ -6064,9 +6067,26 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         [pay({ currentTxid: S, ...api('PaymentNotBroadcast', false) }), fast({ status: 'queued' })],
         [chainP(null)],
         SPEED_UP_TEXTS.pending,
-        [S, 'Unconfirmed', S_FEE],
+        [S, 'Being sent', S_FEE],
         null,
         null,
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        // A refused cancellation next to a faster version wallet-api still sends: both pairs call it «Being sent».
+        'broadcast, one faster version queued, cancellation refused',
+        [
+          pay({ currentTxid: S, cancellation: cancellationOf('failed'), ...api('PaymentNotBroadcast', false) }),
+          fast({ status: 'queued' }),
+          cancelRow('rejected'),
+        ],
+        [chainP(null)],
+        SPEED_UP_TEXTS.pending,
+        [S, 'Being sent', S_FEE],
+        'failed',
+        [S, 'Being sent'],
         [0, 0],
         null,
         null,
@@ -7214,4 +7234,153 @@ describe('the guards of the review the mutant pass names', () => {
     expect(onEnded).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText('Fee rate (sat/vB)')).not.toBeInTheDocument();
   });
+});
+
+// Every combination of the outbox statuses of a payment P, one faster version S and its cancellation X that wallet-api
+// answers (develop and DFXswiss/wallet-api#204 alike: the outbox, `followChain` and the refusals of `speedUpRefusal` and
+// `cancelRefusal` are the same), with no chain row in a block or one of P, S or X, for a payment, a child and a sale:
+// on the page of every transaction of the answer, one transaction never shows two states.
+describe('one state per transaction on every page, for every combination of the outbox wallet-api answers', () => {
+  type Status = WalletBitcoinOutgoing['status'] | 'none';
+  type Combo = { kind: 'payment' | 'child' | 'sale'; p: Status; s: Status; x: Status; block: 'none' | 'P' | 'S' | 'X' };
+  const STATUSES: Status[] = ['queued', 'broadcast', 'confirmed', 'replaced', 'rejected', 'failed'];
+  const LIVE_STATUSES: Status[] = ['queued', 'broadcast'];
+  const CANCELLATION_STATE = {
+    queued: 'pending',
+    broadcast: 'pending',
+    confirmed: 'cancelled',
+    replaced: 'confirmedFirst',
+    rejected: 'failed',
+    failed: 'failed',
+  } as const;
+
+  // What wallet-api's outbox can hold at once:
+  // - a replacement exists only of a payment that was broadcast (speedUpRefusal, cancelRefusal); a payment that ended
+  //   without a block (refused, not sent) can have one from before it ended;
+  // - at most one version or the cancellation is confirmed, and followChain ends the others `replaced` (a version the
+  //   confirmed one replaced) or `rejected`; a payment is `replaced` only once a replacement is confirmed (or was, before a
+  //   reorg took it out of its block: then it stays `replaced`);
+  // - a faster version is no more prepared while a cancellation waits (CancelPending), nor a cancellation while a
+  //   faster version is still queued (PaymentNotBroadcast);
+  // - a chain row in a block of a transaction the outbox has queued, refused or not sent does not exist.
+  function reachable({ p, s, x, block }: Combo): boolean {
+    if ((s !== 'none' || x !== 'none') && (p === 'queued' || p === 'failed')) return false;
+    if (s === 'none' && x === 'none' && p === 'replaced') return false;
+    const confirmed = [p, s, x].filter((status) => status === 'confirmed').length;
+    if (confirmed > 1) return false;
+    if (p === 'replaced' && s !== 'confirmed' && x !== 'confirmed' && s !== 'replaced') return false;
+    if (s === 'replaced' && x !== 'confirmed') return false;
+    if (x === 'replaced' && p !== 'confirmed' && s !== 'confirmed') return false;
+    if (p === 'confirmed' && (LIVE_STATUSES.includes(s) || LIVE_STATUSES.includes(x))) return false;
+    if (s === 'confirmed' && (p !== 'replaced' || LIVE_STATUSES.includes(x))) return false;
+    if (x === 'confirmed' && (p !== 'replaced' || LIVE_STATUSES.includes(s))) return false;
+    if (LIVE_STATUSES.includes(x) && s === 'queued') return false;
+    const inBlock = { none: 'broadcast', P: p, S: s, X: x }[block];
+    return !['none', 'queued', 'rejected', 'failed'].includes(inBlock);
+  }
+
+  const COMBOS: Combo[] = [];
+  for (const kind of ['payment', 'child', 'sale'] as const) {
+    for (const p of STATUSES) {
+      for (const s of ['none', ...STATUSES] as Status[]) {
+        for (const x of ['none', ...STATUSES] as Status[]) {
+          for (const block of ['none', 'P', 'S', 'X'] as const) {
+            if (reachable({ kind, p, s, x, block })) COMBOS.push({ kind, p, s, x, block });
+          }
+        }
+      }
+    }
+  }
+
+  function answerOf({ kind, p, s, x, block }: Combo) {
+    const child = kind === 'child';
+    const sold = kind === 'sale' ? { sale: SALE_ROW } : {};
+    const fee = child ? 1_664 : 282;
+    const ended = { cancellable: false, speedUp: { possible: false, reason: 'SpeedUpNotPossible' } };
+    const outbox: WalletBitcoinOutgoing[] = [
+      payment({
+        ...(child ? { parentTxid: PARENT, destination: OWN, amount: 58_336, fee } : {}),
+        ...sold,
+        ...ended,
+        status: p as WalletBitcoinOutgoing['status'],
+        currentTxid: s === 'queued' || s === 'broadcast' || s === 'confirmed' ? S : P,
+        cancellation: x === 'none' ? null : cancellationOf(CANCELLATION_STATE[x as keyof typeof CANCELLATION_STATE]),
+      }),
+    ];
+    if (s !== 'none') {
+      outbox.push(
+        faster({
+          ...(child ? { destination: OWN, amount: 58_336 } : {}),
+          ...sold,
+          status: s as WalletBitcoinOutgoing['status'],
+        }),
+      );
+    }
+    if (x !== 'none') {
+      outbox.push(
+        payment({
+          txid: X,
+          prepareId: 'prep-x',
+          fee: 2_000,
+          createdAt: '2026-12-15T00:04:00.000Z',
+          destination: OWN,
+          amount: 56_336,
+          status: x as WalletBitcoinOutgoing['status'],
+          replacesTxid: P,
+          replacementKind: 'cancel',
+          currentTxid: X,
+          ...ended,
+        }),
+      );
+    }
+    const direction = child ? 'self' : 'outgoing';
+    const chain = [
+      { ...chainOf(P, fee, block === 'P' ? 120 : null, direction), ...sold },
+      ...(s === 'none' ? [] : [{ ...chainOf(S, 1_410, block === 'S' ? 121 : null, direction), ...sold }]),
+      ...(x === 'none' ? [] : [chainOf(X, 2_000, block === 'X' ? 121 : null)]),
+    ];
+    return account(chain, outbox);
+  }
+
+  // The states each transaction shows on the open page, by txid; a fault for every transaction shown with two.
+  function twoStates(): string[] {
+    const states = new Map<string, string>();
+    const faults: string[] = [];
+    for (const item of screen.queryAllByTestId(/^passkey-tx-(original|replacement)$/)) {
+      const txid = [P, S, X].find((candidate) => item.textContent?.includes(candidate)) as string;
+      const status = within(item).getByTestId(/-status$/).textContent as string;
+      const before = states.get(txid);
+      if (before !== undefined && before !== status) faults.push(`${txid.slice(0, 1)}: ${before} / ${status}`);
+      states.set(txid, status);
+    }
+    return faults;
+  }
+
+  it('enumerates every reachable combination', () => {
+    // 3 kinds; the rules above leave these combinations of the 6 × 7 × 7 statuses and 4 blocks.
+    expect(COMBOS.length).toBe(426);
+    expect(COMBOS).toContainEqual({ kind: 'sale', p: 'broadcast', s: 'queued', x: 'rejected', block: 'none' });
+  });
+
+  it.each(['payment', 'child', 'sale'] as const)(
+    'shows one state per transaction on every page of a %s',
+    async (kind) => {
+      const faults: string[] = [];
+      for (const combo of COMBOS.filter((each) => each.kind === kind)) {
+        mockReceiveAccount.mockResolvedValue(answerOf(combo));
+        for (const page of [P, ...(combo.s === 'none' ? [] : [S]), ...(combo.x === 'none' ? [] : [X])]) {
+          const view = await renderPage(page);
+          expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+          for (const fault of twoStates()) {
+            faults.push(
+              `P ${combo.p}, S ${combo.s}, X ${combo.x}, block ${combo.block}, page ${page.slice(0, 1)}: ${fault}`,
+            );
+          }
+          view.unmount();
+        }
+      }
+      expect(faults).toEqual([]);
+    },
+    300_000,
+  );
 });

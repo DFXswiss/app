@@ -252,7 +252,7 @@ describe("a faster version as the page's payment (wallet-api's bitcoinSpeedUp) i
 
   it('names a faster version still queued next to a refused cancellation by its status, not «Unconfirmed»', () => {
     // A cancellation refused earlier, then a faster version wallet-api still sends (queued): the first card is that
-    // version, «Being sent» (only a broadcast one is «Unconfirmed», as the speed-up cards call it).
+    // version, «Being sent», as the speed-up pair calls the same queued version (a broadcast one is «Unconfirmed» in both).
     const refused = payment({
       status: 'broadcast',
       cancellation: { txid: 'f'.repeat(64), state: 'failed', fee: 251, refund: 38_181, reason: 'refused' },
@@ -263,6 +263,11 @@ describe("a faster version as the page's payment (wallet-api's bitcoinSpeedUp) i
       status: 'Being sent',
     });
     expect(cancelPair(refused, [refused, faster], undefined, faster, true)?.original.status).toBe('Unconfirmed');
+    // The speed-up pair names the queued version the same way, and a sale's in the words of a sale.
+    const view = { state: 'pending' as const, original: refused, replacement: queued };
+    expect(speedUpPair(view).replacement.status).toBe('Being sent');
+    expect(speedUpPair(view, true).replacement.status).toBe('Sale is being sent to DFX');
+    expect(speedUpPair({ ...view, replacement: faster }).replacement.status).toBe('Unconfirmed');
   });
 
   it('reads a refused cancellation of a sped-up payment without its payment and faster version as «Unconfirmed»', () => {

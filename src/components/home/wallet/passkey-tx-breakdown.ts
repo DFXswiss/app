@@ -164,8 +164,8 @@ export function cancelPair(
       fee: first?.fee,
       // A refused cancellation leaves the first transaction as it is: wallet-api's status; next to the cards of a speed-up
       // «Unconfirmed» while it is broadcast, as they call it (of a sale: «Sale waits for confirmation», as the sale's
-      // speed-up cards call it), so one transaction never shows two states on one page. A sale's first transaction is
-      // named in the words of a sale.
+      // speed-up cards call it), and «Being sent» while it is queued, as speedUpPair calls a queued faster version, so
+      // one transaction never shows two states on one page. A sale's first transaction is named in the words of a sale.
       status:
         own ??
         (spedUp && (first === undefined || first.status === 'broadcast')
@@ -241,7 +241,12 @@ export function speedUpPair(view: SpeedUpView, sale = false): TxPair {
     replacement: {
       txid: view.replacement.txid,
       fee: view.replacement.fee,
-      status: (sale ? SALE_SPEED_UP_REPLACEMENT_STATUS : SPEED_UP_REPLACEMENT_STATUS)[view.state],
+      // A faster version wallet-api still has to send reads «Being sent», as develop names a queued payment and as the
+      // cancellation pair names the same transaction.
+      status:
+        view.state === 'pending' && view.replacement.status === 'queued'
+          ? (sale ? SALE_OUTGOING_TITLES : OUTGOING_TITLES).queued
+          : (sale ? SALE_SPEED_UP_REPLACEMENT_STATUS : SPEED_UP_REPLACEMENT_STATUS)[view.state],
       sent: sentAt(view.replacement),
     },
   };
