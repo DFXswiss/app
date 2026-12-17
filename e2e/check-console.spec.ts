@@ -16,7 +16,7 @@ test('check console for errors and warnings', async ({ page }) => {
     errors.push(`PAGE ERROR: ${error.message}`);
   });
 
-  await page.goto('/');
+  await page.goto('/?lang=en');
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(3000);
   
