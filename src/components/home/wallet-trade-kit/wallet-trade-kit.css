@@ -5,6 +5,10 @@
    dfxGray-500 #D6DBE2 borders, dfxGray-300 #F3F4F7 grey surfaces, dfxGray-400 #EAECF0 dividers, dfxBlue-100 #EEF2F8
    tint, dfxRedBlue-400 #AE445F danger, dfxGreen-200 #1E8449 success, dfxGreen-50 #E9F7EF success tint. */
 
+/* In the utilities layer, as wallet-transfer.css: plain CSS there keeps the cascade it had next to the Tailwind 3
+   utilities (specificity, then order), instead of beating every layered utility. No layer order line here: the
+   one at the top of src/wallet-design.css fixes it, and a copy would remove that one (see CONTRIBUTING.md). */
+@layer utilities {
 .wtk-fit {
   --wtk-gap: clamp(8px, 1.5dvh, 14px);
   --wtk-pad: clamp(12px, 2dvh, 18px);
@@ -65,8 +69,19 @@
   --wtk-row: 3px;
 }
 
+/* The compact step: a phone held across down to a window 320px high (the rules of a phone held across below). */
+.wtk-fit[data-density='4'] {
+  --wtk-big: 20px;
+  --wtk-unit: 14px;
+  --wtk-pad: 6px;
+  --wtk-gap: 4px;
+  --wtk-ctl: 28px;
+  --wtk-row: 2px;
+}
+
 .wtk-fit[data-density='2'] .wtk-optional,
-.wtk-fit[data-density='3'] .wtk-optional {
+.wtk-fit[data-density='3'] .wtk-optional,
+.wtk-fit[data-density='4'] .wtk-optional {
   display: none !important;
 }
 
@@ -75,65 +90,79 @@
 }
 
 .wtk-fit[data-density='2'] .wtk-long,
-.wtk-fit[data-density='3'] .wtk-long {
+.wtk-fit[data-density='3'] .wtk-long,
+.wtk-fit[data-density='4'] .wtk-long {
   display: none;
 }
 
 .wtk-fit[data-density='2'] .wtk-short,
-.wtk-fit[data-density='3'] .wtk-short {
+.wtk-fit[data-density='3'] .wtk-short,
+.wtk-fit[data-density='4'] .wtk-short {
   display: block;
 }
 
-.wtk-fit[data-density='3'] .wtk-dense-hidden {
+.wtk-fit[data-density='3'] .wtk-dense-hidden,
+.wtk-fit[data-density='4'] .wtk-dense-hidden {
   display: none !important;
 }
 
 /* The densest step also tightens the frames around the content. */
-.wtk-fit[data-density='3'] .wtk-actions {
+.wtk-fit[data-density='3'] .wtk-actions,
+.wtk-fit[data-density='4'] .wtk-actions {
   gap: 2px;
   padding-top: 4px;
   padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
 }
 
 /* Nothing left to press on the densest step (only the hidden repetitions): no frame around nothing. */
-.wtk-fit[data-density='3'] .wtk-actions:not(:has(> :not(.wtk-optional))) {
+.wtk-fit[data-density='3'] .wtk-actions:not(:has(> :not(.wtk-optional))),
+.wtk-fit[data-density='4'] .wtk-actions:not(:has(> :not(.wtk-optional))) {
   padding-top: 0;
   padding-bottom: max(4px, env(safe-area-inset-bottom, 0px));
 }
 
-.wtk-fit[data-density='3'] .wtk-list-row dt {
+.wtk-fit[data-density='3'] .wtk-list-row dt,
+.wtk-fit[data-density='4'] .wtk-list-row dt {
   font-size: 11px;
 }
 
 .wtk-fit[data-density='3'] .wtk-list-row dd,
-.wtk-fit[data-density='3'] .wtk-list-row .wtk-mono {
+.wtk-fit[data-density='4'] .wtk-list-row dd,
+.wtk-fit[data-density='3'] .wtk-list-row .wtk-mono,
+.wtk-fit[data-density='4'] .wtk-list-row .wtk-mono {
   font-size: 13px;
 }
 
-.wtk-fit[data-density='3'] .wtk-list-sub {
+.wtk-fit[data-density='3'] .wtk-list-sub,
+.wtk-fit[data-density='4'] .wtk-list-sub {
   font-size: 12px;
 }
 
-.wtk-fit[data-density='3'] .wtk-rate {
+.wtk-fit[data-density='3'] .wtk-rate,
+.wtk-fit[data-density='4'] .wtk-rate {
   padding: 6px 12px;
 }
 
-.wtk-fit[data-density='3'] .wtk-rate-value {
+.wtk-fit[data-density='3'] .wtk-rate-value,
+.wtk-fit[data-density='4'] .wtk-rate-value {
   font-size: 14px;
 }
 
-.wtk-fit[data-density='3'] .wtk-rate-panel {
+.wtk-fit[data-density='3'] .wtk-rate-panel,
+.wtk-fit[data-density='4'] .wtk-rate-panel {
   padding: 0 12px 6px;
 }
 
-.wtk-fit[data-density='3'] .wtk-notice {
+.wtk-fit[data-density='3'] .wtk-notice,
+.wtk-fit[data-density='4'] .wtk-notice {
   padding: 6px 12px;
   font-size: 13px;
   line-height: 1.35;
 }
 
 /* Visually hidden, still read: the word "Details" beside the arrow on the densest step. */
-.wtk-fit[data-density='3'] .wtk-rate-details-text {
+.wtk-fit[data-density='3'] .wtk-rate-details-text,
+.wtk-fit[data-density='4'] .wtk-rate-details-text {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -193,7 +222,8 @@
 
   .wtk-fit[data-density='1'],
   .wtk-fit[data-density='2'],
-  .wtk-fit[data-density='3'] {
+  .wtk-fit[data-density='3'],
+  .wtk-fit[data-density='4'] {
     --wtk-big: 22px;
     --wtk-unit: 15px;
     --wtk-ctl: 32px;
@@ -232,6 +262,68 @@
   .wtk-done-check {
     width: 44px;
     height: 44px;
+  }
+
+  .wtk-fit[data-density='4'] {
+    --wtk-big: 18px;
+    --wtk-unit: 14px;
+    --wtk-ctl: 28px;
+  }
+
+  .wtk-fit[data-density='4'] .wtk-body {
+    gap: 12px;
+  }
+
+  .wtk-fit[data-density='4'] .wtk-primary {
+    min-height: 40px;
+    padding: 6px 16px;
+  }
+
+  .wtk-fit[data-density='4'] .wtk-card-label,
+  .wtk-fit[data-density='4'] .wtk-micro {
+    font-size: 11px;
+  }
+
+  .wtk-fit[data-density='4'] .wtk-qr {
+    min-height: 112px;
+  }
+
+  .wtk-fit[data-density='4'] .wtk-done-check {
+    width: 32px;
+    height: 32px;
+  }
+
+  .wtk-fit[data-density='4'] .wtk-rate {
+    padding: 4px 12px;
+  }
+
+  .wtk-fit[data-density='4'] .wtk-fees {
+    gap: 2px 12px;
+    padding-top: 4px;
+    font-size: 12px;
+  }
+
+  .wtk-fit[data-density='4'] .wtk-disclaimer {
+    margin-top: 3px;
+    font-size: 11px;
+  }
+
+  .wtk-fit[data-density='4'] .wtk-actions {
+    padding-top: 2px;
+    padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Below a window 320px high even the compact step may not fit: then the content area scrolls, never cut off; the
+     page itself still does not. */
+  .wtk-fit[data-scroll] .wtk-body {
+    grid-template-rows: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .wtk-fit[data-scroll] .wtk-qr {
+    flex: none;
+    height: 140px;
   }
 }
 
@@ -313,7 +405,8 @@
   padding: var(--wtk-pad) 16px;
 }
 
-.wtk-fit[data-density='3'] .wtk-card {
+.wtk-fit[data-density='3'] .wtk-card,
+.wtk-fit[data-density='4'] .wtk-card {
   gap: 4px;
 }
 
@@ -514,7 +607,8 @@
   color: #124370; /* dfxBlue-400 */
 }
 
-.wtk-fit[data-density='3'] .wtk-rate-fee {
+.wtk-fit[data-density='3'] .wtk-rate-fee,
+.wtk-fit[data-density='4'] .wtk-rate-fee {
   display: none;
 }
 
@@ -549,7 +643,8 @@
   font-size: 14px;
 }
 
-.wtk-fit[data-density='3'] .wtk-fees {
+.wtk-fit[data-density='3'] .wtk-fees,
+.wtk-fit[data-density='4'] .wtk-fees {
   font-size: 13px;
 }
 
@@ -624,13 +719,15 @@
   line-height: 1.35;
 }
 
-.wtk-fit[data-density='3'] .wtk-notice-hint {
+.wtk-fit[data-density='3'] .wtk-notice-hint,
+.wtk-fit[data-density='4'] .wtk-notice-hint {
   margin-top: 2px;
   font-size: 12px;
   line-height: 1.3;
 }
 
-.wtk-fit[data-density='3'] .wtk-notice > svg {
+.wtk-fit[data-density='3'] .wtk-notice > svg,
+.wtk-fit[data-density='4'] .wtk-notice > svg {
   display: none;
 }
 
@@ -784,7 +881,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.wtk-fit[data-density='3'] .wtk-list-row dd {
+.wtk-fit[data-density='3'] .wtk-list-row dd,
+.wtk-fit[data-density='4'] .wtk-list-row dd {
   font-size: 14px;
   line-height: 1.3;
 }
@@ -843,7 +941,8 @@
   cursor: pointer;
 }
 
-.wtk-fit[data-density='3'] .wtk-copy {
+.wtk-fit[data-density='3'] .wtk-copy,
+.wtk-fit[data-density='4'] .wtk-copy {
   width: 32px;
   height: 32px;
 }
@@ -878,6 +977,10 @@
 .wtk-qr-square img {
   width: 100%;
   height: 100%;
+}
+
+.wtk-qr-square img {
+  object-fit: contain;
 }
 
 /* The confirmation. */
@@ -958,4 +1061,5 @@
   .wtk-chevron {
     transition: none;
   }
+}
 }

@@ -4,6 +4,7 @@ const mockReceiveFor = jest.fn();
 const mockConfirmFor = jest.fn();
 const mockReceiveEstimate = jest.fn();
 const mockGetAssets = jest.fn();
+const mockGetCurrencies = jest.fn();
 let mockBuyCurrencies: unknown[] | undefined;
 let mockFiatCurrencies: unknown[] | null;
 let mockAssetsLoading = false;
@@ -52,6 +53,7 @@ jest.mock('@dfx.swiss/react', () => ({
   useFiat: () => ({
     getCurrency: (list: { name: string }[], name?: string) => list.find((item) => item.name === name),
     getDefaultCurrency: (list: { name: string }[]) => list[0],
+    getCurrencies: mockGetCurrencies,
   }),
   useFiatContext: () => ({ currencies: mockFiatCurrencies }),
   useUserContext: () => ({ user: mockUser, isUserLoading: mockUserLoading }),
@@ -70,10 +72,14 @@ jest.mock('../hooks/personal-iban-rows.hook', () => ({ usePersonalIbanRows: () =
 
 import { FeatureFlags } from '../config/feature-flags';
 import {
+  CATALOG_TIMEOUT_MS,
+  classifyBuy,
   DEFAULT_BUY_AMOUNT,
+  INVALID_OFFER,
+  parseBuyAmount,
   QUOTE_DEBOUNCE_MS,
   useWalletBuyQuote,
-} from '../components/home/wallet-buy/use-wallet-buy-quote';
+} from '../components/home/wallet-buy/wallet-buy-quote.hook';
 
 const CHF = { name: 'CHF', sellable: true };
 const EUR = { name: 'EUR', sellable: true };
@@ -85,7 +91,7 @@ const ETH = { name: 'ETH', uniqueName: 'BitcoinRegtest/ETH', category: 'Public' 
 const YAPEAL_ROW = { bank: 'Yapeal', currency: 'CHF', active: true, acceptsPayments: true };
 
 function quoteOf(overrides: Record<string, unknown> = {}) {
-  return { id: 1, amount: 100, currency: CHF, asset: BTC, estimatedAmount: 0.001, ...overrides };
+  return { id: 1, amount: 100, currency: CHF, asset: BTC, estimatedAmount: 0.001, isValid: true, ...overrides };
 }
 
 function apiError(message?: string, statusCode?: number) {
@@ -98,9 +104,7 @@ async function settle(): Promise<void> {
     jest.advanceTimersByTime(QUOTE_DEBOUNCE_MS);
   });
   await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
   });
 }
 
@@ -117,11 +121,14 @@ function deferred<T>() {
 beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
+  mockReceiveFor.mockReset();
+  mockConfirmFor.mockReset();
   mockBuyCurrencies = [CHF, EUR, USD];
   mockFiatCurrencies = [CHF, EUR];
   mockAssetsLoading = false;
   mockAssetMap = new Map([['x', {}]]);
   mockGetAssets.mockReturnValue([BTC, PRIVATE, ETH]);
+  mockGetCurrencies.mockResolvedValue([CHF, EUR, USD, { name: 'GBP', buyable: false, sellable: false }]);
   mockUser = { accountId: 7, kyc: { level: 30 } };
   mockUserLoading = false;
   mockWalletInitialized = true;
@@ -139,13 +146,51 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+describe('parseBuyAmount', () => {
+  it.each([
+    ['', { kind: 'empty' }],
+    ['  ', { kind: 'empty' }],
+    ['100', { kind: 'amount', value: 100, text: '100' }],
+    ['12.5', { kind: 'amount', value: 12.5, text: '12.5' }],
+    ['12,50', { kind: 'amount', value: 12.5, text: '12.50' }],
+    [' 7 ', { kind: 'amount', value: 7, text: '7' }],
+    ['0', { kind: 'amount', value: 0, text: '0' }],
+  ])('reads %p', (typed, parsed) => {
+    expect(parseBuyAmount(typed)).toEqual(parsed);
+  });
+
+  // Each of these would have been read as another amount before: a sign dropped, a thousands separator taken as the
+  // decimal point, a third decimal rounded.
+  it.each(['-50', '+50', '1,000.50', '1.000,50', "1'000", '1 000', '12.345', '1e3', '12.', '.5', 'abc', '0x10'])(
+    'refuses %p',
+    (typed) => {
+      expect(parseBuyAmount(typed)).toEqual({ kind: 'invalid' });
+    },
+  );
+});
+
+describe('classifyBuy', () => {
+  it.each([
+    [{ isValid: true }, { kind: 'offer' }],
+    [{}, { kind: 'offer' }],
+    [{ error: 'AmountTooLow' }, { kind: 'amount', error: 'AmountTooLow' }],
+    [{ error: 'AmountTooHigh' }, { kind: 'amount', error: 'AmountTooHigh' }],
+    [{ error: 'KycRequired' }, { kind: 'kyc', error: 'KycRequired' }],
+    [{ error: 'SomethingNew' }, { kind: 'invalid' }],
+    [{ isValid: false }, { kind: 'invalid' }],
+    [{ provisionalApproval: true, isValid: false, error: 'KycRequired' }, { kind: 'offer' }],
+  ])('reads %p', (answer, read) => {
+    expect(classifyBuy(answer as never)).toEqual(read);
+  });
+});
+
 describe('useWalletBuyQuote', () => {
   it('offers the public buyable assets of the chain and the sellable currencies, the settings currency first', async () => {
     mockPrefCurrency = { name: 'EUR' };
     const { result } = renderHook(() => useWalletBuyQuote('BitcoinRegtest' as never));
     expect(mockGetAssets).toHaveBeenCalledWith(['BitcoinRegtest'], { buyable: true, comingSoon: false });
+    expect(result.current.catalog).toBe('ready');
     expect(result.current.assets).toEqual([BTC, ETH]);
-    expect(result.current.assetsLoaded).toBe(true);
     expect(result.current.currencies).toEqual([CHF, EUR]);
     expect(result.current.currency).toBe(EUR);
     expect(result.current.asset).toBe(BTC);
@@ -159,31 +204,64 @@ describe('useWalletBuyQuote', () => {
     await settle();
   });
 
-  it('has no assets while they load or none came, no currencies without a list, and stays idle without an amount', () => {
+  it('loads the catalog, says when it did not come, and loads the currencies again on retry', async () => {
     mockAssetsLoading = true;
     mockBuyCurrencies = undefined;
     mockFiatCurrencies = null;
     mockGetAssets.mockReturnValue([]);
     const { result, rerender } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
-    expect(result.current.assetsLoaded).toBe(false);
+    expect(result.current.catalog).toBe('loading');
     expect(result.current.currencies).toEqual([]);
     expect(result.current.currency).toBeUndefined();
     expect(result.current.activeFiatNames).toBeUndefined();
     expect(result.current.state).toEqual({ kind: 'idle' });
 
-    mockAssetsLoading = false;
-    mockAssetMap = new Map();
-    rerender();
-    expect(result.current.assetsLoaded).toBe(false);
+    // Never an endless spinner: after the timeout the page says it could not load.
+    await act(async () => {
+      jest.advanceTimersByTime(CATALOG_TIMEOUT_MS);
+    });
+    expect(result.current.catalog).toBe('failed');
 
-    mockBuyCurrencies = [CHF];
+    // A retry asks for the currencies again; a refusal fails again.
+    mockGetCurrencies.mockRejectedValueOnce(new Error('down'));
+    await act(async () => result.current.retryCatalog());
+    expect(mockGetCurrencies).toHaveBeenCalledTimes(1);
+    expect(result.current.catalog).toBe('failed');
+
+    await act(async () => result.current.retryCatalog());
+    expect(result.current.catalog).toBe('loading');
+    mockAssetsLoading = false;
     mockGetAssets.mockReturnValue([BTC]);
     rerender();
-    act(() => result.current.setAmount('0'));
-    expect(result.current.state).toEqual({ kind: 'idle' });
+    expect(result.current.catalog).toBe('ready');
+    expect(result.current.currencies).toEqual([CHF, EUR]);
   });
 
-  it('quotes the settled amount by bank transfer, then its exact price', async () => {
+  it('quotes without a signed-in customer', async () => {
+    mockSelection = { hasAuthenticatedCustomer: false };
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'quote', key: expect.stringContaining('"account":null') });
+  });
+
+  it('stays idle without an amount and refuses an amount it does not take, without asking DFX', async () => {
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    act(() => result.current.setAmount('0'));
+    await settle();
+    expect(result.current.state).toEqual({ kind: 'idle' });
+    act(() => result.current.setAmount(''));
+    await settle();
+    expect(result.current.state).toEqual({ kind: 'idle' });
+    act(() => result.current.setAmount('-50'));
+    await settle();
+    expect(result.current.state).toEqual({ kind: 'invalid' });
+    act(() => result.current.setAmount('1,000.50'));
+    await settle();
+    expect(result.current.state).toEqual({ kind: 'invalid' });
+    expect(mockReceiveFor).not.toHaveBeenCalled();
+  });
+
+  it('quotes the settled amount by bank transfer, then its exact price, bound to what it was asked for', async () => {
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
     expect(mockReceiveFor).toHaveBeenNthCalledWith(1, {
@@ -193,7 +271,7 @@ describe('useWalletBuyQuote', () => {
       paymentMethod: 'Bank',
     });
     expect(mockReceiveFor).toHaveBeenNthCalledWith(2, expect.objectContaining({ exactPrice: true }));
-    expect(result.current.state).toEqual({
+    expect(result.current.state).toMatchObject({
       kind: 'quote',
       buy: quoteOf({ exactPrice: true }),
       final: true,
@@ -205,10 +283,23 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.personalIbanMismatch).toBe(false);
     expect(result.current.frickCurrencies).toEqual(['EUR', 'CHF']);
 
+    // The shown quote belongs to its amount, currency and asset: another one shows no old figures.
+    act(() => result.current.setAmount('100,5'));
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'quote', key: expect.stringContaining('"amount":100.5') });
+    act(() => result.current.setCurrency('EUR'));
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    await settle();
+    act(() => result.current.setAsset('BitcoinRegtest/ETH'));
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    await settle();
+
     // A retry asks again.
+    const calls = mockReceiveFor.mock.calls.length;
     act(() => result.current.retry());
     await settle();
-    expect(mockReceiveFor).toHaveBeenCalledTimes(4);
+    expect(mockReceiveFor).toHaveBeenCalledTimes(calls + 2);
   });
 
   it('shows the first answer before the exact price and drops answers of an older amount', async () => {
@@ -247,6 +338,20 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
   });
 
+  it('changes nothing after the page is gone', async () => {
+    const first = deferred<unknown>();
+    mockReceiveFor.mockReturnValueOnce(first.promise);
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { result, unmount } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    unmount();
+    await act(async () => first.resolve(quoteOf()));
+    // The exact price of a page that is gone is never asked for.
+    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    errors.mockRestore();
+  });
+
   it.each([
     ['AmountTooLow', 'amount'],
     ['AmountTooHigh', 'amount'],
@@ -259,17 +364,61 @@ describe('useWalletBuyQuote', () => {
   });
 
   it('takes a provisional approval as an offer whatever its error', async () => {
-    mockReceiveFor.mockResolvedValueOnce(quoteOf({ provisionalApproval: true, error: 'KycRequired' }));
+    mockReceiveFor.mockImplementation(() =>
+      Promise.resolve(quoteOf({ provisionalApproval: true, isValid: false, error: 'KycRequired' })),
+    );
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
     expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
   });
 
-  it('takes an error the buy does not know as an offer', async () => {
+  it('takes no unknown error and no invalid answer as an offer', async () => {
     mockReceiveFor.mockResolvedValueOnce(quoteOf({ error: 'SomethingNew' }));
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
-    expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
+    expect(result.current.state).toEqual({
+      kind: 'error',
+      message: INVALID_OFFER,
+      providerUnavailable: false,
+      unreachable: false,
+    });
+
+    mockReceiveFor.mockResolvedValueOnce(quoteOf({ isValid: false }));
+    act(() => result.current.retry());
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'error', message: INVALID_OFFER });
+  });
+
+  it('reads the exact price like the first answer and takes only a valid exact price as final', async () => {
+    // The exact price refused for verification.
+    mockReceiveFor
+      .mockResolvedValueOnce(quoteOf())
+      .mockResolvedValueOnce(quoteOf({ exactPrice: true, isValid: false, error: 'KycRequired' }));
+    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'kyc', error: 'KycRequired' });
+
+    // The exact price above the maximum.
+    mockReceiveFor
+      .mockResolvedValueOnce(quoteOf())
+      .mockResolvedValueOnce(quoteOf({ exactPrice: true, isValid: false, error: 'AmountTooHigh' }));
+    act(() => result.current.retry());
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'amount', error: 'AmountTooHigh' });
+
+    // The exact price marked invalid.
+    mockReceiveFor
+      .mockResolvedValueOnce(quoteOf())
+      .mockResolvedValueOnce(quoteOf({ exactPrice: true, isValid: false }));
+    act(() => result.current.retry());
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'error', message: INVALID_OFFER });
+
+    // An answer that is no exact price.
+    mockReceiveFor.mockResolvedValueOnce(quoteOf()).mockResolvedValueOnce(quoteOf({ exactPrice: false }));
+    act(() => result.current.retry());
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'error', message: INVALID_OFFER });
   });
 
   it('asks to verify first and loads the standard estimate as the price', async () => {
@@ -333,6 +482,12 @@ describe('useWalletBuyQuote', () => {
       providerUnavailable: false,
       unreachable: true,
     });
+
+    // Status 0: the browser got no answer at all.
+    mockReceiveFor.mockRejectedValueOnce(apiError('Failed to fetch', 0));
+    act(() => result.current.retry());
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'error', unreachable: true });
 
     mockReceiveFor.mockRejectedValueOnce(apiError('Service Unavailable', 503));
     act(() => result.current.retry());
@@ -422,16 +577,19 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.state).toMatchObject({ kind: 'quote' });
 
     // The other provider when the Yapeal answer is verified; Frick when the Frick answer is.
-    act(() => result.current.switchProvider('Frick' as never));
-    mockReceiveFor.mockImplementation((data: { personalIbanProvider?: string }) =>
+    mockReceiveFor.mockImplementation((data: { personalIbanProvider?: string; exactPrice?: boolean }) =>
       Promise.resolve(
         quoteOf({
           isPersonalIban: true,
           bank: data.personalIbanProvider === 'Frick' ? 'Bank Frick' : 'Yapeal',
           name: 'DFX AG',
+          exactPrice: data.exactPrice === true,
         }),
       ),
     );
+    act(() => result.current.switchProvider('Frick' as never));
+    // The quote of the other provider is not shown as the new one.
+    expect(result.current.state).toEqual({ kind: 'loading' });
     await settle();
     expect(result.current.frickFallbackHint).toBe(false);
     expect(result.current.showBank).toBe(true);
@@ -446,7 +604,9 @@ describe('useWalletBuyQuote', () => {
   it('offers Bank Frick next to a verified Yapeal answer of a verified account', async () => {
     mockUser = { accountId: 7, kyc: { level: 50 } };
     mockSelection = { customerIdentity: 7, hasAuthenticatedCustomer: true };
-    mockReceiveFor.mockImplementation(() => Promise.resolve(quoteOf({ isPersonalIban: true, bank: 'Yapeal' })));
+    mockReceiveFor.mockImplementation((data: { exactPrice?: boolean }) =>
+      Promise.resolve(quoteOf({ isPersonalIban: true, bank: 'Yapeal', exactPrice: data.exactPrice === true })),
+    );
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
     expect(result.current.providerSwitchTarget).toBe('Frick');
@@ -491,8 +651,10 @@ describe('useWalletBuyQuote', () => {
       customerIdentity: 7,
       hasAuthenticatedCustomer: true,
     };
-    mockReceiveFor.mockImplementation((data: { personalIbanProvider?: string }) =>
-      Promise.resolve(quoteOf({ isPersonalIban: data.personalIbanProvider === 'Frick' })),
+    mockReceiveFor.mockImplementation((data: { personalIbanProvider?: string; exactPrice?: boolean }) =>
+      Promise.resolve(
+        quoteOf({ isPersonalIban: data.personalIbanProvider === 'Frick', exactPrice: data.exactPrice === true }),
+      ),
     );
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
@@ -518,7 +680,9 @@ describe('useWalletBuyQuote', () => {
       customerIdentity: 7,
       hasAuthenticatedCustomer: true,
     };
-    mockReceiveFor.mockImplementation(() => Promise.resolve(quoteOf({ currency: { name: 'GBP' } })));
+    mockReceiveFor.mockImplementation((data: { exactPrice?: boolean }) =>
+      Promise.resolve(quoteOf({ currency: { name: 'GBP' }, exactPrice: data.exactPrice === true })),
+    );
     const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
     await settle();
     expect(result.current.needsPersonalIbanAcknowledgement).toBe(true);
@@ -532,41 +696,103 @@ describe('useWalletBuyQuote', () => {
     expect(result.current.needsPersonalIbanAcknowledgement).toBe(true);
   });
 
-  it('confirms the final quote, takes an already confirmed one as confirmed and reports a refusal', async () => {
-    const { result } = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
-    await settle();
+  describe('confirm', () => {
+    async function ready() {
+      const hook = renderHook(() => useWalletBuyQuote('Bitcoin' as never));
+      await settle();
+      return hook;
+    }
     const buy = quoteOf({ id: 42 }) as never;
 
-    mockConfirmFor.mockResolvedValueOnce(undefined);
-    await expect(result.current.confirm(buy)).resolves.toBe('confirmed');
-    expect(mockConfirmFor).toHaveBeenCalledWith(42);
-
-    mockConfirmFor.mockRejectedValueOnce(apiError('Transaction request is already confirmed', 409));
-    await expect(result.current.confirm(buy)).resolves.toBe('confirmed');
-
-    mockConfirmFor.mockRejectedValueOnce(apiError('Transaction request is deactivated', 409));
-    let outcome: string | undefined;
-    await act(async () => {
-      outcome = await result.current.confirm(buy);
+    it('confirms the quote once', async () => {
+      const { result } = await ready();
+      mockConfirmFor.mockResolvedValueOnce(undefined);
+      await act(async () => {
+        await expect(result.current.confirm(buy)).resolves.toBe('confirmed');
+      });
+      expect(mockConfirmFor).toHaveBeenCalledWith(42);
     });
-    expect(outcome).toBe('failed');
-    expect(result.current.confirmError).toBe('Transaction request is deactivated');
 
-    mockConfirmFor.mockRejectedValueOnce(apiError(undefined, 500));
-    await act(async () => {
-      outcome = await result.current.confirm(buy);
+    it('reports a quote confirmed before as earlier, not as a new confirmation', async () => {
+      const { result } = await ready();
+      mockConfirmFor.mockRejectedValueOnce(apiError('Transaction request is already confirmed', 409));
+      await act(async () => {
+        await expect(result.current.confirm(buy)).resolves.toBe('earlier');
+      });
     });
-    expect(result.current.confirmError).toBe('Unknown error');
 
-    const late = deferred<void>();
-    mockConfirmFor.mockReturnValueOnce(late.promise);
-    let pending: Promise<string> | undefined;
-    act(() => {
-      pending = result.current.confirm(buy);
+    it.each([
+      ['a deactivated quote', apiError('Transaction request is deactivated', 409)],
+      ['a quote that is gone', apiError('Transaction request not found', 404)],
+    ])('calls %s dead and never confirms it again', async (_, error) => {
+      const { result } = await ready();
+      mockConfirmFor.mockRejectedValueOnce(error);
+      let outcome: string | undefined;
+      await act(async () => {
+        outcome = await result.current.confirm(buy);
+      });
+      expect(outcome).toBe('dead');
+      expect(result.current.deadQuotes).toEqual([42]);
+      expect(result.current.confirmError).toBeUndefined();
+      await act(async () => {
+        outcome = await result.current.confirm(buy);
+      });
+      expect(outcome).toBe('dead');
+      expect(mockConfirmFor).toHaveBeenCalledTimes(1);
     });
-    act(() => result.current.setAmount('120'));
-    await act(async () => late.reject(apiError('late', 500)));
-    await expect(pending).resolves.toBe('stale');
-    await settle();
+
+    it('reports another refusal', async () => {
+      const { result } = await ready();
+      mockConfirmFor.mockRejectedValueOnce(apiError(undefined, 500));
+      let outcome: string | undefined;
+      await act(async () => {
+        outcome = await result.current.confirm(buy);
+      });
+      expect(outcome).toBe('failed');
+      expect(result.current.confirmError).toBe('Unknown error');
+      mockConfirmFor.mockRejectedValueOnce(apiError('Bad request', 400));
+      await act(async () => {
+        outcome = await result.current.confirm(buy);
+      });
+      expect(result.current.confirmError).toBe('Bad request');
+    });
+
+    it('runs one confirmation of a quote at a time', async () => {
+      const { result } = await ready();
+      const late = deferred<void>();
+      mockConfirmFor.mockReturnValueOnce(late.promise);
+      let first: Promise<string> | undefined;
+      act(() => {
+        first = result.current.confirm(buy);
+      });
+      await expect(result.current.confirm(buy)).resolves.toBe('busy');
+      expect(mockConfirmFor).toHaveBeenCalledTimes(1);
+      await act(async () => late.resolve());
+      await expect(first).resolves.toBe('confirmed');
+    });
+
+    it('drops the answer of a confirmation the screen moved on from', async () => {
+      const { result } = await ready();
+      const late = deferred<void>();
+      mockConfirmFor.mockReturnValueOnce(late.promise);
+      let pending: Promise<string> | undefined;
+      act(() => {
+        pending = result.current.confirm(buy);
+      });
+      act(() => result.current.setAmount('120'));
+      await act(async () => late.reject(apiError('late', 500)));
+      await expect(pending).resolves.toBe('stale');
+      expect(result.current.confirmError).toBeUndefined();
+
+      const later = deferred<void>();
+      mockConfirmFor.mockReturnValueOnce(later.promise);
+      act(() => {
+        pending = result.current.confirm(buy);
+      });
+      act(() => result.current.setAmount('130'));
+      await act(async () => later.resolve());
+      await expect(pending).resolves.toBe('stale');
+      await settle();
+    });
   });
 });

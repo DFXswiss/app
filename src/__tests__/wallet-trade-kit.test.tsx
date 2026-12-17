@@ -148,6 +148,79 @@ describe('fit-screen', () => {
     expect(root.dataset.density).toBe('0');
   });
 
+  describe('a window too low for the compact step', () => {
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    function windowSize(width: number, height: number): void {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
+    }
+    afterEach(() => windowSize(viewport.width, viewport.height));
+
+    function overflowing(): HTMLElement {
+      document.body.innerHTML = '<div id="root"></div>';
+      const root = document.getElementById('root') as HTMLElement;
+      box(root, { bottom: 200, right: 600 });
+      size(root, { clientHeight: 200, clientWidth: 600, scrollWidth: 600, scrollHeight: 400 });
+      return root;
+    }
+
+    it('scrolls the content area held across below 320px, on the compact step only', () => {
+      windowSize(667, 250);
+      const root = overflowing();
+      expect(fitScreen(root)).toBe(4);
+      expect(root.dataset.scroll).toBe('true');
+
+      // Fitting again starts without scrolling: content that fits scrolls no more.
+      size(root, { scrollHeight: 200 });
+      expect(fitScreen(root)).toBe(0);
+      expect(root.dataset.scroll).toBeUndefined();
+    });
+
+    it('never scrolls at 320px or more, nor upright', () => {
+      windowSize(568, 320);
+      const across = overflowing();
+      fitScreen(across);
+      expect(across.dataset.scroll).toBeUndefined();
+
+      windowSize(250, 300);
+      const upright = overflowing();
+      fitScreen(upright);
+      expect(upright.dataset.scroll).toBeUndefined();
+    });
+  });
+
+  it('fits nothing after the screen is gone, also when the fonts are ready only then', async () => {
+    let fontsReady!: () => void;
+    const ready = new Promise<void>((resolve) => (fontsReady = resolve));
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { ready } });
+    const frames: FrameRequestCallback[] = [];
+    const raf = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => {
+      frames.push(run);
+      return frames.length;
+    });
+    // A browser may still run a frame it was asked for before the screen left.
+    const cancel = jest.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    const view = render(<FitScreen main={<p>late fonts</p>} actions={<button>go</button>} testId="late" />);
+    const root = screen.getByTestId('late');
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(frames).toHaveLength(1);
+    view.unmount();
+    root.dataset.density = '3';
+    await act(async () => {
+      fontsReady();
+      await ready;
+    });
+    frames.forEach((run) => run(0));
+    // The fonts' promise came after the screen left: no further frame, and the late frame writes no fit.
+    expect(frames).toHaveLength(1);
+    expect(root.dataset.density).toBe('3');
+    raf.mockRestore();
+    cancel.mockRestore();
+    delete (document as unknown as { fonts?: unknown }).fonts;
+  });
+
   it('lays out content, side and actions and fits again on resize, with and without ResizeObserver', async () => {
     const observed: Element[] = [];
     const disconnect = jest.fn();

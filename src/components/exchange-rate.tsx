@@ -9,7 +9,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import BigNumber from 'bignumber.js';
-import { Fragment, ReactNode } from 'react';
+import { ReactNode } from 'react';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletDesign } from '../contexts/wallet-design.context';
 import { ReactComponent as PathArrow } from '../static/assets/path-arrow.svg';
@@ -257,24 +257,54 @@ export function ExchangeRate({
     );
   }
 
+  // The markup of the wallet design's details as before the wallet's own trade pages (their values are those of
+  // walletFeeRows above); kept node for node, so no screen of the app changes with those pages.
   function renderStandaloneBreakdown() {
+    const standaloneFee = (value: number | string) => `${formatQuoteValue(value)} ${feeCurrency.name}`;
+    const standaloneMinFee = fees.min ? `, min. ${standaloneFee(fees.min)}` : '';
+    const showBankFees = type !== TransactionType.SWAP;
+    const standaloneBankFee =
+      !showBankFees || (fees.bank == null && fees.bankFixed == null && fees.bankVariable == null)
+        ? undefined
+        : fees.bank ?? new BigNumber(fees.bankFixed ?? 0).plus(fees.bankVariable ?? 0).toFixed();
+    const standaloneNetworkFee = new BigNumber(fees.network).plus(fees.networkStart ?? 0).toFixed();
+
     return (
       <StyledVerticalStack gap={2}>
         <div className="dfx-wallet-rate-breakdown dfx-wallet-rate-fees grid gap-1 w-full text-sm grid-cols-[10rem_1fr]">
-          {walletFeeRows(fees, feeCurrency, type).map((row) => {
-            const total = row.total ? ' dfx-wallet-rate-total-row' : '';
-            const Value = row.total || row.label === 'Bank fee' ? 'strong' : 'div';
-            return (
-              <Fragment key={row.label}>
-                <div className={`dfx-wallet-rate-fee-label${total} text-dfxGray-800`}>
-                  {translate('screens/payment', row.label)}
-                </div>
-                <Value className={`${total ? 'dfx-wallet-rate-total-row ' : ''}dfx-wallet-rate-value`}>
-                  {row.value}
-                </Value>
-              </Fragment>
-            );
-          })}
+          <div className="dfx-wallet-rate-fee-label text-dfxGray-800">
+            {translate('screens/payment', 'DFX fee')}
+          </div>
+          <div className="dfx-wallet-rate-value">
+            {standaloneFee(fees.dfx)} ({(fees.rate * 100).toFixed(2)}%{standaloneMinFee})
+          </div>
+          {fees.platform != null && (
+            <>
+              <div className="dfx-wallet-rate-fee-label text-dfxGray-800">
+                {translate('screens/payment', 'Platform fee')}
+              </div>
+              <div className="dfx-wallet-rate-value">{standaloneFee(fees.platform)}</div>
+            </>
+          )}
+          {standaloneBankFee != null && (
+            <>
+              <div className="dfx-wallet-rate-fee-label text-dfxGray-800">
+                {translate('screens/payment', 'Bank fee')}
+              </div>
+              <strong className="dfx-wallet-rate-value">{standaloneFee(standaloneBankFee)}</strong>
+            </>
+          )}
+          <div className="dfx-wallet-rate-fee-label text-dfxGray-800">
+            {translate('screens/payment', 'Network fee')}
+          </div>
+          <div className="dfx-wallet-rate-value">{standaloneFee(standaloneNetworkFee)}</div>
+
+          <div className="dfx-wallet-rate-fee-label dfx-wallet-rate-total-row text-dfxGray-800">
+            {translate('screens/payment', 'Total fee')}
+          </div>
+          <strong className="dfx-wallet-rate-total-row dfx-wallet-rate-value">
+            {standaloneFee(fees.total)}
+          </strong>
         </div>
 
         {l1Replacement && (
@@ -287,7 +317,10 @@ export function ExchangeRate({
           </div>
         )}
         <StyledInfoText iconColor={IconColor.GRAY} discreet>
-          {translate('screens/payment', RATE_NOT_GUARANTEED)}
+          {translate(
+            'screens/payment',
+            'This exchange rate is not guaranteed. The effective rate will be determined once the transactions have been received by DFX and the crypto assets can be delivered.',
+          )}
         </StyledInfoText>
       </StyledVerticalStack>
     );

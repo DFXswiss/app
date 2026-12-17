@@ -1,9 +1,7 @@
 import { Blockchain, Buy, Fiat, TransactionError, TransactionType, useUserContext, Utils } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { Fragment, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
-import QRCode from 'react-qr-code';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { useClipboard } from '../../../hooks/clipboard.hook';
 import { useKycHelper } from '../../../hooks/kyc-helper.hook';
 import {
   getOfferableCollectionIban,
@@ -12,12 +10,9 @@ import {
 } from '../../../util/personal-iban';
 import { isProvisionalApproval } from '../../../util/provisional-approval';
 import { applyIbanSwitchTarget, ibanSwitchLabelKey, nextIbanSwitchTarget } from '../../payment/payment-info-buy';
-import {
-  QUOTE_ERROR_ACTION_LABELS,
-  quoteErrorAction,
-  useQuoteErrorActions,
-  useQuoteErrorText,
-} from '../../quote-error-hint';
+import { QrBasic } from '../../payment/qr-code';
+import { quoteErrorAction, useQuoteErrorText, type QuoteErrorAction } from '../../quote-error-hint';
+import { COPY_FAILED, writeClipboard } from '../wallet/passkey-copy';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { RateDisclosure } from '../wallet-trade-kit/rate-disclosure';
@@ -30,7 +25,7 @@ import {
   TradeUnit,
   type UnitOption,
 } from '../wallet-trade-kit/trade-parts';
-import { useWalletBuyQuote, type WalletBuyQuote } from './use-wallet-buy-quote';
+import { useWalletBuyQuote, type ConfirmResult, type WalletBuyQuote } from './wallet-buy-quote.hook';
 import { BUY_UNAVAILABLE, cryptoAmount, fiatAmount, rateQuote } from './wallet-buy-texts';
 
 // Up to this many currencies the buy offers them as a segment under the amount; more open as a menu at the unit.
@@ -38,7 +33,24 @@ const SEGMENT_CURRENCIES = 3;
 // How long a copy button shows its tick.
 export const COPIED_MS = 1400;
 
+// What the wallet says for a reason that stands before a buy. The wallet has no pages of its own for verification,
+// data or a limit yet, and it opens none of the app's (owner decision of 2026-12-17): the notice explains, the main
+// button stays off. A restriction verification does not lift keeps the app's own sentence.
+export const WALLET_KYC_TEXTS: Record<Exclude<QuoteErrorAction, 'none'>, string> = {
+  kyc: 'This purchase needs a verified account. The wallet cannot verify your identity yet.',
+  limit: 'This purchase is above your trading limit. The wallet cannot raise your limit yet.',
+  userData: 'This purchase needs your personal data. The wallet cannot record it yet.',
+  video: 'This purchase needs an identification by video. The wallet cannot start it yet.',
+  recommendation:
+    'This purchase needs a recommendation from an existing DFX customer. The wallet cannot record it yet.',
+  email: 'This purchase needs your e-mail address. The wallet cannot record it yet.',
+};
+
 type Step = 'form' | 'pay' | 'done';
+
+// How a confirmed purchase ended: the order waits for the payment, or it was confirmed before (the API does not say
+// how far it is).
+type Done = { buy: Buy; result: 'confirmed' | 'earlier' };
 
 export interface WalletBuyFlowProps {
   // The wallet's chain: the buy offers its assets and pays out to the wallet's own DFX login address on it.
@@ -51,14 +63,17 @@ export interface WalletBuyFlowProps {
 
 // The passkey wallet's own bank purchase on /wallet/buy (switch walletBuyFlow): the amount (step 1), the bank transfer
 // (step 2) and the confirmation. It runs on the DFX API like the app's buy form (the buy exception of the wallet client
-// rule) and never scrolls (FitScreen).
+// rule), opens no page of the app, and never scrolls (FitScreen).
 export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyFlowProps): JSX.Element {
   const quote = useWalletBuyQuote(blockchain);
   const [step, setStep] = useState<Step>('form');
-  const [paid, setPaid] = useState<Buy>();
+  const [done, setDone] = useState<Done>();
+  const [confirming, setConfirming] = useState(false);
+  const [dead, setDead] = useState(false);
   const pageStep = useSendPageStep();
 
-  // The title bar names the step; Back of the transfer returns to the amount, Back of the others leaves the page.
+  // The title bar names the step; Back of the transfer returns to the amount (held while a confirmation runs), Back of
+  // the others leaves the page.
   useEffect(() => {
     pageStep?.report(step === 'pay' ? 'Transfer' : undefined);
     pageStep?.setBack(step === 'pay' ? () => setStep('form') : step === 'done' ? onDone : undefined);
@@ -71,24 +86,52 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
     [],
   );
 
-  if (!quote.assetsLoaded || !quote.currency) {
+  // The transfer shows only a valid final quote: while another one is asked for (the provider switch) it waits, and
+  // an answer that is no offer leads back to the amount.
+  const { state } = quote;
+  const payable =
+    state.kind === 'quote' && state.final && !quote.needsPersonalIbanAcknowledgement ? state.buy : undefined;
+  useEffect(() => {
+    if (step === 'pay' && !confirming && state.kind !== 'quote' && state.kind !== 'loading') setStep('form');
+  }, [step, state.kind, confirming]);
+
+  // One confirmation at a time, for exactly the quote shown; its result counts only while that quote is still shown.
+  async function onTransferred(buy: Buy): Promise<void> {
+    setConfirming(true);
+    onBusy(true);
+    const result: ConfirmResult = await quote.confirm(buy);
+    onBusy(false);
+    setConfirming(false);
+    if (result === 'confirmed' || result === 'earlier') {
+      setDone({ buy, result });
+      setStep('done');
+    } else if (result === 'dead') setDead(true);
+  }
+
+  if (quote.catalog === 'loading') {
     return (
       <div className="wtk-loading" data-testid="wallet-buy-loading">
         <StyledLoadingSpinner size={SpinnerSize.LG} />
       </div>
     );
   }
-  if (quote.assets.length === 0) return <Unavailable />;
+  if (quote.catalog === 'failed') return <CatalogFailed onRetry={quote.retryCatalog} />;
+  if (quote.assets.length === 0 || !quote.currency) return <Unavailable />;
 
-  if (step === 'done' && paid) return <BuyDone buy={paid} onDone={onDone} />;
-  if (step === 'pay' && paid) {
+  if (step === 'done' && done) return <BuyDone done={done} onDone={onDone} />;
+  if (step === 'pay') {
     return (
       <BuyTransfer
         quote={quote}
-        buy={paid}
-        onBack={() => setStep('form')}
-        onConfirmed={() => setStep('done')}
-        onBusy={onBusy}
+        buy={payable}
+        confirming={confirming}
+        dead={dead}
+        onTransferred={(buy) => void onTransferred(buy)}
+        onNewOffer={() => {
+          setDead(false);
+          setStep('form');
+          quote.retry();
+        }}
       />
     );
   }
@@ -96,8 +139,8 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy }: WalletBuyF
     <BuyForm
       quote={quote}
       onDone={onDone}
-      onContinue={(buy) => {
-        setPaid(buy);
+      onContinue={() => {
+        setDead(false);
         setStep('pay');
       }}
     />
@@ -113,6 +156,26 @@ function Unavailable(): JSX.Element {
   );
 }
 
+// The currencies or assets of the DFX API did not come: the page says so and asks for them again.
+function CatalogFailed({ onRetry }: { onRetry: () => void }): JSX.Element {
+  const { translate } = useSettingsContext();
+  return (
+    <FitScreen
+      testId="wallet-buy-catalog-failed"
+      main={
+        <TradeNotice tone="danger" title={translate('screens/home', 'DFX could not be reached')}>
+          <span>{translate('screens/buy', 'The currencies and assets could not be loaded.')}</span>
+        </TradeNotice>
+      }
+      actions={
+        <button type="button" className="wtk-primary" onClick={onRetry} data-testid="wallet-buy-primary">
+          {translate('screens/home', 'Try again')}
+        </button>
+      }
+    />
+  );
+}
+
 // Step 1: the amount, what it buys, the exchange rate and its fees.
 function BuyForm({
   quote,
@@ -120,13 +183,12 @@ function BuyForm({
   onDone,
 }: {
   quote: WalletBuyQuote;
-  onContinue: (buy: Buy) => void;
+  onContinue: () => void;
   onDone: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const { isComplete } = useKycHelper();
   const errorText = useQuoteErrorText(TransactionType.BUY);
-  const runAction = useQuoteErrorActions();
   const { state, asset } = quote;
   // The flow shows the form only once the currencies are there (WalletBuyFlow).
   const currencyName = (quote.currency as Fiat).name;
@@ -145,7 +207,13 @@ function BuyForm({
   }));
   const segmentCurrencies = quote.currencies.length <= SEGMENT_CURRENCIES;
 
-  const buy = state.kind === 'quote' || state.kind === 'amount' ? state.buy : undefined;
+  // The figures the rate area shows: the quote, a limit's quote, or the standard estimate of a refused quote.
+  const figures =
+    state.kind === 'quote' || state.kind === 'amount'
+      ? state.buy
+      : state.kind === 'kyc' && state.estimate
+        ? state.estimate
+        : undefined;
   const received =
     state.kind === 'quote'
       ? state.buy.estimatedAmount
@@ -154,27 +222,51 @@ function BuyForm({
         : undefined;
   const ready = state.kind === 'quote' && state.final && !quote.needsPersonalIbanAcknowledgement;
 
-  let side: ReactNode;
+  const rate = (
+    <RateDisclosure
+      texts={{ key: translate('screens/payment', 'Exchange rate'), details: translate('screens/payment', 'Details') }}
+      quote={figures ? rateQuote(figures, translate) : undefined}
+      pending={
+        state.kind === 'idle' || state.kind === 'invalid'
+          ? {
+              title: t('Enter an amount'),
+              subtitle: t('The fees follow with the offer'),
+              details: translate('screens/payment', 'Fees are shown as soon as an offer is available.'),
+            }
+          : {
+              title: t('Loading offer'),
+              subtitle: t('The fees follow with the offer'),
+              details: translate('screens/payment', 'Fees are shown as soon as an offer is available.'),
+            }
+      }
+      testId="wallet-buy-rate"
+    />
+  );
+
+  let side: ReactNode = rate;
   let primary: { label: string; onClick?: () => void; disabled?: boolean } = {
     label: t('Continue to transfer'),
-    onClick: ready ? () => onContinue(state.buy) : undefined,
+    onClick: ready ? onContinue : undefined,
     disabled: !ready,
   };
 
   if (state.kind === 'kyc') {
+    // No way into the app's verification from the wallet: the notice explains, the button stays off.
     const action = quoteErrorAction(state.error, isComplete);
-    const hint = state.message !== undefined ? translate('screens/payment', state.message) : errorText(state.error);
+    const hint =
+      state.message !== undefined
+        ? translate('screens/payment', state.message)
+        : action === 'none'
+          ? errorText(state.error)
+          : t(WALLET_KYC_TEXTS[action]);
     side = (
-      <TradeNotice title={action === 'kyc' ? t('Verify identity') : undefined} testId="wallet-buy-kyc">
-        {hint ? <span>{hint}</span> : null}
-      </TradeNotice>
+      <>
+        <TradeNotice title={action === 'kyc' ? t('Verify identity') : undefined} testId="wallet-buy-kyc">
+          {hint ? <span>{hint}</span> : null}
+        </TradeNotice>
+        {state.estimate ? rate : null}
+      </>
     );
-    if (action !== 'none') {
-      primary = {
-        label: action === 'kyc' ? t('Verify identity') : translate('screens/kyc', QUOTE_ERROR_ACTION_LABELS[action]),
-        onClick: () => runAction(action),
-      };
-    }
   } else if (state.kind === 'error') {
     const { unreachable } = state;
     side = (
@@ -202,6 +294,7 @@ function BuyForm({
         <span>{translate('general/errors', 'Your login has expired. Please sign in again.')}</span>
       </TradeNotice>
     );
+    // Back into the wallet, which signs in again; a retry would resend the refused login.
     primary = { label: translate('screens/home', 'Back to wallet'), onClick: onDone };
   } else if (state.kind === 'unrecognized') {
     side = (
@@ -237,19 +330,6 @@ function BuyForm({
         </span>
       </TradeNotice>
     );
-  } else {
-    side = (
-      <RateDisclosure
-        texts={{ key: translate('screens/payment', 'Exchange rate'), details: translate('screens/payment', 'Details') }}
-        quote={buy ? rateQuote(buy, translate) : undefined}
-        pending={{
-          title: t('Loading offer'),
-          subtitle: t('The fees follow with the offer'),
-          details: translate('screens/payment', 'Fees are shown as soon as an offer is available.'),
-        }}
-        testId="wallet-buy-rate"
-      />
-    );
   }
 
   const limitLine =
@@ -265,7 +345,9 @@ function BuyForm({
             currency: state.buy.currency.name,
           },
         )
-      : undefined;
+      : state.kind === 'invalid'
+        ? t('Enter the amount without sign and thousands separator, with at most two decimals.')
+        : undefined;
 
   return (
     <FitScreen
@@ -280,9 +362,10 @@ function BuyForm({
                 inputMode="decimal"
                 autoComplete="off"
                 aria-label={t('You spend')}
+                aria-invalid={state.kind === 'invalid' || undefined}
                 placeholder="0"
                 value={quote.amount}
-                onChange={(event) => quote.setAmount(decimalInput(event.target.value))}
+                onChange={(event) => quote.setAmount(event.target.value)}
               />
               <TradeUnit
                 options={currencyOptions}
@@ -354,39 +437,53 @@ function BuyForm({
   );
 }
 
-// A typed amount as the quote reads it: digits with one decimal point (a comma counts as one).
-export function decimalInput(value: string): string {
-  const normalized = value.replace(/,/g, '.').replace(/[^\d.]/g, '');
-  const [whole, ...fractions] = normalized.split('.');
-  return fractions.length ? `${whole}.${fractions.join('')}` : whole;
-}
-
-// Step 2: the bank transfer with the details of the quote, as text or as the payment QR code.
+// Step 2: the bank transfer with the details of the current, valid quote, as text or as the payment QR code.
 function BuyTransfer({
   quote,
   buy,
-  onBack,
-  onConfirmed,
-  onBusy,
+  confirming,
+  dead,
+  onTransferred,
+  onNewOffer,
 }: {
   quote: WalletBuyQuote;
-  buy: Buy;
-  onBack: () => void;
-  onConfirmed: () => void;
-  onBusy: (busy: boolean) => void;
+  // The quote to pay; undefined while another one is asked for.
+  buy: Buy | undefined;
+  confirming: boolean;
+  dead: boolean;
+  onTransferred: (buy: Buy) => void;
+  onNewOffer: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const { user } = useUserContext();
-  const { copy } = useClipboard();
   const [tab, setTab] = useState<'text' | 'qr'>('text');
-  const [copied, setCopied] = useState<string>();
-  const [confirming, setConfirming] = useState(false);
+  const [copied, setCopied] = useState<{ key: string; value: string; ok: boolean }>();
   const [showCollectionIban, setShowCollectionIban] = useState(false);
-  const copiedTimer = useRef<ReturnType<typeof setTimeout>>();
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const t = (text: string, values?: Record<string, string | number>) => translate('screens/buy', text, values);
   const p = (text: string, values?: Record<string, string | number>) => translate('screens/payment', text, values);
 
   useEffect(() => () => clearTimeout(copiedTimer.current), []);
+
+  // While the details change (another provider), the old ones are gone and nothing is confirmed.
+  if (!buy) {
+    return (
+      <FitScreen
+        testId="wallet-buy-transfer"
+        main={
+          <div className="wtk-loading" role="status" data-testid="wallet-buy-updating">
+            <StyledLoadingSpinner size={SpinnerSize.LG} />
+            <p className="wtk-micro">{t('Updating the bank details…')}</p>
+          </div>
+        }
+        actions={
+          <button type="button" className="wtk-primary" disabled data-testid="wallet-buy-transferred">
+            {t('I have transferred')}
+          </button>
+        }
+      />
+    );
+  }
 
   const provisional = isProvisionalApproval(buy);
   const collectionIban = getOfferableCollectionIban(buy);
@@ -402,54 +499,56 @@ function BuyTransfer({
     buy.paymentRequest && showCollectionIban && collectionIban !== undefined
       ? toCollectionIbanGiroCode(buy.paymentRequest, buy.iban, buy.remittanceInfo, buy.amount, buy.currency?.name)
       : buy.paymentRequest;
+  // The amount as the list shows it, as it is copied and as the bank's QR code carries it (two decimals).
+  const amountText = buy.amount.toFixed(2);
 
-  function onCopy(key: string, value: string | number): void {
-    copy(String(value));
-    setCopied(key);
+  // "Copied" only when the clipboard took it, and only while the field still shows that value.
+  async function onCopy(key: string, value: string): Promise<void> {
+    const ok = await writeClipboard(value);
+    setCopied({ key, value, ok });
     clearTimeout(copiedTimer.current);
     copiedTimer.current = setTimeout(() => setCopied(undefined), COPIED_MS);
-  }
-
-  async function onTransferred(): Promise<void> {
-    setConfirming(true);
-    onBusy(true);
-    const result = await quote.confirm(buy);
-    onBusy(false);
-    setConfirming(false);
-    if (result === 'confirmed') onConfirmed();
   }
 
   const row = (
     key: string,
     label: string,
     value: ReactNode,
-    copyValue?: string | number,
+    copyValue?: string,
     options: { mono?: boolean; highlight?: boolean; extra?: ReactNode } = {},
-  ) => (
-    <div className={`wtk-list-row${options.highlight ? ' wtk-key' : ''}`} key={key} data-testid={`wallet-buy-${key}`}>
-      <div className="wtk-list-text">
-        <dt>{label}</dt>
-        <dd className={options.mono ? 'wtk-mono' : undefined}>{value}</dd>
+  ) => {
+    const result = copied && copied.key === key && copied.value === copyValue ? copied : undefined;
+    const status = result
+      ? result.ok
+        ? translate('general/actions', 'Copied')
+        : translate('screens/home', COPY_FAILED)
+      : translate('general/actions', 'Copy');
+    return (
+      <div className={`wtk-list-row${options.highlight ? ' wtk-key' : ''}`} key={key} data-testid={`wallet-buy-${key}`}>
+        <div className="wtk-list-text">
+          <dt>{label}</dt>
+          <dd className={options.mono ? 'wtk-mono' : undefined}>{value}</dd>
+        </div>
+        {options.extra}
+        {copyValue !== undefined ? (
+          <button
+            type="button"
+            className="wtk-copy"
+            aria-label={`${label}: ${status}`}
+            data-copied={result?.ok || undefined}
+            onClick={() => void onCopy(key, copyValue)}
+          >
+            {result?.ok ? <CheckIcon /> : <CopyIcon />}
+          </button>
+        ) : null}
       </div>
-      {options.extra}
-      {copyValue !== undefined ? (
-        <button
-          type="button"
-          className="wtk-copy"
-          aria-label={`${label}: ${translate('general/actions', copied === key ? 'Copied' : 'Copy')}`}
-          data-copied={copied === key || undefined}
-          onClick={() => onCopy(key, copyValue)}
-        >
-          {copied === key ? <CheckIcon /> : <CopyIcon />}
-        </button>
-      ) : null}
-    </div>
-  );
+    );
+  };
 
   const ibanSwitchLabel = ibanSwitch ? p(ibanSwitchLabelKey(ibanSwitch)) : undefined;
   const list = (
     <dl className="wtk-list" data-testid="wallet-buy-details">
-      {row('amount', p('Amount in {{currency}}', { currency: buy.currency.name }), fiatAmount(buy.amount), buy.amount)}
+      {row('amount', p('Amount in {{currency}}', { currency: buy.currency.name }), amountText, amountText)}
       {buy.remittanceInfo
         ? row('remittance', p('Remittance info'), buy.remittanceInfo, buy.remittanceInfo, {
             mono: true,
@@ -465,6 +564,7 @@ function BuyTransfer({
               className="wtk-copy"
               aria-label={ibanSwitchLabel}
               title={ibanSwitchLabel}
+              disabled={confirming}
               onClick={() => applyIbanSwitchTarget(ibanSwitch, setShowCollectionIban)}
             >
               <SwapIcon />
@@ -550,7 +650,7 @@ function BuyTransfer({
           {tab === 'qr' && qrValue ? (
             <div className="wtk-qr" data-testid="wallet-buy-qr">
               <div className="wtk-qr-square">
-                <QRCode value={qrValue} fgColor="#072440" bgColor="#ffffff" />
+                <QrBasic data={qrValue} frame={false} />
               </div>
             </div>
           ) : (
@@ -560,25 +660,35 @@ function BuyTransfer({
       }
       side={
         <>
-          <TradeNotice testId="wallet-buy-instruction">
-            {buy.remittanceInfo ? (
-              <span>
-                <span className="wtk-long">{t('Transfer the amount with these details via your bank.')} </span>
-                <strong>{t('The remittance info is important!')}</strong>
-              </span>
-            ) : (
+          {dead ? (
+            <TradeNotice tone="danger" testId="wallet-buy-dead">
               <span>
                 {t(
-                  'Please transfer the purchase amount using this information via your banking application. This IBAN is unique to this asset, no remittance info is required.',
+                  'This offer is no longer valid. If you have already transferred the money, do not transfer it again: DFX assigns it by its remittance info. Otherwise request a new offer.',
                 )}
               </span>
-            )}
-            {hints.map((hint) => (
-              <span key={hint.key} className="wtk-notice-hint" data-testid={`wallet-buy-${hint.key}`}>
-                {hint.text}
-              </span>
-            ))}
-          </TradeNotice>
+            </TradeNotice>
+          ) : (
+            <TradeNotice testId="wallet-buy-instruction">
+              {buy.remittanceInfo ? (
+                <span>
+                  <span className="wtk-long">{t('Transfer the amount with these details via your bank.')} </span>
+                  <strong>{t('The remittance info is important!')}</strong>
+                </span>
+              ) : (
+                <span>
+                  {t(
+                    'Please transfer the purchase amount using this information via your banking application. This IBAN is unique to this asset, no remittance info is required.',
+                  )}
+                </span>
+              )}
+              {hints.map((hint) => (
+                <span key={hint.key} className="wtk-notice-hint" data-testid={`wallet-buy-${hint.key}`}>
+                  {hint.text}
+                </span>
+              ))}
+            </TradeNotice>
+          )}
           {quote.confirmError ? (
             <TradeNotice tone="danger" testId="wallet-buy-confirm-error">
               <span>{quote.confirmError}</span>
@@ -587,25 +697,24 @@ function BuyTransfer({
         </>
       }
       actions={
-        <>
-          {provisional ? null : (
-            <>
-              <p className="wtk-micro">{t('This confirms your purchase as binding.')}</p>
-              <button
-                type="button"
-                className="wtk-primary"
-                disabled={confirming}
-                onClick={() => void onTransferred()}
-                data-testid="wallet-buy-transferred"
-              >
-                {t('I have transferred')}
-              </button>
-            </>
-          )}
-          <button type="button" className="wtk-quiet wtk-optional" onClick={onBack}>
-            {translate('general/actions', 'Back')}
+        dead ? (
+          <button type="button" className="wtk-primary" onClick={onNewOffer} data-testid="wallet-buy-new-offer">
+            {t('New offer')}
           </button>
-        </>
+        ) : provisional ? null : (
+          <>
+            <p className="wtk-micro">{t('This confirms your purchase as binding.')}</p>
+            <button
+              type="button"
+              className="wtk-primary"
+              disabled={confirming}
+              onClick={() => onTransferred(buy)}
+              data-testid="wallet-buy-transferred"
+            >
+              {t('I have transferred')}
+            </button>
+          </>
+        )
       }
     />
   );
@@ -629,10 +738,17 @@ function IbanText({ iban }: { iban: string }): JSX.Element {
   );
 }
 
-// The confirmation: the order waits for the payment.
-function BuyDone({ buy, onDone }: { buy: Buy; onDone: () => void }): JSX.Element {
+// The confirmation: what the API proved about the order.
+function BuyDone({ done, onDone }: { done: Done; onDone: () => void }): JSX.Element {
   const { translate } = useSettingsContext();
+  const { user } = useUserContext();
+  const { buy, result } = done;
   const t = (text: string, values?: Record<string, string | number>) => translate('screens/buy', text, values);
+  const values = {
+    amount: fiatAmount(buy.amount),
+    currency: buy.currency.name,
+    asset: buy.asset.description || buy.asset.name,
+  };
   return (
     <FitScreen
       testId="wallet-buy-done"
@@ -641,24 +757,33 @@ function BuyDone({ buy, onDone }: { buy: Buy; onDone: () => void }): JSX.Element
           <div className="wtk-done-check">
             <CheckIcon size={24} strokeWidth={2.4} />
           </div>
-          <h2 className="wtk-done-title">{t('Purchase confirmed')}</h2>
+          <h2 className="wtk-done-title">
+            {t(result === 'confirmed' ? 'Purchase confirmed' : 'Purchase confirmed before')}
+          </h2>
           <div className="wtk-done-amount" data-fit-text>
             ≈ {cryptoAmount(buy.estimatedAmount)} {buy.asset.name}
           </div>
-          <span className="wtk-status">
-            <i className="wtk-status-dot" aria-hidden="true" />
-            {t('Waiting for the payment')}
-          </span>
-          <p className="wtk-done-text">
-            {t(
-              'As soon as your {{amount}} {{currency}} arrive at DFX, the {{asset}} come into this wallet. We will keep you informed about the progress by email.',
-              {
-                amount: fiatAmount(buy.amount),
-                currency: buy.currency.name,
-                asset: buy.asset.description || buy.asset.name,
-              },
-            )}
-          </p>
+          {result === 'confirmed' ? (
+            <>
+              <span className="wtk-status">
+                <i className="wtk-status-dot" aria-hidden="true" />
+                {t('Waiting for the payment')}
+              </span>
+              <p className="wtk-done-text">
+                {t(
+                  // The e-mail is promised only to an account with an e-mail address, as the app's completion does.
+                  user?.mail
+                    ? 'As soon as your {{amount}} {{currency}} arrive at DFX, the {{asset}} come into this wallet. We will keep you informed about the progress by email.'
+                    : 'As soon as your {{amount}} {{currency}} arrive at DFX, the {{asset}} come into this wallet.',
+                  values,
+                )}
+              </p>
+            </>
+          ) : (
+            <p className="wtk-done-text">
+              {t('This purchase was confirmed before. Its state shows in the history of your wallet.')}
+            </p>
+          )}
         </div>
       }
       actions={

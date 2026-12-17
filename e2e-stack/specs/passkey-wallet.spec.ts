@@ -92,6 +92,7 @@ import {
   signOutWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
+import { quoteInWallet, transferAndConfirm, walletBuyCases } from './fixtures/wallet-buy';
 import { extendedKeyBody, regtestAccountTprv, regtestReceiveAddress } from './fixtures/bip84';
 import {
   bitcoinRpc,
@@ -2368,6 +2369,31 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await apiPut(`asset/${id}`, flags, { jwt });
   }
 
+  // The wallet's bank purchase with a PRF session: verification explained without a way into the app, EUR with its
+  // fees and GiroCode, CHF with the API's Swiss QR bill, and the confirmation of exactly the quote shown
+  // (walletBuyCases of fixtures/wallet-buy.ts; the password session runs the same in passkey-password-wallet.spec.ts).
+  test('the wallet buy with a PRF session: verification, currencies, fees, QR codes and the confirmation', async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    await setWalletApiReachable(true);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E buy PRF wallet');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await walletBuyCases(page, {
+      address,
+      openReceive: () => page.getByRole('button', { name: 'Receive', exact: true }).click(),
+      reopen: async () => {
+        await page.reload();
+        await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+        await page.getByRole('button', { name: 'Log in' }).click();
+        await expectDesk(page);
+      },
+    });
+  });
+
   test('the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({
     page,
   }) => {
@@ -2401,64 +2427,20 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // With a tradable account the buy gets a real quote and an order on the wallet's own account.
     const { userDataId } = await makeTradeReady(page, address);
     await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
-    const buyQuotes = recordQuotes<{
-      id?: number;
-      iban?: string;
-      remittanceInfo?: string;
-      estimatedAmount?: number;
-      exactPrice?: boolean;
-    }>(page, '/v1/buy/paymentInfos');
-    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
-    // The wallet's own bank purchase (switch walletBuyFlow, on in the test switch set): step 1 quotes the amount
-    // against the real API, and the button opens only for the exact price.
-    const quoted = walletPage(page, 'Buy');
-    await expect(quoted.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
-    expect(buyQuotes.length).toBeGreaterThan(0);
-    const offer = buyQuotes[buyQuotes.length - 1];
-    expect(offer.exactPrice).toBe(true);
-    await expect(quoted.getByTestId('wallet-buy-received')).toHaveText(
-      Number(offer.estimatedAmount).toFixed(8).replace(/\.?0+$/, ''),
-    );
+    // The wallet's own bank purchase (switch walletBuyFlow, on in the test switch set, fixtures/wallet-buy.ts): step 1
+    // quotes the amount against the real API, and the button opens only for the exact price of that amount.
+    const offer = await quoteInWallet(page, {
+      open: () => walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 }),
+    });
     expect(await shownAddresses(page)).toEqual([]);
-    await expect(quoted.getByTestId('receiving-address')).toHaveCount(0);
-    await quoted.getByRole('button', { name: 'Continue to transfer' }).click();
-
-    // Step 2 shows the bank details of exactly that quote.
-    const transfer = walletPage(page, 'Transfer');
-    await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(
-      (offer.iban ?? '').replace(/(.{4})/g, '$1 ').trim(),
-    );
-    if (offer.remittanceInfo) {
-      await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(offer.remittanceInfo);
-    }
+    await expect(walletPage(page, 'Buy').getByTestId('receiving-address')).toHaveCount(0);
+    // Step 2 shows the bank details of exactly that quote, and the confirmation sets exactly that order to wait for
+    // the payment on its own route (the money itself never moves in the harness).
+    await transferAndConfirm(page, offer, address, async () => {
+      expect(await shownAddresses(page)).toEqual([]);
+    });
     expect(await shownAddresses(page)).toEqual([]);
-    const confirmed = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === `/v1/buy/paymentInfos/${offer.id}/confirm` &&
-        response.request().method() === 'PUT',
-      { timeout: 30_000 },
-    );
-    await transfer.getByRole('button', { name: 'I have transferred' }).click();
-    expect((await confirmed).ok()).toBe(true);
     const done = walletPage(page, 'Buy');
-    await expect(done.getByText('Purchase confirmed')).toBeVisible({ timeout: 30_000 });
-    await expect(done.getByText('Waiting for the payment')).toBeVisible();
-    // The confirmation sets the order to wait for the payment; the money itself never moves in the harness.
-    const request = await waitForRow<{ status: string }>(
-      `SELECT status FROM transaction_request WHERE id = $1 AND status = 'WaitingForPayment'`,
-      [offer.id],
-      20000,
-    );
-    expect(request.status).toBe('WaitingForPayment');
-    // The order's route is on the wallet's chain, for the user whose address is the wallet's login address.
-    const order = await waitForRow<{ asset: string }>(
-      `SELECT a."uniqueName" AS asset FROM buy b JOIN asset a ON a.id = b."assetId"
-       JOIN "user" u ON u.id = b."userId" WHERE u.address = $1 ORDER BY b.id DESC LIMIT 1`,
-      [address],
-      20000,
-    );
-    expect(order.asset).toBe('BitcoinRegtest/BTC');
-    expect(await shownAddresses(page)).toEqual([]);
     // "To the wallet" of the confirmation returns into the wallet.
     await done.getByRole('button', { name: 'To the wallet' }).click();
     await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });

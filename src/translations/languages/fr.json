@@ -1544,7 +1544,22 @@
     "Purchase confirmed": "Achat confirmé",
     "Waiting for the payment": "En attente du paiement",
     "As soon as your {{amount}} {{currency}} arrive at DFX, the {{asset}} come into this wallet. We will keep you informed about the progress by email.": "Dès que vos {{amount}} {{currency}} arrivent chez DFX, les {{asset}} arrivent dans ce wallet. Nous vous informons de l'avancement par e-mail.",
-    "To the wallet": "Vers le wallet"
+    "To the wallet": "Vers le wallet",
+    "This purchase needs a verified account. The wallet cannot verify your identity yet.": "Cet achat nécessite un compte vérifié. Le wallet ne peut pas encore vérifier votre identité.",
+    "This purchase is above your trading limit. The wallet cannot raise your limit yet.": "Cet achat dépasse votre limite de trading. Le wallet ne peut pas encore augmenter votre limite.",
+    "This purchase needs your personal data. The wallet cannot record it yet.": "Cet achat nécessite vos données personnelles. Le wallet ne peut pas encore les enregistrer.",
+    "This purchase needs an identification by video. The wallet cannot start it yet.": "Cet achat nécessite une identification par vidéo. Le wallet ne peut pas encore la lancer.",
+    "This purchase needs a recommendation from an existing DFX customer. The wallet cannot record it yet.": "Cet achat nécessite la recommandation d'un client DFX existant. Le wallet ne peut pas encore l'enregistrer.",
+    "This purchase needs your e-mail address. The wallet cannot record it yet.": "Cet achat nécessite votre adresse e-mail. Le wallet ne peut pas encore l'enregistrer.",
+    "Enter an amount": "Saisissez un montant",
+    "Enter the amount without sign and thousands separator, with at most two decimals.": "Saisissez le montant sans signe ni séparateur de milliers, avec au plus deux décimales.",
+    "The currencies and assets could not be loaded.": "Les devises et les actifs n'ont pas pu être chargés.",
+    "Updating the bank details…": "Mise à jour des coordonnées bancaires…",
+    "This offer is no longer valid. If you have already transferred the money, do not transfer it again: DFX assigns it by its remittance info. Otherwise request a new offer.": "Cette offre n'est plus valable. Si vous avez déjà viré l'argent, ne le virez pas une seconde fois : DFX l'attribue grâce à l'objet du paiement. Sinon, demandez une nouvelle offre.",
+    "New offer": "Nouvelle offre",
+    "Purchase confirmed before": "Achat déjà confirmé",
+    "This purchase was confirmed before. Its state shows in the history of your wallet.": "Cet achat a déjà été confirmé. Son état figure dans l'historique de votre wallet.",
+    "As soon as your {{amount}} {{currency}} arrive at DFX, the {{asset}} come into this wallet.": "Dès que vos {{amount}} {{currency}} arrivent chez DFX, les {{asset}} arrivent dans ce wallet."
   },
   "screens/sell": {
     "Add or select your IBAN": "Ajouter ou sélectionner votre IBAN",
@@ -1870,7 +1885,8 @@
     "Show Bank Frick IBAN": "Afficher l'IBAN Bank Frick",
     "Show available IBAN": "Afficher l'IBAN disponible",
     "The requested personal IBAN is not available for your account. Please switch back or contact support.": "L'IBAN personnel demandé n'est pas disponible pour votre compte. Veuillez revenir en arrière ou contacter le support.",
-    "Your new Bank Frick IBAN requires KYC level 50 - we are showing your existing IBAN instead.": "Votre nouvel IBAN Bank Frick nécessite le niveau KYC 50 - nous affichons donc votre IBAN existant à la place."
+    "Your new Bank Frick IBAN requires KYC level 50 - we are showing your existing IBAN instead.": "Votre nouvel IBAN Bank Frick nécessite le niveau KYC 50 - nous affichons donc votre IBAN existant à la place.",
+    "This offer is not available. Please try again.": "Cette offre n'est pas disponible. Veuillez réessayer."
   },
   "screens/iban": {
     "Your Bank Accounts": "Vos comptes bancaires",
