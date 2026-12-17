@@ -948,7 +948,8 @@ Statistiken, dann die ausstehenden Anfragen mit **Confirm** und **Reject**, dann
 darunter **Your Invitations** mit dem Status jeder Einladung als Farbfeld; eine Einladung klappt mit E-Mail, Code, Link
 und Ablaufdatum auf. Der Knopf steht über den Einladungen, damit er auch bei vielen Einladungen ohne Scrollen erreichbar
 bleibt. **Create Invitation** öffnet ein Fenster mit Name und freiwilliger E-Mail; es hat keinen Abbrechen-Knopf und
-schliesst mit dem X oben links, mit Escape oder einem Tipp neben das Fenster. Eine Ablehnung der DFX API steht darin,
+schliesst mit dem X oben links, mit Escape oder einem Tipp neben das Fenster, ausser während die Einladung erstellt
+wird: dann bleibt es offen, damit eine Ablehnung darin erscheint. Eine Ablehnung der DFX API steht darin,
 bei einem «Confirm» oder «Reject» bei der Anfrage: eine bekannte übersetzt, jede andere so, wie die DFX API sie sendet.
 Nach einer neuen Einladung steht sie in der Liste, und der Fokus liegt wieder auf dem Knopf. Hat das
 Konto noch keinen Ref-Code und KYC-Stufe 50 nicht erreicht, steht nur der Hinweis, dass Einladungen und Referral-Link

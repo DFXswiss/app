@@ -257,6 +257,8 @@ describe('checkedFeatureFlags', () => {
       walletSettingsGroups: false,
       rootLoginRedirect: true,
       realUnitStaffRoleAccess: true,
+      walletLoginResilience: true,
+      walletLoginMetrics: false,
       walletReferral: true,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -301,6 +303,8 @@ describe('checkedFeatureFlags', () => {
       walletSettingsGroups: false,
       rootLoginRedirect: true,
       realUnitStaffRoleAccess: true,
+      walletLoginResilience: true,
+      walletLoginMetrics: false,
       walletReferral: true,
     });
     expect(flags).not.toBe(config);

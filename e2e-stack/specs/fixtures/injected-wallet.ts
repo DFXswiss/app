@@ -45,6 +45,66 @@ export async function injectWallet(
   return calls;
 }
 
+export interface AnnouncedWallet {
+  uuid: string;
+  name: string;
+  rdns: string;
+  answer: (method: string, params: unknown[]) => WalletAnswer | Promise<WalletAnswer>;
+}
+
+/**
+ * Installs injected EIP-1193 wallets that announce themselves by EIP-6963 (`eip6963:announceProvider` on every
+ * `eip6963:requestProvider`), in the given order, each with its own provider and answers; no `window.ethereum`. They
+ * stand in for several wallet extensions of one browser. Returns the methods each wallet was asked, by uuid, in order.
+ */
+export async function injectAnnouncedWallets(
+  page: Page,
+  wallets: AnnouncedWallet[],
+): Promise<Record<string, string[]>> {
+  const calls: Record<string, string[]> = {};
+  for (const wallet of wallets) {
+    calls[wallet.uuid] = [];
+    await page.exposeFunction(`e2eAnnounced_${wallet.uuid}`, async (method: string, params: unknown[]) => {
+      calls[wallet.uuid].push(method);
+      return wallet.answer(method, params ?? []);
+    });
+  }
+  await page.addInitScript(
+    (infos: { uuid: string; name: string; rdns: string }[]) => {
+      const providers = infos.map((info) => {
+        const answerFor = (window as unknown as Record<string, (m: string, p: unknown[]) => Promise<WalletAnswer>>)[
+          `e2eAnnounced_${info.uuid}`
+        ];
+        return {
+          info: { ...info, icon: 'data:image/svg+xml;base64,PHN2Zy8+' },
+          provider: {
+            request: async ({ method, params }: { method: string; params?: unknown[] }) => {
+              const reply = await answerFor(method, params ?? []);
+              if ('error' in reply) throw reply.error;
+              return reply.result;
+            },
+            on: () => undefined,
+            removeListener: () => undefined,
+          },
+        };
+      });
+      const announce = () =>
+        providers.forEach((detail) =>
+          window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: Object.freeze(detail) })),
+        );
+      window.addEventListener('eip6963:requestProvider', announce);
+      announce();
+    },
+    wallets.map(({ uuid, name, rdns }) => ({ uuid, name, rdns })),
+  );
+  return calls;
+}
+
+/** An answer that never comes: the wallet keeps the request open, as a wallet whose window the user did not see. */
+export function neverAnswered(): Promise<WalletAnswer> {
+  return new Promise(() => undefined);
+}
+
 /**
  * Emits an EIP-1193 event of the injected wallet (for example `chainChanged` with the new chain id, after the user
  * switched the network in the wallet): calls every listener the page registered for it with `on`.

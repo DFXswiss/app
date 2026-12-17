@@ -38,5 +38,7 @@
   "walletOnchainIcon": true,
   "rootLoginRedirect": true,
   "realUnitStaffRoleAccess": true,
+  "walletLoginResilience": true,
+  "walletLoginMetrics": true,
   "walletReferral": true
 }
