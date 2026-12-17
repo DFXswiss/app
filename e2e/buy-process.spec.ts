@@ -311,6 +311,12 @@ test.describe('Buy Process - UI Flow', () => {
           remittanceInfo: 'A1B2-C3D4-E5F6',
           sepaInstant: false,
           isPersonalIban: true,
+          collectionAccount: {
+            iban: 'LI32088110105923K000C',
+            bic: 'BFRILI22XXX',
+            bank: 'Bank Frick',
+            sepaInstant: false,
+          },
         },
       });
     });
@@ -373,6 +379,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 1,
             name: 'CHF',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -383,6 +390,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 2,
             name: 'EUR',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -393,6 +401,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 3,
             name: 'USD',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -448,6 +457,12 @@ test.describe('Buy Process - UI Flow', () => {
           remittanceInfo: 'A1B2-C3D4-E5F6',
           sepaInstant: false,
           isPersonalIban: true,
+          collectionAccount: {
+            iban: 'LI31088110105923K000U',
+            bic: 'BFRILI22XXX',
+            bank: 'Bank Frick',
+            sepaInstant: false,
+          },
         },
       });
     });
@@ -517,6 +532,12 @@ test.describe('Buy Process - UI Flow', () => {
           paymentRequest: '<svg>QR bill</svg>',
           sepaInstant: false,
           isPersonalIban: true,
+          collectionAccount: {
+            iban: 'LI32088110105923K000C',
+            bic: 'BFRILI22XXX',
+            bank: 'Bank Frick',
+            sepaInstant: false,
+          },
         },
       });
     });
@@ -565,6 +586,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 1,
             name: 'CHF',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -575,6 +597,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 2,
             name: 'EUR',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -671,6 +694,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 1,
             name: 'CHF',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -681,6 +705,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 2,
             name: 'EUR',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -691,6 +716,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 3,
             name: 'USD',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -785,6 +811,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 1,
             name: 'CHF',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -795,6 +822,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 2,
             name: 'EUR',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -805,6 +833,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 3,
             name: 'USD',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -861,6 +890,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 1,
             name: 'CHF',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -871,6 +901,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 2,
             name: 'EUR',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -1038,6 +1069,7 @@ test.describe('Buy Process - UI Flow', () => {
       remittanceInfo: 'A1B2-C3D4-E5F6',
       sepaInstant: false,
       isPersonalIban: true,
+      collectionAccount: { iban: 'LI32088110105923K000C', bic: 'BFRILI22XXX', bank: 'Bank Frick', sepaInstant: false },
     };
 
     const yapealResponse = {
@@ -1194,6 +1226,7 @@ test.describe('Buy Process - UI Flow', () => {
       remittanceInfo: 'A1B2-C3D4-E5F6',
       sepaInstant: false,
       isPersonalIban: true,
+      collectionAccount: { iban: 'LI32088110105923K000C', bic: 'BFRILI22XXX', bank: 'Bank Frick', sepaInstant: false },
     };
     const availableResponse = {
       id: 24,
@@ -1443,6 +1476,8 @@ test.describe('Buy Process - UI Flow', () => {
         json: {
           ...COLLECTION_IBAN_TOGGLE_PAYMENT_INFOS,
           paymentRequest,
+          // the API's own payload of the collection account (the app rebuilds none)
+          collectionPaymentRequest: paymentRequest.replace('LI21088100002324013AA', 'LI75088110105923K000E'),
         },
       });
     });
@@ -1491,8 +1526,8 @@ test.describe('Buy Process - UI Flow', () => {
     await expect(paymentDetails).toHaveScreenshot('buy-collection-iban-qr-collection.png');
   });
 
-  // Fail-closed state the collection-IBAN rewrite produces when the payload's remittance line
-  // does not match the quote's reference — no QR is rendered, the manual-entry hint shows, and
+  // Fail-closed state when the API sends no payload for the collection account (as it does when it
+  // cannot build one) — no QR is rendered, the manual-entry hint shows, and
   // the baseline documents it, together with the combined state where the invoice call also
   // rejects with the stored-detail error.
   test('should fail closed on the QR tab when the GiroCode does not carry the remittance info', async ({
