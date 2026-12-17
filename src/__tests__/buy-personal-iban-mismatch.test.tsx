@@ -530,8 +530,8 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
   }
 
   it('omits personalIbanProvider and requires continue acknowledgement before payment details (A2)', async () => {
-    // USD is in the Bank Frick set but hidden unless the active fiat list contains it. The
-    // default mock list is EUR and CHF, so a USD request stays inapplicable.
+    // The default mock fiat list offers a personal IBAN for EUR and CHF only
+    // (personalIbanAvailable), so a USD request stays inapplicable.
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'USD' }));
     mockReceiveFor.mockResolvedValue(usdOffer());
 
@@ -667,7 +667,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     expect(screen.getByTestId('payment-info')).toHaveAttribute('data-show-bank', 'false');
   });
 
-  it('shows the personal-IBAN promo for a currency hidden from the displayed Bank Frick set without a selector', async () => {
+  it('shows the personal-IBAN promo without a selector for a currency the API offers no personal IBAN for', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'USD' }));
@@ -1588,7 +1588,10 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     const userLoadDeferred = createDeferred<{ kyc: { level: number }; capabilities?: object }>();
     const quoteDeferreds: ReturnType<typeof createDeferred<ReturnType<typeof chfOffer>>>[] = [];
     try {
-      let currentUser: { kyc: { level: number }; capabilities?: object } = { kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } };
+      let currentUser: { kyc: { level: number }; capabilities?: object } = {
+        kyc: { level: 50 },
+        capabilities: { canRequestPersonalIban: true },
+      };
       let isUserLoading = true;
       mockPersonalIban.mockReturnValue(undefined);
       mockRequestedPersonalIban.mockReturnValue(undefined);
@@ -1824,7 +1827,10 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
   });
 
   it('keeps the confirmed payment information after a user-context re-quote completes', async () => {
-    let currentUser: { kyc: { level: number }; capabilities?: object } = { kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } };
+    let currentUser: { kyc: { level: number }; capabilities?: object } = {
+      kyc: { level: 50 },
+      capabilities: { canRequestPersonalIban: true },
+    };
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
     mockUser.mockImplementation(() => currentUser);

@@ -1,4 +1,4 @@
-// Wiring test: when personalIban is set but the currency is outside the displayed Bank Frick set,
+// Wiring test: when personalIban is set but the API offers no personal IBAN for the currency,
 // BuyInfoScreen omits personalIbanProvider from the quote request AND requires
 // continue acknowledgement (A2).
 // personalIban comes from usePersonalIbanSelection() (not useAppParams).
@@ -379,8 +379,8 @@ describe('BuyInfoScreen personal IBAN mismatch hint', () => {
   });
 
   it('omits personalIbanProvider and requires continue acknowledgement before payment details (A2)', async () => {
-    // USD is in the Bank Frick set but hidden unless the active fiat list contains it. The
-    // default mock list is EUR and CHF, so a USD request stays inapplicable.
+    // The default mock fiat list offers a personal IBAN for EUR and CHF only
+    // (personalIbanAvailable), so a USD request stays inapplicable.
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'USD' }));
     mockReceiveFor.mockResolvedValue(usdOffer());
 
@@ -1282,7 +1282,10 @@ describe('BuyInfoScreen personal IBAN mismatch hint', () => {
     const userLoadDeferred = createDeferred<{ kyc: { level: number }; capabilities?: object }>();
     const quoteDeferreds: ReturnType<typeof createDeferred<ReturnType<typeof chfOffer>>>[] = [];
     try {
-      let currentUser: { kyc: { level: number }; capabilities?: object } = { kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } };
+      let currentUser: { kyc: { level: number }; capabilities?: object } = {
+        kyc: { level: 50 },
+        capabilities: { canRequestPersonalIban: true },
+      };
       let isUserLoading = true;
       mockPersonalIban.mockReturnValue(undefined);
       mockRequestedPersonalIban.mockReturnValue(undefined);
@@ -1453,7 +1456,10 @@ describe('BuyInfoScreen personal IBAN mismatch hint', () => {
   });
 
   it('keeps the completed payment information after a user-context re-quote completes', async () => {
-    let currentUser: { kyc: { level: number }; capabilities?: object } = { kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } };
+    let currentUser: { kyc: { level: number }; capabilities?: object } = {
+      kyc: { level: 50 },
+      capabilities: { canRequestPersonalIban: true },
+    };
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
     mockUser.mockImplementation(() => currentUser);

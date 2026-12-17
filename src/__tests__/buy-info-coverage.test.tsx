@@ -38,7 +38,7 @@ jest.mock('@dfx.swiss/react', () => ({
   TransactionType: { BUY: 'Buy' },
   Utils: { formatAmount: (value: number) => String(value) },
   useAsset: () => ({
-    getAsset: (assets: { name: string; personalIbanAvailable?: boolean }[], name: string) => assets.find((asset) => asset.name === name),
+    getAsset: (assets: { name: string }[], name: string) => assets.find((asset) => asset.name === name),
   }),
   useAssetContext: () => ({ getAssets: () => mockAssets }),
   useBuy: () => ({

@@ -680,8 +680,8 @@ test.describe('Buy Process - UI Flow', () => {
     // No full-page baseline: the selector would show a currency the product does not offer.
   });
 
-  // The displayed Frick set includes USD, so the same GBP offer uses the currency template.
-  // The live fiat list hides USD until the display flag is on. This fixture injects it.
+  // The fiat list offers a personal IBAN for USD too (personalIbanAvailable), so the same GBP
+  // offer uses the currency template, naming the currencies in the order of the list.
   test('shows the mismatch sentence naming USD when USD is displayed', async ({ page, request }) => {
     const token = await getToken(request);
     let receivedProvider: unknown;
@@ -791,7 +791,7 @@ test.describe('Buy Process - UI Flow', () => {
 
     await expect(
       page.getByText(
-        'Your requested personal IBAN is only available for EUR, CHF, USD bank transfers, so it was not used for this offer.',
+        'Your requested personal IBAN is only available for CHF, EUR, USD bank transfers, so it was not used for this offer.',
       ),
     ).toBeVisible({ timeout: 15000 });
     await expect.poll(() => receivedProvider).toBeUndefined();
@@ -862,7 +862,7 @@ test.describe('Buy Process - UI Flow', () => {
     );
 
     await expect(
-      page.getByText('Bank Frick personal IBANs are currently only available for EUR, CHF, USD.'),
+      page.getByText('Bank Frick personal IBANs are currently only available for CHF, EUR, USD.'),
     ).toBeVisible({ timeout: 15000 });
 
     await expect(page).toHaveScreenshot('buy-usd-list-currency-error-page.png', {
@@ -874,10 +874,9 @@ test.describe('Buy Process - UI Flow', () => {
   // Same GBP scenario as the mismatch-hint test above, but with no requested selector at all
   // (no `personal-iban` URL param): the mismatch hint and the promo banner are mutually exclusive
   // render branches (the promo requires no selector), so this test proves the promo positively
-  // instead of only proving the mismatch hint's absence. GBP is outside the Frick set, so the
-  // mismatch sentence still names only EUR and CHF and the request carries no provider. These
-  // tests use GBP rather than the hidden-USD state (USD is in the Frick set and only hidden when
-  // the active fiat list omits it).
+  // instead of only proving the mismatch hint's absence. The fiat list offers no personal IBAN
+  // for GBP (personalIbanAvailable), so the mismatch sentence names only EUR and CHF and the
+  // request carries no provider.
   test('shows the personal-IBAN promo for a non-Frick currency without a selector', async ({ page, request }) => {
     const token = await getToken(request);
 
@@ -1530,7 +1529,7 @@ test.describe('Buy Process - UI Flow', () => {
   // cannot build one) — no QR is rendered, the manual-entry hint shows, and
   // the baseline documents it, together with the combined state where the invoice call also
   // rejects with the stored-detail error.
-  test('should fail closed on the QR tab when the GiroCode does not carry the remittance info', async ({
+  test('should fail closed on the QR tab when the API sends no collection payment request', async ({
     page,
     request,
   }) => {
