@@ -1,6 +1,9 @@
 import type { KeyRing } from '@dfx.swiss/wallet';
 import BigNumber from 'bignumber.js';
+import { FeatureFlags } from '../../../config/feature-flags';
+import { SALE_ROW_TITLE, SALE_UNCONFIRMED, saleProceedsText, type PasskeySale } from './passkey-sale';
 import type { PasskeyTx } from './passkey-wallet-history';
+import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
 // Display and request helpers for the passkey Bitcoin account. Balances, fees, input selection,
 // destination checks and the unsigned payment come from wallet-api; nothing here computes them.
@@ -79,11 +82,93 @@ export function sendAddresses(
 }
 
 // Whole sats as the decimal string wallet-api expects, or undefined for anything that is no whole number. Which
-// amounts can be paid (zero, dust, more than the wallet holds) is wallet-api's answer, not a check of this device.
+// amounts can be paid (more than the wallet holds, more than 21 million BTC) is wallet-api's answer; only an amount
+// below the dust limit of the recipient is refused on this device, at the amount step (passkey-send-recipient).
 export function parseSats(input: string): string | undefined {
   const trimmed = input.trim();
   if (!/^\d+$/.test(trimmed)) return undefined;
   return new BigNumber(trimmed).toFixed(0);
+}
+
+// The unit the user types the send amount in (switch walletBtcAmount). wallet-api always receives whole sats.
+export type AmountUnit = 'btc' | 'sats';
+
+// The decimal separator of the app's language, as Intl writes it ('.' for en-US, ',' for de-DE, fr-FR and it-IT).
+export function decimalSeparator(locale: string): string {
+  const part = new Intl.NumberFormat(locale).formatToParts(1.5).find((item) => item.type === 'decimal');
+  return part?.value ?? '.';
+}
+
+// The decimal separator the user may type besides '.': ',' when the app language or any language of the browser
+// (navigator.languages) writes a comma. A decimal keypad shows the separator of the device's region, not of the app,
+// so an app in English on a phone set to German offers only ','. A tag Intl does not know counts as no comma.
+export function typedSeparator(locales: readonly string[]): string {
+  const comma = locales.some((locale) => {
+    try {
+      return decimalSeparator(locale) === ',';
+    } catch {
+      return false;
+    }
+  });
+  return comma ? ',' : '.';
+}
+
+// The languages of the browser, for typedSeparator; none where the browser names none.
+export function browserLanguages(
+  browser: Partial<Pick<Navigator, 'languages' | 'language'>> | null = globalThis.navigator ?? null,
+): readonly string[] {
+  if (browser === null) return [];
+  if (browser.languages?.length) return browser.languages;
+  return browser.language ? [browser.language] : [];
+}
+
+// The user's BTC text as whole sats, or undefined for anything that is no BTC amount: digits with at most one decimal
+// separator and at most 8 decimals. '.' is always a separator, ',' only where the language writes it so. No sign,
+// exponent, thousands separator, rounding or truncation; the conversion is on the digits only, never a float. Which
+// amounts can be paid is decided as for parseSats.
+export function parseBtc(input: string, separator = '.'): string | undefined {
+  const trimmed = input.trim();
+  const pattern = separator === ',' ? /^(\d*)(?:[.,](\d{0,8}))?$/ : /^(\d*)(?:\.(\d{0,8}))?$/;
+  const match = pattern.exec(trimmed);
+  if (!match || !/\d/.test(trimmed)) return undefined;
+  const digits = `${match[1]}${(match[2] ?? '').padEnd(8, '0')}`.replace(/^0+(?=\d)/, '');
+  return digits;
+}
+
+// Whole sats as exact BTC text without trailing zeros ('150000' -> '0.0015'), with the given decimal separator.
+// Undefined for anything that is no whole number of sats.
+export function btcText(sats: number | string, separator = '.'): string | undefined {
+  const text = String(sats);
+  if (!/^\d+$/.test(text)) return undefined;
+  const padded = text.padStart(9, '0');
+  const whole = padded.slice(0, -8).replace(/^0+(?=\d)/, '');
+  const fraction = padded.slice(-8).replace(/0+$/, '');
+  return fraction === '' ? whole : `${whole}${separator}${fraction}`;
+}
+
+// The user's text in `unit` as whole sats (see parseSats and parseBtc).
+export function amountSats(input: string, unit: AmountUnit, separator = '.'): string | undefined {
+  return unit === 'btc' ? parseBtc(input, separator) : parseSats(input);
+}
+
+// The text the amount field shows for whole sats in `unit`.
+export function amountText(sats: string, unit: AmountUnit, separator = '.'): string {
+  return unit === 'btc' ? (btcText(sats, separator) as string) : sats;
+}
+
+// Switching the unit converts the text exactly. An empty text stays empty; a text that is no amount in the old unit
+// is cleared, because read in the new unit it would name another amount than the one the user meant. `separator`
+// writes the new text (the app language's), `typed` is what the old text may use (see typedSeparator).
+export function switchAmountUnit(
+  input: string,
+  from: AmountUnit,
+  to: AmountUnit,
+  separator = '.',
+  typed = separator,
+): string {
+  if (from === to) return input;
+  const sats = amountSats(input, from, typed);
+  return sats === undefined ? '' : amountText(sats, to, separator);
 }
 
 // A sell quote is in BTC with at most 8 decimals; wallet-api takes whole sats.
@@ -110,6 +195,10 @@ export interface PasskeyBitcoinHistoryRow {
   netAmount: number;
   fee?: number | null;
   direction: 'incoming' | 'outgoing' | 'self';
+  // wallet-api's opaque id of the entry while its feature `opaqueHistoryIds` is on; absent while it is off.
+  historyId?: string;
+  // Only on a transaction the wallet sent for a DFX sale (wallet-api README "Sales"): the sale it pays.
+  sale?: PasskeySale;
 }
 
 // Public explorers know mainnet and testnet4. A regtest chain is local, so it gets no link.
@@ -124,9 +213,38 @@ export function bitcoinExplorerTxUrl(network: PasskeyBitcoinNetwork, txid: strin
   return base === undefined ? undefined : `${base}${encodeURIComponent(txid)}`;
 }
 
-// Route of one history entry; HomeScreen opens the wallet unlock flow on it.
-export function walletTxPath(txid: string): string {
-  return `/wallet/tx/${encodeURIComponent(txid)}`;
+// Route of one history entry; HomeScreen opens the wallet unlock flow on it. `id` is the page id of txPageId below.
+export function walletTxPath(id: string): string {
+  return `/wallet/tx/${encodeURIComponent(id)}`;
+}
+
+// wallet-api's opaque id of a history entry (feature `opaqueHistoryIds`): `h-` and 22 base64url characters, random per
+// account. It does not reveal the txid.
+const HISTORY_ID = /^h-[A-Za-z0-9_-]{22}$/;
+
+export function isHistoryId(value: unknown): value is string {
+  return typeof value === 'string' && HISTORY_ID.test(value);
+}
+
+// The part of GET /v1/wallet/config this reads; `features` is absent from an older wallet-api.
+export interface TxLinkConfig {
+  families: unknown;
+  features?: Partial<Record<string, boolean>>;
+}
+
+// Transaction pages carry wallet-api's opaque history id instead of the txid only while both switches are on: the app's
+// `walletOpaqueTxIds` and wallet-api's `opaqueHistoryIds` (passkey-wallet-features.ts). Either one off keeps the txid
+// in the URL as before.
+export function opaqueTxLinks(config: TxLinkConfig): boolean {
+  return FeatureFlags.walletOpaqueTxIds && isWalletFeatureEnabled(config, 'opaqueHistoryIds');
+}
+
+// The id of the page /wallet/tx/<id> of a transaction, or undefined for one that opens no page. With opaque links only
+// a well-formed historyId opens a page: an entry without one (an older wallet-api answer) is shown without a link, so
+// no URL and no history state of this browser ever holds its txid. Without opaque links it is the txid, as before.
+export function txPageId(entry: { txid?: string; historyId?: string }, opaque: boolean): string | undefined {
+  if (opaque) return isHistoryId(entry.historyId) ? entry.historyId : undefined;
+  return entry.txid || undefined;
 }
 
 // Static hint for the address field. wallet-api is the authority on whether a destination is payable.
@@ -152,23 +270,36 @@ export const HISTORY_TITLES: Record<PasskeyBitcoinHistoryRow['direction'], strin
   self: 'Sent to yourself',
 };
 
+// What the history list reads of a row: its direction, the date of its time, its amount and whether it is confirmed;
+// the txid and the history id only to open the row, which the offline view does not offer (its display copy keeps
+// neither).
+export type ShownHistoryRow = Pick<PasskeyBitcoinHistoryRow, 'confirmed' | 'time' | 'netAmount' | 'direction'> & {
+  txid?: string;
+  historyId?: string;
+  // The sale of a transaction the wallet sent for a DFX sale: its currency and quoted proceeds, as the row shows them.
+  sale?: Pick<PasskeySale, 'currency' | 'amount'>;
+};
+
 // wallet-api returns the history already merged and capped; this only maps rows to the list layout.
-// wallet-api names no fiat value per row, so the app shows none rather than pricing the row itself.
-export function historyItems(
-  rows: PasskeyBitcoinHistoryRow[],
-  translate: (key: string) => string,
-  locale: string,
-): PasskeyTx[] {
-  return rows.map((row) => ({
-    txid: row.txid,
-    type: row.direction === 'incoming' ? 'receive' : 'send',
-    title: translate(HISTORY_TITLES[row.direction]),
-    // Without a block time there is no date to show; a pending row says "Unconfirmed" through its pending label.
-    date: typeof row.time === 'number' ? new Date(row.time * 1000).toLocaleDateString(locale) : '',
-    amount: formatSignedBtc(row.netAmount),
-    direction: row.direction === 'incoming' ? 'in' : 'out',
-    fiatValue: '',
-    pending: !row.confirmed,
-    pendingLabel: 'Unconfirmed',
-  }));
+// wallet-api names no fiat value per row, so the app shows none rather than pricing the row itself. A transaction of a
+// sale is a row of a sale (passkey-sale.ts): «Sold», with the proceeds DFX quoted, waiting for its confirmation.
+export function historyItems(rows: ShownHistoryRow[], translate: (key: string) => string, locale: string): PasskeyTx[] {
+  return rows.map((row) => {
+    const sale = row.direction === 'outgoing' ? row.sale : undefined;
+    return {
+      txid: row.txid,
+      historyId: row.historyId,
+      type: sale ? 'sell' : row.direction === 'incoming' ? 'receive' : 'send',
+      title: translate(sale ? SALE_ROW_TITLE : HISTORY_TITLES[row.direction]),
+      // Without a block time there is no date to show; a pending row says "Unconfirmed" through its pending label.
+      date: typeof row.time === 'number' ? new Date(row.time * 1000).toLocaleDateString(locale) : '',
+      amount: formatSignedBtc(row.netAmount),
+      direction: row.direction === 'incoming' ? 'in' : 'out',
+      fiatValue: sale ? saleProceedsText(sale) : '',
+      pending: !row.confirmed,
+      pendingLabel: sale ? SALE_UNCONFIRMED : 'Unconfirmed',
+      // Every row of the Bitcoin history is a transaction of the wallet on the blockchain.
+      onchain: true,
+    };
+  });
 }

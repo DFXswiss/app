@@ -1,0 +1,109 @@
+/**
+ * The password of a password wallet belongs to that wallet in the browser's password manager, against the real
+ * wallet-api (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): the real frontend, wallet-api in DEV with
+ * its own Postgres, and the Chromium virtual authenticator without PRF (fixtures/passkey-wallet.ts, `prf: false`), so
+ * the app opens the wallet as a password account.
+ *
+ * Chrome saves a password together with the username field next to it. Without one it guessed, and offered to update
+ * an unrelated saved login of this origin (the address of a command-line login) with the wallet password. The visitor
+ * sets the password, signs out and unlocks the wallet again; both steps carry the same read-only username field
+ * "DFX Wallet <wallet-api account>" before the password field, hidden from the eye but present in the page.
+ *
+ * The case runs on the DEV build of the app (scripts/build.sh dev, test.json) on http://localhost:3003 against
+ * wallet-api in DEV, as passkey-password-once.spec.ts does (fixtures/further-wallets.ts): only wallet-api's `dev`
+ * environment has `passwordWallet` on.
+ *
+ * Owns no route: the password steps belong to the /wallet login, whose routes auth.spec.ts claims
+ * (registry/auth-account.ts).
+ *
+ * What the test plants: nothing. wallet-api's tables are read only, for the account the passkey registered.
+ */
+
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { FURTHER_WALLETS_BROWSER_ARGS, FURTHER_WALLETS_ENV as ENV } from './fixtures/further-wallets';
+import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './fixtures/hosted-wallet';
+import { expectDesk, installPrfAuthenticator, openSettingsGroup } from './fixtures/passkey-wallet';
+import { setPriceMockMode, setWalletApiReachable, waitFor, walletAccountOfCredential } from './fixtures/wallet-api';
+
+// The DEV build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge.
+test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
+
+/** The username field of the password step: what the password manager saves the password under. */
+async function expectUsername(page: Page, value: string): Promise<void> {
+  const usernames = page.locator('input[autocomplete="username"]');
+  await expect(usernames).toHaveCount(1);
+  const username = usernames.first();
+  await expect(username).toHaveValue(value);
+  await expect(username).toHaveAttribute('type', 'text');
+  await expect(username).toHaveAttribute('readonly', '');
+  // In the page for the password manager, not for the eye: a field with display:none is skipped by some managers.
+  expect(await username.evaluate((field) => getComputedStyle(field).display)).not.toBe('none');
+  const box = await username.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.width).toBeLessThanOrEqual(1);
+  expect(box!.height).toBeLessThanOrEqual(1);
+  await expect(username).toHaveAttribute('aria-hidden', 'true');
+  await expect(username).toHaveAttribute('tabindex', '-1');
+  // It comes before the password field, where a password manager looks for the username.
+  const precedes = await username.evaluate((field) => {
+    const password = document.querySelector('input[type="password"]');
+    return password !== null && Boolean(field.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  expect(precedes).toBe(true);
+}
+
+test.describe('Passkey wallet: the password belongs to this wallet in the password manager', () => {
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, ENV);
+    await setPriceMockMode('ok');
+  });
+
+  test('the set and the unlock step name the same wallet account as username', async ({ page }) => {
+    test.setTimeout(300_000);
+    const password = `E2E password ${Date.now()}`;
+
+    await allowHostedNames(page);
+    const device = await installPrfAuthenticator(page, { prf: false });
+    const origin = await ensureLocalBuildPage(ENV);
+    await openWalletAt(page, origin);
+
+    // A new wallet with a passkey without PRF: the password step follows.
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await page.getByLabel('Wallet name').fill('E2E password manager');
+    await page.getByRole('button', { name: 'Create wallet' }).click();
+    await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
+
+    const credentialId = await device.onlyCredentialId();
+    const account = await waitFor(
+      'wallet-api in DEV to store the passkey',
+      () => walletAccountOfCredential(credentialId, ENV),
+      (row) => row !== undefined,
+    );
+    const username = `DFX Wallet ${account!.wallet_account_id}`;
+    await expectUsername(page, username);
+    await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('autocomplete', 'new-password');
+
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByLabel('Confirm password').fill(password);
+    await page.getByRole('checkbox').uncheck();
+    await page.getByRole('button', { name: 'Set password' }).click();
+    await expectDesk(page);
+
+    // Sign out and in again: this device kept no key, so the unlock step asks for the password of the same wallet.
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30_000 });
+    await expectUsername(page, username);
+    await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('autocomplete', 'current-password');
+
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Unlock' }).click();
+    await expectDesk(page);
+  });
+});

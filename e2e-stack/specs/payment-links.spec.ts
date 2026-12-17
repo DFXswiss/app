@@ -10,8 +10,9 @@
  * SQL factory instead.
  */
 
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { ethers } from 'ethers';
+import { testSwitch } from './fixtures/feature-switches';
 import { emitWalletEvent, injectWallet, type WalletAnswer } from './fixtures/injected-wallet';
 import {
   apiDelete,
@@ -33,6 +34,8 @@ import {
   trackRow,
   waitForRow,
 } from './fixtures';
+
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 // ---------------------------------------------------------------------------
 // Types & helpers
@@ -140,9 +143,58 @@ async function recordForeignRequests(page: Page): Promise<string[]> {
   return seen;
 }
 
+/**
+ * The long polls of a pending payment: the API holds each up to 60 s until the payment changes
+ * (`/lnurlp/wait/` of src/contexts/payment-link.context.tsx, `paymentLink/payment/wait` of
+ * src/contexts/payment-link-pos.context.tsx), and the app asks again at once. While a payment is
+ * pending one of them is always open, so `networkidle` never comes before the API ends it.
+ */
+const LONG_POLLS = ['/lnurlp/wait/', '/paymentLink/payment/wait'];
+
+interface PageRequests {
+  open: Set<Request>;
+  /** When the last of these requests started or ended. */
+  lastChange: number;
+}
+
+const pageRequests = new WeakMap<Page, PageRequests>();
+
+/** Follows the requests of the page from its first one on, apart from the long polls. */
+function trackRequests(page: Page): void {
+  const requests: PageRequests = { open: new Set(), lastChange: Date.now() };
+  const isLongPoll = (request: Request) => LONG_POLLS.some((path) => request.url().includes(path));
+  page.on('request', (request) => {
+    if (isLongPoll(request)) return;
+    requests.open.add(request);
+    requests.lastChange = Date.now();
+  });
+  const settle = (request: Request) => {
+    if (requests.open.delete(request)) requests.lastChange = Date.now();
+  };
+  page.on('requestfinished', settle);
+  page.on('requestfailed', settle);
+  pageRequests.set(page, requests);
+}
+
+test.beforeEach(({ page }) => trackRequests(page));
+
+/**
+ * `networkidle` without the long polls: the page has loaded, and for 500 ms no other request was
+ * open, started or ended. A page this file did not track waits for `networkidle` itself.
+ */
+async function waitForNetworkQuiet(page: Page): Promise<void> {
+  const requests = pageRequests.get(page);
+  if (!requests) return page.waitForLoadState('networkidle');
+
+  await page.waitForLoadState('load');
+  while (requests.open.size > 0 || Date.now() - requests.lastChange < 500) {
+    await page.waitForTimeout(100);
+  }
+}
+
 /** Wait until the app has left a loading spinner (best-effort) and pathname is stable. */
 async function waitForPublicPath(page: Page, expectedPath: string, timeout = 20000): Promise<void> {
-  await page.waitForLoadState('networkidle');
+  await waitForNetworkQuiet(page);
   const spinner = page.locator('[role="status"], .animate-spin').first();
   if ((await spinner.count()) > 0) {
     await spinner.waitFor({ state: 'detached', timeout: 15000 }).catch(() => {
@@ -334,6 +386,8 @@ interface InAppWallet {
   chainId: string;
   /** the wallet's account (default PAYER, which the stand-in funds) */
   account?: string;
+  /** what eth_requestAccounts answers instead of the account (a request the wallet is still processing) */
+  accountAnswer?: () => WalletAnswer;
   /** what eth_sendTransaction answers, also later (a wallet dialog the visitor leaves open) */
   sendAnswer: () => WalletAnswer | Promise<WalletAnswer>;
   /** the transactions the page asked the wallet to send */
@@ -348,8 +402,9 @@ interface InAppWallet {
 async function injectInAppWallet(page: Page, wallet: InAppWallet): Promise<void> {
   await injectWallet(page, (method, params) => {
     switch (method) {
-      case 'eth_accounts':
       case 'eth_requestAccounts':
+        return wallet.accountAnswer?.() ?? { result: [wallet.account ?? PAYER] };
+      case 'eth_accounts':
         return { result: [wallet.account ?? PAYER] };
       case 'eth_chainId':
         return { result: wallet.chainId };
@@ -772,6 +827,59 @@ test.describe('Payment links: EVM payment to the own address of the quote', () =
       expect(wallet.sent).toHaveLength(1);
     });
 
+    // A wallet rejects a second request while an earlier one is still open in it, with English text only: the page shows
+    // the hint to confirm or close that request instead of the wallet's text.
+    const PENDING_HINT = 'Please confirm or close the pending request in your wallet.';
+
+    test('shows the pending-request hint when the wallet is still processing the account request, without Pay', async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      const wallet: InAppWallet = {
+        chainId: '0x1',
+        sent: [],
+        accountAnswer: () => ({ error: { code: -32603, message: 'Already processing unlock. Please wait.' } }),
+        sendAnswer: () => ({ result: SENT_TX_HASH }),
+      };
+      const checks: string[] = [];
+      page.on('request', (request) => {
+        if (request.url().includes('/v1/lnurlp/wallet/')) checks.push(request.url());
+      });
+      await openPayPage(page, 'pl-inapp-pending-account', wallet, false);
+
+      await expect(page.getByText(PENDING_HINT, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText('Already processing unlock. Please wait.')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Pay', exact: true })).toHaveCount(0);
+      // without an account the page asks the API nothing for the wallet
+      expect(checks).toHaveLength(0);
+      expect(wallet.sent).toHaveLength(0);
+    });
+
+    test('shows the pending-request hint of a tap with Pay while the wallet is still processing a transfer', async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      const wallet: InAppWallet = {
+        chainId: '0x1',
+        sent: [],
+        sendAnswer: () => ({
+          error: { code: -32603, message: 'Already processing eth_sendTransaction. Please wait.' },
+        }),
+      };
+      const link = await openPayPage(page, 'pl-inapp-pending-send', wallet);
+      const pay = page.getByRole('button', { name: 'Pay', exact: true });
+
+      await pay.click();
+
+      await expect(page.getByText(PENDING_HINT, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText('Already processing eth_sendTransaction. Please wait.')).toHaveCount(0);
+      // nothing was sent: Pay stays for the next tap, and nothing is reported or held
+      await expect(pay).toBeEnabled();
+      expect(wallet.sent).toHaveLength(1);
+      expect(await heldReport(page)).toBeNull();
+      expect(await walletReportsOfPayment(link.paymentId)).toBe(0);
+    });
+
     test('shows that a wallet without funds cannot pay, and offers Pay once the wallet switches to a funded account', async ({
       page,
     }) => {
@@ -1062,19 +1170,120 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(createPlBtn).toBeHidden();
   });
 
+  test('/routes: Download QR code names the file after the account and the external ID, every space replaced', async ({
+    page,
+  }) => {
+    const user = await createUser({ tag: 'pl-routes-qr', language: 'EN', kycLevel: 30, completePersonalData: true });
+    // an external ID with several spaces and capitals; the suffix keeps it apart from earlier runs
+    const suffix = Date.now().toString(36);
+    const pl = await createPaymentLink(user.jwt, {
+      tag: 'pl-routes-qr',
+      label: 'e2e-routes-qr-label',
+      externalId: `E2E Shop Till ${suffix}`,
+    });
+    await waitForRow(`SELECT id FROM payment_link WHERE id = $1`, [pl.paymentLinkId]);
+    const { accountId } = await apiGet<{ accountId: number }>('user', { jwt: user.jwt, version: 'v2' });
+
+    await openScreen(page, '/routes', user.jwt);
+    await page.getByText('e2e-routes-qr-label', { exact: true }).click();
+
+    const download = page.waitForEvent('download');
+    await page.getByText('Download QR code', { exact: true }).click();
+    const filename = (await download).suggestedFilename();
+
+    // `<account>_<external ID>` in lower case with every space replaced; the browser may add the extension
+    expect(filename.replace(/\.png$/, '')).toBe(`${accountId}_e2e_shop_till_${suffix}`);
+  });
+
+  test('/routes: a refused default configuration save stays in its form with the error, the next save is stored', async ({
+    page,
+  }) => {
+    const user = await createUser({
+      tag: 'pl-routes-config',
+      language: 'EN',
+      kycLevel: 30,
+      completePersonalData: true,
+    });
+    await createPaymentLink(user.jwt, { tag: 'pl-routes-config', label: 'e2e-routes-config-label' });
+    const storedConfig = async () =>
+      (
+        await queryOne<{ paymentLinksConfig: string | null }>(
+          `SELECT "paymentLinksConfig" FROM user_data WHERE id = $1`,
+          [user.userDataId],
+        )
+      )?.paymentLinksConfig ?? null;
+    const before = await storedConfig();
+
+    await openScreen(page, '/routes', user.jwt);
+    // the row opens with its chevron, not with its text
+    await page.getByText('Default configuration', { exact: true }).locator('xpath=..').getByRole('img').click();
+    await page.getByRole('button', { name: 'Edit configuration', exact: true }).click();
+    // the payment timeout is the only number field of the form, which replaces the list while it is open
+    const timeout = page.getByRole('spinbutton');
+    await expect(timeout).toBeVisible();
+
+    // The API refuses the first save. No request the API itself refuses for a valid form is known to this test, so the
+    // answer is injected for this one request only; every other request reaches the real API
+    // (docs/test-architecture.md, reality declaration).
+    const message = 'E2E refused configuration';
+    let refused = 0;
+    await page.route('**/v1/paymentLink/config', async (route) => {
+      if (route.request().method() !== 'PUT' || refused > 0) return route.fallback();
+      refused++;
+      return route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ statusCode: 400, message, error: 'Bad Request' }),
+      });
+    });
+
+    await timeout.fill('120');
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    await expect(save).toBeEnabled({ timeout: 15000 });
+    await save.click();
+
+    // the form stays open with the typed value and the error, and nothing was stored
+    await expect(page.getByText(message, { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(timeout).toHaveValue('120');
+    expect(refused).toBe(1);
+    expect(await storedConfig()).toBe(before);
+
+    // the next save reaches the real API, closes the form and is stored
+    const stored = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === '/v1/paymentLink/config',
+    );
+    await save.click();
+    expect((await stored).ok()).toBe(true);
+    await expect(timeout).toBeHidden({ timeout: 15000 });
+    await expect(page.getByText(message, { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Default configuration', { exact: true })).toBeVisible();
+    await expect
+      .poll(async () => JSON.parse((await storedConfig()) ?? '{}').paymentTimeout, { timeout: 15000 })
+      .toBe(120);
+  });
+
   // =========================================================================
   // /pl
   // =========================================================================
 
-  test('/pl: missing params redirect to /', async ({ page }) => {
+  test('/pl: missing params follow rootLoginRedirect for a signed-out visitor', async ({ page }) => {
     await page.goto('/pl');
     await page.waitForLoadState('networkidle');
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'PaymentLinkProvider without lightning/invoice/session should replace-navigate to /',
-        timeout: 15000,
-      })
-      .toBe('/');
+    if (ROOT_LOGIN_REDIRECT) {
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: 'PaymentLinkProvider without lightning/invoice/session should lead to /login',
+          timeout: 15000,
+        })
+        .toBe('/login');
+    } else {
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: 'PaymentLinkProvider without lightning/invoice/session should replace-navigate to /',
+          timeout: 15000,
+        })
+        .toBe('/');
+    }
   });
 
   test('/pl: valid lightning param renders merchant display from a real payment link', async ({ page }) => {
@@ -1292,19 +1501,28 @@ test.describe('Payment links / routes / invoice', () => {
   // /pl/assign
   // =========================================================================
 
-  test('/pl/assign: direct visit without a pending payRequest redirects to /', async ({ page }) => {
+  test('/pl/assign: direct visit without a pending payRequest follows rootLoginRedirect', async ({ page }) => {
     // PaymentLinkAssignScreen's own guard: `useEffect(() => { if (!payRequest) navigate('/'); ... })`
     // (src/screens/payment-link-assign.screen.tsx). Visiting the route directly, with no prior
     // fetchPayRequest call having populated PaymentLinkContext, is a real, reachable case (e.g. a
     // bookmarked or hand-typed /pl/assign URL) and exercises that guard without any backend state.
     await page.goto('/pl/assign');
     await page.waitForLoadState('networkidle');
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: '/pl/assign with no payRequest in context should redirect to /',
-        timeout: 15000,
-      })
-      .toBe('/');
+    if (ROOT_LOGIN_REDIRECT) {
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: '/pl/assign with no payRequest in context should lead to /login',
+          timeout: 15000,
+        })
+        .toBe('/login');
+    } else {
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: '/pl/assign with no payRequest in context should redirect to /',
+          timeout: 15000,
+        })
+        .toBe('/');
+    }
   });
 
   // SEC-068 (DFXswiss/backend#6701): the anonymous PUT /v1/paymentLink/assign identifies the blank by the
@@ -1695,5 +1913,31 @@ test.describe('Payment links / routes / invoice', () => {
     const name = page.getByText(recipient, { exact: true });
     await expect(name).toBeVisible();
     expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
+  });
+
+  // The way back at the top left (CONTRIBUTING.md, "Navigation: the way back"): /invoice clears its URL parameters when
+  // it opens and must replace its history entry, so the first click on Back leaves the page.
+  test('/invoice: opened directly, with or without a recipient, the first Back leads to the start page', async ({
+    page,
+  }) => {
+    for (const path of ['/invoice', `/invoice?recipient=${encodeURIComponent('unknown-recipient')}`]) {
+      await page.goto(path);
+      await waitForPublicPath(page, '/invoice');
+      await page.getByRole('button', { name: 'Back' }).click();
+      await waitForPublicPath(page, '/');
+    }
+  });
+
+  // Reached from /routes by "Create Invoice", the first Back returns to /routes (with the push it stayed on /invoice).
+  test('/invoice: opened from /routes by Create Invoice, the first Back returns to /routes', async ({ page }) => {
+    const user = await createUser({ tag: 'pl-invoice-back', language: 'EN', kycLevel: 30, completePersonalData: true });
+    await createBuy(user.jwt);
+
+    await openScreen(page, '/routes', user.jwt);
+    await page.locator('button', { hasText: 'Create Invoice' }).click();
+    await waitForPublicPath(page, '/invoice');
+
+    await page.getByRole('button', { name: 'Back' }).click();
+    await waitForPublicPath(page, '/routes');
   });
 });

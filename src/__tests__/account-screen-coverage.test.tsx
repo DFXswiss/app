@@ -33,7 +33,7 @@ jest.mock('@dfx.swiss/react', () => ({
   KycStepName: { PHONE_CHANGE: 'PhoneChange', ADDRESS_CHANGE: 'AddressChange', NAME_CHANGE: 'NameChange' },
   Utils: { formatAmount: (value?: number) => `${value ?? ''}` },
   useUserContext: () => ({ ...mockUserState, changeAddress: mockChangeAddress }),
-  useAuthContext: () => ({}),
+  useAuthContext: () => ({ getAuthToken: () => undefined }),
   useSessionContext: () => mockSession,
   useApi: () => ({ call: mockCall }),
   useUser: () => ({ getRef: mockGetRef, getProfile: mockGetProfile }),
@@ -470,11 +470,12 @@ describe('layout states', () => {
 
     mockAppHandling = { canClose: true, isEmbedded: true };
     view.rerender(<AccountScreen />);
-    expect(mockLastLayoutOptions).toEqual({ title: 'DFX', backButton: false, onBack: undefined });
+    // every page keeps its way back (CONTRIBUTING.md, "Navigation: the way back"), embedded as well
+    expect(mockLastLayoutOptions).toEqual({ title: 'DFX', backButton: true, onBack: undefined });
 
     mockAppHandling = { canClose: false, isEmbedded: true };
     view.rerender(<AccountScreen />);
-    expect(mockLastLayoutOptions).toEqual({ title: 'DFX', backButton: false, onBack: undefined });
+    expect(mockLastLayoutOptions).toEqual({ title: 'DFX', backButton: true, onBack: undefined });
   });
 
   it('opens and closes the recommendation layout state', async () => {
@@ -488,7 +489,7 @@ describe('layout states', () => {
     );
 
     act(() => mockLastLayoutOptions?.onBack?.());
-    expect(mockLastLayoutOptions).toEqual(expect.objectContaining({ title: 'Account', backButton: false }));
+    expect(mockLastLayoutOptions).toEqual({ title: 'Account', backButton: true, onBack: undefined });
   });
 
   it('does not render recommendations below the required level', async () => {

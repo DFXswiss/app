@@ -25,11 +25,7 @@ it('renders the total, the test-value hint and the wallet toggles without a curr
   const settings = screen.getByRole('button', { name: 'Settings' });
   expect(settings).toHaveClass('min-h-[44px]', 'rounded-md', '[@container(max-width:359px)]:!w-11');
   expect(settings.querySelector('span')).toHaveClass('[@container(max-width:359px)]:sr-only');
-  expect(screen.getByRole('button', { name: 'Show wallet' })).toHaveClass(
-    'min-h-[48px]',
-    'mt-[20px]',
-    'font-normal',
-  );
+  expect(screen.getByRole('button', { name: 'Show wallet' })).toHaveClass('min-h-[48px]', 'mt-[20px]', 'font-normal');
   // Without a total there is nothing to call a test value.
   expect(screen.queryByTestId('passkey-test-value')).not.toBeInTheDocument();
   expect(view.container.querySelector('.animate-pulse')).toBeNull();
@@ -108,6 +104,22 @@ it('shows the portfolio chart at once on the collapsed card and says syncing ins
   expect(screen.getByText('5')).toBeInTheDocument();
 });
 
+it('offers no Show wallet when there are no details below the card', () => {
+  const props = {
+    currency: 'CHF' as const,
+    chart: <div data-testid="chart-slot" />,
+    expanded: false,
+    onExpandedChange: jest.fn(),
+    onSettings: jest.fn(),
+    onHome: jest.fn(),
+  };
+  render(<PasskeyWalletCard {...props} chartAlways collapsible={false} total={5} />);
+  expect(screen.getByTestId('chart-slot')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Total balance/ })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Show wallet' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Hide wallet' })).not.toBeInTheDocument();
+});
+
 it('navigates home only on an unmodified left click', () => {
   const onHome = jest.fn();
   render(
@@ -119,7 +131,9 @@ it('navigates home only on an unmodified left click', () => {
       onHome={onHome}
     />,
   );
-  const link = screen.getByRole('link', { name: 'DFX home' });
+  const link = screen.getByRole('link', { name: 'Wallet home' });
+  // The logo leads to the wallet's own start, never to the main app.
+  expect(link).toHaveAttribute('href', '/wallet');
   const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
   fireEvent(link, click);
   expect(click.defaultPrevented).toBe(true);
@@ -144,7 +158,9 @@ it('blocks an unmodified home click while busy but preserves modified clicks', (
       busy
     />,
   );
-  const link = screen.getByRole('link', { name: 'DFX home' });
+  const link = screen.getByRole('link', { name: 'Wallet home' });
+  // The logo leads to the wallet's own start, never to the main app.
+  expect(link).toHaveAttribute('href', '/wallet');
   const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
   fireEvent(link, click);
   expect(click.defaultPrevented).toBe(true);

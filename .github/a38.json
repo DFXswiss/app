@@ -51,8 +51,13 @@
     },
     {
       "workflow": ".github/workflows/pr.yml",
+      "job": "release-gate",
+      "reason": "GitHub-hosted run of the release gate tests (scripts/checks/release-gate.test.mjs: the gate's scripts against a stub of the GitHub API, with its mutation proof) on public runners. This public repository does not measure that work locally."
+    },
+    {
+      "workflow": ".github/workflows/pr.yml",
       "job": "build",
-      "reason": "Summary of the PR suite parts test, build-app and build-widget (passes only when all three succeeded). Not a code or test suite of its own."
+      "reason": "Summary of the PR suite parts test, build-app, build-widget and release-gate (passes only when all four succeeded). Not a code or test suite of its own."
     },
     {
       "workflow": ".github/workflows/full-stack-e2e.yml",
@@ -158,6 +163,16 @@
       "workflow": ".github/workflows/release-source-branch.yml",
       "job": "release-source",
       "reason": "Release source policy (a PR into staging must come from this repo's develop, one into main from its staging), run only for the release pull requests. External/policy gate, not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/release-gate-main.yml",
+      "job": "resolve",
+      "reason": "Release gate into main: finds the open release pull request staging -> main through the API for the job evaluate. Checks out nothing; not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/release-gate-main.yml",
+      "job": "evaluate",
+      "reason": "Release gate into main (stage 3 of the A38 test and review protocol): reads the heavy runs and the release records of the release pull request's head through the API and sets the commit statuses release gate and release gate / <item>; while the gate is pending the release pull request's own run cancels itself. Checks out nothing; not a code or test suite."
     },
     {
       "workflow": ".github/workflows/auto-release-pr.yaml",

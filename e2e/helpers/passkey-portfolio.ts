@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 
-// The pre-computed portfolio answers of wallet-api for the visual gate (switch walletPortfolio, on in loc.json):
+// The pre-computed portfolio answers of wallet-api for the visual gate (wallet-api feature portfolioHistory, on in the
+// mocked config):
 // GET wallet/portfolio, GET wallet/portfolio/history and GET wallet/assets, shaped as DFXswiss/wallet-api#87 and
 // #89 describe them. Placeholder values, not real prices: the account's 150 000 sats on regtest are worth the
 // DESK_FIAT value of the currency, marked as a test value as wallet-api does. They do not prove a real

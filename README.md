@@ -158,10 +158,11 @@ For selling or swapping, the integrator should provide the available asset balan
 
 If no credentials are provided during opening, the user will be presented with a guided tour. He will be asked to connect a wallet of his choice, which will be used to log in to DFX. The following wallets are currently supported (depending on the crypto asset the user selects).
 
-- DFX Wallet: the passkey wallet of this app (`/wallet`); in the wallet selection it is always offered on
-  dev/stg and only with `?feature=Passkey` on [app.dfx.swiss](https://app.dfx.swiss/); opening `/wallet`
-  (or one of its subpages) directly needs no flag. The passkey ceremony runs only on a host that the installed
-  `@dfx.swiss/wallet` names as its relying party: the pinned `1.0.0-beta.10` names `app.dfx.swiss`,
+- DFX Wallet: the passkey wallet of this app (`/wallet`); in the wallet selection it is offered to every visitor
+  with the switch `walletEntryPoints` (its value per environment is in `src/config/features/`); with the switch off it
+  is offered on dev/stg and only with `?feature=Passkey` on [app.dfx.swiss](https://app.dfx.swiss/); opening
+  `/wallet` (or one of its subpages) directly needs neither. The passkey ceremony runs only on a host that the installed
+  `@dfx.swiss/wallet` names as its relying party: the pinned `1.1.0-beta.2` names `app.dfx.swiss`,
   `dev-app.dfx.swiss`, `stg-app.dfx.swiss` and `localhost`; on every other host the wallet shows
   "The wallet is not available on this host."
 - Mobile apps
@@ -190,12 +191,17 @@ DFX services supports the following parameters. Note that for the React componen
 
   - E-mail (`mail`): user email; pre-fills the email field of the KYC contact step and of the email form after a purchase. The address is sent only when the user submits and confirms that form
   - Wallet (`wallet`): wallet/client identifier (name or ID), used for sign up, see [API documentation](https://github.com/DFXswiss/backend#initial-wallet-setup-optional) (optional, but recommended)
-  - Invitation (`invite`): wallet name of an invitation link; it takes the place of `wallet` at every DFX sign-in, also
-    of a `wallet` that a later link brings, is kept for later visits, launches and logouts until another invitation
+  - Invitation (`invite`): wallet name of an invitation link; it takes the place of `wallet` at the next DFX sign-in,
+    also of a `wallet` that a later link brings, is kept for later visits and launches until another invitation
     replaces it (an empty `invite` changes nothing), and makes the passkey wallet sign in to DFX as soon as it is open,
-    also over an open DFX session of another account, until the passkey wallet's own DFX sign-in has carried that
-    invitation to the server; a mail sign-in, a launch or another wallet's sign-in leaves it due (feature
-    `walletInvitation`)
+    also over an open DFX session of another account (DFX API switch for invitation links, reported as `invitation` by
+    `GET /v1/auth/invite/config`). It belongs to the browser, never to an account: every change of the DFX session ends
+    it - the sign-in that carried it (it is used once), a switch to another account or address, and a logout (SEC-275).
+    With the DFX API's switch `pendingInvite` as well, the DFX API keeps the invitation instead
+    (`POST /v1/auth/invite`): the app sends it there at once and keeps only the returned key (`localStorage`
+    `dfx.srv.inviteKey`) and the invite of the current visit in memory; the first sign-in, also a mail sign-in, sends
+    the key as `inviteKey`, the API redeems the invitation and the app deletes the key. The passkey wallet signs in for the invitation while the
+    API reports it as pending (`GET /v1/auth/invite`)
   - Referral code (`refcode`): sign-up referral code
   - Special code (`special-code`): special/promo code; a logged-in user sees the code and adds it to the account only by confirming it (the login itself does not send it)
   - KYC personal data (`account-type`, `first-name`, `last-name`, `street`, `house-number`, `zip`, `city`, `country`, `phone`, `organization-name`, `organization-street`, `organization-house-number`, `organization-zip`, `organization-city`, `organization-country`): pre-fill the KYC personal data form; `account-type` is `Personal`, `Organization` or `SoleProprietorship`, the countries are given by symbol (e.g. `CH`) or name. The data are sent only when the user submits the form

@@ -1,9 +1,31 @@
-import { Asset, Blockchain, Sell, Swap, useAuthContext, useSell, useSwap, useWalletApi } from '@dfx.swiss/react';
+import {
+  Asset,
+  AssetType,
+  Blockchain,
+  Sell,
+  Swap,
+  useAuthContext,
+  useSell,
+  useSwap,
+  useWalletApi,
+} from '@dfx.swiss/react';
 import BigNumber from 'bignumber.js';
 import { useMemo, useSyncExternalStore } from 'react';
 import { DFX_SESSION_MISMATCH, dfxLoginAddress } from '../components/home/wallet/passkey-dfx-account';
-import { PASSKEY_LOCKED, sendPasskeyPayment } from '../components/home/wallet/passkey-payment';
-import { getOpenPasskey, subscribeOpenPasskey } from '../components/home/wallet/passkey-session';
+import {
+  PASSKEY_LOCKED,
+  PASSKEY_PAYMENT_IN_FLIGHT,
+  passkeyResubmit,
+  sendPasskeyPayment,
+} from '../components/home/wallet/passkey-payment';
+import {
+  getOpenPasskey,
+  reserveSellPayment,
+  settleSellPayment,
+  subscribeOpenPasskey,
+} from '../components/home/wallet/passkey-session';
+import { saleRequest } from '../components/home/wallet/passkey-sale';
+import { loadPasskeySpendable } from '../components/home/wallet/passkey-spendable';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance, useBalanceContext } from '../contexts/balance.context';
 import { WalletType, useWalletContext } from '../contexts/wallet.context';
@@ -27,6 +49,9 @@ type SwapWithGasless = Swap & GaslessPaymentInfo;
 export interface TxHelperInterface {
   getBalances: (assets: Asset[], address: string, blockchain?: Blockchain) => Promise<AssetBalance[] | undefined>;
   sendTransaction: (tx: Sell | Swap) => Promise<string>;
+  // A passkey payment that failed after signing (submit-unknown or submit-refused) is submitted again as the same
+  // signed payment, never prepared anew (BitcoinSend's contract); it holds the wallet's payment slot meanwhile.
+  resubmitTransaction: (failure: unknown) => Promise<string>;
   // `order` names the kind of order when it matters for the wallet: the passkey wallet pays no swap.
   canSendTransaction: (order?: 'swap') => boolean;
 }
@@ -62,6 +87,9 @@ export function useTxHelper(): TxHelperInterface {
     address: string | undefined,
     blockchain?: Blockchain,
   ): Promise<AssetBalance[] | undefined> {
+    // The passkey wallet pays from its own addresses, so a form names none: its balance is what it can spend, the
+    // amount its send panel offers (passkey-spendable.ts), on its coin.
+    if (activeWallet === WalletType.PASSKEY) return passkeyBalances(assets);
     if (!activeWallet || !address || !blockchain) return getParamBalances(assets);
 
     const supportedWallets = [
@@ -89,6 +117,18 @@ export function useTxHelper(): TxHelperInterface {
 
     // no balance available for unsupported wallets
     return undefined;
+  }
+
+  async function passkeyBalances(assets: Asset[]): Promise<AssetBalance[] | undefined> {
+    const spendable = await loadPasskeySpendable();
+    if (!spendable) return undefined;
+    const amount = new BigNumber(spendable.sats).shiftedBy(-8).toNumber();
+    const balances = assets
+      .filter((asset) => (asset.blockchain as string) === spendable.blockchain && asset.type === AssetType.COIN)
+      .map((asset) => ({ asset, amount }));
+    // Assets of another chain (the app's /sell on another chain): the wallet knows no balance of them, which is no
+    // balance of 0.
+    return balances.length ? balances : undefined;
   }
 
   async function sendTransaction(tx: Sell | Swap): Promise<string> {
@@ -175,12 +215,41 @@ export function useTxHelper(): TxHelperInterface {
         if (!keys) throw new Error(PASSKEY_LOCKED);
         if (!session?.address || session.address !== dfxLoginAddress(keys)) throw new Error(DFX_SESSION_MISMATCH);
         // wallet-api prepares and submits; the device signs only after the fee check against
-        // wallet-api's current rates (see passkey-payment.ts).
-        return sendPasskeyPayment(tx.depositAddress, tx.amount, (blockchain) => walletApi.getBitcoinFees(blockchain));
+        // wallet-api's current rates (see passkey-payment.ts). The payment names the sale it pays (payout currency,
+        // quoted proceeds, payout account masked on this device), so the wallet shows it as a sale from the first second.
+        const sell = tx as Sell;
+        return sendPasskeyPayment(
+          tx.depositAddress,
+          tx.amount,
+          (blockchain) => walletApi.getBitcoinFees(blockchain),
+          saleRequest({
+            currency: sell.currency?.name,
+            estimatedAmount: sell.estimatedAmount,
+            iban: sell.beneficiary?.iban,
+          }),
+        );
       }
 
       default:
         throw new Error('Not supported yet');
+    }
+  }
+
+  async function resubmitTransaction(failure: unknown): Promise<string> {
+    const session = getOpenPasskey();
+    if (!session?.keys) throw new Error(PASSKEY_LOCKED);
+    const slot: { operation?: Promise<{ txid: string }> } = {};
+    const operation = Promise.resolve().then(() => {
+      if (!reserveSellPayment(session, slot.operation as Promise<{ txid: string }>)) {
+        throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
+      }
+      return passkeyResubmit(failure);
+    });
+    slot.operation = operation;
+    try {
+      return (await operation).txid;
+    } finally {
+      settleSellPayment(session, operation);
     }
   }
 
@@ -199,7 +268,8 @@ export function useTxHelper(): TxHelperInterface {
         // manual transfer instead of a payment that always fails.
         if (order === 'swap') return false;
         // Only an open wallet signs, and only for its own DFX session. After a reload (the DFX session
-        // survives, the key ring does not) or with a session of someone else, the screen offers the manual
+        // survives; the key ring comes back only when /wallet restores the kept session, see passkey-reload.ts)
+        // or with a session of someone else, the screen offers the manual
         // transfer instead of a payment that sendTransaction would refuse.
         const keys = passkey?.keys;
         return Boolean(keys && session?.address && session.address === dfxLoginAddress(keys));
@@ -210,7 +280,7 @@ export function useTxHelper(): TxHelperInterface {
     }
   }
   return useMemo(
-    () => ({ getBalances, sendTransaction, canSendTransaction }),
+    () => ({ getBalances, sendTransaction, resubmitTransaction, canSendTransaction }),
     [
       createTransactionMetaMask,
       createTransactionWalletConnect,

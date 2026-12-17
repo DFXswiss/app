@@ -1,23 +1,26 @@
 import { DfxContextProvider, PaymentRoutesContextProvider, SupportChatContextProvider } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import { ComponentType, Suspense, lazy, useRef, type JSX } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
+import PasskeyConfirmHost from './components/home/wallet/passkey-confirm-host';
 import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
+import { LanguageGate } from './components/language-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
 import { RealunitWorkspace } from './components/realunit/workspace';
+import RootRoute from './components/root-route';
 import { AppHandlingContextProvider, AppParams, CloseMessageData } from './contexts/app-handling.context';
 import { BalanceContextProvider } from './contexts/balance.context';
 import { OrderUIContextProvider } from './contexts/order-ui.context';
 import PaymentLinkPosContext from './contexts/payment-link-pos.context';
 import { PaymentLinkProvider } from './contexts/payment-link.context';
 import { RealunitContextProvider } from './contexts/realunit.context';
+import { SessionUserProvider } from './contexts/session-user.context';
 import { SettingsContextProvider } from './contexts/settings.context';
 import { WalletContextProvider } from './contexts/wallet.context';
 import { WindowContextProvider } from './contexts/window.context';
-import ComplianceUserScreen from './screens/compliance-user.screen';
 import ErrorScreen from './screens/error.screen';
 import HomeScreen from './screens/home.screen';
 import { setupLanguages } from './translations';
@@ -69,6 +72,7 @@ const BlockchainTransactionScreen = lazyScreen(() => import('./screens/blockchai
 const EditMailScreen = lazyScreen(() => import('./screens/edit-mail.screen'));
 const SafeScreen = lazyScreen(() => import('./screens/safe.screen'));
 const ComplianceScreen = lazyScreen(() => import('./screens/compliance.screen'));
+const ComplianceUserScreen = lazyScreen(() => import('./screens/compliance-user.screen'));
 const ComplianceBankTxScreen = lazyScreen(() => import('./screens/compliance-bank-tx.screen'));
 const ComplianceBankTxUnassignedScreen = lazyScreen(() => import('./screens/compliance-bank-tx-unassigned.screen'));
 const ComplianceBankTxRecallScreen = lazyScreen(() => import('./screens/compliance-bank-tx-recall.screen'));
@@ -119,6 +123,7 @@ const RealunitReferralScreen = lazyScreen(() => import('./screens/realunit-refer
 const RealunitPromoScreen = lazyScreen(() => import('./screens/realunit-promo.screen'));
 const RealunitReferralDetailScreen = lazyScreen(() => import('./screens/realunit-referral-detail.screen'));
 const PersonalIbanScreen = lazyScreen(() => import('./screens/personal-iban.screen'));
+const FiatBalanceScreen = lazyScreen(() => import('./screens/fiat-balance.screen'));
 const BuyCryptoUpdateScreen = lazyScreen(() => import('./screens/buy-crypto-update.screen'));
 const DashboardScreen = lazyScreen(() => import('./screens/dashboard.screen'));
 const DashboardFinancialScreen = lazyScreen(() => import('./screens/dashboard-financial.screen'));
@@ -141,7 +146,9 @@ const DashboardFinancialKundengelderLinesScreen = lazyScreen(() =>
 const SitemapScreen = lazyScreen(() => import('./screens/sitemap.screen'));
 const PartnerOnboardingFeeScreen = lazyScreen(() => import('./screens/partner-onboarding-fee.screen'));
 const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen'));
+const HardwareKeyAddScreen = lazyScreen(() => import('./screens/hardware-key-add.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
+const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
 
 setupLanguages();
 
@@ -161,7 +168,7 @@ export const Routes = [
     children: [
       {
         index: true,
-        element: <HomeScreen />,
+        element: <RootRoute />,
       },
       {
         path: 'account',
@@ -226,6 +233,19 @@ export const Routes = [
         // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
         path: 'wallet/tx/:txid',
         element: <HomeScreen />,
+      },
+      {
+        // Ledger, Trezor and BitBox02 accounts of the wallet (switch hardwareWallets).
+        path: 'wallet/hardware',
+        loader: () => featureRoute('hardwareWallets'),
+        element: withSuspense(<HardwareWalletScreen />),
+      },
+      {
+        // Orders of the EUR and CHF balances of the passkey wallet (WALLET_FIAT_BALANCE), a wallet page with its own
+        // screen. The app has no switch for it: the DFX API decides with its own switch and refuses its fiat balance
+        // routes while that is off, which the page shows as not available.
+        path: 'wallet/fiat-balance',
+        element: withSuspense(<FiatBalanceScreen />),
       },
       {
         path: 'connect',
@@ -571,14 +591,23 @@ export const Routes = [
         element: withSuspense(<PartnerOnboardingFeeScreen />),
       },
       {
+        // staff sign-in with a YubiKey; whether the proof is required decides the API's switch hardwareKeyLogin
         path: 'hardware-key',
+        // its element is HardwareKeyScreen, not HardwareKeyGate, so React never reuses another route's gate here
         element: withSuspense(<HardwareKeyScreen />),
       },
       {
+        // a further YubiKey (a replacement after a lost one, a second key), with the pending session of the first factor
+        // as well: no gate, the page asks for no proof
+        path: 'hardware-key/add',
+        element: withSuspense(<HardwareKeyAddScreen />),
+      },
+      {
         path: 'admin/hardware-keys',
-        // the API's hardware-key administration needs a proven session even while the proof is not enforced yet
+        // the API's hardware-key administration needs a proven session even while the proof is not enforced yet; the
+        // key gives the gate its own identity, so React does not reuse the open gate of the route before (sitemap)
         element: withSuspense(
-          <HardwareKeyGate proofFor={['Admin', 'SuperAdmin']}>
+          <HardwareKeyGate key="admin-hardware-keys" proofFor={['Admin']}>
             <AdminHardwareKeysScreen />
           </HardwareKeyGate>,
         ),
@@ -798,29 +827,39 @@ function App({ routerFactory, params }: AppProps) {
   }
 
   return (
-    <WindowContextProvider>
+    <LanguageGate fallback={<SuspenseFallback />}>
+      <WindowContextProvider>
       <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
-        <BalanceContextProvider>
-          <OrderUIContextProvider>
-            <AppHandlingContextProvider
-              isWidget={params != null}
-              service={params?.service}
-              closeCallback={params?.onClose}
-              params={params}
-              router={router}
-            >
-              <SettingsContextProvider>
-                <WalletContextProvider router={router}>
-                  <DeletedAddressGate router={router}>
-                    <RouterProvider router={router} />
-                  </DeletedAddressGate>
-                </WalletContextProvider>
-              </SettingsContextProvider>
-            </AppHandlingContextProvider>
-          </OrderUIContextProvider>
-        </BalanceContextProvider>
+        <SessionUserProvider>
+          <BalanceContextProvider>
+            <OrderUIContextProvider>
+              <AppHandlingContextProvider
+                isWidget={params != null}
+                service={params?.service}
+                closeCallback={params?.onClose}
+                params={params}
+                router={router}
+              >
+                <SettingsContextProvider>
+                  <WalletContextProvider router={router}>
+                    <DeletedAddressGate router={router}>
+                      {/* React Router 7 wraps every navigation in startTransition by default, which keeps the
+                        previous screen visible while a lazy screen loads instead of showing its spinner;
+                        false keeps the behaviour of version 6. */}
+                      <RouterProvider router={router} useTransitions={false} />
+                    </DeletedAddressGate>
+                    {/* The password prompt of an e-mail wallet's payment confirmation, once for every screen that pays
+                      with the open wallet (the wallet and /sell); it shows only while the gate asks. */}
+                    <PasskeyConfirmHost />
+                  </WalletContextProvider>
+                </SettingsContextProvider>
+              </AppHandlingContextProvider>
+            </OrderUIContextProvider>
+          </BalanceContextProvider>
+        </SessionUserProvider>
       </DfxContextProvider>
-    </WindowContextProvider>
+      </WindowContextProvider>
+    </LanguageGate>
   );
 }
 
@@ -835,8 +874,9 @@ function withSuspense(WrappedComponent: JSX.Element): JSX.Element {
   return <Suspense fallback={<SuspenseFallback />}>{WrappedComponent}</Suspense>;
 }
 
-// A staff screen: it opens only after the hardware-key proof of a staff session (docs/hardware-key-login.md of
-// the API). Customer sessions pass straight through to the screen and its own role guard.
+// A staff screen behind HardwareKeyGate (its header says when the proof, the status request or the session-expired
+// step comes first; docs/hardware-key-login.md of the API). Customer sessions pass straight through to the screen and
+// its own role guard.
 function withHardwareKey(WrappedComponent: JSX.Element): JSX.Element {
   return withSuspense(<HardwareKeyGate>{WrappedComponent}</HardwareKeyGate>);
 }

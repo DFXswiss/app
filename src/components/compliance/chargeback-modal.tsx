@@ -183,8 +183,14 @@ export function ChargebackModal({
   if (!isOpen) return <></>;
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} variant="dialog">
-      <div className="bg-white rounded-lg shadow-sm p-6 max-w-lg mx-auto w-full">
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      variant="dialog"
+      maxWidthClass="max-w-lg"
+      label={translate('screens/payment', 'Transaction refund')}
+    >
+      <div className="px-6 pb-6">
         <h2 className="text-lg font-semibold text-dfxBlue-800 mb-4 text-left">
           {translate('screens/payment', 'Transaction refund')}
         </h2>
@@ -196,12 +202,6 @@ export function ChargebackModal({
         ) : !refundData ? (
           <StyledVerticalStack gap={4} full>
             {error && <ErrorHint message={error} />}
-            <StyledButton
-              label={translate('general/actions', 'Close')}
-              onClick={handleClose}
-              width={StyledButtonWidth.FULL}
-              color={StyledButtonColor.STURDY_WHITE}
-            />
           </StyledVerticalStack>
         ) : (
           <StyledVerticalStack gap={4} full>

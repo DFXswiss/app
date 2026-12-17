@@ -78,27 +78,32 @@ binds in this repository; a change of the rule comes into this section through a
 
 - Development, deployment and switching a feature on are separate steps.
 - A new feature is defined explicitly in the versioned feature configuration files below: on for Develop, off for
-  Staging and Production. A missing configuration is not allowed. Staging and Production have the same feature
-  configuration; they differ only for a while during an explicitly ordered release, to test the coming change on
-  Staging.
+  Staging and Production. A missing configuration is not allowed. Staging and Production have identical feature
+  switches; a difference is a bug (see [Staging and Production have identical feature
+  switches](#staging-and-production-have-identical-feature-switches), which also gives the interpretation: at every
+  commit of every branch).
 - A feature can be merged and deployed safely while it is off, and existing behaviour does not change by accident.
 - Every change goes from its feature branch into `develop`, then into `staging`, then into `main`. `develop` deploys
-  only Develop, `staging` deploys only Staging, and `main` is Production. Every deployment runs automatically after the
-  merge, with no manual step and no manual approval between the merge and the rollout.
+  only Develop, `staging` deploys only Staging, and `main` is the branch of Production. Today Develop and Staging
+  deploy automatically after the merge, with no manual step and no approval between the merge and the rollout.
+  Planned: a two-key gate for all environments, Develop and Staging included (owner decision 2026-12-12). Production is rolled out only after two valid approvals from whitelisted keys (owner decision 2026-12-14); a merge into `main` is
+  not the production rollout (see [Production rollout](#production-rollout)).
 - The release pull requests `develop` -> `staging` and `staging` -> `main` come only from the release automation of
   this repository. No person and no agent opens one by hand (no `gh pr create`, no `github.create_pull_request`, no
   pull request opened on the GitHub page).
 - An agent develops and tests locally, merges into `develop` and tests the feature on Develop, then merges the release
   pull request `develop` -> `staging` and tests on Staging that the feature is really off and that the existing
   functions still work. It goes to the next stage only after successful tests and then reports to a person that the
-  change is ready for Production. Only a person merges into Production.
-- Switching an existing feature on or off is a pull request of its own that changes only the feature configuration
-  files: no code, no fix, no refactoring and no unrelated configuration change. A test or a document that states the
-  value of a switch counts as part of the feature configuration, so it changes in that same pull request. An agent
-  prepares and opens it only after an explicit order of a person; it never decides on its own to switch a feature on
-  or off. An activation changes `stg.json` and `prd.json` together; it is then merged into `develop`, reaches `staging`
-  through the release pull request, is tested on Staging, and a person merges the release pull request into `main`,
-  which switches the feature on in Production.
+  change is ready for Production. Only a person merges into `main`, and Production is rolled out only after the two
+  approvals.
+- Switching an existing feature on or off is a pull request of its own that changes exactly the line of that switch in
+  the file of each environment it switches, and nothing else: no code, no fix, no refactoring, no test, no document and
+  no other configuration change (see [Switching a feature on or off is a one-line
+  change](#switching-a-feature-on-or-off-is-a-one-line-change)). An agent prepares and opens it only after an explicit order of a person;
+  it never decides on its own to switch a feature on or off. An activation changes the line of the switch in
+  `stg.json` and in `prd.json` together; it is then merged into `develop`, reaches `staging` through the release pull
+  request, is tested on Staging, and a person merges the release pull request into `main`; the feature is on in
+  Production once that commit is rolled out there after the two approvals.
 - Emergency exception: a process or a feature may be switched **off** at runtime without a pull request, through an
   operational kill switch that can only switch off, and later back to the value of its file. Whoever does so opens
   the config pull request that follows it up. Switching a feature **on** beyond its file is never possible without a
@@ -128,7 +133,7 @@ or a local merge into `staging` is not allowed. The conditions are:
 The agent merges with one explicit merge at exactly that head, never with the auto-merge switch, and then checks that
 the merge commit is on the target branch. If a condition cannot be met for a reason outside its reach, for example an
 approval only a person can give, it does not merge and reports what is missing. An agent never merges into `main`:
-`main` is Production here, and only a person merges into it, including the release pull request `staging` -> `main`
+`main` is the branch of Production here, and only a person merges into it, including the release pull request `staging` -> `main`
 (see [Releases into main](#releases-into-main)).
 
 Not settled by the rule yet: the technical enforcement through GitHub permissions and CI checks, and the test procedure
@@ -144,26 +149,122 @@ The feature switches of this app are in `src/config/features/`, one file per env
 the build chose. `scripts/build.sh` and `scripts/build-widget.sh` choose it with the environment they build for
 (`dev`, `stg`, `loc`, and `prd` for `prod`, no argument or any other argument) and pass it as `REACT_APP_FEATURE_ENV`.
 The deploy workflows, PR CI, the deploy by hand and a local `npm run build`, `build:dev` or `build:stg` build through
-these scripts. The images of the full-stack harness set `loc` themselves, except the STG and DEV builds of the hosted
-relying parties (`frontend-stg`, `frontend-dev`), which set `stg` and `dev`. Without that variable only a development run
-and Jest use `loc.json` (`npm start` and every other local start, also those against a hosted API, and Jest); every
-other build uses `prd.json`, for example an app that bundles the npm package `@dfx.swiss/services-react`.
+these scripts. Without that variable only a development run and Jest use `loc.json` (`npm start` and every other local
+start, also those against a hosted API, and Jest); every other build uses `prd.json`, for example an app that bundles
+the npm package `@dfx.swiss/services-react`.
+
+The end-to-end, visual and full-stack suites never build with the file of an environment. They build with the test
+switch set `src/config/features/test.json`, which is owned by those tests and is no environment that ships: every switch
+is on in it, so these suites test every feature, and a case that needs a feature off switches it off itself (for
+example the handbook overrides of the portfolio and of `realunitCustomerExport` below). The Playwright configurations
+(`playwright.config.ts` for the visual gate and the handbook, `playwright.local.config.ts`,
+`playwright.synpress.config.ts`) start the development server with `REACT_APP_FEATURE_ENV=test`, and the harness images
+(`e2e-stack/images/frontend/Dockerfile`, `e2e-stack/images/frontend-widget/Dockerfile`) build `frontend`,
+`frontend-widget` and the hosted STG and DEV builds (`frontend-stg`, `frontend-dev`, with the API and public URL of
+`scripts/build.sh stg` and `dev`) with it. A full-stack case that depends on a switch reads it from that set
+(`e2e-stack/specs/fixtures/feature-switches.ts`). `scripts/build.sh` and `scripts/build-widget.sh` never select it, so
+no deploy builds it. Their assertions and visual baselines describe the test switch set, so switching a feature in
+`dev.json`, `stg.json`, `prd.json` or `loc.json` changes none of them. A new switch gets its line, `true`, in `test.json`
+in the pull request that adds it, like in every other file.
 
 Every file sets every switch to `true` or `false`, and nothing else. The switches are one list,
 `FEATURE_FLAG_NAMES`, and the key set is the type `Record<Feature, boolean>` over it: a missing switch, an unknown
 switch or a value other than `true` or `false` fails the type check of the build. The same cases fail
 `src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. That test also refuses a switch
 written twice in one file and an unknown environment name, and checks that `stg.json` equals `prd.json` (`loc.json`
-is excluded). A build whose environment has no file stops. Code reads a switch only through `FeatureFlags` of
-`src/config/feature-flags.ts`, never a file directly. Secrets and connection settings (for example the API address)
-are not feature switches: they stay in the build environment. No unit test pins the value of a switch. The end-to-end
-and visual tests build with `loc.json` and test a feature in the state it has there (for example the service notice on
-`/sell` and `/swap`), so switching a feature on or off in Develop, Staging or Production changes only `dev.json`,
-`stg.json` or `prd.json`; changing `loc.json` also changes those tests, and they change in the same pull request. The
-exceptions are the full-stack cases on the STG and DEV builds: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs
-with `stg.json` and `dev.json`, and `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json`, where it needs
-`walletPortfolio` on. A pull request that changes `stg.json` or `dev.json` changes those cases with it where the
-switch matters to them.
+is excluded); the two always switch together, one line in each. It checks `test.json` like the other files and that
+every switch is on in it. A build whose environment has no file stops. Code reads a switch only through
+`FeatureFlags` of `src/config/feature-flags.ts`, never a file directly. Secrets and connection settings (for example
+the API address) are not feature switches: they stay in the build environment. No test pins the value of a switch
+(see [Switch pull requests](#switch-pull-requests)).
+
+#### Staging and Production have identical feature switches
+
+Owner decision of 2026-12-14, binding for every feature switch of this repository, in the owner's words: "die Feature
+Schalter müssen zwischen PRD und STG immer identsich sein, wenn es nicht identisch ist, ist es ein bug! bitte
+sicherstellen dass das als Regel definiert und korrekt umgesetzt ist" (the feature switches of PRD and STG must always
+be identical; a difference is a bug).
+
+- No allowlist, no test exception, no second file, no override that switches a feature on and no environment variable
+  that sets a feature switch. The emergency switch-off at runtime (Emergency exception under [Development and release
+  workflow](#development-and-release-workflow)) is no difference of the files and stays as written there: it only
+  switches off, and its follow-up configuration pull request changes `stg.json` and `prd.json` together.
+- An activation or deactivation changes the line of the switch in `stg.json` and in `prd.json` together, in one pull
+  request (see [Switching a feature on or off is a one-line change](#switching-a-feature-on-or-off-is-a-one-line-change)).
+- Enforced by the test "keeps the feature switches of Staging and Production identical" in
+  `src/__tests__/feature-flags.test.ts`. It compares the whole key set and every value of the two files, names no
+  switch (a new switch is compared without a change of the test) and fails with every differing switch and both values.
+  It runs in the job `Unit tests` of the light checks (`.github/workflows/pr.yml`): it is listed in
+  `scripts/checks/jest-fs-tests.txt`, so every reduced run of that job runs it, and every full run runs it with the
+  whole suite, also the push runs of PR CI on `develop`, `staging` and `main`. The whole suite runs as well in the job
+  `Lint and test` of the Develop and Staging deploy workflows (`dev.yml`, `stg.yml`) and in the deploy by hand (see
+  [When the PRD workflow cannot run](#when-the-prd-workflow-cannot-run)); `prd.yml` is disabled (see [Production
+  rollout](#production-rollout)).
+
+Interpretation, by the session that wrote this rule down (the owner may correct it): the rule holds for the versioned
+configuration files at every commit of every branch, so `stg.json` equals `prd.json` in every switch. The only
+difference left is one in time: for the versioned files between the deployment of `staging` and a person's merge of
+the release into `main`, for the running Production until that commit is rolled out after the two approvals (see
+[Production rollout](#production-rollout)), and for an emergency switch-off until its follow-up configuration pull
+request. A difference between `stg.json` and `prd.json` themselves is a bug and is fixed in a pull request of its own:
+because Production is live, the fix normally sets the Staging value to the Production value; where that would switch a
+feature on or off that no person ordered, or where the Production value is the mistaken one, a person decides which
+value is right.
+
+Functions that the page host or the URL flag switch on outside these files are not covered by the test; where they
+make Staging show what Production does not, that is a bug under this rule as well (see the page host under
+[The DFX feature configuration model](#the-dfx-feature-configuration-model)).
+
+#### Switching a feature on or off is a one-line change
+
+Owner order of 2026-12-14, binding for every switch of this repository:
+
+- Switching a feature on or off in an environment is a change of exactly one line of code: the line of that switch for
+  that environment in its versioned configuration file (`src/config/features/<env>.json`).
+- Nothing else changes with it: no test, fixture, contract, snapshot or document.
+- Switching the same feature in several environments together is one such line per environment and nothing more.
+- Tests check the mechanism of the switches (structure of the file, behaviour with a switch they set themselves), never
+  the shipped value of a real switch.
+- Documents, comments and examples name the switch and point to the configuration file; they do not state which
+  environment has it on or off.
+- A pull request that needs more than these lines for a switch change shows a bug, which is fixed in a pull request of
+  its own.
+
+Every unit test that depends on a switch sets it itself, so the Jest suite passes whatever the files in
+`src/config/features/` hold; `src/__tests__/feature-flags.test.ts` checks only their structure, that `stg.json` equals
+`prd.json` (an activation or deactivation is the switch line in each of the two), and how the build picks one. The
+end-to-end, visual and full-stack suites build with the test switch set `test.json`, never with the file of an
+environment (see [Feature configuration](#feature-configuration)), so their cases and visual baselines do not change
+with a switch either.
+
+#### Switch pull requests
+
+The line of a switch in the file of an environment is the only place that holds its value there. This applies to every
+per-environment switch of this repository: the feature switches in `src/config/features/` and any comparable on/off
+value per environment.
+
+- Switching a switch on or off in one environment is a pull request that changes exactly that one line and nothing
+  else. Where the workflow switches several files together (an activation changes `stg.json` and `prd.json` together,
+  because Staging equals Production), the pull request changes exactly the line of the switch in each of those files
+  and nothing else. The [Development and release workflow](#development-and-release-workflow) applies to it unchanged:
+  a pull request of its own, only on the explicit order of a person, and the emergency switch-off.
+- Tests do not copy the value of a switch per environment (no value pins). They may make any check whose result does
+  not depend on the value of a switch, for example: one file per environment, every switch in every file, only `true`
+  or `false`, an unknown or duplicate switch refused (`FEATURE_FLAG_NAMES`, `Record<Feature, boolean>`), an unknown
+  environment refused, the mapping of each environment to its file including the build fallback, and dependencies
+  between switches or files (for example `stg.json` equals `prd.json`, which switch together, one line in each). Where
+  a value must be guarded, the review guards it, not a copy in a test. A unit test sets the switch it needs itself and
+  never relies on the value `loc.json` gives Jest.
+- End-to-end, visual and full-stack tests build with the test switch set `test.json` (every switch on), never with
+  the file of an environment; a case that needs a feature off switches it off itself. A switch pull request never
+  needs to change one of them or a visual baseline.
+- Documents, READMEs, comments and `.env` examples do not state the position of a switch per environment; they name
+  the switch and refer to the file that holds its value (for the feature switches, the files in
+  `src/config/features/`). Describing what the switch does, and what each of its
+  positions does, is fine. No rule of this repository requires a statement of a position to be kept up to date.
+- A switch pull request whose checks would fail on a test, or whose screens would need a new visual baseline, shows a
+  bug: the test is first fixed in a pull request of its own, and the switch pull request stays the switch lines alone.
+  A position statement that a switch makes stale is such a bug as well and is no defect of the switch pull request.
 
 #### The DFX feature configuration model
 
@@ -184,11 +285,29 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-one runtime override, `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`, read only outside production builds, for
-the handbook and the visual gate), can only switch `walletPortfolio` off, never on.
+five runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
+switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
+`window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
+outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
+gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them; and
+`window.__dfxWalletPasskeyOnOpenOff` (`passkeyOnOpen` in `src/components/home/wallet/passkey-opening.ts`) switches
+`walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off;
+and `window.__dfxRealUnitStaffRoleAccessOff` (`realUnitStaffRoleAccessOn` in `src/config/realunit-dashboard-roles.ts`)
+switches `realUnitStaffRoleAccess` off under the same condition, so a full-stack case runs the RealUnit role as a build
+with the switch off has it.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
+- `hardwareWallets`: while it is off, `/wallet/hardware` answers 404 like an unknown path (`featureRoute` in
+  `src/App.tsx`), so neither the screen nor a device SDK loads and no wallet-api request is made, and the wallet
+  settings show no entry; `src/__tests__/app-routes.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test
+  both positions.
+- `rootLoginRedirect`: when it is off, the root shows the home screen for every visitor; it has no route, menu entry or
+  request of its own. For a visitor who is not signed in, Back on the first page of `/login`, `/login/wallet` or
+  `/connect` opens the home screen at `/`; a signed-in visitor on `/connect` goes back to the redirect target or
+  `/account`. `src/__tests__/root-route.test.tsx` tests both positions, and `src/__tests__/home-screen.test.tsx` tests
+  Back with the home-screen state.
 - `passwordWallet`: when it is off, a passkey wallet session without keys gets the old answer "This passkey did not
   unlock the wallet" without the app asking `GET /v1/wallet/seed`, a registration does not ask wallet-api for a
   password account, and no password step shows; `src/__tests__/connect-passkey.test.tsx` tests both positions. When
@@ -196,45 +315,428 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   wallet-api answers the seed read with 403 `WalletFeatureDisabled` and the app keeps the old answer as well. Point 5
   is not met for one request: `WalletApiAuth.login` of `@dfx.swiss/wallet` reads `GET /v1/wallet/seed` after every
   login with PRF output, whatever the position of this switch, and the package has no option to leave it out.
-- `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" and the sheet
-  cannot open; it has no route and no backend request of its own (the data are derived on the device), and
+- `walletBusinessHistory`: when it is off, the passkey wallet shows its Bitcoin history and transaction page and asks
+  wallet-api for none of `GET /v1/wallet/dfx-link`, `PUT /v1/wallet/dfx-link`, `GET /v1/wallet/history`,
+  `GET /v1/wallet/history/:id`, the receipt of an entry or the CoinTracking export, and asks the DFX API for no history
+  credential at the DFX login; no export button shows. The same holds while the installed
+  `@dfx.swiss/react` offers no history calls. When wallet-api has its switch `dfxHistory` off, it answers
+  `GET /v1/wallet/history` and `GET /v1/wallet/history/:id` with 403 `WalletFeatureDisabled`, and the wallet then shows
+  its Bitcoin history and transaction page. When only its switch `businessReceipts` is off, the history, the entry page
+  and the receipt and export buttons show, and a receipt or export answered with 403 `WalletFeatureDisabled` shows as
+  a failed download. `src/__tests__/passkey-business-history.test.tsx` and
+  `src/__tests__/passkey-business-detail.test.tsx` test both positions.
+- `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" (its place is
+  the group "Export", which still shows its other entries, "Export recovery phrase" and, with the merged history, the
+  CoinTracking exports) and the sheet cannot open; it has no route and no backend request of its own (the data are
+  derived on the device), and
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
-- `walletEmergencyWords`: when it is off, the passkey login card and its error card have no link "Emergency: show
-  recovery words" (M-03 part A), so neither the sentence on an unreachable wallet-api nor the words sheet of the
-  emergency export shows; it has no route and no backend request of its own (the export runs on the device), and
-  `src/__tests__/connect-passkey-emergency.test.tsx` tests both positions.
+- `walletCreateOnError`: when it is off, the error card of a failed passkey login shows only "Try again", without
+  "Create a new wallet" under it; the button opens the existing welcome step and has no route and no backend request
+  of its own, and `src/__tests__/connect-passkey.test.tsx` tests both positions.
 - `debugQuery`: when it is off, the route `/support/debug` answers 404 like an unknown path (`featureRoute` in
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
-- `walletManagement` (the wallet list and the import of addresses, extended public keys and private keys): when it is
-  off, the session builds no `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet
-  cannot open and no request goes to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
+- The staff sign-in with a YubiKey has no switch of this app: a feature that spans the API and the app has its switch
+  only in the API, and the app adapts to it (owner rule of 2026-12-15). The API's switch `hardwareKeyLogin` decides
+  whether the proof is required; the API serves its hardware-key routes (status, registration, sign-in and the
+  administration of the keys) in both positions. So the routes `/hardware-key`, `/hardware-key/add` and
+  `/admin/hardware-keys`, their menu entries ("Hardware keys" for Admin, "Staff sign-in" for a pending session, "Add a
+  further YubiKey" for a staff session) and their sitemap entries are always there, and `HardwareKeyGate` opens a
+  staff screen after the proof only while `GET /v1/auth/hardwareKey/status` answers `required` (or the role is in its
+  `proofFor`, as Admin on `/admin/hardware-keys`, whose administration the API serves only to a proven session). The
+  API mints a pending staff session (the pending account token, claim `hardwareKeyUser`) only while its switch is on;
+  every page sends such a session to `/hardware-key`, right after the sign-in as well, except `/hardware-key` itself
+  and every path below it (a page there may work with the first factor alone), and the staff sign-in opens the page
+  the session wanted after the proof (from a sign-in page the page that sent the person to sign in, else the staff
+  home of the role; never a page under `/hardware-key`) (`usePendingHardwareKeyRedirect`,
+  `src/__tests__/pending-hardware-key-redirect.hook.test.tsx`). No screen asks
+  the API for another token with a pending one (`usePendingHardwareKeySession`): neither `/connect`
+  (`POST /v1/user/change`, a custody address) nor the Safe (custody address and switch), the address choice of
+  `/account` or the swap quote (the SDK's `receiveFor` switches to the receiver address first), and the address guard
+  sends a pending session to `/connect` no more. The API answers such a switch with a pending token again. Before, such a
+  session looped between `/buy` and `/connect` on DEV.
+  The sign-in of an account with a registered YubiKey
+  offers only the confirmation (owner decision 2026-12-12); a further YubiKey (a replacement after a lost one, a second
+  key) is added on `/hardware-key/add`, which the menu offers every staff session (the pending one of the first factor
+  as well) and which the cancelled and wrong-key screens of the sign-in name for a YubiKey that is no key of this
+  account (not for a revoked or rejected one, nor for one refused as registered already; the API answers a key of
+  another account like an unknown one, so the link shows for it too and `/hardware-key/add` then says it is registered
+  already). The sign-in adds no YubiKey by itself either: through the DFX YubiKey app, a
+  plugged-in YubiKey of an account that has a key (also when its keys work only in the browser) ends on the wrong-key
+  screen. Through the DFX YubiKey app the sign-in still registers only the first YubiKey of an account without a key and
+  the account's own Pending key; in the browser it registers the first YubiKey and, for an account whose key works only
+  through the app, its YubiKey for this browser ("Add your YubiKey", owner decision 2026-12-12).
+- `walletManagement` (the wallet list and Add wallet: addresses, extended public keys, descriptors, private keys and
+  recovery words, recognised from what is pasted, typed or scanned): when it is off, the session builds no
+  `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet cannot open and no request goes
+  to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
   tests both positions of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it.
-- `walletInvitation`: while it is off, the app reads no `invite` from the URL, the widget attributes or the stored
+- The invitation flow has no switch in this repository: it follows the DFX API's service switches for invitation
+  links and pending invites (DFXswiss/backend `src/config/environments/`), which `GET /v1/auth/invite/config` reports
+  before any sign-in as `{ invitation, pendingInvite }` (`src/util/invite-switches.ts`, loaded once per page load by
+  `src/contexts/app-handling.context.tsx` before init, which waits at most `INVITE_SWITCHES_TIMEOUT_MS` for it). While
+  that answer is missing, comes too late or the request fails, both count as off and the switches delete nothing the
+  app keeps of an invitation on the device (a stored `invite`, `dfx.srv.inviteKey`, `dfx.srv.deliveredInvite`); a
+  change of the DFX session still ends it (SEC-275, below). `src/__tests__/invite-switches.test.ts` tests the unknown
+  state.
+- `invitation` off: the app reads no `invite` from the URL, the widget attributes or the stored
   parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
   `src/__tests__/app-handling-context.test.tsx` (invitation link) and `src/__tests__/safe-storage.test.ts` (launch)
-  test both positions.
+  test both positions. When it is on, an invitation belongs to the browser before the sign-in that carries it, never
+  to an account (SEC-275): the stored `invite`, the key of a pending invite and the invite of the visit (a widget's in
+  memory, without touching the host page's storage) end at every change of the DFX session after the start - the
+  sign-in that carried it (it is used once), a switch to another account or address, and a logout or the end of the
+  session. The session a launch link or widget brings itself (`session`) carried no invitation: when it opens, the
+  invite that link or widget brought stays with its key for the sign-in that carries it (the passkey wallet signs in
+  for it over that session), and only what an earlier visit left ends; without an invite of its own, it ends all of
+  it. A session that had already expired at the start counts as none: what an earlier visit stored ends at
+  once (with its stored `wallet`, `refcode` and `recommendationCode`), and what this page load's own link brought stays
+  through a failed first sign-in. A sign-in reads what it sends (`wallet`, the invite in its place, `refcode`,
+  `recommendationCode` and the key) when it is sent; one that replaces a live session (the connect flow logs out and
+  signs in at once, a mail sign-in or the passkey wallet over another account's session) carries only what this page
+  load's own link or widget brought, never what an earlier visit or the signed-in identity stored (`signInParams`,
+  `inviteKeyForSignIn`). After an expiry or a logout, a later sign-in carries none of it. These ends follow the change
+  of the session, not the switches: they also happen while the switches are unknown.
+  `src/__tests__/app-handling-invite-ends.test.tsx` tests it with `pendingInvite` in both positions,
+  `src/__tests__/connect-invite-switch.test.tsx` through the real connect flow.
+- `pendingInvite` (only together with `invitation`; DFXswiss/backend#6886):
+  when it is on, the app sends the `invite` of a link or widget at once to `POST /v1/auth/invite` and keeps only the
+  returned key in the `localStorage` key `dfx.srv.inviteKey` (a widget in memory only), never the invite; it removes
+  `dfx.srv.deliveredInvite` and a stored `invite` of `dfx.srv.queryParams` at the start and stores no `invite` there.
+  The key outlives a reload and a launch without any stored session token, but no change of the DFX session and no
+  launch over a stored token, also an expired one (SEC-275, see `invitation`); a
+  sign-in, also a mail sign-in (`POST /v1/auth/mail`), sends it as
+  `inviteKey` (one that starts while the invite of its link is still being handed to the API waits for the key; a
+  failed registration lets it go on) and the app deletes it after a successful one (after a mail link, at the next start, when the API reports
+  the invite redeemed), and the passkey wallet's invitation state is the answer of `GET /v1/auth/invite` (a redeemed,
+  expired or unknown key is deleted). When it is off, the app sends neither request, keeps the invitation as
+  `invitation` describes and removes a `dfx.srv.inviteKey` an earlier start stored (a widget leaves the host
+  page's storage alone). `src/__tests__/app-handling-context.test.tsx`, `src/__tests__/wallet-context.test.tsx`,
+  `src/__tests__/connect-mail-code.test.tsx`, `src/__tests__/connect-wrapper.test.tsx` and
+  `src/__tests__/safe-storage.test.ts` test both positions.
 - `pwaAppShell`: when it is off, a page registers no service worker and leaves the viewport as it is, and it and the
   worker that build serves remove the caches and a worker an earlier build left; see
   [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
-  `src/__tests__/app-shell-worker.test.ts` test both positions.
+  `src/__tests__/app-shell-worker.test.ts` test both positions; `e2e-stack/specs/pwa-update.spec.ts` tests in a browser
+  how a build with the switch off removes the worker of a build with it on (`e2e-stack/images/frontend-pages`).
+- `realunitCustomerExport`: when it is off, `/realunit/compliance` shows no customer export panel and sends no
+  request to `GET /v1/realunit/compliance/customers/export`; `src/__tests__/realunit-compliance-screen.test.tsx`
+  renders the screen in both positions. The API has its own switch, the process `RealUnitCustomerExport`, off in its
+  `stg` and `prd` environments: with the app switch on and that process off, the panel shows and the API refuses every
+  download with HTTP 503 `TRANSACTIONS_PAUSED`, whose message the panel shows (`e2e-stack/specs/realunit.spec.ts`
+  pauses the process on purpose). The handbook and the visual gate switch the panel off with
+  `window.__dfxHandbookCustomerExportOff`.
+- `realUnitStaffRoleAccess`: when it is off, the RealUnit dashboard admits DFX internal staff only: the RealUnit role
+  is sent away from every `/realunit` route, has no RealUnit menu entry and no section tabs, and the staff sign-in
+  sends it to the root (`/`), which follows `rootLoginRedirect`. When it is on, the RealUnit role is one of the dashboard roles
+  (`realunitDashboardRoles()` in `src/config/realunit-dashboard-roles.ts`, the one accessor every guard, menu entry,
+  tab and the staff sign-in read), but in either position the payment confirmation of a quote and the manual prize of
+  a relation stay with Admin and Compliance (`REALUNIT_PRIVILEGED_ROLES`). The API has its own service switch of the
+  same name, which admits the RealUnit role on its staff routes except confirm-payment, manual-prize and payout retry.
+  `src/__tests__/realunit-dashboard-roles.test.ts` (also the runtime override
+  `window.__dfxRealUnitStaffRoleAccessOff`), `support-staff-guard.test.tsx`, `realunit-section-nav.test.tsx`,
+  `navigation.test.tsx` and `hardware-key-screen.test.tsx` test both positions. `e2e-stack/specs/realunit.spec.ts`
+  and `e2e-stack/specs/hardware-key.spec.ts` run the position on as `test.json` holds it and switch the app off with
+  that override for the cases of the position off (routes, menu entry, detail screens and the staff sign-in); the API
+  of the harness keeps its own switch on in both, so its refusal of the RealUnit role with that switch off is covered
+  by the API's tests, not here.
+- `walletTradePages`: when it is off, the passkey wallet's Bank purchase and To bank tiles keep the earlier hand-off:
+  after the DFX sign-in they push the app's `/buy` and `/sell`, and `/wallet/buy` and `/wallet/sell` replace
+  themselves with them after their sign-in, so the wallet's own buy and sell pages show no form. Neither position has
+  a backend request of its own beyond the DFX sign-in and the forms' existing requests;
+  `src/__tests__/passkey-desk.test.tsx` tests both positions.
 - `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
-- `walletPortfolio`: when it is off, the passkey desk shows the balance chart and the wallet rows it showed before and
-  asks wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`. When the app has it on
-  and wallet-api answers 403 `WalletFeatureDisabled` (its switch `portfolioHistory` off), the desk shows the balance
-  chart as well, and without `assetList` it leaves out the asset list and keeps the wallet rows it showed before.
-  `src/__tests__/passkey-desk.test.tsx` tests
-  both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
-  keeps the balance chart that Staging and Production show; a production build ignores it.
+- `walletReload` (a reload keeps the open passkey wallet, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)):
+  when it is off, nothing is kept, `/wallet` starts no restore and loads nothing of the wallet for it, no request goes
+  to `POST /v1/wallet/session/reload-secret`, and an entry an earlier build kept is removed at the start of the app;
+  `src/__tests__/passkey-reload.test.ts` and `src/__tests__/connect-passkey.test.tsx` test both positions. When the
+  app has it on and wallet-api has its switch `sessionReloadSecret` off (for example the full-stack harness, whose
+  wallet-api runs `loc`), the secret is refused with 403 and only a password wallet is kept; a wallet whose seed comes
+  from the passkey asks for the passkey after a reload, as before. Point 5 is not met for one request: a DFX logout in
+  a browser that kept an entry still ends that session with `POST /v1/wallet/logout` while the switch is off.
+- `walletPasskeyOnOpen` (every opening of the app or the website asks for the passkey, see
+  [Reload of the passkey wallet](#reload-of-the-passkey-wallet)): when it is on, only the reload of the tab that held
+  the open wallet opens the entry `walletReload` keeps; every other load (a new, reopened or restored tab, a reopened
+  browser, the installed app started again, a link into the wallet, Back from another site) removes that entry and ends
+  its session at the start of the app unless a tab of this browser holds the wallet, opens nothing of it and shows the
+  passkey sign-in, and a page that goes into the back/forward cache locks the open wallet first. The tab keeps the time
+  of its `pagehide` in its sessionStorage for that (`dfx.wallet.reload.tab.v1`). When it is off, nothing of this runs
+  and `walletReload` behaves as described there. With `walletReload` off nothing is kept, so there is no entry to remove
+  or reopen, but a page that goes into the back/forward cache still locks the open wallet and leaves the password step
+  (`installWalletGuards` in `passkey-guard.ts` and `connect-passkey.tsx` depend only on this switch), so Back from
+  another site asks for the passkey as well. It has no route, menu entry or backend request of its own (the session it ends is ended with
+  `POST /v1/wallet/logout`, as every lock does; a sign-out wallet-api did not take is held in the page's memory and
+  sent again once the browser is online or a session opens on the page). `src/__tests__/passkey-opening.test.ts`,
+  `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-guard.test.ts` and
+  `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` runs every
+  way of opening with it on (the back/forward cache cases in `e2e-stack/specs/passkey-open-bfcache.spec.ts`), also while wallet-api cannot be reached, and a reopened tab with it off
+  (`window.__dfxWalletPasskeyOnOpenOff`). `e2e-stack/specs/passkey-reload.spec.ts`,
+  `e2e-stack/specs/passkey-reload-pages.spec.ts` and `e2e-stack/specs/passkey-load-reload-pages.spec.ts` test
+  `walletReload` with the switch on, as the test switch set has it; a step that is an opening with the switch on (a
+  load of a wallet page, a new tab, a reload whose restore got no answer) runs in both positions, the position off with
+  the same switch-off (`switchPasskeyOnOpenOff` in `e2e-stack/specs/fixtures/passkey-open.ts`).
+- `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
+  as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
+  on, Custom opens a field for a whole number of sat/vB, its hint shows wallet-api's bounds (`custom` of `GET fees`,
+  wallet-api feature `customFeeRate`), and Apply prepares again with `feeRateSatPerVb`. The app checks no bound
+  (wallet-api's 422 `FeeRateOutOfRange` and its sentence decide), and a sell keeps `normal`. Neither position has a
+  route or a request of its own; `src/__tests__/passkey-custom-fee.test.tsx` tests both positions. When the app has it
+  on and wallet-api has `customFeeRate` off, Custom shows no hint and wallet-api takes any rate from 1 to 1000.
+- `walletUltraFee` (Ultra, Fast preselected and no Slow on "Check the payment"): when it is off, the fee choice is Fast,
+  Normal and Slow with Normal preselected as before, with Custom as `walletCustomFee` says, and no warning for a high
+  fee. When it is on, the choice is Ultra, Fast (preselected), Normal and Custom. Ultra shows wallet-api's next-block
+  rate (`nextBlock` of `GET fees`, wallet-api feature `nextBlockFee`) and prepares with it as `feeRateSatPerVb`; the app
+  adds no factor of its own. While wallet-api sends no such rate (its feature off, an older wallet-api, no mempool
+  histogram yet, or the fees could not be loaded) Ultra is not shown and Fast stays preselected. A payment prepared at a
+  custom rate whose fee is more than a tenth of the amount, or whose rate is above twice the highest rate offered
+  (Ultra, else Fast) and above 10 sat/vB, shows a warning and can be confirmed only after the box "I have checked the
+  network fee and want to pay it." is ticked; it is never refused for it. Neither position has a route or a request of
+  its own; `src/__tests__/passkey-ultra-fee.test.tsx` tests both positions, and the other send panel tests run with it
+  off.
+- `walletBitcoinCancel` (Cancel payment of an unconfirmed outgoing payment, wallet-api `bitcoinCancel`): Cancel payment
+  is only on the payment's transaction page, which a tap on the payment's row in the history opens; the home screen
+  shows none in either position. When it is off, the transaction page shows no Cancel
+  payment, also for a row wallet-api answers `cancellable`, and no request goes to
+  `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`; the state wallet-api reports for a cancellation made
+  while it was on (`cancellation`, status `replaced`) is still shown. `src/__tests__/passkey-outgoing.test.tsx` and
+  `src/__tests__/passkey-cancel-payment.test.tsx` test both positions.
+- `walletSeedImport` (imported BIP39 seeds, M-03 part B, wallet-api `/v1/wallet/imported-seeds`): when it is off, the
+  session builds no `ImportedWallets` (neither after a PRF sign-in nor after the password of a password account), so
+  the passkey settings show no "Imported wallets" row, the sheet cannot open, "Block passkey" checks no imported wallet
+  and shows its sheet as before, and no request goes to wallet-api's imported-seed routes.
+  `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-imports-sheet.test.tsx` and
+  `src/__tests__/passkey-desk.test.tsx` test both positions. The full-stack specs `e2e-stack/specs/passkey-imports.spec.ts`
+  and `e2e-stack/specs/passkey-imports-password.spec.ts` (and `e2e-stack/specs/passkey-password-once.spec.ts`, which
+  also needs `walletManagement`) run with the test switch set `test.json` (see
+  [Feature configuration](#feature-configuration)) and depend on this switch. Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
+  `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds` whatever the position of this switch, and the package has
+  no option to leave it out.
+- The pre-computed portfolio of the passkey desk has no switch in this app (owner rule of 2026-12-15: a switch of a
+  feature that spans wallet-api and this app exists only in wallet-api, and the app adapts to it). It follows
+  wallet-api's feature `portfolioHistory` alone, read from `features` of `GET /v1/wallet/config`
+  (`isWalletFeatureEnabled` of `src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's
+  features). While that answer has it
+  off or names no `features`, or before it arrives, the desk shows the balance chart and the wallet rows and asks
+  wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`; a portfolio read answered with
+  403 `WalletFeatureDisabled` shows the balance chart as well, and without `assetList` the desk leaves out the asset list
+  and keeps the wallet rows. `src/__tests__/passkey-desk.test.tsx` tests both positions. The handbook override above
+  switches it off at runtime outside production builds, so the visual gate keeps the balance chart of a wallet-api with
+  the feature off; a production build ignores it.
+- `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
+  other layers such as Lightning or Spark): when it is on, the passkey wallet shows a chain icon, named and titled
+  "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the
+  title of a history row of the wallet's own blockchain transactions (every row of the Bitcoin history, and the sent,
+  received and self-transfer rows of the merged history), and beside the network line of a Bitcoin transaction page.
+  When it is off, none shows, as before. It has no route, menu entry or backend request of its own;
+  `src/__tests__/passkey-onchain-icon.test.tsx`, `src/__tests__/passkey-asset-list.test.tsx`,
+  `src/__tests__/passkey-wallet-history.test.tsx` and `src/__tests__/passkey-tx-detail.test.tsx` test both positions.
+- `walletDataCentral` (wallet data off the device, owner decision of 2026-12-12): when it is on, the names of watch-only
+  wallets come from wallet-api and go to it (`POST /v1/wallet/wallets/:id/name` right after the create and on a rename
+  in the wallets sheet, `name` of the list; wallet-api's switch `walletNames`), and the display currency is read with
+  `GET /v1/wallet/settings` and saved with `POST /v1/wallet/settings` (switch `walletSettings`); the desk shows CHF until
+  that answer. While wallet-api has `walletSettings` off (403 `WalletFeatureDisabled`) or a save fails, a choice stays in
+  the memory of the tab; while it has `walletNames` off, a new wallet is added without its name and the sheet says that
+  names are not available yet. Every wallet screen builds its client first (`wallet-client.ts`), which deletes
+  `dfx.wallet.labels.v1`, `dfx.wallet.currency` and every `<credential key>.legacy-<timestamp>` copy without uploading
+  them, and the cleanup of the earlier app's passkey entries writes no copy. When it is off, the names and the currency
+  stay on the device and that cleanup keeps its copy, as before, and no request goes to the settings route or carries a
+  name. `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-cache-legacy.test.ts`,
+  `src/__tests__/passkey-wallets-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both positions.
+- `walletOfflineView` (owner decision of 2026-12-12: offline, the wallet shows its last state with "Last synchronized
+  on"): when it is off, the desk keeps no display copy, shows no offline view and behaves as before, and a display copy
+  an earlier build kept (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`) is removed at the
+  start of the app. That key is removed unless both switches are on and a valid reload entry of the copy's account
+  exists: at the start of the app where the reload marker exists, otherwise when the wallet entry (`/wallet` and its
+  subpages) loads, before a restore could read it, so a copy left without its entry does not stay and a visitor who
+  never opens the wallet loads nothing of it. When it is on, the desk keeps the state it showed after each successful
+  load from wallet-api (in memory, and beside the reload entry of `walletReload` while that switch is on), with the
+  history list the home page shows: the merged history's rows as its list shows them (without their entry ids) while
+  that list shows (`walletBusinessHistory`), the Bitcoin rows while the Bitcoin history shows, and no history while
+  the merged history loads its first page or failed; and while
+  the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
+  sends nothing (a send page that shows a payment of the session, being submitted or with its outcome such as "The
+  payment may have been sent." and its Try again, and a trade page whose form runs or keeps a payment stay as they
+  are; while a sell payment of the session whose submission got no answer is kept, also after its page was left, the
+  sell page stays too, and so do the send pages, which lead to it with "To bank", while the browser is online; a trade
+  page keeps showing the result
+  of a payment its form ran until it is left; when the hold of a trade page's form ends while wallet-api counted as
+  unreachable and the browser is online, the desk loads the wallet again, as after its own send, so the offline view
+  ends once wallet-api answers); the offline view of a kept wallet ends when its entry becomes idle, 15 minutes after
+  the user's last activity with the open wallet before the reload (SEC-260, "Reload of the passkey wallet"; the view
+  holds no open wallet, so nothing done in it counts as activity), then
+  clears that entry's reload marker at once and removes only that entry, and it ends when another tab signs out; a
+  password wallet keeps
+  and shows its copy like a PRF wallet while "Keep the wallet unlocked on this device" is kept; without it a reload
+  needs the password step, nothing is written to the device, a copy written before goes at the next sync or sweep, and
+  no copy shows after a reload. It has no route and no backend request of its own.
+  `src/__tests__/passkey-offline.test.tsx` (the desk and the copy in memory) and `src/__tests__/passkey-reload.test.ts`
+  (the copy on the device) test both positions, `src/__tests__/connect-passkey.test.tsx` the offline view after a
+  restore, `src/__tests__/passkey-guard.test.ts` and `src/__tests__/passkey-lock.test.ts` its lock, and
+  `e2e-stack/specs/passkey-offline.spec.ts`, `e2e-stack/specs/passkey-offline-read-only.spec.ts`,
+  `e2e-stack/specs/passkey-offline-kept.spec.ts`, `e2e-stack/specs/passkey-offline-password.spec.ts` and
+  `e2e-stack/specs/passkey-reload.spec.ts` test it switched on.
+- `walletOpaqueTxIds` (opaque transaction links): only while it is on and wallet-api's `GET /v1/wallet/config` answers
+  `features.opaqueHistoryIds: true` does a transaction open as `/wallet/tx/<historyId>`, wallet-api's opaque id of its
+  history entry (`h-` and 22 base64url characters), from the history (also the rows of payments wallet-api still sends
+  or could not send) and the transaction page,
+  which then finds its row only by that id. A row or payment without a `historyId` is shown without a page link, so its
+  transaction page with Cancel payment is not reachable from it and no URL holds its txid; the cancel request itself still names the
+  txid to wallet-api, as its route asks. A `/wallet/tx/<txid>` link opens no transaction page: the wallet home
+  replaces it in the browser history. The page still shows the txid and links it to the block explorer. When either
+  switch is off, a transaction opens as `/wallet/tx/<txid>` as before. While the merged history is shown
+  (`walletBusinessHistory` and wallet-api's `dfxHistory` on) a history row opens the merged entry under its opaque id,
+  while a tap on the row of a payment wallet-api still sends or could not send opens the payment's Bitcoin page (with
+  Cancel payment) under the same id; the tab forgets that tap once the page is left, and the history row of a payment
+  wallet-api no longer lists as such (confirmed or cancelled) opens its merged entry. It has
+  no route, menu entry or backend request of its own (it reads the config the wallet reads anyway);
+  `src/__tests__/passkey-bitcoin.test.ts`, `src/__tests__/passkey-desk.test.tsx`,
+  `src/__tests__/passkey-tx-detail.test.tsx` and `src/__tests__/connect-passkey.test.tsx` test both positions. The full
+  stack runs it on the DEV build against wallet-api in DEV (`e2e-stack/specs/passkey-tx-links.spec.ts`,
+  `e2e-stack/specs/passkey-cancel.spec.ts`); the cases read the switches from the test switch set
+  `src/config/features/test.json` that the DEV build uses and follow them, with the merged history or the Bitcoin history, whichever the build shows.
+  The history the build does not show under opaque links is a limit of the harness, covered by the unit tests only.
+- `walletFiatValues` (values in the display currency in the send flow, from wallet-api's feature `fiatValues`): when it
+  is off, the send page shows the amount step, "Check the payment" and "Payment sent" in BTC or sats only (the unit of
+  `walletBtcAmount`), as before, sends no request to `GET /v1/wallet/prices/btc/value`, and the review keeps no `fiat`
+  of the prepare answer; `src/__tests__/passkey-fiat-value.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test
+  both positions. When the app has it on and wallet-api has `fiatValues` off, the value route answers 403 and prepare
+  sends no `fiat`, so nothing is shown.
+- `walletBtcAmount`: when it is off, the amount step of the passkey wallet send flow takes sats only, as before, and
+  review and result show sats. When it is on, the amount field has a unit button BTC / sats (BTC first) and review and
+  result show the unit the user chose. Either way the app sends wallet-api only the whole sats (or `max`), so the
+  switch has no route, menu entry or backend request of its own; `src/__tests__/passkey-send-amount-unit.test.tsx`
+  tests both positions, and `src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`
+  run with it off.
+- `walletFiatAmount` (only together with `walletBtcAmount` and `walletFiatValues`): when it is on, the unit button of
+  the amount step also offers CHF, EUR and USD (the display currency first, each only once wallet-api's value route
+  answered its price of one bitcoin). A fiat amount shows the BTC it sends, is turned into whole sats once at Continue,
+  and review, a change of the fee and Try again keep those sats. The amount step also refuses more than the balance in
+  every unit. When it is off, the unit button switches BTC and sats only and the amount step asks for no price, as
+  before; `src/__tests__/passkey-fiat-amount.test.tsx` tests both positions, and
+  `src/__tests__/passkey-send-amount-unit.test.tsx` and `src/__tests__/passkey-fiat-value.test.tsx` run with it off.
+- `languageFromAccount` (the language of the app comes from the DFX account, owner decision of 2026-12-12): when it is
+  on, the language is the `lang` link parameter of the current visit when the app offers it, else the language of the
+  signed-in DFX account, else the browser's. A choice while signed in updates the account (`PUT /v2/user`) and applies;
+  a choice before sign-in applies only on that page. The app neither reads nor writes `dfx.srv.language`, keeps no
+  `lang` in `dfx.srv.queryParams` and lets the i18next detector cache nothing (`i18nextLng`), and it removes such a
+  value an earlier build left at the start. The standalone app alone removes `i18nextLng` (`boot-standalone.ts`): the
+  widget and the library run on the host page's origin, where that key may belong to the host page's own i18next, and
+  leave it alone (SEC-076). When it is off, the app keeps the language there as before. It has no route, menu entry or
+  backend request of its own; `src/__tests__/settings-context-coverage.test.tsx`, `src/__tests__/store.hook.test.ts`,
+  `src/__tests__/translations-setup.test.ts` and `src/__tests__/app-handling-context.test.tsx` test both positions,
+  `src/__tests__/boot-standalone.test.ts` and `src/__tests__/app-widget-rerender.test.tsx` the standalone and the widget
+  start, and `e2e-stack/specs/cross-cutting.spec.ts` (Language switching) tests it on.
+- `lastPasskeyWarning` (measure M-05): when it is off, the block-passkey sheet opens as the one without M-05: no
+  warning for the last passkey, no button to the recovery words, no `GET /v1/wallet/credentials` when the sheet opens,
+  and the block sends no `confirmLast`. It is switched on in `stg.json` and `prd.json` no later than wallet-api's
+  switch `lastPasskeyConfirmation`: with that one on and this one off, a block of the last passkey is refused with 409
+  `LastCredential`, and the sheet then shows the warning with the button to the recovery words, asks again, and the
+  confirmed block sends `confirmLast`. `src/__tests__/passkey-desk.test.tsx` tests both positions, the refusal while
+  the switch is off included.
+- `optionalMails`: the Emails section of `/settings` is not rendered when it is off, so nothing calls
+  `/v1/mailPreference`, and `src/__tests__/settings-danger-zone.test.tsx` tests both positions.
+- `complianceOrganizationEdit`: when it is off, the Organization Data section of the compliance dossier stays read
+  only: no "Edit organization data" entry point, the form cannot open and no request goes to
+  `PUT /v1/userData/:id/operatorMutation` with the organization keys; it has no route of its own, and
+  `src/__tests__/user-data-panel.test.tsx` tests both positions.
+- `complianceCustomerBankData`: when it is off, the BankData Review tab of the compliance review lists only bank data
+  in `ManualReview` (not of type `Ident`), as before, so a customer-entered row of type `User` without status offers
+  no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
+  own. `src/__tests__/bank-data-panel.test.tsx` tests both positions.
+- `complianceBankTxStaffAssign` (DFX API switch `bankTxStaffAssignment`, DFXswiss/backend#6945): when it is on,
+  `/compliance/bank-tx/unassigned` offers Assign to Support and Compliance as well as Admin, sends a BuyCrypto
+  assignment to `PUT /v1/bankTx/:id/assign`, shows the reason of each buy suggestion with a link to the suggested
+  account and pre-fills the form with it. When it is off, only Admin sees Assign, every assignment goes to
+  `PUT /v1/bankTx/:id` as before and no request is made to the new route; it has no route or menu entry of its own.
+  `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` tests both positions.
+- `walletEntryPoints` (the entry points of the passkey wallet in the main app): when it is on, the menu entry Wallet,
+  the home Wallet tile, the passkey login tile of `/login` and the DFX Wallet tile of the wallet selection show to every
+  visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
+  that flag (the DFX Wallet tile also on the Develop, Staging and local hosts). In a frame of another site, the widget
+  and the React library they never show, in either position. It has no route and no backend request of its own: the
+  entries are links to `/wallet`, which every position opens, and what the wallet offers there follows its own
+  switches. The login tile signs in to no DFX account itself (the wallet signs in when it needs one). With an
+  integrator's return (`redirect-uri`) none of the four entries shows, in either position, since the wallet never
+  returns there (`src/__tests__/home-screen.test.tsx`, `src/__tests__/navigation.test.tsx`). `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
+  `src/__tests__/wallet-ungated.test.tsx` test both positions, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs
+  in both positions (off with `window.__dfxWalletEntryPointsOff`): it opens `/wallet` by a direct link and uses each
+  entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
+  from each, and checks that with the switch off a visitor without the flag sees no entry. The switch gates these four
+  entries and nothing else.
+- `walletLiveUpdates` (live updates of the open passkey wallet): when it is off, the wallet sends no request to
+  `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
+  loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
+  when the window gets the focus or the tab becomes visible, and, while wallet-api's `GET /v1/wallet/config` answers
+  `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads wallet-api's event stream while the tab is visible
+  and loads on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
+  (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
+  [Wallet client rule](#wallet-client-rule)). A background load keeps what the screens show until its answer is in and
+  shows no failure. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
+  `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
+  `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
+  loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+- `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
+  refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
+  (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and
+  the fee details next to the unchanged notice and its button. Both a refusal (HTTP 400, for example `KycRequired` of a
+  bank transfer below KYC 50) and an answer of the account's quote with such an error show the answer of the public
+  quote `PUT /v1/buy/quote` for the same pair and amount, asked without a token, so with the standard fee and never
+  the account's own or a special fee; the account's quote then asks no exact price. The price is display only: no
+  payment details show and nothing can be confirmed. When it is off, no request goes to the public quote: a refusal
+  shows the notice without amount and rate, and an answer with such an error shows its own amount in "You get about"
+  without rate and fees. It has no route and no menu entry; `src/__tests__/buy-price-estimate.test.tsx` tests both
+  positions.
+- `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security, Export and Help of the passkey
+  wallet settings start closed and open in place like Advanced and the danger zone (a heading button with
+  `aria-expanded`), and a visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a
+  new tab (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security, Export and Help are open groups with plain headings and there is
+  no Support row, as before. Display and Wallets stay open in both positions. It has no route and no backend request of
+- `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security and Help of the passkey wallet
+  settings start closed and open in place like Export and the danger zone (a heading button with `aria-expanded`), and a
+  visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a new tab
+  (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security and Help
+  are open groups with plain headings and there is no Support row. In both positions Display and Wallets stay open,
+  Export (the recovery phrase, Open your wallet outside DFX and the CoinTracking exports) and the danger zone start
+  closed, there is no group Advanced, Security shows only while it has an entry, and Sign out is a tile of its own at
+  the very bottom (owner order of 2026-12-15, #2090). It has no route and no backend request of
+  its own; `src/__tests__/passkey-settings-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both
+  positions, and the end-to-end and full-stack specs open a group before they use one of its entries
+  (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`).
+- `walletPullToRefresh` (reload of the passkey wallet home in the installed app, which has no browser bar and no reload
+  of its own): when it is on and the wallet runs as an installed app (display mode `standalone`, or
+  `navigator.standalone` of Safari on iOS; followed when the display mode changes), the header of the wallet home has a
+  button "Reload wallet" beside Settings, and a pull down at the top of the home reloads as well, with an indicator
+  while it pulls and while it reloads (`passkey-pull-refresh.ts`, `passkey-pull-indicator.tsx`). A browser tab shows
+  neither in either position. Both run the reload of "Reload data" in the settings (`run` and `reloadWallet` of
+  `passkey-desk.tsx`): config, account with its outgoing payments and history, portfolio and registry, and the merged
+  history. A pull only starts while the layout's scroll box (`.dfx-wallet-scroll`) and every box under the finger are
+  at their top, ends when its first move goes more sideways or up than down, stops the scroll only while it pulls, and
+  is ignored while a run or a payment of the desk holds it, a sheet is open, the browser is offline or the desk shows
+  its offline view (`walletOfflineView` with a kept copy; without a copy an unreachable wallet-api leaves the normal
+  home, where a pull reloads like the button); while pulling is possible, that scroll box keeps its overscroll to itself
+  (`overscroll-behavior-y: contain`), and its earlier value comes back after. When it is off, the header has no such
+  button, no touch is followed and the overscroll stays as it was. It has no route and no request of its own;
+  `src/__tests__/passkey-pull-refresh.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both positions,
+  `src/__tests__/passkey-offline.test.tsx` the offline view, and `e2e/passkey-pull-refresh.spec.ts` tests the button
+  and a pull in the installed app and their absence in a tab.
+- `walletAssetIcons` (icons in "Your assets" of the passkey wallet): when it is on, each asset row starts with the icon
+  the app's asset selectors show for the asset's symbol (`DfxAssetIcon` of `@dfx.swiss/react-components`; a fiat balance the
+  icon of its currency, an asset without an icon a neutral circle), a subtitle that only repeats the name (compared
+  without case and outer spaces) is left out, and the expanded row of native BTC on a Bitcoin network shows the Bitcoin
+  icon in place of the label over the address, with that label as its accessible name. Every other row keeps the label
+  of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
+  it is off, the rows show as before. It has no route, menu entry or backend request of its own;
+  `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
 
-Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
-release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
-the URL flag and the page host decide (below) are not in the files: the URL flag misses points 4, 5 and 6, the page
-host points 4, 5, 6 and 7. The deviations below keep their behaviour; each needs a pull request of its own, and
-changing what a person can see needs the owner's order.
+Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
+and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
+commit; Staging may run a newer commit of the same files until the release reaches Production, never different values.
+The functions that the URL flag and the page host decide (below) are not in the files: the URL flag misses points 4, 5
+and 6, the page host points 4, 5, 6 and 7. The deviations below are open; those that make Staging differ from Production
+are open bugs. Each is fixed in a pull request of its own, and changing what a person can see needs the owner's order.
 
 - Point 3: a build without a feature environment does not fail. Without `REACT_APP_FEATURE_ENV`, a development run and
   Jest use `loc.json` and every other build uses `prd.json`, and `scripts/build.sh` and `scripts/build-widget.sh`
@@ -244,25 +746,91 @@ changing what a person can see needs the owner's order.
   value outside the two scripts completes and then fails on every page load. Recommendation: let the build scripts
   refuse an unknown argument, check `REACT_APP_FEATURE_ENV` before the bundler runs, and decide whether an app that
   bundles `@dfx.swiss/services-react` names its environment instead of getting `prd.json`.
-- Points 4, 5 and 6, the URL flag: the passkey entry points follow the URL flag `?feature=Passkey`
-  (`src/hooks/feature-flag.hook.ts`) and never show when the app is embedded or framed. The passkey login tile, the
-  home Wallet tile and the menu entry Wallet show only with the flag, on every host. `useFeatureFlags` of that hook is
-  a second accessor beside `FeatureFlags`, and the URL flag switches a feature on at runtime, outside the files. The
-  flag gates only these entry points: `/wallet` and its subpages open the passkey wallet on every host without it.
-  Recommendation: a switch `passkeyWallet` in the files (on in `dev` and `loc`, with Staging and Production as the
-  owner orders) that also turns those routes off, and that the URL flag may only narrow further, never widen.
-- Points 4, 5, 6 and 7, the page host: outside a frame, the DFX Wallet tile of the wallet selection shows without the
-  URL flag on the Develop, Staging and local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list
+- Points 4, 5 and 6, the URL flag: while the switch `walletEntryPoints` is off, the passkey entry points follow the URL
+  flag `?feature=Passkey` (`src/hooks/feature-flag.hook.ts`); in either position they never show when the app is
+  embedded or framed. With the switch off, the passkey login tile, the home Wallet tile and the menu entry Wallet show
+  only with the flag, on every host. `useFeatureFlags` of that hook is a second accessor beside `FeatureFlags`, and
+  the URL flag switches a feature on at runtime, outside the files. Neither gates `/wallet`: `/wallet` and its
+  subpages open the passkey wallet on every host without them. Recommendation: once `walletEntryPoints` is on in every
+  file, remove the URL flag, so that the entry points follow the switch alone.
+- Points 4, 5, 6 and 7, the page host: outside a frame and while `walletEntryPoints` is off, the DFX Wallet tile of
+  the wallet selection shows without the URL flag on the Develop, Staging and local hosts (`openOnTestNetwork` in
+  `src/hooks/feature-tree.hook.ts`, host list
   in `src/util/test-network.ts`) and on every other host, Production included, only with the URL flag. The simulated
   bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`). These host
-  checks switch functions on at runtime outside the files, and they make Staging show what Production does not.
-  Recommendation: switches in the files, with the simulated payment kept off in `prd.json` for good and its use on
-  Staging decided by the owner, because it breaks `stg` equals `prd`.
+  checks switch functions on at runtime outside the files, and they make Staging show what Production does not: under
+  [Staging and Production have identical feature switches](#staging-and-production-have-identical-feature-switches)
+  both are open bugs, not tolerated deviations, each fixed in a pull request of its own, and the test of that rule does
+  not see them because they are not in the files. For the DFX Wallet tile a person decides whether Staging stops
+  counting as a test network host for it or both environments show it; the simulated bank payment and payout need a
+  decision of the owner whether they are a property of the test environment (with the API of that environment
+  deciding) or a feature that Staging no longer shows either.
 - The passkey wallet chooses its environment (relying party and wallet-api environment) in `walletEnvForHost`
   (`src/components/home/wallet/passkey-host.ts`). That is environment wiring, not a feature switch, and no deviation.
 - Spark is described as switched off by configuration (see [Where the logic lives](#where-the-logic-lives)); no such
   switch exists in this repository, so it is not in these files. When Spark comes into the wallet, its switch comes
   into these files, off in `stg.json` and `prd.json`.
+
+#### A feature switch exists only once
+
+Owner rule of 2026-12-15, binding: a feature switch never exists twice across repositories. When a feature spans the
+backend and this app, its switch lives only in the backend (wallet-api for a feature of the passkey wallet), and the app
+has no switch of its own for it in `src/config/features/`: it reads the backend's state and follows it. For wallet-api
+that state is `features` of `GET /v1/wallet/config`, read with `isWalletFeatureEnabled` of
+`src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's features, where only a switch
+the answer names itself as `true` is on and an absent switch (an older wallet-api) counts as off. Unit tests set that answer themselves and cover both positions; the
+full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/specs/fixtures/wallet-api.ts` does.
+
+- wallet-api `transactionPasskeyConfirmation` (the passkey confirmation of every transaction, the owner's order of
+  2026-12-15; see [Password wallets are equal to PRF wallets](#password-wallets-are-equal-to-prf-wallets) for a
+  password wallet). Every `BitcoinSend` of `wallet-client.ts` carries the one gate of `passkey-transaction-gate.ts`,
+  which `@dfx.swiss/wallet` runs after the customer confirmed the final review and before it signs: a send from the desk
+  or from an imported wallet, a sale to DFX and the replacement that cancels a payment. These are all the transactions
+  the passkey wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
+  and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. A new screen that signs value
+  signs through a `BitcoinSend` of `wallet-client.ts`, or, on another rail, calls `confirmTransactionWithPasskey` before
+  it signs and sends the confirmation to a wallet-api route that checks it. An e-mail account has no passkey: its
+  sends carry the password gate instead (`emailTransactionGate`, see
+  [E-mail and password account](#e-mail-and-password-account-wallet-api-feature-emailpasswordlogin)), on the same
+  state of the switch; a new rail asks it for its password with the package's `emailPasswordConfirmer` or, for a
+  confirmation that is not a payment, `confirmWithPassword`.
+  - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
+    (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its
+    own `GET /v1/wallet/config`. Not loaded yet: the gate loads it before anything is signed. Not loadable: the gate
+    confirms nothing, the package releases the prepared payment and signs nothing, and the page shows "Your passkey
+    could not confirm this. Nothing was sent. Please try again."; the next payment loads it again.
+  - Remaining trust: the app's reading of the config decides whether a ceremony is asked; wallet-api's check at submit
+    is the only enforcement. When the app reads the feature as off while wallet-api has it on (a kept state that is
+    stale, or a forged or faulty answer; an absent switch counts as off), the device signs without a ceremony and
+    submits, and wallet-api refuses the submit (see "The switch changes while the tab is open" below): nothing is queued.
+  - Off (or absent): the gate answers no confirmation, nothing else happens: no ceremony, no begin request, no field at
+    submit, the payment goes as before. A session without its passkey pays as before.
+  - On: the gate asks wallet-api for a challenge bound to the prepared payment and the txid the package computed from
+    the PSBT it checked (`POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/confirm/begin`); the package runs the
+    ceremony only when that challenge is bound to exactly this prepareId and txid, pinned to the passkey that opened the
+    session (`credentialId` of the session, which `@dfx.swiss/wallet` names at every sign-in), and signs only that PSBT.
+    The assertion goes with the submit. A cancelled or failed ceremony signs nothing, the package releases the prepared
+    payment and the page shows "Not confirmed with your passkey. Nothing was sent." or "Your passkey could not confirm
+    this. Nothing was sent. Please try again."; a session that does not know its passkey (kept over a reload by an
+    earlier version of the app) refuses every payment with "Nothing was sent. To confirm payments, sign out and open
+    your wallet again with your passkey."; a retry of a payment signed already sends the same confirmation again and
+    asks no second ceremony.
+  - The switch changes while the tab is open: switched off after the gate read it as on, wallet-api refuses the begin
+    (403 `WalletFeatureDisabled`, the package's `confirmation-unavailable`): the gate fails closed as above and forgets
+    the state, so the next payment reads it again and goes as before. Switched on after the tab read it as off,
+    wallet-api refuses the submit with 403 `TransactionConfirmationRequired` (nothing queued, the package releases the
+    payment) and the client forgets the state, so the next payment confirms. The desk, the imported wallet sheet and
+    the wallet's sell page show wallet-api's sentence "Please confirm this payment. Nothing was sent.", and for a
+    confirmation it refuses at submit (400 `TransactionConfirmationInvalid`) "The confirmation of this payment is not
+    valid. Nothing was sent."; the cancel page shows its own "The cancellation was not sent. The payment is still waiting
+    for confirmation." for both. After an earlier attempt of the payment lost its answer, no page shows these
+    sentences: the payment may have been queued (`paymentFailure`, `passkey-submit.ts`).
+  - `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-transaction-gate.test.ts` test both positions, the
+    absent switch and the config that is not loaded or cannot be loaded, and `src/__tests__/wallet-client-confirm.test.ts`
+    the same for an e-mail session and that it never reaches the passkey ceremony; `src/__tests__/passkey-payment.test.ts` and
+    `src/__tests__/passkey-cancel-payment.test.tsx` the payment flows, and
+    `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it against wallet-api in the harness in the position
+    the harness's wallet-api has.
 
 ### Branches and environments
 
@@ -273,7 +841,8 @@ changing what a person can see needs the owner's order.
 | Production  | `main`    | `.github/workflows/prd.yml` | `src/config/features/prd.json` |
 
 Every pull request targets `develop`. The release path is `develop` -> `staging` -> `main`: a push to `develop`
-deploys DEV, a push to `staging` deploys STG and a push to `main` deploys PRD. `.github/workflows/auto-release-pr.yaml`
+deploys DEV and a push to `staging` deploys STG; `main` holds what may go to PRD, and PRD is rolled out only after two
+valid approvals from whitelisted keys (see [Production rollout](#production-rollout)). `.github/workflows/auto-release-pr.yaml`
 runs after every push to `develop` or `staging` (and by hand) and opens the release pull requests `develop` ->
 `staging` and `staging` -> `main` whenever the head has commits the base lacks and no such pull request is open;
 nobody opens a release pull request by hand. The check `Release source branch` runs only for the release pull requests
@@ -288,8 +857,10 @@ exception first: the job runs, fail-closed and for a few seconds, for every pull
 Release pull requests are merged with a merge commit. An AI agent may merge into `develop` and, under the conditions of
 this file, the release pull request `develop` -> `staging`; only a person merges `staging` -> `main`.
 
-In this repository each push deploys automatically, with no manual step and no manual approval between the merge and
-the rollout; `staging` deploys Staging with the feature configuration of Production. The check `Release source branch`
+In this repository each push to `develop` or `staging` deploys automatically today, with no manual step and no
+approval between the merge and the rollout (planned: a two-key gate for all environments, see
+[Production rollout](#production-rollout)); `staging` deploys Staging with the feature configuration of Production. A
+push to `main` deploys nothing (see [Production rollout](#production-rollout)). The check `Release source branch`
 (`.github/workflows/release-source-branch.yml`) also fails a pull request into `main` whose `staging` head carries a
 non-merge commit that is neither on `main` nor on `develop` (a commit made on `staging`, or a squash or rebase merge of
 the release into `staging`). The same check runs `scripts/release-ancestry.sh` on every release pull request: head
@@ -307,7 +878,27 @@ tests the script. A38 does not apply to the release pull requests (`.github/pr-g
 `staging` and `main`). Not in place yet, an open point for an admin of the repository: branch protection of
 `staging` (today none) and the required check `Release source branch` on `staging` and `main` (today `main` requires
 no check), both without force pushes. Until then, nothing but this rule keeps other heads out of `staging` and
-`main`.
+`main`. A second open point for an admin, of the [Test and review protocol](#test-and-review-protocol): the required
+checks of `main` `release gate` (a commit status, never skipped, source GitHub Actions), `Lint and Markdown format`
+and `Build and test`, a ruleset "Require workflows to pass" with the release gate of the default branch, and
+the repository variable `A38_RELEASE_RECORDERS`.
+
+### Production rollout
+
+Production is rolled out only after exactly two valid approvals from whitelisted keys (owner decision 2026-12-14).
+Nothing requires the two approvals to come from two different devices or two different persons. A merge into `main`
+by a person is not the production rollout; nothing goes live with the merge.
+
+Today Develop and Staging deploy automatically from `develop` and `staging`, without an approval. Planned: Develop and
+Staging also need two key approvals; a two-key gate for all environments is designed and built in a task of its own
+(owner decision 2026-12-12).
+
+The workflow `PRD CI/CD` (`.github/workflows/prd.yml`) is disabled on GitHub, so a push to `main` starts no deploy;
+its file is unchanged. The deploy by hand ([When the PRD workflow cannot run](#when-the-prd-workflow-cannot-run)) is a
+production rollout as well and needs the same two approvals before `publish`.
+
+Open point: no tool for the two approvals exists yet. Without both approvals, Production of this app is not
+rolled out. Until the tool exists, it is rolled out only by hand, after the two approvals.
 
 ## Pull requests
 
@@ -335,8 +926,11 @@ Review 1 comment:
 
 The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that
 `auto-release-pr.yaml` opens from this repository's own branches. By the rule of this repository they get no review
-comments, so they keep the light checks automatically (and `Release source branch` and `a38 pr event`), and nothing
-else.
+comments, so they keep the light checks automatically (and `Release source branch`, `a38 pr event` and, for the
+release pull request into `main`, the statuses of the release gate `release gate`), and nothing else. The release gate also runs
+on a release record comment (see [Test and review protocol](#test-and-review-protocol)) on a pull request titled
+`Release: staging -> main`, for seconds and without a checkout, and its job checks through the API that the pull request
+is the release pull request before it sets anything.
 
 A **Review 1 comment for the head** is an issue comment on the pull request whose author has write, maintain or admin permission on this repository, or is the platform's GitHub App `dfx-agent[bot]` (user type `Bot`; it posts Review 1 for the pull requests it authors,
 and the A38 guard counts only the author's review comments; no other bot counts, whatever its association, and no former or unclaimed App login is
@@ -455,6 +1049,20 @@ other.
 | `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                                                                                            |
 | `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                                                                                                       |
 | `dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`                                                           | deploy    | never; `push` of their branch                                                                                                                                                                                                                                                                                  |
+| Workflow                                                                                                          | Kind      | On a pull request                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the gate after Review 1; `pull_request` only for the release pull requests                                                                                                                                                                                                                              |
+| `ci-after-review-1.yml` (`ci after review 1`)                                                                     | gate      | `issue_comment`; the job only for a Review 1 comment as above (no checkout, seconds)                                                                                                                                                                                                                                  |
+| `light-cancel-pr-ci.yml` (`cancel light PR CI`)                                                                   | canceller | `push` of any other branch and a closed pull request; cancels the light run of that branch, its job is always skipped (no runner)                                                                                                                                                                                     |
+| `heavy-cancel-*.yml` (one per heavy suite)                                                                        | canceller | `push` of any branch and a closed pull request; cancels the heavy run of that branch, its job is always skipped (no runner)                                                                                                                                                                                           |
+| `a38-pr-event.yml` (`a38 pr event`)                                                                               | control   | only the release pull requests                                                                                                                                                                                                                                                                                        |
+| `a38-guard.yml` (`dfx pr guard`)                                                                                  | control   | comments with `<!-- A38-REVIEW:v1 -->` or `<!-- DFX-LOCAL-CI:v1 -->` by a non-bot `OWNER`/`MEMBER`/`COLLABORATOR`/`CONTRIBUTOR` or the platform App `dfx-agent[bot]`; completed light runs (dispatched and not cancelled, or successful ones of a release pull request); successful `a38 pr event` runs; sweep        |
+| `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                                                                                                                                                        |
+| `release-gate-main.yml` (`release gate`)                                                                          | control   | only the release pull request into `main`, a release record comment on a pull request titled `Release: staging -> main`, a heavy suite started by hand on `staging` that completed, a sweep every 15 minutes, and by hand; sets the commit statuses `release gate` and `release gate / <item>` (no checkout, seconds) |
+| `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                                                                                                   |
+| `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                                                                                                              |
+| `dev.yml`, `stg.yml`, `handbook-deploy.yaml`                                                                      | deploy    | never; `push` of their branch                                                                                                                                                                                                                                                                                         |
+| `prd.yml`                                                                                                         | deploy    | never; disabled on GitHub, starts on no push (see [Production rollout](#production-rollout))                                                                                                                                                                                                                          |
 
 The former `ci-on-ready.yaml` (a notice on ready for review) is removed: it took a runner on a pull request and had
 nothing left to say.
@@ -468,7 +1076,8 @@ database, browser or Docker):
 | `Unit tests`               | Jest, related tests or the whole suite (whole suite: 4m31s in run 48532946977 with npm ci 1m34s and Jest 2m33s, 4m29s in run 48525661446; close to the 5-minute line)                                                                         |
 | `Build app`                | `build:dev` (3m4s and 3m9s in the same runs)                                                                                                                                                                                                  |
 | `Build widget`             | `widget:dev` (2m18s and 2m12s in the same runs)                                                                                                                                                                                               |
-| `Build and test`           | summary of the three parts above (the required check)                                                                                                                                                                                         |
+| `Release gate tests`       | `scripts/checks/release-gate.test.mjs`: the scripts of the release gate into `main` against a stub of the GitHub API, with the mutation proof (23s for the file, 3s of it the mutation proof, in a 4-CPU work VM)                             |
+| `Build and test`           | summary of the four parts above (the required check)                                                                                                                                                                                          |
 
 They run on a dispatch for the tip of its branch, on the `opened`, `synchronize` and `reopened` of a release pull
 request, and on every push to `develop`, `staging` and `main`. `labeled` and `ready_for_review` start nothing. A
@@ -549,12 +1158,15 @@ request:
 
 The runs that are no pull-request runs go on:
 
-- on a push to `develop`, `staging` or `main`: PR CI for that commit (Build and test within about 8 minutes, Lint and
-  Markdown format about 2 minutes), the deploy of that branch (`dev.yml`, `stg.yml`, `prd.yml`: verify and the two
+- on a push to `develop`, `staging` or `main`: PR CI for that commit (Build and test within 9 minutes, Lint and
+  Markdown format about 2 minutes), the deploy of `develop` or `staging` (`dev.yml`, `stg.yml`: verify and the two
   builds side by side with 6-minute limits, then a deploy with a 3-minute limit; `handbook-deploy.yaml` on handbook
   changes of `develop`, about 1 to 2 minutes plus a smoke of at most 4 minutes) and, for `develop` and `staging`,
-  `auto-release-pr.yaml` (under 30 seconds);
+  `auto-release-pr.yaml` (under 30 seconds); `prd.yml`, the deploy of `main`, is disabled on GitHub and starts on no
+  push (see [Production rollout](#production-rollout));
 - the sweep of `dfx pr guard` twice an hour (`17,47 * * * *`; under 2 minutes per open pull request, limit 45 minutes);
+- the sweep of the release gate every 15 minutes (`4,19,34,49 * * * *`; seconds, it judges only the open release pull
+  request `staging` -> `main`);
 - a push of a branch and a closed pull request start the cancellers, which take no runner.
 
 **Heavy suites**, by hand only (see [Tests on demand](#tests-on-demand)): full-stack E2E (`full-stack-e2e.yml`),
@@ -564,7 +1176,11 @@ required check.
 
 **Control workflows** build and test nothing: `a38-pr-event.yml`, `a38-guard.yml` (serialized per head by design;
 the sweep has its own group), `release-source-branch.yml`, `auto-release-pr.yaml` (one run at a time with
-`cancel-in-progress: false`, so two pushes never open two release pull requests) and the gate.
+`cancel-in-progress: false`, so two pushes never open two release pull requests), `release-gate-main.yml` (one
+judgement at a time per pull request number in a job-level group with `cancel-in-progress: false` and no workflow-level
+group, so a skipped run of another comment never cancels or holds a judgement, and a run without a number gets a group
+of its own; see [Test and review protocol](#test-and-review-protocol))
+and the gate.
 
 **Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) are unchanged by this rule. Each keeps
 its own repository-wide group per environment, in which a newer push cancels the older run (newest push wins, so an
@@ -591,7 +1207,7 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   comparison fails; its behaviour is proven by running it with bash for `Develop`, `Staging`, a fork and the exact
   release pull requests, and the same for the first step of `Release source branch`), or a light
   job runs on anything but exactly `ubuntu-latest`, or a light part job has `needs`, or the summary job needs anything
-  but exactly `test`, `build-app` and `build-widget`, or when the light
+  but exactly `test`, `build-app`, `build-widget` and `release-gate`, or when the light
   workflow or a light job has `defaults` (a `shell: 'true {0}'` there would neutralise that step), or the workflow `env`
   is not exactly `NODE_VERSION: '24.x'`, or a light job has an `env` of its own (an inherited `BASH_ENV`, `ENV`,
   `SHELLOPTS`, `BASHOPTS`, `BASH_FUNC_*` or `PATH` would change what bash runs), or has a later step
@@ -638,6 +1254,23 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   on which runs count for a head; or this section or the baseline update names a decision date; or this list omits
   one of these topics;
 - the gate workflow has a workflow-level concurrency group (a skipped run of another comment would enter it);
+- the release gate `release-gate-main.yml` leaves its rule: the condition of its job `resolve` is not exactly the
+  release gate condition (the release pull request `staging` -> `main` of this repository, a comment that holds a
+  release record or held one before an edit on a pull request titled `Release: staging -> main` by the authors the gate
+  accepts, a heavy suite started by hand on `staging` of this repository, the sweep, or by hand from the default
+  branch), its job `evaluate` runs without a pull request number from `resolve`, its `pull_request` is not filtered to
+  `main`, it has a workflow-level concurrency group, `evaluate` has another group than one per pull request number (and
+  one of its own for a run without a number) or `cancel-in-progress: true`, its permissions are not exactly
+  `permissions: {}`, on `resolve` `pull-requests: read` and on `evaluate` `actions: write` (only to cancel its own
+  pending run), `contents`, `issues` and `pull-requests` read and `statuses: write`, it takes its recorders from
+  anything but the repository variable `A38_RELEASE_RECORDERS`, it does not read its run number, it is not named
+  `release gate` or a name of it or of its jobs or statuses holds the protocol's code name, it does not set exactly the
+  status `release gate`, or it does not require, and run again on the completion of, every heavy suite but
+  `visual-update.yml`; or another workflow than the gate and the pinned `dfx pr guard` (which sets its own status) can
+  write commit statuses, a workflow sets no top-level permissions, or a job of any workflow is named like a status of
+  the gate (`release gate`, or `release gate / <item>`, in any case);
+- in a workflow that a pull request or a comment starts (`pull_request`, `pull_request_target`, `issue_comment`), the
+  `timeout-minutes` of the jobs along a chain of `needs` sum to more than 9 (a job without them counts GitHub's 360);
 - a workflow's triggers are not exactly its allowlisted set (each event with its branches, branches-ignore, paths,
   types, workflows and cron; a new or widened trigger such as `push` of every branch fails), a workflow outside the list
   starts on anything but `workflow_dispatch` or `workflow_call`, or any workflow starts on `status`, `check_suite`,
@@ -681,7 +1314,8 @@ pull request `staging` -> `main` that the release automation opens (see
 [Branches and environments](#branches-and-environments)). Any other pull
 request into `main` is not allowed; its `Release source branch` job is skipped
 under the [CI start rule](#ci-start-rule). Only a person merges into `main`; an agent never does
-(see [Who merges](#who-merges)).
+(see [Who merges](#who-merges)). The merge is not the production rollout, which needs two valid approvals from
+whitelisted keys (see [Production rollout](#production-rollout)).
 
 ### Staging
 
@@ -735,10 +1369,9 @@ hosts do not work on the new ones; test users create new passkeys on DEV and STG
 ### When the PRD workflow cannot run
 
 `PRD CI/CD` (`.github/workflows/prd.yml`) builds `main` and deploys it to the Cloudflare Pages project
-`dfx-app-prd`. When GitHub Actions does not run in this repository (no new runs, a dispatched run stays
-`queued` without jobs), a person with deploy rights on `dfx-app-prd` deploys by hand with the same steps (the
-fallback for an outage of GitHub Actions only, not a step of a release: normally `prd.yml` deploys every push to `main`
-automatically):
+`dfx-app-prd`. The workflow is disabled on GitHub (see [Production rollout](#production-rollout)). The script below
+does the same steps by hand; a person with deploy rights on `dfx-app-prd` uses it only for a production rollout that
+has the two valid approvals from whitelisted keys, and never as a way around them:
 
 ```bash
 # Node 24, about 10 GB of memory (RAM and swap; the runner of prd.yml has 16 GB); OUT defaults to
@@ -823,6 +1456,72 @@ decision, and it follows the same route as any other deferral above: the
 reviewer grants the exception in writing on the pull request. It is never a
 reason to leave the bug unreported.
 
+### npm audit findings
+
+The PR review bot (`.github/workflows/pr-review-bot.yml`) runs `npm audit` on
+every pull request into `develop` or `main` and reports its high and critical
+findings: the count, and a table of the packages that carry the advisories
+(the first 60 packages, then the number of the rest), with their advisory ids,
+followed by the direct dependencies that pull them in. A package counts when it
+has such an advisory or depends on a package that has one, never above the
+severity `npm audit` gives it, so the count equals npm's when nothing is
+excepted. The column "In dependencies" says whether a high advisory of the
+package is also in `npm audit --omit=dev`, the `dependencies` tree of
+`package.json`. That tree includes build tooling such as `react-scripts`; it is
+not the browser bundle. The section goes into the bot's comment and into the
+job summary; a pull request from a fork gets no comment (its token is
+read-only), only the job summary. A comment longer than GitHub allows is cut
+at 60,000 characters with a note at its top; the job summary keeps the full
+security section. Advisory titles, reasons and commit subjects show without
+HTML, markdown formatting or @-mentions (issue numbers and bare links may still
+link). `scripts/checks/npm-audit-report.mjs` builds
+the section and `scripts/checks/pr-review-bot-comment.mjs` the comment; the
+lint job tests both at full coverage and checks the exceptions file.
+
+A finding is fixed, in this order of preference: by upgrading or removing the
+dependency, by an `overrides` entry in `package.json` that keeps the dependent
+package working, or by an accepted exception. An exception is an entry in
+`.github/npm-audit-exceptions.json`:
+
+```json
+{
+  "advisory": "GHSA-xxxx-xxxx-xxxx",
+  "package": "the package that carries the advisory",
+  "paths": ["node_modules/the-package"],
+  "inDependencies": true,
+  "reason": "why it is acceptable, for example where the code runs and why it is not reachable",
+  "decision": "who accepted it, and when"
+}
+```
+
+`paths` lists the install paths `npm audit --json` names for the package (its
+`nodes`; npm names them per package, not per advisory), as they were when the
+exception was accepted. When the package gains an install path the entry does
+not list, the advisory counts again and the bot names the new path, because the
+reason may not hold there. `inDependencies` says whether the advisory was
+accepted while it is in the `dependencies` tree (`npm audit --omit=dev`). An
+entry with `false` is accepted for dev tooling only: once the advisory shows in
+that tree, or that report is unusable, it counts again and the bot says why.
+Only the owner accepts a high or critical
+finding as an exception; the pull request that adds the entry names that
+decision. The bot leaves accepted advisories out of its count, lists them next
+to the other findings, and names the entries that no longer match a finding,
+so they can be removed. Each of these lists, the list of exceptions that do not
+apply as recorded and the list of problems show their first 60 entries and then
+the number of the rest. A file that does not fit this shape is reported in the
+comment, and then none of its entries applies.
+
+## Internal content belongs in DFXswiss/intern
+
+Rule of the owner, verbatim:
+
+> interne arbeitspläne, und co, das dokumentieren wir alles im intern repo.
+> die anderen 7 repos sollen nur das beinhalten was wirklich in dieses repo gehört und sollen nur die ist situation abbilden. keine historie, keine "geplant" und so
+
+In English: Internal work plans, roadmaps, audits and similar are documented only in the private repository [DFXswiss/intern](https://github.com/DFXswiss/intern). This repository contains only what belongs to it and describes only the current state: no history, no "planned"/roadmap/TODO content.
+
+This section is the single allowed mention of a private repository in this repository.
+
 ## Local development against STG
 
 Running the app on localhost against the hosted STG API (`npm run start:stg`) is allowed, including the passkey
@@ -857,10 +1556,160 @@ Spark is merged and switched off by configuration; it is completed rule-conformi
 wallet-api and its sync service, not from the device (see the wallet client rule below). wallet-api may store the
 Spark address and return destination checks and prices from its database. LNURL and Lightning-address lookups go
 through wallet-api, which answers from its database; only its sync service contacts the LNURL servers. A pull request
-that moves the seed or the private key off the device is incomplete.
+that moves the seed or the private key off the device is incomplete; the one exception follows.
 
-The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login and the
-existing buy and sell flows may use the DFX API (the exception below); swap, KYC, and banking are not part of it.
+Imported seeds are the one exception, approved by the owner on 2026-12-07 for measure M-03 part B (encrypted seed
+import; the product owner decided on 2026-12-04 that existing seeds can be added). An imported seed leaves the device
+only as ciphertext made on the device by `@dfx.swiss/wallet`: the words, the BIP39 passphrase, the data key and the
+key that wraps it (derived from the passkey's PRF output, or for a password account from its password,
+`PasswordWallet.slotKey()`) never leave the device. wallet-api stores the ciphertext and
+cannot decrypt it; it holds no key and no code for that. The encryption and the keyring of imported seeds live in
+`@dfx.swiss/wallet`, not in this app. Words, passphrase, keys and the decrypted wallet name stay in the memory of the
+tab: never in `localStorage`, `sessionStorage`, IndexedDB, a cookie, a URL, a log, an error report or analytics. A
+pull request that sends any of them, or that decrypts or encrypts a seed in this app instead of the package, is
+incomplete.
+
+The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login, the
+existing buy and sell flows and the orders of the EUR and CHF balances may use the DFX API (the exception below); swap,
+KYC, and other banking are not part of it.
+
+### The device never stores wallet data
+
+**Every wallet datum lives centrally, in wallet-api or, for the DFX account, in the DFX API; the device keeps only what
+a function strictly requires, each place with its reason.** This is binding, decided by the owner on 2026-12-12:
+
+> zwingend alles zentral in die api datenbank, das gerät ist immer nur frontend und nur priv key manager, niemals
+> storage
+
+On 2026-12-12 the owner also decided places that pull request #1920 had left open:
+
+> Sprache, Einladungslinks, Web-App und Transaktions-IDs im Browser-Verlauf. soll alles zentral sein
+
+> „neu laden ohne Anmeldung“, „Wallet entsperrt lassen“ sind gerätespezifische dinge
+
+On 2026-12-12 the owner then set the test every place on the device must pass, and decided the remaining places:
+
+> alles was zwingend auf dem gerät gespeichert sein muss ist erlaubt. klare regel
+
+> soll weiter funktionieren, auch ohne internet soll der letzte stand angezeigt werden, es muss aber sowas stehen wie:
+> zuletzt synchronisiert am ...
+
+1. Every wallet datum is stored centrally: in the database of wallet-api (balances, history, addresses, the wallet
+   list, wallet names and labels, among them the names of watch-only wallets, transaction notes, the settings of the
+   wallet such as its display currency, and every such datum added later), and for the DFX account in the DFX API (its
+   language and an invitation that waits for the first sign-in). The passkey wallet (this app and `@dfx.swiss/wallet`
+   as the app uses it) reads it from there and writes it there.
+
+2. The device is the frontend (rendering, collecting the user's intent, showing what the APIs return) and the manager
+   of the private keys. This item and items 4 to 6 cover the passkey wallet and its DFX account: the places pull
+   request #1920 lists, among them the app-wide places the wallet shares (the DFX session, the link parameters, the
+   language and the chunk reload time), and every place the wallet adds; the storage of the app's other screens is
+   outside this rule. For the wallet, the device may keep something only when a function cannot work without it on the
+   device, and every such place is named in item 4 with the reason "required, because …". Every other place is not
+   allowed: not in `localStorage`, `sessionStorage`, IndexedDB, a cookie, Cache Storage, a service worker, the URL or
+   history state of the browser, or any other store that outlives the page. A pull request that needs a new place adds
+   it to item 4 with its reason; it is rejected when the function could work without it, for example because wallet-api
+   or the DFX API can hold the datum.
+
+3. The seed and the private keys stay on the device and never leave it; wallet-api holds of them only ciphertexts made
+   on the device, without the key to them (see [Where the logic lives](#where-the-logic-lives)).
+
+4. The places the device keeps, each required for the reason given, with exactly the content named and nothing more
+   (a pull request that keeps more, keeps it longer or in another form, or uses a place for another function, is
+   rejected):
+
+   - The reload without signing in again ([Reload of the passkey wallet](#reload-of-the-passkey-wallet), switch
+     `walletReload`): the one entry `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet`, the record
+     `ReloadRecord` of `passkey-reload.ts` as it is today (its version, the wallet-api session token, the passkey id,
+     the account id, its end, the mark of a password wallet, and for a PRF wallet the words encrypted twice as that
+     section describes), the end time of that entry in the `localStorage` key `dfx.wallet.reload.v1`, and the time of
+     the user's last activity with the kept wallet in the `localStorage` key `dfx.wallet.reload.active.v1` (a time,
+     nothing else; written at the sign-in and on activity of the visible page that holds the entry, shared by every
+     tab, so the entry ends 15 minutes after the last activity, SEC-260; it goes with the marker: it exists only together with a marker,
+     and every path that clears the marker clears it in the same step, through the one function that removes the
+     marker, unless a marker in the future names another entry that is still kept or the store holds another tab's
+     entry, whose time it is). Required, because a
+     reload must open the wallet before any server knows who the user is, and the owner decided that this function is
+     specific to the device; the time of activity is required because the idle limit must hold also when no page of
+     the wallet stays open.
+   - The mark of the tab that held the open wallet (switch `walletPasskeyOnOpen`, sessionStorage key
+     `dfx.wallet.reload.tab.v1`): the time of that tab's `pagehide` and the end time of the kept entry (the value of
+     `dfx.wallet.reload.v1`), nothing else. Written at `pagehide` only while the tab holds the kept entry, read and
+     removed when the app starts again. Required, because the browser does not tell a reload of the tab from a reopened,
+     restored or duplicated tab in any other way the app can read, and only a reload of the same tab may open the kept
+     entry without the passkey; it opens nothing by itself.
+   - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
+     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.1.0-beta.2 writes them
+     today, unchanged since 1.0.0-beta.29 (the non-extractable data key of the seed with its version, the id of the
+     stored seed, its creation, its end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
+     key that left it would unlock the seed anywhere.
+   - The passkeys of this browser (`localStorage` key `dfx.wallet.credentials.v1.<rpId>`, for a STG or DEV build on
+     localhost `dfx.wallet.credentials.v1.<env>.<rpId>`): the credential id, the RP ID, the state and the creation of
+     each passkey, public data only. Required, because a registration must exclude the passkeys this browser already
+     holds (`excludeCredentials`) before any session exists, and no server can name them before the sign-in.
+   - The DFX session (`localStorage` keys `dfx.authenticationToken` and `dfx.srv.activeWallet`): the access token of
+     the DFX API and the type of the wallet it belongs to. Required, because the sign-in to the DFX API must outlive a
+     page load and only the device can hold its access credential; it holds no wallet datum, and a logout or a launch
+     removes it.
+   - The time of the last reload after a chunk-load error (`localStorage` key `dfx.chunkReloadAt`). Required, because
+     the guard against an endless reload must outlive the reload it starts; it holds only that time.
+   - The link parameters of the app (`localStorage` key `dfx.srv.queryParams`) other than `invite`: the parameters of
+     a link or partner integration (for example `wallet`, `refcode`, `blockchain` or the asset of a flow). Required,
+     because the flow a link configures must outlive a reload and the sign-in, which may leave the page (a mail link, a
+     KYC step); they hold no wallet datum, and a logout or a launch removes them as today.
+   - The key of a pending invitation (`localStorage` key `dfx.srv.inviteKey`, DFX API switch `pendingInvite`): only the
+     random key the DFX API returns for the invitation it keeps until the first sign-in, never the invitation itself.
+     Required, because the invitation must be found again from the link to the first sign-in, before any account
+     exists; the device deletes the key after the sign-in, and at the start while the switch is off, and whether the
+     invitation was redeemed is an answer of the DFX API.
+   - The app-shell cache of [Installable app](#installable-app) (Cache Storage `dfx-app-shell-<build>` and
+     `dfx-app-static`, switch `pwaAppShell`): the files of the app's own build only, never an API answer. Required,
+     because the web app must start without internet.
+   - The display cache of the wallet offline (item 5).
+   - The browser history of the wallet: the wallet paths (for example `/wallet/receive`), the history state
+     `walletParent`, and `/wallet/tx/<id>` with the opaque id wallet-api gives the history entry, which does not reveal
+     the transaction id. These are no wallet data. A link the user opens on another site (a block explorer such as
+     mempool.space) is no storage of this app.
+
+5. The wallet works offline with the last state it received from wallet-api, as a display cache only: one entry for
+   the open wallet in the IndexedDB store `dfx-wallet`, with exactly what the wallet shows from wallet-api answers and
+   the time of that sync (of the history, only the list that shows: the merged history or the Bitcoin history, never
+   both, and no transaction or entry id); no key, seed, session token or input of the user. Offline it shows that state read-only with
+   a visible line `Zuletzt synchronisiert am <date and time>` in every language of the app, and nothing can be
+   changed or sent. wallet-api stays the only source of truth: every successful sync replaces the entry, and it is
+   deleted on logout and lock and whenever the lock rules or the end of the reload entry close the wallet, so a locked
+   wallet shows nothing. It exists only while the wallet is open on this device.
+
+6. Not required, so removed from the device:
+
+   - the archived copies of the earlier app's passkey entries (`<credential key>.legacy-<timestamp>`): no function
+     reads them; the archive is no longer written and the existing copies are deleted;
+   - the names of watch-only wallets (`dfx.wallet.labels.v1`) and the display currency (`dfx.wallet.currency`): they
+     move to wallet-api, and the values on devices are deleted without upload (owner: "Einfach löschen");
+   - the language (`dfx.srv.language`): before the sign-in the browser language applies and nothing is stored; after
+     it the language of the DFX account (the DFX API user, `PUT /v2/user`) is the source;
+   - the invitation (`invite` in `dfx.srv.queryParams`) and the record of delivered invitations
+     (`dfx.srv.deliveredInvite`): the DFX API keeps the pending invitation and answers whether it was redeemed;
+   - the transaction id in the URL (`/wallet/tx/<txid>`): the opaque history id replaces it.
+
+   Each removal, and the display cache of item 5, comes with its pull request and feature switch; until the switch is
+   on in an environment, the old place stays there as a known violation, and no pull request adds another one. The pull
+   requests:
+
+   - archive, names and currency: #1930 (switch `walletDataCentral`), on DFXswiss/wallet-api#145 (switches
+     `walletSettings`, `walletNames`) and DFXswiss/packages#334;
+   - language: #1927 (switch `languageFromAccount`);
+   - invitation: #1933 (DFX API switch `pendingInvite`), on DFXswiss/backend#6886;
+   - transaction id: #1931 (switch `walletOpaqueTxIds`), on DFXswiss/wallet-api#146 (switch `opaqueHistoryIds`) and
+     DFXswiss/packages#334;
+   - offline display cache (item 5): #1928 (switch `walletOfflineView`).
+
+7. A pull request that stores a new wallet datum on the device is incomplete: instead, it states in its body what
+   wallet-api must store and which endpoint reads and writes it, as [Where the logic lives](#where-the-logic-lives)
+   asks for logic.
+
+8. Where another section of this file or a document of wallet-api says that the client keeps a wallet datum on the
+   device, this rule comes first and that text is out of date.
 
 ### Wallet client rule
 
@@ -885,8 +1734,35 @@ the user opens (for example a transaction on a block explorer) are not calls.
 
 There is one exception, decided by the owner on 2026-12-01 and drawn narrowly: the DFX API is DFX's own core service,
 not a wallet data source, so the wallet may sign in to it (`passkey-dfx-account.ts`) and the app's existing buy and
-sell flows run against it. Nothing else: not swap, not KYC, not banking, and wallet data (balances, history, prices,
-fees, the blocklist) never comes through the DFX API, only from wallet-api.
+sell flows run against it. The owner's order for the EUR and CHF balances (section 8 of the wallet requirements)
+extends it to their orders
+(deposit, buy from the balance, sell into the balance, payout; `/wallet/fiat-balance`, `src/screens/fiat-balance.screen.tsx`):
+the wallet signs in the same way and opens that page outside the wallet files, which places the order on the DFX API.
+The balances themselves come only from wallet-api (`GET /v1/wallet/fiat`). Nothing else: not swap, not KYC, no other
+banking, and wallet data (balances, history, prices, fees, the blocklist) never comes through the DFX API, only from
+wallet-api. With the same DFX login the wallet may ask
+the DFX API for the read-only history credential of the user's DFX account (`POST /v1/historyGrant`) and hand only
+that credential to wallet-api (`PUT /v1/wallet/dfx-link`; the owner's order of 2026-12-08, wallet-api's
+`docs/architecture-rule.md`); a grant wallet-api did not store is revoked at once (`DELETE /v1/historyGrant/:id`).
+The grant happens once, at that existing DFX login, while wallet-api has no link of the wallet (`linkDfxAccountAtLogin` in
+`passkey-business.ts`, `sessionHistoryGrant` in `passkey-dfx-account.ts`): no second login and no consent screen of its own.
+The wallet never reads the DFX history itself; wallet-api's sync service does.
+
+There is a second named exception, for the hardware wallets and drawn as narrowly: Trezor Connect. It is allowed only
+inside the separate device transport module `src/hardware/`, where the Trezor signer of `@dfx.swiss/wallet/hardware`
+loads it. Trezor Connect runs every call in Trezor Suite (the desktop app, or Suite Web in a popup), which talks to the
+device, and makes its own backend calls for the device flow. Nothing else: the wallet files may not load it, and wallet data (accounts, addresses,
+balances, history, prepared payments) still comes only from wallet-api. The signer hands Trezor Connect every previous
+transaction of a payment (`refTxs`), so it fetches no wallet data to sign.
+
+A third exception, for the live updates of the passkey wallet (switch `walletLiveUpdates`), is drawn as narrowly and
+declared in pull request #2026 for the owner's decision: wallet-api's event route `GET <api>/v1/wallet/events`
+(DFXswiss/wallet-api#171) answers server-sent events, which `EventSource` cannot read with the session token in a
+header, and `WalletApi` of `@dfx.swiss/core` has no streaming call yet. The one module `src/util/wallet-event-stream.ts`
+reads that route with `fetch` and a `ReadableStream`: it takes no URL, reaches only that route of wallet-api, sends only
+the wallet session token in the `Authorization` header (never in the URL) and hands the wallet only the names and data
+of the events. The wallet files may import only `openWalletEventStream` and `WalletStreamRefused` from it (the test's
+allowlist names them). It goes away once `WalletApi` offers the stream.
 
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
@@ -904,16 +1780,29 @@ the review. It allows the wallet files only a fixed list of named imports from `
 and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
-`walletApiBitcoinNetwork`, `WalletManagement`), the device store of a password wallet (`createDefaultKeyValueStore`),
-and
-`passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
-`useWalletContext`). These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
+`walletApiBitcoinNetwork`, `WalletManagement`, `ImportedWallets` for the imported seeds of M-03 part B and
+`EmailPasswordWallet` for the e-mail account of wallet-api's feature `emailPasswordLogin`, both on the same `WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the key ring of the words a reload
+kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
+the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
+service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, for the runtime switch-off of
+`passkey-opening.ts`), and
+`passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
+`WalletType`, `useWalletContext`, `useApi`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
+device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
+`DeviceTransportError`, `DEVICE_ERROR_TEXT`, `accountKey` and the platform check of `platform-support.ts`), and the
+wallet files read a feature switch through `FeatureFlags`. That module is device transport only: its signers open the
+browser's connection to a Ledger, Trezor or BitBox02 and read no wallet data; the same test checks that it loads only
+the hardware signers of `@dfx.swiss/wallet` (`@dfx.swiss/wallet/hardware` and its subpaths `ledger`, `ledger-ble`,
+`trezor`, `bitbox02`, which load their device SDK themselves) and its own files and uses no network global. The Trezor
+signer is the named Trezor Connect exception above; its entry in the test's allowlist says so, and the wallet files may
+not import it. These per-file names stay in their file: they may not be re-exported (`export { X } from`), and
 in the file they may only be called, constructed, have a member read (`new DfxHttpClient(…)`, `useWalletContext()`,
 `WalletType.PASSKEY`) or stand right of `instanceof`; any other use (`export { X }`, `const Y = X`, `{ X }`,
 `return X`, `X.bind(…)`, `X.prototype`, `Object.values(X)`) fails. `WalletApi` itself may be imported only in
 `wallet-client.ts`. Of other npm packages it allows only `react`, `react-router-dom`, `bignumber.js`,
-`@dfx.swiss/react-components` and `jsqr` (a pure QR decoding function over camera pixels, for the import where the
-browser has no `BarcodeDetector`); any other package fails. Type-only imports are free. `import()` and `require` may load
+`@dfx.swiss/react-components` and `jsqr` (a pure QR decoding function over camera pixels, used only by
+`passkey-qr-decoder.ts`, the one QR reader of the import and the send page, where the browser has no `BarcodeDetector`
+that reads QR codes); any other package fails. Type-only imports are free. `import()` and `require` may load
 only allowed npm packages and wallet files; at runtime the DFX packages and the app's modules always fail, as does a
 computed module name. Also failing are `require` used other than as a direct call (`require.context`),
 `module.require`, webpack's own runtime (`__webpack_require__`, `__webpack_modules__` and every other `__webpack_*`
@@ -975,13 +1864,108 @@ wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
   stored there, and handle that shape: a legacy entry under the same key as the
   SDK's `CredentialCache` broke registration until it was migrated.
 
+## Passkey wallet: permanent RP ID and frozen derivations
+
+**Both rules below are binding, approved by the owner on 2026-12-11, and every review checks them.** The seed of a PRF
+wallet exists nowhere but in the PRF output of its passkey, and that output depends on the RP ID and on every input of
+the derivation. Changing either makes every wallet of an environment unreachable, on every device and in every later
+client (browser extension, Android, iOS, desktop). The same rules are in the CONTRIBUTING.md of DFXswiss/wallet-api and
+DFXswiss/packages. A change of them needs the owner's decision, written into this section.
+
+### The WebAuthn RP ID is permanent
+
+1. The RP IDs are `app.dfx.swiss` (PRD), `stg-app.dfx.swiss` (STG) and `dev-app.dfx.swiss` (DEV) (DFXswiss/packages
+   `packages/wallet/src/config/environment.ts:13-27`; DFXswiss/wallet-api `src/config/relying-party.ts:8-13`). This app
+   takes them from the package only: `walletEnvForHost` (`src/components/home/wallet/passkey-host.ts:75-90`) maps the
+   page host onto an environment and `rpIdFor` (`wallet-client.ts:110-113`) gives its RP ID. They never change. A
+   passkey is bound to its RP ID for good, and the seed of a PRF wallet comes from the PRF output of that passkey
+   (DFXswiss/packages `packages/wallet/src/derivation/v1.ts:12-48`), so a new RP ID would orphan every passkey and every
+   wallet of its environment. `localhost` (a local run, see
+   [Local development against STG](#local-development-against-stg)) holds no customer wallet.
+2. `dfx.swiss` is never an RP ID, and neither is any other parent of `app.dfx.swiss`: a page may request a ceremony for
+   its own host or any registrable parent of it, so with `dfx.swiss` every subdomain of DFX could request the PRF output
+   and derive the seed.
+3. The domain `app.dfx.swiss` is never given up, let lapse or put to another use. No code of a third party is ever
+   hosted under it (no third-party script, widget or page served from it), and no other host that serves code lives
+   below it (see [Staging](#staging)). Its host must always be able to serve static files under `/.well-known/` with
+   status 200, without a redirect and as `application/json`: later clients prove there that they belong to the RP ID
+   (`assetlinks.json` for Android, `apple-app-site-association` for iOS and macOS, `webauthn` for related origins). In
+   this app Cloudflare Pages serves a file of `public/` as it is; a path without a file gets the app shell (status 200,
+   `text/html`) through the last rule of `public/_redirects` (`/* /index.html 200`), so a missing `assetlinks.json`
+   would look like an answer. A path listed in `public/_routes.json` goes through `functions/[[path]].js`, which answers
+   404 instead of the app shell. Today only `security.txt` is under `/.well-known/` and listed
+   (`src/__tests__/security-txt.test.ts`); a new file under `/.well-known/` comes with its entry in `_routes.json`, an
+   entry in `public/_headers` that sets `Content-Type: application/json` where Pages does not derive it from the name
+   (`apple-app-site-association` and `webauthn` have no extension), and a test like that one that also checks the
+   content type. No change to `_redirects`, `_headers` or the Pages setup may redirect or shadow `/.well-known/`.
+4. Later clients join through the same RP ID, never through a new one: a browser extension with a host permission for
+   the RP ID's host, an Android app through Digital Asset Links, an iOS or macOS app through Associated Domains, another
+   web origin through Related Origin Requests. Each signs in with the same passkey and derives the same seed. A pull
+   request that adds a second RP ID for an existing environment is rejected.
+
+### Frozen derivations and formats
+
+5. Version 1 of the following is frozen. Changing an input, a constant, an order or an encoding changes or breaks every
+   wallet or every stored secret. The derivations live in `@dfx.swiss/wallet` (DFXswiss/packages); this app only calls
+   them and changes none of their inputs:
+   - Seed derivation v1 (DFXswiss/packages `packages/wallet/src/derivation/v1.ts:12-24`, `:32-48`, `:75-77`): PRF input
+     (`prf.eval.first`) is SHA-256 of the UTF-8 label `dfx.swiss/passkey-seed/prf/v1`; HKDF-SHA-256 over the 32-byte
+     PRF output with salt `dfx.swiss/passkey-seed/hkdf/v1` and info `bip39-entropy-128` gives 16 bytes of entropy, 12
+     English BIP-39 words, with the empty BIP-39 passphrase; pinned by the known-answer vectors of
+     `packages/wallet/src/__tests__/fixtures/derivation-v1.json`.
+   - The key of a `passkey-prf` slot of an encrypted secret (DFXswiss/packages
+     `packages/wallet/src/encrypted-secret/encrypted-secret.ts:33-36` and `deriveSlotKey`): PRF input
+     (`prf.eval.second`) is SHA-256 of `dfx.swiss/encrypted-secret/prf/v1`; HKDF-SHA-256 with salt
+     `dfx.swiss/encrypted-secret/kek/v1` and info `passkey-prf|<wallet account id>|<credential id>`.
+   - Envelope v1 (DFXswiss/packages `packages/wallet/src/encrypted-secret/encrypted-secret.ts:7-36`, `payloadAad`
+     and `slotAad`): a random 256-bit data key, AES-256-GCM with a 12-byte nonce and a 128-bit tag, and these associated
+     data of the payload and of a slot:
+
+     ```text
+     dfx.swiss/encrypted-secret|v1|payload|<purpose>|<wallet account>|<secret id>
+     dfx.swiss/encrypted-secret|v1|slot|<purpose>|<wallet account>|<secret id>|<slot id>|<kind>|<binding>
+     ```
+
+     The binding of a `passphrase` slot is its Argon2id parameters as JSON without white space, fields in exactly the
+     order `name, version, memoryKiB, iterations, parallelism, salt` (`encrypted-secret.ts:56-64`, `checkPassphraseKdf`,
+     `passphraseKdfText`); the password key is Argon2id version 0x13 with one lane over the password in Unicode NFKC
+     as UTF-8 (`passphrase.ts:34-49`).
+
+   - The payload of a password wallet's seed (DFXswiss/packages
+     `packages/wallet/src/password-wallet/password-wallet.ts:91-129`): the UTF-8 JSON
+     `{ t: 'wallet-seed', v: 1, mnemonic, createdAt }`, 12 English words.
+   - The derivation paths (DFXswiss/packages `packages/wallet/src/derivation/bitcoin-keys.ts:12-17`, `:44-47`,
+     `evm-keys.ts:9-13`, `keyring.ts:99-103`, `spark-keys.ts:10`): Bitcoin BIP-84 `m/84'/0'/0'` on mainnet
+     (`m/84'/1'/0'` on testnet4 and regtest) with receive chain 0 and change chain 1; EVM `m/44'/60'/0'/0/i`; the Spark
+     identity `m/8797555'/1'/0'`. The wallet exit sheet ("Open your wallet outside DFX",
+     `src/components/home/wallet/passkey-exit.ts`) tells the user the Bitcoin and EVM paths.
+6. Every input of a derivation, a key or an associated data is a constant that is the same on every platform, or an
+   input of the user (the PRF output, the password) or an id wallet-api stores. Nothing specific to an origin, a host, a
+   browser, an operating system, a device or an app build enters it: no origin or RP ID text, user agent, client data,
+   authenticator data, credential public key, device id or local setting. This app passes no such value to the package
+   as an input of a derivation, and passes no own Argon2id parameters (it builds `PasswordWallet` with the package's
+   defaults, `wallet-client.ts:168-174`).
+7. A change comes only as a new version beside the old one, in the package, with known-answer vectors of its own; old
+   versions stay readable forever. A PRF wallet of v1 stays on v1; moving it would need a new seed and a transfer of its
+   coins, which only the owner decides.
+8. A new `passphrase` slot asks for at most 256 MiB of Argon2id memory (DFXswiss/packages
+   `PASSPHRASE_KDF_NEW_SLOT_MAX_MEMORY_KIB`; DFXswiss/wallet-api `MAX_KDF_MEMORY_KIB`), because phones and browser
+   extensions run Argon2id in one JavaScript thread and must unlock what a desktop set up; the defaults are 64 MiB and 3
+   passes. Raising the ceiling needs the owner's decision.
+9. A pull request that changes anything listed in 5 to 8 other than by a new version beside it is rejected; reviews
+   report it as a defect.
+
 ## Launch state
 
 A launch is a standalone page load whose URL brings login credentials:
 `?session=`, or `?address=` together with `&signature=`. Before React starts,
 such a load clears what an earlier visit stored — the session token, the active
 wallet, the stored parameters except a non-empty invitation (`invite`, which outlives a
-launch as it outlives a logout while `walletInvitation` is on) and the redirect target — and only then stores
+launch while the DFX API has invitation links on and keeps no pending invites, or has not answered yet, and no
+session token is stored at all, so that the launch's own sign-in carries it and then ends it; a stored token, also an
+expired one, or a switch to another account through the gate ends it together with the key of a pending invite,
+whatever the switches say, SEC-275) and the
+redirect target — and only then stores
 what it brings itself (`src/util/boot-standalone.ts`, `src/util/url-login.ts`).
 A load that brings only `redirect-uri` is not a launch: it replaces the stored
 redirect target and keeps the session.
@@ -1019,6 +2003,175 @@ redirect target and keeps the session.
 - Test both: a launch after one with a target, and the return after the change
   that invalidates the session.
 
+## The wallet is a product of its own
+
+`/wallet` and every path below it lead nowhere into the main app (owner decision of 2026-12-10). On these paths the
+app shows no header, logo link or menu of the main app (`isWalletArea` in `passkey-wallet-routes.ts`, used by
+`src/components/layout.tsx`), the error page offers "Back to wallet" instead of Support, Cancel of a running passkey
+ceremony starts the passkey wallet over instead of showing the home grid (so Cancel shows there only while a ceremony
+runs, not on a screen that would only show itself again), the Back of a sign-in card returns to the login card in
+place (see [Navigation: the way back](#navigation-the-way-back)), and the logo of the wallet card links to `/wallet`.
+`src/__tests__/wallet-no-main-app-links.test.ts` reads every wallet UI file and fails on a link or navigation that may
+leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: the Buy and Sell hand-off to `/buy`
+and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
+`/wallet/buy` and `/wallet/sell`), and other sites the check cannot read from a variable: the block explorer, the
+exit guide on docs.dfx.swiss of "Open your wallet outside DFX" and the DFX FAQ on docs.dfx.swiss of the settings'
+Support row; and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
+have no way out of `/wallet` at all (the platform check, a browser without passkey support, an in-app browser, an
+operating system too old, a host that is not the passkey host, and the login card with its notices: signed out,
+revoked, locked), which opens the root of the main app, which follows `rootLoginRedirect` (no page the customer
+cannot get out of: a decision of
+2026-12-15 under the owner's mandate, reversible by the owner). The screens after the login card (another tab that
+holds the wallet, the choice after a dismissed passkey prompt, the unknown passkey and the error card) follow the
+navigation rule of the sign-in instead (decision of 2026-12-15 under the owner's mandate, reversible by the owner): their Back at the top left returns to the login card in place (no new start of the wallet), whose "Back
+to DFX" then leads out, so every view has a way out in at most two steps. A running passkey ceremony keeps its Cancel, the welcome
+and password steps their Back, and the open wallet has no way into the main app. With an integrator's return (`redirect-uri`) the app
+offers no entry into the wallet at all (home Wallet tile, menu entry Wallet, DFX Wallet of the wallet selection,
+passkey tile of `/login`), since the wallet never returns there. A `/wallet` link typed by hand with a `redirect-uri`
+still opens the wallet, and its "Back to DFX" keeps the partner's return of that visit, so `/` then shows the way
+back to the partner. One exit follows a sign-in the main app asked for (owner order of 2026-12-17): when a page of
+`LOGIN_RETURN_PATHS` (`src/util/login-return.ts`, today only `/partner/onboarding-fee`) sent a signed-out visitor to
+`/login` and its Passkey tile opened the wallet there (`returnTo` of `passkey-desk.tsx`, handed down by the screen;
+the wallet imports nothing of the target), the open wallet signs in to DFX and the tab returns to that page; the
+target is a constant of that list, kept for this tab only and for at most 30 minutes. The wallet opened on its own
+pages (`/wallet`) never takes this exit, also while a target waits. A new exit into the main app needs the owner's
+decision.
+
+The buy and sell forms on `/wallet/buy` and `/wallet/sell` are the app's own forms (`src/screens/buy.screen.tsx`,
+`src/screens/sell.screen.tsx`, framed through `src/components/home/wallet-trade.tsx`), outside the wallet folder this
+check reads. They keep the links of those forms into the app, a declared exception (pull request #1879, open for the
+owner's decision whether the wallet gets entries of its own): the KYC steps and the support issue of a quote error
+(`src/components/quote-error-hint.tsx`), "I am already verified with DFX" (`/link`), the sign-in after an expired
+session (`/login`), the personal IBAN of a buy (`/buy/personal-iban`), missing personal data of a sell (`/profile`),
+and the support issue and `/connect` of adding a bank account (`src/components/payment/add-bank-account.tsx`).
+
+## Password wallets are equal to PRF wallets
+
+**A password wallet is a full passkey wallet.** This is binding, decided by the owner on 2026-12-11, and every review
+checks it: "Password-protected wallets must be absolutely equal to passkey wallets. With a passkey that has PRF, the PRF
+module signs (unlocks the key material); with a passkey without PRF, the password signs." The same rule is in the
+CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet`).
+
+1. An account of the passkey wallet keeps its seed in one of two ways (wallet-api `seedProtection`): `prf`, derived from
+   the PRF output of the passkey, or `password`, a ciphertext opened with the personal password (switch
+   `passwordWallet`). The two differ in one thing only: the factor that unlocks the secrets. Every feature, screen,
+   route, settings entry and capability of the wallet is there for both alike, behind the same switch.
+2. Where a feature needs a key to encrypt, open or sign (the wallet seed, imported seeds, imported private keys, every
+   later secret), the key derived from the password (`PasswordWallet.slotKey()`, a `passphrase` slot) takes the role
+   that the PRF slot key (a `passkey-prf` slot) has for an account with PRF. Where a PRF account confirms with its
+   passkey, a password account enters its password, as the recovery words already do. When the key a feature needs is
+   not in memory (for example after "Keep the wallet unlocked on this device", which keeps no password key), the
+   feature asks for the factor; it does not disappear.
+3. In this app, each way to open a password wallet carries what its PRF counterpart carries: a session the password
+   opens (`openWithPassword` and `openFromDevice` in `wallet-client.ts`) carries everything a session of a PRF sign-in
+   (`open()`) carries, the further wallets (`wallets`) included, and a restored password session (`passkey-reload.ts`)
+   carries what a restored PRF session carries. `open.password` decides only which factor a screen asks for and shows
+   the screens of the password itself; it never hides another feature. Texts of a feature name the factor of the
+   account: a password account never reads that its passkey cannot do something.
+4. A violation is anything that leaves a password account with less than a PRF account: a feature, screen, route,
+   menu or settings entry that depends on PRF, on the slot key, on the login state `unlocked`, on
+   `seedProtection === 'prf'` or on a `passkey-prf` slot without the same path for a password account; a feature
+   hidden, disabled or refused for a password account, also through an error that names PRF; and a step where a
+   password account has to enter its factor while a PRF account does not need its own.
+5. Allowed differences are only those of the factor itself: registering as a password account, setting, entering and
+   changing the password, "Keep the wallet unlocked on this device", and the password field where a PRF account sees
+   the passkey prompt. Any other difference needs a decision of the owner, written into this section.
+
+   Decision of the owner of 2026-12-15, in his words: "wenn ich eine transaktion mache, will ich immer mit passkey
+   bestätigen müssen, bei passkey ohne PRF soll Passkey alleine reichen" (every transaction is confirmed with the
+   passkey; for a passkey without PRF the passkey alone is enough). So the passkey confirmation of a transaction
+   (wallet-api's switch `transactionPasskeyConfirmation`, `passkey-transaction-gate.ts`) is the same passkey ceremony for a password account as
+   for a PRF account: a password account does not enter its password for it while the wallet is open. This differs from
+   item 2 ("Where a PRF account confirms with its passkey, a password account enters its password") for this
+   confirmation only; the ceremony opens no secret and uses no PRF output (any PRF output an authenticator returns is
+   wiped at once and never sent), and a password account's texts name its passkey because the passkey is the factor
+   here.
+
+   Decision of the owner of 2026-12-15 for e-mail accounts: an account of an e-mail address and a password has no
+   passkey, so it confirms a transaction with its wallet password where a passkey account uses the passkey ceremony
+   above, and its settings show no passkey entries (no passkey status, "Use another passkey" or Block passkey). See
+   [E-mail and password account](#e-mail-and-password-account-wallet-api-feature-emailpasswordlogin).
+
+6. A pull request that adds or changes a wallet feature states in its body how a password account gets it, or that the
+   feature needs no key and no login state. Its tests run the feature with a PRF session and with a password session.
+   A screen that differs between the two (a password field instead of a passkey prompt) has a baseline for each (see
+   [Passkey wallet coverage](#passkey-wallet-coverage)).
+7. Reviews report every violation as a defect, also one that a change only keeps or copies. The violations that existed
+   when this rule was written are listed in pull request #1906. They are fixed in pull requests of their own, and the
+   sections of this file that describe them ([Reload of the passkey wallet](#reload-of-the-passkey-wallet)) describe
+   today's state, not an exception. No new one may be added; a pull request that changes such a place brings it in
+   line or declares the deviation (see [Deviating from these guidelines](#deviating-from-these-guidelines)).
+
+## E-mail and password account (wallet-api feature `emailPasswordLogin`)
+
+The wallet of an e-mail address and a password, without a passkey (DFXswiss/app#2065 on DFXswiss/wallet-api#183 and
+DFXswiss/packages#356), is a wallet-api feature, and this app has no switch of its own for it (owner rule of
+2026-12-15: a feature switch never exists twice across repositories; the switch of a wallet feature lives only in
+wallet-api). The app reads wallet-api's effective state from `features.emailPasswordLogin` of the public
+`GET /v1/wallet/config` (`isLoadedWalletFeatureEnabled` in `src/components/home/wallet/passkey-wallet-features.ts`,
+which answers through `isWalletFeatureEnabled` from the config it loads once per page and keeps in the tab's memory,
+since the sign-in screens have no config of their own); wallet-api reports it true only while its e-mail routes work. It builds
+on the app's password wallet (switch `passwordWallet`), because an e-mail account is a password account.
+
+- While wallet-api offers it: the passkey login of `/wallet` and the welcome step offer "Use e-mail and password",
+  which opens a login step (address, password) and a create step (address, password, repeat, wallet name). The wallet
+  package (`EmailPasswordWallet`) derives the login proof and the seed's password key on the device and sends only the
+  proof to `POST /v1/wallet/email/prelogin`, `/register` and `/login`; the session that opens is a password wallet's
+  session. Lock, idle lock and Sign out show the login step again, a reload keeps the wallet as it keeps a password
+  wallet (the reload entry is unchanged; wallet-api listing no passkey for the session, while it lists revoked ones
+  too, names the account), and the settings of such an account show "Change password" through
+  `POST /v1/wallet/email/password` and Sign out, without the passkey status, "Use another passkey" and Block passkey.
+  The device keeps neither the address nor the password.
+- Payment confirmation (wallet-api#176, packages#358, packages#356): where a passkey account confirms a payment with
+  its passkey, an e-mail account has none (`transactionConfirmation` and `deviceConfirmation` of `@dfx.swiss/wallet`
+  answer `credential-required`). So wherever the transaction gate of DFXswiss/app#2035 asks a passkey session for its
+  passkey (a send from the desk or an imported wallet, a sale, the replacement that cancels a payment: every
+  `BitcoinSend` of `wallet-client.ts`), an e-mail session gets the password gate instead (owner decision of
+  2026-12-15): `transactionGate` gives it `emailTransactionGate`, and it never reaches the passkey ceremony. That gate
+  reads wallet-api's feature `transactionPasskeyConfirmation` for each payment from the same state as the passkey gate
+  (`transactionConfirmationOn` of `passkey-transaction-gate.ts`: the last config this tab saw for the session, else
+  `GET /v1/wallet/config`) and answers no confirmation while it is off, so the payment goes out as before, without a
+  prompt. While the state cannot be read it fails closed: "The payment cannot be confirmed right now. Nothing was sent.
+  Please try again in a moment.", the payment is released, and the next payment reads the config again; a refusal that
+  says the feature is off now forgets the kept state, as for the passkey gate. An e-mail user never reads "confirm
+  with your passkey" (owner decision of 2026-12-15): every failure of the e-mail gate and every refused submit of an
+  e-mail session is marked (`markPasswordConfirmation` of `passkey-error-text.ts`, put on by `emailTransactionGate` and
+  `gatedSend`), and a marked error whose code's text speaks of the passkey (the package's `confirmation-mismatch`,
+  `confirmation-required`, `confirmation-unavailable`, `credential-required`, wallet-api's
+  `TransactionConfirmationRequired` and `TransactionConfirmationInvalid`) shows "The payment could not be confirmed.
+  Nothing was sent. Please try again.", which also replaces wallet-api's own sentence of such a refusal. The codes
+  stay, so the retry of a kept payment and the state of the switch work as for a passkey session, and a passkey
+  session keeps the sentences of the section above. While the
+  feature is on it confirms through `emailPasswordConfirmer` of `@dfx.swiss/wallet`
+  (packages#356, from `1.1.0-beta.2`) with the session's password wallet: the gate begins the confirmation (`confirm/begin`), asks
+  the wallet password through the prompt (`src/components/home/wallet/passkey-confirm-password.tsx`, request in
+  `passkey-confirm-request.ts`; mounted once by `App.tsx` through `passkey-confirm-host.tsx`, so a sale from `/sell`
+  asks through it as well as a send from the wallet, and it loads only once a request is open), checks it against the seed's password slot on the device, signs the challenge with an
+  Ed25519 key it derives from the password and answers `{ challengeId, signature }`. The package asks once per run: a
+  wrong password (`slot-auth-failed`) rejects the run with nothing signed, and the wallet client runs it again with a
+  new challenge and the refusal on the prompt. Closing the prompt (X, Escape, a click beside it), a lock, a sign-out or
+  another sign-in (a subscription on the open session, `cancelConfirmationOnSessionEnd`) cancels it, and the gate's rejection releases the prepared payment, nothing signed. On 409 `ConfirmationKeyMissing`
+  (`isConfirmationKeyMissing` of `@dfx.swiss/core`) the wallet client asks for the password (and the address when the
+  tab knows none, again after 401 `EmailLoginFailed`), signs the account in again, which sends the key, ends that
+  extra session at once and confirms once more with that password, once per payment; a sign-in into another account
+  than the open one ends as well and is asked again as a wrong address or password (`wallet-client.ts`,
+  `emailConfirmation`). The passkey confirmation of DFXswiss/app#2035 asks only for payments, so the package's
+  `confirmWithPassword` (for a confirmation that is not a payment) has no place in the wallet yet. The passkey on every
+  opening (DFXswiss/app#2033, switch `walletPasskeyOnOpen`) asks no passkey of an e-mail account either: it opens through
+  its e-mail login step (see "E-mail accounts" in [Passkey on every opening](#passkey-on-every-opening)).
+- Before the config is in, when it fails or does not name the feature, and while the feature or the app's
+  `passwordWallet` is off: nothing of it shows, the wallet client builds no e-mail account and no request goes to the
+  e-mail routes. A failed load of the config is tried again while a screen reads it (after 1, 2, 4, 8, 16 and then
+  every 30 seconds, and at once when the browser is online again), so a mounted screen shows the feature once
+  wallet-api answers; a call of the wallet client loads a config that is not in yet before it refuses.
+- Tests: `src/__tests__/passkey-wallet-features.test.ts` (the config and its retry),
+  `src/__tests__/passkey-confirm-host.test.tsx` (the prompt in App, cancelled by a lock), `src/__tests__/passkey-email.test.tsx`,
+  `src/__tests__/connect-passkey-email.test.tsx` and `src/__tests__/wallet-client-email.test.ts` (both states of the
+  feature through the config answer), `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-email-screens.test.tsx`
+  and `src/__tests__/passkey-desk.test.tsx` (the screens of such an account), `e2e/passkey-email.spec.ts` (the steps
+  with answers of its own, the config included) and `e2e-stack/specs/passkey-email.spec.ts` (the account against
+  wallet-api in DEV; the spec needs the feature on in that wallet-api and fails while it is off).
+
 ## Installable app
 
 The wallet is installable as an app (Add to Home Screen, Install app). `/wallet` and its subpages are served from
@@ -1047,7 +2200,9 @@ The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) t
   the app starts, and the wallet shows its data once wallet-api answers again). Only the main script and style are
   kept on install; the other scripts and styles of the build are kept when a page first loads them under the worker.
   An offline start therefore has every screen whose files a page loaded under the worker before, and a screen whose
-  split file no page loaded yet fails to open until the network is back. The next start
+  split file no page loaded yet fails to open until the network is back. Offline, the start page does not wait for
+  the languages of the DFX API, and the app's own loads of the start (languages, countries, info banner,
+  `src/hooks/retried-load.hook.ts`) run again by themselves once the browser is online, without a reload. The next start
   after a deploy runs the new version. A new worker waits until no
   page of the old one is open, then deletes the caches of earlier builds and the files under `/static/` its build no
   longer has. `public/_headers` serves `/service-worker.js` with `no-cache`, and `public/_routes.json` answers it 404
@@ -1059,7 +2214,7 @@ The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) t
   focusing a field with text below 16 pixels does not zoom the page; iOS still lets a person zoom with two fingers.
   Other browsers keep the viewport as it is, because there the limit would also stop zooming with two fingers.
 
-With the switch off (`stg.json` and `prd.json` today), a page registers nothing and keeps its viewport, and the worker
+With the switch off (its value per environment is in `src/config/features/`), a page registers nothing and keeps its viewport, and the worker
 of that build answers nothing, deletes its caches and unregisters itself, so switching it off also removes a worker an
 earlier build installed. Every start of a top-level page of that build also unregisters any worker of the app and
 deletes the caches above, whether a worker still controls the page or not: an old worker that still controls an open
@@ -1073,6 +2228,14 @@ rule.
 The browser offers the installation itself (the install button of Chrome and Edge, the menu of Safari and Firefox);
 the app shows no install button of its own. The safe areas of a phone with a notch stay with the browser: the viewport
 does not use `viewport-fit=cover`, so the page does not extend into them and the browser lays it out as before.
+
+The full-stack harness tests this in a browser: `e2e-stack/specs/pwa-shell.spec.ts` (install, offline start and
+viewport, on the harness's nginx), `e2e-stack/specs/pwa-update.spec.ts` (the update from one build to the next, a
+next build whose worker cannot keep its shell, and the removal of the worker by a build with the switch off) and
+`e2e-stack/specs/pwa-main-app.spec.ts` (the main app, its sign-in and sign-out, a frame and the installed wallet app
+under the worker). The last two run on `frontend-pages`, which serves the builds with `public/_headers`,
+`public/_redirects`, `public/_routes.json` and `functions/` (`e2e-stack/README.md`; what that runtime does not prove is
+in `docs/test-architecture.md`).
 
 ## Compliance AML UI
 
@@ -1108,7 +2271,7 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
 ### Real tests
 
 Every function of the website is covered by a real test. A function without
-that test is not done. Reviewers enforce this with [REVIEW.md](REVIEW.md).
+that test is not done.
 
 A real test performs the function the way a visitor does. It uses the real
 frontend, this service's real API, and this service's real database. It starts
@@ -1132,13 +2295,11 @@ them does not by itself reject the pull request. They do not cover the
 website function.
 
 A pull request that adds or changes a website function is rejected unless the
-same pull request contains a real test of that function and that test has run.
+same pull request contains a real test of that function.
 A pull request that adds a fake test, or that presents a fake test as the
 coverage of a website function, is rejected. Removing a fake test is allowed.
-A green check that did not run the real test does not satisfy this rule. The
-full-stack harness runs on demand: start the Full-stack E2E workflow with the
-pull request as override (see [Tests on demand](#tests-on-demand)) and link the
-green run in the pull request. A function this pull request does not touch is not
+The full-stack harness runs on demand (see [Tests on demand](#tests-on-demand)).
+A function this pull request does not touch is not
 an excuse to add a fake test, and a fake test that already exists does not
 count as the real test of a function this pull request changes.
 
@@ -1152,8 +2313,10 @@ this service's database.
 ### A38
 
 This repository requires A38 according to the canonical A38 standard in
-[DFXswiss/agent](https://github.com/DFXswiss/agent/blob/3528240c62d72e8f50f8ec5ddda0c4d213f0f04a/docs/a38.md)
-at commit `3528240c62d72e8f50f8ec5ddda0c4d213f0f04a`. Repo job selection:
+[DFXswiss/agent](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38.md)
+at commit `4893350b5f6317a3f04a7a2607b44e03187acc10`. The guard takes its AI attribution patterns from the Actions
+variable `A38_ATTRIBUTION_PATTERNS` (input `attribution_patterns`); without it every assessed pull request fails
+([attribution patterns](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38-guard.md#attribution-patterns)). Repo job selection:
 `.github/a38.json`. Target-branch applicability and fork workflow approval:
 `.github/pr-guard.json`. Under the [CI start rule](#ci-start-rule) the guard
 runs on a pull request only for its A38 comments (review declaration, local CI
@@ -1166,11 +2329,11 @@ through `pull_request_target`: for those the permission-less
 (`a38 pr event`, one `echo`) runs on `pull_request`, and its completion starts
 the guard on `workflow_run`; the pinned guard resolves the pull request by its
 head branch and head commit. Everything else, for example a new commit, the
-guard's sweep at minutes 17 and 47 of each hour picks up. The signal follows the open draft DFXswiss/agent#623,
-which the pinned guard documentation does not describe yet. `workflow_approval.workflows` stays a required field
+guard's sweep at minutes 17 and 47 of each hour picks up. The pinned guard documentation describes this signal
+([installation without `pull_request_target`](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38-guard.md#installation-without-pull_request_target)). `workflow_approval.workflows` stays a required field
 there but no longer filters: after a fresh enforce pass the guard approves
 every initial held fork `pull_request` run. `dfx pr guard` is
-[wired in](https://github.com/DFXswiss/agent/blob/3528240c62d72e8f50f8ec5ddda0c4d213f0f04a/docs/a38-guard.md#how-fork-github-actions-are-meant-to-work).
+[wired in](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38-guard.md#how-fork-github-actions-are-meant-to-work).
 `.github/pr-guard.json` also turns on the held-run drain (`held_run_drain`): on the
 all-open reconcile (`schedule`, or `workflow_dispatch` without a pull request number)
 the guard deletes never-started held fork `pull_request` runs that no open pull request
@@ -1180,10 +2343,15 @@ has. Protection rules and bounds are in the pinned guard documentation.
 This is a **public** repository. GitHub-hosted runners execute PR CI (Jest,
 `build:dev`, `widget:dev`) and, on demand only, the heavy suites (handbook
 smoke, full-stack E2E, visual regression and CodeQL).
-A38 does not replace those GitHub checks. The author report only covers the
-light local jobs in `.github/a38.json` (`npm run lint` and
-`npm run format:md:check`). Do not run Jest, production builds, widget
-builds, handbook Docker, or full-stack E2E locally for A38.
+A38 does not replace those GitHub checks. The trusted `.github/pr-guard.json`
+sets `"public_ci_on_github": true`, so a pull request needs no author local-CI
+report: the guard records the reason `public repository`, and the required
+GitHub checks of `lifecycle.required_checks` are the Ready gate. The reviews,
+the required checks and a pull request without conflict stay required. An
+author report that is posted anyway only covers the light local jobs in
+`.github/a38.json` (`npm run lint` and `npm run format:md:check`). Do not run
+Jest, production builds, widget builds, handbook Docker, or full-stack E2E
+locally for A38.
 
 A pull request runs PR CI only after the Review 1 comment for its current head
 (see [CI start rule](#ci-start-rule)); a draft also needs the label `ci` when
@@ -1206,7 +2374,178 @@ pull request to draft when its `blocks_merge` is true and it counts at least
 one defect; a newer well-formed second review with `blocks_merge` false clears
 that. The merger
 does not click Approve and run workflows. Do not ask a maintainer to approve
-workflow runs. Post the light A38 report on the current head.
+workflow runs.
+
+### Test and review protocol
+
+This repository follows the A38 test and review protocol of the core repositories of DFX, defined in
+[DFXswiss/agent `docs/a38.md`, "Test and review protocol"](https://github.com/DFXswiss/agent/blob/1b72cc376872b26da45aa2c7dd8deb73d7aa9293/docs/a38.md#test-and-review-protocol)
+(ADR-1065 there). The protocol complements the [CI start rule](#ci-start-rule) and replaces none of it: no CI before
+Review 1, and heavy suites only by hand. This is this repository's row of it.
+
+- **Stage 1, feature pull request into `develop`.** After the Review 1 comment of the head the light checks of PR CI
+  run (`Lint and Markdown format`, and `Build and test` with `Unit tests`, `Build app`, `Build widget` and
+  `Release gate tests`). `Unit tests` runs every Jest test the change touches, selected fail-closed by the step "Determine test scope" of `pr.yml`: Jest
+  `--findRelatedTests` on the changed files under `src/` and `functions/`, together with every test of
+  `scripts/checks/jest-fs-tests.txt` (the tests that read files through fs, for example source files below `src/`,
+  which Jest's module graph does not see; a missing, empty or unsafe list fails the job, and a change of the list runs
+  the whole suite); the whole Jest suite for an empty change
+  list, an infrastructure change (package manifests, the CRA and craco overrides, `pr.yml`, the build scripts,
+  `src/setupTests.ts`, `src/__mocks__/`), a deleted or renamed source file, an unsafe path name and every changed path
+  that no rule maps (for example `tsconfig.json`, `public/`, `scripts/` or a workflow). Only Markdown files at the root,
+  `docs/`, `e2e/` and `e2e-stack/`, which no Jest test reads, run no Jest test when nothing under `src/` or
+  `functions/` changes. A selector that cannot read the change list fails the job. `scripts/checks/jest-scope.test.mjs`
+  runs that step on real git histories and proves each rule with a mutation; it also fails when a file under `src/` or
+  `functions/` uses fs and is no test on that list, or the list names a file that does not exist or uses no fs. A
+  touched test that is heavy (full-stack
+  E2E, visual) stays by hand.
+- **Stage 2, release pull request `develop` -> `staging`.** Only its PR CI run, as before.
+- **Stage 3, release pull request `staging` -> `main`.** Before every merge, on exactly its head: the light checks of
+  its PR CI run; every heavy suite, each started by hand by a person on `staging` while `staging` is at that head:
+
+  ```sh
+  gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref staging -f branch=staging
+  gh workflow run visual.yml --repo DFXswiss/app --ref staging
+  gh workflow run codeql.yml --repo DFXswiss/app --ref staging
+  gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref staging -f pr_number=<release pull request> -f base_ref=main
+  gh workflow run handbook-check.yaml --repo DFXswiss/app --ref staging
+  ```
+
+  the release review (one review run of the diff between `main` and the head, posted on the release pull request
+  without the A38 review marker, so it is no Review 1 or Review 2 comment); and the Cloudflare security review of the
+  released range. `visual-update.yml` renders baselines and tests nothing, so it is no part of stage 3. A new head needs
+  all of it again.
+
+- **Release records.** The release review and the Cloudflare security review are each recorded in a comment on the
+  release pull request with one line, `kind` `release-review` or `cloudflare-security-review`, `result` `pass` or
+  `fail`, and the full head SHA:
+
+  ```text
+  <!-- A38-RELEASE-RECORD:v1 {"kind":"release-review","head":"<40-character head SHA>","result":"pass"} -->
+  ```
+
+  A record counts only when all of this holds: its comment was never edited (`updated_at` equals `created_at`) and was
+  not posted through a GitHub App (`performed_via_github_app` is null); its poster is a user account (type `User`)
+  listed in the Actions repository variable `A38_RELEASE_RECORDERS` (a JSON array of logins or a comma-separated list;
+  only an admin sets it, and no file of this repository lists recorders); and that account has write, maintain or admin
+  permission on this repository. An unset, empty or malformed variable (one entry that is no login spoils it) lets no
+  record count. Only comments of listed recorders are entries; a comment of anyone else counts for nothing, so no
+  stranger can block a release on this public repository. A recorder's comment is a blocked entry for both kinds when
+  it was edited or posted through an App, whatever it says now ("edited record - post a new record comment": the API
+  shows no earlier body, so an edit may have removed or broken a `fail` record); when not every mention of the marker is
+  an exact, well-formed record (no JSON object, an unknown kind, a result other than `pass` or `fail`, or a head that is
+  no 40-character SHA: "malformed record - post a new record comment"); or when it holds a record together with the A38
+  review marker `<!-- A38-REVIEW:v1 -->` ("record in a review comment - post a new record comment"; a release record
+  belongs in a comment of its own). Otherwise each of its well-formed records for the head is a `pass` or `fail` entry
+  of its kind; a well-formed record of another head is ignored. Per kind only each recorder's newest entry counts, so a
+  recorder corrects their own record, or lifts their own block, with a newer clean record; another recorder's record
+  never does. The kind passes only when no recorder's newest entry is `fail` or blocked and at least one is `pass`:
+  post a new comment instead of editing one. Heavy runs count only when started by hand (`workflow_dispatch`) in this
+  repository: a `pull_request` run at the same commit runs its base's workflow file and never counts. Of the counted
+  runs of a suite at the head only the newest decides (by the start of its latest attempt, then by id): a failed or
+  cancelled newest run fails the suite and no older success counts, and while any counted run, also a re-run, is
+  queued or running the suite is pending until it ends. A new successful run, or a successful re-run, replaces a
+  failed one. Residuals: a
+  `fail` record deleted by its recorder or by an account with issues write leaves no trace in the API, so any `pass`
+  then counts; and an edit within the same second as the comment's creation is invisible (`updated_at` has a
+  resolution of one second); the gate cannot see either.
+
+- **Enforced by** the workflow `release-gate-main.yml`, named `release gate`: each item shows its own state,
+  and no name of the gate (its workflow, its jobs and its statuses) carries the protocol's code name. Still on a release
+  pull request, outside the gate: the workflow `a38 pr event` (check `a38 pr event / event`); renaming it changes the
+  pinned `a38-guard.yml`, which names it under `workflow_run`, and needs a decision of its own. It sets commit statuses on
+  the head of the release pull request:
+  - `release gate / <suite>` for each heavy suite of stage 3, by its workflow name (`Full-stack E2E`,
+    `Visual regression`, `CodeQL Advanced`, `PR Review Bot`, `Handbook Build Check`), linked to the run that decides it:
+    `pending` "not started - start by hand: gh workflow run <file> --ref staging ..." (with the inputs the suite
+    needs) while no counted run exists, `pending` "running (attempt N)" while a counted run is queued, waiting or in
+    progress, `success` when the newest counted run succeeded and every job of it succeeded (a skipped job is no
+    evidence, and no heavy suite of this repository has a skip it proves legitimate), and `failure` "failed:
+    <conclusion>; start a new run by hand" otherwise. The full-stack E2E counts only on branch `staging` without an
+    override but `app` = the head: its run name is
+    `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or `app <head>`), and its summary
+    job `Full-stack E2E (branch staging, app <head>, api <sha>, wallet-api <sha>, front-api <sha>)` names every commit
+    that ran. The review bot counts only for this pull request into `main`: its run name is
+    `PR Review Bot #<number> into main`.
+  - `release gate / release review` and `release gate / Cloudflare security review`: `pending` "not recorded yet",
+    `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry.
+  - `release gate`, the required status: `success` only when every item is `success` (the same conditions as
+    before), `failure` naming the failed items when one is `failure`, `pending` naming the items it waits for
+    otherwise, and `error` when a run stops on an error while it judges.
+  - `Release gate (main)`, the status the gate set before `release gate`: until an admin requires `release gate`
+    instead, `main` still requires the old status, and a `success` of it on the judged head would let the merge
+    through whatever the gate judges now. So when the judged head carries it with any state but `error`, the gate sets
+    it once to `error` "replaced by release gate"; the head then stays unmergeable until the admin switches to
+    `release gate`.
+
+  Every description is fixed text or built from checked numbers, file names and GitHub's own conclusion words, cut to
+  the 140 characters GitHub keeps, and a status is posted only when its state, that text or its own link (the run that
+  decides a heavy suite; a link to the gate's own run changes with every run and is not compared) differs from the
+  newest status of its context on the commit, so the sweep never re-posts the same verdict (GitHub keeps at most 1000
+  statuses per commit) and a heavy suite's status never keeps the link of a run that no longer decides it. On a `pull_request` event the job never ends green without a passing judgement: it fails when
+  the gate fails, when the head moved since the event, and when the pull request is closed, not into `main` or no
+  release pull request by a case-sensitive comparison; while the gate is pending it cancels its own run, so that run
+  shows `cancelled`, never `success` (and fails if the cancellation does not take effect within 300 s, or if judging
+  took more than 60 s, so that judging and the wait fit into the 7 minutes of `evaluate`, which with the 2 of
+  `resolve` keep the run within 9 minutes). A person re-runs it once every item is in. It judges
+  again when the release pull request gets a new head, when a comment that holds a record, or held one before an edit,
+  is posted, edited or deleted, when a heavy suite started by hand on `staging` completes (its pull request, or else the
+  open release pull request found through the API), every 15 minutes in a sweep that catches every other change, and by
+  hand from the default branch (`gh workflow run release-gate-main.yml --repo DFXswiss/app --ref develop -f
+pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at a time per pull request number, for
+  every trigger; a run that judges nothing gets a concurrency group of its own. It starts no heavy suite itself. The
+  required check of `main` is the status `release gate`, never a job (no job of any workflow is named like one of the
+  gate's statuses): a pull request into `main` that is no release pull request never gets the status and stays
+  unmergeable. `scripts/checks/release-gate.test.mjs` runs its scripts against a stub
+  of the GitHub API and proves each condition with a mutation. The light checks of stage 3 are the required checks
+  `Lint and Markdown format` and `Build and test` of `main` beside it; `Build and test` alone would not do, since it is
+  skipped, and so counts as passed, on a pull request into `main` that is no release pull request, while the missing
+  status keeps such a pull request out. Until an admin of the repository sets the settings below, the person who
+  merges checks all of it on the head.
+
+- **Forged statuses.** Any account that can push a branch to this repository can add a workflow on that branch (with a
+  `pull_request` or `push` trigger) that posts the status `release gate` as `success` with the token of GitHub
+  Actions, so with the same source as the gate. `scripts/checks/ci-start-rule.test.mjs` fails every workflow but the
+  gate and the pinned `dfx pr guard` that can write commit statuses, but it sees only the files of the branch it runs on. Against a forged status the
+  admin settings below require, besides the status with the source GitHub Actions, a ruleset "Require workflows to pass"
+  pinned to `.github/workflows/release-gate-main.yml` on the default branch: on every `pull_request` event of the release
+  pull request into `main` (release pull requests keep their checks without Review 1) that run judges from the reviewed
+  file, and its job fails, or cancels itself while the gate is pending, so it never ends `success` while stage 3 does
+  not hold, and the verdict is carried by that run, not by a status anyone could post. Where that ruleset is not available, the gate does not hold against a forged status. One gap stays: on a
+  pull request into `main` that is no release pull request the gate's jobs are skipped (the CI start rule allows no
+  runner there before Review 1), and a required workflow whose jobs are all skipped counts as passed, so such a pull
+  request with a forged status is held only by the rule that only a person merges into `main`. `Release source branch`
+  does not close it either: its job runs only for the release pull requests and is skipped, so counts as passed, on
+  every other pull request into `main` (see [Branches and environments](#branches-and-environments)). Closing it needs the
+  owner's narrow exception named under [Branches and environments](#branches-and-environments): a fail-closed run of
+  seconds for every pull request into `main`. The one exception is a branch of this repository named like `staging` in
+  another case (`Staging`): GitHub's job conditions compare case-insensitively, so the gate's jobs run for its pull
+  request into `main`, and the job `evaluate`, which compares case-sensitively, fails that run instead of ending green.
+  A second gap: the required run judges at its `pull_request` event (and
+  fails when the head moved since). A change after that run passed - a `fail` record, an edited record of a recorder,
+  a deleted record - turns the head red only through the status, which is forgeable as above; the gate starts no
+  workflow and so does not re-run the required run. Before merging, the person who merges re-runs the required run of
+  the head, or checks its records and status.
+- **Admin settings of `main`** (an admin of the repository sets them; the A38 standard lists them per repository):
+  the required checks `release gate` (source GitHub Actions; it replaces `Release gate (main)`), `Lint and Markdown
+format` and `Build and test`;
+  a ruleset "Require workflows to pass" with `.github/workflows/release-gate-main.yml` of the default branch; a pull
+  request before every merge, without bypass and without force pushes; and the repository variable
+  `A38_RELEASE_RECORDERS` with the people who may record a release review or a Cloudflare security review. The
+  release automation opens the release pull request with `GITHUB_TOKEN`, and neither that nor a push made with
+  `GITHUB_TOKEN` starts a workflow: the first head of a release pull request, and every head the automation pushes, has
+  no `pull_request` run of the gate, neither its own nor the one the ruleset requires, and so nothing to re-run. A
+  person therefore first closes and reopens the release pull request (or pushes a new commit to `staging` as a
+  person), which starts that run: a workflow that a ruleset requires runs only on `opened`, `synchronize` and
+  `reopened`, so an edit of the title or the text does not start it. After the heavy runs and the records of the head
+  are in, the person re-runs that run (while an item is pending the run cancels itself and shows `cancelled`). The
+  statuses themselves follow by the other triggers above (comments, heavy runs, the sweep).
+- **Limits.** CodeQL and the review bot end green even with findings: `codeql.yml` uploads its alerts to code
+  scanning and does not fail on them, and `pr-review-bot.yml` runs its checks with `continue-on-error` and only posts
+  them as a comment. A green run of either shows that it ran on the head, not that the head is clean, and the gate
+  cannot tell more. The release review therefore reads their output (the code scanning alerts of the head, the bot's
+  comment on the release pull request) and names it in the release-review record comment; this repository does not
+  change what those suites fail on. Changes to workflow files need a person's review (see [The gate](#the-gate)).
 
 ### Test architecture
 
@@ -1271,22 +2610,26 @@ characters, test/build infrastructure, and deleting or renaming files under
 job runs. A standard PR into `develop` must finish CI in under 10 minutes
 wall-clock. In fact every run that a pull request or a pull-request comment
 starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
-9 or less, and jobs that run one after another share those 9 minutes. Build
-and test is three jobs that run side by side, each on its own runner: Unit
-tests, Build app and Build widget (7 each). The required check
+9 or less, and jobs that run one after another share those 9 minutes (the
+release gate: `resolve` 2 and `evaluate` 7; `scripts/checks/ci-start-rule.test.mjs`
+sums `timeout-minutes` along every chain of `needs` of a workflow a pull
+request or a comment starts). Build
+and test is four jobs that run side by side, each on its own runner: Unit
+tests, Build app and Build widget (7 each) and Release gate tests (8). The required check
 `Build and test` is the summary job after them (1); it passes only when all
-three succeeded, so a failed, cancelled or skipped part fails it. Its condition is
+four succeeded, so a failed, cancelled or skipped part fails it. Its condition is
 `!cancelled()` together with the light gate of the CI start rule: it runs after a
 failed part (and fails), but when the run itself is cancelled, for example by a
 newer commit, it ends cancelled instead of leaving a red check (`always()` did
 that, run 48552670124); `scripts/checks/ci-start-rule.test.mjs` requires exactly
 this condition. The heavy
-suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploys that a push starts are
+suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploy workflows are
 built the same way: lint and test, the app build and the widget build run side
 by side (6 each), then the deploy job publishes both builds (3 for DEV, STG and
 PRD; on STG and PRD it also runs the smoke test, which waits at most 75
 seconds). The jobs of a DEV, STG or PRD run therefore take at most 9 minutes
-together; from the measured times such a run takes 3.5 to 7.5. The limits are guards, not targets: in the PR CI
+together; from the measured times such a run takes 3.5 to 7.5. `prd.yml` is disabled on GitHub and starts on no
+push (see [Production rollout](#production-rollout)). The limits are guards, not targets: in the PR CI
 runs 48532946977 and 48525661446 (whole Jest suite) Unit tests, the slowest part, took 4m31s (`npm ci` 1m34s, Jest
 2m33s) and 4m29s, Build app 3m4s and 3m9s, and Build widget 2m18s and 2m12s. Waiting counts too: the limits bound the jobs at 9 minutes and leave
 the tenth for the jobs to get their runners. A run never queues behind another run unless it
@@ -1333,8 +2676,7 @@ for it rather than discovering it in review.
 The Playwright specs under `e2e/` render the app and compare screenshots with
 the committed baselines in `e2e/screenshots/baseline/`. The comparison runs in
 GitHub Actions on demand (`.github/workflows/visual.yml`, see
-[Tests on demand](#tests-on-demand)): a pull request that changes a screen
-starts it on its branch and links the green run. A difference or a missing
+[Tests on demand](#tests-on-demand)) on the branch it is started for. A difference or a missing
 baseline fails the run, and the `visual-diff-*` artifact of the run holds the
 expected, actual and diff images. The lint job of the light checks (see
 [CI start rule](#ci-start-rule)) still checks that every passkey wallet state has its committed baseline.
@@ -1457,9 +2799,9 @@ route of `passkey-wallet-routes.ts`) has a baseline, listed in
 `e2e/visual/passkey-catalog.json`. A state that no visitor can reach names the
 reason instead (`unreachable`). `node scripts/checks/passkey-visual-catalog.mjs`
 (lint job) fails when a UI file, a route or a state has no committed baseline,
-or when a baseline of a catalogued spec (`passkey-emergency-words.spec.ts`,
-`passkey-login.spec.ts`, `passkey-wallet.spec.ts`,
-`passkey-wallet-states.spec.ts`, `wallet-entry.spec.ts`) belongs to no state. A screenshot a spec no longer
+or when a baseline of a catalogued spec (`passkey-login.spec.ts`, `passkey-wallet.spec.ts`,
+`passkey-wallet-states.spec.ts`, `wallet-entry.spec.ts`, `passkey-imports.spec.ts`) belongs to no state. A screenshot
+a spec no longer
 takes disappears with the next update run, and its state then fails as not
 committed. A new passkey screen or state therefore comes with a screenshot in
 the spec that owns it (or in `e2e/passkey-wallet-states.spec.ts`) and a catalog
@@ -1472,10 +2814,9 @@ recovery words. This is a deliberate business decision of the product owner,
 not a bug. The user can start right away and is not patronised: whether to make
 a first transaction of any size without a backup is solely the user's decision
 and responsibility. The words stay available on request under Settings →
-"Export recovery phrase" and through the emergency link on the login screen,
-which works without wallet-api (`passkey-emergency-words.tsx`); both open
-`passkey-words-sheet.tsx` and its warnings. The emergency link is offered, never
-a step of the login.
+"Export recovery phrase" of the open wallet, which opens
+`passkey-words-sheet.tsx` and its warnings. The login screens of `/wallet` offer
+no way to the words (owner decision of 2026-12-11).
 
 - Reviews do not report a missing forced backup, a missing backup reminder or a
   missing backup step at creation as a defect.
@@ -1491,6 +2832,408 @@ decision of the product owner:
    about 1000 EUR.
 2. DFX delivers bought coins to a passkey wallet above an amount X only when the
    receiving wallet has a sufficient backup.
+
+## Reload of the passkey wallet
+
+A page reload of `/wallet`, or (while the switch `walletPasskeyOnOpen` is off) a new tab of the same browser while no
+other tab holds the wallet, keeps the open passkey wallet while its wallet-api session is valid, without a passkey
+prompt (owner directive of 2026-12-10; the session lifetime stays 12 hours, owner decision of 2026-12-11). The new tab
+is superseded by the owner's order of 2026-12-15 while `walletPasskeyOnOpen` is on (see
+[Passkey on every opening](#passkey-on-every-opening) below). One open wallet per browser (measure M-07) comes
+first: the restore claims the tab like every sign-in, so a new tab while another tab holds the wallet reopens nothing
+and shows "Your wallet is open in another tab."; Use here there signs in with the passkey. The switch `walletReload` (its value per environment is in `src/config/features/`)
+decides it: while it is off nothing is kept, `/wallet` starts no restore and shows Log in at once, and an entry an
+earlier build kept is removed at the start of the app and its session ended. `src/components/home/wallet/passkey-reload.ts`
+keeps one entry per browser in the wallet's IndexedDB store (`createDefaultKeyValueStore`, database `dfx-wallet`):
+
+- the wallet-api session token with the passkey id and the account id, and when the entry ends: the `exp` of the token,
+  at most 12 hours after the sign-in (wallet-api's session lifetime);
+- for a wallet whose seed comes from the passkey (PRF): its words, encrypted twice with AES-256-GCM (owner decision A of
+  2026-12-11): inside under the session's reload secret, which wallet-api hands out only while the session is live
+  (`POST wallet/session/reload-secret`, `WalletApi.sessionReloadSecret`, wallet-api switch `sessionReloadSecret`) and
+  which the page holds in memory only; outside under a key made for this session and kept as a non-extractable
+  `CryptoKey` (no script can read its bytes). Without the secret (wallet-api's switch off, the session refused,
+  wallet-api unreachable or slower than `RESTORE_CHECK_MS`) the words are not kept, and the next load asks for the
+  passkey;
+- for a password wallet: nothing of its seed. Its reload goes on as after its passkey sign-in: the data key the device
+  kept ("Keep the wallet unlocked"), otherwise the password step.
+
+Beside the entry, and only while it exists and the switch `walletOfflineView` is on (for a password wallet only while
+"Keep the wallet unlocked on this device" is kept; without it nothing is written and a copy written before goes at
+the next sync or sweep), the display copy of the offline view is kept in the same store (`wallet-display-cache` / `current`) and removed with the entry; without a valid entry
+of its account it is removed at the start of the app (with a reload marker) or when the wallet entry loads. What it
+holds and when it goes is in [The device never stores wallet data](#the-device-never-stores-wallet-data).
+
+Never stored: the words or the seed in plaintext, the reload secret, a private key, the password, the PRF output. A
+restore of a PRF wallet asks wallet-api for the secret after the token check; a refusal (a 4xx other than 408 and 429,
+also 403 while wallet-api's switch is off) removes the entry, no answer keeps it. A reload opens the entry
+only after wallet-api accepted its token (`GET wallet/credentials`); an entry that ended, does not open, or whose token
+wallet-api refuses (a 4xx other than 408 and 429) is removed and the sign-in shows. When wallet-api cannot answer
+(network, 5xx, 408, 429, or no answer within `RESTORE_CHECK_MS`, 8 seconds per step, because the HTTP client has no
+timeout and the screen shows only a spinner while it waits) the entry stays and the sign-in shows. Each step of a
+restore that waits for wallet-api has its own limit: the token check, the reload secret of a PRF wallet, and the
+password part of a password wallet (seed state and device unlock together), so a restore waits at most 16 seconds; a
+late answer of the password part counts as stale and opens nothing; the screen then only wipes what it opened and ends
+no session, also when the restore is closed or its password step is left. Every lock removes the entry and ends its
+session on wallet-api (`POST wallet/logout`, best effort): "Use another passkey", Block passkey, the idle lock and Sign
+out of M-07, a DFX logout (`lockOpenPasskey`), also on a page that never opened the wallet (the sign-out is sent
+without waiting for its answer, so a wallet-api that hangs holds up no later restore or keep); a lock during a restore
+wins over it, and a newer sign-in replaces the entry. The lock of a tab whose wallet another tab took over removes only
+the entry of its own session, so the entry the other tab may have kept stays. An entry is also removed when it ends: by a timer of the open page and at the next start of the app. The timer
+of a session this page kept or restored removes only that session's entry and ends only that session, so a newer entry
+another tab kept stays; the timer of the app start reads the end again when it fires and waits for a later one. The
+localStorage key `dfx.wallet.reload.v1` holds only the end time of the entry, so a DFX logout and the start of the app
+load nothing of the wallet in a browser that keeps no entry. A sign-out removes this page's marker at once, before its
+queued removal runs, and a write still running for that session writes nothing (one that already reached the store
+removes what it wrote and sets no marker): a page that ends right after the sign-out (a reload) may never run the
+removal, and a restore opens no entry without its marker; it removes such an entry and ends its session. When the store
+still holds the entry of another session (this session's own write never reached it), the queued removal gives that
+entry its marker back, so it is not taken for signed out; a page that ends before that removal runs leaves that entry
+without its marker, and the next restore then ends that session as well (fails closed). A lock also ends the session
+this page kept when its entry had not been written yet. A lock
+while the password part of a restore runs (the seed
+state and the device unlock, after `restoreOpenPasskey` returned) wins as well: the screen compares `reloadRemovals()`
+and opens nothing.
+
+Not kept: the further wallets (switch `walletManagement`). They need the passkey's slot key, which comes from the
+passkey sign-in and stays in memory only; keeping it would widen what a copied profile opens (below). A restored session
+therefore has no `wallets`, and Settings offers "Manage wallets" again only after "Use another passkey" and a new
+passkey sign-in.
+
+Not kept either: the imported seeds (`imports`, M-03 part B), for the same reason; their key is the passkey's slot key or
+the password key, both in memory only. Settings keeps the row "Imported wallets", and the screen asks for the factor
+instead of refusing: a restored PRF session reads "Sign in with your passkey again to open your imported wallets.", and
+a password session without the password key in memory (a restore, or "Keep the wallet unlocked on this device") asks
+for the password, which brings the key back into the session's password wallet.
+
+What remains: the browser's key and the ciphertext lie in the same IndexedDB entry, and a copy of the browser profile
+holds both; it opens only the inner ciphertext. The words need the reload secret as well, which wallet-api hands out
+only to the live session and erases at sign-out and revocation (wallet-api README, "Reload secret"). Whoever copies
+the profile while the session is live and also holds its valid token can ask wallet-api for the secret until the
+session ends, as they could use the token itself; once the session has ended, the copy opens nothing. wallet-api keeps
+the secret of an expired session until the account's next call or sign-in, so a copy of wallet-api's database together
+with a copy of the profile can still open the words in that window; neither copy alone can.
+
+The kept token itself is the larger change: it lies in the IndexedDB entry in plaintext, as the session token of a
+signed-in web app does. A script running on the app's origin (cross-site scripting, a malicious extension with access
+to the page) can read it, ask wallet-api for the reload secret and use the browser's key: a non-extractable key cannot
+be exported, but it can be used. While the session is live such a script opens the words of a PRF wallet as a reload
+does, for up to 12 hours and on any page of the origin, also one that never opened the wallet, without the passkey. For
+a password wallet the token together with the data key "Keep the wallet unlocked" kept opens the wallet the same way,
+and so does a copy of the profile taken while the session is live. Without the feature such a script could only use
+the wallet of a tab that has it open. Signing out ("Use another passkey", Sign out), Block passkey, the idle lock and a
+DFX logout end this at once.
+
+The idle lock after 15 minutes (decision E-07 of M-07) runs only while a page is open and visible. The kept entry has
+the same limit, counted from the user's last activity, also when the page is hidden or no page holds its wallet open
+(SEC-260). Activity is what the idle lock counts: `pointerdown`, `keydown`, `wheel` and `touchstart` on a visible page
+(`document.hidden` false); an open page, a hidden tab, a timer, polling or the live stream are no activity. The page
+that holds the open wallet of the entry writes the time of that activity to the localStorage key
+`dfx.wallet.reload.active.v1` (at most every 30 seconds, `RELOAD_ACTIVE_STEP_MS`; only a time, no secret, shared by
+every tab); a sign-in writes it too, a restore does not. Every page with an open wallet session, with or without a
+kept entry and with `walletReload` on or off, sends wallet-api the activity signal (`POST wallet/session/activity`) once
+when a sign-in opens the wallet and then on activity, at most every 30 seconds; a restore sends none. It is the only
+request besides the sign-in that wallet-api counts as use of the session. A
+hidden, closed, discarded, frozen or crashed tab writes and sends nothing, so an entry whose user was last active at T is
+idle at T + 15 minutes, whatever pages stayed open. A restore, the start of the app and the offline view treat an entry
+whose last activity is 15 minutes (`RELOAD_IDLE_MS`) or more ago, or that has no such time (an entry of an earlier
+build), as idle. They remove it before asking wallet-api anything, and the next load shows the sign-in; a restore that
+finds the entry first also ends its session on wallet-api (the start of the app removes an idle entry without ending
+its session, below). A page that started while another tab holds the entry removes it when it becomes idle,
+unless the user was active in that tab meanwhile; activity after the limit does not make the entry live again. The start
+of the app does not end the session of an idle entry: the stored time lags the user's last activity by up to 30 seconds,
+so the tab that holds the open wallet may have its user back after a pause of 14:30 to 15:00, and that tab keeps a live
+session (its own idle lock ends it; an entry whose 12 hours ended is removed with its session). wallet-api holds the
+same limit on the reload secret (wallet-api README, "Reload secret": 15 minutes without the sign-in or an activity
+signal erase it for good; until wallet-api has that limit, the signal answers 404 and is ignored). When wallet-api
+refuses the secret (a 4xx other than 408 and 429), or the
+secret it hands out does not open the entry, the restore removes the entry and also ends the session, whose token may
+still be valid for other routes. The token itself stays valid on wallet-api for its other routes until it is ended or
+its 12 hours pass; wallet-api has no idle expiry of the whole session.
+
+A password wallet kept with "Keep the wallet unlocked" has no reload secret: the device keeps a data key, and the
+ciphertext it opens comes from wallet-api (`GET wallet/seed`). The app's own idle check of the entry rests on the
+browser's clock and storage only, so wallet-api holds the limit there too, for every session that has sent the activity
+signal (this app sends it when the sign-in opens the wallet, before the session can go idle): once a request finds such
+a session idle for 15 minutes, that route refuses it for good (401), also after later activity, and the restore removes
+the entry, ends the session and shows Log in. Such a wallet therefore never reopens over a reload after the idle limit
+without a new passkey sign-in, whatever the browser's clock or storage say, and it never opens while wallet-api cannot
+be reached (the restore keeps the entry, shows at most the read-only offline view, and asks for the passkey). The cost
+for honest users: after a real idle time of 15 minutes, also with the page open in the background, a password change,
+an export of the words or an import with the password needs a new sign-in. wallet-api keeps the seed of a session that
+never signalled (an app without the signal), so both rollout orders are safe; until this app and DFXswiss/wallet-api#182
+(merged into wallet-api's `develop`) are both deployed, only the browser's clock and storage hold the 15 minutes for such
+a wallet. `e2e-stack/specs/passkey-reload.spec.ts` tests the idle limit against wallet-api: the app alone, wallet-api
+alone for a PRF wallet and for a password wallet kept unlocked, and activity within the limit. While `walletPasskeyOnOpen` is on, a later load that is not the reload of the tab that held the entry is an opening:
+it removes the entry, ends its session and asks for the passkey (below). A change that keeps the
+words in plaintext or under the browser's key alone, stores the reload secret, makes a key extractable, lets the entry
+outlive the wallet-api session or its idle limit, or keeps it after a lock breaks this rule.
+
+### Passkey on every opening
+
+Owner order of 2026-12-15, in the owner's words: "wenn ich die app bzw die website öffne, dann will ich immer passkey
+benötigen um die app aufmachen zu können. auch wenn ich es vor 1 min geschlossen habe." (Whenever I open the app or the
+website, I always want to need the passkey to open it, also when I closed it a minute ago.) It is newer than the
+directive of 2026-12-10 above and replaces it for the new tab: while the switch `walletPasskeyOnOpen` is on, a new tab
+asks for the passkey. A reload of the same, still open tab is no opening and keeps the open wallet exactly as above,
+under the directive of 2026-12-10 that the order does not replace for it (the session lifetime stays 12 hours, owner
+decision of 2026-12-11). While the switch is off, everything stays as the section above describes.
+
+While it is on, every load of the app is an opening unless it is the reload of the tab that held the kept entry
+(`src/components/home/wallet/passkey-opening.ts`, decided once when the app starts). It counts as that reload only when
+all three hold, because no single value of the browser tells a reload from a reopened tab:
+
+- the navigation timing of the load says `reload`;
+- the previous document of the tab was of this origin and was unloaded right before (`unloadEventEnd` above 0; a new,
+  duplicated or restored tab has no previous document);
+- the tab wrote its mark at the `pagehide` of exactly the document this navigation replaced, while it held the kept
+  entry (also in its password step or the offline view of that entry): the time of the mark, on the browser's
+  performance timeline (`performance.timeOrigin` + `performance.now()`), lies between the start of this navigation
+  (`performance.timeOrigin` of the new document) and the end of the unload of the document it replaced (`timeOrigin +
+unloadEventEnd`), within `MARK_TOLERANCE_MS` (2 ms); and the mark names exactly the entry that is kept now. The mark is
+  read and removed when the app starts. A mark written before this navigation started is an opening: a tab that left
+  to another site, came back with Back (an opening whose script did not run and so did not take the mark) and was
+  reloaded at once finds the mark of its first `pagehide`, which lies before the reload's navigation.
+
+Measured in a work VM with Playwright 1.56.0 and its Chromium 141, on plain pages (`docs/test-architecture.md`): a
+reload reports `reload` with an unload time above 0; a new page reports `navigate` without one; Back from another page
+without the back/forward cache reports `back_forward` without one, while the pagehide mark of the page it left is
+there (so the mark alone would not be enough); typing the same address reports `navigate`. Not measured: Firefox,
+WebKit, a tab opened by a script, a duplicated tab and a browser's session restore. They are treated by the rule that
+the stricter behaviour wins: a load that is not proven to be the reload of that tab is an opening and asks for the
+passkey. The time of the mark against the reload's navigation was measured the same way (two runs of 20 reloads): the mark lay
+2.3 to 6.5 ms after the start of the navigation and from 0.1 ms after to 0.7 ms before the end of the unload; the mark of a
+tab that left, came back with Back without its script and was reloaded at once lay 20.5 to 26.4 ms before the start of
+the reload's navigation (500 ms and more when the reload came later). With Playwright's clock installed, `Date.now()` is
+fake and minutes ahead after `runFor`, which is why the mark uses the performance timeline, which the full-stack spec
+answers with the real one.
+
+What an opening does: at the start of the app it removes the kept entry, its display copy and its reload marker, and
+ends its session on wallet-api `REPLACED_SESSION_DELAY_MS` later (Invariant B below), unless a tab of this browser
+holds the wallet now (its Web Lock, one open wallet per browser, M-07); that tab's entry then stays for that tab and
+opens nothing in the new one. The new tab shows "Your
+wallet is open in another tab." while the other tab holds it, and its Use here is a passkey sign-in, not a restore; the
+restore of an opening never opens the entry. That entry goes, with its session ended on wallet-api, when the new tab's
+restore finds the wallet free (it claims the tab first), when a sign-in replaces it (`keepOpenPasskey` reads the stored
+entry first and ends the session of another token `REPLACED_SESSION_DELAY_MS` later, as long as `MAX_LOCK_DELAY_MS` of
+`passkey-guard.ts`, for example after the tab that held the wallet was closed and Use here signed in: the tab that held
+it may still be open and in a payment that holds its lock off until the payment ends, at most that long, and such a tab
+ends its own session at its deferred lock, so the payment never stops half way; the late sign-out then changes nothing.
+The token waits in the signing-in page's memory only: a page closed before the delay ends leaves that session live on
+wallet-api until it ends there, at most 12 hours after its sign-in, with its token nowhere on the device. A browser
+without Web Locks counts no tab as holding the wallet, so the new tab's start already removed that entry and ends its
+session after the delay, and a sign-in that still finds another session's entry ends it after the same delay, also while a tab may
+still use it, whose requests wallet-api then refuses), at the next opening, with any lock, or when it ends. With the
+switch off a sign-in replaces the entry without ending its session, as before.
+A second reload made while the restore of the first reload is still running asks for the passkey: until the restore
+opened the entry the tab does not hold it, so its `pagehide` writes no mark (the first reload's start took the one
+before), and the second reload is an opening that removes the entry and ends its session. A page that goes into the back/forward cache locks the open wallet, the
+offline view and the password step before the browser keeps it, removes the entry it kept and ends its session, and
+counts as an opening from then on, so Back from another site shows the passkey sign-in whether the browser restores the
+page from its cache or loads it again. A restore of the reload that still waits for wallet-api then (the token check,
+the reload secret, or the password part of a password wallet) opens nothing either: that `pagehide` removes the entry
+of the reload (its session ends only after the delay of Invariant B, once the page runs again; a page the browser
+evicts from the cache sends nothing), counts a removal in every case, and the screen gives the restore up and its tab
+claim back at once, so after Back neither the wallet, nor the offline view, nor the password step shows. A tab the
+browser freezes and resumes is the same open page, not an opening: a restore that resumes there goes on as in an open
+tab. A tab the browser discards fires no `pagehide` and writes no mark, so its next load is an opening. At an opening,
+the browser may still report the Web Lock of a document that was just closed as held for a moment: the start asks for
+the lock again `LOCK_RECHECKS` times, `LOCK_RECHECK_MS` apart (150 ms in all), and removes the entry once no tab holds
+it; a lock still held after that leaves the entry to its tab (also one whose marker is no time in the future), and a
+reload marker that changes meanwhile (a sign-in or a lock in a tab) ends the wait and leaves the store alone. The
+removal of an opening takes only the entry whose marker the start saw: the marker goes at once while it is still that
+value, and the queued step, which reads the store only after the wallet's files loaded, removes the stored entry only
+when its end is that value and no other tab's marker was set meanwhile. A tab that signs in while the opening tab is
+still loading therefore keeps its entry and its session, and its sign-in ends the session of the closed tab's entry it
+replaces (`keepOpenPasskey`). If that tab locks again before its own entry was written, its sign-out removes the closed
+tab's entry it had read before (only that one) and ends that session after the delay, as its sign-in would have; it
+does not give that entry its marker back. A reload marker that is no time in the future (a localStorage that cannot be
+read, a value that is no number, an end that passed) names no entry: the opening, at the start and in the restore,
+removes the stored entry whatever its end only while no tab holds the wallet's Web Lock (the restore holds it itself,
+so no other tab does), and never while another tab's marker in the future is set.
+
+While the switch is on, every path of `passkey-reload.ts` that removes the stored entry or ends a session
+(`forgetOpenPasskey`, `forgetEntryAt`, `forgetAtOpening`, `removeAgain`, `keepOpenPasskey`, `endReloadOfDocument`,
+`markOnPageHide`, the removals of the restore, the held sign-outs and `endLater`) keeps the invariants A and B (Review 1
+on `b258ce3c`, which found the second and third variant of the same defect after path-by-path fixes), and every path that
+opens an entry or its display copy keeps C (Review 2 on `dfa12e69`):
+
+- Invariant A, which entry: a path removes the stored entry only when it is the entry that path identified (by its
+  token, or by the end it saw) or this page's own, and it reads the reload marker again after reading the store. A
+  marker that is a time in the future and that this page did not set (neither the marker of the session it keeps nor
+  the end of the entry its reload proves to be this tab's) means another tab keeps an entry now, and the store is left
+  alone. Where the path cannot tell (the marker cannot be read at all, or the end it saw is no time in the future, or
+  the entry is no record), it removes an entry it did not identify only while no tab holds the wallet's Web Lock.
+  `keepOpenPasskey` reads the store before it writes: an entry it did not read first, or another tab's marker, leaves
+  the store alone, and that session then keeps no entry. The one named exception: an entry that reached its idle end
+  (SEC-260) is removed by whichever page sees it, also another tab's, as the idle limit demands ("A page that started
+  while another tab holds the entry removes it when it becomes idle"). The page's timer reads the marker at the idle
+  end, and the removal takes the stored entry only while its end and the marker read after the store are still that end
+  and the entry is still idle; activity meanwhile or a new marker leaves it. No session ends there, so Invariant B is
+  untouched. A page whose keep left another tab's entry in the store writes no time of activity for it on later
+  activity; the sign-in itself writes the time once, before its keep knows whether it may write its entry.
+- Invariant B, whose session: this page's own session (the one it kept or restored, or the entry of its own reload
+  that its offline view holds) may end at once. Any other session ends only `REPLACED_SESSION_DELAY_MS` later
+  (`endLater`), and not at all when that token is the stored entry once the delay is over (a tab keeps it and holds the
+  wallet, maybe in a payment); a held sign-out is not sent again while its token is the stored entry either. The token
+  waits in the page's memory only, so a page closed before the delay ends leaves that session live on wallet-api until
+  it ends there (at most 12 hours after its sign-in); its entry is gone from the device already. This applies to the
+  session of the closed tab that an opening removes as well: it ends two minutes after the opening, or, when the
+  opening page is closed within those two minutes, when it ends on wallet-api. The delay stays also where the lock query
+  of the opening already said that no tab holds the wallet: that is no proof that no payment runs, because a tab whose
+  Web Lock Use here took keeps paying without it.
+- Invariant C, what a reload opens: a reload opens only the entry this tab itself wrote, identified by its end in the
+  store, the reload marker and the tab mark together. The restore (`restoreOpenPasskey`) and the offline copy
+  (`restoreWalletDisplay`) open an entry only when its stored end equals the end the marker and the reload proof name;
+  any other stored entry at a reload is an opening, removed under A and B, and the sign-in shows. A sign-in whose keep
+  left the store alone or failed gives up its marker; it keeps its token and its end, and every reader of that end
+  compares it with the marker, so its `pagehide` writes no mark for an entry it did not write; the token stays, so the
+  lock of its open wallet still ends that session at once. A lock without a token in a page that keeps its own session
+  clears only its own marker, and so does every lock without a token of a page that locked the session it held and holds
+  none since (`lockedOwnSession`, a state that ends only when the page holds a session again, not a timer: the
+  back/forward cache runs two `pagehide` listeners, `markOnPageHide` and the lock of `passkey-guard.ts`, with a
+  microtask checkpoint between them): a marker in the future then stays with its entry and time, and that session is
+  not ended. This is a limit: the entry is identified by its end
+  alone, so an entry of another session with exactly the same end would pass the comparison. It cannot happen in
+  practice: two entries share an end only when two sign-ins in one browser got tokens with the same expiry second (the
+  end is the token's `exp`, in seconds); the later sign-in replaces the earlier entry and marker; a tab writes its mark
+  only while the marker is the end of the session it still keeps, and a tab whose wallet another tab took locks and
+  ends its own session first; and the restore runs only after the tab claim, so while the tab that signed in later
+  still holds the wallet the reload shows "Your wallet is open in another tab." and opens nothing. It would take the
+  `pagehide` of the reload to come before the lock of the first tab, and the second tab to be closed while that reload is
+  under way (its mark must lie inside the reload's own navigation). A per-entry random value in the entry, the marker and the tab mark would close it, but
+  would change the form of the marker, which the start of the app and a DFX logout read as a time; it is not made.
+- The time of activity (`dfx.wallet.reload.active.v1`) exists only together with a marker: every path that clears the
+  marker clears the time in the same step, unless a marker in the future of another kept entry remains after it, or
+  the store holds another tab's entry, whose time it is (a sign-in that gave its marker up while another session's
+  entry is stored). A removal that finds no entry at all clears both the same
+  way. `setMarker` and `clearMarker` are the only writes of the marker, `clearMarker` applies the rule, and
+  `src/__tests__/passkey-reload-marker.test.ts` parses `passkey-reload.ts` and `passkey-opening.ts` with the
+  TypeScript compiler and fails on any node whose text is `localStorage` or `sessionStorage` (an identifier, a string
+  literal or a template without substitutions) other than the storage of a direct call of its own method with its own
+  key in an accessor function, on any computed access (`[…]`) on `window`, `globalThis` or `self`, on a removal of the
+  time outside `clearMarker` or a write outside `keepOpenPasskey` and `noteActivity`, and on a `clearMarker('keep')`
+  outside `keepOpenPasskey`.
+
+The reload proof holds for one restore of the document. When the restore of the reload ends and the page holds nothing
+of the entry (no open wallet, no password step, no offline view: wallet-api did not answer or answered 5xx, 408 or 429
+and no display copy shows, Close or unmount while the restore ran, or `walletOfflineView` off), the entry of the reload
+goes with its session, as at an opening, and any later restore in the same document (the wallet screen mounted again
+after an in-app navigation, the sign-in opened again) is an opening; when another tab held the wallet, so the restore
+did not ask for the entry, only the proof is spent. A restore that shows the offline view keeps the proof, so the
+restore when the browser is back online or on Try again still opens the entry. Leaving the password step of a session
+the reload reopened (Cancel, unmount) spends the proof as well; the entry stays for a reload of that tab, and the next
+restore in the document removes it and ends its session as an opening. While the switch is off a later restore in the
+same document opens the entry as before, without a time bound other than the end of the session (a behaviour of
+`walletReload` this change does not alter). This is a limit: the proof is spent only by a restore, so a proven reload of
+a page without the wallet screen (another page of the app) keeps the proof unspent until the first restore in that
+document, also when the wallet screen opens only much later in it; the entry and its session stay meanwhile, bounded by
+the end of the session. `e2e-stack/specs/passkey-open.spec.ts` runs the reload whose token check wallet-api answers
+with 500 and the in-app return to the wallet afterwards.
+
+The ways of opening, each with the passkey: a closed and reopened tab (also with its sessionStorage restored), a new tab,
+a closed and reopened browser with its session restore, the installed app started again (also swiped away on a phone),
+a link into the wallet in the same or a new tab, and Back from another site. The cases where the browser sets a limit:
+a browser without the performance timeline (no `performance.timeOrigin` or no navigation timing) writes or proves no
+mark, so its reload asks for the passkey; a browser without Web Locks counts no tab as holding the wallet, so
+an opening there ends the session of a tab that may still hold the wallet, whose requests wallet-api then refuses; and
+a reload whose restore could not reach wallet-api and shows no offline view does not hold the entry, so its `pagehide`
+writes no mark and the next reload of that tab is an opening. In each case the customer sees the passkey sign-in.
+Leaving the app without ending the page (the Home button of a phone, the app switcher, another tab) is no opening: the
+page resumes with the wallet open, bounded only by the idle lock after 15 minutes. Whether the order should also cover a
+return to a page that still runs (for example a lock once the page was hidden for longer than some seconds) is open, a
+decision of the owner.
+A page the browser evicts from the back/forward cache runs nothing after its `pagehide`: the marker is cleared at
+once there, so nothing opens, but the queued removal never runs, so the entry stays in IndexedDB without its marker
+until the next load of the wallet (whose restore removes it and ends its session) and the session stays live until it
+ends on wallet-api (at most 12 hours after its sign-in). A sign-out sent at the `pagehide` itself would need a request
+that outlives the page (`keepalive`), which the wallet client of `@dfx.swiss/core` does not send, and the wallet may
+send no request of its own (Wallet client rule), so the sign-out stays in the queue.
+
+An opening while wallet-api cannot be reached (an offline start, the installed app opened offline from the app-shell
+worker, or wallet-api down) asks for the passkey in the same way: the entry, its display copy and its reload marker are
+removed on the device at once, so the sign-in shows and never the offline view ("Last synchronized on"), for a PRF
+wallet and a password wallet alike. Only the end of the session cannot happen then: the sign-out, sent once the delay
+of Invariant B is over, reaches no wallet-api. While the switch is on, a sign-out that wallet-api did not take (no answer within
+`RESTORE_CHECK_MS`, eight seconds, a network failure, a 5xx, 408 or 429; a refusal means the session is no longer live)
+is held in the page's memory, never on the device, and sent again when the browser fires its online event and when a
+session opens on the page (its sign-in shows that wallet-api answers again). The HTTP client has no timeout of its own,
+so `endSession` in `passkey-reload.ts` bounds each sign-out with `RESTORE_CHECK_MS` while the switch is on; a late
+answer of an attempt after that changes nothing. With the switch off the sign-out is not bounded and nothing is held,
+as before. This is a limit: a page that is closed before either leaves the session live on
+wallet-api until it ends (at most 12 hours after its sign-in, or earlier once wallet-api ends idle sessions, see
+above). Its token is then nowhere on the device any more, so the device opens nothing with it; a copy of the browser
+profile taken before the opening still holds it, as "What remains" above says. The app does not keep the token on the
+device to end the session at a later start, because a token kept for that would be a live token on the device again,
+which the opening is there to remove.
+
+When the device part of that removal cannot run (the installed app opened offline before its app-shell worker kept the
+wallet's files, so they cannot be loaded, or the store fails), only the reload marker goes at once. Until the removal
+runs, the entry with its live token and its display copy stay in IndexedDB and the session stays live on wallet-api;
+nothing of them opens, because a restore never opens an entry without its marker, and the sign-in shows. While the
+switch is on the page remembers that failure in its memory only and runs the removal again, without the shortcut of a
+missing marker, when the browser fires its online event and when a session opens on the page, under both invariants: it
+never removes the entry of the session the page keeps, leaves the store alone while another tab's marker in the future
+is set, removes only the entry the failed removal named, or, where it cannot tell (an unreadable marker, an end that
+was no time in the future), an entry it did not name only while no tab holds the wallet's Web Lock; the session of a
+removed entry ends after the delay. An entry another tab kept since the failed removal, whose tab may still be in a
+payment, is therefore never ended at once: a sign-in on the page replaces it and ends it after the delay. The session
+this page kept is held like a sign-out wallet-api did not take and ends at the same triggers; a token the failed
+removal named of another session ends after the delay. A page closed before either leaves the
+session live on wallet-api until it ends there (at most 12 hours after its sign-in), and the entry (its token dead once
+the session ended) and its display copy (wallet data of the offline view) in IndexedDB until a later load of the wallet
+whose files load removes them, however long that takes: its restore removes an entry without its marker and ends its
+session, a sign-in replaces it and ends its session, and the wallet entry's sweep removes a copy without a valid
+entry. Without the marker no start of the app and no timer touches them, because a start without a marker loads
+nothing of the wallet. With the switch off nothing is retried, as before.
+
+A password wallet (a passkey without PRF) follows the same rule (see
+[Password wallets are equal to PRF wallets](#password-wallets-are-equal-to-prf-wallets)): an opening asks for the passkey
+ceremony first, as for a PRF wallet. After the ceremony the password wallet goes on as after every passkey sign-in of a
+password account: the data key "Keep the wallet unlocked on this device" kept opens it without the password, otherwise
+its password step follows. A kept data key never opens the wallet without the ceremony: without the kept entry there
+is no session to read the seed's ciphertext from wallet-api with, and the entry is removed at every opening. A reload
+of the tab that held the wallet opens a password wallet as above (the data key, otherwise the password step).
+
+What remains on the device between the closing and the next start of the app: the kept entry, its display copy and its
+reload marker, because a closing tab cannot tell whether it is being reloaded or closed, and the tab's mark in its
+sessionStorage (which the browser removes with the tab, or restores with it). The entry opens nothing by itself: only the
+reload of that tab whose mark the document it replaced wrote during that reload opens it, and every other start of the app removes it first and ends its session
+after the delay of Invariant B; until then what "What remains" above says applies to it unchanged (a script on the origin, a copy of the profile). The
+data key of "Keep the wallet unlocked on this device" stays for its 7 days, as without the switch; it opens no wallet
+without a session of a passkey sign-in. The app-shell cache holds no wallet data.
+
+E-mail accounts (owner decision of 2026-12-15): an e-mail and password wallet account has no passkey; wherever a
+passkey confirmation is required, also on opening, such an account confirms with its wallet password. While
+`walletPasskeyOnOpen` is on, every opening of the app or the website therefore demands the account's own factor: the
+passkey ceremony for a passkey account, the e-mail login with the password for an e-mail account. Nothing kept on the
+device may open an e-mail account's wallet at an opening without the password: not the reload entry, not its display
+copy, not the data key of "Keep the wallet unlocked on this device", nothing else the e-mail login keeps. The removal of
+an opening does not look at the kind of account: it removes whatever reload entry is kept and ends its session, so an
+e-mail session falls to the sign-in and its password like any other, and a kept data key opens nothing without a
+session. A reload of the still open tab keeps an e-mail session like any other, by the same reload proof (it comes back
+locked with `email`: with "Keep the wallet unlocked on this device" the kept data key opens it, otherwise it asks for
+the password, "Enter the password of your e-mail wallet.").
+
+The e-mail login (DFXswiss/app#2065) carries this case. No opening starts a passkey ceremony by itself: it removes the
+kept entry and shows the start screen, where an e-mail account chooses "Use e-mail and password" (a new tab keeps no
+address and no mark of the account kind, by the rules of this section). Inside a tab, an e-mail account goes back to its
+e-mail login step and never to the passkey login (`connect-passkey.tsx`): after every lock of an open e-mail session,
+also the lock without a sentence before the back/forward cache (`lockForBackForwardCache`), the e-mail step shows with
+the address the tab knows; the password step of an e-mail session a reload reopened, which the same page leaves when it
+goes into the back/forward cache, leaves to the e-mail step without an address (`rememberEmailAccount` of the session's
+`email`). Its tests:
+
+- `src/__tests__/passkey-reload.test.ts`, "switch walletPasskeyOnOpen": an opening removes the entry of an e-mail session
+  and ends its session without a token check, and the restore of an opening returns no session for it; the reload of
+  the tab that held it returns it locked with `email` set, as for every other reload.
+- `src/__tests__/connect-passkey-email.test.tsx`, "the passkey on every opening": after an opening of an e-mail account
+  kept unlocked on this device, the sign-in shows and the wallet opens only after the e-mail login with the password
+  (the kept data key alone opens nothing, no passkey ceremony runs); the lock without a sentence and the back/forward
+  cache lead an e-mail session to its e-mail step and a passkey session to the passkey login.
+- `e2e-stack/specs/passkey-open.spec.ts`: an e-mail account kept unlocked, a closed and reopened tab asks for the e-mail
+  login with the password (the entry gone from IndexedDB, its session ended on wallet-api), and a reload of the open tab
+  keeps the wallet without the password.
 
 ## Handbook
 
@@ -1558,11 +3301,159 @@ every catalog, with a real translation in each, and keeps the `{{placeholders}}`
 of the text in every language (#1720, #1722, #1740).
 
 The lint job enforces this with `node scripts/checks/translation-catalogs.mjs`:
-it fails when a catalog lacks a text another one has, when a translation is
-empty or not a string, or when the placeholders of one text differ between the
+it fails when a namespace of a catalog holds the same key twice (two pull
+requests that add the same text merge without a conflict, and JSON keeps only
+the last translation), when a catalog lacks a text another one has, when a
+translation is empty or not a string, or when the placeholders of one text differ between the
 languages or drop a placeholder of an English key. Run it locally before you
 push a catalog change. Whether each text is really translated, and not copied
 from another language, is still checked in review.
+
+Each catalog is a chunk of its own that loads on demand (`languageCatalogs` in
+`src/translations/index.ts`, #1181): app code loads catalogs only through
+`languageCatalogs`. A static import from a module the entry chunk reaches puts
+that catalog in the entry chunk again. English needs no catalog,
+its keys are the texts. `LanguageGate` in `App.tsx` shows the loader until the
+visitor's catalog is there, and a new language is added to `languageCatalogs`.
+
+## Overlays
+
+An overlay is anything that lies over the page: a dialog, a full-screen list, a
+picker, a sheet, an image viewer. Every overlay keeps these five rules, and a
+reviewer checks each of them for every overlay a pull request adds or changes:
+
+1. **Opaque surface.** Nothing of the page behind shows through the overlay's
+   content or runs into it; a dimmed backdrop around a dialog is fine, a
+   transparent surface is not.
+2. **A visible close or back control** on the overlay itself, at its top left
+   (see [Navigation: the way back](#navigation-the-way-back)). The app's header
+   is not enough: the passkey wallet and an embedded widget show none.
+3. **Escape closes it**, and so does a click on its backdrop where it has one.
+   Closing returns to the page with its state intact.
+4. **Checked on a mobile width** (390 px) as well as on the desktop width.
+5. **A screenshot test** in the visual gate (see
+   [Visual regression tests (Playwright)](#visual-regression-tests-playwright))
+   shows it open, on both widths.
+
+`src/components/modal.tsx` (`Modal`) owns rules 1 to 3, so an overlay goes
+through it: its `onClose` is required, it draws the opaque surface (`dialog`:
+a white card on a dimmed backdrop; `fullscreen`: a white page below the header),
+the header row with an optional `title` and the close control, Escape and the
+backdrop click. A `dialog` requires its accessible name (`label`); a
+`fullscreen` overlay is announced as a dialog only with a `label`, otherwise as
+part of the page the header names. A caller brings only its content;
+`closable={false}` keeps the close control visible but inert while an action
+must not be left. `src/__tests__/overlay-contract.test.ts` (unit tests) refuses
+a hand-made overlay (`fixed inset-0`, `createPortal`, `aria-modal`) anywhere
+else in `src/` unless it is listed there with the reason it cannot use `Modal`,
+checks that each listed one still has a dialog role, Escape and a Close control,
+and that every `Modal` has an `onClose` and every dialog a `label`.
+
+The rule comes from the add-bank-account dialog of the wallet's sell page
+(#1905): the `dialog` variant of `Modal` left the surface and the close control
+to each caller, and that caller had neither, so the sell form showed through the
+form and there was no way back. `e2e/wallet-sell-bank-account-dialog.spec.ts`
+pins it open on both widths.
+
+## Navigation: the way back
+
+Owner order of 2026-12-15: "über oben links soll man zurück kommen zu dem was man
+vorher gemacht hat, unten einen 'schliessen' Button braucht es nicht" (the top
+left takes you back to what you did before; a "Close" button at the bottom is not
+needed), "nicht dass wir die nutzer in irgend einer seite bringen wo sie nicht mehr
+raus kommen" (never leave a user on a page they cannot get out of). Binding for
+every page, sheet, dialog and overlay of the app, the passkey wallet, KYC, the
+compliance and staff pages and the widget build:
+
+1. **One way back, at the top left.** Every page, sheet, dialog and overlay has
+   exactly one way back in its header at the top left: a back arrow for a page
+   or a step of a flow, an X for a sheet, dialog or overlay. It returns the user
+   to what they did before.
+2. **No Close at the bottom.** No separate "Close" / "Schliessen" button at the
+   bottom whose only effect is the same as that control. Buttons that do
+   something else stay: confirm, save, continue, a "Done" that completes an
+   action, the Cancel of a running operation with an effect of its own, and the
+   second choice of a decision (Cancel next to Confirm refund, Back next to
+   Confirm and send).
+3. **No screen without a way out.** The control at the top left is always
+   present, visible without scrolling, reachable by keyboard (Escape closes a
+   dialog) and by screen reader (it has an accessible name), and it works also
+   when the page was opened directly by its URL or after a reload with no
+   history before it: it then leads to the nearest parent page, never nowhere.
+
+The shared controls keep the rule by construction, so a screen brings only its
+content:
+
+- **App header** (`src/components/navigation.tsx`): the back arrow at the left.
+  Without a screen's own `onBack` it calls `useBackNavigation`
+  (`src/hooks/back-navigation.hook.ts`): with a page of the app before it, it
+  goes back one step; without one (opened by a link, typed in, reloaded as the
+  first page of the tab, or reached by a redirect that replaced the first page,
+  such as the removal of URL parameters) it replaces the page with the nearest parent path
+  that the route table of `src/App.tsx` answers with a page of its own (never a
+  path that only a "not found" catch-all such as `compliance/*` answers), and
+  `/` at the latest. Which pages lie before is followed from the router's own
+  navigations (`useTrackAppHistory` in the layout: a push is one page deeper, a
+  replace keeps the depth, a pop returns to it, a page from before a reload
+  takes the position the browser kept), never from the browser history alone,
+  so a widget or the library (memory router) and a page whose URL parameters
+  the app removed are judged right. A screen never uses `navigate(-1)` as its
+  way back: in a tab opened on that page it leaves the app or does nothing.
+- **`Modal`** (`src/components/modal.tsx`, see [Overlays](#overlays)): the X at
+  the start of its header row, before the title.
+- **`PasskeySheet`** (`src/components/home/wallet/passkey-sheet.tsx`): the X at
+  the top left of every sheet of the passkey wallet, next to the title, sticky
+  while the sheet scrolls; Escape and a click beside the sheet close it too.
+- **`PasskeyWalletPage`** (`passkey-wallet-page.tsx`): the back arrow of every
+  subpage of the passkey wallet (Receive, Send, Buy, Sell, hardware wallets).
+- **`PasskeyFlowFrame`** (`passkey-login-frame.tsx`): the steps of the wallet's
+  sign-in take their way back as `back` and show it at the top left. On a
+  wallet page (no app header) every screen after the login card has it: the
+  welcome and password steps return to the step before, and the choice after a
+  dismissed passkey prompt and the error, unknown-passkey and open-elsewhere
+  cards return to the login card in place (no new start of the wallet, whose
+  restore of a kept session would show the same card again). The login card and
+  the platform screens (system too old, wrong host, blocked, in-app browser)
+  lead "Back to DFX" (see
+  [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).
+  On `/login` the arrow of the app header is their way back.
+
+Allowed exceptions, each with its reason; the tests below refuse any other:
+
+| Where                                                                                     | What                       | Why                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/` (start page)                                                                          | no way back                | Nothing comes before it; the menu at the top right leads everywhere. With a partner redirect it shows the way back to the partner.                                                |
+| `/wallet` (wallet home)                                                                   | no way back                | The start page of the open wallet, a product of its own; its login card leads "Back to DFX" (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).      |
+| `/pl`, `/pl/assign`, `/pl/result`                                                         | no way back                | The end point of a merchant QR code: no page of this app comes before it, and the payer returns with the wallet or browser that opened the link.                                  |
+| `/pl/pos`                                                                                 | no way back                | The merchant's point-of-sale terminal: a way back would lead the customer at the counter out of the terminal.                                                                     |
+| `headless=true` in a frame, a widget or with a partner redirect; embedded without a title | no header                  | The partner's frame or app draws the navigation; the buy and sell info pages show Close there (next row). `headless=true` in a tab of its own keeps the header with its way back. |
+| `/buy/info`, `/sell/info`                                                                 | Close at the bottom        | Shown only in a frame, a widget or with a partner redirect: it hands the customer back to the partner app (`closeServices` CANCEL), which the way back of the app cannot.         |
+| buy, sell, swap and Safe completion                                                       | Close at the bottom        | Completes the flow: sends the result to the partner app, or opens the account page.                                                                                               |
+| side panel of the recommendation graph (`/compliance/recommendations/:id`)                | X at the panel's top right | A panel inside the page, not an overlay: the X folds it, the arrow of the header is the page's way back.                                                                          |
+| Cancel payment panel (`passkey-cancel-payment.tsx`)                                       | Close after a failure      | Folds the panel inside the transaction page; the arrow at the top left leaves the page.                                                                                           |
+| sign-in while the passkey prompt runs (`connect-passkey.tsx`), wallet creation            | Cancel at the bottom       | Gives the running passkey ceremony up (an operation with an effect of its own).                                                                                                   |
+| views inside a sheet (wallets, imported wallets: password, details, add)                  | Back at the bottom         | Returns to the sheet's view before; the X at the top left closes the whole sheet.                                                                                                 |
+| Back with its own target (personal IBAN, link, staff KYC required, error hints, warnings) | Back at the bottom         | Leads to the stored start of the flow (`goBack`), the account page or the step before, not to the page before in the history.                                                     |
+
+Enforced by tests:
+
+- `src/__tests__/app-routes.test.tsx`, "the way back of every route": every
+  route of `src/App.tsx` (also a new one, the table is read, not copied) is
+  opened directly by its URL with no history and must lead back to a parent page
+  of its own, never to itself, an unknown path or a catch-all; with a page
+  before it, it must lead back to that page. Explicit cases pin the parent of
+  deep routes.
+- `src/__tests__/navigation-rule.test.ts`: fails on a visible "Close" button (a
+  button whose label or text is the translation key `Close`) outside the listed
+  files with their reasons, on a screen that switches the way back of the header
+  off (`backButton` other than `true`, or `noHeader`) outside the listed
+  screens, when the header, `Modal`, `PasskeySheet` or `PasskeyFlowFrame` no
+  longer puts its way back first, and on a screen that clears its URL
+  parameters by a push instead of replacing its history entry (the pushed copy
+  of the page would make its way back lead to the page itself).
+- `src/__tests__/navigation.test.tsx` and `src/__tests__/modal.test.tsx`: the
+  back arrow goes back with history and to the parent page without, and the X
+  of `Modal` comes before its title.
 
 ## Colours come from the Tailwind theme
 
@@ -1720,7 +3611,7 @@ starts them, or an agent on a person's explicit order: never on a pull request,
 a push, a label, ready for review, `workflow_run` or a schedule, and they create
 no required check on a pull request, no commit status and no deployment. Start
 them on the branch you want to test (GitHub: Actions -> the workflow -> Run
-workflow, or `gh workflow run`) and link the run in the pull request.
+workflow, or `gh workflow run`).
 
 | Suite                    | Workflow                                                                         | Start it                                                                                                              |
 | ------------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -1766,15 +3657,19 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
   branch at the end of the run. The merged Playwright HTML report, with
   traces, screenshots and videos of failed tests, is the artifact
   `full-stack-e2e-report`; each shard artifact (`e2e-shard-<n>`) holds its raw
-  results and the logs of all services except the private API and its
-  database (`api`, `db`). Those two logs and the build output of the API
-  image are never published, neither in an artifact nor in a job log.
+  results and the logs of the services listed in
+  `e2e-stack/public-log-services.txt` only (public code, no private data); a
+  service that is not listed is not published. The logs of the private API
+  processes
+  (`api`, `api-webauthn`, `api-switch-off`, `api-dev-login`)
+  and of its database (`db`) and the build output of the API image are never
+  published, neither in an artifact nor in a job log.
 
 Both run on GitHub-hosted `ubuntu-24.04-arm` runners, which a public repository
 uses free of charge. No time limit of the pull request checks applies to them.
 
 A pull request that adds or changes a website function must add or update the
-real test of that function in this harness, and that test must have run. See
+real test of that function in this harness. See
 [Real tests](#real-tests). Opening the route, or injecting a finished session,
 does not meet that rule.
 
@@ -1789,7 +3684,11 @@ therefore means adding a claim in `e2e-stack/specs/registry/` and a test that
 navigates there. The ownership half — one claim per route, and every claim
 naming an existing suite — needs no stack, so the lint job runs it with the light
 checks (step `Check route ownership`; see [CI start rule](#ci-start-rule)); a route added without its claim fails
-there (#1686, #1699, #1717, #1719). The navigation half runs in
+there (#1686, #1699, #1717, #1719). The same step loads every spec file of the harness (`playwright test --list`, no
+stack and no browser), so a spec file Playwright refuses to load fails there instead of stopping every shard of
+`Full-stack E2E` before its first test (as `test.use({ channel, launchOptions })` inside a describe group did in run
+49740268281). It also runs the unit tests of the harness's own fixtures (`e2e-stack/specs/*.unit.spec.ts`, for example
+the PDF text reader of the receipt cases), which need no stack, no browser and no page either. The navigation half runs in
 `Full-stack E2E` over the navigations of all shards together. Opening a route
 satisfies only this route gate. It does not satisfy
 [Real tests](#real-tests).
@@ -1811,10 +3710,22 @@ source. front-api forwards `<api>/v1/wallet/*` to wallet-api and every other pat
 to the DFX API, as in the deployed environments. The browser uses a Chromium virtual authenticator with the PRF
 extension, so registration and login are real WebAuthn ceremonies. A change to a passkey wallet function
 therefore gets its real test in this harness like any other website function
-(`e2e-stack/specs/passkey-wallet.spec.ts` and the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
+(`e2e-stack/specs/passkey-wallet.spec.ts`, `e2e-stack/specs/passkey-imports.spec.ts` for imported wallets, and
+the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 `wallet-api.ts` and `regtest.ts`). The hosted relying parties are in the harness too: wallet-api in STG and DEV,
-the app built for STG and DEV on `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
-network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`,
+the app built with the API and public URL of STG and DEV and the test switch set `test.json` on
+`stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
+network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
+also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.spec.ts`, `passkey-open-bfcache.spec.ts`, `passkey-wallets.spec.ts`,
+`passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`,
+`passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
+`passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
+`passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`, `passkey-password-wallet.spec.ts`,
+`passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-load-reload-pages.spec.ts`,
+`passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`,
+`passkey-offline-password.spec.ts`, the link case of `passkey-fiat-balances.spec.ts`, `offline-start.spec.ts`,
+`passkey-email.spec.ts` and `passkey-transaction-confirmation.spec.ts`, which also runs the STG build, and the
+password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

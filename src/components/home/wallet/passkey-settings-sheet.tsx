@@ -1,5 +1,10 @@
-import type { JSX } from 'react';
+import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { useNavigation } from '../../../hooks/navigation.hook';
+import type { BusinessHistoryClient } from './passkey-business';
+import { PasskeyCoinTrackingExport } from './passkey-business-history';
+import { passkeySupportUrl } from './passkey-help-links';
 import { WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 import PasskeySheet from './passkey-sheet';
 
@@ -10,7 +15,8 @@ interface PasskeySettingsSheetProps {
   note?: string;
   noteKind?: 'message' | 'refresh' | 'status' | 'diagnostics';
   onWords: () => void;
-  // Only while the switch walletExit is on: opens "Open your wallet outside DFX" (M-04).
+  onImports: () => void;
+  // Only while the switch walletExit is on: opens "Open your wallet outside DFX" (M-04), an entry of Export.
   onExit?: () => void;
   // Further wallets (switch walletManagement); without it the row is not shown.
   onWallets?: () => void;
@@ -20,24 +26,36 @@ interface PasskeySettingsSheetProps {
   onStatus: () => void;
   onDiagnostics: () => void;
   onAnotherPasskey: () => void;
+  onSignOut: () => void;
   // DFX Ultra; without it (switch `ultra` off) the entry is not shown.
   onUltra?: () => void;
+  // The CoinTracking exports in the Export group, only while the home page shows the merged history (switch
+  // walletBusinessHistory).
+  exportClient?: BusinessHistoryClient;
   onRevoke: () => void;
-  onCancel: () => void;
+  // The way back: the X at the top left, Escape and a click beside the sheet (CONTRIBUTING.md, "Navigation: the way
+  // back"); the sheet has no Close at its bottom.
   onClose: () => void;
+  // An account of an e-mail address and a password (wallet-api feature emailPasswordLogin): it has no passkey, so the sheet names its
+  // factor and offers no passkey status, no "Use another passkey" and no Block passkey; Change password and Sign out stay.
+  emailAccount?: boolean;
 }
 
 const icons = {
   key: 'M8 11a4 4 0 100 8 4 4 0 000-8zM11 12l8-8M16 7l2 2M14 9l2 2',
   words: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',
+  imports: 'M4 7h16v12H4zM8 7V5h8v2M12 10v6M9 13h6',
   exit: 'M14 4h6v6M20 4l-9 9M10 5H5v14h14v-5',
   wallets: 'M3 7h18v12H3zM3 7l3-3h12l3 3M16 13h2',
   refresh: 'M20 12a8 8 0 11-2.3-5.6M20 4v4h-4',
   status: 'M12 3a9 9 0 110 18 9 9 0 010-18zM12 8h.01M11 12h1v4h1',
   diagnostic: 'M4 12h3l2-6 4 12 2-6h5',
   another: 'M16 17l5-5-5-5M21 12H9M12 21H5a2 2 0 01-2-2V5a2 2 0 012-2h7',
+  signOut: 'M7 11V8a5 5 0 0110 0v3M5 11h14v10H5zM12 15v2',
   revoke: 'M12 3a9 9 0 110 18 9 9 0 010-18zM5.6 5.6l12.8 12.8',
   ultra: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
+  hardware: 'M7 3h10v18H7zM10 7h4M12 17h.01',
+  support: 'M12 3a9 9 0 110 18 9 9 0 010-18zM9.5 9.5a2.5 2.5 0 114 2c-1 .6-1.5 1.2-1.5 2.5M12 17h.01',
 };
 
 function Icon({ path, danger = false }: { path: string; danger?: boolean }): JSX.Element {
@@ -78,8 +96,71 @@ function Chevron(): JSX.Element {
   );
 }
 
+// The arrow of a group that opens and closes in place: down while closed, up while open.
+function Disclosure({ open }: { open: boolean }): JSX.Element {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className={`h-[18px] w-[18px] shrink-0 text-dfxBlue-400 ${open ? 'rotate-180' : ''}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  );
+}
+
+const groupHeading = 'mb-2 mt-6 text-sm font-semibold leading-[1.43] text-dfxGray-800';
+// The heading of a group that opens in place: the whole line is the button.
+const groupToggle =
+  'flex min-h-11 w-full items-center justify-between gap-3 border-0 bg-transparent p-0 text-left text-sm font-semibold leading-[1.43] text-dfxGray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
+
+type SettingsGroupName = 'security' | 'export' | 'help' | 'danger';
+
+interface SettingsGroupProps {
+  id: string;
+  title: string;
+  // An object (collapsible): the heading is a button that opens and closes the group in place (aria-expanded,
+  // aria-controls). The sheet keeps the state, so a group stays open while the same sheet is shown, also when it
+  // leaves and comes back with its entry, and every group is closed again when the sheet opens anew.
+  // Undefined: a plain heading over the open group.
+  toggle?: { open: boolean; onToggle: () => void };
+  // The class of the element that holds the entries (the card); without it the entries bring their own.
+  className?: string;
+  children: ReactNode;
+}
+
+function SettingsGroup({ id, title, toggle, className, children }: SettingsGroupProps): JSX.Element {
+  if (!toggle) {
+    return (
+      <>
+        <h3 className={groupHeading}>{title}</h3>
+        {className ? <div className={className}>{children}</div> : children}
+      </>
+    );
+  }
+  return (
+    <>
+      <h3 className={groupHeading}>
+        <button className={groupToggle} aria-expanded={toggle.open} aria-controls={id} onClick={toggle.onToggle}>
+          {title}
+          <Disclosure open={toggle.open} />
+        </button>
+      </h3>
+      <div id={id} className={className} hidden={!toggle.open}>
+        {children}
+      </div>
+    </>
+  );
+}
+
 export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): JSX.Element {
   const { translate, availableLanguages, language, changeLanguage } = useSettingsContext();
+  const { navigate } = useNavigation();
   const t = (key: string) => translate('screens/home', key);
   const choices = 'flex flex-wrap px-4 pb-3';
   const choice = (selected: boolean) =>
@@ -90,27 +171,55 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
     'flex min-h-[60px] w-full items-center gap-3 border-0 border-dfxGray-400 px-4 py-3 text-left [&+button]:border-t focus-visible:outline focus-visible:outline-2';
   const text = 'min-w-0 flex-1 text-base font-medium';
   const sub = 'block text-sm font-normal leading-[1.43] text-dfxBlue-400';
-  const group = 'mb-2 mt-6 text-sm font-semibold leading-[1.43] text-dfxGray-800';
+  const group = groupHeading;
   const card = 'overflow-hidden rounded-[16px] bg-dfxGray-300';
-  const button =
-    'min-h-[52px] w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
+  // Switch walletSettingsGroups: Security and Help open in place like Export and the danger zone, and a Support row
+  // shows. Without it they are open groups and there is no Support row.
+  const grouped = FeatureFlags.walletSettingsGroups;
+  const supportUrl = passkeySupportUrl(language?.symbol);
+  const hasSecurityEntry =
+    props.onPassword !== undefined ||
+    props.onUltra !== undefined ||
+    FeatureFlags.walletSeedImport ||
+    FeatureFlags.hardwareWallets;
+  // Every group starts closed; the sheet mounts anew each time it opens, so they are closed again on every opening.
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<SettingsGroupName>>(new Set());
+  const toggleOf = (name: SettingsGroupName) => ({
+    open: openGroups.has(name),
+    onToggle: () =>
+      setOpenGroups((current) => {
+        const next = new Set(current);
+        if (!next.delete(name)) next.add(name);
+        return next;
+      }),
+  });
   const refreshResult = props.noteKind === 'refresh';
   const diagnosticsResult = props.noteKind === 'diagnostics';
   const statusResult = props.noteKind === 'status';
+  const alertText = props.note && !refreshResult && !diagnosticsResult && !statusResult ? props.note : undefined;
+  // The error of a failed action sits at the top of the sheet while its button may be far below (Reload data on a
+  // phone), so a new sentence is scrolled into view, as in the words sheet; scroll-mt keeps it clear of the sticky
+  // title (84px, see passkey-words-sheet.tsx).
+  const alertRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (alertText) alertRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [alertText]);
   return (
     <PasskeySheet title={t('Settings')} onClose={props.onClose} busy={props.busy}>
       <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-dfxBlue-100 p-4">
         <Icon path={icons.key} />
         <div>
-          <b className="block text-base font-semibold">{t('Passkey on this device')}</b>
+          <b className="block text-base font-semibold">
+            {t(props.emailAccount ? 'E-mail and password' : 'Passkey on this device')}
+          </b>
           <span className="mt-1 inline-flex rounded-[6px] bg-dfxGreen-50 px-2 py-1 text-xs font-semibold leading-[1.33] text-dfxGreen-300">
             {t('Unlocked')}
           </span>
         </div>
       </div>
-      {props.note && !refreshResult && !diagnosticsResult && !statusResult && (
-        <p role="alert" className="my-3 break-all text-dfxRedBlue-400">
-          {t(props.note)}
+      {alertText && (
+        <p ref={alertRef} role="alert" className="my-3 scroll-mt-[84px] break-words text-dfxRedBlue-400">
+          {t(alertText)}
         </p>
       )}
       <h3 className={group}>{t('Display')}</h3>
@@ -162,43 +271,105 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </div>
         </>
       )}
-      <h3 className={group}>{t('Security')}</h3>
-      <div className={card}>
-        <button className={row} disabled={props.busy} onClick={props.onWords}>
-          <Icon path={icons.words} />
-          <span className={text}>{t('Export recovery phrase')}</span>
-          <Chevron />
-        </button>
-        {props.onExit && (
-          <button className={row} disabled={props.busy} onClick={props.onExit}>
-            <Icon path={icons.exit} />
-            <span className={text}>
-              {t('Open your wallet outside DFX')}
-              <small className={sub}>{t('Standard wallets and watch-only')}</small>
-            </span>
+      {/* The way to the support stays visible above the groups that open in place: the DFX FAQ on docs.dfx.swiss in
+          a new tab, another site, since the wallet links nothing of the main app (passkeySupportUrl). */}
+      {grouped && (
+        <>
+          <h3 className={group}>{t('Support')}</h3>
+          <div className={card}>
+            <a className={row} href={supportUrl} target="_blank" rel="noopener noreferrer">
+              <Icon path={icons.support} />
+              <span className={text}>
+                {t('Support for your questions')}
+                <small className={sub}>{t('FAQ on docs.dfx.swiss, opens in a new tab')}</small>
+              </span>
+              <Chevron />
+            </a>
+          </div>
+        </>
+      )}
+      {/* Security exists only while it holds an entry: each of them depends on the wallet or on a switch. */}
+      {hasSecurityEntry && (
+        <SettingsGroup
+          id="passkey-settings-security"
+          title={t('Security')}
+          toggle={grouped ? toggleOf('security') : undefined}
+          className={card}
+        >
+          {props.onPassword && (
+            <button className={row} disabled={props.busy} onClick={props.onPassword}>
+              <Icon path={icons.key} />
+              <span className={text}>{t('Change password')}</span>
+              <Chevron />
+            </button>
+          )}
+          {/* Switch walletSeedImport: without it there is no entry, and the sheet cannot open. */}
+          {FeatureFlags.walletSeedImport && (
+            <button className={row} disabled={props.busy} onClick={props.onImports}>
+              <Icon path={icons.imports} />
+              <span className={text}>
+                {t('Imported wallets')}
+                <small className={sub}>{t('Add an existing wallet with its recovery words')}</small>
+              </span>
+              <Chevron />
+            </button>
+          )}
+          {props.onUltra && (
+            <button className={row} aria-label={t('DFX Ultra')} disabled={props.busy} onClick={props.onUltra}>
+              <Icon path={icons.ultra} />
+              <span className={text}>
+                {t('DFX Ultra')}
+                <small className={sub}>{t('High-security wallet with 2 of 3 keys')}</small>
+              </span>
+              <Chevron />
+            </button>
+          )}
+          {/* Switch hardwareWallets: without it there is no entry, as there is no route. */}
+          {FeatureFlags.hardwareWallets && (
+            <button className={row} disabled={props.busy} onClick={() => navigate('/wallet/hardware')}>
+              <Icon path={icons.hardware} />
+              <span className={text}>
+                {t('Hardware wallets')}
+                <small className={sub}>{t('Ledger, Trezor and BitBox02')}</small>
+              </span>
+              <Chevron />
+            </button>
+          )}
+        </SettingsGroup>
+      )}
+      {/* Owner order of 2026-12-15: everything that takes the wallet's data out sits under Export, which starts closed
+          each time the sheet opens, in both positions of walletSettingsGroups: the recovery phrase, the way out of DFX
+          (switch walletExit) and the CoinTracking exports (merged history, switch walletBusinessHistory). */}
+      <SettingsGroup id="passkey-settings-export" title={t('Export')} toggle={toggleOf('export')}>
+        <div className={card}>
+          <button className={row} disabled={props.busy} onClick={props.onWords}>
+            <Icon path={icons.words} />
+            <span className={text}>{t('Export recovery phrase')}</span>
             <Chevron />
           </button>
+          {props.onExit && (
+            <button className={row} disabled={props.busy} onClick={props.onExit}>
+              <Icon path={icons.exit} />
+              <span className={text}>
+                {t('Open your wallet outside DFX')}
+                <small className={sub}>{t('Standard wallets and watch-only')}</small>
+              </span>
+              <Chevron />
+            </button>
+          )}
+        </div>
+        {props.exportClient && (
+          <div className="mt-3">
+            <PasskeyCoinTrackingExport client={props.exportClient} />
+          </div>
         )}
-        {props.onPassword && (
-          <button className={row} disabled={props.busy} onClick={props.onPassword}>
-            <Icon path={icons.key} />
-            <span className={text}>{t('Change password')}</span>
-            <Chevron />
-          </button>
-        )}
-        {props.onUltra && (
-          <button className={row} aria-label={t('DFX Ultra')} disabled={props.busy} onClick={props.onUltra}>
-            <Icon path={icons.ultra} />
-            <span className={text}>
-              {t('DFX Ultra')}
-              <small className={sub}>{t('High-security wallet with 2 of 3 keys')}</small>
-            </span>
-            <Chevron />
-          </button>
-        )}
-      </div>
-      <h3 className={group}>{t('Help')}</h3>
-      <div className={card}>
+      </SettingsGroup>
+      <SettingsGroup
+        id="passkey-settings-help"
+        title={t('Help')}
+        toggle={grouped ? toggleOf('help') : undefined}
+        className={card}
+      >
         <button className={row} aria-label={t('Reload data')} disabled={props.busy} onClick={props.onRefresh}>
           <Icon path={icons.refresh} />
           <span className={text}>
@@ -211,18 +382,20 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </span>
           <Chevron />
         </button>
-        <button className={row} aria-label={t('Check passkey status')} disabled={props.busy} onClick={props.onStatus}>
-          <Icon path={icons.status} />
-          <span className={text}>
-            {t('Check passkey status')}
-            {statusResult && (
-              <small role="status" className="mt-1 block text-sm font-semibold leading-[1.43] text-dfxGreen-300">
-                {props.note}
-              </small>
-            )}
-          </span>
-          <Chevron />
-        </button>
+        {!props.emailAccount && (
+          <button className={row} aria-label={t('Check passkey status')} disabled={props.busy} onClick={props.onStatus}>
+            <Icon path={icons.status} />
+            <span className={text}>
+              {t('Check passkey status')}
+              {statusResult && (
+                <small role="status" className="mt-1 block text-sm font-semibold leading-[1.43] text-dfxGreen-300">
+                  {props.note}
+                </small>
+              )}
+            </span>
+            <Chevron />
+          </button>
+        )}
         <button
           className={row}
           aria-label={t('Record a diagnostic')}
@@ -240,31 +413,55 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </span>
           <Chevron />
         </button>
-        <button
-          className={row}
-          aria-label={t('Use another passkey')}
-          disabled={props.busy}
-          onClick={props.onAnotherPasskey}
+        {!props.emailAccount && (
+          <button
+            className={row}
+            aria-label={t('Use another passkey')}
+            disabled={props.busy}
+            onClick={props.onAnotherPasskey}
+          >
+            <Icon path={icons.another} />
+            <span className={text}>
+              {t('Use another passkey')}
+              <small className={sub}>{t('You will sign in again')}</small>
+            </span>
+            <Chevron />
+          </button>
+        )}
+      </SettingsGroup>
+      {/* The danger zone stays the last group and is closed each time the sheet opens: blocking needs a second step.
+          An e-mail account has no passkey to block, and the group then holds no entry and is not shown. */}
+      {!props.emailAccount && (
+        <SettingsGroup
+          id="passkey-settings-danger"
+          title={t('Danger zone')}
+          toggle={toggleOf('danger')}
+          className={card}
         >
-          <Icon path={icons.another} />
+          <button className={`${row} text-dfxRedBlue-400`} disabled={props.busy} onClick={props.onRevoke}>
+            <Icon path={icons.revoke} danger />
+            <span className={text}>{t('Block passkey')}</span>
+            <Chevron />
+          </button>
+        </SettingsGroup>
+      )}
+      {/* Owner order of 2026-12-15: Sign out is a tile of its own at the very bottom, outside every group. */}
+      <div className={`${card} mt-6`}>
+        <button className={row} aria-label={t('Sign out')} disabled={props.busy} onClick={props.onSignOut}>
+          <Icon path={icons.signOut} />
           <span className={text}>
-            {t('Use another passkey')}
-            <small className={sub}>{t('You will sign in again')}</small>
+            {t('Sign out')}
+            <small className={sub}>
+              {t(
+                props.emailAccount
+                  ? 'Locks the wallet. Your e-mail address and password open it again.'
+                  : 'Locks the wallet. Your passkey opens it again.',
+              )}
+            </small>
           </span>
           <Chevron />
         </button>
       </div>
-      <h3 className={group}>{t('Danger zone')}</h3>
-      <div className={card}>
-        <button className={`${row} text-dfxRedBlue-400`} disabled={props.busy} onClick={props.onRevoke}>
-          <Icon path={icons.revoke} danger />
-          <span className={text}>{t('Block passkey')}</span>
-          <Chevron />
-        </button>
-      </div>
-      <button className={`${button} mt-5`} disabled={props.busy} onClick={props.onCancel}>
-        {t('Close')}
-      </button>
     </PasskeySheet>
   );
 }

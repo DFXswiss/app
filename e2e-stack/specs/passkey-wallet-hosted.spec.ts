@@ -40,6 +40,7 @@ import {
   loginWallet,
   openReceiveAddress,
   registerWallet,
+  signOutWallet,
 } from './fixtures/passkey-wallet';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
@@ -76,7 +77,8 @@ async function registerAndLogInAgain(page: Page, env: HostedEnv, origin: string,
   const address = await openReceiveAddress(page);
   await backToDesk(page, 'Receive');
 
-  // A reload ends the session; the same passkey opens the same wallet.
+  // After "Use another passkey" a reload asks for the passkey; the same passkey opens the same wallet.
+  await signOutWallet(page);
   await page.reload();
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
   await loginWallet(page);
@@ -143,6 +145,10 @@ test.describe('Passkey wallet on the hosted relying parties', () => {
       test.setTimeout(180_000);
       const origin = await ensureLocalBuildPage(env);
       const address = await registerAndLogInAgain(page, env, origin, 'localhost');
+      // The next start must ask for the passkey, not open the session this browser kept. registerAndLogInAgain ends on
+      // the Receive page, which has no Settings; the desk has.
+      await backToDesk(page, 'Receive');
+      await signOutWallet(page);
 
       // The state a build of the previous app version left: the SDK's own cache entries under the app-host key.
       const ownKey = `dfx.wallet.credentials.v1.${env}.localhost`;

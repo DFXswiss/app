@@ -2,11 +2,15 @@ import { createElement } from 'react';
 import ReactDOM from 'react-dom/client';
 import Main from '../Main';
 import { BootErrorBoundary, renderHardBlockedPage } from '../components/boot-error-boundary';
+import { removeCachedLanguage } from '../translations';
 import { installChunkErrorHandling, reportClientError } from './client-error';
+import { rememberLaunchUrl } from './launch-url';
 import { installStorageFallback, isStorageBlocked, isStorageHardBlocked } from './safe-storage';
 import { prepareUrlLogin } from './url-login';
 
 export function startStandaloneApp(): void {
+  // Capture the launch URL before prepareUrlLogin or app handling removes parameters.
+  rememberLaunchUrl(window.location.pathname, window.location.search);
   installStorageFallback();
 
   const rootEl = document.getElementById('root');
@@ -22,6 +26,9 @@ export function startStandaloneApp(): void {
   // loads a session the link replaces. A link never replaces the session of another account without the visitor's
   // confirmation, and a malformed link leaves the current session alone (url-login.ts).
   prepareUrlLogin();
+
+  // The standalone app's own origin: a language the i18next detector cached there earlier is removed (languageFromAccount).
+  removeCachedLanguage();
 
   // A memory shim makes the chunk-reload guard ephemeral: reload wipes it, so a
   // leftover chunk error would loop. Report still happens via the error boundary.

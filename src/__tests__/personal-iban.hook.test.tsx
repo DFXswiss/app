@@ -15,6 +15,7 @@ jest.mock('@dfx.swiss/react', () => ({
   PersonalIbanProvider: { FRICK: 'Frick' },
   useAuthContext: () => mockUseAuthContext(),
   useSessionContext: () => ({ isInitialized: true, isLoggedIn: false, availableBlockchains: [] }),
+  useApi: () => ({ call: () => new Promise(() => undefined) }),
 }));
 
 jest.mock('../contexts/balance.context', () => ({
@@ -22,10 +23,12 @@ jest.mock('../contexts/balance.context', () => ({
 }));
 
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { Router } from '@remix-run/router';
+import type { JSX } from 'react';
+import type { DataRouter as Router } from 'react-router-dom';
 import { MemoryRouter } from 'react-router-dom';
 import { AppHandlingContextProvider } from '../contexts/app-handling.context';
 import { usePersonalIbanSelection } from '../hooks/personal-iban.hook';
+import { setInviteSwitches } from '../util/invite-switches';
 
 function fakeRouter(pathname: string): Router {
   return {
@@ -36,11 +39,7 @@ function fakeRouter(pathname: string): Router {
 
 function encodeSessionToken(payload: { account: number; exp: number }): string {
   const encode = (value: object) =>
-    window
-      .btoa(JSON.stringify(value))
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '');
+    window.btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   return `${encode({ alg: 'none' })}.${encode(payload)}.signature`;
 }
 
@@ -49,9 +48,7 @@ function decodeSessionToken(token: string): { account: number } | undefined {
     account?: unknown;
     exp?: unknown;
   };
-  return typeof payload.account === 'number' &&
-    typeof payload.exp === 'number' &&
-    payload.exp > Date.now() / 1000
+  return typeof payload.account === 'number' && typeof payload.exp === 'number' && payload.exp > Date.now() / 1000
     ? { account: payload.account }
     : undefined;
 }
@@ -97,7 +94,11 @@ describe('usePersonalIbanSelection (real hook, real AppHandlingContextProvider, 
     cleanup();
     localStorage.clear();
     mockUseAuthContext.mockReturnValue({ session: undefined });
+    // the switches of the DFX API are known, so init does not wait for the request this mock never answers
+    setInviteSwitches({ invitation: false, pendingInvite: false });
   });
+
+  afterAll(() => setInviteSwitches(undefined));
 
   it('derives requestedPersonalIban from the URL query in standalone mode', async () => {
     await renderStandalone('/buy?personal-iban=frick');

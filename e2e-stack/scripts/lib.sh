@@ -22,25 +22,34 @@ compose() {
   docker compose -p "$E2E_PROJECT" "${env_file[@]}" "${files[@]}" "$@"
 }
 
+# The services whose logs may be published (STACK_DIR/public-log-services.txt, without comments and blank lines): the
+# same list the step "Collect the shard results" of .github/workflows/full-stack-e2e.yml reads. Nothing when it is
+# missing.
+public_log_services() {
+  grep -vE '^[[:space:]]*(#|$)' "$STACK_DIR/public-log-services.txt" 2>/dev/null || true
+}
+
 # `compose logs` for the failure output of these scripts. With E2E_PUBLIC_LOGS=1 (set by the full-stack-e2e.yml
-# workflow, whose job logs are public) the services of the private API and its database (`api`, `db`) are left
-# out; when no service is left, nothing is printed. In that mode the arguments are an allowlist: options only in
-# the `--name=value` form, and service names of compose.yml other than api and db; anything else (for example the
-# value of `--tail 200`) prints nothing, because `logs` without a service name prints every service.
+# workflow, whose job logs are public) only the services of public-log-services.txt are printed; the processes of the
+# private API image and its database (`db`) are never listed there, and a service that is not listed stays out. When
+# no service is left, nothing is printed. In that mode the arguments are an allowlist: options only in the
+# `--name=value` form, and listed service names; anything else (for example the value of `--tail 200`) prints
+# nothing, because `logs` without a service name prints every service.
 service_logs() {
   if [[ "${E2E_PUBLIC_LOGS:-}" != "1" ]]; then
     compose logs "$@"
     return
   fi
-  local args=() names=() arg services
-  services="$(compose config --services 2>/dev/null | grep -vxE 'api|db' || true)"
+  local args=() names=() arg known services
+  known="$(compose config --services 2>/dev/null || true)"
+  services="$(grep -Fx -f <(public_log_services) <<< "$known" || true)"
   for arg in "$@"; do
     if [[ "$arg" == --*=* ]]; then
       args+=("$arg")
     elif [[ "$arg" != -* ]] && grep -Fxq -- "$arg" <<< "$services"; then
       names+=("$arg")
-    elif [[ "$arg" == "api" || "$arg" == "db" ]]; then
-      log_warn "The logs of the private API and its database are not printed here (E2E_PUBLIC_LOGS=1)."
+    elif [[ "$arg" != -* ]] && grep -Fxq -- "$arg" <<< "$known"; then
+      log_warn "The logs of ${arg} are not published (E2E_PUBLIC_LOGS=1; e2e-stack/public-log-services.txt)."
     else
       log_warn "service_logs: '${arg}' is no --name=value option and no public service; no log is printed."
       return 0

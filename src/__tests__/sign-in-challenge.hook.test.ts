@@ -75,6 +75,52 @@ describe('useSignInChallenge', () => {
     });
   });
 
+  it('signs in with the key of a pending invite, also without a challenge (DFXswiss/backend#6886)', async () => {
+    const key = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123_-Q';
+    mockCall.mockResolvedValue({ accessToken: 'session' });
+
+    await expect(
+      hook().authenticate(
+        '0xaddress',
+        'sig',
+        undefined,
+        undefined,
+        'Partner',
+        undefined,
+        undefined,
+        undefined,
+        'EN',
+        undefined,
+        key,
+      ),
+    ).resolves.toBe('session');
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'auth',
+      method: 'POST',
+      data: {
+        address: '0xaddress',
+        signature: 'sig',
+        key: undefined,
+        usedRef: undefined,
+        specialCode: undefined,
+        walletType: undefined,
+        recommendationCode: undefined,
+        language: 'EN',
+        challenge: undefined,
+        inviteKey: key,
+        wallet: 'Partner',
+      },
+    });
+  });
+
+  it('sends no invite key without one', async () => {
+    mockCall.mockResolvedValue({ accessToken: 'session' });
+
+    await signIn('Partner');
+
+    expect(mockCall.mock.calls[0][0].data).not.toHaveProperty('inviteKey');
+  });
+
   it('sends a numeric wallet as the wallet id', async () => {
     mockCall.mockResolvedValue({ accessToken: 'session' });
 

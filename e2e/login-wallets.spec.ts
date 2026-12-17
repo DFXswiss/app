@@ -4,8 +4,9 @@ import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixt
 // selection renders without a live API; branded wallet logos are the app's own files under public/images/wallets/.
 // DFX Bitcoin Wallet keeps develop's fallback wallet icon: its feature-tree tile is not a wallet tile (no `wallet` field), so the choice does not render the tile image.
 // The suite runs on localhost, a test network host, so the DFX Wallet tile shows without
-// ?feature=Passkey. A green run does not prove the PRD rule (tile only with ?feature=Passkey); the Jest
-// suite feature-tree.test.tsx covers that, and e2e-stack/specs/auth.spec.ts runs on a non-test host.
+// ?feature=Passkey. A green run does not prove the rule on other hosts (the tile with the switch walletEntryPoints,
+// otherwise only with ?feature=Passkey); the Jest suites feature-tree.test.tsx and wallet-ungated.test.tsx cover that,
+// and e2e-stack/specs/auth.spec.ts and wallet-entry-points.spec.ts run on a non-test host.
 
 const LANGUAGES = [
   { id: 1, name: 'Deutsch', symbol: 'DE', enable: true },
@@ -190,6 +191,25 @@ test.describe('Login wallet selection', () => {
     await expect(page).toHaveScreenshot('login-wallets-tron.png', { fullPage: true, animations: 'disabled' });
   });
 
+  test('leaves the login card for the home service grid on Back from /login', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1040 });
+    await installRoutes(page);
+    await page.goto('/login?lang=en');
+
+    await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+
+    // Back leaves /login for /: hero copy and image tiles, no sign-in heading or wallet prompt above the actions.
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/');
+    await expect(page.getByText(/Access\s*DFX/i)).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="buy"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="sell"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="swap"]')).toBeVisible();
+    await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
+    await expect(page.getByText('Choose a wallet to continue', { exact: true })).toHaveCount(0);
+    // No screenshot: the screen after Back is / itself, whose grid other handbook baselines show.
+  });
+
   test('opens the passkey wallet on /wallet from the DFX Wallet tile and keeps the query', async ({ page }) => {
     await stubPasskeyPlatform(page);
     await installRoutes(page);
@@ -200,5 +220,37 @@ test.describe('Login wallet selection', () => {
     await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
     expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
     await expect(page.getByText('Log in with your passkey')).toBeVisible();
+  });
+
+  test('opens the passkey wallet on /wallet from the Passkey tile of /login and keeps the query', async ({ page }) => {
+    await stubPasskeyPlatform(page);
+    await installRoutes(page);
+    await page.goto('/login?feature=Passkey&lang=en');
+
+    await page.getByRole('button', { name: 'Passkey', exact: true }).click();
+
+    // A link like the other entries of the wallet: no sign-in in place on /login.
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
+    expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
+    await expect(page.getByText('Log in with your passkey')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toHaveCount(0);
+    // No screenshot: /wallet with its sign-in is the baseline of wallet-entry.spec.ts.
+  });
+
+  test('offers no entry into the passkey wallet to an integrator sign-in with a redirect-uri', async ({ page }) => {
+    await installRoutes(page);
+    // A return target the app accepts (a local page; an https target must be a known partner page).
+    const redirect = encodeURIComponent('http://localhost:4000/return');
+    await page.goto(`/login?feature=Passkey&lang=en&redirect-uri=${redirect}`);
+
+    // With a partner's return the sign-in shows the tiles of the app's own grid.
+    await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
+
+    // "Crypto wallet" of the same sign-in leads to the wallet selection, which offers no DFX Bitcoin Wallet either.
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
   });
 });

@@ -1,0 +1,781 @@
+// What the passkey wallet shows for a failure (M-14 of the passkey wallet gap analysis). The screen never shows the
+// raw `message` of an error from wallet-api, @dfx.swiss/core or @dfx.swiss/wallet: it shows the text for the error's
+// `code`, an app text the wallet threw itself, or the fallback below. A code without a text of its own stays out of
+// the screen and is kept for the next diagnostic the person records (lastUnshownErrorCode).
+
+export const PASSKEY_ERROR_FALLBACK = 'Something went wrong. Your bitcoin is safe. Please try again.';
+
+export const PASSKEY_ERROR_UNREACHABLE =
+  'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.';
+export const PASSKEY_ERROR_SYNCING = 'The data is being updated. Please try again in a minute.';
+export const PASSKEY_ERROR_UNAVAILABLE = 'This part of the wallet is not available right now. Please try again later.';
+export const PASSKEY_ERROR_BUSY = 'Another payment of this wallet is being prepared. Please try again in a moment.';
+export const PASSKEY_ERROR_SERVICE_BUSY = 'The wallet service is busy. Please try again in a moment.';
+export const PASSKEY_ERROR_RATE_LIMITED = 'Too many attempts in a short time. Please wait a few minutes and try again.';
+export const PASSKEY_ERROR_SESSION = 'Your wallet session has ended. Please log in again.';
+export const PASSKEY_ERROR_NOT_CONFIRMED = 'The passkey was not confirmed. Please try again.';
+export const PASSKEY_ERROR_REVOKED = 'This passkey was blocked. Log in with another passkey of this wallet.';
+export const PASSKEY_ERROR_ALREADY_REGISTERED = 'This passkey is already registered.';
+export const PASSKEY_ERROR_CROSS_DEVICE = 'Create the passkey on this device, not with a phone or another device.';
+export const PASSKEY_ERROR_STORAGE =
+  'This browser cannot store wallet data. Allow site data for this page and try again.';
+export const PASSKEY_ERROR_WRONG_NETWORK = 'This address belongs to another Bitcoin network.';
+export const PASSKEY_ERROR_DESTINATION = 'This is not a valid address. Check it and try again.';
+export const PASSKEY_ERROR_OWN_ADDRESS = 'This is an address of your own wallet. Choose another address.';
+export const PASSKEY_ERROR_FUNDS = 'Your balance is not enough for this (including the network fee).';
+export const PASSKEY_ERROR_AMOUNT = 'Check the amount and try again.';
+export const PASSKEY_ERROR_DUST = 'The amount is too small to send. Enter a larger amount.';
+export const PASSKEY_ERROR_FEE_EXCEEDS = 'The network fee would be higher than the amount. Enter a larger amount.';
+export const PASSKEY_ERROR_TOO_MANY_INPUTS =
+  'This payment would combine too many small amounts. Send a smaller amount.';
+// More than 25 unconfirmed transactions or 101 kvB with them (mempool policy): only a confirmation helps.
+export const PASSKEY_ERROR_UNCONFIRMED_CHAIN =
+  'This payment would depend on too many unconfirmed payments. Please wait for a confirmation and try again.';
+export const PASSKEY_ERROR_EXPIRED = 'This payment has expired. Nothing was sent. Please start it again.';
+export const PASSKEY_ERROR_REQUEST_EXPIRED = 'This request has expired. Please start again.';
+export const PASSKEY_ERROR_NOT_SENT = 'The payment was not sent. Please start it again.';
+export const PASSKEY_ERROR_OUTCOME_UNKNOWN =
+  'It is not clear whether the payment was sent. Check the history before you send it again.';
+export const PASSKEY_ERROR_CANCELLED = 'The payment was cancelled. Nothing was sent.';
+export const PASSKEY_ERROR_INVOICE_OPEN = 'This invoice is already being paid.';
+// A custom fee rate (switch walletCustomFee) that the device refuses before wallet-api is asked (no multiple of 0.1
+// from 0.1 to 1000 sat/vB): the words of wallet-api's own refusal of a rate outside its bounds (FeeRateOutOfRange).
+export const PASSKEY_ERROR_FEE_RATE =
+  'This fee rate is not possible right now. Please enter a fee rate within the limits shown.';
+
+// The e-mail account (wallet-api feature emailPasswordLogin): a wrong password and an unknown address
+// get the same answer (401 EmailLoginFailed), and an address with an account is refused at registration (409 EmailTaken).
+export const PASSKEY_ERROR_EMAIL_LOGIN_FAILED = 'The e-mail address or the password is not correct.';
+export const PASSKEY_ERROR_EMAIL_TAKEN = 'There is already a wallet with this e-mail address. Log in instead.';
+// An address wallet-api (400 EmailInvalid) or the package (`invalid-email`) refuses.
+export const PASSKEY_ERROR_EMAIL_INVALID = 'Please enter a valid e-mail address.';
+
+// Texts other wallet modules already show; repeated here so this module imports nothing of the app (the modules
+// that define them import passkey-host, which imports this one). A test pins each to its constant.
+export const PASSKEY_ERROR_PRF = 'This passkey cannot hold a wallet on this device.';
+export const PASSKEY_ERROR_SEED_MISMATCH =
+  'This passkey does not match the addresses of this wallet. The wallet was not opened.';
+export const PASSKEY_ERROR_DID_NOT_UNLOCK =
+  'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.';
+export const PASSKEY_ERROR_UNKNOWN_PASSKEY = 'This passkey does not belong to a DFX wallet';
+export const PASSKEY_ERROR_PLATFORM = 'This browser has no passkey support';
+export const PASSKEY_ERROR_WRONG_HOST = 'The wallet is not available on this host.';
+export const PASSKEY_ERROR_IN_APP = 'Open this page in your browser';
+export const PASSKEY_ERROR_FRAMED =
+  'The wallet does not open inside another page. Open it in its own tab to log in with your passkey.';
+export const PASSKEY_ERROR_WALLET_NAME = 'This wallet name cannot be used. Please choose another name.';
+export const PASSKEY_ERROR_PAYMENT_MISMATCH = 'The prepared payment does not match your request. Nothing was signed.';
+export const PASSKEY_ERROR_PAYMENT_IN_FLIGHT =
+  'Another payment from your account is still being sent. Please wait until it is sent or has failed.';
+export const PASSKEY_ERROR_LOGIN_MISMATCH = 'The DFX login request does not match this wallet. Nothing was signed.';
+// The refusals of a password wallet (passkey-password.ts passkeyPasswordError); the desk throws them for the words.
+export const PASSKEY_ERROR_PASSWORD_WRONG = 'This password is not correct.';
+export const PASSKEY_ERROR_PASSWORD_TOO_SHORT = 'The password needs at least {{min}} characters.';
+export const PASSKEY_ERROR_PASSWORD_RATE_LIMITED = 'Too many attempts. Please wait a while and try again.';
+// A descriptor brought to Add wallet (DFXswiss/packages#325 and wallet-api's POST wallet/wallets/descriptor): copied
+// incompletely, or a kind the wallet cannot watch. The user can fix the first and choose another wallet for the second.
+export const PASSKEY_ERROR_DESCRIPTOR_CHECKSUM =
+  'The checksum of this descriptor is wrong. Check that it was copied completely.';
+export const PASSKEY_ERROR_DESCRIPTOR_KIND =
+  'This kind of descriptor cannot be added. Multisig wallets are not supported yet.';
+// Recovery words brought to Add wallet (WalletManagement.addSeed, normalizeImportMnemonic of DFXswiss/packages#325):
+// a word that is no BIP-39 word or a wrong checksum, a count the package does not take, Electrum's own words, none.
+export const PASSKEY_ERROR_SEED_INVALID = 'These recovery words are not valid. Check every word and its order.';
+export const PASSKEY_ERROR_SEED_WORD_COUNT = 'Enter 12, 15, 18, 21 or 24 recovery words.';
+export const PASSKEY_ERROR_SEED_ELECTRUM =
+  'These are Electrum recovery words. Only recovery words of a BIP-39 wallet can be added.';
+export const PASSKEY_ERROR_SEED_EMPTY = 'Enter the recovery words.';
+// Cancel payment (feature walletBitcoinCancel): wallet-api's refusals of the cancellation and the device's own check.
+export const PASSKEY_ERROR_CANCEL_NOT_POSSIBLE = 'This payment can no longer be cancelled.';
+export const PASSKEY_ERROR_CANCEL_CONFIRMED = 'This payment is already confirmed and can no longer be cancelled.';
+export const PASSKEY_ERROR_CANCEL_NOT_SENT_YET = 'This payment is still being sent. Please try again in a minute.';
+export const PASSKEY_ERROR_CANCEL_PENDING = 'A cancellation of this payment is already being sent.';
+export const PASSKEY_ERROR_CANCEL_DESCENDANTS =
+  'Another payment already spends an output of this payment. Please wait until it is confirmed.';
+export const PASSKEY_ERROR_CANCEL_TOO_SMALL =
+  'This payment is too small to cancel: the network fee would take all of it.';
+export const PASSKEY_ERROR_PAYMENT_CANCELLED = 'This payment was cancelled. The amount is back in your wallet.';
+// @dfx.swiss/wallet's `cancel-mismatch`: the prepared cancellation does not pay back to this wallet, or the payment it
+// replaces is not proven (another payment, other inputs, another fee, or not signed by this wallet; SEC-276).
+export const PASSKEY_ERROR_CANCEL_MISMATCH =
+  'The cancellation could not be verified on this device. Nothing was signed.';
+// The passkey confirmation of a transaction (wallet-api feature transactionPasskeyConfirmation): the texts the gate throws
+// (passkey-transaction-gate.ts, repeated here as above, a test pins them) and wallet-api's refusals at submit.
+export const PASSKEY_ERROR_CONFIRMATION_CANCELLED = 'Not confirmed with your passkey. Nothing was sent.';
+export const PASSKEY_ERROR_CONFIRMATION_FAILED =
+  'Your passkey could not confirm this. Nothing was sent. Please try again.';
+export const PASSKEY_ERROR_CONFIRMATION_REQUIRED = 'Please confirm this payment with your passkey. Nothing was sent.';
+// A session that does not know the passkey it was opened with (kept over a reload by an earlier version): the gate
+// confirms only with that passkey, so it refuses the payment until the wallet is opened with the passkey again.
+export const PASSKEY_ERROR_CONFIRMATION_NO_PASSKEY =
+  'Nothing was sent. To confirm payments, sign out and open your wallet again with your passkey.';
+// The same confirmation for an e-mail account, which has no passkey and confirms with its wallet password
+// (wallet-client.ts emailTransactionGate): the texts name no passkey. The person closed the password prompt of the
+// package (`confirmation-cancelled`); the state of the feature could not be read (the gate fails closed); the package
+// or wallet-api refused the confirmation with a code whose text above speaks of the passkey (a marked error,
+// markPasswordConfirmation below). Nothing was signed or sent, the payment was released.
+export const PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED = 'The payment was not confirmed. Nothing was sent.';
+export const PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE =
+  'The payment cannot be confirmed right now. Nothing was sent. Please try again in a moment.';
+export const PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED =
+  'The payment could not be confirmed. Nothing was sent. Please try again.';
+
+// Texts the wallet modules throw as `new Error(text)` themselves. Only these messages reach the screen as they are.
+export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
+  PASSKEY_ERROR_SEED_MISMATCH,
+  PASSKEY_ERROR_PAYMENT_MISMATCH,
+  PASSKEY_ERROR_LOGIN_MISMATCH,
+  'The DFX session does not belong to this wallet. Nothing was signed.',
+  'Open your passkey wallet first.',
+  PASSKEY_ERROR_PAYMENT_IN_FLIGHT,
+  'The network fee rate of this payment is above the current fast rate.',
+  'The network fee of this payment is too high for its amount.',
+  'The prepared payment pays to an address type this wallet cannot size.',
+  PASSKEY_ERROR_PASSWORD_WRONG,
+  PASSKEY_ERROR_PASSWORD_TOO_SHORT,
+  PASSKEY_ERROR_PASSWORD_RATE_LIMITED,
+  PASSKEY_ERROR_CONFIRMATION_CANCELLED,
+  PASSKEY_ERROR_CONFIRMATION_FAILED,
+  PASSKEY_ERROR_CONFIRMATION_NO_PASSKEY,
+  // The password gate of an e-mail account while the switch cannot be read (wallet-client.ts emailTransactionGate).
+  PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE,
+  // passkey-bitcoin.ts: the receive address before wallet-api named its index, and an index or address this device
+  // does not accept.
+  'The receive address is not known yet. Please try again in a few seconds.',
+  'This wallet could not be loaded. Please try again.',
+];
+
+// Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
+// src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
+// test checks the installed 1.1.0-beta.2). `null`: known, but the person can do nothing specific, so
+// the fallback shows and the code goes to the diagnostic.
+export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
+  AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  AccountSyncPending: PASSKEY_ERROR_SYNCING,
+  AddressConflict: null,
+  AddressInvalid: null,
+  // A spending address that is not one of this wallet's: a request the app built wrongly, nothing to do for the user.
+  AddressNotOwned: null,
+  AmountBelowDust: PASSKEY_ERROR_DUST,
+  AmountInvalid: PASSKEY_ERROR_AMOUNT,
+  BadRequest: null,
+  BalanceHistoryRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  BroadcastFailed: PASSKEY_ERROR_NOT_SENT,
+  BroadcastRejected: PASSKEY_ERROR_NOT_SENT,
+  ChainNotSynced: PASSKEY_ERROR_SYNCING,
+  CancelNotAffordable: PASSKEY_ERROR_CANCEL_TOO_SMALL,
+  CancelPending: PASSKEY_ERROR_CANCEL_PENDING,
+  ChainSyncStale: PASSKEY_ERROR_SYNCING,
+  ChallengeInvalid: null,
+  // A passkey begin waited too long for its lock (503 with Retry-After: 2); nothing was stored.
+  ChallengeLockBusy: PASSKEY_ERROR_SERVICE_BUSY,
+  ChallengeRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  CrossDeviceRegistration: PASSKEY_ERROR_CROSS_DEVICE,
+  CurrencyInvalid: null,
+  DescriptorInvalid: null,
+  DescriptorNotRegistered: null,
+  // The addresses of a request do not come from one registered descriptor of the account (422): the app has to fix
+  // the request, waiting does not help.
+  DerivationUnknown: null,
+  DescriptorRegisteredElsewhere: null,
+  DestinationInvalid: PASSKEY_ERROR_DESTINATION,
+  DestinationIsOwnAddress: PASSKEY_ERROR_OWN_ADDRESS,
+  DestinationWrongNetwork: PASSKEY_ERROR_WRONG_NETWORK,
+  DiagnosticInvalid: null,
+  DiagnosticRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  DiagnosticTooLarge: null,
+  EnsNameInvalid: PASSKEY_ERROR_DESTINATION,
+  EsploraNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
+  EsploraPathInvalid: null,
+  EsploraPathNotAllowed: null,
+  FeeEstimatesStale: PASSKEY_ERROR_SYNCING,
+  FeeEstimatesUnavailable: PASSKEY_ERROR_SYNCING,
+  FeeExceedsAmount: PASSKEY_ERROR_FEE_EXCEEDS,
+  FeeRateChoiceInvalid: null,
+  // wallet-api feature customFeeRate; its answer carries its own sentence (userMessage), which wins.
+  FeeRateOutOfRange: PASSKEY_ERROR_FEE_RATE,
+  HistoryLimitInvalid: null,
+  HttpError: null,
+  InsufficientFunds: PASSKEY_ERROR_FUNDS,
+  InternalServerError: null,
+  LookupDisabled: PASSKEY_ERROR_UNAVAILABLE,
+  OutboundRequestFailed: PASSKEY_ERROR_UNREACHABLE,
+  OutboundUrlRefused: null,
+  PasskeyCredentialAlreadyRegistered: PASSKEY_ERROR_ALREADY_REGISTERED,
+  PasskeyCredentialNotFound: PASSKEY_ERROR_UNKNOWN_PASSKEY,
+  PasskeyCredentialRevoked: PASSKEY_ERROR_REVOKED,
+  PasskeyNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
+  PayloadTooLarge: null,
+  PeriodInvalid: null,
+  // A cancel of a prepared payment that was already submitted (409); the wallet's release() swallows it today.
+  PrepareAlreadySubmitted: null,
+  PrepareExpired: PASSKEY_ERROR_EXPIRED,
+  // Also a prepared payment deleted a day after it expired, whose transaction may have gone out.
+  PrepareNotFound: PASSKEY_ERROR_OUTCOME_UNKNOWN,
+  PrepareRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  PrfResultsRefused: null,
+  PricesNotSynced: PASSKEY_ERROR_SYNCING,
+  PsbtTooLarge: PASSKEY_ERROR_TOO_MANY_INPUTS,
+  RegistrationRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  SessionInvalid: PASSKEY_ERROR_SESSION,
+  SessionRequired: PASSKEY_ERROR_SESSION,
+  // Answered at submit when a signature does not verify: wallet-api queued nothing.
+  SignatureInvalid: PASSKEY_ERROR_NOT_SENT,
+  SparkAddressMissing: null,
+  SparkAmountRequired: PASSKEY_ERROR_AMOUNT,
+  SparkAnswerTooLarge: null,
+  SparkDestinationUnsupported: PASSKEY_ERROR_DESTINATION,
+  SparkIdentityInUse: null,
+  SparkIdentityMismatch: null,
+  SparkIdentityProofInvalid: null,
+  SparkIdentityProofRequired: null,
+  SparkInvoiceSendOpen: PASSKEY_ERROR_INVOICE_OPEN,
+  SparkRequestClosed: null,
+  SparkRequestExpired: PASSKEY_ERROR_REQUEST_EXPIRED,
+  SparkRequestNotFound: null,
+  SparkSessionRequired: null,
+  SparkTooManyOpenRequests: PASSKEY_ERROR_RATE_LIMITED,
+  // Another prepare or submit of this wallet holds the spend lock for a moment (503 with Retry-After).
+  SpendLockBusy: PASSKEY_ERROR_BUSY,
+  SubmitPayloadInvalid: null,
+  // Too many submits in a short time (429); BitcoinSend retries it and then reports submit-unknown.
+  SubmitRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  TooManyAddresses: null,
+  TooManyDescriptors: null,
+  TooManyInputs: PASSKEY_ERROR_TOO_MANY_INPUTS,
+  TooManyUnconfirmedAncestors: PASSKEY_ERROR_UNCONFIRMED_CHAIN,
+  TransactionInvalid: null,
+  // Answered at submit, after the device signed: wallet-api queued nothing.
+  TransactionMismatch: PASSKEY_ERROR_NOT_SENT,
+  TransactionNotSigned: null,
+  WalletDataNotFound: null,
+  WalletFamilyDisabled: PASSKEY_ERROR_UNAVAILABLE,
+  WalletListNotFound: null,
+  // The cancel route (wallet-api feature bitcoinCancel, DFXswiss/packages#327); PaymentCancelled also answers a repeat
+  // submit of a payment whose cancellation is in a block.
+  PaymentCancelled: PASSKEY_ERROR_PAYMENT_CANCELLED,
+  PaymentConfirmed: PASSKEY_ERROR_CANCEL_CONFIRMED,
+  PaymentHasDescendants: PASSKEY_ERROR_CANCEL_DESCENDANTS,
+  PaymentNotBroadcast: PASSKEY_ERROR_CANCEL_NOT_SENT_YET,
+  PaymentNotCancellable: PASSKEY_ERROR_CANCEL_NOT_POSSIBLE,
+  PaymentNotFound: PASSKEY_ERROR_CANCEL_NOT_POSSIBLE,
+  // Listed by @dfx.swiss/core 1.0.0-beta.2. prepare answers PaymentUnresolved while an earlier payment of the account
+  // is still being sent; submit answers PaymentNotSubmitted when the signed transaction never arrived (nothing sent).
+  PaymentNotSubmitted: PASSKEY_ERROR_NOT_SENT,
+  PaymentUnresolved: PASSKEY_ERROR_PAYMENT_IN_FLIGHT,
+  // wallet-api develop d50bf67: a prepare request that mixes the addresses of several wallets; only an app error can
+  // send it, so the general sentence shows and the code goes to the diagnostic.
+  AddressesOfSeveralWallets: null,
+  // Imported seeds and key slots (M-03): the app does not offer these yet; their own texts come with those changes.
+  // Until then the general sentence shows and the code goes to the diagnostic. The last passkey (M-05): the block
+  // sheet of passkey-desk.tsx catches LastCredential itself and asks again, so this text is not reached there.
+  CredentialNotOwned: null,
+  DescriptorRegisteredInAccount: null,
+  DescriptorTypeRegistered: null,
+  EncryptedSecretIdTaken: null,
+  EncryptedSecretInvalid: null,
+  ImportIdInvalid: null,
+  ImportedSeedNotFound: null,
+  ImportedSeedPaymentPending: null,
+  ImportedSeedRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  LastCredential: null,
+  LastSlot: null,
+  SlotExists: null,
+  SlotKindNotSupported: null,
+  SlotNotFound: null,
+  TooManyImportedSeeds: null,
+  TooManySlots: null,
+  WalletSelectorInvalid: null,
+  // wallet-api develop 12566e4: a 400 for a bad filter of the wallets list route. The app sends no filter today, so
+  // only an app error can cause it: the general sentence, and the code goes to the diagnostic.
+  WalletFilterInvalid: null,
+  // Listed by @dfx.swiss/core 1.0.0-beta.4: a feature switched off in this environment, and the rate limits of the
+  // portfolio, receipts, wallets, wallet seed, DFX history and co-signature routes.
+  WalletFeatureDisabled: PASSKEY_ERROR_UNAVAILABLE,
+  DfxLinkNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
+  DfxHistoryRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  PortfolioRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  ReceiptRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  SignatureRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  WalletSeedRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  WalletsRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  // Receipts, history pages, password and private-key wallets, several wallets per account, the DFX history link and
+  // co-signed payments (core 1.0.0-beta.4): the app does not offer these yet; their own texts come with those changes.
+  // Until then the general sentence shows and the code goes to the diagnostic.
+  AddressInOtherWallet: null,
+  DfxCredentialInvalid: null,
+  DfxLinkActive: null,
+  ExtendedKeyInvalid: null,
+  HistoryCursorInvalid: null,
+  HistoryEntryNotFound: null,
+  KdfParametersTooWeak: null,
+  LanguageInvalid: null,
+  PassphraseSlotsMismatch: null,
+  PasskeyWalletNotRemovable: null,
+  PlaintextSecretRefused: null,
+  PsbtCountInvalid: null,
+  PublicKeyInvalid: null,
+  ScopeInvalid: null,
+  SeedProtectionInvalid: null,
+  SeedProtectionMismatch: null,
+  TooManyWallets: null,
+  TransactionDropped: null,
+  TransactionNotFound: null,
+  TxidInvalid: null,
+  WalletNotFound: null,
+  WalletPaymentPending: null,
+  WalletSeedExists: null,
+  // Listed by @dfx.swiss/core of DFXswiss/packages#325: wallet-api's refusals of a descriptor wallet.
+  DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
+  DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
+  // wallet-api README "Sales": a `sale` of a prepare the app built wrongly (the Sell page never sends one); nothing was
+  // stored, so the general sentence shows and the code goes to the diagnostic.
+  SaleInvalid: null,
+  // The e-mail routes of DFXswiss/wallet-api#183 (feature emailPasswordLogin), listed by @dfx.swiss/core of
+  // DFXswiss/packages#356. The e-mail steps (passkey-email.tsx) read the retry time of the rate limit themselves.
+  // wallet-api#176: no confirmation key of the e-mail account yet; the wallet client signs the account in again and
+  // confirms once more (wallet-client.ts), so the general sentence shows only when that fails too.
+  ConfirmationKeyMissing: null,
+  EmailInvalid: PASSKEY_ERROR_EMAIL_INVALID,
+  EmailLoginFailed: PASSKEY_ERROR_EMAIL_LOGIN_FAILED,
+  EmailLoginRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  EmailTaken: PASSKEY_ERROR_EMAIL_TAKEN,
+  // Listed by @dfx.swiss/core 1.1.0-beta.2: the e-mail routes switched on without their configuration; the proof, the
+  // key or the account kind of a request the package built wrongly: nothing the person can fix.
+  EmailLoginNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
+  LoginProofInvalid: null,
+  ConfirmPublicKeyInvalid: null,
+  EmailAccountRequired: null,
+  // wallet-api feature transactionPasskeyConfirmation: a signed submit without a confirmation (wallet-api switched the
+  // feature on after this tab read it as off; the next payment reads it again) and one whose confirmation wallet-api
+  // refused. Nothing was queued either way.
+  TransactionConfirmationRequired: PASSKEY_ERROR_CONFIRMATION_REQUIRED,
+  TransactionConfirmationInvalid: PASSKEY_ERROR_CONFIRMATION_FAILED,
+  // Listed by @dfx.swiss/core 1.0.0-beta.30. Wallet names and settings (wallet-api features walletNames,
+  // walletSettings): a name wallet-api refuses, and the rate limit of the settings route. The wallet list sheet shows
+  // its own text for a name the wallet cannot keep (WalletNameNotSupported, passkey-wallets-sheet.tsx).
+  WalletNameInvalid: PASSKEY_ERROR_WALLET_NAME,
+  WalletNameNotSupported: null,
+  WalletSettingsRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  // The speed-up routes (wallet-api feature bitcoinSpeedUp, DFXswiss/packages#350): the app does not offer a speed-up
+  // yet; its own texts come with that change. Until then the general sentence shows and the code goes to the diagnostic.
+  AncestryUnknown: null,
+  FeeRateTooLow: null,
+  OutputAlreadySpent: null,
+  OutputBelowCost: null,
+  OutputNotSpendable: null,
+  ParentConfirmed: null,
+  ParentFeeSufficient: null,
+  ParentIsOutgoingPayment: null,
+  ParentNotFound: null,
+  ParentReplaced: null,
+  PaymentAlreadyConfirmed: null,
+  PaymentNotReplaceable: null,
+  PaymentSpedUp: null,
+  PaymentSpentOnward: null,
+  SpeedUpNotPossible: null,
+  SpeedUpSendsEverything: null,
+};
+
+// Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
+// subclasses): the installed 1.1.0-beta.2 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
+// site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
+// NotAllowedError too, shows its own text).
+export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
+  'amount-below-dust': PASSKEY_ERROR_DUST,
+  'async-key-use': null,
+  'cancel-mismatch': PASSKEY_ERROR_CANCEL_MISMATCH,
+  'ceremony-cancelled': PASSKEY_ERROR_NOT_CONFIRMED,
+  'ceremony-superseded': PASSKEY_ERROR_NOT_CONFIRMED,
+  'chain-unavailable': PASSKEY_ERROR_UNAVAILABLE,
+  'confirm-required': null,
+  // The passkey confirmation was begun for another payment than the one this device signs (DFXswiss/packages#351):
+  // no ceremony ran, nothing was signed, and the payment was released.
+  'confirmation-mismatch': PASSKEY_ERROR_CONFIRMATION_FAILED,
+  // BitcoinSend with the passkey gate refuses to sign a payment its gate did not confirm, or whose PSBT changed after
+  // the gate (DFXswiss/packages#351, #358): nothing was signed or sent.
+  'confirmation-required': PASSKEY_ERROR_CONFIRMATION_FAILED,
+  // wallet-api refused the begin because its feature transactionPasskeyConfirmation is off now (DFXswiss/packages#358):
+  // no ceremony ran, nothing was signed, the payment was released; the next payment reads the feature again.
+  'confirmation-unavailable': PASSKEY_ERROR_CONFIRMATION_FAILED,
+  'credential-ambiguous': PASSKEY_ERROR_DID_NOT_UNLOCK,
+  'credential-mismatch': PASSKEY_ERROR_DID_NOT_UNLOCK,
+  // A confirmation without the passkey of the session: refused before anything is sent.
+  'credential-required': PASSKEY_ERROR_CONFIRMATION_NO_PASSKEY,
+  'csprng-unavailable': null,
+  'embedded-context': PASSKEY_ERROR_FRAMED,
+  'foreign-input': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'in-app-browser': PASSKEY_ERROR_IN_APP,
+  'insufficient-funds': PASSKEY_ERROR_FUNDS,
+  'invalid-address': PASSKEY_ERROR_DESTINATION,
+  'invalid-amount': PASSKEY_ERROR_AMOUNT,
+  'invalid-bolt11': PASSKEY_ERROR_DESTINATION,
+  'invalid-derivation-path': null,
+  'invalid-endpoint': null,
+  'invalid-evm-address': null,
+  'invalid-fee-rate': PASSKEY_ERROR_FEE_RATE,
+  'invalid-jwt': PASSKEY_ERROR_SESSION,
+  'invalid-message': null,
+  'invalid-mnemonic': null,
+  'invalid-network': null,
+  'invalid-prf-output': PASSKEY_ERROR_PRF,
+  'invalid-psbt': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'invalid-public-key': null,
+  'invalid-spark-address': null,
+  'invalid-storage-key': null,
+  'invalid-transaction': null,
+  'invalid-utxo': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'invalid-wallet-name': PASSKEY_ERROR_WALLET_NAME,
+  'key-unavailable': PASSKEY_ERROR_SESSION,
+  'keyring-wiped': PASSKEY_ERROR_SESSION,
+  'login-message-mismatch': PASSKEY_ERROR_LOGIN_MISMATCH,
+  'login-text-refused': PASSKEY_ERROR_LOGIN_MISMATCH,
+  // The checks of the previous transactions run before the device signs an input.
+  'missing-previous-transaction': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'network-not-allowed': null,
+  'no-credential': PASSKEY_ERROR_NOT_CONFIRMED,
+  // WalletApiAuth refused the passkey after wallet-api's answer; that answer (`refusal`: PasskeyCredentialRevoked or
+  // PasskeyCredentialNotFound) names the reason and wins when it has a text (DEFERRING_CODES).
+  'passkey-refused': PASSKEY_ERROR_REVOKED,
+  'platform-unsupported': PASSKEY_ERROR_PLATFORM,
+  'prepare-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'previous-output-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'previous-transaction-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'prf-mismatch': PASSKEY_ERROR_PRF,
+  'prf-unavailable': PASSKEY_ERROR_PRF,
+  'provider-error': PASSKEY_ERROR_UNREACHABLE,
+  'provider-invalid': null,
+  'provider-unavailable': PASSKEY_ERROR_UNREACHABLE,
+  'seed-mismatch': PASSKEY_ERROR_SEED_MISMATCH,
+  'send-cancelled': PASSKEY_ERROR_CANCELLED,
+  'signing-failed': null,
+  'spark-amount-invalid': PASSKEY_ERROR_AMOUNT,
+  'spark-amount-out-of-range': PASSKEY_ERROR_AMOUNT,
+  'spark-api-key-missing': PASSKEY_ERROR_UNAVAILABLE,
+  'spark-claim-unknown': null,
+  'spark-codec-invalid': null,
+  'spark-comment-too-long': null,
+  'spark-destination-unsupported': PASSKEY_ERROR_DESTINATION,
+  'spark-disabled': PASSKEY_ERROR_UNAVAILABLE,
+  'spark-identity-mismatch': null,
+  'spark-invalid-amount': null,
+  'spark-not-connected': null,
+  'spark-receive-failed': null,
+  'spark-sdk-unavailable': PASSKEY_ERROR_UNREACHABLE,
+  'spark-send-declined': PASSKEY_ERROR_CANCELLED,
+  'spark-send-failed': PASSKEY_ERROR_NOT_SENT,
+  'spark-send-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'spark-session-not-running': PASSKEY_ERROR_UNREACHABLE,
+  'spark-signer-closed': PASSKEY_ERROR_UNREACHABLE,
+  'spark-target-unsupported': null,
+  'spark-timeout': PASSKEY_ERROR_UNREACHABLE,
+  'spark-token-unsupported': null,
+  'spark-unknown-method': null,
+  'spark-username-invalid': null,
+  'storage-failed': PASSKEY_ERROR_STORAGE,
+  'storage-unavailable': PASSKEY_ERROR_STORAGE,
+  'submit-refused': PASSKEY_ERROR_NOT_SENT,
+  'submit-unknown': PASSKEY_ERROR_OUTCOME_UNKNOWN,
+  // Thrown after signing, before anything is submitted.
+  'txid-mismatch': PASSKEY_ERROR_NOT_SENT,
+  'unknown-address': null,
+  'unsupported-sighash': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  'user-activation-missing': PASSKEY_ERROR_NOT_CONFIRMED,
+  'wrong-origin': PASSKEY_ERROR_WRONG_HOST,
+  // Added in @dfx.swiss/wallet 1.0. Imported seeds and encrypted secrets (M-03) are not offered by the app yet; their
+  // own texts come with those changes. The block sheet catches `last-credential` (M-05) itself and asks again.
+  'encrypted-secret-unreadable': null,
+  'import-duplicate': null,
+  'import-limit-reached': null,
+  'import-not-found': null,
+  'import-payment-pending': null,
+  'import-registered-elsewhere': null,
+  'import-syncing': PASSKEY_ERROR_SYNCING,
+  'import-unavailable-no-prf': PASSKEY_ERROR_PRF,
+  'invalid-descriptor': null,
+  'invalid-encrypted-secret': null,
+  'invalid-import-name': null,
+  'invalid-imported-seed': null,
+  'last-credential': null,
+  'webcrypto-unavailable': null,
+  // Password wallets (a wrong or too short password and the rate limit get the texts of passkeyPasswordError in
+  // passkey-password.tsx first), private-key and extended-key wallets and the wallet management of
+  // @dfx.swiss/wallet 1.0: the other codes have no text of their own yet.
+  'extended-key-script-type-conflict': null,
+  'extended-key-wrong-network': null,
+  'extended-private-key': null,
+  'invalid-extended-key': null,
+  'invalid-kdf': null,
+  'invalid-password': null,
+  'invalid-private-key': null,
+  'invalid-private-key-wallet': null,
+  'invalid-wallet-seed': null,
+  'kdf-too-weak': null,
+  'plaintext-secret-refused': null,
+  'private-key-needs-passkey': null,
+  'private-key-wrong-network': null,
+  'seed-protection-mismatch': null,
+  'wallet-locked': null,
+  'wallet-not-found': null,
+  'wallet-payment-pending': null,
+  'wallet-seed-exists': null,
+  'wallet-seed-missing': null,
+  'weak-password': null,
+  // ImportMnemonicError of the recovery words Add wallet adds (WalletManagement.addSeed, imported-seed/bip39).
+  'mnemonic-checksum': PASSKEY_ERROR_SEED_INVALID,
+  'mnemonic-electrum': PASSKEY_ERROR_SEED_ELECTRUM,
+  'mnemonic-empty': PASSKEY_ERROR_SEED_EMPTY,
+  'mnemonic-unknown-word': PASSKEY_ERROR_SEED_INVALID,
+  'mnemonic-word-count': PASSKEY_ERROR_SEED_WORD_COUNT,
+  // Added in @dfx.swiss/wallet 1.0.0-beta.10. Hardware wallets, watch-only accounts and external signers are not
+  // offered by the passkey wallet; the options codes are mistakes of the caller.
+  'async-signer': null,
+  'hardware-account-mismatch': null,
+  'hardware-address-mismatch': null,
+  'hardware-cancelled': null,
+  'hardware-device-error': null,
+  'hardware-invalid-answer': null,
+  'hardware-not-connected': null,
+  'hardware-sdk-unavailable': null,
+  'hardware-unsupported-output': null,
+  'invalid-device-unlock-days': null,
+  'invalid-fingerprint': null,
+  'invalid-options': null,
+  'invalid-xpub': null,
+  'password-required': null,
+  'unsupported-script-type': null,
+  // The prepared transaction names an input or change output without a derivation of this account; refused before
+  // signing.
+  'missing-derivation': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  // The signature check after signing failed; thrown before anything is submitted.
+  'invalid-signature': PASSKEY_ERROR_NOT_SENT,
+  'signature-missing': PASSKEY_ERROR_NOT_SENT,
+  'signed-psbt-mismatch': PASSKEY_ERROR_NOT_SENT,
+  // Added in @dfx.swiss/wallet of DFXswiss/packages#325: the device's check of a descriptor (addDescriptor and the
+  // recognition), before anything is sent.
+  'descriptor-checksum': PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
+  'descriptor-not-supported': PASSKEY_ERROR_DESCRIPTOR_KIND,
+  // Added in @dfx.swiss/wallet of DFXswiss/packages#356: an e-mail address the package refuses before any request, and
+  // the password prompt of the e-mail gate (emailPasswordConfirmer) that the person closed; nothing was signed. Only
+  // the e-mail gate throws `confirmation-cancelled` (email-wallet/email-confirmation.js of 1.1.0-beta.2), so its text
+  // names no passkey.
+  'invalid-email': PASSKEY_ERROR_EMAIL_INVALID,
+  'confirmation-cancelled': PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED,
+  // Added in @dfx.swiss/wallet 1.0.0-beta.36. A name wallet-api cannot keep for this wallet (the wallet list sheet shows
+  // its own text), and the device's checks of a speed-up, which the app does not offer yet.
+  'wallet-name-not-supported': null,
+  'invalid-addresses': null,
+  'speed-up-mismatch': null,
+  AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
+  NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
+  TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,
+  InvalidStateError: PASSKEY_ERROR_ALREADY_REGISTERED,
+  NotSupportedError: PASSKEY_ERROR_PLATFORM,
+  SecurityError: PASSKEY_ERROR_WRONG_HOST,
+};
+
+// A wrapper whose cause names the reason better: `submit-refused` carries wallet-api's refusal (for example
+// `PrepareExpired`), `provider-unavailable` the answer it could not use, `passkey-refused` wallet-api's answer to the
+// passkey. `submit-unknown` is no such wrapper: its cause may be a network error, and the payment may have gone out
+// all the same.
+const DEFERRING_CODES = ['submit-refused', 'provider-unavailable', 'passkey-refused'];
+
+// Where an SDK error may carry the wallet-api body or the error it wraps (and `refusal` of the wallet package's
+// PasskeyRefusedError), and how deep: a self-referencing error cannot loop. passkeyUnknownCredential and
+// passkeyPrfUnsupported (passkey-host.ts) decide by the code found here too.
+const WRAPPED_ERROR_KEYS = ['cause', 'body', 'data', 'error', 'response', 'refusal'];
+const MAX_WRAP_DEPTH = 3;
+
+// An answer of @dfx.swiss/core without a code: status 0 is a network failure, 408 and the gateway statuses mean
+// wallet-api itself did not answer (section 9.2 of the gap analysis), and 429 a rate limit. A 401 without a code is not
+// wallet-api's (its 401s carry SessionRequired, SessionInvalid or PasskeyCredentialRevoked) but, for example, the
+// DFX API's during a buy or sell, so it gets no session text.
+const STATUS_TEXTS: Readonly<Record<number, string>> = {
+  0: PASSKEY_ERROR_UNREACHABLE,
+  408: PASSKEY_ERROR_UNREACHABLE,
+  429: PASSKEY_ERROR_RATE_LIMITED,
+  502: PASSKEY_ERROR_UNREACHABLE,
+  503: PASSKEY_ERROR_UNREACHABLE,
+  504: PASSKEY_ERROR_UNREACHABLE,
+};
+
+type ErrorLink = { code?: string; status?: number; message?: string };
+
+let lastUnshown: string | undefined;
+
+function has(table: object, key: string | number): boolean {
+  return Object.prototype.hasOwnProperty.call(table, key);
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : undefined;
+}
+
+function link(value: Record<string, unknown>): ErrorLink {
+  const code = typeof value.code === 'string' && value.code !== '' ? value.code : undefined;
+  const name = typeof value.name === 'string' && has(WALLET_PACKAGE_ERROR_TEXTS, value.name) ? value.name : undefined;
+  const status = typeof value.statusCode === 'number' ? value.statusCode : undefined;
+  const message = typeof value.message === 'string' ? value.message : undefined;
+  return { code: code ?? name, status, message };
+}
+
+// The error and the errors it wraps, outermost first.
+function chain(error: unknown): ErrorLink[] {
+  const links: ErrorLink[] = [];
+  let current = record(error);
+  for (let depth = 0; current !== undefined && depth <= MAX_WRAP_DEPTH; depth += 1) {
+    links.push(link(current));
+    const from: Record<string, unknown> = current;
+    const key = WRAPPED_ERROR_KEYS.find((candidate) => record(from[candidate]) !== undefined);
+    current = key === undefined ? undefined : record(from[key]);
+  }
+  return links;
+}
+
+function known(code: string): boolean {
+  return has(WALLET_API_ERROR_TEXTS, code) || has(WALLET_PACKAGE_ERROR_TEXTS, code);
+}
+
+function codeText(code: string): string | null {
+  return has(WALLET_API_ERROR_TEXTS, code) ? WALLET_API_ERROR_TEXTS[code] : WALLET_PACKAGE_ERROR_TEXTS[code];
+}
+
+function shown(code: string): boolean {
+  return known(code) && codeText(code) !== null;
+}
+
+function codesOf(error: unknown): string[] {
+  return chain(error)
+    .map((item) => item.code)
+    .filter((code): code is string => code !== undefined);
+}
+
+// Whether an error is the refusal of a fee rate: wallet-api's FeeRateOutOfRange or the wallet package's own check,
+// also when another error wraps it.
+export function isFeeRateRefusal(error: unknown): boolean {
+  return codesOf(error).some((code) => code === 'FeeRateOutOfRange' || code === 'invalid-fee-rate');
+}
+
+// The outermost known code, except a deferring wrapper with a code below it that has a text.
+function chosenCode(codes: string[]): string | undefined {
+  return codes.find(
+    (code, index) => known(code) && !(DEFERRING_CODES.includes(code) && codes.slice(index + 1).some(shown)),
+  );
+}
+
+// The code an error carries, for a caller that branches on it (CONTRIBUTING: handle each error by its `code`, never
+// by its message): the code the text below is chosen by, else the outermost code, else undefined. A deferring
+// wrapper whose inner code has no text (submit-refused around TransactionNotSigned) answers the wrapper's code.
+export function passkeyErrorCode(error: unknown): string | undefined {
+  const codes = codesOf(error);
+  return chosenCode(codes) ?? codes[0];
+}
+
+// A password the wallet package could not open the seed with (EncryptedSecretUnreadableError `slot-auth-failed`). Here
+// rather than in passkey-password.tsx, so the wallet client reads it without the screens.
+export function passkeyPasswordWrong(error: unknown): boolean {
+  const record = typeof error === 'object' && error !== null ? (error as Record<string, unknown>) : undefined;
+  return record?.code === 'encrypted-secret-unreadable' && record.reason === 'slot-auth-failed';
+}
+
+// The codes of a confirmation whose texts above speak of the passkey: wallet-api's refusals at submit and the wallet
+// package's refusals of a confirmation. An e-mail account has no passkey (owner decision of 2026-12-15): for its
+// confirmation they read PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED instead; a passkey session keeps their texts.
+const PASSKEY_WORDED_CONFIRMATION_CODES = new Set([
+  'TransactionConfirmationRequired',
+  'TransactionConfirmationInvalid',
+  'confirmation-mismatch',
+  'confirmation-required',
+  'confirmation-unavailable',
+  'credential-required',
+]);
+
+// The mark the wallet client puts on every failure of an e-mail session's confirmation and its submit
+// (markPasswordConfirmation), on the error and on each error it wraps.
+const PASSWORD_CONFIRMATION_MARK = 'passwordConfirmation';
+
+// The error or an error it wraps carries the mark (a gate's failure may reach the screen wrapped by the package).
+function passwordConfirmationMarked(error: unknown): boolean {
+  let current = record(error);
+  for (let depth = 0; current !== undefined && depth <= MAX_WRAP_DEPTH; depth += 1) {
+    if (current[PASSWORD_CONFIRMATION_MARK] === true) return true;
+    const from: Record<string, unknown> = current;
+    const key = WRAPPED_ERROR_KEYS.find((candidate) => record(from[candidate]) !== undefined);
+    current = key === undefined ? undefined : record(from[key]);
+  }
+  return false;
+}
+
+/**
+ * Marks a failure of an e-mail session's confirmation or submit, and every error it wraps, so its texts name no
+ * passkey. wallet-api's own sentence of such a refusal (`refusal.userMessage`, which the pages show first) is replaced
+ * as well; its code stays, because the retry of a kept payment and the state of the switch decide by it.
+ */
+export function markPasswordConfirmation(error: unknown): void {
+  let current = record(error);
+  // wallet-api's refusal (`refusal`, one of WRAPPED_ERROR_KEYS) is its answer, not an error the app wraps: it gets only the
+  // neutral sentence, never the mark.
+  let isRefusal = false;
+  for (let depth = 0; current !== undefined && depth <= MAX_WRAP_DEPTH; depth += 1) {
+    if (!isRefusal) current[PASSWORD_CONFIRMATION_MARK] = true;
+    const refusal = record(current.refusal);
+    const worded = PASSKEY_WORDED_CONFIRMATION_CODES.has(String(refusal?.code));
+    if (refusal && worded && typeof refusal.userMessage === 'string') {
+      current.refusal = { ...refusal, userMessage: PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED };
+    }
+    const from: Record<string, unknown> = current;
+    const key = WRAPPED_ERROR_KEYS.find((candidate) => record(from[candidate]) !== undefined);
+    isRefusal = key === 'refusal';
+    current = key === undefined ? undefined : record(from[key]);
+  }
+}
+
+// The text for one error, or undefined when it has none of its own (the caller shows its fallback).
+export function passkeyErrorText(error: unknown): string | undefined {
+  const links = chain(error);
+  const codes = codesOf(error);
+  const chosen = chosenCode(codes);
+  if (chosen !== undefined && PASSKEY_WORDED_CONFIRMATION_CODES.has(chosen) && passwordConfirmationMarked(error)) {
+    return PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED;
+  }
+  if (chosen !== undefined) {
+    const text = codeText(chosen);
+    if (text !== null) return text;
+    lastUnshown = chosen;
+    return undefined;
+  }
+  if (codes.length > 0) {
+    lastUnshown = codes[0];
+    return undefined;
+  }
+  const status = links.find((item) => item.status !== undefined)?.status;
+  if (status !== undefined && has(STATUS_TEXTS, status)) return STATUS_TEXTS[status];
+  const own = links.find((item) => item.message !== undefined && PASSKEY_APP_ERROR_TEXTS.includes(item.message));
+  if (own?.message !== undefined) return own.message;
+  // No text is chosen by a message: a failed fetch reaches the wallet only through @dfx.swiss/core, which answers
+  // it with status 0 (STATUS_TEXTS), and the wallet fetches nothing of its own (passkey-wallet-api-only.test.ts).
+  if (status !== undefined) lastUnshown = `HTTP ${status}`;
+  return undefined;
+}
+
+// For the login, whose every request goes to wallet-api: wallet-api answers every request with a code, an unknown
+// route too (`HttpError`), so a 404 without a code came from the host in front of it, and wallet-api is not there.
+export function passkeyLoginErrorText(error: unknown): string | undefined {
+  const status = chain(error).find((item) => item.status !== undefined)?.status;
+  if (status === 404 && codesOf(error).length === 0) return PASSKEY_ERROR_UNREACHABLE;
+  return passkeyErrorText(error);
+}
+
+export function passkeyErrorMessage(error: unknown): string {
+  return passkeyErrorText(error) ?? PASSKEY_ERROR_FALLBACK;
+}
+
+// The code of the last error that showed the fallback, for the next diagnostic; never shown on the screen.
+export function lastUnshownErrorCode(): string | undefined {
+  return lastUnshown;
+}
+
+export function resetUnshownErrorCode(): void {
+  lastUnshown = undefined;
+}

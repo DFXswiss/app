@@ -1,10 +1,16 @@
-// Partner onboarding-fee screen: the free amount input with its range rule and suggested amounts, the
-// assign flow, the remove confirmation, the double-submit and unmount guards, and every API failure
-// the screen turns into a message.
+// Partner onboarding-fee screen: the free amount input with its range rule, the assign flow, the
+// remove confirmation, the double-submit and unmount guards, and every API failure the screen turns
+// into a message.
 
-const mockGetOnboardingFeeAmounts = jest.fn();
 const mockSetPartnerOnboardingFee = jest.fn();
 const mockRemovePartnerOnboardingFee = jest.fn();
+
+let mockUser: object | undefined;
+
+// The user of the current session (SessionUserProvider).
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({ user: mockUser }),
+}));
 
 jest.mock('@dfx.swiss/react', () => ({
   Utils: {
@@ -116,8 +122,10 @@ jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => mockSettings,
 }));
 
+const mockGuard = jest.fn();
+
 jest.mock('src/hooks/guard.hook', () => ({
-  usePartnerGuard: () => undefined,
+  usePartnerOnboardingFeeGuard: () => mockGuard(),
 }));
 
 jest.mock('src/hooks/layout-config.hook', () => ({
@@ -126,17 +134,49 @@ jest.mock('src/hooks/layout-config.hook', () => ({
 
 jest.mock('src/hooks/onboarding-fee.hook', () => ({
   useOnboardingFee: () => ({
-    getOnboardingFeeAmounts: mockGetOnboardingFeeAmounts,
     setPartnerOnboardingFee: mockSetPartnerOnboardingFee,
     removePartnerOnboardingFee: mockRemovePartnerOnboardingFee,
   }),
 }));
 
+// The requests of the real overview and its real hook (capability tests) reach this mock.
+const mockCall = jest.fn();
+
+jest.mock('src/hooks/guarded-api.hook', () => ({
+  useGuardedApi: () => ({ call: mockCall }),
+}));
+
+// The overview has its own test (partner-customer-overview.test.tsx); here it only exposes what the screen
+// hands it, so the wiring between the list and the forms is tested. The capability tests mount the real one.
+let mockOverviewProps: any;
+let mockRealOverview = false;
+
+jest.mock('src/components/partner/partner-customer-overview', () => {
+  const actual = jest.requireActual('src/components/partner/partner-customer-overview');
+  return {
+    PartnerCustomerOverview: (props: any) => {
+      mockOverviewProps = props;
+      if (mockRealOverview) return <actual.PartnerCustomerOverview {...props} />;
+      const { reloadKey, isSaving, onAssign, onRemove } = props;
+      return (
+        <div data-testid="overview" data-reload-key={reloadKey} data-saving={String(isSaving)}>
+          <button type="button" onClick={() => onAssign('0xlisted')}>
+            overview set fee
+          </button>
+          <button type="button" onClick={() => onRemove('0xlisted')}>
+            overview remove fee
+          </button>
+        </div>
+      );
+    },
+  };
+});
+
 jest.mock('src/util/utils', () => ({
   formatChf: (value: number) => value.toLocaleString('de-CH', { minimumFractionDigits: 0, maximumFractionDigits: 0 }),
 }));
 
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import PartnerOnboardingFeeScreen from 'src/screens/partner-onboarding-fee.screen';
 
 function createDeferred<T>() {
@@ -149,13 +189,9 @@ function createDeferred<T>() {
   return { promise, resolve, reject };
 }
 
-function suggestedAmounts(): HTMLElement {
-  return screen.getByRole('group', { name: 'Suggested amounts' });
-}
-
 async function renderLoaded(): Promise<ReturnType<typeof render>> {
   const result = render(<PartnerOnboardingFeeScreen />);
-  await screen.findByRole('group', { name: 'Suggested amounts' });
+  await screen.findByTestId('amount');
   return result;
 }
 
@@ -183,8 +219,8 @@ function type(input: HTMLInputElement, value: string, blur = true): void {
   if (blur) fireEvent.blur(input);
 }
 
-function pickAmount(index: number): void {
-  fireEvent.click(within(suggestedAmounts()).getAllByRole('button')[index]);
+function enterAmount(value: string): void {
+  type(amountInput(), value);
 }
 
 function assignButton(): HTMLElement {
@@ -195,21 +231,111 @@ function removeButton(): HTMLElement {
   return screen.getByRole('button', { name: 'Remove' });
 }
 
+const PARTNER_CAPABILITIES = {
+  canManagePartnerOnboardingFee: true,
+  partnerOnboardingFeeAttributesToCaller: true,
+  canViewPartnerCustomerOverview: true,
+};
+
 describe('PartnerOnboardingFeeScreen', () => {
   beforeEach(() => {
-    mockGetOnboardingFeeAmounts.mockReset().mockResolvedValue([400, 800]);
+    mockUser = { capabilities: PARTNER_CAPABILITIES };
+    mockGuard.mockReset();
     mockSetPartnerOnboardingFee.mockReset();
     mockRemovePartnerOnboardingFee.mockReset();
+    mockCall.mockReset();
+    mockRealOverview = false;
   });
 
   afterEach(() => {
     jest.restoreAllMocks();
   });
 
-  it('shows the explanation, loads the suggestions once, and keeps Assign disabled until the form is complete', async () => {
+  // Whether the overview is shown is the API's decision (canViewPartnerCustomerOverview); the screen compares no
+  // role and reads no switch of its own.
+  describe('capability canViewPartnerCustomerOverview', () => {
+    const urls = (): string[] => mockCall.mock.calls.map(([request]) => request.url);
+
+    beforeEach(() => {
+      // The real overview and hook; their answers stay pending, so only the requests sent are checked.
+      mockRealOverview = true;
+      mockCall.mockReturnValue(new Promise(() => undefined));
+    });
+
+    it('shows the customer overview and loads the customers and the commission when the API grants it', async () => {
+      await renderLoaded();
+
+      expect(screen.getByTestId('partner-customer-overview')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Your customers' })).toBeInTheDocument();
+      await waitFor(() => expect(urls()).toEqual(['partner/customers?skip=0&take=20', 'partner/commission']));
+    });
+
+    it.each([
+      ['the API refuses it', { ...PARTNER_CAPABILITIES, canViewPartnerCustomerOverview: false }],
+      [
+        'an older API leaves it out',
+        { canManagePartnerOnboardingFee: true, partnerOnboardingFeeAttributesToCaller: true },
+      ],
+    ])('shows no overview and sends no request to its three endpoints when %s', async (_label, capabilities) => {
+      mockUser = { capabilities };
+      mockSetPartnerOnboardingFee.mockResolvedValue(undefined);
+      mockRemovePartnerOnboardingFee.mockResolvedValue(undefined);
+      await renderLoaded();
+
+      expect(screen.queryByTestId('partner-customer-overview')).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Your customers' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Set fee' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Remove fee' })).not.toBeInTheDocument();
+
+      // The two forms work as without the overview, and a successful action loads no list either.
+      type(assignAddress(), '0xabc');
+      enterAmount('400');
+      fireEvent.click(assignButton());
+      expect(await screen.findByText('Onboarding fee of CHF 400 assigned to 0xabc.')).toBeInTheDocument();
+
+      type(removeAddress(), '0xabc');
+      fireEvent.click(removeButton());
+      expect(await screen.findByText('Remove the onboarding fee of 0xabc?')).toBeInTheDocument();
+      fireEvent.click(removeButton());
+      expect(await screen.findByText('Onboarding fee of 0xabc removed.')).toBeInTheDocument();
+
+      expect(mockSetPartnerOnboardingFee).toHaveBeenCalledWith({ address: '0xabc', amount: 400 });
+      expect(mockRemovePartnerOnboardingFee).toHaveBeenCalledWith('0xabc');
+      expect(mockCall).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('partner-customer-overview')).not.toBeInTheDocument();
+    });
+  });
+
+  // Whether an assignment attributes the customer to the caller's referral code is the API's
+  // decision (partnerOnboardingFeeAttributesToCaller); the screen only names it when the API says so.
+  it.each([
+    [
+      'the API does not attribute the customer',
+      { canManagePartnerOnboardingFee: true, partnerOnboardingFeeAttributesToCaller: false },
+    ],
+    ['the capabilities lack the attribution flag', { canManagePartnerOnboardingFee: true }],
+  ])('leaves out the referral-code sentence when %s', async (_label, capabilities) => {
+    mockUser = { capabilities };
+    await renderLoaded();
+
+    const intro = screen.getByText('Enter the wallet address of your customer and the onboarding fee.');
+    expect(intro.textContent).toBe('Enter the wallet address of your customer and the onboarding fee.');
+    expect(screen.queryByText(/referral code/)).not.toBeInTheDocument();
+  });
+
+  it('leaves out the referral-code sentence while no user is loaded', async () => {
+    mockUser = undefined;
+    await renderLoaded();
+
+    expect(screen.getByText('Enter the wallet address of your customer and the onboarding fee.')).toBeInTheDocument();
+    expect(screen.queryByText(/referral code/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('overview')).not.toBeInTheDocument();
+  });
+
+  it('shows the explanation and the free amount input without suggested amounts, and keeps Assign disabled until the form is complete', async () => {
     render(<PartnerOnboardingFeeScreen />);
 
-    expect(mockGetOnboardingFeeAmounts).toHaveBeenCalledTimes(1);
+    expect(mockGuard).toHaveBeenCalled();
     expect(
       screen.getByText(
         'Enter the wallet address of your customer and the onboarding fee. The customer is attributed to your referral code.',
@@ -223,11 +349,10 @@ describe('PartnerOnboardingFeeScreen', () => {
     expect(assignButton()).toBeDisabled();
     expect(removeButton()).toBeDisabled();
 
-    await screen.findByRole('group', { name: 'Suggested amounts' });
-
-    const picks = within(suggestedAmounts()).getAllByRole('button');
-    expect(picks.map((button) => button.textContent)).toEqual(['CHF 400', 'CHF 800']);
-    picks.forEach((button) => expect(button).toHaveAttribute('type', 'button'));
+    // Only the free amount input: no group of amount buttons and no request for amounts.
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^CHF / })).not.toBeInTheDocument();
+    expect(mockCall).not.toHaveBeenCalled();
 
     type(assignAddress(), '0xabc');
     expect(assignButton()).toBeDisabled();
@@ -236,7 +361,7 @@ describe('PartnerOnboardingFeeScreen', () => {
     expect(assignButton()).toBeEnabled();
   });
 
-  it('enables Assign for a typed amount that is not a suggestion and sends it as a number', async () => {
+  it('enables Assign for any typed whole CHF amount and sends it as a number', async () => {
     mockSetPartnerOnboardingFee.mockResolvedValue(undefined);
     await renderLoaded();
 
@@ -276,7 +401,7 @@ describe('PartnerOnboardingFeeScreen', () => {
     expect(screen.queryByText(AMOUNT_INVALID_TEXT)).not.toBeInTheDocument();
   });
 
-  it('fills the input from a suggested amount, clears the range error and enables Assign', async () => {
+  it('clears the range error once a valid amount is typed and enables Assign', async () => {
     mockSetPartnerOnboardingFee.mockResolvedValue(undefined);
     await renderLoaded();
 
@@ -284,7 +409,7 @@ describe('PartnerOnboardingFeeScreen', () => {
     type(amountInput(), '1000001');
     expect(await screen.findByText(AMOUNT_INVALID_TEXT)).toBeInTheDocument();
 
-    fireEvent.click(within(suggestedAmounts()).getByRole('button', { name: 'CHF 800' }));
+    enterAmount('800');
 
     expect(amountInput().value).toBe('800');
     await waitFor(() => expect(screen.queryByText(AMOUNT_INVALID_TEXT)).not.toBeInTheDocument());
@@ -294,108 +419,12 @@ describe('PartnerOnboardingFeeScreen', () => {
     await waitFor(() => expect(mockSetPartnerOnboardingFee).toHaveBeenCalledWith({ address: '0xabc', amount: 800 }));
   });
 
-  it('shows no suggestions while they load and enables Assign for a typed amount meanwhile', async () => {
-    const deferred = createDeferred<number[]>();
-    mockGetOnboardingFeeAmounts.mockReturnValue(deferred.promise);
-    render(<PartnerOnboardingFeeScreen />);
-
-    expect(screen.queryByRole('group', { name: 'Suggested amounts' })).not.toBeInTheDocument();
-    type(assignAddress(), '0xabc');
-    type(amountInput(), '14000');
-    expect(assignButton()).toBeEnabled();
-
-    await act(async () => {
-      deferred.resolve([400, 800]);
-      await deferred.promise;
-    });
-
-    expect(suggestedAmounts()).toBeInTheDocument();
-    expect(amountInput().value).toBe('14000');
-  });
-
-  it('shows no suggestions when the list is empty', async () => {
-    mockGetOnboardingFeeAmounts.mockResolvedValue([]);
-    render(<PartnerOnboardingFeeScreen />);
-
-    await waitFor(() => expect(mockGetOnboardingFeeAmounts).toHaveBeenCalledTimes(1));
-    await act(async () => undefined);
-
-    expect(screen.queryByRole('group', { name: 'Suggested amounts' })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
-    expect(amountInput()).toBeInTheDocument();
-  });
-
-  it('shows the error when the suggestions cannot be loaded and still assigns a typed amount', async () => {
-    mockGetOnboardingFeeAmounts.mockRejectedValue(new Error('boom'));
-    mockSetPartnerOnboardingFee.mockResolvedValue(undefined);
-    render(<PartnerOnboardingFeeScreen />);
-
-    expect(await screen.findByTestId('error-hint')).toHaveTextContent('boom');
-    expect(screen.queryByRole('group', { name: 'Suggested amounts' })).not.toBeInTheDocument();
-    expect(assignButton()).toBeDisabled();
-
-    type(assignAddress(), '0xabc');
-    type(amountInput(), '14000');
-    expect(assignButton()).toBeEnabled();
-    fireEvent.click(assignButton());
-
-    await waitFor(() => expect(mockSetPartnerOnboardingFee).toHaveBeenCalledWith({ address: '0xabc', amount: 14000 }));
-    expect(await screen.findByText(`Onboarding fee of CHF ${swiss(14000)} assigned to 0xabc.`)).toBeInTheDocument();
-  });
-
-  it('falls back to a generic message when loading the amounts rejects without a message', async () => {
-    mockGetOnboardingFeeAmounts.mockRejectedValue({ statusCode: 500 });
-    render(<PartnerOnboardingFeeScreen />);
-
-    expect(await screen.findByTestId('error-hint')).toHaveTextContent('Failed to load the onboarding fee amounts');
-    expect(assignButton()).toBeDisabled();
-  });
-
-  it('says the API is switched off when loading the amounts hits a bare 404', async () => {
-    mockGetOnboardingFeeAmounts.mockRejectedValue({ statusCode: 404 });
-    render(<PartnerOnboardingFeeScreen />);
-
-    expect(await screen.findByTestId('error-hint')).toHaveTextContent(API_OFF_TRANSLATED);
-  });
-
-  it('ignores a successful amount load that finishes after unmount', async () => {
-    const deferred = createDeferred<number[]>();
-    mockGetOnboardingFeeAmounts.mockReturnValue(deferred.promise);
-    const { unmount } = render(<PartnerOnboardingFeeScreen />);
-    await waitFor(() => expect(mockGetOnboardingFeeAmounts).toHaveBeenCalledTimes(1));
-    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    unmount();
-
-    await act(async () => {
-      deferred.resolve([400]);
-      await deferred.promise;
-    });
-
-    expect(errorSpy).not.toHaveBeenCalled();
-  });
-
-  it('ignores a failed amount load that finishes after unmount', async () => {
-    const deferred = createDeferred<number[]>();
-    mockGetOnboardingFeeAmounts.mockReturnValue(deferred.promise);
-    const { unmount } = render(<PartnerOnboardingFeeScreen />);
-    await waitFor(() => expect(mockGetOnboardingFeeAmounts).toHaveBeenCalledTimes(1));
-    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    unmount();
-
-    await act(async () => {
-      deferred.reject(new Error('late'));
-      await deferred.promise.catch(() => undefined);
-    });
-
-    expect(errorSpy).not.toHaveBeenCalled();
-  });
-
-  it('assigns the trimmed address and the chosen fee and reports the result', async () => {
+  it('assigns the trimmed address and the typed fee and reports the result', async () => {
     mockSetPartnerOnboardingFee.mockResolvedValue(undefined);
     await renderLoaded();
 
     type(assignAddress(), '  0xabc  ');
-    pickAmount(0);
+    enterAmount('400');
     fireEvent.click(assignButton());
 
     await waitFor(() => expect(mockSetPartnerOnboardingFee).toHaveBeenCalledWith({ address: '0xabc', amount: 400 }));
@@ -405,29 +434,12 @@ describe('PartnerOnboardingFeeScreen', () => {
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
   });
 
-  it('offers and assigns the only fee when the list has a single amount', async () => {
-    mockGetOnboardingFeeAmounts.mockResolvedValue([400]);
-    mockSetPartnerOnboardingFee.mockResolvedValue(undefined);
-    await renderLoaded();
-
-    const picks = within(suggestedAmounts()).getAllByRole('button');
-    expect(picks).toHaveLength(1);
-    expect(picks[0]).toBeEnabled();
-
-    type(assignAddress(), '0xabc');
-    pickAmount(0);
-    fireEvent.click(assignButton());
-
-    await waitFor(() => expect(mockSetPartnerOnboardingFee).toHaveBeenCalledWith({ address: '0xabc', amount: 400 }));
-    expect(await screen.findByText('Onboarding fee of CHF 400 assigned to 0xabc.')).toBeInTheDocument();
-  });
-
   it('shows the API message and keeps the input when assigning is refused', async () => {
     mockSetPartnerOnboardingFee.mockRejectedValue(new Error('Address is blocked or deleted'));
     await renderLoaded();
 
     type(assignAddress(), '0xabc');
-    pickAmount(0);
+    enterAmount('400');
     fireEvent.click(assignButton());
 
     expect(await screen.findByTestId('error-hint')).toHaveTextContent('Address is blocked or deleted');
@@ -440,7 +452,7 @@ describe('PartnerOnboardingFeeScreen', () => {
     await renderLoaded();
 
     type(assignAddress(), '0xabc');
-    pickAmount(0);
+    enterAmount('400');
     fireEvent.click(assignButton());
 
     expect(await screen.findByTestId('error-hint')).toHaveTextContent(API_OFF_TRANSLATED);
@@ -451,7 +463,7 @@ describe('PartnerOnboardingFeeScreen', () => {
     await renderLoaded();
 
     type(assignAddress(), '0xabc');
-    pickAmount(0);
+    enterAmount('400');
     fireEvent.click(assignButton());
 
     expect(await screen.findByTestId('error-hint')).toHaveTextContent('Failed to assign the onboarding fee');
@@ -463,7 +475,7 @@ describe('PartnerOnboardingFeeScreen', () => {
     await renderLoaded();
 
     type(assignAddress(), '0xabc');
-    pickAmount(0);
+    enterAmount('400');
     const button = assignButton();
 
     act(() => {
@@ -473,7 +485,6 @@ describe('PartnerOnboardingFeeScreen', () => {
 
     await waitFor(() => expect(mockSetPartnerOnboardingFee).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('button', { name: 'Assign' })).toBeDisabled();
-    expect(within(suggestedAmounts()).getByRole('button', { name: 'CHF 400' })).toBeDisabled();
 
     await act(async () => {
       deferred.resolve();
@@ -489,7 +500,7 @@ describe('PartnerOnboardingFeeScreen', () => {
     const { unmount } = await renderLoaded();
 
     type(assignAddress(), '0xabc');
-    pickAmount(0);
+    enterAmount('400');
     fireEvent.click(assignButton());
     await waitFor(() => expect(mockSetPartnerOnboardingFee).toHaveBeenCalledTimes(1));
     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -509,7 +520,7 @@ describe('PartnerOnboardingFeeScreen', () => {
     const { unmount } = await renderLoaded();
 
     type(assignAddress(), '0xabc');
-    pickAmount(0);
+    enterAmount('400');
     fireEvent.click(assignButton());
     await waitFor(() => expect(mockSetPartnerOnboardingFee).toHaveBeenCalledTimes(1));
     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -551,7 +562,7 @@ describe('PartnerOnboardingFeeScreen', () => {
     expect(removeButton()).toBeEnabled();
 
     type(assignAddress(), '0xabc');
-    pickAmount(0);
+    enterAmount('400');
     fireEvent.click(assignButton());
     await waitFor(() => expect(mockSetPartnerOnboardingFee).toHaveBeenCalledTimes(1));
 
@@ -706,5 +717,126 @@ describe('PartnerOnboardingFeeScreen', () => {
     type(removeAddress(), '0xdef');
     // Validation runs asynchronously after the change, so wait for the stale error to clear.
     await waitFor(() => expect(screen.queryByText('required')).not.toBeInTheDocument());
+  });
+
+  describe('customer overview', () => {
+    const overview = (): HTMLElement => screen.getByTestId('overview');
+
+    it('reloads the overview after a successful assignment and removal, and not after a refusal', async () => {
+      mockSetPartnerOnboardingFee.mockRejectedValueOnce(new Error('Address is blocked or deleted'));
+      mockSetPartnerOnboardingFee.mockResolvedValue(undefined);
+      mockRemovePartnerOnboardingFee.mockResolvedValue(undefined);
+      await renderLoaded();
+      expect(overview()).toHaveAttribute('data-reload-key', '0');
+
+      type(assignAddress(), '0xabc');
+      enterAmount('400');
+      fireEvent.click(assignButton());
+      expect(await screen.findByTestId('error-hint')).toHaveTextContent('Address is blocked or deleted');
+      expect(overview()).toHaveAttribute('data-reload-key', '0');
+
+      fireEvent.click(assignButton());
+      expect(await screen.findByText('Onboarding fee of CHF 400 assigned to 0xabc.')).toBeInTheDocument();
+      expect(overview()).toHaveAttribute('data-reload-key', '1');
+
+      type(removeAddress(), '0xabc');
+      fireEvent.click(removeButton());
+      expect(await screen.findByText('Remove the onboarding fee of 0xabc?')).toBeInTheDocument();
+      fireEvent.click(removeButton());
+      expect(await screen.findByText('Onboarding fee of 0xabc removed.')).toBeInTheDocument();
+      expect(overview()).toHaveAttribute('data-reload-key', '2');
+    });
+
+    it('passes the saving state to the overview', async () => {
+      const deferred = createDeferred<void>();
+      mockSetPartnerOnboardingFee.mockReturnValue(deferred.promise);
+      await renderLoaded();
+      expect(overview()).toHaveAttribute('data-saving', 'false');
+
+      type(assignAddress(), '0xabc');
+      enterAmount('400');
+      fireEvent.click(assignButton());
+      await waitFor(() => expect(overview()).toHaveAttribute('data-saving', 'true'));
+
+      await act(async () => {
+        deferred.resolve();
+        await deferred.promise;
+      });
+      expect(overview()).toHaveAttribute('data-saving', 'false');
+    });
+
+    it('fills the assign form with the listed customer and brings the form into view', async () => {
+      const scrollIntoView = jest.fn();
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+      mockSetPartnerOnboardingFee.mockRejectedValueOnce(new Error('Address is blocked or deleted'));
+      mockSetPartnerOnboardingFee.mockResolvedValue(undefined);
+
+      try {
+        await renderLoaded();
+        type(assignAddress(), '0xother');
+        enterAmount('800');
+        fireEvent.click(assignButton());
+        expect(await screen.findByTestId('error-hint')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'overview set fee' }));
+
+        await waitFor(() => expect(assignAddress().value).toBe('0xlisted'));
+        expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+        fireEvent.click(assignButton());
+        await waitFor(() =>
+          expect(mockSetPartnerOnboardingFee).toHaveBeenLastCalledWith({ address: '0xlisted', amount: 800 }),
+        );
+      } finally {
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    });
+
+    it('fills the assign form also where the browser cannot scroll an element into view', async () => {
+      await renderLoaded();
+
+      fireEvent.click(screen.getByRole('button', { name: 'overview set fee' }));
+
+      await waitFor(() => expect(assignAddress().value).toBe('0xlisted'));
+    });
+
+    it('asks to confirm the removal of the listed customer, brings the confirmation into view and removes it', async () => {
+      const scrollIntoView = jest.fn();
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+      mockRemovePartnerOnboardingFee.mockResolvedValue(undefined);
+
+      try {
+        await renderLoaded();
+
+        fireEvent.click(screen.getByRole('button', { name: 'overview remove fee' }));
+
+        expect(await screen.findByText('Remove the onboarding fee of 0xlisted?')).toBeInTheDocument();
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+
+        await waitFor(() => expect(mockRemovePartnerOnboardingFee).toHaveBeenCalledWith('0xlisted'));
+        expect(await screen.findByText('Onboarding fee of 0xlisted removed.')).toBeInTheDocument();
+      } finally {
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    });
+
+    it('opens the confirmation also where the browser cannot scroll an element into view', async () => {
+      await renderLoaded();
+
+      fireEvent.click(screen.getByRole('button', { name: 'overview remove fee' }));
+
+      expect(await screen.findByText('Remove the onboarding fee of 0xlisted?')).toBeInTheDocument();
+    });
+
+    it('scrolls nothing for an action that reaches the screen after it is gone', async () => {
+      const { unmount } = await renderLoaded();
+      const { onAssign, onRemove } = mockOverviewProps;
+      unmount();
+
+      expect(() => onAssign('0xlate')).not.toThrow();
+      expect(() => onRemove('0xlate')).not.toThrow();
+    });
   });
 });

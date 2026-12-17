@@ -2,9 +2,9 @@ import { BankTxSearchResult } from 'src/hooks/compliance.hook';
 import * as safeStorage from './safe-storage';
 
 // Used to carry a bank-tx row from the compliance search list into the
-// details screen. sessionStorage is needed because app-handling.context
-// calls history.replaceState(undefined, ...) on mount, which wipes router
-// state, and there is no backend endpoint to refetch a single bank-tx.
+// details screen. sessionStorage is needed because router state does not
+// reach a details page opened in a new tab or by its link, and there is no
+// backend endpoint to refetch a single bank-tx.
 const BANK_TX_CACHE_PREFIX = 'dfx.bankTx.';
 
 export function cacheBankTx(bankTx: BankTxSearchResult): void {

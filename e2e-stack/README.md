@@ -15,8 +15,10 @@ This harness runs the full product in one pass: the frontend, the real DFX API w
 - The API
 - The frontend
 - front-api ([DFXswiss/front-api](https://github.com/DFXswiss/front-api)), the one HTTP entry of the browser:
-  it answers its own routes (version, the public GET cache, country and language from the API's database),
-  forwards `/v1/wallet/*` to wallet-api and every other request to the API
+  it answers its own routes (version, the public GET cache, and `/v1/country` and `/v1/language` from the API's
+  database, listed in `FRONT_API_DB_ROUTES` and read with the login `front_api_e2e`, which has `SELECT` on those
+  two tables only and is created by `scripts/up.sh`), forwards `/v1/wallet/*` to wallet-api and every other
+  request to the API
 - wallet-api, the passkey wallet's backend, with its own Postgres (the real migration chain runs there) and
   its sync service (see [wallet-api](#wallet-api) below)
 - A Bitcoin regtest chain (Bitcoin Core and electrs) as the chain the wallet-api sync service reads and
@@ -140,6 +142,39 @@ Relevant environment variables:
 | `E2E_PORT_FRONTEND`     | Host port for the frontend (default `3001`) — debugging only                                                    |
 | `E2E_WIDGET_URL`        | Internal URL of the widget host (default `http://frontend-widget`)                                              |
 
+## api-webauthn
+
+The WebAuthn fallback of the staff YubiKey login (`specs/hardware-key.spec.ts`) needs an API whose WebAuthn origin is
+the page the cases open, `http://localhost:3001`. The API takes that origin from the first entry of `SERVICES_URL`,
+which also builds every link it writes, so the `api` service keeps `http://frontend.e2e.test` there. `api-webauthn` is
+a second process of the same image on the same database (`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`) with
+`http://localhost:3001` first. It trusts the root of a FIDO attestation test chain that `scripts/up.sh` generates per
+run (`scripts/fido-test-chain.mjs`, never committed) as `LOC_TEST_WEBAUTHN_ROOT_PEM`; the tests get the attestation
+certificate and key of that chain. Only the WebAuthn cases send their page's API requests there
+(`specs/fixtures/hardware-key-webauthn.ts`); every other spec talks to `api` through front-api.
+
+## api-switch-off
+
+The `api` service runs the API's `loc` file with the API switch `hardwareKeyLogin` as that file sets it; its value per
+environment is in the API's `src/config/environments/`. `api-switch-off` is a third process of the same image on the same database (`CRON_ROLE=api`,
+`SQL_SYNCHRONIZE=false`) with `LOC_HARDWARE_KEY_LOGIN=off`, which turns that switch off for this process only (the API
+honours the variable in `loc` only and refuses any value other than `off`). It trusts the PIV test chain root like
+`api`. The switch-off cases of `specs/hardware-key.spec.ts` log in there and send their page's API requests there
+(`specs/fixtures/hardware-key-switch-off.ts`).
+
+## api-dev-login
+
+The DEV build's passkey wallet signs its DFX login with `LoginAutoSigner` of `@dfx.swiss/wallet`, which signs only the
+login text of the build's environment, `[dev]_...`, and refuses the `[loc]_...` text of the `api` service before
+`POST /v1/auth` (DFXswiss/app#2091). `api-dev-login` is a fourth process of the same image on the same database
+(`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`), with the `loc` environment and the hooks of `api`, and with
+`LOC_LOGIN_MESSAGE_ENVIRONMENT=dev`, which makes it hand out and verify the `dev` login text (the API honours the
+variable in `loc` only, accepts only `dev` and `stg`, and ignores it in `dev`, `stg` and `prd`; DFXswiss/backend#6964).
+`front-api-dev` forwards to it, so the DEV build and `wallet-sync-dev` reach this process; the STG build keeps the
+`loc` text of `api` through `front-api-stg`. An API image without that setting hands out the `loc` text here too.
+Its container log is readable locally (`docker compose logs api-dev-login`) and never published: like the other
+processes of the API image it is not in `public-log-services.txt`.
+
 ## wallet-api
 
 The passkey wallet talks to [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) below
@@ -179,7 +214,20 @@ rates there.
 `@dfx.swiss/wallet` uses the page host as relying party on `stg-app.dfx.swiss` and `dev-app.dfx.swiss`, and
 `localhost` for a STG or DEV build served from `localhost` (README, "Developing against STG"); wallet-api in
 STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. The harness runs both inside the
-`sandbox` network (`specs/passkey-wallet-hosted.spec.ts`):
+`sandbox` network (`specs/passkey-wallet-hosted.spec.ts`; the DEV build and wallet-api in DEV also for
+`specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-open.spec.ts`, `specs/passkey-open-bfcache.spec.ts`, `specs/passkey-wallets.spec.ts`,
+`specs/passkey-wallets-scan.spec.ts`, `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
+`specs/passkey-password-manager.spec.ts`, `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`,
+`specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
+`specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
+`specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
+`specs/passkey-load-reload-pages.spec.ts`,
+`specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`,
+`specs/passkey-offline-kept.spec.ts`, `specs/passkey-offline-password.spec.ts`, the link case of
+`specs/passkey-fiat-balances.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts` and
+`specs/passkey-transaction-confirmation.spec.ts`, which also runs the STG build and reads its wallet-api through
+`E2E_WALLET_API_STG_URL`, and the password wallet cases of `specs/passkey-last-passkey.spec.ts` and
+`specs/passkey-exit.spec.ts`; the password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -188,8 +236,47 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 | `wallet-db-stg`, `wallet-db-dev`     | their databases (`images/wallet-db`)                                                                                                                    |
 | `front-api-stg`, `front-api-dev`     | front-api for `stg.api.dfx.swiss` / `dev.api.dfx.swiss` (same image as `front-api`)                                                                     |
 | `wallet-link-dev`                    | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)  |
-| `frontend-stg`, `frontend-dev`       | the app built as `scripts/build.sh stg` / `dev` builds it: hosted API URL, public URL and feature switches                                              |
+| `frontend-stg`, `frontend-dev`       | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the test switch set `src/config/features/test.json` |
 | `tls-edge`                           | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                       |
+
+**The e-mail login** (`specs/passkey-email.spec.ts` and the e-mail cases of `specs/passkey-open.spec.ts`) runs on the
+DEV pair. wallet-api reports its feature `emailPasswordLogin` as its effective state and serves the e-mail routes only
+while its two keys are set as well; without them it answers them with 503 `EmailLoginNotConfigured`. `compose.yml`
+gives `wallet-api-dev` and `wallet-api-dev-unlinked`, which share its database, the same two throwaway values
+(`WALLET_EMAIL_LOOKUP_SECRET`, `WALLET_EMAIL_VERIFIER_SECRET`, at least 32 characters each and different from each
+other and from `WALLET_SESSION_SECRET`, as wallet-api requires). The e-mail login needs nothing else: no mail is sent
+and no code is confirmed.
+
+**The merged business history and the DFX link** (`specs/passkey-business-history.spec.ts`,
+`specs/passkey-business-history-cases.spec.ts`, helpers in `specs/fixtures/business-history.ts`) run on the DEV pair.
+Every case follows the switches it depends on (`followBusinessHistory`): the app switch `walletBusinessHistory` and the
+wallet-api features it needs, as wallet-api reports them; it runs the function while they are on and proves it
+unreachable otherwise, and never skips. The cases that pass through other switches follow those too: the buy page of the
+DFX login (`walletTradePages`, `followTradePages`), the reload (`walletReload` and wallet-api's `sessionReloadSecret`,
+`reloadOpenWallet`), the password account (`passwordWallet` of the app and of wallet-api, `passwordWalletOn`) and
+the unit of the send amount (`walletBtcAmount`). The switches are set where the services keep them, not in the
+harness: the app switches in `src/config/features/test.json` (the set of the harness builds); the wallet-api features
+`dfxHistory`, `businessReceipts`, `chainReceipts`, `opaqueHistoryIds`, `sessionReloadSecret` and `passwordWallet` in
+DFXswiss/wallet-api `src/config/environments/<env>.ts`, read by the cases from `GET /v1/wallet/config`; and the DFX
+API's switch `walletHistoryGrant` of the history-grant
+routes (`POST /v1/historyGrant`, `DELETE /v1/historyGrant/:id`, `GET /v1/historyGrant/transactions`) in DFXswiss/backend
+`src/config/environments/<env>.ts`, of the environment the `api` service and `api-dev-login` run. The DFX login of
+the DEV build goes to `api-dev-login`, the API process with the `dev` login text its wallet signs (above). The cases that make the link need
+`walletHistoryGrant` on and do not follow it: the harness can neither read its position nor run an API process with it
+off, so such a case fails at `POST /v1/historyGrant` against an API with the switch off (DFXswiss/app#2107).
+`scripts/up.sh` makes an X25519 test key pair per run (in
+`.env.generated`, never committed): `wallet-api-dev` seals the DFX history credentials to its public key
+(`WALLET_DFX_CREDENTIAL_PUBLIC_KEY`), and `wallet-sync-dev` opens them with its private key (`SYNC_DFX_CREDENTIAL_KEY`)
+and reads the linked DFX account from the harness's DFX API (`api-dev-login`) through `front-api-dev` (`SYNC_DFX_API_URL`). One more
+service belongs to it:
+
+| Service                   | What it is                                                                                                                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wallet-api-dev-unlinked` | a second wallet-api process in DEV on `wallet-db-dev` without the link key: it answers the link with 503 `DfxLinkNotConfigured`; `wallet-link-dev` passes requests to it only while a case asks |
+
+`wallet-link` and `wallet-link-dev` take, besides the outage switch, `PUT /wallet-api {"upstream": "alternate"}` on their
+control port, which passes the requests to `WALLET_LINK_ALTERNATE` until `{"upstream": "primary"}`
+(`whileWalletApiDevUnlinked` of `specs/fixtures/wallet-api.ts`).
 
 The tests container trusts that authority (`images/playwright/entrypoint.sh`), and the hosted spec maps only
 the four names onto `tls-edge` (`--host-resolver-rules`, `specs/fixtures/hosted-wallet.ts`): WebAuthn runs
@@ -204,7 +291,8 @@ from the checkout every time; there is no prebuilt image of them.
 ### Writing passkey wallet tests
 
 - `fixtures/passkey-wallet.ts`: `installPrfAuthenticator(page)` adds the virtual authenticator (a
-  platform authenticator with resident keys, user verification and PRF) and returns the device, whose
+  platform authenticator with resident keys, user verification and PRF; with `{ prf: false }` a passkey without PRF,
+  which opens a password account, as `specs/passkey-imports-password.spec.ts` does) and returns the device, whose
   passkeys a test can read, add, or clear. `openWallet`, `registerWallet`, `loginWallet`,
   `openReceiveAddress` and `openSendAmount` drive the screens. Do not combine it with `installVirtualPasskey`
   of `passkey-virtual-authenticator.ts`, which adds a fixed PRF result for the specs that never reach
@@ -221,20 +309,26 @@ from the checkout every time; there is no prebuilt image of them.
   (`setPriceMockMode` sets it without a callback; `whilePriceSeries({ 1: 'error' }, run)` changes only that of the
   price series of some lengths in days). Switch back in a `finally`; the helpers that take a
   callback do it themselves.
-- `fixtures/bip84.ts`: `regtestReceiveAddress(mnemonic, index)` computes a regtest receive address from
-  recovery words without the app or `@dfx.swiss/wallet`, so a test can check exported words against the
-  wallet it opened.
+- `fixtures/bip84.ts`: `regtestReceiveAddress(mnemonic, index, passphrase?)` computes a regtest receive
+  address from recovery words (and an optional BIP-39 passphrase) without the app or `@dfx.swiss/wallet`,
+  so a test can check exported words against the wallet it opened. `randomMnemonic()` makes new words for
+  an imported wallet (`specs/passkey-imports.spec.ts`).
 
-The desk loads the wallet when it opens and when the visitor chooses Settings › Reload data; it does not
-poll. `reloadUntilShown(page, locator)` does what a visitor would do until a payment shows up. wallet-api
+The desk loads the wallet when it opens, when the visitor chooses Settings › Reload data and through its
+live updates (switch `walletLiveUpdates`, on in `test.json`): on every wallet-api event, on each `ready` of
+the stream, every 60 s while the stream is down, when the window gets the focus and when the tab becomes
+visible again. `reloadUntilShown(page, locator)` does what a visitor
+would do until a state shows up, also one that no event announces. wallet-api
 answers an address it has not synced since the account first asked about it as `syncing`, and `prepare`
 refuses it with 409 `AccountSyncPending`; a test that is not about that state waits with
 `waitForAccountSynced` before it sends.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
-starting state; it does not write wallet-api's tables. The one exception is the case with a failing price
-source, which deletes points of the EUR price series so that the sync service asks for the series again,
-and then puts them back.
+starting state; it does not write wallet-api's tables. Two exceptions: the case with a failing price source deletes
+points of the EUR price series so that the sync service asks for the series again, and then puts them back; the
+case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds a constraint to `passkey_diagnostic`
+for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
+the harness" in `docs/test-architecture.md`).
 
 ## Frontend widget service
 
@@ -242,7 +336,35 @@ The harness also builds a separate `frontend-widget` image: an isolated build of
 
 `frontend-widget` is declared only in `compose.tests.yml`, as a dependency of the `tests` service — it is not part of `compose.yml`. That means `npm run e2e:stack:up` (which brings up only `compose.yml`) does **not** start it; only a full `npm run e2e:stack` / `docker compose ... run --rm tests` invocation does. If you are following "Manual exploration" above and expect to find `frontend-widget` running, you will not — bring up the `tests` service (or extend your manual `compose up` with `-f compose.tests.yml frontend-widget`) if you need it standalone.
 
-Because the widget uses a closed shadow root (`shadow: 'closed'`), inspection from tests is limited to the outside view — custom element registration, element presence/size, and absence of uncaught exceptions. Shadow DOM internals are not reachable from outside the component by design.
+The widget uses a closed shadow root (`shadow: 'closed'`), so as shipped, tests only see the outside view — custom element registration, element presence/size, and absence of uncaught exceptions. To reach the inside, a test calls `forceOpenShadowRoots(page)` (from `specs/fixtures/shadow-root.ts`) before navigating to the widget host; it attaches every shadow root open in the test browser only and leaves the product code unchanged. `specs/widget.spec.ts` uses it for the embedded mail login by code. That test stops at the code step, because the API neither stores nor logs the code it mails.
+
+## frontend-pages: the app as production serves it, with a deploy
+
+The `frontend` service is nginx: it serves the files of the build and answers every other path with `index.html`. It
+does not apply `public/_headers`, `public/_routes.json` or `functions/[[path]].js`, so a missing script is answered
+with the app shell and status 200 there, where production answers 404, and no response carries the cache rules of
+production. The installable app (`pwaAppShell`, CONTRIBUTING.md "Installable app") depends on exactly these rules, so
+its update cases run on `frontend-pages` instead (`images/frontend-pages`):
+
+- It serves the app with `wrangler pages dev`, the local Cloudflare Pages runtime of the wrangler the deploy workflows
+  use, with this repository's `functions/` next to each build, so `_headers`, `_redirects`, `_routes.json` and the
+  function answer as in production.
+- It holds four builds of this checkout, made one after the other by `images/frontend-pages/build-all.sh` with the
+  settings and the test switch set of the `frontend` image: `a`, the commit under test; `b`, the next deploy (one change
+  in the buy chunk, `next-deploy.mjs`, and its own build ID, which the menu shows); `b-broken`, `b` without
+  `/icons/icon-512.png`, a file of the shell; and `off`, `a` with the switch `pwaAppShell` off (`switch-off.mjs`).
+  `check-builds.mjs` fails the image build when `a` and `b` do not differ in the main script, the worker and the buy
+  chunk as a deploy of that change does. The four builds always take the test switch set: the update cases need the
+  switch on in `a` and `b`, and `off` switches it off itself, whatever an environment's file says.
+- Port 80 serves the live build; the control port 8099 switches it (`PUT /build/<name>`), which is a deploy for every
+  browser of the stack, and lists the files of a build (`GET /files/<name>`). `specs/fixtures/pages-host.ts` wraps
+  both and opens the service at `http://localhost:3004` (a socat forwarder in the tests container), a secure context
+  where browsers allow a service worker.
+
+`specs/pwa-update.spec.ts` (the update path) and `specs/pwa-main-app.spec.ts` (the main app under the worker) run
+there. Each case deploys the build it starts from itself and uses a browser profile of its own. `scripts/up.sh` builds
+the image on every run from the checkout, like the STG and DEV builds; its four app builds add their build time to
+the start of the stack.
 
 ## Writing tests
 
@@ -311,7 +433,9 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
   `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
-  `PaymentAddressPool` for the payment links (the comment there names each with its reason). When you change it,
+  `PaymentAddressPool` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export and
+  `FiatBalance` for the fiat balance routes under `/v1/fiatBalance` (`fiat-balance.spec.ts`; the comment there names
+  each with its reason). When you change it,
   update in the same pull request every place that names the enabled processes: its comment there, the same list in
   `env/api.env`, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for

@@ -27,6 +27,9 @@ import {
   waitForRow,
 } from './fixtures';
 import { cleanupCreatedData, createLimitRequest, createSupportIssue, createUser } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
+
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 const STAFF_ROUTES = [
   '/support/dashboard',
@@ -82,24 +85,42 @@ test.describe('Support dashboard (staff)', () => {
     for (const target of STAFF_ROUTES) {
       await gotoWithSession(page, target, customer.jwt);
       await page.waitForLoadState('networkidle');
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `User role must be redirected away from ${target}`,
-          timeout: 15000,
-        })
-        .toBe('/');
+      if (ROOT_LOGIN_REDIRECT) {
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: `User role must be redirected from ${target} to /account`,
+            timeout: 15000,
+          })
+          .toBe('/account');
+      } else {
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: `User role must be redirected from ${target} to /`,
+            timeout: 15000,
+          })
+          .toBe('/');
+      }
     }
 
     // Explicit re-check of the four routes named in the task brief.
     for (const target of EXPLICIT_DENIAL_ROUTES) {
       await gotoWithSession(page, target, customer.jwt);
       await page.waitForLoadState('networkidle');
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `explicit denial for ${target}`,
-          timeout: 15000,
-        })
-        .toBe('/');
+      if (ROOT_LOGIN_REDIRECT) {
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: `explicit denial for ${target}: redirected to /account`,
+            timeout: 15000,
+          })
+          .toBe('/account');
+      } else {
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: `explicit denial for ${target}: redirected to /`,
+            timeout: 15000,
+          })
+          .toBe('/');
+      }
     }
   });
 
@@ -658,6 +679,23 @@ test.describe('Support dashboard (staff)', () => {
     await expect(page.getByText('mail', { exact: true }).first()).toBeVisible();
     // Tab strip is unique to this user detail screen (Transactions tab always present).
     await expect(page.getByRole('button', { name: /Transactions/ })).toBeVisible();
+  });
+
+  // A route id that is no number (a link built from an undefined id) used to reach the API as GET /v1/support/NaN.
+  test('/support/user/:id with a non-numeric id shows Invalid ID and sends no support request', async ({ page }) => {
+    const { jwt } = await loginAs('Support');
+    const supportPaths: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (/^\/v1\/support\/(NaN|undefined)(\/|$)/.test(path)) supportPaths.push(path);
+    });
+
+    for (const id of ['NaN', 'undefined']) {
+      await openScreen(page, `/support/user/${id}`, jwt);
+      await expect(page.getByText('Invalid ID', { exact: true })).toBeVisible({ timeout: 15000 });
+    }
+
+    expect(supportPaths, 'no support request may carry a non-numeric id').toEqual([]);
   });
 
   test('/notes creates a support_note via NoteComposer', async ({ page }) => {

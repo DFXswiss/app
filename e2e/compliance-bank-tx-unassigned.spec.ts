@@ -1,5 +1,6 @@
 // Visual variants: admin list, expanded admin assign form, and non-admin read-only list.
 import { expect, Page, Route, test } from './visual/fixtures';
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 type UnassignedBankTxFixture = {
   id: number;
@@ -79,6 +80,7 @@ async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: st
   const unexpectedRequests: string[] = [];
 
   await page.route('**/v1/**', async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const path = new URL(request.url()).pathname;
 

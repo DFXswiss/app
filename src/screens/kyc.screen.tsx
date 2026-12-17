@@ -243,7 +243,7 @@ const SIGNED_OUT_KEY = 'signed-out';
 function KycFrame({ children }: { children: ReactNode }): JSX.Element {
   const { translate } = useSettingsContext();
 
-  useLayoutOptions({ title: translate('screens/kyc', 'DFX KYC'), backButton: false, noPadding: false });
+  useLayoutOptions({ title: translate('screens/kyc', 'DFX KYC'), backButton: true, noPadding: false });
 
   return <>{children}</>;
 }
@@ -647,8 +647,9 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
 
   useLayoutOptions({
     title: stepInProgress ? nameToString(stepInProgress.name) : translate('screens/kyc', 'DFX KYC'),
-    backButton: !!(stepInProgress || showLinkHint || consentClient),
-    onBack: handleBack,
+    // Inside a step, the link hint or the consent the way back leaves them; otherwise it leaves the KYC page.
+    backButton: true,
+    onBack: stepInProgress || showLinkHint || consentClient ? handleBack : undefined,
     noPadding: isMobile && stepInProgress?.session?.type === UrlType.BROWSER,
   });
 

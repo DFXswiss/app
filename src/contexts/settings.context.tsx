@@ -14,7 +14,9 @@ import browserLang from 'browser-lang';
 import i18n from 'i18next';
 import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { FeatureFlags } from '../config/feature-flags';
 import { useAppParams } from '../hooks/app-params.hook';
+import { useBrowserOnline, useRetriedLoad } from '../hooks/retried-load.hook';
 import { useStore } from '../hooks/store.hook';
 
 const ValidationErrors: Record<string, string> = {
@@ -38,12 +40,24 @@ const languageToLocale: { [language: string]: string } = {
   it: 'it-IT',
 };
 
-const appLanguages = ['DE', 'EN', 'FR', 'IT'];
+// A language chosen on this page (languageFromAccount on), with the account's language at that moment (undefined
+// before sign-in). It is kept in memory only.
+interface LanguageChoice {
+  symbol: string;
+  userLanguage?: string;
+}
+
+// The languages of the app, in the order every language choice offers them (owner order of 2026-12-15): English,
+// Deutsch, Français, Italiano, whatever order the API answers.
+const appLanguages = ['EN', 'DE', 'FR', 'IT'];
 const stickerLanguages = ['DE', 'EN', 'FR', 'IT', 'SQ'];
 
 interface SettingsInterface {
   availableLanguages: Language[];
   availableStickerLanguages: Language[];
+  // true while the app has no language because the DFX API could not give the languages (an offline start): the app
+  // starts without them, in the browser's language, and takes them once a retry succeeds
+  languagesUnavailable: boolean;
   countries: Country[];
   allowedCountries: Country[];
   nationalityCountries: Country[];
@@ -71,9 +85,9 @@ export function useSettingsContext(): SettingsInterface {
 }
 
 export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
-  const { languages } = useLanguageContext();
+  const { languages: contextLanguages } = useLanguageContext();
   const { currencies } = useFiatContext();
-  const { getDefaultLanguage } = useLanguage();
+  const { getDefaultLanguage, getLanguages } = useLanguage();
   const {
     user,
     updateLanguage: updateUserLanguage,
@@ -89,12 +103,37 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
 
   const [language, setLanguage] = useState<Language>();
   const [currency, setCurrency] = useState<Fiat>();
-  const [countries, setCountries] = useState<Country[]>([]);
   const [store, setStore] = useState<Record<string, any>>({});
   const [infoBanner, setInfoBanner] = useState<InfoBanner>();
+  const [choice, setChoice] = useState<LanguageChoice>();
+
+  // The package loads the languages once at the start and never again after a failure. While the browser is offline
+  // and the package has none, this page loads them itself and repeats that until it succeeds (back online at the
+  // latest). An online start sends no request of its own.
+  const online = useBrowserOnline();
+  const retriedLanguages = useRetriedLoad(getLanguages, !contextLanguages && !online);
+  const languages = useMemo(
+    () => contextLanguages ?? retriedLanguages.value?.filter((l) => l.enable),
+    [contextLanguages, retriedLanguages.value],
+  );
+  // Once that load failed, the app goes on without a language until one is set, so the screen does not fall back to
+  // the loading circle between the languages' arrival and the language they set.
+  const [languagesFailed, setLanguagesFailed] = useState(false);
+  if (retriedLanguages.failed && !languagesFailed) setLanguagesFailed(true);
+  const languagesUnavailable = !language && languagesFailed;
+
+  const loadedCountries = useRetriedLoad(getCountries);
+  const countries = useMemo(
+    () => [...(loadedCountries.value ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+    [loadedCountries.value],
+  );
+  const loadedInfoBanner = useRetriedLoad(getInfoBanner);
 
   const availableLanguages = useMemo(
-    () => languages?.filter((l) => appLanguages.includes(l.symbol)) ?? [],
+    () =>
+      languages
+        ?.filter((l) => appLanguages.includes(l.symbol))
+        .sort((a, b) => appLanguages.indexOf(a.symbol) - appLanguages.indexOf(b.symbol)) ?? [],
     [languages],
   );
   const availableStickerLanguages = useMemo(
@@ -103,28 +142,45 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
   );
 
   useEffect(() => {
-    getInfoBanner().then((infoBanner) => {
-      if (JSON.stringify(infoBanner) === JSON.stringify(storedInfoBanner.get())) return;
-      setInfoBanner(infoBanner);
-      storedInfoBanner.remove();
-    });
-  }, []);
+    if (!loadedInfoBanner.loaded) return;
+    const banner = loadedInfoBanner.value;
+    if (JSON.stringify(banner) === JSON.stringify(storedInfoBanner.get())) return;
+    setInfoBanner(banner);
+    storedInfoBanner.remove();
+  }, [loadedInfoBanner.loaded]);
 
+  // While languageFromAccount is on, the device keeps no language: a value an earlier version stored is removed.
   useEffect(() => {
-    getCountries().then((countries) => setCountries(countries.sort((a, b) => a.name.localeCompare(b.name))));
+    if (FeatureFlags.languageFromAccount) storedLanguage.remove();
   }, []);
 
   useEffect(() => {
     const browserLanguage = browserLang({ languages: appLanguages.map((l) => l.toLowerCase()), fallback: 'en' });
-    const customLanguage =
-      lang?.toUpperCase() ?? user?.language.symbol ?? storedLanguage.get() ?? browserLanguage.toUpperCase();
+    const customLanguage = FeatureFlags.languageFromAccount
+      ? accountLanguage(browserLanguage.toUpperCase())
+      : (lang?.toUpperCase() ?? user?.language.symbol ?? storedLanguage.get() ?? browserLanguage.toUpperCase());
     const customCurrency = user?.currency;
     const newAppLanguage =
       availableLanguages.find((l) => l.symbol === customLanguage) ?? getDefaultLanguage(availableLanguages);
 
     newAppLanguage && newAppLanguage.id !== language?.id && changeAppLanguage(newAppLanguage);
     customCurrency && customCurrency.id !== currency?.id && setCurrency(customCurrency);
-  }, [user, lang, language, currencies, availableLanguages]);
+  }, [user, lang, language, currencies, availableLanguages, choice]);
+
+  // languageFromAccount on: the `lang` link parameter of this visit when the app offers it, else the language chosen
+  // on this page while the account's language is still the one it had then, else the DFX account's language, else
+  // the browser's. A choice ends when the account's language changes: on sign-in, on logout, and when the account
+  // took the chosen language.
+  function accountLanguage(browserLanguage: string): string {
+    const urlLanguage = lang?.toUpperCase();
+    if (urlLanguage && availableLanguages.some((l) => l.symbol === urlLanguage)) return urlLanguage;
+
+    const userLanguage = user?.language.symbol;
+    const validChoice = choice?.userLanguage === userLanguage ? choice : undefined;
+    if (choice && !validChoice) setChoice(undefined);
+
+    return validChoice?.symbol ?? userLanguage ?? browserLanguage;
+  }
 
   // The mail, KYC data and special code of a link are never sent for the signed-in account by themselves: a link is
   // written by whoever sent it (SEC-082). They pre-fill the mail and KYC forms (kyc-prefill.hook.ts), and the
@@ -138,12 +194,14 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
   function changeAppLanguage(lang: Language) {
     setLanguage(lang);
     i18n.changeLanguage(lang.symbol.toLowerCase());
-    storedLanguage.set(lang.symbol);
+    if (!FeatureFlags.languageFromAccount) storedLanguage.set(lang.symbol);
   }
 
+  // Signed in, the choice goes to the DFX account (PUT /v2/user); before sign-in it applies on this page only.
   function changeLanguage(lang: Language) {
     if (!availableLanguages.some((l) => l.id === lang.id) || language?.id === lang.id) return;
 
+    if (FeatureFlags.languageFromAccount) setChoice({ symbol: lang.symbol, userLanguage: user?.language.symbol });
     setParams({ lang: undefined });
     changeAppLanguage(lang);
     updateUserLanguage(lang);
@@ -185,6 +243,7 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
     () => ({
       availableLanguages,
       availableStickerLanguages,
+      languagesUnavailable,
       countries,
       allowedCountries: countries.filter((c) => c.kycAllowed),
       allowedOrganizationCountries: countries.filter((c) => c.kycOrganizationAllowed),
@@ -206,6 +265,7 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
     [
       availableLanguages,
       availableStickerLanguages,
+      languagesUnavailable,
       countries,
       language,
       languageToLocale,
@@ -213,6 +273,9 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
       store,
       infoBanner,
       languages,
+      // changeLanguage keeps the account's language with a choice: a context made before a sign-in or a logout
+      // would keep the earlier account's language, and the choice would end at once
+      user,
     ],
   );
 
