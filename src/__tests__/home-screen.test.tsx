@@ -810,7 +810,7 @@ describe('HomeScreen', () => {
     expect(root.container.querySelectorAll('img[src="/images/wallets/trust-wallet.svg"]')).toHaveLength(2);
     expect(root.container.querySelectorAll('img[src="/images/wallets/dfx.svg"]')).toHaveLength(1);
     expect(image(root.container, 'passkey-wallet.jpg')).not.toBeNull();
-    // The passkey login tile shows the passkey icon wherever it is listed, never its picture.
+    // In the sign-in card the passkey login tile shows the passkey icon, never its picture.
     expect(image(root.container, 'login-passkey.jpg')).toBeNull();
     expectPasskeyGlyph(screen.getByRole('button', { name: 'Passkey' }));
     expect(screen.getByRole('button', { name: 'Command line wallet' })).toHaveTextContent('>_');

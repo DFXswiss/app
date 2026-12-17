@@ -75,6 +75,8 @@ async function expectPasskeyLoginTile(page: Page, lang: LoginLanguage): Promise<
   ]);
   expect(glyphStyle).toEqual({ color: walletColor, fill: 'none', width: '24px', height: '24px' });
   const label = passkeyTile.locator('.dfx-wallet-auth-choice-label strong');
+  // A hidden label keeps its text and measures 0 everywhere, so it must be visible before it is measured.
+  await expect(label).toBeVisible();
   expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   expect(await horizontalOverflow(page)).toEqual({ document: 0, scrollBox: 0 });
   return passkeyTile;
@@ -121,6 +123,7 @@ test.describe('Passkey login', () => {
       await openLoginCard(page, lang);
       const label = page.locator('[data-dfx-tile="login-with-passkey"] .dfx-wallet-auth-choice-label strong');
       await expect(label).toHaveText(new RegExp(`^${LOGIN_CARDS[lang].tile}$`));
+      await expect(label, lang).toBeVisible();
       // Never cut with an ellipsis, and no sideways scrolling of the page or of the layout's scroll box.
       expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth), lang).toBe(true);
       expect(await horizontalOverflow(page), lang).toEqual({ document: 0, scrollBox: 0 });
