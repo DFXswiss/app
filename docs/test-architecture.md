@@ -805,14 +805,20 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `amountInEur`), a used `fee_claim` of the onboarding fee and a `Complete` bonus `ref_reward` of the
   partner, and it attributes 20 further customers to the partner's ref by SQL for the second page. A green
   run does not prove that the buy processing, the fee booking or the reward jobs write these rows; it proves
-  what the overview shows for them.
+  what the overview shows for them. The stack's API grants every caller of these cases the customer overview, so
+  the page without it (the dialogs by wallet address alone) runs here only for no caller; it is pinned by the
+  visual spec below and the unit tests.
 - **The partner customer-overview visual answers every API call itself.** `e2e/partner-customer-overview.spec.ts`
   builds a JWT with role `Partner`, answers `GET /v1/partner/customers`,
   `GET /v1/partner/commission` and `GET /v1/partner/customer` with synthetic customers, buys and commissions
-  (fake addresses, ids 92101 and up), answers the bootstrap GETs, `/v2/user` (with the capabilities
-  `canManagePartnerOnboardingFee` and `canViewPartnerCustomerOverview` granted) and the client-error report
-  `POST /v1/log/clientError`, and asserts that no other request was made. A green run proves how the overview renders those answers, not that the API reports these states for
-  any customer, nor that the API grants the capabilities to a Partner.
+  (fake addresses, ids 92101 and up), answers `PUT` and `DELETE /v1/partner/onboardingFee` with an empty 200 or,
+  in the refusal case, a 409, only to bring the page to its notice or its error; it answers the bootstrap GETs,
+  `/v2/user` (with `canManagePartnerOnboardingFee` granted, `canViewPartnerCustomerOverview` granted in every case
+  but the one of the page without the overview, and `partnerOnboardingFeeAttributesToCaller` denied in the Admin
+  case) and the client-error report `POST /v1/log/clientError`, and asserts that no other request was made. A green
+  run proves how the page renders those answers on the desktop and the mobile width, not which requests its dialogs
+  send, that the API reports these states for any customer, that it stores or removes a fee, nor that it grants the
+  capabilities to a Partner.
 - **The settings verification-call visual spec answers GET /v2/user itself.**
   `e2e/settings-verification-call.spec.ts` fulfils `/v2/user` with three synthetic kyc payloads
   (`phoneCallAccepted` unset / true / false) and fulfils the Settings bootstrap GETs

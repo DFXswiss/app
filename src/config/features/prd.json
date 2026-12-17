@@ -36,5 +36,7 @@
   "walletPullToRefresh": false,
   "walletAssetIcons": false,
   "walletOnchainIcon": false,
-  "rootLoginRedirect": true
+  "rootLoginRedirect": true,
+  "walletLoginResilience": false,
+  "walletLoginMetrics": false
 }
