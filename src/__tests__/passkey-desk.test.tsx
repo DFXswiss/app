@@ -2339,6 +2339,35 @@ describe('PasskeyDesk', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
+    it('sets the wallet font on the referral page, its content and its sign-in states, and only there', async () => {
+      let finish: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = () => {
+              mockOwnSession = true;
+              resolve();
+            };
+          }),
+      );
+      open();
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      const pending = within(page('Recommendations')).getByRole('status');
+      expect(pending.closest('main')).toHaveClass('[font-family:var(--passkey-font)]');
+      await act(async () => finish());
+      expect(screen.getByTestId('referral-content').closest('main')).toHaveClass('[font-family:var(--passkey-font)]');
+
+      // DFX Ultra keeps its frame as it is (this change sets the font of the referral page only).
+      const ultra = FeatureFlags.ultra;
+      FeatureFlags.ultra = true;
+      try {
+        await browse('/wallet/ultra');
+        expect(page('DFX Ultra').closest('main')).not.toHaveClass('[font-family:var(--passkey-font)]');
+      } finally {
+        FeatureFlags.ultra = ultra;
+      }
+    });
+
     it('frames nothing on the page without its content', async () => {
       mockOwnSession = true;
       open();

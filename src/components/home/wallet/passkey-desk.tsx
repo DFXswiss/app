@@ -1903,11 +1903,13 @@ export default function PasskeyDesk({
     const sendBusy = isTradePage(current)
       ? submissionPending || tradeBusy
       : (current === 'send' || current === 'send-address') && sendProgress?.status === 'submitting';
+    // The referral page is in the wallet font like the desk itself, its sheet and its sign-in states included.
+    const pageFont = current === 'referral' ? ' [font-family:var(--passkey-font)]' : '';
     return (
       <main
         className={`relative text-left text-dfxBlue-800 max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)] ${
           receiveStage ? 'passkey-receive-main' : 'mx-auto w-full max-w-[560px] pb-10'
-        }`}
+        }${pageFont}`}
       >
         <PasskeyWalletPage
           key={current}
