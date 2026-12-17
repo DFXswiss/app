@@ -173,7 +173,9 @@ test.describe('Passkey wallet support', () => {
     await registerWallet(page, 'E2E support join');
     await openSupport(page);
     const { userDataId } = await walletAccount(page);
-    await walletPage(page, 'Support').getByRole('button', { name: /Create ticket/ }).click();
+    await walletPage(page, 'Support')
+      .getByRole('button', { name: /Create ticket/ })
+      .click();
     const mailStep = walletPage(page, 'E-mail address');
     await mailStep.getByRole('textbox', { name: 'E-mail address' }).fill(testEmail('wallet-support-join'));
     await mailStep.getByRole('button', { name: 'Next' }).click();
@@ -192,7 +194,9 @@ test.describe('Passkey wallet support', () => {
 
     // The same kind again: the form says the message joins the ticket, and the DFX API adds it there.
     await walletPage(page, 'Generic issue').getByRole('button', { name: 'Back' }).click();
-    await walletPage(page, 'Support').getByRole('button', { name: /Create ticket/ }).click();
+    await walletPage(page, 'Support')
+      .getByRole('button', { name: /Create ticket/ })
+      .click();
     const again = walletPage(page, 'Create ticket');
     await expect(again.getByText(/You already have a ticket about this/)).toBeVisible({ timeout: 30_000 });
     const second = `E2E second generic ${Date.now()}`;
@@ -209,7 +213,9 @@ test.describe('Passkey wallet support', () => {
 
     // Another kind opens a ticket of its own: the chat shows only that one.
     await chat.getByRole('button', { name: 'Back' }).click();
-    await walletPage(page, 'Support').getByRole('button', { name: /Create ticket/ }).click();
+    await walletPage(page, 'Support')
+      .getByRole('button', { name: /Create ticket/ })
+      .click();
     const kyc = walletPage(page, 'Create ticket');
     await kyc.getByRole('radio', { name: /KYC issue/ }).click();
     await expect(kyc.getByText(/You already have a ticket about this/)).toHaveCount(0);
@@ -235,7 +241,9 @@ test.describe('Passkey wallet support', () => {
     await registerPasswordWallet(page, 'E2E support password', 'correct horse battery support');
     await openSupport(page);
     await walletAccount(page);
-    await walletPage(page, 'Support').getByRole('button', { name: /Create ticket/ }).click();
+    await walletPage(page, 'Support')
+      .getByRole('button', { name: /Create ticket/ })
+      .click();
     await expect(walletPage(page, 'E-mail address').getByRole('textbox', { name: 'E-mail address' })).toBeVisible();
   });
 });

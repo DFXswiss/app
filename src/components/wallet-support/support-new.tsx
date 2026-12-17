@@ -116,6 +116,8 @@ function SupportForm({ actions }: { actions: WalletSupportActions }): JSX.Elemen
       const uid = await createTicket(
         { type, reason: SupportIssueReason.OTHER, name: IssueTypeLabels[type], message: text },
         file,
+        // The list this page loaded for the signed-in account; none while it is not loaded.
+        ticketsLoaded ? tickets : undefined,
       );
       if (!mounted.current) return;
       chooseTicket(actions.account, uid, true);

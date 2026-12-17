@@ -56,20 +56,32 @@ export async function supportAttachments(files: File[]): Promise<Attachments> {
 
 export interface SupportTicket {
   // Creates the ticket (or adds to the one the DFX API joins) with its first message and the file, which goes as a
-  // data URL with its name. Resolves with the uid of the ticket.
-  createTicket: (request: Omit<CreateSupportIssue, 'file' | 'fileName'>, file?: File) => Promise<string>;
+  // data URL with its name. `accountTickets`: the tickets the caller loaded for the signed-in account, if it did.
+  // Resolves with the uid of the ticket.
+  createTicket: (
+    request: Omit<CreateSupportIssue, 'file' | 'fileName'>,
+    file?: File,
+    accountTickets?: SupportIssue[],
+  ) => Promise<string>;
 }
 
-// createSupportIssue of the chat context adds the new message to whatever ticket the context still holds. That is right
-// only when the DFX API adds the message to exactly that ticket (ticketJoinedBy): the chat then shows it at once, since
-// the SDK does not load a ticket it holds again. For every other ticket the SDK's plain request (useSupportChat) is
-// used, which leaves the held ticket as it is (otherwise the message would stay there, also marked as not sent after a
-// refusal), and the chat loads the new ticket by its uid.
+// createSupportIssue of the chat context adds the new message to whatever ticket the context still holds, which the SDK
+// keeps across sessions (also one of another DFX account). That is right only when the DFX API adds the message to
+// exactly that ticket: the chat then shows it at once, since the SDK does not load a ticket it holds again. So it is
+// used only when the caller hands the ticket list it loaded for the signed-in account and that list names the held
+// ticket as the one the message joins (ticketJoinedBy). Otherwise the SDK's plain request (useSupportChat) is used,
+// which leaves the held ticket as it is (otherwise the message would stay there, also marked as not sent after a
+// refusal), and the chat loads the ticket by its uid (a message that joins the held ticket then shows with the next
+// sync).
 export function useSupportTicket(): SupportTicket {
   const { createIssue } = useSupportChat();
   const { supportIssue, createSupportIssue } = useSupportChatContext();
 
-  async function createTicket(request: Omit<CreateSupportIssue, 'file' | 'fileName'>, file?: File): Promise<string> {
+  async function createTicket(
+    request: Omit<CreateSupportIssue, 'file' | 'fileName'>,
+    file?: File,
+    accountTickets?: SupportIssue[],
+  ): Promise<string> {
     const withFile: CreateSupportIssue = {
       ...request,
       file: file && (await toBase64(file)),
@@ -77,8 +89,9 @@ export function useSupportTicket(): SupportTicket {
     };
     const joinsHeld =
       supportIssue !== undefined &&
+      accountTickets !== undefined &&
       !request.transaction &&
-      ticketJoinedBy([supportIssue], request.type, request.reason) !== undefined;
+      ticketJoinedBy(accountTickets, request.type, request.reason)?.uid === supportIssue.uid;
     if (joinsHeld) return createSupportIssue(withFile, file);
     return (await createIssue(withFile)).uid;
   }

@@ -37,7 +37,12 @@ jest.mock('@dfx.swiss/react', () => ({
     REPEAT_CALL: 'RepeatCall',
     CIVIL_STATUS_CHANGED: 'CivilStatusChanged',
   },
-  ReceiveIbanStatus: { DFX_IBAN: 'DfxIban', NOT_MATCHED: 'NotMatched', INVALID_IBAN: 'InvalidIban', LOGIN_REQUIRED: 'LoginRequired' },
+  ReceiveIbanStatus: {
+    DFX_IBAN: 'DfxIban',
+    NOT_MATCHED: 'NotMatched',
+    INVALID_IBAN: 'InvalidIban',
+    LOGIN_REQUIRED: 'LoginRequired',
+  },
   TransactionState: { WAITING_FOR_PAYMENT: 'WaitingForPayment', COMPLETED: 'Completed' },
   KycLevel: { Link: 0, Completed: 50 },
   // The label tables of src/config/labels.ts read these at load.
@@ -101,13 +106,18 @@ jest.mock('@dfx.swiss/react-components', () => {
         children: nested,
       });
     });
-  const field = (name: string, label: string | undefined, input: (field: any) => unknown, control: unknown, rules: unknown) =>
+  const field = (
+    name: string,
+    label: string | undefined,
+    input: (field: any) => unknown,
+    control: unknown,
+    rules: unknown,
+  ) =>
     React.createElement(Controller, {
       control,
       name,
       rules,
-      render: ({ field: f }: any) =>
-        React.createElement('label', null, label ?? name, input(f)),
+      render: ({ field: f }: any) => React.createElement('label', null, label ?? name, input(f)),
     });
   return {
     Form: ({ children, ...form }: any) => React.createElement('form', null, enrich(children, form)),
@@ -183,7 +193,9 @@ jest.mock('src/contexts/settings.context', () => ({
   }),
 }));
 jest.mock('src/hooks/guard.hook', () => ({ useUserGuard: jest.fn(), useKycLevelGuard: jest.fn() }));
-jest.mock('src/hooks/layout-config.hook', () => ({ useLayoutOptions: (options: unknown) => mockLayoutOptions(options) }));
+jest.mock('src/hooks/layout-config.hook', () => ({
+  useLayoutOptions: (options: unknown) => mockLayoutOptions(options),
+}));
 jest.mock('src/hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate, clearParams: jest.fn() }),
 }));
@@ -316,7 +328,9 @@ describe('SupportIssueScreen', () => {
     fill('John Doe', 'Name');
     fillMessage('Hello');
     await act(async () => {
-      fireEvent.change(screen.getByTestId('file'), { target: { files: [new File(['x'], 'x.svg', { type: 'image/svg+xml' })] } });
+      fireEvent.change(screen.getByTestId('file'), {
+        target: { files: [new File(['x'], 'x.svg', { type: 'image/svg+xml' })] },
+      });
     });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled());
   });
@@ -474,7 +488,12 @@ describe('SupportIssueScreen', () => {
     await next();
     expect(sentRequest()).toMatchObject({
       type: 'LimitRequest',
-      limitRequest: { limit: '100000', investmentDate: 'Now', fundOrigin: 'Savings', fundOriginText: 'From my savings' },
+      limitRequest: {
+        limit: '100000',
+        investmentDate: 'Now',
+        fundOrigin: 'Savings',
+        fundOriginText: 'From my savings',
+      },
     });
   });
 

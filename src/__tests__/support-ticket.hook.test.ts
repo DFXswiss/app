@@ -165,27 +165,30 @@ describe('support ticket logic', () => {
     mockCreateSupportIssue.mockResolvedValue({ uid: 'other', messages: [] });
     const attachment = file(PNG, 'shot.png', 'image/png');
     const { result } = renderHook(() => useSupportTicket());
-    const base = { reason: 'Other', name: 'x', message: 'y' };
-
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await expect(result.current.createTicket({ ...base, type: 'GenericIssue' } as any, attachment)).resolves.toBe(
-      'held',
-    );
+    const generic = { reason: 'Other', name: 'x', message: 'y', type: 'GenericIssue' } as any;
+    const own = [ticket({ uid: 'kyc', type: 'KycIssue' }), mockHeld];
+
+    await expect(result.current.createTicket(generic, attachment, own)).resolves.toBe('held');
     expect(mockContextCreate).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'GenericIssue', fileName: 'shot.png' }),
       attachment,
     );
     expect(mockCreateSupportIssue).not.toHaveBeenCalled();
 
-    // Another kind, and a request with a transaction (always a ticket of its own), use the plain request.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await expect(result.current.createTicket({ ...base, type: 'KycIssue' } as any)).resolves.toBe('other');
+    // The plain request: another kind; a request with a transaction (always a ticket of its own); no list of the
+    // signed-in account; a list without the held ticket (one of another account); a list naming another ticket.
+    await expect(result.current.createTicket({ ...generic, type: 'KycIssue' }, undefined, own)).resolves.toBe('other');
     await expect(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      result.current.createTicket({ ...base, type: 'GenericIssue', transaction: { uid: 't' } } as any),
+      result.current.createTicket({ ...generic, transaction: { uid: 't' } }, undefined, own),
+    ).resolves.toBe('other');
+    await expect(result.current.createTicket(generic)).resolves.toBe('other');
+    await expect(result.current.createTicket(generic, undefined, [own[0]])).resolves.toBe('other');
+    await expect(
+      result.current.createTicket(generic, undefined, [ticket({ uid: 'older', type: 'GenericIssue' }), mockHeld]),
     ).resolves.toBe('other');
     expect(mockContextCreate).toHaveBeenCalledTimes(1);
-    expect(mockCreateSupportIssue).toHaveBeenCalledTimes(2);
+    expect(mockCreateSupportIssue).toHaveBeenCalledTimes(5);
   });
 
   it('hands a refusal of the DFX API on', async () => {

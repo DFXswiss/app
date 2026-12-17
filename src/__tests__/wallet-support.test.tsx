@@ -103,7 +103,12 @@ function deferred<T = void>() {
 }
 
 function actions(): WalletSupportActions & { open: jest.Mock; replace: jest.Mock; renewSignIn: jest.Mock } {
-  return { account: 'account-1', open: jest.fn(), replace: jest.fn(), renewSignIn: jest.fn().mockResolvedValue(undefined) };
+  return {
+    account: 'account-1',
+    open: jest.fn(),
+    replace: jest.fn(),
+    renewSignIn: jest.fn().mockResolvedValue(undefined),
+  };
 }
 
 const onBack = jest.fn();
@@ -337,6 +342,32 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(screen.queryByText(note)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: /Bug report/ }));
     expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
+  // The SDK holds ticket g of this account, and the list this page loaded names it as the ticket the message joins: the
+  // form creates through the chat context (called with request and file), so the chat of g shows the message at once.
+  // Before the list is loaded it uses the plain request (called with the request alone).
+  it('hands the list it loaded, so a message that joins the held ticket goes through the chat context', async () => {
+    const held = ticket({ uid: 'g', type: 'GenericIssue' });
+    mockChat.supportIssue = held;
+    mockChat.tickets = [held];
+    const load = deferred();
+    mockChat.loadTickets = jest.fn(() => load.promise);
+    mockChat.createSupportIssue = jest.fn().mockResolvedValue('g');
+    const given = await show('support-new');
+    fireEvent.change(textarea(), { target: { value: 'Before the list' } });
+    await click('Send');
+    await waitFor(() => expect(given.replace).toHaveBeenCalledTimes(1));
+    expect(mockChat.createSupportIssue.mock.calls[0]).toHaveLength(1);
+
+    await act(async () => load.resolve());
+    fireEvent.change(textarea(), { target: { value: 'After the list' } });
+    await click('Send');
+    await waitFor(() => expect(given.replace).toHaveBeenCalledTimes(2));
+    expect(mockChat.createSupportIssue.mock.calls[1]).toEqual([
+      expect.objectContaining({ message: 'After the list', type: 'GenericIssue' }),
+      undefined,
+    ]);
   });
 
   it('takes no list that arrives after the page was left', async () => {
@@ -777,7 +808,9 @@ describe('the chat (/wallet/support/ticket)', () => {
     await choose(input, [png('photo.png')]);
     fireEvent.change(composer(), { target: { value: '  ' } });
     await click('Send');
-    expect(mockChat.submitMessage).toHaveBeenLastCalledWith(undefined, [expect.objectContaining({ name: 'photo.png' })]);
+    expect(mockChat.submitMessage).toHaveBeenLastCalledWith(undefined, [
+      expect.objectContaining({ name: 'photo.png' }),
+    ]);
     expect(screen.queryByText('photo.png')).not.toBeInTheDocument();
     const opened = jest.spyOn(input as HTMLInputElement, 'click');
     await click('Attach file');
@@ -787,7 +820,10 @@ describe('the chat (/wallet/support/ticket)', () => {
   it('opens an attachment from the page memory, loading it first when needed', async () => {
     chooseTicket('account-1', 'a');
     const loadFile = deferred();
-    mockChat.loadFileData = jest.fn().mockImplementationOnce(() => loadFile.promise).mockResolvedValue(undefined);
+    mockChat.loadFileData = jest
+      .fn()
+      .mockImplementationOnce(() => loadFile.promise)
+      .mockResolvedValue(undefined);
     mockChat.supportIssue = ticket({
       messages: [
         { id: 1, fileName: 'Beleg.pdf', created: new Date(2026, 11, 17, 9, 21) },
@@ -831,7 +867,10 @@ describe('the chat (/wallet/support/ticket)', () => {
 
     await update({
       supportIssue: ticket({
-        messages: [...messages, { id: 2, author: 'Anna', message: 'We answered.', created: new Date(2026, 11, 17, 9, 5) }],
+        messages: [
+          ...messages,
+          { id: 2, author: 'Anna', message: 'We answered.', created: new Date(2026, 11, 17, 9, 5) },
+        ],
       }),
     });
     expect(live).toHaveTextContent('New message from support: We answered.');

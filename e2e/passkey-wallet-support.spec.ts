@@ -15,7 +15,8 @@ test.describe.configure({ mode: 'parallel' });
 
 const PHONE = { width: 390, height: 844 };
 const SMALL = { width: 320, height: 568 };
-const DFX_LOGIN_TEXT = 'By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_address._Your_ID:_';
+const DFX_LOGIN_TEXT =
+  'By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_address._Your_ID:_';
 
 type Ticket = Record<string, unknown>;
 interface SupportFixture {
@@ -49,8 +50,19 @@ const OPEN = ticket('open-1', 'GenericIssue', 'Pending', '2026-12-16T15:42:00.00
   },
 ]);
 const CLOSED = ticket('closed-1', 'BugReport', 'Completed', '2026-12-01T17:03:00.000Z', [
-  { id: 4, author: 'Customer', fileName: 'screenshot.png', message: 'After scanning, the camera stays black.', created: '2026-12-01T17:03:00.000Z' },
-  { id: 5, author: 'Anna', message: 'Thanks for the report. The new version fixes it. Please reload the wallet once.', created: '2026-12-02T09:30:00.000Z' },
+  {
+    id: 4,
+    author: 'Customer',
+    fileName: 'screenshot.png',
+    message: 'After scanning, the camera stays black.',
+    created: '2026-12-01T17:03:00.000Z',
+  },
+  {
+    id: 5,
+    author: 'Anna',
+    message: 'Thanks for the report. The new version fixes it. Please reload the wallet once.',
+    created: '2026-12-02T09:30:00.000Z',
+  },
 ]);
 
 function unsignedDfxToken(address: string): string {
@@ -97,7 +109,8 @@ async function installDfxSupport(page: Page, fixture: SupportFixture): Promise<v
       address = url.searchParams.get('address') ?? '';
       return fulfillJson(route, { message: `${DFX_LOGIN_TEXT}${address}`, blockchains: ['BitcoinRegtest'] });
     }
-    if (method === 'POST' && path === '/v1/auth') return fulfillJson(route, { accessToken: unsignedDfxToken(address) }, 201);
+    if (method === 'POST' && path === '/v1/auth')
+      return fulfillJson(route, { accessToken: unsignedDfxToken(address) }, 201);
     if (method === 'GET' && path === '/v2/user') return fulfillJson(route, dfxUser(address, mail));
     if (method === 'PUT' && path === '/v2/user/mail') {
       if (fixture.mailAnswer === 'hold') return hold();
@@ -124,7 +137,13 @@ async function installDfxSupport(page: Page, fixture: SupportFixture): Promise<v
       return fulfillJson(
         route,
         ticket('new-1', body.type, 'Created', '2026-12-17T09:27:00.000Z', [
-          { id: 9, author: 'Customer', message: body.message, fileName: body.fileName, created: '2026-12-17T09:27:00.000Z' },
+          {
+            id: 9,
+            author: 'Customer',
+            message: body.message,
+            fileName: body.fileName,
+            created: '2026-12-17T09:27:00.000Z',
+          },
         ]),
         201,
       );
@@ -232,7 +251,10 @@ test.describe('Passkey wallet support', () => {
     await page.getByTestId('wallet-support-file').setInputFiles({
       name: 'screenshot.png',
       mimeType: 'image/png',
-      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'),
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        'base64',
+      ),
     });
     await expect(form.getByText('screenshot.png')).toBeVisible();
     await shot(page, 'passkey-support-filled.png');
