@@ -3189,11 +3189,18 @@ describe('the review: guards of its steps, its focus and its prepares', () => {
     mockPrepareSpeedUp.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     await renderPage(PARENT);
     await openReview();
-    expect(screen.getByTestId('passkey-speed-up-hint')).toHaveClass('my-3');
+    // Before the first prepared child there is no hint (SPEED_UP_INCOMING_HINT).
+    expect(screen.queryByTestId('passkey-speed-up-hint')).not.toBeInTheDocument();
     await act(async () => answer(preparedChild()));
     await settle();
     expect(screen.getByTestId('passkey-speed-up-hint')).toHaveClass('mb-3');
     expect(screen.getByTestId('passkey-speed-up-hint')).not.toHaveClass('my-3');
+    // Preparing at another rate: away from the heading, without figures.
+    mockPrepareSpeedUp.mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.getByTestId('passkey-speed-up-hint')).toHaveClass('my-3');
   });
 });
 
@@ -4247,7 +4254,7 @@ describe('the states of a speed-up on the transaction page', () => {
   });
 });
 
-describe('the incoming review shows the hint in every step, and a refusal that asks to wait is asked again', () => {
+describe('the incoming review shows the hint once a child is prepared, and a refusal that asks to wait is asked again', () => {
   const incomingRow = {
     txid: PARENT,
     confirmed: false,
@@ -4270,46 +4277,91 @@ describe('the incoming review shows the hint in every step, and a refusal that a
     await settle();
   }
 
-  it('shows the hint while preparing, in the rate-only step, with the figures, while sending and at a rate refusal', async () => {
+  it('shows the hint from the first prepared child on: not while preparing or at a first refusal, then in every step', async () => {
     mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
     let answer: (value: unknown) => void = () => undefined;
     mockPrepareSpeedUp.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     await renderPage(PARENT);
     await openReview();
-    // Preparing.
+    const noHint = () => expect(screen.queryByTestId('passkey-speed-up-hint')).not.toBeInTheDocument();
+    // Preparing: nothing proves yet that the amount can be sent on.
     expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
-    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+    noHint();
     // The rate-only step: the parent pays 10 sat/vB already (1,410 sat) and pays the wallet 10,000 sat, so wallet-api
-    // refuses the suggested rate with ParentFeeSufficient.
+    // refuses the suggested rate with ParentFeeSufficient, before it looks at the amount: still no hint.
     const parent: Parent = { ...parentPaying(1_410), outputs: [10_000] };
     await act(async () => answer(Promise.reject(refusedAt({ parent }))));
     await settle();
     expect(screen.getByText(SPEED_UP_RATE_PAID.replace('{{rate}}', '10'))).toBeInTheDocument();
     expect(screen.queryByText(SPEED_UP_NEW_RATE)).not.toBeInTheDocument();
-    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
-    // A refusal at an applied rate: the rate step with that refusal (at 50 sat/vB the child would cost 11,140 sat).
+    noHint();
+    // A refusal at an applied rate (at 50 sat/vB the child would cost 11,140 sat): no hint either.
+    const apply = async (rate: number) => {
+      fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: String(rate) } });
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      await settle();
+    };
     mockPrepareSpeedUp.mockRejectedValueOnce(refusedAt({ rate: 50, parent }));
-    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '50' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-    await settle();
+    await apply(50);
     expect(screen.getByText(SPEED_UP_RATE_TOO_SMALL.replace('{{rate}}', '50'))).toBeInTheDocument();
-    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
-    // The figures.
+    noHint();
+    // The figures of a prepared child: the hint, once.
     mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ rate: 20, parent }, 'cp-2'));
-    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '20' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-    await settle();
+    await apply(20);
     expect(screen.getByText(SPEED_UP_NEW_RATE)).toBeInTheDocument();
     expect(screen.getAllByTestId('passkey-speed-up-hint')).toHaveLength(1);
+    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+    // From then on in every step of this review: a rate refusal, preparing, the figures again, sending.
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusedAt({ rate: 50, parent }));
+    await apply(50);
+    expect(screen.getByText(SPEED_UP_RATE_TOO_SMALL.replace('{{rate}}', '50'))).toBeInTheDocument();
+    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+    let again: (value: unknown) => void = () => undefined;
+    mockPrepareSpeedUp.mockReturnValueOnce(new Promise((resolve) => (again = resolve)));
+    await apply(20);
+    expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
+    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+    await act(async () => again(preparedChild({ rate: 20, parent }, 'cp-3')));
+    await settle();
     // Sending: the confirmation prepares the same child again, and its signing does not answer yet.
     // Its fee is more than a tenth of what stays: confirmed as a high fee.
     fireEvent.click(screen.getByRole('checkbox', { name: HIGH_FEE_CONFIRM }));
-    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ rate: 20, parent }, 'cp-3'));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ rate: 20, parent }, 'cp-4'));
     mockSign.mockReturnValueOnce(new Promise(() => undefined));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
     expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+  });
+
+  // A refusal that ends the review ends the hint with it, before any prepared child and, for a parent that can change
+  // after one (replaced, confirmed, its output spent; its ancestry, chain and size cannot), after one.
+  it.each([
+    ['AncestryUnknown', () => refusedAt({ parent: PARENT_UNKNOWN_PARENTS }), false],
+    ['TooManyUnconfirmedAncestors', () => refusedAt({ parent: parentPaying(141, ancestorChain(24)) }), false],
+    ['PsbtTooLarge', () => refusedAt({ parent: { ...PARENT_ALONE, bytes: 600_001 } }), false],
+    ['ParentReplaced', () => refusal(409, 'ParentReplaced'), true],
+    ['ParentConfirmed', () => refusal(409, 'ParentConfirmed'), true],
+    ['OutputAlreadySpent', () => refusal(409, 'OutputAlreadySpent'), true],
+  ] as const)('shows no hint once %s ends the review', async (_code, answer, afterChild) => {
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    mockPrepareSpeedUp.mockRejectedValueOnce(answer());
+    const first = await renderPage(PARENT);
+    await openReview();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-end')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-hint')).not.toBeInTheDocument();
+    first.unmount();
+    if (!afterChild) return;
+    // After a prepared child: the confirmation's own prepare is refused and the review ends.
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild()).mockRejectedValueOnce(answer());
+    await renderPage(PARENT);
+    await openReview();
+    expect(hint()).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByTestId('passkey-speed-up-end')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-hint')).not.toBeInTheDocument();
   });
 
   it('shows no hint in any step of the review of an outgoing payment', async () => {
@@ -4356,10 +4408,10 @@ describe('the incoming review shows the hint in every step, and a refusal that a
       mockPrepareSpeedUp.mockRejectedValueOnce(waitRefusal(code, status)).mockResolvedValueOnce(preparedChild());
       await renderPage(PARENT);
       await openReview();
-      // Still the preparing step, with Keep and the hint; no sentence, nothing ended.
+      // Still the preparing step, with Keep and without the hint (no child prepared yet); no sentence, nothing ended.
       expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: SPEED_UP_KEEP })).toBeInTheDocument();
-      expect(hint()).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-speed-up-hint')).not.toBeInTheDocument();
       expect(screen.queryByText(PASSKEY_ERROR_SYNCING)).not.toBeInTheDocument();
       expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
       expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);

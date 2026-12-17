@@ -166,6 +166,9 @@ async function expectReasonOrRefused(
   } else {
     await expectRefused(page, text, reopen, rate);
   }
+  // Its amount cannot be sent on before it confirms (wallet-api leaves such an output out of every send): no hint says
+  // it can.
+  await expect(page.getByTestId('passkey-speed-up-hint')).toHaveCount(0);
 }
 
 /**
@@ -308,13 +311,14 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       await field.fill('5');
       await review.getByRole('button', { name: 'Apply' }).click();
       await expect(note).toHaveText(TEXT.ratePaidNote('5'), { timeout: 30_000 });
-      // The rate-only step, without figures, still shows the owner's hint.
+      // The rate-only step, without figures, shows no hint yet: no child was prepared in this review.
       await expect(review.getByText('New fee rate', { exact: true })).toHaveCount(0);
-      await expect(review.getByTestId('passkey-speed-up-hint')).toHaveText(TEXT.hint);
+      await expect(review.getByTestId('passkey-speed-up-hint')).toHaveCount(0);
       expect(await livePrepares(accountId, parent)).toBe(0);
-      // A higher rate prepares the child with its figures.
+      // A higher rate prepares the child with its figures, and with them the hint.
       await applyReviewRate(review, 20);
       await expect(review.getByText('New fee rate', { exact: true })).toBeVisible();
+      await expect(review.getByTestId('passkey-speed-up-hint')).toHaveText(TEXT.hint);
       await expect(note).toHaveCount(0);
       expect(await livePrepares(accountId, parent)).toBe(1);
       await review.getByRole('button', { name: TEXT.keep }).click();

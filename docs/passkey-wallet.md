@@ -373,7 +373,12 @@ beschleunigen, für eine Passkey-Wallet, eine Passwort-Wallet und eine Wallet mi
   die eingehende Zahlung bezahlt (Child Pays for Parent), so dass beide früher bestätigt werden. Die Prüfung sagt dazu:
   **You do not need to wait for this payment to be confirmed. You can already send the amount on: unconfirmed incoming
   amounts can be sent directly.** (deutsch: Du musst nicht auf die Bestätigung dieser Zahlung warten. Du kannst den
-  Betrag schon jetzt weitersenden: Unbestätigte Eingänge lassen sich direkt weitersenden.)
+  Betrag schon jetzt weitersenden: Unbestätigte Eingänge lassen sich direkt weitersenden.) Der Hinweis steht erst, wenn
+  wallet-api für diese Zahlung ein Weitersenden an die Wallet vorbereitet hat, und von da an in jedem Schritt der
+  Prüfung: Damit ist belegt, dass der Betrag weitergesendet werden kann (wallet-api kennt die unbestätigten Vorgänger und
+  sie liegen in seinen Grenzen). Solange die Prüfung vorbereitet, und wenn wallet-api schon die erste Rate ablehnt,
+  steht er nicht; ebenso nicht, wenn wallet-api die Prüfung beendet, etwa weil es die unbestätigten Vorgänger nicht
+  kennt: Einen solchen Betrag sendet wallet-api erst nach seiner Bestätigung weiter.
 
 Ob eine Transaktion beschleunigt werden kann, entscheidet wallet-api: nur dann steht auf ihrer Transaktionsseite
 **Speed up**, neben **Cancel payment**, nie auf der Startseite. Kann eine unbestätigte Transaktion nicht beschleunigt
@@ -464,7 +469,7 @@ schon zahlt und nur das Feld der Rate erscheint.
 
 ![Prüfung der Beschleunigung einer eingehenden Zahlung mit dem Hinweis](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-review-chromium-linux.png)
 
-![Eingehende Zahlung, die die vorgeschlagene Rate schon zahlt: nur das Feld der Rate, mit dem Hinweis](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-rate-chromium-linux.png)
+![Eingehende Zahlung, die die vorgeschlagene Rate schon zahlt: nur das Feld der Rate, noch ohne den Hinweis](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-rate-chromium-linux.png)
 
 ![Hohe Gebühr: Speed up erst nach der Bestätigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-high-fee-chromium-linux.png)
 

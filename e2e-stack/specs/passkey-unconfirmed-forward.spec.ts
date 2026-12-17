@@ -22,6 +22,11 @@
  * (fixtures/mempool.ts), and the block it mines at the end. Outcomes are checked on the screen first, then where they
  * land: wallet-api's outbox (`btc_outgoing_transaction`) and the node's mempool and chain.
  *
+ * Not every unconfirmed incoming amount can be sent on: wallet-api leaves an output out of every send while an
+ * unconfirmed ancestor's own parents are unknown to its sync service (`withoutUnknownAncestry`), until it confirms, and
+ * refuses a chain beyond its ancestor bounds. The speed-up review therefore shows its hint that the amount can be sent
+ * on only once a child of the payment was prepared (passkey-speed-up.tsx, SPEED_UP_INCOMING_HINT).
+ *
  * Not covered here: a chain beyond wallet-api's bound of 24 unconfirmed ancestors (422 `TooManyUnconfirmedAncestors`),
  * which passkey-speed-up-incoming.spec.ts covers for the speed-up of an incoming payment, and the sender replacing the
  * incoming payment, which that spec covers while the review is open (before any child is sent). No full-stack case

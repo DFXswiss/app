@@ -2282,8 +2282,8 @@ test.describe('Passkey speed up', () => {
   });
 
   // wallet-api answers ParentFeeSufficient for the suggested rate of an incoming payment: the review opens in its
-  // rate-only step (no figures), and the owner's hint stands there too.
-  test('keeps the rate field of an incoming payment when wallet-api answers ParentFeeSufficient, with the hint', async ({
+  // rate-only step (no figures), without the owner's hint, which shows only once a child is prepared.
+  test('keeps the rate field of an incoming payment when wallet-api answers ParentFeeSufficient, without the hint', async ({
     page,
   }) => {
     await openWalletWithIncoming(page, {
@@ -2296,9 +2296,7 @@ test.describe('Passkey speed up', () => {
     await expect(
       review(page).getByText('At 3 sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.'),
     ).toBeVisible();
-    await expect(review(page).getByTestId('passkey-speed-up-hint')).toHaveText(
-      'You do not need to wait for this payment to be confirmed. You can already send the amount on: unconfirmed incoming amounts can be sent directly.',
-    );
+    await expect(review(page).getByTestId('passkey-speed-up-hint')).toHaveCount(0);
     await expect(review(page).getByText('New fee rate', { exact: true })).toHaveCount(0);
     await showSpeedUpButtons(page);
     await shot(page, 'passkey-tx-speed-up-incoming-rate.png');

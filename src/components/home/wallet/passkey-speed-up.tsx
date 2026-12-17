@@ -38,7 +38,14 @@ export const SPEED_UP_BODY_OUTGOING =
   'The wallet sends this payment again with a higher network fee, so that it is confirmed sooner. Recipient and amount stay the same. Only one of the two transactions can be confirmed.';
 export const SPEED_UP_BODY_INCOMING =
   'The wallet sends the incoming amount on to itself with a higher network fee. That fee also pays for the incoming payment, so both are confirmed sooner.';
-// The owner's hint on the incoming review (DFXswiss/app#2016 and DFXswiss/wallet-api#169 made it true).
+// The owner's hint on the incoming review (DFXswiss/app#2016 and DFXswiss/wallet-api#169 made it true). It shows only
+// once wallet-api prepared a child of this incoming payment in this review: that proves the amount can be sent on. The
+// child spends the same outputs as an ordinary send of the whole amount, wallet-api refuses both for an unknown ancestry
+// (the child with AncestryUnknown, the send leaves the outputs out, `withoutUnknownAncestry`) and for the same ancestor
+// limits, and a child leaves at least the dust limit after its fee, while the send at the relay minimum (0.1 sat/vB,
+// which every unconfirmed ancestor already pays) costs no more. Before that (preparing, a first ParentFeeSufficient,
+// which comes before wallet-api looks at the amount, a refusal of the rate, which comes before it reads the payment)
+// nothing proves it, and a refusal that ends the review ends the hint with it.
 export const SPEED_UP_INCOMING_HINT =
   'You do not need to wait for this payment to be confirmed. You can already send the amount on: unconfirmed incoming amounts can be sent directly.';
 export const SPEED_UP_PREPARING = 'Preparing the speed-up…';
@@ -430,6 +437,8 @@ export default function PasskeySpeedUp({
   const [entryError, setEntryError] = useState(false);
   const [highFeeChecked, setHighFeeChecked] = useState(false);
   const [note, setNote] = useState<Note>();
+  // An incoming payment's hint (SPEED_UP_INCOMING_HINT): shown from the first prepared child of this review on.
+  const [hintProven, setHintProven] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const highFeeId = useId();
   const separator = decimalSeparator(locale);
@@ -569,6 +578,7 @@ export default function PasskeySpeedUp({
         return;
       }
       preview.current = prepared;
+      setHintProven(true);
       if (prepared.prepare.feeRateLimits) limits.current = prepared.prepare.feeRateLimits;
       setEntry(feeRateText(rate, separator));
       setHighFeeChecked(false);
@@ -736,8 +746,9 @@ export default function PasskeySpeedUp({
           {t(note.text, note.values)}
         </p>
       )}
-      {/* The owner's hint stands in every step of the incoming review; with the figures it stands below their text. */}
-      {!outgoing && !shown && <IncomingHint t={t} spaced />}
+      {/* The owner's hint stands in every step of the incoming review from its first prepared child on; with the figures
+          it stands below their text. */}
+      {!outgoing && !shown && hintProven && <IncomingHint t={t} spaced />}
       {step.status === 'preparing' && (
         <p role="status" className="py-3 text-dfxGray-700">
           {t(SPEED_UP_PREPARING)}
