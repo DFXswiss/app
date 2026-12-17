@@ -980,9 +980,6 @@ function stateFault(model: Planner): string | null {
   return unrelated ? `an ancestor that is no ancestor of the parent: ${unrelated.txid}` : null;
 }
 
-const reasonOf = (model: Model): string | undefined =>
-  model.api === 'deliberate' || model.api === 'state' ? model.why : undefined;
-
 /**
  * The guard of a test's mocked prepares. Every answer must be exactly what its wallet-api answers for its state at the
  * rate the review asked: its figures and its whole shape (every key of the route's answer and no other, `kind`,
@@ -1096,12 +1093,14 @@ export class AnswerGuard {
     if (model.api === 'deliberate' || model.api === 'state') {
       this.expected(model, rate, target);
       if (model.api === 'state') {
-        const route = ROUTE_REFUSALS[code] as (typeof ROUTE_REFUSALS)[string] | undefined;
-        const want = route && { status: route.status, refused: code, retryable: route.retryable };
-        if (!want || !Object.prototype.hasOwnProperty.call(ROUTE_REFUSALS, code)) {
+        if (!Object.prototype.hasOwnProperty.call(ROUTE_REFUSALS, code)) {
           this.faults.push(`a refusal at ${rate} sat/vB of ${code}, which no guard or state of the route answers`);
-        } else if (canonical(want) !== canonical(got)) {
-          this.faults.push(`a refusal at ${rate} sat/vB: ${canonical(got)}, the route answers ${canonical(want)}`);
+        } else {
+          const route = ROUTE_REFUSALS[code];
+          const want = { status: route.status, refused: code, retryable: route.retryable };
+          if (canonical(want) !== canonical(got)) {
+            this.faults.push(`a refusal at ${rate} sat/vB: ${canonical(got)}, the route answers ${canonical(want)}`);
+          }
         }
       }
       return;
@@ -1140,7 +1139,7 @@ export class AnswerGuard {
   private expected(model: Model, rate: number, target: Target): Planned | Refused | null {
     if (!isValidFeeRate(rate)) this.faults.push(`a prepare at ${rate} sat/vB, a rate the app never sends`);
     if (model.api === 'deliberate' || model.api === 'state') {
-      const why = reasonOf(model);
+      const { why } = model as { why?: unknown };
       if (typeof why !== 'string' || why.trim() === '') this.faults.push(`a ${model.api} model without a reason`);
       return null;
     }

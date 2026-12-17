@@ -378,7 +378,7 @@ beschleunigen, für eine Passkey-Wallet, eine Passwort-Wallet und eine Wallet mi
   Prüfung: Damit ist belegt, dass der Betrag weitergesendet werden kann (wallet-api kennt die unbestätigten Vorgänger und
   sie liegen in seinen Grenzen). Solange die Prüfung vorbereitet, und wenn wallet-api schon die erste Rate ablehnt,
   steht er nicht; ebenso nicht, wenn wallet-api die Prüfung beendet, etwa weil es die unbestätigten Vorgänger nicht
-  kennt: Einen solchen Betrag sendet wallet-api erst nach seiner Bestätigung weiter.
+  kennt oder sie über seinen Grenzen liegen: Einen solchen Betrag sendet auch das gewöhnliche Senden noch nicht weiter.
 
 Ob eine Transaktion beschleunigt werden kann, entscheidet wallet-api: nur dann steht auf ihrer Transaktionsseite
 **Speed up**, neben **Cancel payment**, nie auf der Startseite. Kann eine unbestätigte Transaktion nicht beschleunigt

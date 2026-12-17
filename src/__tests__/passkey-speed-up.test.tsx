@@ -218,7 +218,9 @@ import {
   HIGH_FEE_CONFIRM,
   HIGH_FEE_RATE_TEXT,
   HIGH_FEE_SHARE_TEXT,
+  HIGH_FEE_TITLE,
 } from '../components/home/wallet/passkey-transfer';
+import { TEST_VALUE_HINT } from '../components/home/wallet/passkey-wallet-card';
 import { createWalletClient } from '../components/home/wallet/wallet-client';
 import * as cancelTexts from '../components/home/wallet/passkey-cancel-payment';
 import * as errorTexts from '../components/home/wallet/passkey-error-text';
@@ -411,7 +413,7 @@ const LIVE_SMALL_SPENT: Live = { ...LIVE_SMALL, coins: [1_200] };
 // (2,090 sat), not 12 (2,508), 20 or 50.
 const LIVE_ONE_COIN: Live = { ...LIVE_SMALL, coins: [1_500] };
 // An unconfirmed transaction (`txid`, 64 hex digits) of `vsize` vB paying `fee`, with its unconfirmed `parents`.
-const unconfirmed = (txid: string, vsize: number, fee: number, parents: string[] = []): Ancestor => ({
+const unconfirmed = (txid: string, vsize: number, fee: number | null, parents: string[] = []): Ancestor => ({
   txid,
   fee,
   vsize,
@@ -1142,6 +1144,9 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     // Outside wallet-api's limits: refused on the device, nothing prepared.
     fireEvent.change(field, { target: { value: '60' } });
     expect(screen.getByText(CUSTOM_APPLY_HINT)).toBeInTheDocument();
+    // The hint is a line of its own across the field and Apply, as in the send review.
+    expect(screen.getByText(CUSTOM_APPLY_HINT).tagName).toBe('P');
+    expect(screen.getByText(CUSTOM_APPLY_HINT)).toHaveClass('col-span-2', 'text-sm');
     expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Enter a fee rate from 0.1 to 50 sat/vB.');
@@ -1904,6 +1909,13 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     const warning = screen.getByTestId('passkey-speed-up-high-fee');
     expect(warning).toHaveTextContent('The network fee is more than a tenth of the amount.');
     expect(warning).toHaveTextContent('This fee rate is far above what the network asks for right now.');
+    // Its parts, each on its own line as the send review shows them: the title in bold, each reason a paragraph, the
+    // tick's sentence the label of the checkbox.
+    const title = within(warning).getByText(HIGH_FEE_TITLE);
+    expect([title.tagName, title.className]).toEqual(['STRONG', 'block']);
+    expect(within(warning).getByText(HIGH_FEE_SHARE_TEXT).tagName).toBe('P');
+    expect(within(warning).getByText(HIGH_FEE_RATE_TEXT).tagName).toBe('P');
+    expect(within(warning).getByText(HIGH_FEE_CONFIRM).tagName).toBe('SPAN');
     fireEvent.click(within(warning).getByRole('checkbox', { name: HIGH_FEE_CONFIRM }));
     expect(confirm).toBeEnabled();
   });
@@ -3058,6 +3070,27 @@ describe('the guards of the review', () => {
     expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(prepares);
   });
 
+  // The hint belongs to the incoming review only: a prepared faster version of a payment and a refusal of a later rate
+  // leave the review of a payment without it.
+  it('never shows the incoming hint in the review of a payment, also after a prepared speed-up and a refused rate', async () => {
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusedAt({ live: LIVE_CHANGE_ONLY }));
+    await renderPage();
+    await openReview();
+    const review = screen.getByTestId('passkey-speed-up');
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ rate: 5, live: LIVE_CHANGE_ONLY }, 'su-2'));
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '5' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(within(review).getByText(SPEED_UP_TOTAL_FEE)).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-hint')).not.toBeInTheDocument();
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusedAt({ live: LIVE_CHANGE_ONLY }));
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '10' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(within(review).getByText(SPEED_UP_RATE_FUNDS.replace('{{rate}}', '10'))).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-hint')).not.toBeInTheDocument();
+  });
+
   it('locks the rate field, Apply and the high-fee tick while the speed-up is sent', async () => {
     await renderPage();
     await openReview();
@@ -3098,6 +3131,8 @@ describe('the guards of the review', () => {
     expect(value.tagName).toBe('SPAN');
     expect(value).toHaveClass('block', 'text-sm', 'font-normal', 'text-dfxGray-800');
     expect(fee.firstChild?.textContent).toBe('0.0000141 BTC');
+    // Values at the real price: no hint of a test value.
+    expect(screen.queryByText(TEST_VALUE_HINT)).not.toBeInTheDocument();
     // The confirmation's prepare has the same sats, but no value of the fee that fits them any more.
     mockPrepareSpeedUp
       .mockResolvedValueOnce(prepared(fiatPair('29.01', '9.99'), 'su-2'))
@@ -3106,6 +3141,20 @@ describe('the guards of the review', () => {
     await settle();
     expect(mockSign).not.toHaveBeenCalled();
     expect(screen.getByText(SPEED_UP_CHANGED)).toBeInTheDocument();
+  });
+
+  // wallet-api marks values at a test price (`testValue`): the review says so below the figures, in a line of its own.
+  it('names a test value below the figures', async () => {
+    flags.walletFiatValues = true;
+    flags.walletDataCentral = true;
+    mockWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    mockPrepareSpeedUp.mockResolvedValueOnce(
+      prepared({ fiat: { chf: { amount: '29.01', fee: '1.02' }, testValue: true } }),
+    );
+    await renderPage();
+    await openReview();
+    const hint = screen.getByText(TEST_VALUE_HINT);
+    expect([hint.tagName, hint.className]).toEqual(['P', 'pt-1 text-sm text-dfxGray-800']);
   });
 
   it('reads no display currency and shows no value of wallet-api while walletFiatValues is off', async () => {
@@ -4083,6 +4132,8 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(refusedRateBounds(refusal(422, 'FeeRateOutOfRange', { min: NaN, max: 60 }))).toBeUndefined();
     expect(refusedRateBounds(null)).toBeUndefined();
     expect(refusedRateBounds('FeeRateOutOfRange')).toBeUndefined();
+    // No error at all (a refusal the SDK did not hand over): no bounds, and nothing is read from it.
+    expect(refusedRateBounds(undefined)).toBeUndefined();
   });
 
   it('keeps the rate field for another rate refusal at the highest rate the field accepts', async () => {
@@ -5052,6 +5103,7 @@ describe('the helpers of the review', () => {
       { code: 'FeeRateTooLow' },
       { code: 'FeeRateOutOfRange', min: 2.1 },
       null,
+      undefined,
       'FeeRateTooLow',
     ]) {
       expect(lowestReplacementRate(error)).toBeUndefined();

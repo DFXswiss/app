@@ -295,6 +295,21 @@ describe('the state of a speed-up', () => {
       const fresh = require('../components/home/wallet/passkey-speed-up-state');
       expect(fresh.speedUpEnabled()).toBe(false);
       expect(fresh.speedUpReadAsOff()).toBe(false);
+      // A read config decides: off only when it was read and says off (also without the feature); a failed read says
+      // nothing of wallet-api's switch.
+      const read = (features?: WalletConfig['features']) =>
+        fresh.followWalletConfig({ families: { bitcoin: true }, ...(features ? { features } : {}) } as WalletConfig);
+      read({ bitcoinSpeedUp: false });
+      expect([fresh.speedUpEnabled(), fresh.speedUpReadAsOff()]).toEqual([false, true]);
+      read();
+      expect(fresh.speedUpReadAsOff()).toBe(true);
+      read({ bitcoinSpeedUp: true });
+      expect([fresh.speedUpEnabled(), fresh.speedUpReadAsOff()]).toEqual([true, false]);
+      fresh.followWalletConfig(undefined);
+      expect([fresh.speedUpEnabled(), fresh.speedUpReadAsOff()]).toEqual([false, false]);
+      read({ bitcoinSpeedUp: false });
+      fresh.followWalletConfig(undefined);
+      expect(fresh.speedUpReadAsOff()).toBe(false);
     });
   });
 

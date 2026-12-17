@@ -1923,6 +1923,10 @@ function faultsOf(...answers: Mocked[]): string[] {
 
 describe('the guard fails what no wallet-api answers', () => {
   it('passes the answers of either wallet-api, an answer given on purpose and no answer, and keeps them', () => {
+    // A new guard declares one contract: two fail.
+    expect(faultsOf(answer(replacement('develop', 10, LIVE_P)), answer(replacement('204', 10, LIVE_P)))).toEqual([
+      'answers of wallet-api develop and 204 in one test that declares one contract',
+    ]);
     const guard = new AnswerGuard();
     // Both contracts in one test, declared.
     guard.bothContracts();
@@ -1943,7 +1947,7 @@ describe('the guard fails what no wallet-api answers', () => {
     );
     guard.check(undefined, { feeRateSatPerVb: 10 }, { direction: 'outgoing', txid: P });
     expect(guard.faults).toEqual([]);
-    expect(guard.answers.map((each) => [each.rate, each.model.api, each.figures.fee])).toEqual([
+    expect(guard.answers.map((each) => [each.rate, each.model.api, (each.figures as Figures).fee])).toEqual([
       [10, 'develop', 1_410],
       [10, '204', 2_299],
       [10, 'deliberate', 1],
@@ -2085,6 +2089,12 @@ describe('the guard fails what no wallet-api answers', () => {
   ])('fails a state it cannot judge: %s', (_name, state) => {
     expect(faultsOf({ prepare: {}, [MODEL]: state })).toEqual([
       expect.stringContaining('a state the guard cannot judge'),
+    ]);
+  });
+
+  it('names a live version whose fee is above its inputs for what it is', () => {
+    expect(faultsOf({ prepare: {}, [MODEL]: replacement('develop', 10, { ...LIVE_P, fee: 60_001 }) })).toEqual([
+      'a state the guard cannot judge: a live version with a change of -1 sat',
     ]);
   });
 
@@ -2332,6 +2342,14 @@ describe("the rate check of both routes (wallet-api's speedUpRate before either 
     expect(refusalOf(replacement('develop', 12.34, LIVE_P)).status).toBe(400);
     expect(refusalOf(replacement('204', 2, { ...NO_CHANGE, fee: 1_342 }, WIDE))).toMatchObject({ status: 422 });
     expect(refusalOf(child('204', 10, { ...parentPaying(141), ancestors: [] })).status).toBe(409);
+    // #204's SpeedUpNotPossible (no rate up to the bounds' maximum speeds P up, it pays 49.9 sat/vB and fast 9 bounds
+    // the rate at 45) is a 409 as well.
+    expect(refusalOf(replacement('204', 10, { ...LIVE_P, fee: 7_035 }, { fast: 9, normal: 1, slow: 1 }))).toEqual({
+      status: 409,
+      code: 'SpeedUpNotPossible',
+      fields: {},
+      retryable: false,
+    });
     expect(() => refusalOf(replacement('develop', 10, LIVE_P))).toThrow('answers 10 sat/vB here with figures');
   });
 
@@ -2430,6 +2448,16 @@ describe('the guard checks refusals and the rate asked', () => {
         10,
       ),
     ).toEqual([expect.stringContaining('develop answers')]);
+  });
+
+  it('fails a refusal of a state it cannot judge, and judges nothing more of it', () => {
+    const unjudged = replacement('develop', 10, { ...LIVE_P, fee: 60_001 });
+    expect(
+      refusalFaults(
+        Object.assign(new Error('x'), { statusCode: 422, code: 'InsufficientFunds', [MODEL]: unjudged }),
+        10,
+      ),
+    ).toEqual(['a state the guard cannot judge: a live version with a change of -1 sat']);
   });
 
   it('fails a prepare at a rate the app never sends, also when wallet-api would refuse it as asked', () => {
@@ -2566,6 +2594,64 @@ describe('the guard checks refusals and the rate asked', () => {
 describe('the guard compares the whole answer, as the route builds it and the wallet package wraps it', () => {
   const live = replacement('develop', 10, LIVE_SMALL);
   const kid = child('204', 10, parentPaying(211, { outputs: [60_000, 1_000] }));
+  const ids = { prepareId: 'x', target: P, txid: H, destination: 'bcrt1qdestination', own: 'bcrt1qown' };
+
+  it('builds the answer of each route with its ids: inputs, outputs and the version it replaces', () => {
+    const answered = wireAnswerOf(live, ids) as {
+      inputs: { txid: string; value: number; address: string }[];
+      outputs: { address: string; value: number; kind: string }[];
+      currentTxid: string;
+    };
+    // The coins of a replacement: a txid of 64 hex digits, never the payment's; each address the wallet's own.
+    expect(answered.inputs.map((each) => [/^[0-9a-f]{64}$/.test(each.txid), each.txid === P, each.address])).toEqual([
+      [true, false, 'bcrt1qown'],
+      [true, false, 'bcrt1qown'],
+    ]);
+    // The destination to the recipient, the change to the wallet.
+    expect(answered.outputs.map((each) => [each.kind, each.address])).toEqual([
+      ['destination', 'bcrt1qdestination'],
+      ['change', 'bcrt1qown'],
+    ]);
+    // The live version it replaces: the payment itself unless named.
+    expect(answered.currentTxid).toBe(P);
+    expect(wireAnswerOf(live, { ...ids, currentTxid: G }).currentTxid).toBe(G);
+    // A child spends outputs of its parent, to the wallet's own address (also when no other address is named).
+    const childIds = { prepareId: 'x', target: PARENT, txid: H, destination: 'bcrt1qown' };
+    const childAnswer = wireAnswerOf(kid, childIds) as typeof answered;
+    expect(childAnswer.inputs.map((each) => [each.txid, each.address])).toEqual([
+      [PARENT, 'bcrt1qown'],
+      [PARENT, 'bcrt1qown'],
+    ]);
+    expect(childAnswer.outputs.map((each) => [each.kind, each.address])).toEqual([['destination', 'bcrt1qown']]);
+    // A replacement whose rest goes to the fee has no change output and no change address.
+    const noChange = wireAnswerOf(replacement('develop', 10, { ...LIVE_SMALL, coins: [1_200] }), ids);
+    expect([noChange.outputs, noChange.changeAddress, noChange.changeAddedToFee]).toEqual([
+      [{ address: 'bcrt1qdestination', value: 40_000, kind: 'destination' }],
+      null,
+      110,
+    ]);
+    // The live version's inputs in another order than largest first: the answer names them largest first.
+    const unsorted = replacement('develop', 10, { ...LIVE_SMALL, inputs: [1_000, 40_000], fee: 282, vsize: 209 });
+    expect((wireAnswerOf(unsorted, ids).inputs as { value: number }[]).map((each) => each.value)).toEqual([
+      40_000, 1_500, 1_200, 1_000,
+    ]);
+    // No answer where wallet-api refuses.
+    expect(() => wireAnswerOf(replacement('develop', 10, { ...LIVE_P, fee: 1_720 }), ids)).toThrow(
+      'wallet-api develop refuses 10 sat/vB here: FeeRateTooLow',
+    );
+  });
+
+  it('judges inputs and outputs in any order, and fails a list with a hole', () => {
+    const shown = answer(live);
+    const prepare = shown.prepare as { inputs: unknown[]; outputs: unknown[] };
+    const reordered = { ...prepare, inputs: [...prepare.inputs].reverse(), outputs: [...prepare.outputs].reverse() };
+    expect(faultsOf({ ...shown, prepare: reordered })).toEqual([]);
+    for (const hole of [{ inputs: [null, ...prepare.inputs] }, { outputs: [...prepare.outputs, null] }]) {
+      expect(faultsOf({ ...shown, prepare: { ...prepare, ...hole } })).toEqual([
+        expect.stringContaining('of the shape'),
+      ]);
+    }
+  });
 
   it('passes the whole answer of a replacement and of a child, with or without `fiat`', () => {
     expect(faultsOf(answer(live))).toEqual([]);
@@ -2711,5 +2797,74 @@ describe("#204's refusal that names the accepted range below the asked rate", ()
       fields: { min: 12.1, max: 12.2 },
       retryable: false,
     });
+  });
+
+  it('names the floor as both ends when only the floor step passes', () => {
+    // 1,500 sat of change pay 12.1 (1,015 sat more, 485 left) but not 12.2 (2,029 more): the range is the floor alone.
+    const floorOnly: Live = { ...LOWER_ONLY, inputs: [162_192] };
+    expect(replacement204(floorOnly, 12.1, 15)).toMatchObject({ fee: 121_707, change: 485 });
+    expect(replacement204(floorOnly, 12.3, 15)).toEqual({ refused: 'FeeRateOutOfRange', min: 12.1, max: 12.1 });
+  });
+});
+
+describe('the transcriptions where no row of wallet-api answers', () => {
+  it('pins the status and `retryable` of every refusal of the routes’ own guards and states', () => {
+    const pinned = Object.fromEntries(
+      Object.entries(ROUTE_REFUSALS).map(([code, { status, retryable }]) => [code, [status, retryable]]),
+    );
+    // As wallet-api's `walletError` calls and its catalog (src/common/wallet-error-catalog.ts) answer them.
+    expect(pinned).toEqual({
+      PaymentNotFound: [404, false],
+      SpeedUpNotPossible: [409, false],
+      PaymentAlreadyConfirmed: [409, false],
+      PaymentCancelled: [409, false],
+      PaymentNotBroadcast: [409, true],
+      CancelPending: [409, false],
+      PaymentSpentOnward: [409, false],
+      PaymentNotReplaceable: [409, false],
+      ParentNotFound: [404, false],
+      ParentConfirmed: [409, false],
+      ParentReplaced: [409, false],
+      ParentIsOutgoingPayment: [409, false],
+      OutputNotSpendable: [409, false],
+      OutputAlreadySpent: [409, false],
+      PaymentUnresolved: [409, true],
+      TooManyAddresses: [409, false],
+      PrepareRateLimited: [429, true],
+      FeeEstimatesUnavailable: [503, true],
+      AccountSyncPending: [409, true],
+      ChainSyncStale: [503, true],
+      FeeEstimatesStale: [503, true],
+      SpendLockBusy: [503, true],
+      WalletFeatureDisabled: [403, false],
+      WalletFamilyDisabled: [403, false],
+      SessionRequired: [401, false],
+      SessionInvalid: [401, false],
+      AddressInvalid: [400, false],
+      AddressesOfSeveralWallets: [400, false],
+      DerivationUnknown: [422, false],
+      BadRequest: [400, false],
+    });
+  });
+
+  it('counts an unstored fee of an ancestor as nothing paid on develop (package-fee.ts), unlike any other fee', () => {
+    // PARENT (141 vB, 141 sat) spends G (100 vB, fee not stored): at 10 sat/vB the 241 vB of both lack 2,269 sat.
+    const unstored = parentPaying(141, { more: [tx(G, 100, null)] });
+    expect(developChild(unstored, 10)).toMatchObject({
+      fee: 1_100 + 2_269,
+      currentFee: 141,
+      packageFee: { fee: 2_269, ancestorCount: 2, ancestorVsize: 241 },
+    });
+    // A fee of 1 sat stored instead: 1 sat less lacking.
+    expect(developChild(parentPaying(141, { more: [tx(G, 100, 1)] }), 10)).toMatchObject({
+      packageFee: { fee: 2_268 },
+    });
+  });
+
+  it('adds a coin when the change misses the new fee by 1 sat, and refuses without one', () => {
+    // 1,127 sat of change; at 10 sat/vB the replacement of 141 vB costs 1,410 sat, 1,128 more than P's 282: 1 sat short.
+    const short: Live = { inputs: [41_409], amount: 40_000, fee: 282, vsize: 141, coins: [] };
+    expect(developReplacement(short, 10)).toEqual({ refused: 'InsufficientFunds' });
+    expect(developReplacement({ ...short, coins: [1_000] }, 10)).toMatchObject({ addedInputs: 1 });
   });
 });

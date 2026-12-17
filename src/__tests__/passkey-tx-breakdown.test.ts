@@ -268,6 +268,9 @@ describe("a faster version as the page's payment (wallet-api's bitcoinSpeedUp) i
     expect(speedUpPair(view).replacement.status).toBe('Being sent');
     expect(speedUpPair(view, true).replacement.status).toBe('Sale is being sent to DFX');
     expect(speedUpPair({ ...view, replacement: faster }).replacement.status).toBe('Unconfirmed');
+    // Once the payment is in a block, a faster version the outbox still names queued is «Not confirmed», as every faster
+    // version the payment beat.
+    expect(speedUpPair({ ...view, state: 'confirmedFirst' }).replacement.status).toBe('Not confirmed');
   });
 
   it('reads a refused cancellation of a sped-up payment without its payment and faster version as «Unconfirmed»', () => {
