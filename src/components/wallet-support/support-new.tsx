@@ -1,4 +1,4 @@
-import { SupportIssueReason, SupportIssueType, useSupportChatContext, useUserContext } from '@dfx.swiss/react';
+import { SupportIssueReason, SupportIssueType, useSupportChatContext, useUser } from '@dfx.swiss/react';
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { IssueTypeLabels } from '../../config/labels';
 import { useSettingsContext } from '../../contexts/settings.context';
@@ -16,6 +16,7 @@ import SupportMail from './support-mail';
 import {
   SUPPORT_BUTTON,
   SUPPORT_BUTTON_BUSY,
+  SUPPORT_BUTTON_SECOND,
   SUPPORT_CARD,
   SUPPORT_DANGER,
   SUPPORT_ERROR,
@@ -46,17 +47,47 @@ export const WALLET_TICKET_TYPES: { type: SupportIssueType; icon: string; hint: 
 // form. The ticket's name is the kind of request, as the RealUnit app sends it: the form asks for no name.
 export default function SupportNew({ actions }: { actions: WalletSupportActions }): JSX.Element {
   const { translate } = useSettingsContext();
-  const { user } = useUserContext();
+  const t = (key: string) => translate('screens/home', key);
+  // The page reads the account itself on arrival: the user context of the SDK keeps no error when its own read fails
+  // (reloadUser catches nothing), so the page could not tell a failed read from one that is still running.
+  const { getUser } = useUser();
+  const [account, setAccount] = useState<{ mail?: string } | 'loading' | 'failed'>('loading');
   // Whether the account had an address when the page opened, or got one on this page.
   const [mailDone, setMailDone] = useState(false);
-  if (!user) {
+
+  // Try again shows only after an answer, so no two reads overlap; an answer after the page was left changes nothing.
+  function read(): void {
+    setAccount('loading');
+    getUser().then(
+      (user) => setAccount(user ?? {}),
+      () => setAccount('failed'),
+    );
+  }
+
+  useEffect(() => {
+    read();
+  }, []);
+
+  if (account === 'loading') {
     return (
       <SupportFrame>
-        <SupportPlaceholderRows label={translate('screens/home', 'Loading your account')} rows={3} />
+        <SupportPlaceholderRows label={t('Loading your account')} rows={3} />
       </SupportFrame>
     );
   }
-  if (!user.mail && !mailDone) return <SupportMail onDone={() => setMailDone(true)} actions={actions} />;
+  if (account === 'failed') {
+    return (
+      <SupportFrame>
+        <div role="alert" className={SUPPORT_DANGER}>
+          {t('Your account could not be loaded.')}
+        </div>
+        <button type="button" className={`${SUPPORT_BUTTON_SECOND} mt-4`} onClick={read}>
+          {t('Try again')}
+        </button>
+      </SupportFrame>
+    );
+  }
+  if (!account.mail && !mailDone) return <SupportMail onDone={() => setMailDone(true)} actions={actions} />;
   return <SupportForm actions={actions} />;
 }
 
@@ -75,6 +106,7 @@ function SupportForm({ actions }: { actions: WalletSupportActions }): JSX.Elemen
   const [sending, setSending] = useState(false);
   // The tickets of this account, loaded on this page: the note that a message joins a ticket needs them.
   const [ticketsLoaded, setTicketsLoaded] = useState(false);
+  // Whether the page is still shown: a ticket that is created after the page was left opens no chat.
   const mounted = useRef(true);
   const fileInput = useRef<HTMLInputElement>(null);
   const radios = useRef<(HTMLButtonElement | null)[]>([]);
@@ -85,9 +117,7 @@ function SupportForm({ actions }: { actions: WalletSupportActions }): JSX.Elemen
     pageStep?.name(undefined);
     pageStep?.setBack(undefined);
     loadTickets().then(
-      () => {
-        if (mounted.current) setTicketsLoaded(true);
-      },
+      () => setTicketsLoaded(true),
       // Without the list the note does not show; sending works the same.
       () => undefined,
     );
@@ -102,7 +132,6 @@ function SupportForm({ actions }: { actions: WalletSupportActions }): JSX.Elemen
   async function pickFile(chosen: File | undefined): Promise<void> {
     if (!chosen) return;
     const { accepted } = await supportAttachments([chosen]);
-    if (!mounted.current) return;
     setFileError(accepted.length === 0);
     if (accepted.length > 0) setFile(accepted[0]);
   }
@@ -122,11 +151,10 @@ function SupportForm({ actions }: { actions: WalletSupportActions }): JSX.Elemen
       // The chat takes this page's place: Back from it returns to the list, not to the form.
       actions.replace('support-ticket', true);
     } catch {
-      if (!mounted.current) return;
       // Text and file stay, so the customer sends them again.
       setSendError(true);
     } finally {
-      if (mounted.current) setSending(false);
+      setSending(false);
     }
   }
 

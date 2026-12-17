@@ -4,9 +4,10 @@ import { fulfillJson, openDesk, registerThroughGuidance } from './helpers/passke
 
 // Baselines of the passkey wallet's support pages (switch walletSupport, on in test.json, which this gate builds with):
 // the entry in the settings, the list (loading, empty, failed, with tickets), a new ticket with the first e-mail
-// address (address, its check, a refused address, the merge mail, not confirmed yet), the form (empty, filled, the note
-// of a ticket that a message joins, sending, a refused send, a refused file) and the chat (just sent, a conversation,
-// closed, loading, not loaded, a message not sent), and the page while the wallet signs in to DFX and after that failed.
+// address (address, its check, a refused address, the merge mail, not confirmed yet) and its account that could not be
+// read, the form (empty, filled, the note of a ticket that a message joins, sending, a refused send, a refused file)
+// and the chat (just sent, a conversation, closed, loading, not loaded, a message not sent), and the page while the
+// wallet signs in to DFX and, in a test of its own, after that failed.
 // Every state is listed in e2e/visual/passkey-catalog.json. The DFX API answers are fixtures (`page.route`): these
 // shots prove how the pages render those answers, not that the DFX API gives them; e2e-stack/specs/wallet-support.spec.ts
 // runs the pages against the real API. The phone sizes of the design: 390×844 and the smallest, 320×568.
@@ -28,6 +29,8 @@ interface SupportFixture {
   issue?: Ticket | 'hold' | 'fail';
   create?: 'hold' | 'fail' | string;
   mailAnswer?: 'saved' | 'merge' | 'hold';
+  // 'fail': GET /v2/user answers 500 from now on (a test sets it after the sign-in, which reads the user too).
+  userAnswer?: 'fail';
 }
 
 const MESSAGE = 'Hello, I bought Bitcoin yesterday. When will I see the purchase in the wallet?';
@@ -133,7 +136,10 @@ async function installDfxSupport(page: Page, fixture: SupportFixture): Promise<v
     }
     if (method === 'POST' && path === '/v1/auth')
       return fulfillJson(route, { accessToken: unsignedDfxToken(address) }, 201);
-    if (method === 'GET' && path === '/v2/user') return fulfillJson(route, dfxUser(address, mail));
+    if (method === 'GET' && path === '/v2/user') {
+      if (fixture.userAnswer === 'fail') return fulfillJson(route, { statusCode: 500, message: 'Error' }, 500);
+      return fulfillJson(route, dfxUser(address, mail));
+    }
     if (method === 'PUT' && path === '/v2/user/mail') {
       if (fixture.mailAnswer === 'hold') return hold();
       if (fixture.mailAnswer === 'merge') {
@@ -272,6 +278,20 @@ test.describe('Passkey wallet support', () => {
     });
   }
 
+  test('shows a new ticket when the account could not be read', async ({ page }) => {
+    const fixture: SupportFixture = { mail: 'name@example.com', tickets: [] };
+    await openWallet(page, fixture);
+    const support = await openSupport(page);
+    await expect(support.getByText(/No tickets yet/)).toBeVisible();
+    // The sign-in has read the user; the page of a new ticket reads it again on arrival, and that read fails.
+    fixture.userAnswer = 'fail';
+    await support.getByRole('button', { name: /Create ticket/ }).click();
+    const form = region(page, 'Create ticket');
+    await expect(form.getByRole('alert')).toHaveText('Your account could not be loaded.');
+    await expect(form.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await shot(page, 'passkey-support-account-error.png');
+  });
+
   test('shows a filled ticket, its send and a refused send', async ({ page }) => {
     await openWallet(page, { mail: 'name@example.com', tickets: [], create: 'fail' });
     const form = await openNewTicket(page);
@@ -389,7 +409,7 @@ test.describe('Passkey wallet support', () => {
     await shot(page, 'passkey-support-not-sent.png');
   });
 
-  test('shows the chat while it loads and when it could not be loaded', async ({ page }) => {
+  test('shows the chat while it loads', async ({ page }) => {
     await openWallet(page, { mail: 'name@example.com', tickets: [OPEN], issue: 'hold' });
     const support = await openSupport(page);
     await support.getByRole('button', { name: /Generic issue/ }).click();
@@ -405,7 +425,7 @@ test.describe('Passkey wallet support', () => {
     await shot(page, 'passkey-support-chat-error.png');
   });
 
-  test('shows the support while the wallet signs in to DFX and after that failed', async ({ page }) => {
+  test('shows the support while the wallet signs in to DFX', async ({ page }) => {
     await openWallet(page, { mail: 'name@example.com' });
     await page.route('**/v1/auth/signMessage*', () => undefined);
     await page.getByRole('button', { name: 'Settings' }).click();

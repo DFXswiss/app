@@ -1,5 +1,5 @@
 import { useSupportChatContext } from '@dfx.swiss/react';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { IssueTypeLabels } from '../../config/labels';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { isClosedTicket, newestTicketsFirst } from '../../hooks/support-ticket.hook';
@@ -34,27 +34,19 @@ export default function SupportOverview({ actions }: { actions: WalletSupportAct
   const ts = (key: string) => translate('screens/support', key);
   const { tickets, loadTickets } = useSupportChatContext();
   const [list, setList] = useState<ListState>('loading');
-  const attempt = useRef(0);
 
+  // Try again shows only after an answer, so no two loads of one page overlap; an answer after the page was left
+  // changes nothing (React drops the state of an unmounted page).
   function load(): void {
-    const current = ++attempt.current;
     setList('loading');
     loadTickets().then(
-      () => {
-        if (current === attempt.current) setList('loaded');
-      },
-      () => {
-        if (current === attempt.current) setList('failed');
-      },
+      () => setList('loaded'),
+      () => setList('failed'),
     );
   }
 
   useEffect(() => {
     load();
-    return () => {
-      // An answer after the page was left changes nothing.
-      attempt.current += 1;
-    };
   }, []);
 
   function ticketList(): JSX.Element {

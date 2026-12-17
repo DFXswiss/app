@@ -1707,9 +1707,11 @@ extends it to their orders
 the wallet signs in the same way and opens that page outside the wallet files, which places the order on the DFX API.
 The balances themselves come only from wallet-api (`GET /v1/wallet/fiat`). The owner's order of 2026-12-17 extends it,
 as narrowly, to the support tickets of the signed-in DFX account (`/wallet/support`, `/wallet/support/new`,
-`/wallet/support/ticket`, switch `walletSupport`; their list, a new ticket, a message and its attachment, through
-`useSupportChatContext` of `@dfx.swiss/react`) and to the first e-mail address of that account, because the DFX API
-takes a ticket only from an account with one: the wallet signs in the same way and frames those pages, which live
+`/wallet/support/ticket`, switch `walletSupport`; of `@dfx.swiss/react` the list, a ticket's messages, a new message
+and its attachment through `useSupportChatContext`, a new ticket through `useSupportChat().createIssue`) and to the
+first e-mail address of that account (`useUserContext().updateMail` and `reloadUser`, and `useUser().getUser` to read
+the account), because the DFX API takes a ticket only from an account with one: the wallet signs in the same way and
+frames those pages, which live
 outside the wallet files (`src/components/wallet-support/`, handed to the wallet by `src/components/home/wallet-support.tsx`).
 Nothing else: not swap, not KYC, no other banking, and wallet data (balances, history, prices, fees, the blocklist)
 never comes through the DFX API, only from wallet-api. With the same DFX login the wallet may ask

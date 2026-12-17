@@ -201,7 +201,8 @@ beforeEach(() => {
     isUserUpdating: false,
     reloadUser: jest.fn(),
   });
-  mockGetUser.mockReset();
+  // The DFX API's account: the one the user context holds, read anew by the page of a new ticket.
+  mockGetUser.mockReset().mockImplementation(() => Promise.resolve(mockUserContext.user));
 });
 
 describe('the chosen ticket in the page memory', () => {
@@ -302,18 +303,6 @@ describe('the support list (/wallet/support)', () => {
     expect(faq).toHaveTextContent('FAQ on docs.dfx.swiss, opens in a new tab');
     expect(heading()).toHaveTextContent('route:support');
   });
-
-  it.each([
-    ['an answer', 'resolve'],
-    ['a refusal', 'reject'],
-  ])('changes nothing on %s after the page was left', async (_label, how) => {
-    const load = deferred();
-    mockChat.loadTickets = jest.fn(() => load.promise);
-    await show('support');
-    view.unmount();
-    await act(async () => (how === 'resolve' ? load.resolve() : load.reject(new Error('late'))));
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
 });
 
 describe('a new ticket (/wallet/support/new)', () => {
@@ -322,11 +311,32 @@ describe('a new ticket (/wallet/support/new)', () => {
   const sendButton = () => screen.getByRole('button', { name: /^(Send|Sending…)$/ });
   const fileInput = () => screen.getByTestId('wallet-support-file');
 
-  it('waits for the account before it shows anything', async () => {
-    mockUserContext.user = undefined;
+  // The page reads the account itself (the SDK's user context keeps no error of its own read).
+  it('reads the account before it shows anything, and offers to try again when that fails', async () => {
+    const first = deferred<unknown>();
+    mockGetUser.mockReset().mockImplementationOnce(() => first.promise);
     await show('support-new');
     expect(screen.getByRole('status', { name: 'Loading your account' })).toBeInTheDocument();
     expect(mockChat.loadTickets).not.toHaveBeenCalled();
+    await act(async () => first.reject(new Error('500')));
+    expect(screen.getByRole('alert')).toHaveTextContent('Your account could not be loaded.');
+    expect(screen.queryByRole('status', { name: 'Loading your account' })).not.toBeInTheDocument();
+    expect(mockChat.loadTickets).not.toHaveBeenCalled();
+
+    const second = deferred<unknown>();
+    mockGetUser.mockImplementationOnce(() => second.promise);
+    await click('Try again');
+    expect(mockGetUser).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('status', { name: 'Loading your account' })).toBeInTheDocument();
+    await act(async () => second.resolve({ mail: 'name@example.com' }));
+    expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
+    expect(mockChat.loadTickets).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for the first e-mail address when the account answers without one', async () => {
+    mockGetUser.mockReset().mockResolvedValueOnce(undefined);
+    await show('support-new');
+    expect(screen.getByRole('textbox', { name: 'E-mail address' })).toBeInTheDocument();
   });
 
   it('offers the three kinds as one radio group, moved with the arrow keys', async () => {
@@ -396,20 +406,16 @@ describe('a new ticket (/wallet/support/new)', () => {
     expect(chosenTicket('account-1')).toEqual({ uid: 'g', sent: true });
   });
 
-  it('takes no list that arrives after the page was left', async () => {
-    const load = deferred();
-    mockChat.loadTickets = jest.fn(() => load.promise);
-    await show('support-new');
-    view.unmount();
-    await act(async () => load.resolve());
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  });
-
   it('shows no note when the tickets could not be loaded', async () => {
     mockChat.loadTickets = jest.fn().mockRejectedValue(new Error('offline'));
     mockChat.tickets = [ticket({})];
     await show('support-new');
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    // The form is there, only the note is not.
+    expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
+    expect(mockChat.loadTickets).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByText('You already have a ticket about this. Your message will be added to it.'),
+    ).not.toBeInTheDocument();
   });
 
   it('sends the ticket with its kind as the name and the file, then the chat takes the place of the form', async () => {
@@ -496,17 +502,6 @@ describe('a new ticket (/wallet/support/new)', () => {
     await act(async () => (how === 'resolve' ? created.resolve('late') : created.reject(new Error('late'))));
     expect(given.replace).not.toHaveBeenCalled();
     expect(chosenTicket('account-1')).toBeUndefined();
-  });
-
-  it('drops a file chosen after the page was left', async () => {
-    await show('support-new');
-    const input = fileInput();
-    act(() => {
-      fireEvent.change(input, { target: { files: [png()] } });
-    });
-    view.unmount();
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
-    expect(screen.queryByText('shot.png')).not.toBeInTheDocument();
   });
 
   describe('the first e-mail address', () => {
@@ -648,7 +643,8 @@ describe('a new ticket (/wallet/support/new)', () => {
         given.renewSignIn.mockRejectedValueOnce(new Error('DFX down'));
         await click('I have confirmed');
         expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Please try again.');
-        expect(mockGetUser).not.toHaveBeenCalled();
+        // Only the page's own read on arrival: no account is read after the failed sign-in.
+        expect(mockGetUser).toHaveBeenCalledTimes(1);
       });
 
       it.each([
@@ -669,13 +665,14 @@ describe('a new ticket (/wallet/support/new)', () => {
       // The new DFX sign-in mounts the wallet's page afresh (the browser run of passkey-wallet-support.spec.ts showed
       // it): the page that shows then carries on with the check of the page before it.
       describe('after the new sign-in mounted the page afresh', () => {
-        async function remountDuringCheck(account?: string) {
+        async function remountDuringCheck(account?: string, beforeRemount?: () => void) {
           const renewed = deferred();
           const given = await show('support-new');
           await toMerge();
           given.renewSignIn.mockImplementation(() => renewed.promise);
           await click('I have confirmed');
           view.unmount();
+          beforeRemount?.();
           await show('support-new', account ? { ...actions(), account } : given);
           return renewed;
         }
@@ -694,11 +691,14 @@ describe('a new ticket (/wallet/support/new)', () => {
           expect(pendingMailCheck('account-1')).toBeUndefined();
         });
 
+        // The page that shows after the new sign-in reads the account itself: confirmed, it has the address, and the
+        // form follows at once.
         it('goes on to the form once the mail is confirmed', async () => {
-          mockGetUser.mockResolvedValue({ mail: 'name@example.com' });
-          const renewed = await remountDuringCheck();
+          const renewed = await remountDuringCheck(undefined, () =>
+            mockGetUser.mockResolvedValue({ mail: 'name@example.com' }),
+          );
+          expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
           await act(async () => renewed.resolve());
-          expect(mockUserContext.reloadUser).toHaveBeenCalled();
           expect(screen.getByRole('radiogroup', { name: 'Issue type' })).toBeInTheDocument();
         });
 
@@ -717,18 +717,16 @@ describe('a new ticket (/wallet/support/new)', () => {
       });
     });
 
-    it.each([
-      ['an answer', 'resolve'],
-      ['a refusal', 'reject'],
-    ])('changes nothing on %s of the save after the page was left', async (_label, how) => {
+    // The account has an address already (TFA_REQUIRED): a page that was left meanwhile reads no account again.
+    it('reads no account again when the answer of the save comes after the page was left', async () => {
       const saved = deferred();
       mockUserContext.updateMail = jest.fn(() => saved.promise);
       await show('support-new');
       await toCheck();
       await click('Confirm');
       view.unmount();
-      await act(async () => (how === 'resolve' ? saved.resolve() : saved.reject({ statusCode: 500 })));
-      expect(mockChat.loadTickets).not.toHaveBeenCalled();
+      await act(async () => saved.reject({ statusCode: 403, code: 'TFA_REQUIRED' }));
+      expect(mockUserContext.reloadUser).not.toHaveBeenCalled();
     });
   });
 });
@@ -840,19 +838,6 @@ describe('the chat (/wallet/support/ticket)', () => {
     await click('Try again');
     expect(mockChat.loadSupportIssue).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('textbox', { name: 'Message' })).toBeInTheDocument();
-  });
-
-  it.each([
-    ['an answer', 'resolve'],
-    ['a refusal', 'reject'],
-  ])('changes nothing on %s of the load after the chat was left', async (_label, how) => {
-    chooseTicket('account-1', 'a');
-    const load = deferred();
-    mockChat.loadSupportIssue = jest.fn(() => load.promise);
-    await show('support-ticket');
-    view.unmount();
-    await act(async () => (how === 'resolve' ? load.resolve() : load.reject(new Error('late'))));
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('sends text and a file once, keeps nothing in the input line, and refuses a wrong file', async () => {

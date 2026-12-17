@@ -87,6 +87,7 @@ export default function SupportMail({
     setFailure(undefined);
     try {
       const { outcome } = await saveFirstMail(mail);
+      // A page that was left meanwhile reads no account again and opens no form.
       if (!mounted.current) return;
       if (outcome === 'saved') return onDone();
       if (outcome === 'merge') return go('merge');
@@ -99,9 +100,9 @@ export default function SupportMail({
       // app's own mail screen, which would lead out of /wallet) and the customer tries again.
       setFailure('failed');
     } catch {
-      if (mounted.current) setFailure('failed');
+      setFailure('failed');
     } finally {
-      if (mounted.current) setBusy(false);
+      setBusy(false);
     }
   }
 

@@ -65,7 +65,6 @@ function SupportTicketChat({ uid, sent, account }: { uid: string; sent: boolean;
   const [file, setFile] = useState<File>();
   const [fileError, setFileError] = useState(false);
   const [announcement, setAnnouncement] = useState('');
-  const attempt = useRef(0);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -78,16 +77,13 @@ function SupportTicketChat({ uid, sent, account }: { uid: string; sent: boolean;
   const shown = load === 'loaded' && issue !== undefined;
   const closed = issue !== undefined && isClosedTicket(issue.state);
 
+  // Try again shows only after an answer, so no two loads of one chat overlap; an answer after the chat was left changes
+  // nothing (React drops the state of an unmounted page).
   function open(): void {
-    const current = ++attempt.current;
     setLoad('loading');
     loadSupportIssue(uid).then(
-      () => {
-        if (current === attempt.current) setLoad('loaded');
-      },
-      () => {
-        if (current === attempt.current) setLoad('failed');
-      },
+      () => setLoad('loaded'),
+      () => setLoad('failed'),
     );
   }
 
@@ -96,7 +92,6 @@ function SupportTicketChat({ uid, sent, account }: { uid: string; sent: boolean;
     // New messages are asked for only while this chat is open.
     setSync(true);
     return () => {
-      attempt.current += 1;
       setSync(false);
       pageStep?.name(undefined);
       ticketSeen(account);

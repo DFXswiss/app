@@ -7,18 +7,21 @@
  * e-mail address of its DFX account, sends a ticket with a file, the support answers through its real staff screen
  * (`/support/dashboard/issue/:id`, as support-dashboard.spec.ts does), the visitor answers in the chat and finds the
  * ticket in the list. Further cases: a second message of the same kind joins the ticket (the DFX API adds it there), a
- * reload of the chat gives way to the list (the chosen ticket lives only in the memory of the page), and a password
- * wallet (a passkey without PRF) opens the same support. Every outcome is checked in Postgres as well.
+ * reload of the chat gives way to the list (the chosen ticket lives only in the memory of the page), a first address
+ * that belongs to another account (the merge mail, its confirmation on the real merge page, I have confirmed with the
+ * wallet's new sign-in, the ticket on the other account), and a password wallet (a passkey without PRF) opens the same
+ * support. Every outcome is checked in Postgres as well.
  *
- * Planted starting state: none; the wallet, its DFX account and its tickets come from the visitor's own actions. The
- * staff session is the harness's Support login (loginAs). The mail the DFX API sends when the support answers is not
- * checked (docs/test-architecture.md, reality declaration).
+ * Planted starting state: the other account of the merge case (createUser with its address, the way auth.spec.ts sets
+ * up a merge); everything else comes from the visitor's own actions. The staff session is the harness's Support login
+ * (loginAs). The mails the DFX API sends (the support's answer, the merge mail) are not read: the merge link is taken
+ * from its row in account_merge (docs/test-architecture.md, reality declaration).
  */
 
 import type { Page } from '@playwright/test';
 import { expect, openScreen, queryOne, test, testEmail, trackRow, waitForRow } from './fixtures';
 import { loginAs } from './fixtures/auth';
-import { cleanupCreatedData } from './fixtures/factories';
+import { cleanupCreatedData, createUser } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
 import {
   installPrfAuthenticator,
@@ -217,6 +220,8 @@ test.describe('Passkey wallet support', () => {
       .getByRole('button', { name: /Create ticket/ })
       .click();
     const kyc = walletPage(page, 'Create ticket');
+    // The list is loaded once the note shows for the kind of the existing ticket; only then does its absence count.
+    await expect(kyc.getByText(/You already have a ticket about this/)).toBeVisible({ timeout: 30_000 });
     await kyc.getByRole('radio', { name: /KYC issue/ }).click();
     await expect(kyc.getByText(/You already have a ticket about this/)).toHaveCount(0);
     const third = `E2E kyc ${Date.now()}`;
@@ -232,6 +237,68 @@ test.describe('Passkey wallet support', () => {
     await expect(walletPage(page, 'Support').getByRole('button', { name: /KYC issue/ })).toBeVisible({
       timeout: 60_000,
     });
+  });
+
+  // The first address belongs to another DFX account already: the DFX API sends the merge mail, the visitor confirms it
+  // on the real merge page, presses I have confirmed, the wallet signs in again with its login address (the address
+  // now belongs to the other account) and the form follows; the ticket is that account's.
+  test('the first e-mail address of another account: the merge mail, I have confirmed, the form', async ({ page }) => {
+    test.setTimeout(300_000);
+    const mail = testEmail('wallet-support-merge');
+    const master = await createUser({ tag: 'wallet-support-master', mail, language: 'EN' });
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E support merge');
+    await openSupport(page);
+    const { userDataId: walletAccountId } = await walletAccount(page);
+    await walletPage(page, 'Support')
+      .getByRole('button', { name: /Create ticket/ })
+      .click();
+    const mailStep = walletPage(page, 'E-mail address');
+    await mailStep.getByRole('textbox', { name: 'E-mail address' }).fill(mail);
+    await mailStep.getByRole('button', { name: 'Next' }).click();
+    await mailStep.getByRole('button', { name: 'Confirm' }).click();
+    const merge = walletPage(page, 'Confirm e-mail');
+    await expect(merge.getByRole('button', { name: 'I have confirmed' })).toBeVisible({ timeout: 30_000 });
+    const request = await waitForRow<{ id: number; code: string }>(
+      `SELECT id, code FROM account_merge WHERE "masterId" = $1 AND "slaveId" = $2 ORDER BY id DESC LIMIT 1`,
+      [master.userDataId, walletAccountId],
+      20000,
+    );
+    trackRow('account_merge', request.id);
+
+    // Before the confirmation: I have confirmed says that the address is not confirmed yet, and the step stays.
+    await merge.getByRole('button', { name: 'I have confirmed' }).click();
+    await expect(walletPage(page, 'Confirm e-mail').getByRole('alert')).toHaveText(
+      'Your e-mail address is not confirmed yet. Please click the link in our e-mail.',
+      { timeout: 60_000 },
+    );
+
+    // The link of the merge mail, opened in another tab: Add wallet address.
+    const link = await page.context().newPage();
+    await link.goto(`/account-merge?otp=${encodeURIComponent(request.code)}`);
+    await link.getByRole('button', { name: 'Add wallet address', exact: true }).click();
+    await expect(link.getByText('Wallet address added', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await link.close();
+    await waitForRow(`SELECT id FROM user_data WHERE id = $1 AND status = 'Merged'`, [walletAccountId], 20000);
+
+    // I have confirmed: the wallet signs in again, reads the account, and the form follows.
+    await walletPage(page, 'Confirm e-mail').getByRole('button', { name: 'I have confirmed' }).click();
+    const form = walletPage(page, 'Create ticket');
+    await expect(form.getByRole('radiogroup', { name: 'Issue type' })).toBeVisible({ timeout: 60_000 });
+    const message = `E2E support after merge ${Date.now()}`;
+    await form.getByRole('textbox', { name: 'Your message' }).fill(message);
+    await form.getByRole('button', { name: 'Send' }).click();
+    await expect(walletPage(page, 'Generic issue').getByText(message)).toBeVisible({ timeout: 30_000 });
+    // The ticket belongs to the account the address was added to.
+    const issue = await waitForRow<{ id: number; userDataId: number }>(
+      `SELECT i.id, i."userDataId" AS "userDataId" FROM support_issue i
+       JOIN support_message m ON m."issueId" = i.id WHERE m.message = $1 LIMIT 1`,
+      [message],
+      20000,
+    );
+    trackRow('support_issue', issue.id);
+    expect(issue.userDataId).toBe(master.userDataId);
   });
 
   test('a password wallet (a passkey without PRF) opens the same support', async ({ page }) => {

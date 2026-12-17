@@ -75,6 +75,12 @@
       "description": "/wallet/support/new, empty form, 320×568: Send visible without scrolling"
     },
     {
+      "id": "support-account-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-account-error",
+      "description": "/wallet/support/new when the account could not be read: the error with Try again (not in the design)"
+    },
+    {
       "id": "support-filled",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-support.spec.ts-passkey-support-filled",
