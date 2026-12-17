@@ -246,6 +246,21 @@ describe('WalletReferral', () => {
     ).toEqual(['Email', 'R:Code', 'Link', 'Expiry date']);
     expect(within(details).getByText('erika@example.com')).toHaveAttribute('title', 'erika@example.com');
     expect(within(details).getByText(formatSwissDate(INVITATIONS[0].expirationDate))).toBeInTheDocument();
+    // The link is shortened once, before its code: the code at its end always shows, the whole link is its title.
+    const link = invitationLink('000-000');
+    const [codeValue, linkValue] = within(details).getAllByRole('definition').slice(1, 3);
+    const linkText = linkValue.firstElementChild as HTMLElement;
+    expect(linkText).toHaveAttribute('title', link);
+    expect(linkText.textContent).toBe(link);
+    const [head, tail] = Array.from(linkText.children);
+    expect(head).toHaveClass('truncate', 'w-0', 'flex-1');
+    expect(tail).toHaveTextContent(/^000-000$/);
+    expect(tail).toHaveClass('shrink-0', 'whitespace-nowrap');
+    // The copy control sits in the value, so both move below the label together where they do not fit beside it.
+    expect(within(linkValue).getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+    // The code is never shortened either.
+    expect((codeValue.firstElementChild as HTMLElement).lastElementChild).toHaveTextContent(/^000-000$/);
+    expect(within(codeValue).getByRole('button', { name: 'R:Copy code' })).toBeInTheDocument();
     await click(within(details).getByRole('button', { name: 'R:Copy code' }));
     expect(writeText).toHaveBeenLastCalledWith('000-000');
     await click(within(details).getByRole('button', { name: 'Copy link' }));
@@ -354,7 +369,10 @@ describe('WalletReferral', () => {
     mockGetUser.mockResolvedValue(user(30));
     mockGetRef.mockResolvedValue({ ...REFERRAL, code: undefined });
     await renderPage();
-    expect(screen.getByTestId('wallet-referral-not-verified')).toHaveTextContent(`R:${NOT_VERIFIED}`);
+    const hint = screen.getByTestId('wallet-referral-not-verified');
+    expect(hint).toHaveTextContent(`R:${NOT_VERIFIED}`);
+    // A tinted box like the passkey tile of the settings, not loose grey text.
+    expect(hint).toHaveClass('rounded-[16px]', 'bg-dfxBlue-100', 'px-4', 'py-[14px]', 'text-base');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(mockGetRecommendations).not.toHaveBeenCalled();
@@ -448,16 +466,32 @@ describe('WalletReferral', () => {
       ).toEqual(['Close', 'R:Create Invitation']);
       const submit = within(dialog).getByRole('button', { name: 'R:Create Invitation' });
       expect(submit).toBeDisabled();
-      expect(within(dialog).getByLabelText('Name')).toHaveAttribute('placeholder', 'John Doe');
-      expect(within(dialog).getByLabelText('Email')).toHaveAttribute('placeholder', 'example@mail.com');
+      const nameField = within(dialog).getByLabelText('Name');
+      const mailField = within(dialog).getByLabelText('Email');
+      expect(nameField).toHaveAttribute('placeholder', 'John Doe');
+      expect(mailField).toHaveAttribute('placeholder', 'example@mail.com');
+      // The fields of the wallet's other forms: a label of its own (not wrapping the field, so the field keeps the
+      // regular weight), a 52 px field, no spell check, and for the address the e-mail keyboard without capitals.
+      for (const field of [nameField, mailField]) {
+        expect(field.closest('label')).toBeNull();
+        expect(field).toHaveClass('h-[52px]', 'rounded-[12px]', 'px-4', 'text-base', 'font-normal', 'leading-[1.5]');
+        expect(field).toHaveAttribute('spellcheck', 'false');
+        expect(field).not.toHaveAttribute('aria-describedby');
+      }
+      expect(mailField).toHaveAttribute('type', 'email');
+      expect(mailField).toHaveAttribute('inputmode', 'email');
+      expect(mailField).toHaveAttribute('autocapitalize', 'none');
+      expect(nameField).not.toHaveAttribute('inputmode');
 
       await type('Name', '');
       expect(within(sheet()).getByRole('alert')).toHaveTextContent(/^error:/);
       expect(within(sheet()).getByLabelText('Name')).toHaveAttribute('aria-invalid', 'true');
+      expect(within(sheet()).getByLabelText('Name')).toHaveAccessibleDescription(/^error:/);
       await type('Name', 'Erika Example');
       await type('Email', 'not-an-address');
       expect(within(sheet()).getByRole('alert')).toHaveTextContent(/^error:/);
       expect(within(sheet()).getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true');
+      expect(within(sheet()).getByLabelText('Email')).toHaveAccessibleDescription(/^error:/);
       expect(within(sheet()).getByRole('button', { name: 'R:Create Invitation' })).toBeDisabled();
       await type('Email', 'erika@example.com');
       expect(within(sheet()).queryByRole('alert')).not.toBeInTheDocument();

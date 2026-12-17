@@ -1,13 +1,12 @@
 import { Referral, Utils, useUser } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
 import { useSettingsContext } from '../../contexts/settings.context';
-import { useWindowContext } from '../../contexts/window.context';
 import { CreateRecommendation, Recommendation, RecommendationStatus } from '../../dto/recommendation.dto';
 import { recommendationRules, useRecommendationList } from '../../hooks/recommendation-list.hook';
 import { invitationLink, referralLink } from '../../util/referral-link';
-import { blankedAddress, formatSwissDate } from '../../util/utils';
+import { formatSwissDate } from '../../util/utils';
 import { COPY_FAILED, COPY_FEEDBACK_MS, writeClipboard } from './wallet/passkey-copy';
 import PasskeySheet from './wallet/passkey-sheet';
 import { WalletReferralSkeleton } from './wallet-referral-skeleton';
@@ -58,8 +57,52 @@ const primary =
   'min-h-[52px] w-full rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800';
 const requestButton =
   'grid min-h-11 place-items-center rounded-[12px] px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800 disabled:opacity-60';
+// The fields of the sheet look like the wallet's other fields (PasskeyPasswordField of passkey-password.tsx): a label of
+// its own, 8 px above a 52 px input in regular weight, and the error under the input, linked to it.
 const field =
-  'mt-1 w-full rounded-[12px] border bg-white px-3 py-2 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
+  'h-[52px] w-full rounded-[12px] border bg-white px-4 text-base font-normal leading-[1.5] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800';
+
+function InviteField({
+  id,
+  label,
+  placeholder,
+  error,
+  input,
+  type = 'text',
+}: {
+  id: string;
+  label: string;
+  placeholder: string;
+  error?: string;
+  input: UseFormRegisterReturn;
+  type?: 'text' | 'email';
+}): JSX.Element {
+  return (
+    <div className="mt-4 grid gap-2 text-left">
+      <label htmlFor={id} className="text-sm font-semibold leading-[1.43] text-dfxBlue-800">
+        {label}
+      </label>
+      <input
+        id={id}
+        type={type}
+        inputMode={type === 'email' ? 'email' : undefined}
+        autoCapitalize={type === 'email' ? 'none' : undefined}
+        autoComplete="off"
+        spellCheck={false}
+        placeholder={placeholder}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        className={`${field} ${error ? 'border-dfxRedBlue-400' : 'border-dfxGray-500 focus-visible:border-dfxBlue-800'}`}
+        {...input}
+      />
+      {error && (
+        <p id={`${id}-error`} role="alert" className="text-sm leading-[1.43] text-dfxRedBlue-400">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
 
 type PageState =
   { status: 'loading' } | { status: 'failed' } | { status: 'loaded'; referral?: Referral; level50: boolean };
@@ -151,21 +194,43 @@ function Details({ id, children }: { id: string; children: ReactNode }): JSX.Ele
   );
 }
 
-function Detail({ label, value, copy }: { label: string; value: string; copy?: ReactNode }): JSX.Element {
+// `keepFrom`: the position from which the end of the value always shows whole (a code, or the code at the end of an
+// invitation link); only the part before it is shortened, so the value is shortened once, in the middle, never at its
+// end. Its copy control stays beside it: where both do not fit beside the label (a narrow phone), they move below the
+// label together instead of covering it. A value without `keepFrom` is shortened at its end, as the draft has it.
+function Detail({
+  label,
+  value,
+  copy,
+  keepFrom,
+}: {
+  label: string;
+  value: string;
+  copy?: ReactNode;
+  keepFrom?: number;
+}): JSX.Element {
   return (
-    <div className="flex min-h-11 items-center gap-3 border-dfxGray-400 py-1 text-sm leading-[1.43] [&+div]:border-t">
+    <div className="flex min-h-11 flex-wrap items-center gap-x-3 border-dfxGray-400 py-1 text-sm leading-[1.43] [&+div]:border-t">
       <dt className="shrink-0">{label}</dt>
-      <dd className="min-w-0 flex-1 truncate text-right font-semibold" title={value}>
-        {value}
-      </dd>
-      {copy}
+      {keepFrom !== undefined ? (
+        <dd className="flex flex-1 items-center justify-end gap-3 font-semibold">
+          <span className="flex min-w-0 flex-1 justify-end" title={value}>
+            <span className="w-0 flex-1 truncate text-right">{value.slice(0, keepFrom)}</span>
+            <span className="shrink-0 whitespace-nowrap">{value.slice(keepFrom)}</span>
+          </span>
+          {copy}
+        </dd>
+      ) : (
+        <dd className="min-w-0 flex-1 truncate text-right font-semibold" title={value}>
+          {value}
+        </dd>
+      )}
     </div>
   );
 }
 
 export default function WalletReferral(): JSX.Element {
   const { translate, translateError } = useSettingsContext();
-  const { width } = useWindowContext();
   const { getUser, getRef } = useUser();
   const list = useRecommendationList();
   const idBase = useId();
@@ -256,7 +321,10 @@ export default function WalletReferral(): JSX.Element {
   if (!code && !level50) {
     return (
       <div className="px-4">
-        <p className="mt-3 text-base leading-[1.5] text-dfxGray-800" data-testid="wallet-referral-not-verified">
+        <p
+          className="mt-3 rounded-[16px] bg-dfxBlue-100 px-4 py-[14px] text-base leading-[1.5] text-dfxBlue-800"
+          data-testid="wallet-referral-not-verified"
+        >
           {r(NOT_VERIFIED)}
         </p>
       </div>
@@ -368,11 +436,13 @@ export default function WalletReferral(): JSX.Element {
                               <Detail
                                 label={r('Code')}
                                 value={codeLink.code}
+                                keepFrom={0}
                                 copy={<CopyControl value={codeLink.code} label={r('Copy code')} />}
                               />
                               <Detail
                                 label={translate('screens/payment', 'Link')}
-                                value={blankedAddress(codeLink.link, { width })}
+                                value={codeLink.link}
+                                keepFrom={codeLink.link.lastIndexOf('=') + 1}
                                 copy={<CopyControl value={codeLink.link} label={t('Copy link')} />}
                               />
                             </>
@@ -402,37 +472,21 @@ export default function WalletReferral(): JSX.Element {
         <PasskeySheet title={r('Create Invitation')} onClose={closeInvite} busy={list.creating}>
           <form noValidate onSubmit={handleSubmit(submitInvite)}>
             <p className="text-base leading-[1.5] text-dfxGray-800">{r('Who would you like to invite?')}</p>
-            <label className="mt-4 block text-sm font-semibold">
-              {t('Name')}
-              <input
-                className={`${field} ${errors.recommendedAlias ? 'border-dfxRedBlue-400' : 'border-dfxGray-500'}`}
-                autoComplete="off"
-                placeholder={translate('screens/kyc', 'John Doe')}
-                aria-invalid={errors.recommendedAlias ? true : undefined}
-                {...register('recommendedAlias', rules.recommendedAlias)}
-              />
-            </label>
-            {errors.recommendedAlias?.message && (
-              <p role="alert" className="mt-1 text-sm text-dfxRedBlue-400">
-                {translateError(errors.recommendedAlias.message)}
-              </p>
-            )}
-            <label className="mt-4 block text-sm font-semibold">
-              {t('Email')}
-              <input
-                type="email"
-                className={`${field} ${errors.recommendedMail ? 'border-dfxRedBlue-400' : 'border-dfxGray-500'}`}
-                autoComplete="off"
-                placeholder={translate('screens/kyc', 'example@mail.com')}
-                aria-invalid={errors.recommendedMail ? true : undefined}
-                {...register('recommendedMail', rules.recommendedMail)}
-              />
-            </label>
-            {errors.recommendedMail?.message && (
-              <p role="alert" className="mt-1 text-sm text-dfxRedBlue-400">
-                {translateError(errors.recommendedMail.message)}
-              </p>
-            )}
+            <InviteField
+              id={`${idBase}-name`}
+              label={t('Name')}
+              placeholder={translate('screens/kyc', 'John Doe')}
+              error={errors.recommendedAlias?.message && translateError(errors.recommendedAlias.message)}
+              input={register('recommendedAlias', rules.recommendedAlias)}
+            />
+            <InviteField
+              id={`${idBase}-mail`}
+              type="email"
+              label={t('Email')}
+              placeholder={translate('screens/kyc', 'example@mail.com')}
+              error={errors.recommendedMail?.message && translateError(errors.recommendedMail.message)}
+              input={register('recommendedMail', rules.recommendedMail)}
+            />
             {createError && (
               <p
                 role="alert"
