@@ -715,11 +715,16 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `walletKycReturn` of `passkey-wallet-routes.ts`; only the names of the wallet pages count, anything else returns to
   `/wallet`); Back and the completion of the last open step return there, and the contact step sends this page as the
   return page of the merge confirmation mail. Inside the page nothing leads into the main app: see
-  [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own). When it is off, `/wallet/kyc` answers like
+  [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own). The DFX API asks for a strict two-factor
+  authentication before it continues past the identification (the financial data); the wallet has no two-factor page,
+  so the page shows a hint there and the verification cannot go on inside the wallet until the wallet gets one (an
+  open decision of the owner). Back inside a step, the mail hint or the consent returns to the overview of the page,
+  as on `/kyc`, and only then leaves it. When it is off, `/wallet/kyc` answers like
   an unknown path (`featureRoute` in `App.tsx`). No wallet page links it yet; the hint "Identity needed" of the wallet's
   buy and sell pages gets its button in their own pull requests. `src/__tests__/kyc-screen-wallet.test.tsx`,
   `src/__tests__/passkey-desk.test.tsx` ("the KYC page"), `src/__tests__/wallet-kyc.test.tsx` and
-  `src/__tests__/passkey-wallet-routes.test.ts` test the page, `src/__tests__/app-routes.test.tsx` the route, and
+  `src/__tests__/passkey-wallet-routes.test.ts` test the page, `src/__tests__/app-routes.test.tsx` the route in both
+  positions of the switch, and
   `e2e-stack/specs/passkey-kyc.spec.ts` runs it for a PRF and a password account.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging

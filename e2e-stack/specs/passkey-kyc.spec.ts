@@ -20,22 +20,30 @@
  *   DFX session, the wallet signs in again with its own address, which now belongs to the verified account, the page
  *   shows that account's completed status, and Continue returns to the buy page — nothing leads into the main app.
  *
- * Follows the switches it depends on (recorded on the case): `walletKyc` (off: the route answers like an unknown path,
- * and the case ends), and for the password account the password wallet on both sides of the loc build
- * (passwordWalletOn with target `loc`).
+ * - after the identification the API asks for a strict two-factor log before it starts the financial data: the page
+ *   shows its hint in place, starts no step and leads nowhere into the main app (no /2fa);
+ * - with that log, the financial data as the last open step: its change notice names the support page as text only,
+ *   Back inside the step returns to the overview of the page, the API completes the step, and the page returns by
+ *   itself to /wallet/buy without the return parameter.
+ *
+ * Follows the switches it depends on (recorded on the case): `walletKyc`, which the harness builds on (its position off
+ * is proven by app-routes.test.tsx, "wallet KYC route"), and for the password account the password wallet on both
+ * sides of the loc build (passwordWalletOn with target `loc`).
  *
  * What the tests plant: the verified account the mail belongs to (createUser, KYC level 50, with personal data), as
- * the merge cases of sell-swap.spec.ts do; nothing in wallet-api. The mail is a generated placeholder address
- * (testEmail); the harness sends no mail out, the case reads the stored notification.
+ * the merge cases of sell-swap.spec.ts do; for the steps after the identification, on the wallet's own DFX account,
+ * a mail, complete personal data, KYC level 30, a trade approval and completed contact, personal, nationality and
+ * identification steps, as kyc-continue-race.spec.ts plants them, a strict two-factor log for the IPs the API may see
+ * the browser by, and every answer of the financial data but the change notice (through the API's step URL); nothing in
+ * wallet-api. The mail is a generated placeholder address (testEmail); the harness sends no mail out, the case reads the
+ * stored notification.
  *
  * Not covered here:
- * - the identification (Sumsub or IDnow) and every step after the contact step: the providers are not reachable from
- *   the harness (docs/test-architecture.md, reality declaration); kyc-screen-wallet.test.tsx covers what the wallet
- *   page changes in them (no link into the main app);
+ * - the identification itself (Sumsub or IDnow) inside the page: its row is planted as completed;
  * - the return of the mail link itself into a signed-in wallet tab: the link opens /account-merge, whose "My account"
  *   continues to the return page only with an access token of the signed-in browser; the wallet then asks for the
  *   passkey of a new opening, which the virtual authenticator of another tab does not hold;
- * - the two-factor step: no customer account of the harness is asked for it on the KYC path.
+ * - a two-factor setup inside the wallet: the wallet has none, so a real wallet user stops at the hint of that step.
  */
 
 import { lookup } from 'node:dns/promises';
