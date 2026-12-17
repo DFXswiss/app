@@ -614,6 +614,7 @@ test.describe('Buy Process - UI Flow', () => {
             cardSellable: false,
             instantBuyable: false,
             instantSellable: false,
+            personalIbanAvailable: false,
           },
         ],
       });
@@ -733,6 +734,7 @@ test.describe('Buy Process - UI Flow', () => {
             cardSellable: false,
             instantBuyable: false,
             instantSellable: false,
+            personalIbanAvailable: false,
           },
         ],
       });
@@ -917,6 +919,7 @@ test.describe('Buy Process - UI Flow', () => {
             cardSellable: false,
             instantBuyable: false,
             instantSellable: false,
+            personalIbanAvailable: false,
           },
         ],
       });

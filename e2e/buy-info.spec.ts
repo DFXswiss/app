@@ -259,6 +259,7 @@ test.describe('Buy Info - UI Flow', () => {
             cardSellable: false,
             instantBuyable: false,
             instantSellable: false,
+            personalIbanAvailable: false,
           },
         ],
       });

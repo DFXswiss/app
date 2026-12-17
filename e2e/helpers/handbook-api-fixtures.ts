@@ -300,7 +300,9 @@ export function quoteFixture(
     const price = assetPrice(asset);
     const displayedRate = asset.name === 'ETH' ? 2880 : roundAmount(price * 0.993, 2);
     const minVolume = asset.name === 'BTC' ? 0.0001 : 0.01;
-    const feesTarget = fixedStandaloneQuote ? FIAT_FEES : scaledFees(FIAT_FEES, amount * displayedRate, 2);
+    const feesTarget = fixedStandaloneQuote
+      ? FIAT_FEES
+      : scaledFees(FIAT_FEES, amount * displayedRate, 2);
     const fees = fixedStandaloneQuote
       ? CRYPTO_FEES
       : {
@@ -313,7 +315,9 @@ export function quoteFixture(
               ? undefined
               : roundAmount(feesTarget.platform / displayedRate, assetDecimals(asset)),
           bank:
-            feesTarget.bank == null ? undefined : roundAmount(feesTarget.bank / displayedRate, assetDecimals(asset)),
+            feesTarget.bank == null
+              ? undefined
+              : roundAmount(feesTarget.bank / displayedRate, assetDecimals(asset)),
           bankFixed:
             feesTarget.bankFixed == null
               ? undefined
@@ -366,9 +370,13 @@ export function quoteFixture(
   const targetPrice = assetPrice(targetAsset);
   const minVolume = 0.01;
   const fixedRate =
-    sourceAsset.name === 'ETH' && targetAsset.name === 'USDC' ? 0.000346740638 : targetPrice / (sourcePrice * 0.9945);
+    sourceAsset.name === 'ETH' && targetAsset.name === 'USDC'
+      ? 0.000346740638
+      : targetPrice / (sourcePrice * 0.9945);
   const rate = fixedStandaloneQuote ? fixedRate : roundAmount(fixedRate, assetDecimals(sourceAsset));
-  const fees = fixedStandaloneQuote ? CRYPTO_FEES : scaledFees(CRYPTO_FEES, amount, assetDecimals(sourceAsset));
+  const fees = fixedStandaloneQuote
+    ? CRYPTO_FEES
+    : scaledFees(CRYPTO_FEES, amount, assetDecimals(sourceAsset));
   const estimatedAmount = roundAmount((amount - fees.total) / rate, assetDecimals(targetAsset));
   return {
     id: 731,
@@ -409,7 +417,10 @@ function bankAccount(iban: string): Record<string, unknown> {
   };
 }
 
-function transactionRow(kind: 'unassigned' | 'failed', pending: boolean): Record<string, unknown> {
+function transactionRow(
+  kind: 'unassigned' | 'failed',
+  pending: boolean,
+): Record<string, unknown> {
   const failed = kind === 'failed';
   return {
     id: failed ? 8102 : 8101,
