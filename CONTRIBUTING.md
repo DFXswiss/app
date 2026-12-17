@@ -2245,6 +2245,26 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
   field parses back to the same value. A field shared by several screens is tested on each (#1692,
   #1697).
 
+## Every page and every API call within 100 ms
+
+Rule of the owner, verbatim: "die 100 ms regel will ich auch für app.dfx.swiss" and "Ich will keine RUnner Schwankungs
+ausreden, ich will eine top performante api". The decision record is `docs/100-ms-rule.md` (a path, not a link, for
+the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
+
+- **Every API call within 100 ms.** No request this app sends to `api.dfx.swiss` takes longer than 100 ms at the
+  server that answers it, for every single request: from the request line and headers received to the last byte of
+  the answer handed to the transport, every wait inside the server included. One request over 100 ms breaks the rule;
+  a percentile is never the bound.
+- **Every page within 100 ms.** A signed-in visitor who opens a page inside the app sees its content within 100 ms of
+  the navigation, measured in the full-stack harness. Every request a page waits for answers within 50 ms at its
+  server, the requests a page waits for run side by side, and the code a page needs is requested beside its data.
+- **A violation is a product defect.** It is repaired in a pull request of its own with the figures before and after,
+  never explained with the noise of a test machine and never answered with a higher bound. Work that needs longer is
+  rebuilt (an index, a figure kept up to date, a result prepared in the background, accept and return, a call to
+  another system moved into a job); only the owner exempts a call.
+- **Every review checks it.** A pull request that adds or changes a page or an API call the app makes shows that it
+  holds the rule.
+
 ## Testing
 
 ### Real tests
