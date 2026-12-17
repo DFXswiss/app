@@ -436,7 +436,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual.yml': '369c1f3f6dd42203065f5ba0adb3feda309839e7860345d5287662225a5ce7be',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': 'a3d1a7a55b42e23f8e534801a10471bdd49459e1a52c45ffb701d5a482d7abb2',
-  'release-gate-main.yml': '8124642acb408a3344dab45adb42d94c1dd7ad3381ba1ea36cd0d430afe0c3f8',
+  'release-gate-main.yml': '45cb3d185a4c07374780f6bbe81af979335cbc70f34cb5614a28c975153534d0',
 };
 export const normaliseFile = (text) =>
   `${String(text)
