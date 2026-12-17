@@ -103,6 +103,11 @@ test.describe('wallet trade pages: the DFX API trades nothing on the wallet chai
   test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
   test('the sell page says selling is not available instead of an empty form', async ({ page }) => {
+    // The app's sell form in the page, as a build with the switch walletSellFlow off shows it (the wallet's own sale
+    // says the same in wallet-sell-flow.spec.ts).
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxWalletSellFlowOff?: boolean }).__dfxWalletSellFlowOff = true;
+    });
     const unexpected = await openTradePage(page, '/wallet/sell', 'sellable');
     const sell = page.getByRole('region', { name: 'Sell' });
     const notice = sell.getByTestId('wallet-trade-unavailable');

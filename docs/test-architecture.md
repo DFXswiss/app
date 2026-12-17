@@ -2324,6 +2324,22 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   screens look; it does not prove a quote, a fee or bank details of the real API, nor that the confirmation sets the
   order to waiting for the payment. The real test is the buy case of `e2e-stack/specs/passkey-wallet.spec.ts`, which
   quotes and confirms against the real API; no real bank transfer is part of either.
+- **The wallet sell flow visuals answer the DFX API and wallet-api themselves.** `e2e/wallet-sell-flow.spec.ts` opens
+  the fixture wallet of `e2e/helpers/passkey-wallet.ts` and answers the DFX API of `/wallet/sell` with the synthetic
+  fixtures of `e2e/helpers/wallet-sell-fixtures.ts`: the DFX sign-in as above, `GET /v2/user` (KYC level 50, or 10 for
+  the verification case), one BitcoinRegtest BTC (or none), `GET /v1/fiat`, `GET /v1/bankAccount` with two accounts of
+  placeholder IBANs of zeros (or none, or a `503`), `PUT /v1/bankAccount/:id`, `/v1/sell/address-check`,
+  `PUT /v1/sell/paymentInfos` with a quote whose deposit is the fixture wallet's payment destination (or `AmountTooLow`,
+  `KycRequired`, a `400`, a `401`, a `503`, or no answer at all) and `POST /v1/log/clientError`; any other call outside
+  `/v1/wallet/` gets `404`. wallet-api is the fixture wallet's: it prepares a payment of 0.0005 BTC the device verifies,
+  confirms it with the desk passkey and accepts its submit (or refuses it, or lets it wait), and after the submit its
+  account answer names the payment as broadcast. A green run proves that every step and state of the flow fits the
+  fourteen sizes of the spec (a phone held across lower than 320px may let the content area scroll, nothing is cut
+  off), that the open account menu lies inside the window, and how the screens look; it does not prove a quote, a fee,
+  a bank account or a payment of the real API and wallet-api, nor that DFX books the sale. The real tests are the sell
+  cases of `e2e-stack/specs/passkey-wallet.spec.ts` and `e2e-stack/specs/passkey-transaction-confirmation.spec.ts`,
+  which quote against the real API and pay the quoted deposit address from a real regtest wallet; no real bank payout is
+  part of either.
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,

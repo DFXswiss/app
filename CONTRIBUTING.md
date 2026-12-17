@@ -285,14 +285,17 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-four runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+five runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
 outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
 gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them; and
 `window.__dfxWalletPasskeyOnOpenOff` (`passkeyOnOpen` in `src/components/home/wallet/passkey-opening.ts`) switches
-`walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off.
+`walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off;
+and `window.__dfxWalletSellFlowOff` (`walletSellFlowOn` in `src/components/home/wallet-sell/wallet-sell-switch.ts`)
+switches `walletSellFlow` off under the same condition, so the visual gate and a full-stack case run `/wallet/sell` as a
+build with the switch off.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
@@ -431,6 +434,21 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   and its exact price), the estimate of `buyPriceEstimate` (`PUT /v1/buy/quote`) and the confirmation
   (`PUT /v1/buy/paymentInfos/:id/confirm`). `src/__tests__/wallet-trade.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
+- `walletSellFlow` (only together with `walletTradePages`): when it is on, `/wallet/sell` shows the wallet's own bank
+  sale (`src/components/home/wallet-sell/`) in two steps and a confirmation: the amount with the payout account, the
+  currency and the exchange rate, whose details open in place, then the review of the sale, then the confirmation,
+  whose title is the payment's state at wallet-api. The page fills the screen and never scrolls (`FitScreen` of
+  `src/components/home/wallet-trade-kit/` with its compact step, checked on fourteen sizes by
+  `e2e/wallet-sell-flow.spec.ts`; only a phone held across lower than 320px lets the content area scroll). When it is
+  off, `/wallet/sell` frames the app's sell form as before. Both positions run the same logic
+  (`src/hooks/sell-shared.hook.ts`: the lists, the quote with its exact price, the balance check and the payment from
+  the wallet) and neither has a route or a backend request of its own: both ask the DFX API's sell quote
+  (`PUT /v1/sell/paymentInfos` and its exact price), the account's bank accounts, and pay through wallet-api.
+  `window.__dfxWalletSellFlowOff` switches it off at runtime, never on (`walletSellFlowOn` in
+  `src/components/home/wallet-sell/wallet-sell-switch.ts`), read only in a development build and in a build of the test
+  switch set, so the visual gate and the full-stack harness run `/wallet/sell` with the switch off as well.
+  `src/__tests__/wallet-trade.test.tsx`, `src/__tests__/passkey-desk.test.tsx` and
+  `src/__tests__/wallet-sell-texts.test.ts` test both positions.
 - `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
@@ -1997,6 +2015,12 @@ With the switch `walletBuyFlow` on, `/wallet/buy` shows the wallet's own bank pu
 exceptions, the same actions of a quote error (`useQuoteErrorActions` of `src/components/quote-error-hint.tsx`: the
 KYC steps, `/profile` for missing user data and the support issue of a limit request); an expired DFX login leads back
 into the wallet, which signs in again, instead of `/login`.
+With the switch `walletSellFlow` on, `/wallet/sell` shows the wallet's own bank sale instead
+(`src/components/home/wallet-sell/`, also outside the wallet folder). It has no exit into the main app at all (owner
+decision of 2026-12-17): the KYC path, missing personal data and a limit show a notice without a button, and the
+button of the step stays off; an expired DFX login leads back into the wallet; "Add bank account" opens the dialog of
+the page with the IBAN form (`AddBankAccount` with `withoutExits`), whose refusals of a multi-account IBAN and of an
+account without a wallet name their cause without the link to the support issue or `/connect`.
 
 ## Password wallets are equal to PRF wallets
 
