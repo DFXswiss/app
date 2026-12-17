@@ -16,9 +16,11 @@ import { WalletReferralSkeleton } from './wallet-referral-skeleton';
 // walletReferral). It is the referral and recommendation system of the account page (/account), with the same fields,
 // words, links and requests, in the design of the wallet. It runs on the DFX API, so it lives outside the wallet folder:
 // connect-wrapper.tsx hands it to the wallet, which shows it only over the wallet's own DFX session (WalletReferralSlot).
-// It keeps nothing on the device. The DFX API decides every rule (who may invite, whom); the page shows its answer.
+// It keeps nothing on the device. The DFX API decides who may invite whom and answers a refusal; the page shows it.
 
-// The minimum KYC level of the recommendations, as on the account page.
+// The minimum KYC level of the recommendations, copied from the account page (account.screen.tsx, isKycLevel50), which
+// shows the recommendations only from this level: a declared deviation of "Where the logic lives" (pull request #2181).
+// It goes once the DFX API says itself whether the account may invite (for example a field of GET /v1/user/ref).
 const RECOMMENDATION_KYC_LEVEL = 50;
 
 export const NOT_VERIFIED = 'Invitations and your referral link are available once your account is verified.';

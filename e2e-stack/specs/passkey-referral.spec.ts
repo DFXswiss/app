@@ -5,19 +5,23 @@
  * Owns the route /wallet/referral (registry/auth-account.ts).
  *
  * What the tests plant: the starting state of the wallet's own DFX account after its first sign-in, and nothing of the
- * outcome. A verified recommender is KYC level 50 with a trade approval, trade volume and a ref code, written into
- * user_data and "user" as fixtures/invitation.ts writes a referrer (no public route sets them). A pending request is
+ * outcome. First a verified account (KYC level 50 and a ref code), then a recommender (with a trade approval and trade
+ * volume), written into user_data and "user" as fixtures/invitation.ts writes a referrer (no public route sets them).
+ * A pending request is
  * made the way a customer makes it: another account's KYC step Recommendation receives the wallet's ref code through
  * PUT /v2/kyc/data/recommendation/:id (the step itself is created by SQL, as in compliance.spec.ts). The visitor's
- * actions (opening the page from the settings, the DFX sign-in, Confirm, Reject, Create Invitation) run through the
- * screen, and their outcome is read on the screen and in the recommendation table.
+ * actions (opening the page from the settings, the DFX sign-in, the stats, copying the referral link and an invitation
+ * code, Confirm, Reject, Create Invitation without and with an e-mail address, and the refusal of an account without
+ * trade approval) run through the screen, and their outcome is read on the screen, in the clipboard, in the DFX API's
+ * answer to the same session and in the recommendation table.
  *
  * Test data: invented names and e-mail addresses under example.com. The ref code of the recommender is generated for
  * this run in the harness database only; it is nobody's code.
  *
  * Not covered here: the switch off (the harness builds with the test switch set, every switch on; Jest covers the
- * position off in app-routes.test.tsx, passkey-desk.test.tsx and passkey-settings-sheet.test.tsx) and the refusals of
- * POST /v1/recommendation other than none (wallet-referral.test.tsx shows each known message).
+ * position off in app-routes.test.tsx, passkey-desk.test.tsx and passkey-settings-sheet.test.tsx), the other refusals
+ * of POST /v1/recommendation (wallet-referral.test.tsx shows each known message) and the page while the DFX API does not
+ * answer (the harness cannot take the API away for one page; Jest and the visual gate show it).
  */
 
 import type { Page } from '@playwright/test';
@@ -27,7 +31,13 @@ import { createKycStep, createUser } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
-import { installPrfAuthenticator, openWallet, registerWallet, walletPage } from './fixtures/passkey-wallet';
+import {
+  installPrfAuthenticator,
+  openWallet,
+  PASSKEY_PAGE_ORIGIN,
+  registerWallet,
+  walletPage,
+} from './fixtures/passkey-wallet';
 import { passwordWalletOn, registerPasswordWallet } from './fixtures/password-wallet';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
@@ -75,8 +85,9 @@ async function ownDfxAccount(page: Page): Promise<{ userDataId: number; userId: 
   return { userDataId: payload.account, userId: payload.user };
 }
 
-// The starting state of a recommender (see the header): KYC 50, trade approval, trade volume and a ref code of this run.
-async function makeRecommender(account: { userDataId: number; userId: number }): Promise<string> {
+// The starting state of a verified account (see the header): KYC 50 and a ref code of this run, without trade approval
+// and trade history yet.
+async function makeVerified(account: { userDataId: number; userId: number }): Promise<string> {
   let ref = '';
   for (let attempt = 0; attempt < 20 && !ref; attempt += 1) {
     const candidate = `${Math.floor(Math.random() * 46656)
@@ -88,12 +99,37 @@ async function makeRecommender(account: { userDataId: number; userId: number }):
   expect(ref, 'a free ref code for this run').not.toBe('');
   await withDb(async (client) => {
     await client.query(`UPDATE "user" SET ref = $1 WHERE id = $2`, [ref, account.userId]);
-    await client.query(
-      `UPDATE user_data SET "kycLevel" = 50, "tradeApprovalDate" = NOW(), "buyVolume" = 1000 WHERE id = $1`,
-      [account.userDataId],
-    );
+    await client.query(`UPDATE user_data SET "kycLevel" = 50 WHERE id = $1`, [account.userDataId]);
   });
   return ref;
+}
+
+// The rest of a recommender's starting state: the trade approval and trade volume.
+async function makeRecommender(account: { userDataId: number }): Promise<void> {
+  await withDb(async (client) => {
+    await client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW(), "buyVolume" = 1000 WHERE id = $1`, [
+      account.userDataId,
+    ]);
+  });
+}
+
+// The referral link of a ref code, as the account page copies it (src/util/referral-link.ts: Urls.referral with code).
+function expectedReferralLink(ref: string): string {
+  const link = new URL('https://dfx.swiss/app/services/');
+  link.search = new URLSearchParams({ code: ref }).toString();
+  return link.href;
+}
+
+async function clipboardText(page: Page): Promise<string> {
+  return page.evaluate(() => navigator.clipboard.readText());
+}
+
+async function recommendationRows(recommenderId: number): Promise<number> {
+  const row = await queryOne<{ n: number }>(
+    `SELECT count(*)::int AS n FROM recommendation WHERE "recommenderId" = $1`,
+    [recommenderId],
+  );
+  return row?.n ?? 0;
 }
 
 // Another customer asks the recommender for a recommendation: the KYC step Recommendation with the recommender's ref
@@ -124,7 +160,8 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
   test('a new wallet sees the hint of an unverified account, then its referral link, requests and invitations', async ({
     page,
   }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(420_000);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: PASSKEY_PAGE_ORIGIN });
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E referral wallet');
@@ -135,10 +172,61 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
     await expect(referral.getByRole('button', { name: 'Create Invitation' })).toHaveCount(0);
     await expect(referral.getByRole('link')).toHaveCount(0);
     const account = await ownDfxAccount(page);
+    const jwt = (await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))) as string;
+    await leaveReferral(page);
+
+    // Verified, but not approved for trading yet: the referral link and its stats show what the DFX API answers this
+    // session, the copied link is the link of the account page, and an invitation is refused with the API's reason.
+    const ref = await makeVerified(account);
+    referral = await openReferral(page);
+    await expect(referral.getByText(ref, { exact: true })).toBeVisible();
+    await referral.getByRole('button', { name: 'Copy referral link' }).click();
+    await expect(referral.getByRole('button', { name: 'Copied' })).toBeVisible();
+    expect(await clipboardText(page)).toBe(expectedReferralLink(ref));
+
+    const answered = await apiGet<{
+      commission: number;
+      volume: number;
+      credit: number;
+      paidCredit: number;
+      userCount: number;
+      activeUserCount: number;
+    }>('user/ref', { jwt });
+    await expect(referral.getByText('Referral commission').locator('..')).toContainText(
+      `${(answered.commission * 100).toFixed(2)}%`,
+    );
+    const stats = referral.getByRole('button', { name: 'Your referral stats' });
+    await stats.click();
+    await expect(stats).toHaveAttribute('aria-expanded', 'true');
+    const statsBox = referral.locator(`[id="${await stats.getAttribute('aria-controls')}"]`);
+    await expect(statsBox.getByRole('term')).toHaveText([
+      'Volume',
+      'Credit',
+      'Paid credit',
+      'User count',
+      'Active user count',
+    ]);
+    const values = await statsBox.getByRole('definition').allTextContents();
+    expect(values.slice(0, 3).every((value) => value.endsWith(' EUR'))).toBe(true);
+    expect(values.slice(3)).toEqual([String(answered.userCount), String(answered.activeUserCount)]);
+
+    const before = await recommendationRows(account.userDataId);
+    await referral.getByRole('button', { name: 'Create Invitation' }).click();
+    let sheet = page.getByRole('dialog', { name: 'Create Invitation' });
+    await sheet.getByLabel('Name').fill('Erika Example');
+    await sheet.getByLabel('Name').blur();
+    await sheet.getByRole('button', { name: 'Create Invitation' }).click();
+    await expect(sheet.getByRole('alert')).toHaveText(
+      'For an invitation, your account must be approved for trading first.',
+      { timeout: 30_000 },
+    );
+    expect(await recommendationRows(account.userDataId)).toBe(before);
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await expect(sheet).toHaveCount(0);
     await leaveReferral(page);
 
     // The account becomes a recommender, and two customers ask it for a recommendation.
-    const ref = await makeRecommender(account);
+    await makeRecommender(account);
     const accepted = await requestRecommendation(ref, 'accept');
     const refused = await requestRecommendation(ref, 'refuse');
 
@@ -170,7 +258,7 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
     // An invitation without an e-mail address: the sheet closes and the new invitation is in the list.
     const name = `Erika Example ${Date.now().toString(36)}`;
     await referral.getByRole('button', { name: 'Create Invitation' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Create Invitation' });
+    sheet = page.getByRole('dialog', { name: 'Create Invitation' });
     await sheet.getByLabel('Name').fill(name);
     await sheet.getByLabel('Name').blur();
     await sheet.getByRole('button', { name: 'Create Invitation' }).click();
@@ -185,12 +273,33 @@ test.describe('Passkey wallet: referral page with the DFX API', () => {
     );
     await row.click();
     await expect(referral.getByText(created.code, { exact: true })).toBeVisible();
+    await referral.getByRole('button', { name: 'Copy code' }).click();
+    await expect(referral.getByRole('button', { name: 'Copied' })).toBeVisible();
+    expect(await clipboardText(page)).toBe(created.code);
 
-    // The page shows what the DFX API answers the same session.
-    const listed = await apiGet<{ id: number }[]>('recommendation', {
-      jwt: (await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))) as string,
-    });
-    expect(listed.length).toBeGreaterThanOrEqual(3);
+    // An invitation with an e-mail address: the DFX API creates and confirms it at once for the new address.
+    const invitedName = `Lea Example ${Date.now().toString(36)}`;
+    const invitedMail = exampleMail('invite');
+    await referral.getByRole('button', { name: 'Create Invitation' }).click();
+    sheet = page.getByRole('dialog', { name: 'Create Invitation' });
+    await sheet.getByLabel('Name').fill(invitedName);
+    await sheet.getByLabel('Email').fill(invitedMail);
+    await sheet.getByLabel('Email').blur();
+    await sheet.getByRole('button', { name: 'Create Invitation' }).click();
+    await expect(sheet).toHaveCount(0, { timeout: 30_000 });
+    await waitForRow(
+      `SELECT id FROM recommendation WHERE "recommenderId" = $1 AND type = 'Invitation' AND method = 'Mail' AND "recommendedMail" = $2`,
+      [account.userDataId, invitedMail],
+      20_000,
+    );
+    const invitedRow = referral.getByRole('button', { name: new RegExp(`^${invitedName}`) });
+    await expect(invitedRow).toBeVisible();
+    await invitedRow.click();
+    await expect(referral.getByText(invitedMail, { exact: true })).toBeVisible();
+
+    // The page shows what the DFX API answers the same session: the two requests and the two invitations.
+    const listed = await apiGet<{ id: number }[]>('recommendation', { jwt });
+    expect(listed.length).toBeGreaterThanOrEqual(4);
   });
 
   test('a password wallet reaches the same page through the same row', async ({ page }) => {

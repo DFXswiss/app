@@ -11,7 +11,7 @@ import { partition } from 'src/util/utils';
 
 // The recommendations of the signed-in DFX account as the account page and the passkey wallet's referral page show them:
 // loaded, split into the pending requests to confirm and the account's own invitations, confirmed, rejected and created.
-// The DFX API decides every rule; this only sends the user's intent and keeps its answer.
+// The DFX API decides who may invite whom; this only sends the user's intent and keeps its answer.
 
 // The checks of the invitation form: a name, and an e-mail address only when one is given.
 export function recommendationRules(): Record<keyof CreateRecommendation, unknown> {

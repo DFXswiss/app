@@ -1272,17 +1272,19 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `TRANSACTIONS_PAUSED` instead of passing on it. A green run does not prove the wallet's balance section (see the
   next entry), a buy or payout the API accepts, the payment of a sale from the passkey wallet, or the paused answer of
   the fiat balance routes.
-- **`e2e-stack/specs/passkey-referral.spec.ts`: the recommender and the request are starting rows.**
+- **`e2e-stack/specs/passkey-referral.spec.ts`: the verified account, the recommender and the request are starting rows.**
   A new passkey wallet is registered through the screen and opens the referral page from its settings, which signs in to
   the DFX API with the wallet's own login; the hint of an unverified account is read on the screen. Then the case writes
-  the starting state of a recommender into the DFX account the wallet signed in to (`kycLevel` 50, `tradeApprovalDate`,
-  `buyVolume` and a ref code generated for the run, as `fixtures/invitation.ts` writes a referrer), creates two customers
-  with the factories, gives each a KYC step Recommendation by SQL and sends the wallet's ref code through the real
-  `PUT /v2/kyc/data/recommendation/:id`. Confirm, Reject and Create Invitation (without an e-mail address) run on the
-  screen, and their outcome is read on the screen and in the `recommendation` table. The password case runs on the build
-  of the password pair and ends at the hint of the unverified account. A green run does not prove how an account reaches
-  KYC level 50, its trade approval or its trade history (they are written), the refusals of `POST /v1/recommendation`
-  (Jest shows each known message), an invitation with an e-mail address and its mail, or the page with the switch
+  into the DFX account the wallet signed in to first `kycLevel` 50 and a ref code generated for the run (the page shows
+  the ref code, the stats of `GET /v1/user/ref` of the same session and copies the referral link; an invitation is
+  refused for the missing trade approval and nothing is stored), then `tradeApprovalDate` and `buyVolume`, as
+  `fixtures/invitation.ts` writes a referrer. It creates two customers with the factories, gives each a KYC step
+  Recommendation by SQL and sends the wallet's ref code through the real `PUT /v2/kyc/data/recommendation/:id`.
+  Confirm, Reject and Create Invitation without and with an e-mail address run on the screen, and their outcome is read
+  on the screen, in the clipboard and in the `recommendation` table. The password case runs on the build of the password
+  pair and ends at the hint of the unverified account. A green run does not prove how an account reaches KYC level 50,
+  its trade approval or its trade history (they are written), the other refusals of `POST /v1/recommendation` (Jest shows
+  each known message), the invitation mail, the page while the DFX API does not answer, or the page with the switch
   `walletReferral` off (the harness builds with every switch on; Jest covers that position).
 - **`e2e-stack/specs/passkey-fiat-balances.spec.ts`: the link case accepts notSynced or the balances; skipped while
   wallet-api does not offer them.**
