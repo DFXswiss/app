@@ -52,35 +52,15 @@
     line-height: 1.35;
   }
 
-  /* On the densest steps and on narrow screens the IBAN shows as country, check digits and its last four characters,
-     beside its label. */
-  .wsf-short {
-    display: none;
+  .wsf-account-iban[data-fit='small'] {
+    font-size: 12px;
   }
 
-  .wtk-fit[data-density='3'] .wsf-long,
-  .wtk-fit[data-compact] .wsf-long {
-    display: none;
-  }
-
-  .wtk-fit[data-density='3'] .wsf-short,
-  .wtk-fit[data-compact] .wsf-short {
-    display: block;
-  }
-
+  /* On the densest steps the row drops its label. Where the row has no room for the whole IBAN, the flow shows it as
+     country, check digits and its last four characters (AccountRow). */
   .wtk-fit[data-density='3'] .wsf-account-key,
   .wtk-fit[data-compact] .wsf-account-key {
     display: none;
-  }
-
-  @media (max-width: 340px) {
-    .wsf-long {
-      display: none;
-    }
-
-    .wsf-short {
-      display: block;
-    }
   }
 
   .wsf-account-change {
@@ -90,10 +70,6 @@
     gap: 2px;
     font-size: 14px;
     font-weight: 600;
-  }
-
-  .wsf-account[aria-expanded='true'] .wtk-chevron {
-    transform: rotate(180deg);
   }
 
   .wsf-menu-label {

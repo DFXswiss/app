@@ -38,7 +38,9 @@ export class TransactionRevertedError extends Error {
     public readonly blockNumber: number,
     public readonly gasUsed?: bigint,
   ) {
-    super(`Transaction ${txHash} was REVERTED in block ${blockNumber}. The transaction was included in the blockchain but the execution failed.`);
+    super(
+      `Transaction ${txHash} was REVERTED in block ${blockNumber}. The transaction was included in the blockchain but the execution failed.`,
+    );
     this.name = 'TransactionRevertedError';
   }
 }
@@ -125,9 +127,7 @@ export async function sendSepoliaETH(
   const amountWei = parseEther(amountInEther);
 
   if (balance < amountWei) {
-    throw new Error(
-      `Insufficient balance: ${formatEther(balance)} ETH, need ${amountInEther} ETH`,
-    );
+    throw new Error(`Insufficient balance: ${formatEther(balance)} ETH, need ${amountInEther} ETH`);
   }
 
   // Send transaction
@@ -140,12 +140,7 @@ export async function sendSepoliaETH(
   console.log(`Transaction sent: ${tx.hash}`);
 
   // Wait for confirmation
-  return await waitForTransactionConfirmation(
-    provider,
-    tx.hash,
-    timeout,
-    requiredConfirmations,
-  );
+  return await waitForTransactionConfirmation(provider, tx.hash, timeout, requiredConfirmations);
 }
 
 /**
@@ -164,10 +159,7 @@ export async function sendSepoliaToken(
   const tokenContract = new Contract(tokenAddress, ERC20_ABI, wallet);
 
   // Get token info
-  const [decimals, symbol] = await Promise.all([
-    tokenContract.decimals(),
-    tokenContract.symbol(),
-  ]);
+  const [decimals, symbol] = await Promise.all([tokenContract.decimals(), tokenContract.symbol()]);
 
   const amountWei = BigInt(parseFloat(amount) * Math.pow(10, Number(decimals)));
 
@@ -188,12 +180,7 @@ export async function sendSepoliaToken(
   console.log(`Transaction sent: ${tx.hash}`);
 
   // Wait for confirmation
-  return await waitForTransactionConfirmation(
-    provider,
-    tx.hash,
-    timeout,
-    requiredConfirmations,
-  );
+  return await waitForTransactionConfirmation(provider, tx.hash, timeout, requiredConfirmations);
 }
 
 /**
@@ -276,12 +263,7 @@ export async function verifyTransactionConfirmed(
   const requiredConfirmations = config?.confirmations ?? DEFAULT_CONFIRMATIONS;
 
   // This will throw TransactionRevertedError or TransactionTimeoutError on failure
-  return await waitForTransactionConfirmation(
-    provider,
-    txHash,
-    timeout,
-    requiredConfirmations,
-  );
+  return await waitForTransactionConfirmation(provider, txHash, timeout, requiredConfirmations);
 }
 
 /**

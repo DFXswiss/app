@@ -85,7 +85,7 @@ jest.mock('../components/home/wallet-sell/wallet-sell-quote.hook', () => ({
   useWalletSellQuote: (...args: unknown[]) => mockQuote(...args),
 }));
 
-import WalletSellFlow from '../components/home/wallet-sell/wallet-sell-flow';
+import WalletSellFlow, { ibanFit, textWidth } from '../components/home/wallet-sell/wallet-sell-flow';
 
 const CHF = { name: 'CHF' };
 const EUR = { name: 'EUR' };
@@ -182,6 +182,78 @@ beforeEach(() => {
   mockLikelyReturn = false;
   mockOpenPasskey = {};
   mockStatus.mockResolvedValue(undefined);
+  // jsdom draws nothing: no text width, so an IBAN shows whole unless a case measures one.
+  mockTextWidth = undefined;
+});
+
+let mockTextWidth: number | undefined;
+const realGetContext = HTMLCanvasElement.prototype.getContext;
+beforeAll(() => {
+  HTMLCanvasElement.prototype.getContext = function getContext() {
+    return mockTextWidth === undefined
+      ? null
+      : ({ font: '', measureText: () => ({ width: mockTextWidth }) } as unknown as CanvasRenderingContext2D);
+  } as typeof realGetContext;
+});
+afterAll(() => {
+  HTMLCanvasElement.prototype.getContext = realGetContext;
+});
+
+describe('the IBAN of the payout row', () => {
+  afterEach(() => {
+    delete (window as unknown as { ResizeObserver?: unknown }).ResizeObserver;
+  });
+
+  it('shows the IBAN short where the row has no room for it, and whole again once it has, watching its width', () => {
+    // Every observer of the screen (the row's and the screen's own fit) hears the change of size.
+    const observers: (() => void)[] = [];
+    const resize = () => observers.forEach((run) => run());
+    const disconnect = jest.fn();
+    (window as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
+      constructor(run: () => void) {
+        observers.push(run);
+      }
+      observe = jest.fn();
+      disconnect = disconnect;
+    };
+    mockTextWidth = 500;
+    const { unmount } = show(quote());
+    const iban = screen.getByTestId('wallet-sell-iban');
+    expect(iban).toHaveTextContent('CH00 … 0001');
+    expect(iban).toHaveAttribute('data-fit', 'short');
+    mockTextWidth = 0;
+    act(() => resize());
+    expect(iban).toHaveTextContent('CH00 0000 0000 0000 0000 1');
+    expect(iban).toHaveAttribute('data-fit', 'full');
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+  });
+
+  it('fits the IBAN whole at its size, whole at the small size, or short, from its width in its own font', () => {
+    const plain = document.createElement('span');
+    const small = document.createElement('span');
+    small.style.fontSize = '12px';
+    // 14px: 140 wide; 12px: 120 wide.
+    expect(ibanFit(140, plain, 140)).toBe('full');
+    expect(ibanFit(140, plain, 130)).toBe('small');
+    expect(ibanFit(120, small, 130)).toBe('small');
+    expect(ibanFit(140, plain, 100)).toBe('short');
+    expect(ibanFit(0, plain, 0)).toBe('full');
+  });
+
+  it('measures a text in the font of its element, and nothing where the browser cannot', () => {
+    const element = document.createElement('span');
+    mockTextWidth = 123;
+    expect(textWidth('CH00', element)).toBe(123);
+    mockTextWidth = undefined;
+    expect(textWidth('CH00', element)).toBe(0);
+  });
+
+  it('measures nothing without an account', () => {
+    mockTextWidth = 500;
+    show(quote({ account: undefined, state: { kind: 'idle' } }));
+    expect(screen.queryByTestId('wallet-sell-iban')).not.toBeInTheDocument();
+  });
 });
 
 describe('WalletSellFlow', () => {

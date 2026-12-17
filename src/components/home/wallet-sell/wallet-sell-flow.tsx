@@ -8,7 +8,7 @@ import {
   Utils,
 } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { SELL_ADDRESS_CHECK_WARNING, useSellAddressCheck } from '../../../hooks/sell-address-check.hook';
 import {
@@ -29,7 +29,7 @@ import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import { cryptoAmount, fiatAmount } from '../wallet-buy/wallet-buy-texts';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { RateDisclosure } from '../wallet-trade-kit/rate-disclosure';
-import { CheckIcon, ChevronDownIcon } from '../wallet-trade-kit/trade-icons';
+import { CheckIcon } from '../wallet-trade-kit/trade-icons';
 import {
   AmountCard,
   CardArrow,
@@ -465,6 +465,24 @@ function AccountRow({
   useMenuDismiss(open, () => setOpen(false), button, anchor);
 
   const iban = account ? (Utils.formatIban(account.iban) ?? account.iban) : undefined;
+  // The IBAN shows whole on one line where the row has room for it, at 14px or else at 12px, and only where even that
+  // does not fit as country, check digits and its last four characters (shortIban): measured with the text's own font
+  // against the row's width, never cut off.
+  const text = useRef<HTMLSpanElement>(null);
+  const [fit, setFit] = useState<IbanFit>('full');
+  const short = fit === 'short';
+  useLayoutEffect(() => {
+    const box = text.current as HTMLSpanElement;
+    const measure = () => {
+      // The row's text: the IBAN, or the request to choose an account, in the same font.
+      const shown = box.querySelector('.wsf-account-iban') as HTMLElement;
+      setFit(iban === undefined ? 'full' : ibanFit(textWidth(iban, shown), shown, box.clientWidth));
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+    observer?.observe(box);
+    return () => observer?.disconnect();
+  }, [iban]);
 
   return (
     <div ref={anchor} className="wtk-anchor" data-testid="wallet-sell-account">
@@ -478,23 +496,17 @@ function AccountRow({
         onClick={() => setOpen((shown) => !shown)}
       >
         <BankIcon />
-        <span className="wsf-account-text">
+        <span ref={text} className="wsf-account-text">
           <span className="wsf-account-key">{s('Payout to')}</span>
           {iban && account ? (
-            <>
-              <span className="wsf-account-iban wsf-long" data-testid="wallet-sell-iban">
-                {iban}
-              </span>
-              <span className="wsf-account-iban wsf-short">{shortIban(account.iban)}</span>
-            </>
+            <span className="wsf-account-iban" data-testid="wallet-sell-iban" data-fit-whole data-fit={fit}>
+              {short ? shortIban(account.iban) : iban}
+            </span>
           ) : (
             <span className="wsf-account-iban">{s('Choose an account')}</span>
           )}
         </span>
-        <span className="wsf-account-change">
-          {translate('general/actions', 'Change')}
-          <ChevronDownIcon />
-        </span>
+        <span className="wsf-account-change">{translate('general/actions', 'Change')}</span>
       </button>
       {open ? (
         <AccountMenu
@@ -814,6 +826,27 @@ function SellDone({
       }
     />
   );
+}
+
+// How the IBAN of the payout row shows: whole at its size, whole at the small size, or short.
+type IbanFit = 'full' | 'small' | 'short';
+const IBAN_PX = 14;
+const IBAN_SMALL_PX = 12;
+
+// The fit of an IBAN of `width` in the font of `shown` (which may be the small size already) for a row of `room`.
+export function ibanFit(width: number, shown: HTMLElement, room: number): IbanFit {
+  const size = parseFloat(window.getComputedStyle(shown).fontSize) || IBAN_PX;
+  const full = (width * IBAN_PX) / size;
+  if (full <= room + 1) return 'full';
+  return (full * IBAN_SMALL_PX) / IBAN_PX <= room + 1 ? 'small' : 'short';
+}
+
+// The width of a text in the font of an element, or 0 where the browser cannot measure it (a text that fits then).
+export function textWidth(value: string, element: HTMLElement): number {
+  const context = document.createElement('canvas').getContext?.('2d');
+  if (!context) return 0;
+  context.font = window.getComputedStyle(element).font;
+  return context.measureText(value).width;
 }
 
 function BankIcon(): JSX.Element {

@@ -37,10 +37,11 @@ export const SELL_ACCOUNTS = [
 ];
 
 // What the quote answers: an offer, the amount below the minimum, a verification first, DFX unreachable, a refusal of
-// DFX, an expired login, or no answer at all; the account without a bank account, or with lists that do not load; and a
-// chain DFX sells nothing on.
+// DFX, or no answer at all; the account without a bank account, or with lists that do not load; and a chain DFX sells
+// nothing on. (A refused login is no state of the page: the app ends the DFX session at a 401 and the wallet shows its
+// login, so wallet-sell-flow.test.tsx covers that notice.)
 export type SellScenario =
-  'ok' | 'min' | 'kyc' | 'dfx' | 'refused' | 'expired' | 'loading' | 'noAccount' | 'listsFailed' | 'unavailable';
+  'ok' | 'min' | 'kyc' | 'dfx' | 'refused' | 'loading' | 'noAccount' | 'listsFailed' | 'unavailable';
 
 function unsignedToken(address: string): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -143,7 +144,7 @@ export async function installSellRoutes(
     }
     if (method === 'GET' && path === '/v2/user') return fulfillJson(route, dfxUser(address, kycLevel));
     if (method === 'GET' && path === '/v1/asset')
-      return fulfillJson(route, scenario === 'unavailable' ? [] : [BTC_REGTEST]);
+      return fulfillJson(route, [{ ...BTC_REGTEST, sellable: scenario !== 'unavailable' }]);
     if (method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
     if (method === 'GET' && path === '/v1/bankAccount') {
       if (scenario === 'listsFailed') return fulfillJson(route, { statusCode: 503, message: 'Unavailable' }, 503);
@@ -162,7 +163,6 @@ export async function installSellRoutes(
       if (scenario === 'loading') return; // never answered: the offer keeps loading
       if (scenario === 'dfx') return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
       if (scenario === 'refused') return fulfillJson(route, { statusCode: 400, message: 'Asset not sellable' }, 400);
-      if (scenario === 'expired') return fulfillJson(route, { statusCode: 401, message: 'Unauthorized' }, 401);
       if (scenario === 'min')
         return fulfillJson(route, sellQuote(amount, currency, { error: 'AmountTooLow', isValid: false }));
       if (scenario === 'kyc')

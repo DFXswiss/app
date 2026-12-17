@@ -69,7 +69,8 @@ export async function measure(page: Page): Promise<Fit> {
         problems.push(`${name(element)} outside (${edges})`);
       }
     });
-    document.querySelectorAll('[data-fit-text]').forEach((element) => {
+    // Every amount, and every text that must show whole (data-fit-whole), shows whole.
+    document.querySelectorAll('[data-fit-text], [data-fit-whole]').forEach((element) => {
       const text = element as HTMLElement;
       const value = text instanceof HTMLInputElement ? text.value : (text.textContent ?? '');
       if (value && text.scrollWidth > text.clientWidth + 1) problems.push(`${name(element)} cut off`);

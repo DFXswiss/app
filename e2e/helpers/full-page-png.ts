@@ -33,7 +33,7 @@ export async function captureExpandedPage(page: Page): Promise<Buffer> {
   const total = Math.ceil(metrics.height);
   if (total < 20000) throw new Error(`expanded page is only ${total}px; the voucher list was clipped`);
   const slices: Buffer[] = [];
-  for (let y = 0; y < total; ) {
+  for (let y = 0; y < total;) {
     const remaining = total - y;
     const height = Math.min(viewport.height, remaining);
     const maxScroll = Math.max(0, total - viewport.height);

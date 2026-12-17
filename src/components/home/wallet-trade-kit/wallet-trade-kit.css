@@ -982,6 +982,49 @@
   .wtk-fit[data-compact] .wtk-actions {
     gap: 2px !important;
     padding-top: 2px !important;
+    padding-bottom: max(4px, env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* The details keep their lines, tighter; the sentence that the rate is not guaranteed gives way, as on the densest
+     step of the approved design. */
+  .wtk-fit[data-compact] .wtk-fees {
+    gap: 0 12px !important;
+    padding-top: 2px !important;
+    font-size: 12px !important;
+  }
+
+  .wtk-fit[data-compact] .wtk-rate-panel {
+    padding: 0 10px 4px !important;
+  }
+
+  .wtk-fit[data-compact] .wtk-disclaimer {
+    display: none !important;
+  }
+
+  .wtk-fit[data-compact] .wtk-rate-fee {
+    display: none !important;
+  }
+
+  .wtk-fit[data-compact] .wtk-card {
+    gap: 2px !important;
+  }
+
+  .wtk-fit[data-compact] .wtk-done {
+    gap: 4px !important;
+  }
+
+  .wtk-fit[data-compact] .wtk-done-check {
+    width: 36px !important;
+    height: 36px !important;
+  }
+
+  .wtk-fit[data-compact] .wtk-done-title {
+    font-size: 18px !important;
+  }
+
+  .wtk-fit[data-compact] .wtk-done-text {
+    font-size: 13px !important;
+    line-height: 1.35 !important;
   }
 
   .wtk-fit[data-compact] .wtk-card-label,
