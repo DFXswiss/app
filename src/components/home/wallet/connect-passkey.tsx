@@ -282,8 +282,7 @@ export default function ConnectPasskey(
   // screen) sets this same initial value and needs no start of its own. An e-mail account of this tab keeps its e-mail
   // step (owner decision of 2026-12-15): no prompt then.
   const loginStartAsked = useRef(location.pathname === WALLET_ROOT && asksPasskeyLogin(location.state));
-  const loginStartRef = useRef(loginStartAsked.current && lastEmailAccountOfTab() === undefined);
-  const [loginStart, setLoginStart] = useState(loginStartRef.current);
+  const [loginStart, setLoginStart] = useState(() => loginStartAsked.current && lastEmailAccountOfTab() === undefined);
   useEffect(() => {
     if (loginStartAsked.current) navigate(WALLET_ROOT, { replace: true, state: null });
   }, []);
@@ -926,22 +925,21 @@ export default function ConnectPasskey(
     );
   }
 
-  // The requested passkey prompt (loginStartRef above) starts once, from the place of the login card: only after the
-  // restore of a kept session, the platform check and every other view of the sign-in had their turn. The first settled
+  // The requested passkey prompt (loginStart above) starts once, from the place of the login card: only after the
+  // restore of a kept session, the platform check and every other view of the sign-in had their turn. Starting it
+  // consumes the request, so a dismissed, cancelled or failed prompt that returns to the login card never opens a second
+  // one (a second call in the same commit, as under StrictMode, finds the ceremony running: run()). The first settled
   // view that is not the login card (the open wallet, the offline view, the password or e-mail step, another tab, a
-  // platform the wallet cannot use) ends the request without a prompt, so neither a later return to the login card (Back,
-  // Cancel of the password step) nor a dismissed, cancelled or failed prompt ever opens a second one. The login card
-  // starts it in the effect of its place (StartOnShow), which runs before this one.
+  // platform the wallet cannot use) ends the request without a prompt, so a later return to the login card (Back, Cancel
+  // of the password step) opens none either. The login card starts it in the effect of its place (StartOnShow), which
+  // runs before this one.
   function loginCardStart(): void {
-    if (!loginStartRef.current) return;
-    loginStartRef.current = false;
     setLoginStart(false);
     startLogin();
   }
   const platformPending = passkeyPlatformView(report) === 'pending';
   useEffect(() => {
     if (!loginStart || busy || restoring || platformPending) return;
-    loginStartRef.current = false;
     setLoginStart(false);
   }, [loginStart, busy, restoring, platformPending]);
 

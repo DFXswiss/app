@@ -1100,6 +1100,18 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The tile shots replace WebAuthn: an available report resolves `PublicKeyCredential.getClientCapabilities` with `extension:prf`, a missing report removes `PublicKeyCredential` or `credentials.create` and `credentials.get`, and the preparing shot leaves `getClientCapabilities` pending; a green run does not prove real passkey support, behaviour when the browser reports `extension:prf` as `false`, or that the platform check eventually finishes.
 - **`e2e/passkey-login.spec.ts`: dismissed prompt.**
   The first `credentials.get` rejects with `NotAllowedError` and later calls succeed; a green run does not prove a real dismissal.
+- **`e2e/passkey-login.spec.ts`, "the Passkey tile of /login", and `e2e/login-wallets.spec.ts`: the prompt the tile opens.**
+  The Passkey tile of `/login` opens the passkey prompt on `/wallet` at once (product owner order of 2026-12-17). These
+  cases answer `credentials.get` with the in-page authenticator of the shots (or hold it open, or reject it once), count
+  its calls in `sessionStorage` across a reload, and note every login card a `MutationObserver` sees added. A green run
+  proves that the click opens exactly one prompt without a Log in, that the login card is never added between the click
+  and the prompt, and that Cancel, a dismissed prompt, a reload, Back and Forward open no second one. It does not prove
+  that a real browser keeps the click's user activation until the prompt (the restore of a kept session, the platform
+  check, the tab claim and wallet-api's challenge lie between them), real Safari, which may refuse a prompt without a
+  fresh activation, Touch ID or Face ID, or a signature wallet-api would accept. The full-stack case of
+  `e2e-stack/specs/wallet-entry-points.spec.ts` drives the same way in with a virtual authenticator and the real
+  wallet-api; it proves no user activation either. In the unit tests (`src/__tests__/connect-passkey.test.tsx`) the
+  request reaches the screen as a replaced router state.
 - **`e2e/passkey-login.spec.ts`: unknown credential.**
   The wallet-api `authenticate/finish` route (matched by suffix under `/v1/wallet/**`) returns 400 with `Unknown credential`; a green run does not prove the real wallet-api returns that response.
 - **`e2e/passkey-login.spec.ts`: registration failure.**
@@ -1939,7 +1951,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   flag the home Wallet tile, the DFX Wallet tile of the wallet selection and the passkey login tile stay
   hidden; that the home Wallet tile stays hidden on the STG host without the flag; and that the home tile
   and the selection tile navigate to `/wallet` with the query kept (`?feature=Passkey…`) or with no query
-  at all on the STG host, where the passkey stub then opens. It does not prove a real browser address bar,
+  at all on the STG host, where the passkey stub then opens. Whether the passkey prompt opens at once (only after the
+  passkey login tile of `/login`) is not part of it: `src/__tests__/home-screen.test.tsx` and
+  `src/__tests__/connect-passkey.test.tsx` cover that. It does not prove a real browser address bar,
   a real session, the real passkey form or ceremony, the published SDK, or the menu entry (covered by
   `src/__tests__/navigation.test.tsx` and `src/__tests__/navigation-link.test.tsx`).
 - **The layout-wrapper unit test replaces DFX session hooks, the layout shell and key destruction.**

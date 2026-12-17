@@ -25,7 +25,14 @@
 import type { Page } from '@playwright/test';
 import { expect, normPath, test } from './fixtures';
 import { testSwitch } from './fixtures/feature-switches';
-import { expectDesk, installPrfAuthenticator, PASSKEY_PAGE_ORIGIN, registerWallet } from './fixtures/passkey-wallet';
+import {
+  countPasskeySignIns,
+  expectDesk,
+  installPrfAuthenticator,
+  PASSKEY_PAGE_ORIGIN,
+  registerWallet,
+  signOutWallet,
+} from './fixtures/passkey-wallet';
 import { walletAccountOfCredential } from './fixtures/wallet-api';
 import { ensurePasskeyPage } from './passkey-virtual-authenticator';
 
@@ -60,6 +67,29 @@ async function openMenu(page: Page): Promise<ReturnType<Page['getByRole']>> {
   const menu = page.getByRole('navigation');
   await expect(menu.getByText('Swap', { exact: true })).toBeVisible({ timeout: 15000 });
   return menu;
+}
+
+/**
+ * Notes every login card of the wallet that is added to a document of this page from now on, also one that shows for
+ * a moment only (the Passkey tile of /login opens the passkey prompt instead of it).
+ */
+async function watchLoginCard(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const card = '[data-testid="passkey-login-card"]';
+    new MutationObserver((records) => {
+      for (const record of records) {
+        record.addedNodes.forEach((node) => {
+          if (node instanceof Element && (node.matches(card) || node.querySelector(card) != null)) {
+            (window as unknown as { __loginCardShown?: boolean }).__loginCardShown = true;
+          }
+        });
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+}
+
+async function loginCardShown(page: Page): Promise<boolean> {
+  return page.evaluate(() => (window as unknown as { __loginCardShown?: boolean }).__loginCardShown === true);
 }
 
 /** Creates a wallet from the passkey login form the entry point opened, and checks it in wallet-api. */
@@ -132,10 +162,16 @@ test.describe('Passkey wallet entry points', () => {
         });
       }
 
-      test('the passkey login tile of /login opens /wallet and a wallet is created there', async ({ page }) => {
+      // Product owner order of 2026-12-17: the click is the choice of the passkey sign-in, so /wallet opens the passkey
+      // prompt at once, without its login card and Log in. This device holds no passkey of the site yet: the virtual
+      // authenticator refuses the prompt, the choice shows without a click, and the visitor creates a wallet from it.
+      test('the passkey login tile of /login opens the passkey prompt on /wallet at once and a wallet is created there', async ({
+        page,
+      }) => {
         test.setTimeout(120000);
         await setPosition(page, position);
         const device = await installPrfAuthenticator(page);
+        await watchLoginCard(page);
 
         await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
         await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20000 });
@@ -150,7 +186,39 @@ test.describe('Passkey wallet entry points', () => {
         await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
         expect(new URL(page.url()).searchParams.get('feature')).toBe(position.on ? null : 'Passkey');
         await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
+        await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30000 });
+        expect(await loginCardShown(page), 'the login card never showed between the click and the prompt').toBe(false);
+        await page.getByRole('button', { name: 'Create a new wallet' }).click();
+        await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+        await page.getByRole('button', { name: 'Create wallet' }).click();
+        await expectDesk(page);
+        const account = await walletAccountOfCredential(await device.onlyCredentialId());
+        expect(account, 'wallet-api registered the passkey the entry point created').toBeDefined();
+        expect(account?.revoked_at).toBeNull();
+      });
+
+      // A returning customer (PW-LG-005): the passkey of the site is on the device, so the prompt the tile opens signs
+      // in at once and the wallet opens, without a second click.
+      test('the passkey login tile of /login opens the wallet of a returning customer without another click', async ({
+        page,
+      }) => {
+        test.setTimeout(150000);
+        await setPosition(page, position);
+        const device = await installPrfAuthenticator(page);
+        await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet${entryQuery(position)}`);
         await createWalletHere(page, device);
+        // Use another passkey: the wallet closes, also for the next load, so only a passkey prompt opens it again.
+        await signOutWallet(page);
+
+        await watchLoginCard(page);
+        const signIns = countPasskeySignIns(page);
+        await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
+        await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20000 });
+        await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+        await expectDesk(page);
+        expect(normPath(new URL(page.url()).pathname)).toBe('/wallet');
+        expect(signIns(), 'one passkey prompt, opened by the tile').toBe(1);
+        expect(await loginCardShown(page), 'the login card never showed between the click and the prompt').toBe(false);
       });
 
       test('an integrator visit with a redirect-uri offers no entry into the passkey wallet', async ({ page }) => {

@@ -2,7 +2,13 @@
 
 ## Wallet öffnen
 
-Wähle in der Login-Karte von DFX **Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
+Wähle in der Login-Karte von DFX **Passkey**: Die Passkey-Abfrage deines Geräts (Touch ID, Face ID oder dein
+Passwortmanager) öffnet sich sofort, ohne weiteren Klick. Dahinter steht die Wallet mit **Deine Anmeldung wird
+vorbereitet…** und **Abbrechen**; nach deiner Bestätigung ist die Wallet offen. Ist die Wallet in diesem Tab schon
+offen oder öffnet sie sich beim Laden von selbst, fragt sie nicht. Öffnest du die Wallet direkt über `/wallet`, über die
+Wallet-Kachel der Startseite, den Menüpunkt Wallet oder **DFX Bitcoin Wallet** der Wallet-Auswahl, zeigt sie zuerst ihre
+Anmeldekarte mit **Log in**; dasselbe gilt nach **Abbrechen**, nach dem Neuladen und mit **Zurück** oder **Vorwärts** im
+Browser: Von selbst öffnet sich die Passkey-Abfrage nur direkt nach dem Klick auf **Passkey**, und nur einmal.
 
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in

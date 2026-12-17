@@ -801,9 +801,9 @@ export async function openDesk(
   );
   await installLoginRoutes(page);
   await installDeskRoutes(page, options);
-  await page.goto('/login?feature=Passkey&lang=en');
-  await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
-  await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+  // The wallet's own login card with its Log in, which the cases press themselves: /wallet opened directly. The Passkey
+  // tile of /login opens the passkey prompt at once instead (passkey-login.spec.ts, "the Passkey tile of /login").
+  await page.goto('/wallet?feature=Passkey&lang=en');
   await waitForPlatform(page);
 }
 

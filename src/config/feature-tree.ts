@@ -1636,7 +1636,8 @@ export const FeatureTree: Page[] = [
       {
         // A link to the passkey wallet like its other entries: it opens /wallet, signs in to no DFX account itself (the
         // wallet does when it needs one) and, like every passkey entry, is not offered with an integrator's redirect-uri
-        // (home.screen.tsx).
+        // (home.screen.tsx). Unlike the other entries its click opens the passkey prompt at once, without the wallet's
+        // login card (product owner order of 2026-12-17; handleNext of home.screen.tsx, passkey-login-start.ts).
         id: 'login-with-passkey',
         img: '/images/login-passkey.jpg',
         feature: 'passkey',

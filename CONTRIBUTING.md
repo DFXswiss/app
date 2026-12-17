@@ -641,7 +641,11 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   that flag (the DFX Wallet tile also on the Develop, Staging and local hosts). In a frame of another site, the widget
   and the React library they never show, in either position. It has no route and no backend request of its own: the
   entries are links to `/wallet`, which every position opens, and what the wallet offers there follows its own
-  switches. The login tile signs in to no DFX account itself (the wallet signs in when it needs one). With an
+  switches. The login tile signs in to no DFX account itself (the wallet signs in when it needs one). Its click is the
+  choice of the passkey sign-in, so it hands `/wallet` a one-time request in the history state, never in the URL, and
+  the wallet opens the passkey prompt at once instead of its login card (product owner order of 2026-12-17,
+  `src/components/home/wallet/passkey-login-start.ts`): once, only where the login card would show, and never after a
+  reload, Back, Forward or Cancel; the other three entries show the login card. With an
   integrator's return (`redirect-uri`) none of the four entries shows, in either position, since the wallet never
   returns there (`src/__tests__/home-screen.test.tsx`, `src/__tests__/navigation.test.tsx`). `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
   `src/__tests__/wallet-ungated.test.tsx` test both positions, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs

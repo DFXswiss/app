@@ -177,6 +177,13 @@ export async function waitForPlatform(page: Page): Promise<void> {
   );
 }
 
+// The wallet's own login card: /wallet opened directly, as a link, the home Wallet tile or a reload do. The Passkey tile
+// of /login opens the passkey prompt at once instead (product owner order of 2026-12-17); the cases of that way in are
+// in passkey-login.spec.ts, "the Passkey tile of /login".
+export async function openWalletLogin(page: Page, query = ''): Promise<void> {
+  await page.goto(`/wallet?feature=Passkey&lang=en${query}`);
+}
+
 export const DESK_CHALLENGE = {
   challengeId: '11111111-1111-4111-8111-111111111111',
   challenge: deskBase64Url(Array.from({ length: 32 }, (_, index) => index + 1)),
@@ -402,10 +409,65 @@ export async function openDesk(
   await installDeskAuthenticator(page, mode !== 'locked', dismissFirstGet);
   await installLoginRoutes(page, options.languages);
   await installDeskRoutes(page, options.features);
-  await page.goto(`/login?feature=Passkey&lang=en${options.borderless ? '&borderless=1' : ''}`);
+  // The login card of the wallet with its Log in, which the cases press themselves (openWalletLogin).
+  await openWalletLogin(page, options.borderless ? '&borderless=1' : '');
+  await waitForPlatform(page);
+}
+
+const PROMPTS_KEY = 'e2e.passkeyPrompts';
+
+// Counts every passkey prompt (navigator.credentials.get) of the tab, across reloads (sessionStorage), and notes every
+// login card of the wallet that was ever added to the page, also one that showed for a moment only. Added after the
+// authenticator, so it wraps that one.
+async function watchPasskeyPrompts(page: Page): Promise<void> {
+  await page.addInitScript((key) => {
+    const credentials = navigator.credentials;
+    const get = credentials.get.bind(credentials);
+    credentials.get = ((options?: CredentialRequestOptions) => {
+      sessionStorage.setItem(key, String(Number(sessionStorage.getItem(key) ?? '0') + 1));
+      return get(options);
+    }) as CredentialsContainer['get'];
+    const card = '[data-testid="passkey-login-card"]';
+    new MutationObserver((records) => {
+      for (const record of records) {
+        record.addedNodes.forEach((node) => {
+          if (node instanceof Element && (node.matches(card) || node.querySelector(card) != null)) {
+            (window as unknown as { __loginCardShown?: boolean }).__loginCardShown = true;
+          }
+        });
+      }
+    }).observe(document, { childList: true, subtree: true });
+  }, PROMPTS_KEY);
+}
+
+export async function passkeyPromptsOfTab(page: Page): Promise<number> {
+  return page.evaluate((key) => Number(sessionStorage.getItem(key) ?? '0'), PROMPTS_KEY);
+}
+
+// Whether a login card of the wallet was added to this document at any moment since it loaded.
+export async function loginCardShown(page: Page): Promise<boolean> {
+  return page.evaluate(() => (window as unknown as { __loginCardShown?: boolean }).__loginCardShown === true);
+}
+
+// The way in of the Passkey tile of /login (product owner order of 2026-12-17): the click opens /wallet, whose passkey
+// prompt opens at once, without the login card and its Log in. `held`: the prompt stays open (no answer of the device).
+// The in-page authenticator proves no real user activation, no Safari and no Touch ID.
+export async function openDeskFromTile(page: Page, mode: 'unlocked' | 'held', dismissFirstGet = false): Promise<void> {
+  if (mode === 'held') {
+    await stubPasskeyPlatform(page, true);
+    await page.addInitScript(() => {
+      navigator.credentials.get = (() => new Promise(() => undefined)) as CredentialsContainer['get'];
+    });
+  } else {
+    await installDeskAuthenticator(page, true, dismissFirstGet);
+  }
+  await watchPasskeyPrompts(page);
+  await installLoginRoutes(page);
+  // after the login routes: the route added last answers first
+  await installDeskRoutes(page);
+  await page.goto('/login?feature=Passkey&lang=en');
   await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
   await page.locator('[data-dfx-tile="login-with-passkey"]').click();
-  await waitForPlatform(page);
 }
 
 // Bitcoin only: one Regtest row with the device's receive address after discovery (index 1, since
