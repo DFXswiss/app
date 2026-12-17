@@ -6134,6 +6134,31 @@ describe('PasskeyDesk', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
+    it('shows no failure of a sign-in whose passkey was replaced meanwhile, and returns nowhere for it', async () => {
+      rememberLoginReturn(PAGE);
+      let fail: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () => new Promise<void>((_, reject) => (fail = () => reject(new Error('down')))),
+      );
+      // the passkey open afterwards stays in its own sign-in
+      mockConnect.mockImplementationOnce(() => new Promise<void>(() => undefined));
+      open();
+      await renderDesk({ loginReturn: true });
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+
+      act(() => {
+        open(ring(), { token: 'next-token' });
+      });
+      await act(async () => fail());
+
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(2));
+      expect(
+        screen.queryByText('Something went wrong. Your bitcoin is safe. Please try again.'),
+      ).not.toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(pendingLoginReturn()).toBe(PAGE);
+    });
+
     it('does not return when another passkey replaced the one that signed in', async () => {
       rememberLoginReturn(PAGE);
       let finish: () => void = () => undefined;

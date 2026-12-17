@@ -50,6 +50,7 @@ interface AppParamsState {
 
 const mockState: {
   isLoggedIn: boolean;
+  isSessionInitialized?: boolean;
   session?: { address?: string; blockchains?: string[] };
   user?: object;
   isUserLoading: boolean;
@@ -93,7 +94,7 @@ const mockState: {
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
   useAuthContext: () => ({ session: mockState.session }),
-  useSessionContext: () => ({ isLoggedIn: mockState.isLoggedIn }),
+  useSessionContext: () => ({ isLoggedIn: mockState.isLoggedIn, isInitialized: mockState.isSessionInitialized }),
   useUserContext: () => ({
     user: mockState.user,
     isUserLoading: mockState.isUserLoading,
@@ -323,6 +324,7 @@ let mockRedraw: (() => void) | undefined;
 
 function reset(): void {
   mockState.isLoggedIn = false;
+  mockState.isSessionInitialized = undefined;
   mockState.session = undefined;
   mockState.user = undefined;
   mockState.isUserLoading = false;
@@ -723,6 +725,23 @@ describe('HomeScreen', () => {
       setup('/login');
       clickImage(document.body, 'lw.jpg');
       expect(screen.getByText('auto:no')).toBeInTheDocument();
+    });
+
+    // The wallet's own page keeps the passkey wallet: no prompt at once for a waiting target, and Back starts it over.
+    it('opens the passkey wallet of /wallet without autoLogin while the target waits, and Back restarts it', () => {
+      mockState.isSessionInitialized = true;
+      mockState.homeFallback = true;
+      mockState.redirectPath = PAGE;
+
+      setup('/wallet');
+
+      expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
+      expect(screen.getByText('auto:no')).toBeInTheDocument();
+      const mounts = mockWrapperMounts;
+      pressBack();
+      expect(mockWrapperMounts).toBe(mounts + 1);
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockSetRedirectPath).not.toHaveBeenCalled();
     });
 
     it('shows every sign-in method of the real login page while the target waits', () => {

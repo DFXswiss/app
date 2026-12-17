@@ -1161,11 +1161,13 @@ export default function PasskeyDesk({
   useEffect(() => {
     if (!loginReturn || !token || !keys || busy || loginReturnAttempt.current === token || !pendingLoginReturn())
       return;
+    // run() takes the open passkey of this render (the store and this render agree when the effect runs), whose keys
+    // the check above found unlocked; a passkey that changes meanwhile makes the run stale (isCurrent), so nothing opens.
+    const unlocked = keys;
     void run(async (_client, session, isCurrent) => {
       loginReturnAttempt.current = session.token;
-      if (!canUseKeys(session)) return;
       try {
-        if (!(await connectDfx(session)) || !isCurrent()) return;
+        if (!(await connectDfx({ ...session, keys: unlocked })) || !isCurrent()) return;
       } catch (caught) {
         if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
         return;
