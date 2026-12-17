@@ -40,6 +40,10 @@
  *   a `fee_claim` with status `Used` for the onboarding fee on that buy, and a `Complete` `ref_reward`
  *   of the partner for that transaction. The buy processing, the fee booking and the reward jobs do
  *   not run in the stack.
+ * - the account-wide case (backend switch partnerAccountOverview, on in the stack's loc configuration): a new
+ *   wallet is moved into the partner account with a ref of its own (moved back and its ref cleared in `finally`),
+ *   customers' `usedRef` point at either ref, a second wallet of one customer account is moved into it, and that
+ *   customer gets a completed buy (`createTransaction`) with 101 `Complete` `ref_reward` rows of the moved wallet.
  */
 
 import type { Locator, Page } from '@playwright/test';
@@ -57,6 +61,7 @@ import {
   waitForRow,
 } from './fixtures';
 import { cleanupCreatedData, createTransaction, createUser, trackRow } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -728,6 +733,134 @@ test.describe('Partner onboarding fee', () => {
     await expect(page.getByText(pageCustomers[0].address, { exact: true })).toBeVisible();
   });
 
+  test('lists the customers and commissions of every ref of the partner account and pages through them', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Partner');
+    const ref = await seedRef(userId);
+    const partnerAccount = await queryOne<{ userDataId: number }>(`SELECT "userDataId" FROM "user" WHERE id = $1`, [
+      userId,
+    ]);
+    const partnerAccountId = Number(partnerAccount?.userDataId);
+
+    // An ordinary User wallet of the partner account with a ref of its own (moved back in `finally`).
+    const legacyWallet = await createUser({ tag: 'partner-account-legacy-wallet', kycLevel: 30 });
+    const legacyRef = await freeRef();
+    // One customer on the partner's ref, and one customer account with a wallet on each ref (the second wallet is
+    // moved back to its own account in `finally`).
+    const ownCustomer = await createUser({ tag: 'partner-account-own-customer', kycLevel: 30 });
+    const legacyCustomer = await createUser({
+      tag: 'partner-account-legacy-customer',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const secondWallet = await createUser({ tag: 'partner-account-second-wallet', kycLevel: 30 });
+
+    try {
+      await queryRows(`UPDATE "user" SET "userDataId" = $2, ref = $3 WHERE id = $1`, [
+        legacyWallet.userId,
+        partnerAccountId,
+        legacyRef,
+      ]);
+      await queryRows(`UPDATE "user" SET "usedRef" = $2 WHERE id = $1`, [ownCustomer.userId, ref]);
+      await queryRows(`UPDATE "user" SET "usedRef" = $2 WHERE id = $1`, [legacyCustomer.userId, legacyRef]);
+      await queryRows(`UPDATE "user" SET "usedRef" = $2, "userDataId" = $3 WHERE id = $1`, [
+        secondWallet.userId,
+        ref,
+        legacyCustomer.userDataId,
+      ]);
+
+      // A paid-out buy of the legacy customer and 101 rewards of the legacy wallet from it: more than one page (100)
+      // of the commission list and of the customer's commission history. The reward jobs do not run in the stack.
+      const buy = await createTransaction({
+        state: 'completed_buy',
+        userId: legacyCustomer.userId,
+        userDataId: legacyCustomer.userDataId,
+        jwt: legacyCustomer.jwt,
+        amount: 1000,
+        tag: 'partner-account-buy',
+      });
+      const rewards = await queryRows<{ id: number }>(
+        `INSERT INTO ref_reward ("userId", status, "amountInChf", "amountInEur", "sourceTransactionId")
+         SELECT $1, 'Complete', 1, 1.05, $2 FROM generate_series(1, 101) RETURNING id`,
+        [legacyWallet.userId, buy.transactionId],
+      );
+      for (const reward of rewards) trackRow('ref_reward', reward.id);
+
+      await openScreen(page, '/partner/onboarding-fee', jwt);
+      await expect(page.getByText('Wallets: 3, customer accounts: 2', { exact: true })).toBeVisible({
+        timeout: 20000,
+      });
+      await expect(page.getByTestId('partner-customer')).toHaveCount(3);
+
+      const item = (address: string): Locator => page.getByTestId('partner-customer').filter({ hasText: address });
+      for (const [customer, customerRef] of [
+        [ownCustomer, ref],
+        [secondWallet, ref],
+        [legacyCustomer, legacyRef],
+      ] as const) {
+        await expect(item(customer.address).getByText(`Ref: ${customerRef}`, { exact: true })).toBeVisible();
+      }
+
+      // The fee actions act on the ref of the login only; the customer of the legacy ref is read-only.
+      await expect(item(ownCustomer.address).getByRole('button', { name: 'Set fee', exact: true })).toBeVisible();
+      await expect(item(legacyCustomer.address).getByRole('button', { name: 'Set fee', exact: true })).toHaveCount(0);
+      await expect(
+        item(legacyCustomer.address).getByText('The onboarding fee of this customer is managed through its ref.', {
+          exact: true,
+        }),
+      ).toBeVisible();
+
+      // The commission per ref: the legacy wallet's CHF rewards and, apart from them, its EUR credit.
+      await expect(page.getByTestId('partner-ref-commission').filter({ hasText: `${legacyRef}:` })).toHaveText(
+        `${legacyRef}: total CHF 101.00, credit not yet paid out EUR 0.00`,
+      );
+
+      // Every commission of both wallets, page by page, each once.
+      const expected = await queryOne<{ count: string }>(
+        `SELECT COUNT(*) AS count FROM ref_reward WHERE "userId" = ANY($1::int[])`,
+        [[userId, legacyWallet.userId]],
+      );
+      const commission = sectionOf(page, 'Your commission');
+      const commissionRows = commission.locator('li:not([data-testid="partner-ref-commission"])');
+      await expect(commissionRows).toHaveCount(100, { timeout: 20000 });
+      const showMoreCommissions = page.getByRole('button', { name: 'Show more commissions', exact: true });
+      while (await showMoreCommissions.isVisible()) {
+        const before = await commissionRows.count();
+        await showMoreCommissions.click();
+        await expect.poll(() => commissionRows.count(), { timeout: 20000 }).toBeGreaterThan(before);
+      }
+      await expect(commissionRows).toHaveCount(Number(expected?.count));
+
+      // The legacy customer's commission history pages past the first 100 entries.
+      const legacyItem = item(legacyCustomer.address);
+      await legacyItem.getByRole('button', { name: 'Show details', exact: true }).click();
+      const historyRows = legacyItem.getByText('Complete', { exact: true });
+      await expect(historyRows).toHaveCount(100, { timeout: 20000 });
+      const pageResponse = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === '/v1/partner/customer' &&
+          new URL(response.url()).searchParams.get('commissionSkip') === '100',
+      );
+      await legacyItem.getByRole('button', { name: 'Show more history', exact: true }).click();
+      expect((await pageResponse).status()).toBe(200);
+      await expect(historyRows).toHaveCount(101, { timeout: 20000 });
+      await expect(legacyItem.getByRole('button', { name: 'Show more history', exact: true })).toHaveCount(0);
+    } finally {
+      // The shared Partner account keeps only its own wallets for the other cases, and every wallet returns to the
+      // account it was created with, so the cleanup removes each account with its wallet.
+      await queryRows(`UPDATE "user" SET "userDataId" = $2, ref = NULL WHERE id = $1`, [
+        legacyWallet.userId,
+        legacyWallet.userDataId,
+      ]);
+      await queryRows(`UPDATE "user" SET "userDataId" = $2 WHERE id = $1`, [
+        secondWallet.userId,
+        secondWallet.userDataId,
+      ]);
+    }
+  });
+
   for (const role of ['Admin', 'SuperAdmin'] as const) {
     test(`${role} assigns and removes an onboarding fee without becoming the referrer`, async ({ page }) => {
       const { jwt } = await loginAs(role);
@@ -877,9 +1010,9 @@ test.describe('Partner onboarding fee', () => {
 
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'User role must be redirected away from /partner/onboarding-fee (usePartnerOnboardingFeeGuard)',
+        message: 'User role must be sent through the root from /partner/onboarding-fee (usePartnerOnboardingFeeGuard)',
         timeout: 15000,
       })
-      .not.toBe(normPath('/partner/onboarding-fee'));
+      .toBe(testSwitch('rootLoginRedirect') ? '/account' : '/');
   });
 });
