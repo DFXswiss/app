@@ -8,6 +8,7 @@ import {
   hoursSince,
   lastActivity,
   trendLabel,
+  waitTiersOf,
 } from '../util/support-stats';
 
 const NOW = new Date('2026-06-18T12:00:00Z');
@@ -75,6 +76,20 @@ describe('support-stats customer waiting', () => {
     expect(highestWaitTier(issue({ waitTiers: ['12h', '24h'] }))).toBe('24h');
     expect(highestWaitTier(issue({ waitTiers: ['New'] }))).toBe('New');
     expect(highestWaitTier(issue({ waitTiers: [] }))).toBeUndefined();
+  });
+
+  it('reads no tier from a row of an API without the turn fields', () => {
+    const oldRow: Partial<SupportIssueListItem> = issue({});
+    delete oldRow.needsReply;
+    delete oldRow.unassigned;
+    delete oldRow.waitTiers;
+    delete oldRow.escalated;
+    const row = oldRow as SupportIssueListItem;
+
+    expect(waitTiersOf(row)).toEqual([]);
+    expect(highestWaitTier(row)).toBeUndefined();
+    expect(customerWaitingHours(row, NOW)).toBeNull();
+    expect(waitTiersOf(issue({ waitTiers: ['12h'] }))).toEqual(['12h']);
   });
 });
 

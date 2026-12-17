@@ -28,9 +28,16 @@ export function customerWaitingHours(issue: SupportIssueListItem, now: Date = ne
   return issue.customerWaitingSince ? hoursSince(issue.customerWaitingSince, now) : null;
 }
 
+// The waiting tiers of a ticket row. A row of an API without the turn fields has none, so the row shows no tier and
+// counts in no tier instead of failing the screen.
+export function waitTiersOf(issue: SupportIssueListItem): SupportWaitTierKey[] {
+  return Array.isArray(issue.waitTiers) ? issue.waitTiers : [];
+}
+
 // The most severe waiting tier of a ticket: the API lists them in ascending severity.
 export function highestWaitTier(issue: SupportIssueListItem): SupportWaitTierKey | undefined {
-  return issue.waitTiers[issue.waitTiers.length - 1];
+  const tiers = waitTiersOf(issue);
+  return tiers[tiers.length - 1];
 }
 
 // Human-friendly "2d 4h" / "5h" / "20m" elapsed string.

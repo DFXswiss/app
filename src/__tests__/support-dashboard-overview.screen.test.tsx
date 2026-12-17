@@ -328,6 +328,40 @@ describe('SupportDashboardOverviewScreen wait-tier card', () => {
     expect(document.getElementById('limit-requests')).not.toBeNull();
   });
 
+  it('shows my tickets and the limit requests from rows of an API without the turn fields', async () => {
+    // Rows and page exactly as an API before the turn fields answers them: no needsReply, unassigned,
+    // customerWaitingSince, waitTiers or escalated on a row, and no waitTiers on the page.
+    const oldRow = (fields: Record<string, unknown>): SupportIssueListItem =>
+      ({
+        uid: `u${fields.id}`,
+        type: 'GenericIssue',
+        reason: 'Other',
+        state: 'Pending',
+        created: hoursAgo(30),
+        messageCount: 2,
+        lastMessageAuthor: 'Customer',
+        lastMessageDate: hoursAgo(26),
+        ...fields,
+      }) as unknown as SupportIssueListItem;
+    mockGetIssueList.mockResolvedValue({
+      data: [
+        oldRow({ id: 11, name: 'Old row of mine', clerk: 'Josh' }),
+        oldRow({ id: 12, name: 'Old limit request', type: 'LimitRequest', clerk: 'Jana' }),
+      ],
+      total: 2,
+    });
+
+    await renderLoaded();
+
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    const mine = document.getElementById('my-tickets') as HTMLElement;
+    const limits = document.getElementById('limit-requests') as HTMLElement;
+    expect(within(mine).getByText('Old row of mine')).toBeInTheDocument();
+    expect(within(limits).getByText('Old limit request')).toBeInTheDocument();
+    expect(within(waitTierCard()).queryAllByRole('button')).toHaveLength(0);
+    expect(document.getElementById('waiting')).toBeNull();
+  });
+
   it('labels the three waiting-longer-than pills New, 12h, 24h in that order', async () => {
     await renderLoaded();
 

@@ -27,6 +27,7 @@ import {
   trendLabel,
   typeLabel,
   waitTierBadgeClasses,
+  waitTiersOf,
 } from 'src/util/support-helpers';
 
 type DashboardTab = 'overview' | 'statistics';
@@ -206,7 +207,9 @@ export default function SupportDashboardOverviewScreen(): JSX.Element {
       );
 
     // per tier the API names, the tickets whose waiting time falls into it
-    const waitingInTier = waitTiers.map((tier) => waitingSorted.filter((i) => i.waitTiers.includes(tier.key)).length);
+    const waitingInTier = waitTiers.map(
+      (tier) => waitingSorted.filter((i) => waitTiersOf(i).includes(tier.key)).length,
+    );
 
     // open limit increase requests, oldest first
     const limitRequests = issues
@@ -219,7 +222,7 @@ export default function SupportDashboardOverviewScreen(): JSX.Element {
   const selectedWaitTier = selectWaitTier(waitTiers, waitFilter);
 
   const waitingList = useMemo(
-    () => (selectedWaitTier ? stats.waitingSorted.filter((i) => i.waitTiers.includes(selectedWaitTier.key)) : []),
+    () => (selectedWaitTier ? stats.waitingSorted.filter((i) => waitTiersOf(i).includes(selectedWaitTier.key)) : []),
     [stats.waitingSorted, selectedWaitTier],
   );
 
