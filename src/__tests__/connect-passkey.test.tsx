@@ -255,6 +255,9 @@ import {
 import { getWalletLockReason, lockOfflineView, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
+const preparingStatus = (): HTMLElement | undefined =>
+  screen.queryAllByRole('status').find((el) => el.textContent === 'Preparing your login…');
+
 const READY = { available: true, prf: 'yes' };
 const GENERIC = 'Something went wrong. Your bitcoin is safe. Please try again.';
 const PRF = 'This passkey cannot hold a wallet on this device.';
@@ -343,6 +346,93 @@ describe('ConnectPasskey', () => {
     setWalletLockReason(undefined);
     mockClaim.mockResolvedValue('acquired');
     mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
+  });
+
+  // The visitor chose Passkey on /login for a page that asked for a sign-in (LOGIN_RETURN_PATHS): the prompt opens at
+  // once, without the login card's Log in.
+  describe('the in-place passkey prompt (loginReturn)', () => {
+    async function renderAuto(report: unknown = READY, withReturn = true) {
+      const loginReturn = withReturn ? '/partner/onboarding-fee' : undefined;
+      mockCheckPasskeyPlatform.mockResolvedValue(report);
+      const view = render(
+        <ConnectPasskey
+          rootRef={createRef<HTMLDivElement>()}
+          scrollRef={createRef<HTMLDivElement>()}
+          wallet={'Passkey' as never}
+          isConnect={false}
+          loginReturn={loginReturn}
+          onLogin={mockOnLogin}
+          onCancel={mockOnCancel}
+          onSwitch={mockOnSwitch}
+        />,
+      );
+      await act(async () => undefined);
+      return view;
+    }
+
+    it('opens the passkey prompt at once and the wallet after it, without a click', async () => {
+      mockLogin.mockResolvedValue(session());
+      await renderAuto();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('desk')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+      // the wallet opened for the page that asked for the sign-in: it signs in to DFX and returns there
+      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: '/partner/onboarding-fee' }));
+    });
+
+    it('gives the wallet no return without loginReturn, and none on a wallet page', async () => {
+      mockLogin.mockResolvedValue(session());
+      const plain = await renderAuto(READY, false);
+      await click('Log in');
+      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: undefined }));
+      plain.unmount();
+      setOpenPasskey(undefined);
+
+      mockPathname = '/wallet';
+      try {
+        await renderAuto();
+        expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: undefined }));
+      } finally {
+        mockPathname = '/login';
+      }
+    });
+
+    it('opens the prompt only once: a dismissed prompt ends on its choice card', async () => {
+      mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+      await renderAuto();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
+      await act(async () => undefined);
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for the platform check and opens nothing on a platform without passkeys', async () => {
+      mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
+      render(
+        <ConnectPasskey
+          rootRef={createRef<HTMLDivElement>()}
+          wallet={'Passkey' as never}
+          isConnect={false}
+          loginReturn="/partner/onboarding-fee"
+          onLogin={mockOnLogin}
+          onCancel={mockOnCancel}
+          onSwitch={mockOnSwitch}
+        />,
+      );
+      await act(async () => undefined);
+      expect(mockLogin).not.toHaveBeenCalled();
+    });
+
+    it('opens nothing on a platform that blocks passkeys', async () => {
+      await renderAuto({ available: false, prf: 'no' });
+      expect(mockLogin).not.toHaveBeenCalled();
+    });
+
+    it('keeps the login card and its Log in without loginReturn', async () => {
+      await renderAuto(READY, false);
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    });
   });
 
   describe('the hand-off of a payment from the home screen', () => {
@@ -668,11 +758,37 @@ describe('ConnectPasskey', () => {
     // The look for a kept session (none here) ends; the platform check stays open.
     await act(async () => undefined);
     expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+    expect(preparingStatus()).toBeDefined();
     expect(screen.getByTestId('passkey-dfx-spinner')).toBeInTheDocument();
     expect(screen.getByTestId('passkey-flow')).toHaveAttribute('data-variant', 'preparing');
     expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     expect(mockCheckPasskeyPlatform).toHaveBeenCalledWith('loc');
+  });
+
+  it('renders the loader images at 160 px and three hidden dot spans after the preparing status text', async () => {
+    renderPasskey();
+    await act(async () => undefined);
+    const spinner = screen.getByTestId('passkey-dfx-spinner');
+    expect(spinner).toHaveClass('w-40');
+    expect(spinner).not.toHaveClass('h-14');
+    expect(spinner.querySelector('source')).toHaveAttribute('media', '(prefers-reduced-motion: reduce)');
+    expect(spinner.querySelector('source')).toHaveAttribute('srcset', '/images/passkey-loader-still.svg');
+    const img = spinner.querySelector('img');
+    expect(img).toHaveAttribute('src', '/images/passkey-loader.svg');
+    expect(img).toHaveClass('h-auto', 'w-40');
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('Preparing your login…');
+    const srOnly = status.querySelectorAll('.sr-only');
+    expect(srOnly).toHaveLength(1);
+    expect(srOnly[0].textContent).toBe('…');
+    const run = status.querySelectorAll('.dfx-passkey-dots-run');
+    expect(run).toHaveLength(1);
+    expect(run[0]).toHaveAttribute('aria-hidden', 'true');
+    expect(run[0].children).toHaveLength(3);
+    expect(run[0].children[0].textContent).toBe('');
+    expect(run[0].children[1].textContent).toBe('');
+    expect(run[0].children[2].textContent).toBe('');
   });
 
   // Cancel gives a running ceremony up (on a wallet page it starts the wallet over); a screen without one has none.
@@ -1277,7 +1393,7 @@ describe('ConnectPasskey', () => {
     expect(ring.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBe(before);
     expect(screen.queryByRole('heading', { name: 'Creating your wallet' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
+    expect(preparingStatus()).toBeUndefined();
     const nextRing = keys();
     const opened = session(nextRing);
     mockLogin.mockResolvedValueOnce(opened);
@@ -1329,7 +1445,7 @@ describe('ConnectPasskey', () => {
     await act(async () => finish(session(ring)));
     expect(ring.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBe(before);
-    expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
+    expect(preparingStatus()).toBeUndefined();
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
     const nextRing = keys();
     const opened = session(nextRing);
@@ -1351,7 +1467,7 @@ describe('ConnectPasskey', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
     await act(async () => fail(new Error('late')));
     expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
-    expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
+    expect(preparingStatus()).toBeUndefined();
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
   });
 
@@ -1382,7 +1498,7 @@ describe('ConnectPasskey', () => {
     );
     await act(async () => undefined);
     await click('Log in');
-    expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
+    expect(preparingStatus()).toBeUndefined();
     expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
   });
 
@@ -1447,7 +1563,7 @@ describe('ConnectPasskey', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       'Your browser now asks you to save the passkey. Confirm it with your fingerprint, face or device PIN.',
     );
-    expect(screen.queryByText('Preparing your login…')).not.toBeInTheDocument();
+    expect(preparingStatus()).toBeUndefined();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(mockOnCancel).toHaveBeenCalledTimes(1);
 

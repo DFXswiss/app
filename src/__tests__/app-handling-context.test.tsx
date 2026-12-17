@@ -38,6 +38,7 @@ import {
 import { FeatureFlags } from '../config/feature-flags';
 import { TRADE_RESET, walletParam } from '../util/app-param-names';
 import { InviteSwitches, inviteSwitchesKnown, setInviteSwitches } from '../util/invite-switches';
+import { LOGIN_RETURN_KEY, LOGIN_RETURN_TTL_MS, pendingLoginReturn, rememberLoginReturn } from '../util/login-return';
 
 type Context = ReturnType<typeof useAppHandlingContext>;
 
@@ -186,6 +187,51 @@ describe('AppHandlingContextProvider', () => {
     } finally {
       sessionStorage.removeItem('dfx.kyc.redirect');
     }
+  });
+
+  // A reload of /login, the passkey wallet or an external wallet return: the sign-in target of the partner
+  // onboarding-fee page outlives the page load of this tab (LOGIN_RETURN_PATHS).
+  describe('the sign-in target of a login return page', () => {
+    const PAGE = '/partner/onboarding-fee';
+
+    afterEach(() => sessionStorage.removeItem(LOGIN_RETURN_KEY));
+
+    it('restores a fresh target before the first render', async () => {
+      rememberLoginReturn(PAGE);
+      await renderProvider();
+      expect(ctx.redirectPath).toBe(PAGE);
+    });
+
+    it('prefers a stored kyc redirect', async () => {
+      rememberLoginReturn(PAGE);
+      sessionStorage.setItem('dfx.kyc.redirect', '/kyc?wallet=RealUnit');
+      await renderProvider();
+      expect(ctx.redirectPath).toBe('/kyc?wallet=RealUnit');
+    });
+
+    it('restores no stale or foreign target', async () => {
+      rememberLoginReturn(PAGE, Date.now() - LOGIN_RETURN_TTL_MS - 1);
+      await renderProvider();
+      expect(ctx.redirectPath).toBeUndefined();
+      expect(sessionStorage.getItem(LOGIN_RETURN_KEY)).toBeNull();
+    });
+
+    it('stores the page as the target, and drops it for another target or none', async () => {
+      await renderProvider();
+
+      act(() => ctx.setRedirectPath(PAGE));
+      expect(ctx.redirectPath).toBe(PAGE);
+      expect(pendingLoginReturn()).toBe(PAGE);
+
+      act(() => ctx.setRedirectPath('/settings'));
+      expect(ctx.redirectPath).toBe('/settings');
+      expect(pendingLoginReturn()).toBeUndefined();
+
+      act(() => ctx.setRedirectPath(PAGE));
+      act(() => ctx.setRedirectPath(undefined));
+      expect(ctx.redirectPath).toBeUndefined();
+      expect(pendingLoginReturn()).toBeUndefined();
+    });
   });
 
   it('leaves the redirect unset when sessionStorage.getItem throws', async () => {

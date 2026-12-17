@@ -8,6 +8,8 @@ const mockInstallChunkErrorHandling = jest.fn();
 const mockReportClientError = jest.fn();
 const mockRenderHardBlockedPage = jest.fn();
 const mockRemoveCachedLanguage = jest.fn();
+const mockRememberLaunchUrl = jest.fn();
+const mockPrepareUrlLogin = jest.fn();
 let mockStorage: Record<string, string | undefined> = {};
 
 // The standalone start removes the language the i18next detector cached (languageFromAccount); the widget and the
@@ -46,6 +48,21 @@ jest.mock('../util/client-error', () => ({
   installChunkErrorHandling: (...args: unknown[]) => mockInstallChunkErrorHandling(...args),
   reportClientError: (...args: unknown[]) => mockReportClientError(...args),
 }));
+
+jest.mock('../util/launch-url', () => ({
+  rememberLaunchUrl: (...args: unknown[]) => mockRememberLaunchUrl(...args),
+}));
+
+jest.mock('../util/url-login', () => {
+  const actual = jest.requireActual<typeof import('../util/url-login')>('../util/url-login');
+  return {
+    ...actual,
+    prepareUrlLogin: (...args: Parameters<typeof actual.prepareUrlLogin>) => {
+      mockPrepareUrlLogin(...args);
+      return actual.prepareUrlLogin(...args);
+    },
+  };
+});
 
 import Main from '../Main';
 import { BootErrorBoundary } from '../components/boot-error-boundary';
@@ -86,6 +103,8 @@ describe('startStandaloneApp', () => {
     mockReportClientError.mockReset();
     mockRenderHardBlockedPage.mockReset();
     mockRemoveCachedLanguage.mockReset();
+    mockRememberLaunchUrl.mockReset();
+    mockPrepareUrlLogin.mockReset();
     mockReplaceState.mockReset();
     mockStorage = {};
     Object.defineProperty(window, 'location', {
@@ -137,6 +156,21 @@ describe('startStandaloneApp', () => {
     const element = mockRender.mock.calls[0][0] as { type: unknown; props: { children: { type: unknown } } };
     expect(element.type).toBe(BootErrorBoundary);
     expect(element.props.children.type).toBe(Main);
+  });
+
+  it('remembers the launch URL before preparing URL login credentials', () => {
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { pathname: '/', search: '?lang=en', reload: jest.fn() },
+    });
+
+    startStandaloneApp();
+
+    expect(mockRememberLaunchUrl).toHaveBeenCalledWith('/', '?lang=en');
+    expect(mockPrepareUrlLogin).toHaveBeenCalledTimes(1);
+    expect(mockRememberLaunchUrl.mock.invocationCallOrder[0]).toBeLessThan(
+      mockPrepareUrlLogin.mock.invocationCallOrder[0],
+    );
   });
 
   it('clears login session when URL has address and signature and no session is stored', () => {

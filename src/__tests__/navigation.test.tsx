@@ -520,18 +520,42 @@ describe('Navigation', () => {
       ['Admin', ['Compliance', 'Support Dashboard', 'RealUnit', 'Financial', 'Sitemap']],
       ['Compliance', ['Compliance', 'Support Dashboard', 'RealUnit']],
       ['Support', ['Support Dashboard']],
-      // RealUnit's own staff do not see the RealUnit dashboard yet (REALUNIT_DASHBOARD_ROLES)
+      // RealUnit's own staff see the RealUnit dashboard only while realUnitStaffRoleAccess is on (the cases below)
       ['RealUnit', []],
       // The role alone shows no onboarding-fee entry: it follows the API's capability (tested below)
       ['Partner', []],
       ['User', []],
     ])('shows the staff links for role %s', (role, expected) => {
-      mockSession = { role };
-      renderNavigation({ title: 'Login' });
-      openMenu();
+      const configured = FeatureFlags.realUnitStaffRoleAccess;
+      FeatureFlags.realUnitStaffRoleAccess = false;
+      try {
+        mockSession = { role };
+        renderNavigation({ title: 'Login' });
+        openMenu();
 
-      const staffLinks = ['Compliance', 'Support Dashboard', 'RealUnit', 'Financial', 'Sitemap', 'Onboarding fee'];
-      expect(linkLabels().filter((label) => staffLinks.includes(label))).toEqual(expected);
+        const staffLinks = ['Compliance', 'Support Dashboard', 'RealUnit', 'Financial', 'Sitemap', 'Onboarding fee'];
+        expect(linkLabels().filter((label) => staffLinks.includes(label))).toEqual(expected);
+      } finally {
+        FeatureFlags.realUnitStaffRoleAccess = configured;
+      }
+    });
+
+    it.each([
+      [true, ['RealUnit']],
+      [false, []],
+    ])('shows the RealUnit role the RealUnit entry when realUnitStaffRoleAccess is %p', (on, expected) => {
+      const configured = FeatureFlags.realUnitStaffRoleAccess;
+      FeatureFlags.realUnitStaffRoleAccess = on;
+      try {
+        mockSession = { role: 'RealUnit' };
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        const staffLinks = ['Compliance', 'Support Dashboard', 'RealUnit', 'Financial', 'Sitemap', 'Onboarding fee'];
+        expect(linkLabels().filter((label) => staffLinks.includes(label))).toEqual(expected);
+      } finally {
+        FeatureFlags.realUnitStaffRoleAccess = configured;
+      }
     });
 
     it('links an Admin to the hardware-key administration', () => {
