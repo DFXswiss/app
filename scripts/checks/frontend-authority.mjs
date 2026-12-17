@@ -61,7 +61,7 @@ const SOURCE_PATTERNS = {
   ],
   'error-text-control-flow': [
     /\.message\??\.(?:includes|startsWith|endsWith|match)\(\s*(?:'[^'\n]*'|"[^"\n]*"|`[^`]*`|[\w.]+)/g,
-    /(?<!typeof\s+[\w?.]*)\.message\s*[!=]==?\s*(?:'[^'\n]*'|"[^"\n]*"|`[^`]*`|[A-Z][A-Z0-9_]*\b)/g,
+    /(?<!typeof\s+(?:[\w?.]*|\([^()\n]*\)\??))\.message\s*[!=]==?\s*(?:'[^'\n]*'|"[^"\n]*"|`[^`]*`|[A-Z][A-Z0-9_]*\b)/g,
   ],
   'fee-or-limit-constant': [/\b(?:const|let|var)\s+(?<key>[A-Z][A-Z0-9_]*)\s*(?::\s*number\s*)?=\s*-?\.?\d/g],
   'secret-in-bundle': [

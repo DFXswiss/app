@@ -7,6 +7,7 @@ import { DeletedAddressGate } from './components/deleted-address-notice';
 import PasskeyConfirmHost from './components/home/wallet/passkey-confirm-host';
 import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
+import { LanguageGate } from './components/language-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
 import { RealunitWorkspace } from './components/realunit/workspace';
 import RootRoute from './components/root-route';
@@ -20,7 +21,6 @@ import { SessionUserProvider } from './contexts/session-user.context';
 import { SettingsContextProvider } from './contexts/settings.context';
 import { WalletContextProvider } from './contexts/wallet.context';
 import { WindowContextProvider } from './contexts/window.context';
-import ComplianceUserScreen from './screens/compliance-user.screen';
 import ErrorScreen from './screens/error.screen';
 import HomeScreen from './screens/home.screen';
 import { setupLanguages } from './translations';
@@ -72,6 +72,7 @@ const BlockchainTransactionScreen = lazyScreen(() => import('./screens/blockchai
 const EditMailScreen = lazyScreen(() => import('./screens/edit-mail.screen'));
 const SafeScreen = lazyScreen(() => import('./screens/safe.screen'));
 const ComplianceScreen = lazyScreen(() => import('./screens/compliance.screen'));
+const ComplianceUserScreen = lazyScreen(() => import('./screens/compliance-user.screen'));
 const ComplianceBankTxScreen = lazyScreen(() => import('./screens/compliance-bank-tx.screen'));
 const ComplianceBankTxUnassignedScreen = lazyScreen(() => import('./screens/compliance-bank-tx-unassigned.screen'));
 const ComplianceBankTxRecallScreen = lazyScreen(() => import('./screens/compliance-bank-tx-recall.screen'));
@@ -826,7 +827,8 @@ function App({ routerFactory, params }: AppProps) {
   }
 
   return (
-    <WindowContextProvider>
+    <LanguageGate fallback={<SuspenseFallback />}>
+      <WindowContextProvider>
       <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
         <SessionUserProvider>
           <BalanceContextProvider>
@@ -856,7 +858,8 @@ function App({ routerFactory, params }: AppProps) {
           </BalanceContextProvider>
         </SessionUserProvider>
       </DfxContextProvider>
-    </WindowContextProvider>
+      </WindowContextProvider>
+    </LanguageGate>
   );
 }
 

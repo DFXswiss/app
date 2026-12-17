@@ -128,9 +128,16 @@ describe('config-overrides', () => {
         webassemblyModuleFilename: 'static/wasm/[hash].module.wasm',
       });
       expect(result.module.rules[0].oneOf?.[0].exclude).toEqual([/\.wasm$/]);
-      expect(result.module.rules[result.module.rules.length - 2]).toEqual(
+      expect(result.module.rules[result.module.rules.length - 3]).toEqual(
         expect.objectContaining({ test: /\.wasm$/, include: path.join(ROOT, 'src') }),
       );
+      // the @dfx.swiss packages without a `sideEffects` field are marked free of side effects (#1181)
+      const sideEffectsRule = result.module.rules[result.module.rules.length - 2];
+      expect(sideEffectsRule).toEqual({ test: expect.any(RegExp), sideEffects: false });
+      for (const name of ['react-components', 'react', 'core']) {
+        expect(sideEffectsRule.test.test(`/app/node_modules/@dfx.swiss/${name}/dist/index.js`)).toBe(true);
+      }
+      expect(sideEffectsRule.test.test('/app/node_modules/@dfx.swiss/wallet/dist/index.js')).toBe(false);
       expect(result.module.rules[result.module.rules.length - 1]).toEqual({
         test: expect.any(RegExp),
         parser: { url: false },

@@ -5,8 +5,11 @@ import { expect, Page, Route, test } from './visual/fixtures';
  * wallet selection with no error, while a connection the wallet fails still shows "Connection failed!"
  * with the wallet's message. A connection the wallet is still processing ("Already processing unlock.
  * Please wait.") shows the hint to confirm or close the pending request in the wallet instead of that
- * text. On the sell form, a transaction the user cancels in the wallet keeps the form without an error,
- * while a transaction the wallet fails still shows "Transaction failed".
+ * text. With walletLoginResilience (on in the test switch set) both error screens of the connection also
+ * offer "Try again" next to Back. On the sell form, a transaction the user cancels in the wallet keeps
+ * the form without an error, while a transaction the wallet fails still shows "Transaction failed".
+ * Every connection sends a wallet login record (walletLoginMetrics) to POST /v1/telemetry/wallet-login,
+ * which the 501 of unmatched calls answers; the app ignores every answer of that request.
  *
  * The injected wallet is an in-page EIP-1193 object installed with addInitScript: it rejects the
  * account request with a plain object, the way MetaMask does (code 4001 with data for the cancel,

@@ -216,6 +216,7 @@ test('control flow on an error text is a finding; a typed code, a type test and 
       "if (error.message === 'Ident data incomplete') b();",
       'if (error.message !== EXPIRED_MESSAGE) c();',
       "const m = typeof apiError?.message === 'string' ? apiError.message : undefined;",
+      "if (typeof (e as { message?: unknown }).message === 'string') g();",
       'if (e.code === 4001 || e.code === ApiErrorCode.AmountTooLow) d();',
       'setErrorMessage(e.message);',
       'if (item.message !== undefined) f();',
