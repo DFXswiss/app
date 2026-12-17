@@ -90,7 +90,8 @@ function startPages(specialMode: SpecialMode | undefined, mode: string | undefin
 }
 
 // The passkey login tile of /login: a link to /wallet. In the sign-in card it shows the passkey icon in the same field
-// as the signs of its neighbours; the older layout without the card keeps its picture (TileComponent).
+// as the signs of its neighbours; the older layout without the card keeps its picture, in a button whose name only
+// screen readers announce (TileComponent).
 const PASSKEY_LOGIN_TILE = 'login-with-passkey';
 
 const AuthTileLabelOverrides: Record<string, string> = {
@@ -521,27 +522,36 @@ function TileComponent({ tile, onClick }: { tile: Tile; onClick: (t: Tile) => vo
 
   const [size, setSize] = useState<number>();
 
+  // A native button around the tile carries the click, so the tile is reached with the keyboard; its name is the alt
+  // text of the picture. It draws nothing itself (no padding, border or background) and keeps the click of a disabled
+  // tile as before. The focus outline is the tile's own, white and inside its edge over the dark picture: outside, a
+  // tile at the edge of the page (borderless) would lose it, and the button's outline would lie under the picture.
   return (
-    <div
-      ref={tileRef}
-      className="dfx-wallet-tile relative aspect-square overflow-hidden"
-      style={{ borderRadius: '4%', boxShadow: '0px 0px 5px 3px rgba(0, 0, 0, 0.25)' }}
+    <button
+      type="button"
+      className="group block w-full p-0 border-0 bg-transparent text-left focus-visible:outline-none"
+      onClick={() => onClick(tile)}
     >
-      <img
-        src={tile.img}
-        alt={tile.title && translate('screens/home', tile.title)}
-        data-dfx-tile={tile.id}
-        className={tile.disabled ? 'opacity-60' : 'cursor-pointer'}
-        onClick={() => onClick(tile)}
-      />
-      {tile.disabled && (
-        <div
-          className="absolute right-2 bottom-3 text-dfxBlue-800 font-extrabold rotate-180 uppercase"
-          style={{ writingMode: 'vertical-rl', fontSize: `${(size ?? 0) / 20}px` }}
-        >
-          {translate('screens/home', 'Coming Soon')}
-        </div>
-      )}
-    </div>
+      <div
+        ref={tileRef}
+        className="dfx-wallet-tile relative aspect-square overflow-hidden group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-offset-[-4px] group-focus-visible:outline-white"
+        style={{ borderRadius: '4%', boxShadow: '0px 0px 5px 3px rgba(0, 0, 0, 0.25)' }}
+      >
+        <img
+          src={tile.img}
+          alt={translate('screens/home', tile.title ?? authTileLabel(tile))}
+          data-dfx-tile={tile.id}
+          className={tile.disabled ? 'opacity-60' : 'cursor-pointer'}
+        />
+        {tile.disabled && (
+          <div
+            className="absolute right-2 bottom-3 text-dfxBlue-800 font-extrabold rotate-180 uppercase"
+            style={{ writingMode: 'vertical-rl', fontSize: `${(size ?? 0) / 20}px` }}
+          >
+            {translate('screens/home', 'Coming Soon')}
+          </div>
+        )}
+      </div>
+    </button>
   );
 }

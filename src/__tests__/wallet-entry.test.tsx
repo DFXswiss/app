@@ -927,7 +927,8 @@ describe('/wallet passkey entry', () => {
     const home = renderAt('/');
     const tile = screen.getByAltText('Wallet');
     expect(tile).toHaveAttribute('src', '/images/wallet.jpg');
-    expect(document.querySelector('img[src="/buy.jpg"]')).not.toHaveAttribute('alt');
+    // A tile without a title is named after its id.
+    expect(document.querySelector('img[src="/buy.jpg"]')).toHaveAttribute('alt', 'Buy');
     expect(screen.queryByAltText('Self')).not.toBeInTheDocument();
     fireEvent.click(tile);
     expect(mockNavigate).toHaveBeenCalledWith('/wallet');
