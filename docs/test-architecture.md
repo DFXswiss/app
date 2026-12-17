@@ -795,8 +795,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   themselves.** `e2e-stack/specs/partner.spec.ts` elevates the VipPartner wallet's role (and, for the refusal
   case, the legacy `Partner` wallet's role) by SQL (via `loginAs`), writes the VipPartner's `ref` by SQL and restores
   it afterwards, sets the customer's status to `NA` by SQL, for the conflict case and the customer-overview case
-  writes a customer's `usedRef` to another ref by SQL, and for the names case writes the customers' `firstname`,
-  `surname` and `organizationName` by SQL. A green run does not prove how an account becomes a VipPartner, how a
+  writes a customer's `usedRef` to another ref by SQL, and for the names cases writes the customers' `firstname`,
+  `surname` and `organizationName` and, for the staff names cases, a `ref` of the Admin and SuperAdmin wallets
+  (restored afterwards) by SQL. A green run does not prove how an account becomes a VipPartner, how a
   VipPartner gets its ref, how a customer becomes attributed to another referrer, or how a customer's names are
   recorded; it proves which names the API sends to a VipPartner and how the overview shows them. The customer-overview case with a
   charged fee writes its starting state by SQL after the fee was assigned through the screen: a paid-out

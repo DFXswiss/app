@@ -677,22 +677,22 @@ test.describe('Partner onboarding fee', () => {
       ]);
       return customer;
     }
-    const full = await customerWithNames('partner-names-full', {
+    const full = await customerWithNames('vip-partner-names-full', {
       firstname: 'Ada',
       surname: 'Example',
       organizationName: 'Example Test AG',
     });
-    const partial = await customerWithNames('partner-names-partial', {
+    const partial = await customerWithNames('vip-partner-names-partial', {
       firstname: 'Bea',
       surname: '',
       organizationName: null,
     });
-    const absent = await customerWithNames('partner-names-absent', {
+    const absent = await customerWithNames('vip-partner-names-absent', {
       firstname: null,
       surname: null,
       organizationName: null,
     });
-    const long = await customerWithNames('partner-names-long', {
+    const long = await customerWithNames('vip-partner-names-long', {
       firstname: null,
       surname: null,
       organizationName: LONG_ORGANIZATION,
@@ -1064,8 +1064,6 @@ test.describe('Partner onboarding fee', () => {
       await expect(page.getByRole('heading', { name: 'Your customers', exact: true })).toBeVisible({ timeout: 20000 });
       await expect(page.getByText('You have no customers yet.', { exact: true })).toBeVisible({ timeout: 20000 });
       await expect(page.getByTestId('partner-customer')).toHaveCount(0);
-      // A staff caller is no VipPartner: the page shows no customer names.
-      await expect(page.getByTestId('vip-partner-customer-name')).toHaveCount(0);
 
       // The fee is on the account, written by the real API.
       const fee = await waitForRow<{ id: number }>(
@@ -1134,6 +1132,49 @@ test.describe('Partner onboarding fee', () => {
     });
   }
 
+  // A staff caller with a ref of its own: the API lists the customers on that ref (never account-wide) but sends no
+  // names, because it is no exact VipPartner (DFXswiss/backend #7049), and the page shows the row without names. The
+  // ref and a named customer on it are the starting state, written by SQL; the staff user's ref is put back afterwards.
+  for (const role of ['Admin', 'SuperAdmin'] as const) {
+    test(`lists the own customers of ${role} without their names`, async ({ page }) => {
+      const { jwt, userId } = await loginAs(role);
+      const previous = await queryOne<{ ref: string | null }>(`SELECT ref FROM "user" WHERE id = $1`, [userId]);
+      const ref = await freeRef();
+      await queryRows(`UPDATE "user" SET ref = $1 WHERE id = $2`, [ref, userId]);
+      try {
+        const customer = await createUser({ tag: `vip-partner-names-staff-${role.toLowerCase()}`, kycLevel: 30 });
+        await queryRows(`UPDATE "user" SET "usedRef" = $2 WHERE id = $1`, [customer.userId, ref]);
+        await queryRows(`UPDATE user_data SET firstname = $2, surname = $3, "organizationName" = $4 WHERE id = $1`, [
+          customer.userDataId,
+          'Ada',
+          'Example',
+          'Example Test AG',
+        ]);
+
+        const listResponse = page.waitForResponse(
+          (response) =>
+            response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/partner/customers',
+        );
+        await openScreen(page, '/partner/onboarding-fee', jwt);
+
+        // The API lists the customer and leaves every name out.
+        const list = (await (await listResponse).json()) as { customers: Record<string, unknown>[] };
+        const sent = list.customers.find((entry) => entry.address === customer.address);
+        expect(sent).toBeDefined();
+        for (const key of ['firstname', 'surname', 'organizationName']) expect(sent).not.toHaveProperty(key);
+
+        // The page shows the row with its address and actions, and no names.
+        const row = page.getByTestId('partner-customer').filter({ hasText: customer.address });
+        await expect(row).toBeVisible({ timeout: 20000 });
+        await expect(row.getByRole('button', { name: 'Assign fee', exact: true })).toBeVisible();
+        await expect(page.getByTestId('vip-partner-customer-name')).toHaveCount(0);
+        await expect(page.getByText('Example Test AG')).toHaveCount(0);
+      } finally {
+        await queryRows(`UPDATE "user" SET ref = $1 WHERE id = $2`, [previous?.ref ?? null, userId]);
+      }
+    });
+  }
+
   // A plain User and the legacy role value Partner: the API grants neither the dashboard capability, so neither gets the
   // menu entry, both are sent away from the route, and the page asks the API for no customer data.
   for (const role of ['User', 'Partner'] as const) {
@@ -1158,7 +1199,7 @@ test.describe('Partner onboarding fee', () => {
 
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `${role} must be sent through the root from /partner/onboarding-fee (usePartnerOnboardingFeeGuard)`,
+          message: `${role === 'Partner' ? 'the legacy role Partner' : 'a plain User'} must be sent through the root from /partner/onboarding-fee (usePartnerOnboardingFeeGuard)`,
           timeout: 15000,
         })
         .toBe(testSwitch('rootLoginRedirect') ? '/account' : '/');
