@@ -1168,6 +1168,25 @@ describe('SupportIssueScreen mail gate', () => {
     expect(screen.queryByText('Issue type', { selector: 'label' })).not.toBeInTheDocument();
   });
 
+  // Intended change: the app no longer sends an account below KYC level 10 to /contact. The API accepts a ticket of
+  // every account with a mail (support-issue.service), so a rejected or terminated account with a mail reaches the
+  // ticket form instead of a KYC step it cannot complete.
+  it.each([
+    ['with mail at KYC level 0', 0],
+    ['with mail at KYC level Rejected (-20)', -20],
+    ['with mail at KYC level Terminated (-10)', -10],
+  ])('shows the ticket form for an account %s', (_, level) => {
+    mockUseSessionContext.mockReturnValue({ isLoggedIn: true, logout: jest.fn() });
+    mockUseUserContext.mockReturnValue({
+      user: { mail: 'a@b.c', kyc: { level }, capabilities: WITH_MAIL },
+      isUserLoading: false,
+    });
+    renderScreen('');
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByText('Issue type', { selector: 'label' })).toBeInTheDocument();
+  });
+
   it.each([
     ['without mail and at KYC level 0', { mail: undefined, kyc: { level: 0 }, capabilities: WITH_MAIL }],
     ['of an older API without capabilities', { mail: undefined, kyc: { level: 0 } }],
