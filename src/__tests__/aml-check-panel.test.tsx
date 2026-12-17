@@ -598,7 +598,7 @@ describe('AmlCheckPendingPanel pending decision form', () => {
     );
   });
 
-  it('renders a plain comment when it is not a Scorechain high-risk token', () => {
+  it('renders a plain comment when the API reports no Scorechain high-risk hold', () => {
     renderPanel({ transactions: [held('Manual note')] });
 
     expect(screen.getByText('Manual note')).toBeInTheDocument();
