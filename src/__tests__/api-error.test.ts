@@ -76,7 +76,10 @@ describe('hasApiErrorCode', () => {
       ),
     ).toBe(false);
     expect(
-      hasApiErrorCode({ statusCode: 400, message: 'Payment link not assigned' }, ApiErrorCode.PAYMENT_LINK_NOT_ASSIGNED),
+      hasApiErrorCode(
+        { statusCode: 400, message: 'Payment link not assigned' },
+        ApiErrorCode.PAYMENT_LINK_NOT_ASSIGNED,
+      ),
     ).toBe(false);
   });
 

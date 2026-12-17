@@ -2124,7 +2124,7 @@ describe('SellScreen', () => {
 
   it('does not show the already-verified link once a quote error is shown', async () => {
     mockUser = { kyc: { level: 0 } };
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired', code: 'KycRequired' });
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');

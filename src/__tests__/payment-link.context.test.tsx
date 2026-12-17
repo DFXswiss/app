@@ -499,17 +499,14 @@ describe('PaymentLinkProvider', () => {
       // the code decides, not the message: an answer without it takes the normal path
       [{ statusCode: 400, message: 'Payment link not assigned' }],
       [{ statusCode: 400, message: 'Bad request', code: 'SomethingElse' }],
-    ])(
-      'polls a request without a quote: %j',
-      async (payRequest) => {
-        const context = await renderWithPayRequest(payRequest);
+    ])('polls a request without a quote: %j', async (payRequest) => {
+      const context = await renderWithPayRequest(payRequest);
 
-        expect(context.current().paymentStatus).toBe('NoPayment');
-        expect(mockNavigate).not.toHaveBeenCalled();
-        expect(mockPaymentPolling.init).toHaveBeenCalledTimes(1);
-        expect(mockPaymentPolling.init.mock.calls[0][0].toString()).toContain('timeout=10');
-      },
-    );
+      expect(context.current().paymentStatus).toBe('NoPayment');
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockPaymentPolling.init).toHaveBeenCalledTimes(1);
+      expect(mockPaymentPolling.init.mock.calls[0][0].toString()).toContain('timeout=10');
+    });
 
     it('marks a completed payment and follows the polling responses', async () => {
       const context = await renderWithPayRequest({ id: 'pl-1', message: 'Payment complete' });
