@@ -466,6 +466,50 @@ test.describe('Auth area e2e', () => {
     }
   });
 
+  // A sign-in that completes inside the page runs start() of the home screen, which pushes `/` and then the login
+  // target, so the history is [/login/wallet, /, /buy]. Back from /buy therefore loads the bare root, which follows
+  // rootLoginRedirect. The sign-in must not be a loaded login link: that is a new page load and skips start().
+  test('Back after a sign-in through the UI goes through the root, which follows rootLoginRedirect', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const wallet = testWallet();
+    await page.goto('/login/wallet');
+    await page.waitForLoadState('networkidle');
+    expect(normPath(new URL(page.url()).pathname)).toBe('/login/wallet');
+    // A query left in the address would be carried into the pushed `/` and keep the home screen there.
+    expect(new URL(page.url()).search, 'no query is left on /login/wallet, so the pushed root is bare').toBe('');
+
+    await page.locator('[data-dfx-tile="cli"]').click();
+    const address = page.locator('input[name="address"]');
+    await address.fill(wallet.address);
+    await address.blur();
+
+    const messageNode = page.locator('p.text-dfxBlue-800.min-w-0.break-words');
+    await expect(messageNode).toBeVisible({ timeout: 20000 });
+    const message = await messageNode.textContent();
+    if (message == null || message.length === 0) {
+      throw new Error('command-line sign message was empty');
+    }
+    const signatureInput = page.locator('input[name="signature"]');
+    await signatureInput.fill(await new ethers.Wallet(wallet.privateKey).signMessage(message));
+    await signatureInput.blur();
+    await page.getByRole('button', { name: 'Login' }).click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+
+    await page.goBack();
+
+    if (ROOT_LOGIN_REDIRECT) {
+      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/account');
+      await expect(page.getByText('Account', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    } else {
+      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/');
+      await expect(page.locator('[data-dfx-tile="buy"]')).toBeVisible({ timeout: 15000 });
+    }
+  });
+
   // ---------------------------------------------------------------------------
   // /login — HomeScreen special mode Login → page id 'login'
   // ---------------------------------------------------------------------------

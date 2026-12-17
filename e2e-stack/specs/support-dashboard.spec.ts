@@ -88,14 +88,14 @@ test.describe('Support dashboard (staff)', () => {
       if (ROOT_LOGIN_REDIRECT) {
         await expect
           .poll(() => normPath(new URL(page.url()).pathname), {
-            message: `User role must be redirected away from ${target}`,
+            message: `User role must be redirected from ${target} to /account`,
             timeout: 15000,
           })
           .toBe('/account');
       } else {
         await expect
           .poll(() => normPath(new URL(page.url()).pathname), {
-            message: `User role must be redirected away from ${target}`,
+            message: `User role must be redirected from ${target} to /`,
             timeout: 15000,
           })
           .toBe('/');
@@ -109,14 +109,14 @@ test.describe('Support dashboard (staff)', () => {
       if (ROOT_LOGIN_REDIRECT) {
         await expect
           .poll(() => normPath(new URL(page.url()).pathname), {
-            message: `explicit denial for ${target}`,
+            message: `explicit denial for ${target}: redirected to /account`,
             timeout: 15000,
           })
           .toBe('/account');
       } else {
         await expect
           .poll(() => normPath(new URL(page.url()).pathname), {
-            message: `explicit denial for ${target}`,
+            message: `explicit denial for ${target}: redirected to /`,
             timeout: 15000,
           })
           .toBe('/');

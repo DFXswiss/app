@@ -19,7 +19,8 @@ function apiBase(): string {
 
 /**
  * Smoke chain only — proves frontend, API, DB, signature login, and mail login work end to end.
- * Opens only `/`, which leads to `/login` without a session or `/account` with one while `rootLoginRedirect` is on.
+ * Opens `/` signed out, which leads to `/login` while `rootLoginRedirect` is on, and then `/?session=…` through
+ * gotoWithSession, where a query keeps the home screen.
  * specs/registry/smoke.ts claims no route: auth.spec.ts owns `/`, other suites own the sign-in routes, and duplicate
  * claims would make the route gate fail.
  */
