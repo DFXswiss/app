@@ -731,8 +731,11 @@ test.describe('Partner onboarding fee', () => {
       await expect(row(absent.address).getByTestId('vip-partner-customer-name')).toHaveCount(0);
       await expect(row(absent.address)).toBeVisible();
       await expect(names(long.address)).toHaveText([LONG_ORGANIZATION]);
-      // The row keeps its address and its actions next to the names.
-      await expect(row(full.address).getByText(full.address, { exact: true })).toBeVisible();
+      // The row keeps its address, shortened as the compact row shows it (8 characters, an ellipsis, the last 6), its
+      // copy button and its actions next to the names.
+      const shortened = `${full.address.slice(0, 8)}…${full.address.slice(-6)}`;
+      await expect(row(full.address).getByText(shortened, { exact: true })).toBeVisible();
+      await expect(row(full.address).getByRole('button', { name: 'Copy address', exact: true })).toBeVisible();
       await expect(row(full.address).getByRole('button', { name: 'Assign fee', exact: true })).toBeVisible();
       // Nothing is wider than the page, also with the long organization name.
       const overflow = await page.locator('.dfx-wallet-scroll').evaluate((node) => node.scrollWidth - node.clientWidth);
