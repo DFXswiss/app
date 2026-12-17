@@ -3225,8 +3225,10 @@ push a catalog change. Whether each text is really translated, and not copied
 from another language, is still checked in review.
 
 Each catalog is a chunk of its own that loads on demand (`languageCatalogs` in
-`src/translations/index.ts`, #1181): never import a catalog statically from app
-code, or that catalog lands in the entry chunk again. English needs no catalog,
+`src/translations/index.ts`, #1181): app code loads catalogs only through
+`languageCatalogs`. A static import from a module the entry chunk reaches puts
+that catalog in the entry chunk again; from any other module it duplicates the
+catalog in that module's chunk. English needs no catalog,
 its keys are the texts. `LanguageGate` in `App.tsx` shows the loader until the
 visitor's catalog is there, and a new language is added to `languageCatalogs`.
 
