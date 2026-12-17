@@ -3,6 +3,7 @@ import type { JSX } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { PasskeyGlyph } from '../components/home/wallet/passkey-glyph';
+import { PASSKEY_LOGIN_START } from '../components/home/wallet/passkey-login-start';
 import { FeatureTree } from '../config/feature-tree';
 import { WalletDesignProvider } from '../contexts/wallet-design.context';
 import HomeScreen from '../screens/home.screen';
@@ -724,9 +725,51 @@ describe('HomeScreen', () => {
 
     fireEvent.click(passkeyChoice);
     expect(navigatedTo()).toEqual(['/wallet']);
+    // The click is the choice of the passkey sign-in: /wallet opens its prompt at once (passkey-login-start.ts).
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet', { state: PASSKEY_LOGIN_START });
     // No sign-in opens on /login: neither the wallet's form nor a DFX login.
     expect(screen.queryByText('wallet:Passkey')).not.toBeInTheDocument();
     expect(mockWrapperMounts).toBe(0);
+  });
+
+  it('hands /wallet the start of the passkey prompt also from the picture tile of the layout without the card', () => {
+    const login = FeatureTree.find((candidate) => candidate.id === 'login');
+    if (login == null) throw new Error('real login page missing');
+    mockState.pages.login = login as unknown as TestPage;
+    mockState.appParams = { mode: 'login' };
+
+    const root = setup('/');
+
+    expect(root.container.querySelector('.dfx-wallet-auth')).toBeNull();
+    clickImage(root.container, '/images/login-passkey.jpg');
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet', { state: PASSKEY_LOGIN_START });
+    expect(mockWrapperMounts).toBe(0);
+  });
+
+  // Only the Passkey tile of /login asks for the prompt: every other entry into the wallet shows its login card.
+  it('opens /wallet without the start of the prompt from the home Wallet tile and DFX Bitcoin Wallet', () => {
+    const home = FeatureTree.find((candidate) => candidate.id === 'home');
+    const wallets = FeatureTree.find((candidate) => candidate.id === 'wallets');
+    const hardwareWallets = FeatureTree.find((candidate) => candidate.id === 'hw-wallets');
+    if (home == null || wallets == null || hardwareWallets == null) throw new Error('real pages missing');
+    mockState.pages.home = home as unknown as TestPage;
+    mockState.pages.wallets = wallets as unknown as TestPage;
+    mockState.pages['hw-wallets'] = hardwareWallets as unknown as TestPage;
+
+    mockState.appParams = { mode: 'home' };
+    const grid = setup('/');
+    const walletTile = grid.container.querySelector('img[data-dfx-tile="wallet"]');
+    if (walletTile == null) throw new Error('home Wallet tile missing');
+    fireEvent.click(walletTile);
+    expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
+    grid.unmount();
+
+    mockNavigate.mockReset();
+    mockState.appParams = { mode: 'wallets' };
+    setup('/', true);
+    fireEvent.click(screen.getByRole('button', { name: 'DFX Bitcoin Wallet' }));
+    expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
   });
 
   it('offers no passkey tile to an integrator sign-in with a redirect-uri, and keeps the other tiles', () => {

@@ -15,6 +15,7 @@ import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/connect-address';
 import PasskeyFrameNote from 'src/components/home/passkey-frame-note';
 import { PasskeyGlyph } from 'src/components/home/wallet/passkey-glyph';
+import { PASSKEY_LOGIN_START } from 'src/components/home/wallet/passkey-login-start';
 import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { WalletChoice } from 'src/components/home/wallet/passkey-wallet-choice';
 import { isWalletPath } from 'src/components/home/wallet/passkey-wallet-routes';
@@ -89,8 +90,9 @@ function startPages(specialMode: SpecialMode | undefined, mode: string | undefin
   return page ? new Stack([{ page, allowedTiles: undefined }]) : new Stack<Page>();
 }
 
-// The passkey login tile of /login: a link to /wallet. In the sign-in card it shows the passkey icon in the same field
-// as the signs of its neighbours; the older layout without the card keeps its picture (TileComponent).
+// The passkey login tile of /login: a link to /wallet that opens the passkey prompt there at once (handleNext). In the
+// sign-in card it shows the passkey icon in the same field as the signs of its neighbours; the older layout without the
+// card keeps its picture (TileComponent).
 const PASSKEY_LOGIN_TILE = 'login-with-passkey';
 
 const AuthTileLabelOverrides: Record<string, string> = {
@@ -253,7 +255,11 @@ function HomeScreenContent(): JSX.Element {
       connectToRef.current = wallet;
       setConnectTo(wallet);
     } else if (tile.link) {
-      navigate(tile.link);
+      // Only the Passkey tile of /login hands /wallet the start of its passkey prompt (passkey-login-start.ts); every
+      // other entry into the wallet (home Wallet tile, menu, DFX Bitcoin Wallet of the wallet selection) shows its
+      // login card as before.
+      if (tile.id === PASSKEY_LOGIN_TILE) navigate(tile.link, { state: PASSKEY_LOGIN_START });
+      else navigate(tile.link);
     } else if (tile.next) {
       if (tile.next.options) setOptions(tile.next.options);
       const page = { page: tile.next.page, allowedTiles: tile.next.tiles };

@@ -16,6 +16,7 @@ import {
   useWalletDisplay,
 } from './passkey-offline';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
+import { asksPasskeyLogin } from './passkey-login-start';
 import PasskeyBusinessDetail from './passkey-business-detail';
 import PasskeyEmailStep, {
   lastEmailAccountOfTab,
@@ -227,6 +228,15 @@ function copyPageUrl(invite?: string): Promise<boolean> {
   return writeClipboard(pageUrl(invite));
 }
 
+// Runs `onShow` after the commit that shows it: the start of the requested passkey prompt from the place of the login
+// card. Its effect runs before the effects of ConnectPasskey itself (children first).
+function StartOnShow({ onShow }: { onShow: () => void }): null {
+  useEffect(() => {
+    onShow();
+  }, []);
+  return null;
+}
+
 const FLOW_TITLE = 'text-center text-lg font-bold leading-[1.3] text-dfxBlue-800';
 const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 
@@ -265,6 +275,18 @@ export default function ConnectPasskey(
   useEffect(() => {
     if (paymentTxid !== undefined && paymentTxid !== txid) setPaymentTxid(undefined);
   }, [paymentTxid, txid]);
+  // The Passkey tile of /login asked for the passkey sign-in (passkey-login-start.ts). Read once, on /wallet only, and
+  // taken out of the history entry at once, as the payment hand-off above: a reload, Back or Forward and every new start
+  // of this screen (Cancel) find no request. It is the one start of an automatic passkey prompt of this screen: where the
+  // login card would show, the prompt opens instead (loginCardStart below). Another way to ask for it (a property of this
+  // screen) sets this same initial value and needs no start of its own. An e-mail account of this tab keeps its e-mail
+  // step (owner decision of 2026-12-15): no prompt then.
+  const loginStartAsked = useRef(location.pathname === WALLET_ROOT && asksPasskeyLogin(location.state));
+  const loginStartRef = useRef(loginStartAsked.current && lastEmailAccountOfTab() === undefined);
+  const [loginStart, setLoginStart] = useState(loginStartRef.current);
+  useEffect(() => {
+    if (loginStartAsked.current) navigate(WALLET_ROOT, { replace: true, state: null });
+  }, []);
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   // While the wallet is open (unlocked), its screens follow wallet-api's events (switch walletLiveUpdates).
   usePasskeyLiveUpdates(open?.token);
@@ -904,6 +926,25 @@ export default function ConnectPasskey(
     );
   }
 
+  // The requested passkey prompt (loginStartRef above) starts once, from the place of the login card: only after the
+  // restore of a kept session, the platform check and every other view of the sign-in had their turn. The first settled
+  // view that is not the login card (the open wallet, the offline view, the password or e-mail step, another tab, a
+  // platform the wallet cannot use) ends the request without a prompt, so neither a later return to the login card (Back,
+  // Cancel of the password step) nor a dismissed, cancelled or failed prompt ever opens a second one. The login card
+  // starts it in the effect of its place (StartOnShow), which runs before this one.
+  function loginCardStart(): void {
+    if (!loginStartRef.current) return;
+    loginStartRef.current = false;
+    setLoginStart(false);
+    startLogin();
+  }
+  const platformPending = passkeyPlatformView(report) === 'pending';
+  useEffect(() => {
+    if (!loginStart || busy || restoring || platformPending) return;
+    loginStartRef.current = false;
+    setLoginStart(false);
+  }, [loginStart, busy, restoring, platformPending]);
+
   function startAuthenticate(): void {
     void run('authenticate', async (initialSession, step) =>
       remember(await createWalletClient().login(), initialSession, step),
@@ -1070,7 +1111,8 @@ export default function ConnectPasskey(
     return { label: translate('general/actions', 'Back'), onClick: backToLoginCard };
   }
 
-  function preparing(ceremony = true): JSX.Element {
+  // `onShow`: runs once when this view takes the place of the login card (the requested passkey prompt).
+  function preparing(ceremony = true, onShow?: () => void): JSX.Element {
     const preparingText = translate('screens/home', PASSKEY_PREPARING);
     return (
       <PasskeyFlowFrame variant="preparing" actions={closeButton(ceremony)} back={ceremony ? undefined : backToDfx()}>
@@ -1090,6 +1132,7 @@ export default function ConnectPasskey(
               </span>
             </span>
           </p>
+          {onShow ? <StartOnShow onShow={onShow} /> : null}
         </div>
       </PasskeyFlowFrame>
     );
@@ -1430,6 +1473,10 @@ export default function ConnectPasskey(
       </PasskeyFlowFrame>
     );
   }
+
+  // The Passkey tile of /login asked for the prompt: the preparing view takes the place of the login card, which never
+  // shows meanwhile, and the prompt opens from here at once (loginCardStart).
+  if (loginStart) return preparing(true, loginCardStart);
 
   return (
     <PasskeyFlowFrame
