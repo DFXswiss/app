@@ -1276,7 +1276,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   A new passkey wallet is registered through the screen and opens the referral page from its settings, which signs in to
   the DFX API with the wallet's own login; the hint of an unverified account is read on the screen. Then the case writes
   into the DFX account the wallet signed in to first `kycLevel` 50, `tradeApprovalDate`, no trade volume and a ref code
-  generated for the run (the page shows the ref code, the stats of `GET /v2/user/ref` of the same session and copies the
+  generated for the run (the page shows the ref code, and the commission, the user count and the active user count of
+  `GET /v2/user/ref` of the same session, volume, credit and paid credit read only as EUR amounts, and copies the
   referral link; an invitation is refused for the missing trade history and nothing is stored), then `buyVolume`, as
   `fixtures/invitation.ts` writes a referrer. It creates two customers with the factories, gives each a KYC step
   Recommendation by SQL and sends the wallet's ref code through the real `PUT /v2/kyc/data/recommendation/:id`.
