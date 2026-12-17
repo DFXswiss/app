@@ -170,6 +170,15 @@ const ACCOUNT_CUSTOMERS = {
   ],
 };
 
+// The same customers with five-digit commission and bonus on the first one, the widest amounts a row must hold.
+const LARGE_ACCOUNT_CUSTOMERS = {
+  ...ACCOUNT_CUSTOMERS,
+  customers: [
+    { ...ACCOUNT_CUSTOMERS.customers[0], commissionEur: 12345.67, bonusChf: 12345.67 },
+    ...ACCOUNT_CUSTOMERS.customers.slice(1),
+  ],
+};
+
 const ACCOUNT_COMMISSION = {
   ...COMMISSION,
   commissions: [
@@ -354,15 +363,46 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 // One line of text-sm or text-xs is at most about 20 px high; a second line makes it 40.
 const ONE_LINE = 26;
 
-// Every customer row is compact, at every width and in every language: its address, each amount with its currency and
-// each fee badge take one line, and no action leaves its cell. In the table (from 1024 px) the actions begin after the
-// Bonus value, and the amounts of a column end at the same right edge from row to row.
+// Where the text of an amount lies inside its cell: the rendered text itself (a Range), not the box of its element, which
+// a flex column stretches to the cell whatever the text needs. The digits are the last part of the amount.
+interface FigurePlace {
+  left: number;
+  right: number;
+  textRight: number;
+  digitsHeight: number;
+}
+
+async function figurePlace(cell: Locator): Promise<FigurePlace> {
+  return cell.evaluate((node) => {
+    const value = node.querySelector('span.tabular-nums');
+    if (!value) throw new Error('the cell shows no amount');
+    const range = document.createRange();
+    range.selectNodeContents(value);
+    const text = range.getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    const digits = (value.lastElementChild ?? value).getBoundingClientRect();
+    return {
+      left: text.left - box.left,
+      right: box.right - text.right,
+      textRight: text.right,
+      digitsHeight: digits.height,
+    };
+  });
+}
+
+// Every customer row is compact, at every width and in every language: its address takes one line, the text of each
+// amount stays inside its cell with its digits on one line, the row is not wider than itself, and no action leaves its
+// cell. In the table (from 1024 px) the actions begin after the Bonus value, and the amounts of the Commission and the
+// Bonus column end at the same right edge from row to row.
 async function expectCompactRows(page: Page): Promise<void> {
   const rows = page.getByTestId('partner-customer');
   const count = await rows.count();
   expect(count).toBeGreaterThan(0);
   const width = page.viewportSize()?.width ?? 0;
-  const bonusRight = new Set<number>();
+  const columnRight: Record<string, Set<number>> = {
+    'partner-customer-commission': new Set(),
+    'partner-customer-bonus': new Set(),
+  };
   for (let index = 0; index < count; index++) {
     const row = rows.nth(index);
     const address = await row.locator('p.font-mono').first().boundingBox();
@@ -376,11 +416,15 @@ async function expectCompactRows(page: Page): Promise<void> {
         .evaluate((node) => node.scrollWidth <= node.clientWidth),
     ).toBe(true);
 
-    const figures = row.locator('span.tabular-nums');
-    for (let f = 0; f < (await figures.count()); f++) {
-      const box = await figures.nth(f).boundingBox();
-      if (!box) throw new Error(`figure ${f} of row ${index} is not shown`);
-      expect(box.height).toBeLessThan(ONE_LINE);
+    // Nothing of the row runs out of it (its card clips what does, so the page could not show it).
+    expect(await row.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+
+    for (const testId of Object.keys(columnRight)) {
+      const place = await figurePlace(row.getByTestId(testId));
+      expect(place.left).toBeGreaterThanOrEqual(-0.5);
+      expect(place.right).toBeGreaterThanOrEqual(-0.5);
+      expect(place.digitsHeight).toBeLessThan(ONE_LINE);
+      if (width >= 1024) columnRight[testId].add(Math.round(place.textRight));
     }
 
     const actions = row.getByTestId('partner-customer-actions');
@@ -398,12 +442,9 @@ async function expectCompactRows(page: Page): Promise<void> {
       const bonus = await row.getByTestId('partner-customer-bonus').boundingBox();
       if (!bonus) throw new Error(`row ${index} has no bonus cell`);
       expect(cell.x).toBeGreaterThanOrEqual(bonus.x + bonus.width);
-      const value = await row.getByTestId('partner-customer-bonus').locator('span.tabular-nums').boundingBox();
-      if (!value) throw new Error(`row ${index} shows no bonus`);
-      bonusRight.add(Math.round(value.x + value.width));
     }
   }
-  if (width >= 1024) expect(bonusRight.size).toBe(1);
+  if (width >= 1024) for (const edges of Object.values(columnRight)) expect(edges.size).toBe(1);
 }
 
 function dialog(page: Page, name: string): Locator {
@@ -457,7 +498,7 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
 
     for (const width of [320, 390, 768, 1024, 1280]) {
       test(`1c. the rows stay compact (${width} px)`, async ({ page }) => {
-        const api = await installSyntheticApi(page, ok(ACCOUNT_CUSTOMERS), ok(ACCOUNT_COMMISSION), {
+        const api = await installSyntheticApi(page, ok(LARGE_ACCOUNT_CUSTOMERS), ok(ACCOUNT_COMMISSION), {
           detail: ACCOUNT_DETAIL,
         });
         // Registered after the synthetic API, so it answers the languages first.

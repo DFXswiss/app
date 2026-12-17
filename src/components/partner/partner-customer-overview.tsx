@@ -99,8 +99,9 @@ const ROW_GRID =
 // The label of a cell: above the value on a phone, read by a screen reader only next to the column headings.
 const CELL_LABEL = 'text-xs font-medium text-dfxGray-800 lg:sr-only';
 
-// A number of a row: one line, its digits aligned from row to row, its currency in a quieter colour.
-const FIGURE = 'whitespace-nowrap text-sm tabular-nums';
+// A number of a row: its digits aligned from row to row, its currency in a quieter colour. Currency and digits each
+// stay whole; a cell too narrow for both puts the digits on a second line instead of running into the next cell.
+const FIGURE = 'text-sm tabular-nums';
 
 const TRANSACTION_STATE_LABELS: Record<PartnerTransactionState, string> = {
   [PartnerTransactionState.PENDING]: 'Pending',
@@ -370,12 +371,13 @@ export function PartnerCustomerOverview({
     };
   }
 
-  // An amount of a row: the currency in a quieter colour before the digits, on one line.
+  // An amount of a row: the currency in a quieter colour before the digits; the line breaks only between the two.
   function money(currency: string, amount?: number): JSX.Element {
     if (amount == null) return <span className={FIGURE}>-</span>;
     return (
       <span className={FIGURE}>
-        <span className="text-dfxGray-800">{currency}</span> {formatCurrency(amount, 2, 2)}
+        <span className="whitespace-nowrap text-dfxGray-800">{currency}</span>{' '}
+        <span className="whitespace-nowrap">{formatCurrency(amount, 2, 2)}</span>
       </span>
     );
   }
@@ -636,7 +638,7 @@ export function PartnerCustomerOverview({
           <span className={FIGURE}>{customer.transactionCount}</span>
         </div>
 
-        <div className="flex flex-col gap-0.5 lg:text-right">
+        <div data-testid="partner-customer-commission" className="flex flex-col gap-0.5 lg:text-right">
           <span className={CELL_LABEL}>{translate('screens/partner', 'Commission')}</span>
           {money('EUR', customer.commissionEur)}
         </div>
