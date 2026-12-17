@@ -21,8 +21,9 @@ export const languageCatalogs: Record<string, () => Promise<{ default: ResourceK
 // answers an empty catalog at once, so i18next shows the keys, which are the English texts.
 //
 // A catalog chunk that fails to load (a deploy replaced it while the tab was open) is handled like every other chunk
-// failure (client-error.ts): reported, and the standalone app reloads once to get the new chunks. i18next retries the
-// read meanwhile and shows the English texts if it keeps failing.
+// failure (client-error.ts): reported, and the standalone app reloads once to get the new chunks. i18next does not
+// retry the read (it retries only a failure that comes with data): the namespace fails and the English texts show at
+// once.
 export const catalogBackend: BackendModule = {
   type: 'backend',
   init: () => undefined,
