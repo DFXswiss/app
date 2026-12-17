@@ -224,11 +224,16 @@ test.describe('RealUnit area', () => {
     }
   });
 
-  // The real GET /v2/user of a plain User grants no RealUnit area: the menu offers no RealUnit entry.
+  // The real GET /v2/user of a plain User grants no RealUnit area: the menu offers no RealUnit entry. The menu hides the
+  // entry while that answer loads too, so the check waits for the answer of this session first.
   test('plain User sees no RealUnit menu entry', async ({ page }) => {
     const { jwt } = await loginAs('User');
+    const userAnswer = page.waitForResponse(
+      (response) => response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith('/v2/user'),
+    );
 
     await gotoWithSession(page, '/', jwt);
+    expect((await userAnswer).status(), 'GET /v2/user of the plain User answered').toBe(200);
     const menu = await openNavigationMenu(page);
     await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(0);
   });
