@@ -544,6 +544,11 @@ test.describe('Auth area e2e', () => {
   });
 
   test('/login?feature=Passkey shows the passkey tile beside crypto and mail', async ({ page }) => {
+    // The switch walletEntryPoints (on in test.json) would show the tile without the flag; switched off, only
+    // ?feature=Passkey can (src/hooks/feature-flag.hook.ts).
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
+    });
     await page.goto('/login?feature=Passkey');
     await page.waitForLoadState('networkidle');
 
@@ -1414,6 +1419,11 @@ test.describe('Auth area e2e', () => {
   test('/?feature=Passkey: the home Wallet tile and the menu entry Wallet open the unlock form', async ({ page }) => {
     await ensurePasskeyPage();
     await installVirtualPasskey(page);
+    // The switch walletEntryPoints (on in test.json) would show both entries without the flag; switched off, only
+    // ?feature=Passkey can. Neither entry opens on a test host by itself, so the page host decides nothing here.
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
+    });
 
     // The home Wallet tile (feature-tree tile `wallet`, link /wallet).
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/?feature=Passkey&lang=en`);
@@ -1660,6 +1670,12 @@ test.describe('Auth area e2e', () => {
   });
 
   test('/login/wallet?feature=Passkey offers the DFX Wallet tile, which opens /wallet', async ({ page }) => {
+    // The switch walletEntryPoints (on in test.json) would show the tile without the flag; switched off, only
+    // ?feature=Passkey can, because the harness's page host frontend.e2e.test is no test host (a test host shows
+    // this tile anyway, openOnTestNetwork).
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
+    });
     await page.goto('/login/wallet?feature=Passkey');
     await page.waitForLoadState('networkidle');
 
