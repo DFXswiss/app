@@ -29,7 +29,7 @@
   "complianceOrganizationEdit": false,
   "walletSettingsGroups": false,
   "complianceCustomerBankData": true,
-  "complianceBankTxStaffAssign": false,
+  "complianceBankTxStaffAssign": true,
   "walletEntryPoints": true,
   "walletLiveUpdates": true,
   "buyPriceEstimate": false,
