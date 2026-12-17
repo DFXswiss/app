@@ -43,8 +43,8 @@ Elevated API endpoints (Admin / Compliance / Support / RealUnit / Debug) also re
 clearance: a non-empty `user_data.verifiedName` plus the account's `user_data.id` in the
 in-memory `staffKycClearance` set. `loginAs` sets `verifiedName` on every call.
 `global.setup.ts` seeds the `staffKycClearance` setting for the eight roles User, Admin, SuperAdmin,
-Compliance, Support, Marketing, RealUnit and Debug once per test run (a Partner does not need it on the
-Partner routes; an Admin or SuperAdmin does) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
+Compliance, Support, Marketing, RealUnit and Debug once per test run (a VipPartner does not need it on the
+routes of the onboarding-fee dashboard; an Admin or SuperAdmin does) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
 roles reach gated endpoints/screens instead of being redirected to `/staff-kyc-required`.
 
 **ChargebackBase fee seed**
