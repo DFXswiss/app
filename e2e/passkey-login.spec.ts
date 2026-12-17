@@ -27,14 +27,41 @@ test.describe.configure({ mode: 'parallel' });
 
 installPasskeySpecHooks();
 
-// The third tile of the sign-in card: "Passkey" with the blue passkey line icon in the same field as the icons of
-// Crypto wallet and Email, its name in full and the page without a horizontal scroll bar.
-async function expectPasskeyLoginTile(page: Page): Promise<Locator> {
+// The sign-in card in each language: its heading, which proves the page is translated, and the name of the passkey tile.
+const LOGIN_CARDS = {
+  en: { heading: 'Log in to DFX', tile: 'Passkey' },
+  de: { heading: 'Bei DFX anmelden', tile: 'Passkey' },
+  fr: { heading: 'Se connecter à DFX', tile: 'Clé d’accès' },
+  it: { heading: 'Accedere a DFX', tile: 'Passkey' },
+} as const;
+type LoginLanguage = keyof typeof LOGIN_CARDS;
+
+// Opens /login with the passkey tile in a language and waits for the card's translated heading and the page's fonts.
+async function openLoginCard(page: Page, lang: LoginLanguage): Promise<void> {
+  await page.goto(`/login?feature=Passkey&lang=${lang}`);
+  await expect(page.locator('#dfx-wallet-auth-title')).toHaveText(LOGIN_CARDS[lang].heading);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+}
+
+// Horizontal overflow of the document and of the layout's scroll box, which can scroll sideways on its own.
+async function horizontalOverflow(page: Page): Promise<{ document: number; scrollBox: number }> {
+  return page.evaluate(() => {
+    const box = document.querySelector('.dfx-wallet-scroll');
+    return {
+      document: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      scrollBox: box ? box.scrollWidth - box.clientWidth : -1,
+    };
+  });
+}
+
+// The third tile of the sign-in card: its name in the card's language with the blue passkey line icon in the same field
+// as the signs of Crypto wallet and Email, its name in full and no horizontal scroll bar.
+async function expectPasskeyLoginTile(page: Page, lang: LoginLanguage): Promise<Locator> {
   const tiles = page.locator('.dfx-wallet-auth-choices > button');
   await expect(tiles).toHaveCount(3);
   const passkeyTile = tiles.nth(2);
   await expect(passkeyTile).toHaveAttribute('data-dfx-tile', 'login-with-passkey');
-  await expect(passkeyTile).toHaveAccessibleName(/^Passkey$/);
+  await expect(passkeyTile).toHaveAccessibleName(new RegExp(`^${LOGIN_CARDS[lang].tile}$`));
   await expect(passkeyTile.locator('img')).toHaveCount(0);
   const glyph = passkeyTile.locator('.dfx-wallet-auth-choice-icon > svg.dfx-wallet-auth-choice-glyph');
   await expect(glyph).toBeVisible();
@@ -49,9 +76,7 @@ async function expectPasskeyLoginTile(page: Page): Promise<Locator> {
   expect(glyphStyle).toEqual({ color: walletColor, fill: 'none', width: '24px', height: '24px' });
   const label = passkeyTile.locator('.dfx-wallet-auth-choice-label strong');
   expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(
-    0,
-  );
+  expect(await horizontalOverflow(page)).toEqual({ document: 0, scrollBox: 0 });
   return passkeyTile;
 }
 
@@ -66,40 +91,39 @@ async function expectPicturesLoaded(page: Page): Promise<void> {
 }
 
 test.describe('Passkey login', () => {
-  test('shows the passkey tile when the feature flag is set', async ({ page }) => {
-    await openLogin(page);
-    const passkeyTile = await expectPasskeyLoginTile(page);
-    await expectPicturesLoaded(page);
-    await shoot(page, 'passkey-login-tiles.png', [passkeyTile]);
-  });
+  // English and French have a shot each (desktop and phone); German and Italian show the same name as English.
+  for (const { lang, suffix, title } of [
+    { lang: 'en', suffix: '', title: '' },
+    { lang: 'fr', suffix: '-fr', title: ' in French' },
+  ] as const) {
+    test(`shows the passkey tile when the feature flag is set${title}`, async ({ page }) => {
+      await installLoginRoutes(page);
+      await openLoginCard(page, lang);
+      const passkeyTile = await expectPasskeyLoginTile(page, lang);
+      await expectPicturesLoaded(page);
+      await shoot(page, `passkey-login-tiles${suffix}.png`, [passkeyTile]);
+    });
 
-  test('shows the passkey tile at phone width', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await openLogin(page);
-    await expectPasskeyLoginTile(page);
-    await expectPicturesLoaded(page);
-    await expect(page).toHaveScreenshot('passkey-login-tiles-phone.png', { fullPage: true });
-  });
+    test(`shows the passkey tile at phone width${title}`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await installLoginRoutes(page);
+      await openLoginCard(page, lang);
+      await expectPasskeyLoginTile(page, lang);
+      await expectPicturesLoaded(page);
+      await expect(page).toHaveScreenshot(`passkey-login-tiles${suffix}-phone.png`, { fullPage: true });
+    });
+  }
 
   test('shows the whole name of the passkey tile at 320 px in every language', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await installLoginRoutes(page);
-    const names = [
-      ['de', 'Passkey'],
-      ['en', 'Passkey'],
-      ['fr', 'Clé d’accès'],
-      ['it', 'Passkey'],
-    ] as const;
-    for (const [lang, name] of names) {
-      await page.goto(`/login?feature=Passkey&lang=${lang}`);
+    for (const lang of ['de', 'en', 'fr', 'it'] as const) {
+      await openLoginCard(page, lang);
       const label = page.locator('[data-dfx-tile="login-with-passkey"] .dfx-wallet-auth-choice-label strong');
-      await expect(label).toHaveText(new RegExp(`^${name}$`));
-      // Never cut with an ellipsis.
+      await expect(label).toHaveText(new RegExp(`^${LOGIN_CARDS[lang].tile}$`));
+      // Never cut with an ellipsis, and no sideways scrolling of the page or of the layout's scroll box.
       expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth), lang).toBe(true);
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
-        lang,
-      ).toBe(0);
+      expect(await horizontalOverflow(page), lang).toEqual({ document: 0, scrollBox: 0 });
     }
   });
 

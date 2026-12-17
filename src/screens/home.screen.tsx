@@ -89,8 +89,8 @@ function startPages(specialMode: SpecialMode | undefined, mode: string | undefin
   return page ? new Stack([{ page, allowedTiles: undefined }]) : new Stack<Page>();
 }
 
-// The passkey login tile of /login: a link to /wallet. In the sign-in card it shows the passkey icon like the line
-// icons of its neighbours; the older layout without the card keeps its picture (TileComponent).
+// The passkey login tile of /login: a link to /wallet. In the sign-in card it shows the passkey icon in the same field
+// as the signs of its neighbours; the older layout without the card keeps its picture (TileComponent).
 const PASSKEY_LOGIN_TILE = 'login-with-passkey';
 
 const AuthTileLabelOverrides: Record<string, string> = {

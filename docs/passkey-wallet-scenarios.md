@@ -139,8 +139,9 @@ Harness facts the E2E column depends on:
 ## LG: the passkey tile of `/login`
 
 The tile `login-with-passkey` of the page `login` (`src/config/feature-tree.ts`) shows with `walletEntryPoints` on, and
-with it off only with `?feature=Passkey`. In the sign-in card it reads "Passkey" (French "Clé d’accès") and shows the passkey icon of the wallet's sign-in as a blue line icon in the same light field as the icons of
-"Crypto wallet" and "Email". It is a link to `/wallet` like the other entry points: a click leaves `/login`
+with it off only with `?feature=Passkey`. In the sign-in card it reads "Passkey" (French "Clé d’accès") and shows the
+passkey icon of the wallet's sign-in as a blue line icon in the same light field as the icons of "Crypto wallet" and
+"Email". It is a link to `/wallet` like the other entry points: a click leaves `/login`
 for the passkey wallet on its own page, never a sign-in in place on `/login`, and `?feature=Passkey` stays in the URL.
 The tile itself does not sign in to DFX: the passkey wallet signs in to DFX (`usePasskeyDfxAccount` in
 `passkey-dfx-account.ts`) only when one of its functions needs a DFX session (Bank purchase, To bank) or at once while

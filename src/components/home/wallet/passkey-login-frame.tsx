@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { JSX, ReactNode } from 'react';
 import PasskeyDfxLogo from './passkey-dfx-logo';
 import { PasskeyGlyph } from './passkey-glyph';
 import { PASSKEY_CARD_BACKGROUND } from './passkey-wallet-card';
