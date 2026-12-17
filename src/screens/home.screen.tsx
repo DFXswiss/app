@@ -14,6 +14,7 @@ import { Trans } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/connect-address';
 import PasskeyFrameNote from 'src/components/home/passkey-frame-note';
+import { PasskeyGlyph } from 'src/components/home/wallet/passkey-glyph';
 import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { WalletChoice } from 'src/components/home/wallet/passkey-wallet-choice';
 import { isWalletPath } from 'src/components/home/wallet/passkey-wallet-routes';
@@ -88,13 +89,14 @@ function startPages(specialMode: SpecialMode | undefined, mode: string | undefin
   return page ? new Stack([{ page, allowedTiles: undefined }]) : new Stack<Page>();
 }
 
-// The passkey login tile of /login: a link to /wallet that keeps the picture it had as a wallet tile.
+// The passkey login tile of /login: a link to /wallet. In the sign-in card it shows the passkey icon like the line
+// icons of its neighbours; the older layout without the card keeps its picture (TileComponent).
 const PASSKEY_LOGIN_TILE = 'login-with-passkey';
 
 const AuthTileLabelOverrides: Record<string, string> = {
   'login-with-crypto-wallet': 'Crypto wallet',
   'login-with-mail': 'Email',
-  'login-with-passkey': 'DFX Wallet',
+  'login-with-passkey': 'Log in with passkey',
   'dfx-wallet': 'DFX Bitcoin Wallet',
   'dfx-passkey-wallet': 'DFX Bitcoin Wallet',
   metamask: 'MetaMask or Rabby',
@@ -483,6 +485,8 @@ function AuthChoiceIcon({ tile }: { tile: Tile }): JSX.Element {
   const logos = WalletChoiceLogos[tile.id];
 
   if (tile.id === 'login-with-mail') return <span className="dfx-wallet-auth-choice-fallback">@</span>;
+  if (tile.id === PASSKEY_LOGIN_TILE)
+    return <PasskeyGlyph className="dfx-wallet-auth-choice-glyph" strokeWidth={1.75} />;
   if (tile.id === 'cli') return <span className="dfx-wallet-auth-choice-terminal">&gt;_</span>;
   if (logos != null && !imageFailed) {
     if (logos.length > 1) {
@@ -502,7 +506,7 @@ function AuthChoiceIcon({ tile }: { tile: Tile }): JSX.Element {
     }
     return <img className="dfx-wallet-auth-choice-logo" src={logos[0]} alt="" onError={() => setImageFailed(true)} />;
   }
-  if ((isWallet(tile) || tile.id === PASSKEY_LOGIN_TILE) && !imageFailed) {
+  if (isWallet(tile) && !imageFailed) {
     return <img src={tile.img} alt="" onError={() => setImageFailed(true)} />;
   }
   return (

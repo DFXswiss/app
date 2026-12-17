@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import PasskeyDfxLogo from './passkey-dfx-logo';
+import { PasskeyGlyph } from './passkey-glyph';
 import { PASSKEY_CARD_BACKGROUND } from './passkey-wallet-card';
 
 // Outside the sign-in card (the layout without the standalone design) the host layout adds 20px and a
@@ -25,25 +26,6 @@ const PRIMARY_BUTTON =
   'inline-flex min-h-[52px] w-full items-center justify-center gap-2 hyphens-auto break-words rounded-[12px] border-0 bg-dfxBlue-800 px-4 py-2 text-center text-base font-normal leading-[1.5] text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
 const SECONDARY_BUTTON =
   'inline-flex min-h-[52px] w-full items-center justify-center gap-2 hyphens-auto break-words rounded-[12px] border border-dfxGray-500 bg-white px-4 py-2 text-center text-base font-normal leading-[1.5] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
-
-// Fingerprint outline icon "finger-print" from Heroicons (https://heroicons.com), MIT License, Copyright (c) Tailwind Labs, Inc.
-export function PasskeyGlyph({ className, strokeWidth }: { className: string; strokeWidth: number }): JSX.Element {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className={className}
-      aria-hidden="true"
-      focusable="false"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={strokeWidth}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M7.864 4.243A7.5 7.5 0 0 1 19.5 10.5c0 2.92-.556 5.709-1.568 8.268M5.742 6.364A7.465 7.465 0 0 0 4.5 10.5a7.464 7.464 0 0 1-1.15 3.993m1.989 3.559A11.209 11.209 0 0 0 8.25 10.5a3.75 3.75 0 1 1 7.5 0c0 .527-.021 1.049-.064 1.565M12 10.5a14.94 14.94 0 0 1-3.6 9.75m6.633-4.596a18.666 18.666 0 0 1-2.485 5.33" />
-    </svg>
-  );
-}
 
 export function PasskeyMiniCard({
   testId,

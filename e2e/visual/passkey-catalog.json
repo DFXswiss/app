@@ -29,6 +29,18 @@
       "description": "The passkey tile on /login"
     },
     {
+      "id": "entry-tile-phone",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-tiles-phone",
+      "description": "The passkey tile on /login (phone)"
+    },
+    {
+      "id": "entry-tile-glyph",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-tiles",
+      "description": "The passkey icon of the passkey tile on /login"
+    },
+    {
       "id": "entry-loading",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "wallet-entry.spec.ts-wallet-entry-loading",

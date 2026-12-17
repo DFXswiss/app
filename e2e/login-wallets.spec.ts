@@ -222,14 +222,14 @@ test.describe('Login wallet selection', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible();
   });
 
-  test('opens the passkey wallet on /wallet from the DFX Wallet tile of /login and keeps the query', async ({
+  test('opens the passkey wallet on /wallet from the Log in with passkey tile of /login and keeps the query', async ({
     page,
   }) => {
     await stubPasskeyPlatform(page);
     await installRoutes(page);
     await page.goto('/login?feature=Passkey&lang=en');
 
-    await page.getByRole('button', { name: 'DFX Wallet', exact: true }).click();
+    await page.getByRole('button', { name: 'Log in with passkey', exact: true }).click();
 
     // A link like the other entries of the wallet: no sign-in in place on /login.
     await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
