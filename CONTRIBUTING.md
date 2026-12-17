@@ -474,6 +474,12 @@ with the switch off has it.
 - `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
+- `walletNewEntry`: when it is on, `/wallet/new` (with or without `?invite=`) opens the welcome step of a new passkey
+  wallet at once, without a login or a passkey prompt before Create wallet, and asks first about a wallet already on the
+  device. When it is off, `/wallet/new` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`), no screen
+  or request runs for it, and `/wallet` is the same in both positions. Neither position has a backend request of its
+  own; `src/__tests__/app-routes.test.tsx`, `src/__tests__/connect-passkey-new-entry.test.tsx` and
+  `src/__tests__/wallet-entry.test.tsx` test both positions.
 - `walletReload` (a reload keeps the open passkey wallet, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)):
   when it is off, nothing is kept, `/wallet` starts no restore and loads nothing of the wallet for it, no request goes
   to `POST /v1/wallet/session/reload-secret`, and an entry an earlier build kept is removed at the start of the app;

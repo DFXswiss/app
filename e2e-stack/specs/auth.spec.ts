@@ -1,7 +1,7 @@
 /**
  * Auth / session area e2e — owns:
  *   /, /login, /login/mail, /login/wallet, /wallet, /wallet/receive, /wallet/receive/address,
- *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/ultra, /wallet/tx/:txid,
+ *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/ultra, /wallet/new, /wallet/tx/:txid,
  *   /connect, /mail-login, /2fa, /account-merge
  *
  * Browser drives the real frontend; Postgres proves login, 2FA, and merge side-effects.
@@ -1494,6 +1494,54 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
+  });
+
+  // /wallet/new (switch walletNewEntry, on in test.json): the direct entry for a new wallet. With an invitation of a
+  // synthetic referrer it shows the welcome step at once, asks the authenticator nothing before Create wallet, keeps the
+  // invitation of its link, and its switch leads to the login card of /wallet. Nothing is registered here: the
+  // registration and the invitation's sign-in run in the passkey wallet cases of this harness.
+  test('/wallet/new opens the welcome step of a new wallet without a passkey prompt and keeps the invitation', async ({
+    page,
+  }) => {
+    const { walletName } = await createInvitationWallet('wallet-new-referrer');
+    await ensurePasskeyPage();
+    await installVirtualPasskey(page);
+    await page.addInitScript(() => {
+      const target = window as unknown as { __e2eWebAuthnCalls: number };
+      target.__e2eWebAuthnCalls = 0;
+      const credentials = navigator.credentials;
+      if (!credentials) return;
+      for (const method of ['create', 'get'] as const) {
+        const native = credentials[method].bind(credentials);
+        credentials[method] = ((options?: CredentialCreationOptions & CredentialRequestOptions) => {
+          if (options?.publicKey) target.__e2eWebAuthnCalls += 1;
+          return native(options);
+        }) as never;
+      }
+    });
+    const webAuthnCalls = () =>
+      page.evaluate(() => (window as unknown as { __e2eWebAuthnCalls: number }).__e2eWebAuthnCalls);
+
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/new?invite=${encodeURIComponent(walletName)}&lang=en`);
+
+    expect(normPath(new URL(page.url()).pathname)).toBe('/wallet/new');
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Create wallet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Log in', exact: true })).toHaveCount(0);
+    // the invitation of the link is kept on this device: as the invite itself, or as the key of the DFX API's pending invite
+    const kept = async () =>
+      (await storedInvite(page)) === walletName || /^[A-Za-z0-9_-]{43}$/.test((await storedInviteKey(page)) ?? '');
+    await expect.poll(kept, { timeout: 20000 }).toBe(true);
+
+    // a reload stays on the welcome step and still asks the authenticator nothing
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible({ timeout: 20000 });
+    expect(await webAuthnCalls()).toBe(0);
+
+    await page.getByRole('button', { name: 'Log in with existing wallet' }).click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
+    expect(await webAuthnCalls()).toBe(0);
   });
 
   // /wallet/hardware (switch hardwareWallets, on in test.json). Before a passkey wallet is open the page offers the
