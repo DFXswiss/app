@@ -252,6 +252,16 @@ interface AppHandlingContextInterface {
    * widget brought, never what an earlier visit or another identity stored (SEC-275).
    */
   signInParams: (replacesSession?: boolean) => SignInParams;
+  /**
+   * The `mode` this page load brought itself: in its address, or as an attribute of the widget. A `mode` an earlier
+   * visit stored is in `params.mode`, but not here. Kept in memory only, so a reload without the parameter has none.
+   */
+  entryMode?: string;
+  /**
+   * Ends the entry mode of this page load: a page that skipped itself for it (home.screen.tsx) skips at most once, so
+   * a later visit of the page in this page load, such as the way back from its service, shows it.
+   */
+  endEntryMode: () => void;
 }
 
 export type SignInParams = Pick<AppParams, 'wallet' | 'invite' | 'refcode' | 'recommendationCode'>;
@@ -433,6 +443,13 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   paramsRef.current = params;
   const inviteRef = useRef(params.invite);
   inviteRef.current = params.invite;
+
+  // read before init removes the parameters from the address bar; ends once a page skipped itself for it
+  const [entryMode, setEntryMode] = useState(() => extractUrlParams(props.params).mode);
+
+  function endEntryMode(): void {
+    setEntryMode(undefined);
+  }
 
   useChange((newVal, oldVal) => {
     if (!newVal && oldVal) {
@@ -1118,6 +1135,8 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       inviteRedeemed,
       inviteKeyForSignIn,
       signInParams,
+      entryMode,
+      endEntryMode,
     }),
     [
       props.isWidget,
@@ -1131,6 +1150,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       redirectPath,
       availableBlockchains,
       pendingInvite,
+      entryMode,
     ],
   );
 
