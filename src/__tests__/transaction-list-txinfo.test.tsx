@@ -1143,7 +1143,7 @@ describe('TransactionList block explorer button', () => {
 // Open invoice: reserved about:blank window + embed fallback when window.open is blocked.
 describe('TransactionList open invoice success', () => {
   it('opens about:blank then falls back to openPdfFromString(pdf, false) when window.open returns null', async () => {
-    mockGetDetailTransactions.mockResolvedValue([makeListTx({ state: 'Completed', uid: 'inv-1' })]);
+    mockGetDetailTransactions.mockResolvedValue([makeListTx({ state: 'Completed', uid: 'inv-1', invoiceAvailable: true })]);
     mockGetUnassignedTransactions.mockResolvedValue([]);
     mockGetTransactionInvoice.mockResolvedValue({ pdfData: 'invoice-pdf-bytes' });
 
@@ -1164,7 +1164,7 @@ describe('TransactionList open invoice success', () => {
     jest.spyOn(window, 'open').mockImplementation(() => preview as unknown as Window);
     (global.URL as any).createObjectURL = jest.fn(() => 'blob:invoice');
 
-    mockGetDetailTransactions.mockResolvedValue([makeListTx({ state: 'Completed', uid: 'inv-live' })]);
+    mockGetDetailTransactions.mockResolvedValue([makeListTx({ state: 'Completed', uid: 'inv-live', invoiceAvailable: true })]);
     mockGetUnassignedTransactions.mockResolvedValue([]);
     mockGetTransactionInvoice.mockResolvedValue({ pdfData: btoa('pdf') });
 
@@ -1185,7 +1185,7 @@ describe('TransactionList open invoice success', () => {
     const preview = { closed: false, close: jest.fn(), location: { href: '' } };
     jest.spyOn(window, 'open').mockImplementation(() => preview as unknown as Window);
 
-    mockGetDetailTransactions.mockResolvedValue([makeListTx({ state: 'Completed', uid: 'inv-err' })]);
+    mockGetDetailTransactions.mockResolvedValue([makeListTx({ state: 'Completed', uid: 'inv-err', invoiceAvailable: true })]);
     mockGetUnassignedTransactions.mockResolvedValue([]);
     mockGetTransactionInvoice.mockRejectedValue({ message: 'Network failure detail' });
 
@@ -1201,10 +1201,11 @@ describe('TransactionList open invoice success', () => {
   });
 });
 
+// The button follows the API's invoiceAvailable alone; type, state and currency play no part.
 describe('TransactionList open invoice visibility', () => {
-  it('hides Open invoice for Completed SELL EUR', async () => {
+  it('hides Open invoice when the API refuses the invoice', async () => {
     mockGetDetailTransactions.mockResolvedValue([
-      makeListTx({ type: 'Sell', state: 'Completed', inputAsset: 'EUR', uid: 'sell-1' }),
+      makeListTx({ type: 'Buy', state: 'Completed', inputAsset: 'CHF', uid: 'buy-chf', invoiceAvailable: false }),
     ]);
     mockGetUnassignedTransactions.mockResolvedValue([]);
 
@@ -1214,28 +1215,9 @@ describe('TransactionList open invoice visibility', () => {
     expect(screen.queryByRole('button', { name: 'Open invoice' })).not.toBeInTheDocument();
   });
 
-  it('hides Open invoice for Failed Buy EUR', async () => {
+  it('hides Open invoice when the API sends no invoiceAvailable (fail closed)', async () => {
     mockGetDetailTransactions.mockResolvedValue([
-      makeListTx({
-        type: 'Buy',
-        state: 'Failed',
-        inputAsset: 'EUR',
-        uid: 'fail-buy',
-        reason: undefined,
-        chargebackAmount: undefined,
-      }),
-    ]);
-    mockGetUnassignedTransactions.mockResolvedValue([]);
-
-    renderList();
-
-    await screen.findByRole('button', { name: 'Confirm refund' });
-    expect(screen.queryByRole('button', { name: 'Open invoice' })).not.toBeInTheDocument();
-  });
-
-  it('hides Open invoice for Completed Buy BTC', async () => {
-    mockGetDetailTransactions.mockResolvedValue([
-      makeListTx({ type: 'Buy', state: 'Completed', inputAsset: 'BTC', uid: 'buy-btc' }),
+      makeListTx({ type: 'Buy', state: 'Completed', inputAsset: 'CHF', uid: 'buy-chf-old-api' }),
     ]);
     mockGetUnassignedTransactions.mockResolvedValue([]);
 
@@ -1245,9 +1227,20 @@ describe('TransactionList open invoice visibility', () => {
     expect(screen.queryByRole('button', { name: 'Open invoice' })).not.toBeInTheDocument();
   });
 
-  it('shows Open invoice for Completed Buy CHF', async () => {
+  it('shows Open invoice when the API offers the invoice', async () => {
     mockGetDetailTransactions.mockResolvedValue([
-      makeListTx({ type: 'Buy', state: 'Completed', inputAsset: 'CHF', uid: 'buy-chf' }),
+      makeListTx({ type: 'Buy', state: 'Completed', inputAsset: 'CHF', uid: 'buy-chf', invoiceAvailable: true }),
+    ]);
+    mockGetUnassignedTransactions.mockResolvedValue([]);
+
+    renderList();
+
+    expect(await screen.findByRole('button', { name: 'Open invoice' })).toBeInTheDocument();
+  });
+
+  it('shows Open invoice for a transaction the old local rule hid, when the API offers it', async () => {
+    mockGetDetailTransactions.mockResolvedValue([
+      makeListTx({ type: 'Buy', state: 'Completed', inputAsset: 'BTC', uid: 'buy-btc', invoiceAvailable: true }),
     ]);
     mockGetUnassignedTransactions.mockResolvedValue([]);
 

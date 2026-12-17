@@ -1,16 +1,11 @@
-import { DetailTransaction, TransactionState, TransactionType } from '@dfx.swiss/react';
 import { openPdfFromString } from './utils';
 
-export function canOpenInvoice(
-  tx: Pick<DetailTransaction, 'type' | 'state' | 'inputAsset'>,
-): boolean {
-  // WaitingForPayment is the unpaid bank buy: the invoice is how the customer pays,
-  // and PUT /v1/transaction/:uid/invoice builds it from the TransactionRequest.
-  return (
-    tx.type === TransactionType.BUY &&
-    [TransactionState.COMPLETED, TransactionState.WAITING_FOR_PAYMENT].includes(tx.state) &&
-    (tx.inputAsset === 'CHF' || tx.inputAsset === 'EUR')
-  );
+// Whether a transaction offers a PDF invoice is the API's decision: it sends `invoiceAvailable` on
+// every transaction of GET /v1/transaction/detail and /unassigned, computed by the same rule that
+// PUT /v1/transaction/:uid/invoice enforces. The SDK type does not know the field yet, so it is
+// read here; an absent or non-boolean value hides the button (fail closed).
+export function canOpenInvoice(tx: object | undefined): boolean {
+  return (tx as { invoiceAvailable?: unknown } | undefined)?.invoiceAvailable === true;
 }
 
 export function revealInvoicePdf(pdf: string, preview: Window | null): void {

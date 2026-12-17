@@ -1,164 +1,42 @@
-jest.mock('@dfx.swiss/react', () => ({
-  TransactionState: {
-    CREATED: 'Created',
-    PROCESSING: 'Processing',
-    LIQUIDITY_PENDING: 'LiquidityPending',
-    CHECK_PENDING: 'CheckPending',
-    KYC_REQUIRED: 'KycRequired',
-    LIMIT_EXCEEDED: 'LimitExceeded',
-    FEE_TOO_HIGH: 'FeeTooHigh',
-    PRICE_UNDETERMINABLE: 'PriceUndeterminable',
-    PAYOUT_IN_PROGRESS: 'PayoutInProgress',
-    COMPLETED: 'Completed',
-    FAILED: 'Failed',
-    RETURN_PENDING: 'ReturnPending',
-    RETURNED: 'Returned',
-    UNASSIGNED: 'Unassigned',
-    WAITING_FOR_PAYMENT: 'WaitingForPayment',
-    STOPPED: 'Stopped',
-  },
-  TransactionType: {
-    BUY: 'Buy',
-    SELL: 'Sell',
-  },
-}));
-
 jest.mock('../util/utils', () => ({
   openPdfFromString: jest.fn(),
 }));
 
-import { TransactionState, TransactionType } from '@dfx.swiss/react';
 import { canOpenInvoice, revealInvoicePdf } from '../util/transaction-invoice';
 import { openPdfFromString } from '../util/utils';
 
 const mockOpenPdfFromString = openPdfFromString as jest.Mock;
 
 describe('canOpenInvoice', () => {
-  it('returns true for Completed Buy CHF', () => {
-    expect(
-      canOpenInvoice({
-        type: TransactionType.BUY,
-        state: TransactionState.COMPLETED,
-        inputAsset: 'CHF',
-      }),
-    ).toBe(true);
+  it('returns true when the API offers the invoice', () => {
+    expect(canOpenInvoice({ type: 'Buy', state: 'Completed', inputAsset: 'CHF', invoiceAvailable: true })).toBe(true);
   });
 
-  it('returns true for Completed Buy EUR', () => {
-    expect(
-      canOpenInvoice({
-        type: TransactionType.BUY,
-        state: TransactionState.COMPLETED,
-        inputAsset: 'EUR',
-      }),
-    ).toBe(true);
+  it('returns false when the API refuses the invoice', () => {
+    expect(canOpenInvoice({ type: 'Buy', state: 'Completed', inputAsset: 'CHF', invoiceAvailable: false })).toBe(
+      false,
+    );
   });
 
-  it('returns false for Sell', () => {
-    expect(
-      canOpenInvoice({
-        type: TransactionType.SELL,
-        state: TransactionState.COMPLETED,
-        inputAsset: 'EUR',
-      }),
-    ).toBe(false);
+  it('follows only the API field, never type, state or currency', () => {
+    // A transaction the old local rule would have offered stays hidden without the field ...
+    expect(canOpenInvoice({ type: 'Buy', state: 'Completed', inputAsset: 'EUR' })).toBe(false);
+    // ... and one it would have hidden shows the button when the API offers the invoice.
+    expect(canOpenInvoice({ type: 'Sell', state: 'Failed', inputAsset: 'BTC', invoiceAvailable: true })).toBe(true);
   });
 
-  it('returns false for Failed Buy EUR', () => {
-    expect(
-      canOpenInvoice({
-        type: TransactionType.BUY,
-        state: TransactionState.FAILED,
-        inputAsset: 'EUR',
-      }),
-    ).toBe(false);
+  it('fails closed when the field is absent, e.g. against an API without it', () => {
+    expect(canOpenInvoice({})).toBe(false);
   });
 
-  it('returns true for WaitingForPayment Buy CHF', () => {
-    expect(
-      canOpenInvoice({
-        type: TransactionType.BUY,
-        state: TransactionState.WAITING_FOR_PAYMENT,
-        inputAsset: 'CHF',
-      }),
-    ).toBe(true);
-  });
-
-  it('returns true for WaitingForPayment Buy EUR', () => {
-    expect(
-      canOpenInvoice({
-        type: TransactionType.BUY,
-        state: TransactionState.WAITING_FOR_PAYMENT,
-        inputAsset: 'EUR',
-      }),
-    ).toBe(true);
-  });
-
-  it('returns false for WaitingForPayment Buy BTC', () => {
-    expect(
-      canOpenInvoice({
-        type: TransactionType.BUY,
-        state: TransactionState.WAITING_FOR_PAYMENT,
-        inputAsset: 'BTC',
-      }),
-    ).toBe(false);
-  });
-
-  it('returns false for WaitingForPayment Sell EUR', () => {
-    expect(
-      canOpenInvoice({
-        type: TransactionType.SELL,
-        state: TransactionState.WAITING_FOR_PAYMENT,
-        inputAsset: 'EUR',
-      }),
-    ).toBe(false);
-  });
-
-  it('returns true only for Completed and WaitingForPayment Buy CHF', () => {
-    const allowed = [TransactionState.COMPLETED, TransactionState.WAITING_FOR_PAYMENT];
-    for (const state of Object.values(TransactionState)) {
-      expect(
-        canOpenInvoice({
-          type: TransactionType.BUY,
-          state,
-          inputAsset: 'CHF',
-        }),
-      ).toBe(allowed.includes(state));
+  it('fails closed for a non-boolean value', () => {
+    for (const invoiceAvailable of ['true', 1, null, {}, []]) {
+      expect(canOpenInvoice({ invoiceAvailable })).toBe(false);
     }
   });
 
-  it('returns false when inputAsset is missing', () => {
-    expect(
-      canOpenInvoice({
-        type: TransactionType.BUY,
-        state: TransactionState.COMPLETED,
-        inputAsset: undefined as unknown as string,
-      }),
-    ).toBe(false);
-  });
-
-  it('returns false for other inputAsset values', () => {
-    expect(
-      canOpenInvoice({
-        type: TransactionType.BUY,
-        state: TransactionState.COMPLETED,
-        inputAsset: 'BTC',
-      }),
-    ).toBe(false);
-    expect(
-      canOpenInvoice({
-        type: TransactionType.BUY,
-        state: TransactionState.COMPLETED,
-        inputAsset: 'dCHF',
-      }),
-    ).toBe(false);
-    expect(
-      canOpenInvoice({
-        type: TransactionType.BUY,
-        state: TransactionState.COMPLETED,
-        inputAsset: 'eur',
-      }),
-    ).toBe(false);
+  it('fails closed without a transaction', () => {
+    expect(canOpenInvoice(undefined)).toBe(false);
   });
 });
 
