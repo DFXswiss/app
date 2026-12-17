@@ -391,8 +391,8 @@ export default function SupportIssueScreen(): JSX.Element {
     // on a half-typed IBAN would be wrong and would make the form jump.
     if (isReceiverIbanFocused) return undefined;
     if ('status' in result) return ReceiverIbanHints[result.status];
-    if ('unavailable' in result) return ReceiverIbanCheckUnavailable;
-    return undefined;
+    // A result without a status is the unavailable one (see ReceiverIbanResult).
+    return ReceiverIbanCheckUnavailable;
   }
 
   const receiverIbanHint = getReceiverIbanHint();

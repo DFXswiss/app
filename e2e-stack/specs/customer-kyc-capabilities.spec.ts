@@ -1,14 +1,43 @@
 /**
  * Customer KYC gates E2E — the screens follow the API's decisions on /v2/user (capabilities screeningNoticeRequired,
- * canRecommend, requestLimitIncrease, createSupportTicket), not KYC level numbers of their own.
+ * canRecommend, requestLimitIncrease, createSupportTicket) and the facts of the KYC answer (contactDataComplete,
+ * personalDataComplete of GET /v2/kyc), not KYC level numbers of their own.
  *
  * Runs against the full stack (real frontend, NestJS API, Postgres; external HTTP mocked). Each case reads the
- * capability from the real API for an account at a KYC level on either side of the API's threshold and checks that
- * the screen shows exactly what the capability says.
+ * capability or fact from the real API for an account at a KYC level on either side of the API's threshold and checks
+ * that the screen shows exactly what the API says.
  */
 
-import { apiGet, expect, openScreen, test } from './fixtures';
+import { apiGet, expect, gotoWithSession, normPath, openScreen, queryRows, test } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
+
+interface KycDataFacts {
+  contactDataComplete?: unknown;
+  personalDataComplete?: unknown;
+}
+
+function apiBase(): string {
+  return process.env.E2E_API_URL ?? 'http://api:3000';
+}
+
+/** The facts of the KYC info answer (GET /v2/kyc with the account's KYC code), as the KYC screens read them. */
+async function kycFactsOf(jwt: string): Promise<KycDataFacts> {
+  const user = await apiGet<{ kyc?: { hash?: string } }>('user', { jwt, version: 'v2' });
+  const code = user.kyc?.hash;
+  if (!code) throw new Error('GET /v2/user answered no kyc.hash');
+  const res = await fetch(`${apiBase()}/v2/kyc`, { headers: { Accept: 'application/json', 'x-kyc-code': code } });
+  if (!res.ok) throw new Error(`GET /v2/kyc failed: HTTP ${res.status} — ${await res.text()}`);
+  return (await res.json()) as KycDataFacts;
+}
+
+/** createUser always sets a mail; this takes it away again for an account that has none. */
+async function clearMail(userDataId: number): Promise<void> {
+  await queryRows(`UPDATE user_data SET mail = NULL WHERE id = $1`, [userDataId]);
+}
+
+function pathOf(page: { url(): string }): string {
+  return normPath(new URL(page.url()).pathname);
+}
 
 interface CustomerCapabilities {
   screeningNoticeRequired?: unknown;
@@ -76,5 +105,94 @@ test.describe('Customer KYC capabilities', () => {
         await expect.poll(() => new URL(page.url()).pathname, { timeout: 15000 }).toBe('/kyc');
       }
     }
+  });
+
+  test('/contact: the contact completion ends exactly when the KYC answer reports contactDataComplete', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const done = await createUser({ tag: 'kyc-fact-contact-10', kycLevel: 10, language: 'EN' });
+    expect((await kycFactsOf(done.jwt)).contactDataComplete, 'level 10').toBe(true);
+    await gotoWithSession(page, '/contact', done.jwt);
+    await expect.poll(() => pathOf(page), { timeout: 15000 }).not.toBe('/contact');
+
+    // Without a mail the contact data is not complete and the continued KYC flow asks for it on /contact.
+    const open = await createUser({ tag: 'kyc-fact-contact-0', kycLevel: 0, language: 'EN' });
+    await clearMail(open.userDataId);
+    expect((await kycFactsOf(open.jwt)).contactDataComplete, 'level 0 without a mail').toBe(false);
+    await gotoWithSession(page, '/contact', open.jwt);
+    await expect(page.locator('input[name="email"]')).toBeVisible({ timeout: 25000 });
+    expect(pathOf(page)).toBe('/contact');
+  });
+
+  test('/profile: the profile completion ends exactly when the KYC answer reports personalDataComplete', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const done = await createUser({
+      tag: 'kyc-fact-profile-20',
+      kycLevel: 20,
+      language: 'EN',
+      completePersonalData: true,
+    });
+    expect((await kycFactsOf(done.jwt)).personalDataComplete, 'level 20').toBe(true);
+    await gotoWithSession(page, '/profile', done.jwt);
+    await expect.poll(() => pathOf(page), { timeout: 15000 }).not.toBe('/profile');
+
+    // The contact data is complete, the personal data is not: the continued KYC flow asks for it on /profile.
+    const open = await createUser({
+      tag: 'kyc-fact-profile-10',
+      kycLevel: 10,
+      language: 'EN',
+      completePersonalData: false,
+    });
+    const facts = await kycFactsOf(open.jwt);
+    expect(facts.contactDataComplete, 'level 10').toBe(true);
+    expect(facts.personalDataComplete, 'level 10').toBe(false);
+    await gotoWithSession(page, '/profile', open.jwt);
+    await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
+    expect(pathOf(page)).toBe('/profile');
+  });
+
+  test('/link: an account with complete contact data goes back, one without finds no matching account', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const linked = await createUser({ tag: 'kyc-fact-link-10', kycLevel: 10, language: 'EN' });
+    expect((await kycFactsOf(linked.jwt)).contactDataComplete, 'level 10').toBe(true);
+    await gotoWithSession(page, '/link', linked.jwt);
+    await expect.poll(() => pathOf(page), { timeout: 15000 }).not.toBe('/link');
+
+    // A level-0 account with a mail: the link continues the KYC flow, whose session completes the contact data with
+    // that mail (level 10) without merging another account into this one - no account matched the mail.
+    const unmatched = await createUser({ tag: 'kyc-fact-link-0', kycLevel: 0, language: 'EN' });
+    expect((await kycFactsOf(unmatched.jwt)).contactDataComplete, 'level 0 before the link').toBe(false);
+    await openScreen(page, '/link', unmatched.jwt);
+    await expect(page.getByText('No matching account was found.', { exact: true })).toBeVisible({ timeout: 20000 });
+    const after = await kycFactsOf(unmatched.jwt);
+    expect(after.contactDataComplete, 'after the link').toBe(true);
+    expect(after.personalDataComplete, 'after the link').toBe(false);
+  });
+
+  // The support form waits only for the mail the API asks for (createSupportTicket), whatever the KYC level: a level-0
+  // account with a mail now reaches the form instead of the contact step.
+  test('/support/issue: the ticket form follows createSupportTicket', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const withMail = await createUser({ tag: 'kyc-cap-ticket-mail', kycLevel: 0, language: 'EN' });
+    expect((await capabilitiesOf(withMail.jwt)).createSupportTicket?.available, 'level 0 with a mail').toBe(true);
+    await openScreen(page, '/support/issue', withMail.jwt);
+    await expect(page.getByText('Issue type', { exact: true })).toBeVisible({ timeout: 15000 });
+    expect(pathOf(page)).toBe('/support/issue');
+
+    const withoutMail = await createUser({ tag: 'kyc-cap-ticket-nomail', kycLevel: 0, language: 'EN' });
+    await clearMail(withoutMail.userDataId);
+    const { createSupportTicket } = await capabilitiesOf(withoutMail.jwt);
+    expect(createSupportTicket, 'level 0 without a mail').toEqual({ available: false, missingPrerequisite: 'Email' });
+    await gotoWithSession(page, '/support/issue', withoutMail.jwt);
+    await expect.poll(() => pathOf(page), { timeout: 15000 }).toBe('/account/mail');
   });
 });

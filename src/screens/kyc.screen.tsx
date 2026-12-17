@@ -629,10 +629,11 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
       });
   }
 
+  // Installed as the way back only while a step, the link hint or the consent is open (see useLayoutOptions below).
   const handleBack = () => {
     if (stepInProgress) {
       setStepInProgress(undefined);
-    } else if (showLinkHint || consentClient) {
+    } else {
       onLoad(false);
     }
   };
