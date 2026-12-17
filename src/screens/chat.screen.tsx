@@ -21,7 +21,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { HiOutlineDownload, HiOutlinePaperClip } from 'react-icons/hi';
 import { MdAccessTime, MdErrorOutline, MdOutlineClose, MdSend } from 'react-icons/md';
 import { RiCheckFill } from 'react-icons/ri';
@@ -490,8 +490,8 @@ function ChatBubbleFileEmbed({ messageId, fileName, file }: ChatBubbleFileEmbedP
   const description = isLoadingFile
     ? translate('screens/support', 'Downloading...')
     : !isLoaded
-      ? translate('general/actions', 'Download')
-      : `${translate('screens/support', fileType)} · ${formatBytes(file.size)}`;
+    ? translate('general/actions', 'Download')
+    : `${translate('screens/support', fileType)} · ${formatBytes(file.size)}`;
 
   return (
     <>
