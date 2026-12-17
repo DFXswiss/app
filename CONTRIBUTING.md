@@ -429,7 +429,7 @@ with the switch off has it.
   `window.__dfxHandbookCustomerExportOff`.
 - `realUnitStaffRoleAccess`: when it is off, the RealUnit dashboard admits DFX internal staff only: the RealUnit role
   is sent away from every `/realunit` route, has no RealUnit menu entry and no section tabs, and the staff sign-in
-  sends it to the home page. When it is on, the RealUnit role is one of the dashboard roles
+  sends it to the root (`/`), which follows `rootLoginRedirect`. When it is on, the RealUnit role is one of the dashboard roles
   (`realunitDashboardRoles()` in `src/config/realunit-dashboard-roles.ts`, the one accessor every guard, menu entry,
   tab and the staff sign-in read), but in either position the payment confirmation of a quote and the manual prize of
   a relation stay with Admin and Compliance (`REALUNIT_PRIVILEGED_ROLES`). The API has its own service switch of the
