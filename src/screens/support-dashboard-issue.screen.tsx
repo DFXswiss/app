@@ -300,48 +300,55 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     if (!messageText.trim() && selectedFiles.length === 0) return;
     // The API decides whether the text still holds placeholders; nothing is sent before it answered for this text.
     if (!messageCheck) return;
-    let check = messageCheck;
-    // After a failed check, the send checks the text again; a ticket switch during that check sends nothing.
-    if (check.error) {
-      const checkIssueId = id;
-      const text = messageText;
-      try {
-        check = { text, placeholders: await checkPlaceholders(text) };
-      } catch (e: unknown) {
-        if (idRef.current !== checkIssueId) return;
-        const error = e instanceof Error ? e.message : 'Placeholder check failed';
-        setCheckedMessage({ text, placeholders: [], error });
-        setActionError(error);
-        return;
-      }
-      if (idRef.current !== checkIssueId) return;
-      setCheckedMessage(check);
-    }
-    if (check.placeholders.length > 0) {
-      const keys = check.placeholders.map((t) => `$${t.key}`).join(', ');
-      setActionError(
-        `Senden nicht möglich – der Text enthält noch unausgefüllte Platzhalter: ${keys}. Bitte manuell korrigieren.`,
-      );
-      return;
-    }
+    if (!messageCheck.error && blockedByPlaceholders(messageCheck.placeholders)) return;
     if (isLoadingAuthor) return;
     if (!messageAuthor) {
       setActionError(authorError ? staffNameLoadError(authorError) : STAFF_NAME_MISSING);
       return;
     }
-    sendingIssueIdsRef.current.add(id);
-    setIsSending(true);
-    setActionError(undefined);
-    // The draft is dropped before the request, so a detour during the send cannot bring back text
-    // that is already on its way. On failure, storage is always restored for this ticket; the
-    // composer and error are restored only if the clerk is still on it.
     const sendIssueId = id;
     const draft = messageText;
     const files = selectedFiles;
+    const author = messageAuthor;
+    // The send is in flight from here on, also during a check again: a second Send or shortcut does nothing, and the
+    // composer is disabled, so the text that is checked is exactly the text that is sent. Every early return below
+    // releases the send for this ticket.
+    sendingIssueIdsRef.current.add(sendIssueId);
+    setIsSending(true);
+    setActionError(undefined);
+    const releaseSend = (): void => {
+      sendingIssueIdsRef.current.delete(sendIssueId);
+      if (idRef.current === sendIssueId) setIsSending(false);
+    };
+    // After a failed check, the send checks the text again; a ticket switch during that check sends nothing.
+    if (messageCheck.error) {
+      let placeholders: TemplatePlaceholder[];
+      try {
+        placeholders = await checkPlaceholders(draft);
+      } catch (e: unknown) {
+        releaseSend();
+        if (idRef.current !== sendIssueId) return;
+        const error = e instanceof Error ? e.message : 'Placeholder check failed';
+        setCheckedMessage({ text: draft, placeholders: [], error });
+        setActionError(error);
+        return;
+      }
+      if (idRef.current !== sendIssueId) {
+        releaseSend();
+        return;
+      }
+      setCheckedMessage({ text: draft, placeholders });
+      if (blockedByPlaceholders(placeholders)) {
+        releaseSend();
+        return;
+      }
+    }
+    // The draft is dropped before the request, so a detour during the send cannot bring back text
+    // that is already on its way. On failure, storage is always restored for this ticket; the
+    // composer and error are restored only if the clerk is still on it.
     clearDraft();
     let sent = 0;
     try {
-      const author = messageAuthor;
       const text = draft.trim() || undefined;
 
       if (files.length > 0) {
@@ -371,9 +378,18 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
       setMessageText(draft);
       setActionError(e instanceof Error ? e.message : 'Send failed');
     } finally {
-      sendingIssueIdsRef.current.delete(sendIssueId);
-      if (idRef.current === sendIssueId) setIsSending(false);
+      releaseSend();
     }
+  }
+
+  // Names the placeholders the API found and blocks the send while there are any.
+  function blockedByPlaceholders(placeholders: TemplatePlaceholder[]): boolean {
+    if (placeholders.length === 0) return false;
+    const keys = placeholders.map((t) => `$${t.key}`).join(', ');
+    setActionError(
+      `Senden nicht möglich – der Text enthält noch unausgefüllte Platzhalter: ${keys}. Bitte manuell korrigieren.`,
+    );
+    return true;
   }
 
   // Lets the same file be chosen again. The input is gone when a send finishes after the screen unmounted.
@@ -783,7 +799,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
             <button
               className="px-2 py-2 text-dfxGray-700 hover:text-dfxBlue-800 transition-colors disabled:opacity-30"
               onClick={() => void openTemplatePicker(issueData.account.id)}
-              disabled={isUserDataLoading}
+              disabled={isUserDataLoading || isSending}
               title={isUserDataLoading ? 'Lade Userdaten...' : 'Vorlage einfügen'}
             >
               <svg

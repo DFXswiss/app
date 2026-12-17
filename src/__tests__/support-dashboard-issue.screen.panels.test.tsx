@@ -921,6 +921,37 @@ describe('SupportDashboardIssueScreen composer', () => {
     expect(screen.getByTestId('error-hint')).toHaveTextContent(text);
     expect(mockSendMessage).not.toHaveBeenCalled();
     expect(mockClearDraft).not.toHaveBeenCalled();
+
+    // The failed check released the send: the composer is open again and the next Send goes out.
+    expect(screen.getByPlaceholderText(/Type a message/)).toBeEnabled();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
+    expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'costs $5' });
+  });
+
+  it('sends once and blocks the composer when Send and the shortcut repeat during the check on send', async () => {
+    await renderWithFailedCheck();
+    let finish: () => void = () => undefined;
+    mockCheckPlaceholders.mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve([]))));
+    const textarea = screen.getByPlaceholderText(/Type a message/);
+
+    const sendButton = screen.getByRole('button', { name: 'Send' });
+    // A double click: the second click comes before the screen rendered the first one.
+    await act(async () => {
+      fireEvent.click(sendButton);
+      fireEvent.click(sendButton);
+    });
+    await act(async () => fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true }));
+
+    expect(mockCheckPlaceholders).toHaveBeenCalledTimes(2);
+    expect(textarea).toBeDisabled();
+    expect(screen.getByRole('button', { name: '...' })).toBeDisabled();
+    expect(screen.getByTitle('Vorlage einfügen')).toBeDisabled();
+    await act(async () => finish());
+
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
+    expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'costs $5' });
+    expect(mockClearDraft).toHaveBeenCalledTimes(1);
   });
 
   it.each([[new Error('check down')], ['broken']])(
@@ -945,6 +976,9 @@ describe('SupportDashboardIssueScreen composer', () => {
     expect(screen.getByTestId('error-hint')).toHaveTextContent('unausgefüllte Platzhalter: $userData.mail');
     expect(screen.getByText(/Der Text enthält noch Platzhalter/)).toBeInTheDocument();
     expect(mockSendMessage).not.toHaveBeenCalled();
+    // The send is released, so the clerk can correct the text.
+    expect(screen.getByPlaceholderText(/Type a message/)).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
   });
 
   it.each([[[]], [new Error('late failure')]])(
@@ -966,6 +1000,14 @@ describe('SupportDashboardIssueScreen composer', () => {
 
       expect(mockSendMessage).not.toHaveBeenCalled();
       expect(screen.queryByText('late failure')).not.toBeInTheDocument();
+
+      // The dropped check released the send of ticket 1: back on it, Send goes out after a new check.
+      mockParams.id = '1';
+      view.rerender(<SupportDashboardIssueScreen />);
+      expect(await screen.findByText('Ticket 1')).toBeInTheDocument();
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+      expect(mockSendMessage).toHaveBeenCalledTimes(1);
+      expect(mockSendMessage).toHaveBeenCalledWith(1, { author: 'Rita', message: 'costs $5' });
     },
   );
 
