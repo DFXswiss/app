@@ -156,6 +156,25 @@ async function renderReady() {
   return view;
 }
 
+// The passkey sign-in of /login for a page that asked for it (autoLogin of ConnectPasskey).
+async function renderAutoLogin() {
+  mockCheckPasskeyPlatform.mockResolvedValue(READY);
+  const view = render(
+    <ConnectPasskey
+      rootRef={createRef<HTMLDivElement>()}
+      scrollRef={createRef<HTMLDivElement>()}
+      wallet={'Passkey' as never}
+      isConnect={false}
+      autoLogin
+      onLogin={jest.fn()}
+      onCancel={jest.fn()}
+      onSwitch={jest.fn()}
+    />,
+  );
+  await act(async () => undefined);
+  return view;
+}
+
 async function click(name: string | RegExp): Promise<void> {
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name }));
@@ -197,6 +216,33 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
 
   afterAll(() => {
     Object.assign(FeatureFlags, flags);
+  });
+
+  // autoLogin (a page of LOGIN_RETURN_PATHS asked for the sign-in): the passkey prompt opens at once only where the
+  // passkey login card itself would show, never over the e-mail step of an e-mail account of this tab.
+  describe('autoLogin', () => {
+    it('opens the passkey prompt at once while the e-mail sign-in is offered but no e-mail account of this tab waits', async () => {
+      mockLogin.mockReturnValue(new Promise(() => undefined));
+      await renderAutoLogin();
+      await waitFor(() => expect(mockLogin).toHaveBeenCalledTimes(1));
+    });
+
+    it('opens no passkey prompt over the e-mail step of an e-mail account of this tab', async () => {
+      rememberEmailAccount({ address: ADDRESS });
+      await renderAutoLogin();
+      expect(await screen.findByRole('heading', { name: 'Log in with e-mail and password' })).toBeInTheDocument();
+      expect(mockLogin).not.toHaveBeenCalled();
+    });
+
+    it('opens the passkey prompt once the person leaves that e-mail step for the passkey', async () => {
+      rememberEmailAccount({ address: ADDRESS });
+      mockLogin.mockReturnValue(new Promise(() => undefined));
+      await renderAutoLogin();
+      await screen.findByRole('heading', { name: 'Log in with e-mail and password' });
+      expect(mockLogin).not.toHaveBeenCalled();
+      await click('Use a passkey instead');
+      await waitFor(() => expect(mockLogin).toHaveBeenCalledTimes(1));
+    });
   });
 
   describe('switch on', () => {
