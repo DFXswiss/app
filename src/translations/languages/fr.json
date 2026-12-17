@@ -1527,6 +1527,7 @@
     "No wallet answered. Check that your wallet extension is on.": "Aucun portefeuille n'a répondu. Vérifiez que votre extension de portefeuille est activée.",
     "{{wallet}} did not answer in time. Open {{wallet}}, check that it is unlocked, then try again.": "{{wallet}} n'a pas répondu à temps. Ouvrez {{wallet}}, vérifiez qu'il est déverrouillé, puis réessayez.",
     "DFX did not answer in time. Please try again.": "DFX n'a pas répondu à temps. Veuillez réessayer.",
+    "Your wallet did not answer in time. Check your wallet and try again.": "Votre portefeuille n'a pas répondu à temps. Vérifiez votre portefeuille et réessayez.",
     "You are offline. Check your internet connection and try again.": "Vous êtes hors ligne. Vérifiez votre connexion internet et réessayez.",
     "The sign-in request has expired. Please try again.": "La demande de connexion a expiré. Veuillez réessayer.",
     "The account in {{wallet}} changed during the sign-in. Please try again with the account you want to use.": "Le compte dans {{wallet}} a changé pendant la connexion. Veuillez réessayer avec le compte souhaité.",
