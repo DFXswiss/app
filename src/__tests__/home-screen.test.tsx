@@ -613,7 +613,7 @@ describe('HomeScreen', () => {
 
       signIn(container, 'lw.jpg');
 
-      expect(navigatedTo()).toEqual(['/', PAGE]);
+      expect(navigatedTo()).toEqual([PAGE]);
       expect(mockNavigate).toHaveBeenLastCalledWith(PAGE, { replace: true });
       expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
       expect(mockState.redirectPath).toBeUndefined();
@@ -623,14 +623,14 @@ describe('HomeScreen', () => {
       signedIn();
       const mail = setup('/login/mail');
       fireEvent.click(screen.getByRole('button', { name: 'complete-login' }));
-      expect(navigatedTo()).toEqual(['/', PAGE]);
+      expect(navigatedTo()).toEqual([PAGE]);
       mail.unmount();
 
       mockNavigate.mockReset();
       signedIn();
       const wallet = setup('/login/wallet');
       signIn(wallet.container, 'mm.jpg');
-      expect(navigatedTo()).toEqual(['/', PAGE]);
+      expect(navigatedTo()).toEqual([PAGE]);
     });
 
     it('returns a sign-in on the home page to the page instead of /account', () => {

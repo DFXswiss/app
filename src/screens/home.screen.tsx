@@ -299,6 +299,15 @@ function HomeScreenContent(): JSX.Element {
   }
 
   function start() {
+    // The page of LOGIN_RETURN_PATHS that sent the visitor to sign in opens directly, in place of the sign-in in the
+    // history and without the start page in between; its target is consumed here.
+    const loginReturn = loginReturnPath(redirectPath);
+    if (loginReturn) {
+      setRedirectPath(undefined);
+      navigate(loginReturn, { replace: true });
+      return;
+    }
+
     switch (specialMode) {
       case SpecialMode.LOGIN:
       case SpecialMode.LOGIN_MAIL:
@@ -308,13 +317,6 @@ function HomeScreenContent(): JSX.Element {
 
       default:
         const path = loginTarget(redirectPath, pathname) ?? (session?.address ? '/account' : undefined);
-        // The page of LOGIN_RETURN_PATHS that sent the visitor to sign in is opened once: its target is consumed here.
-        const loginReturn = loginReturnPath(redirectPath);
-        if (loginReturn) {
-          setRedirectPath(undefined);
-          navigate(loginReturn, { replace: true });
-          break;
-        }
         path && navigate(path);
         break;
     }
