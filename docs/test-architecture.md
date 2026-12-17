@@ -262,8 +262,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   relation without seeing `Award manual prize`, which Compliance sees, and the staff sign-in opens `/realunit` for it.
   The cases of the position off switch the app switch off themselves with the runtime override
   `window.__dfxRealUnitStaffRoleAccessOff`: the RealUnit role is sent away from every RealUnit route, from a quote
-  detail and from a relation detail, the menu has no RealUnit entry for it, and the staff sign-in sends it to the home
-  page. The override switches the app alone; the e2e API keeps its service switch `realUnitStaffRoleAccess` on, so a
+  detail and from a relation detail, the menu has no RealUnit entry for it, and the staff sign-in sends it through the
+  root (`/account` while `rootLoginRedirect` is on, else `/`). The override switches the app alone; the e2e API keeps its service switch `realUnitStaffRoleAccess` on, so a
   green run does not prove the API's answers to the RealUnit role with that switch off (its `403` on every RealUnit
   staff route), which DFXswiss/backend's own tests cover. `/realunit/compliance` loads the
   `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
