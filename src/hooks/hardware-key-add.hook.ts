@@ -205,6 +205,8 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
   useEffect(() => {
     if (!isInitialized) return;
     if (!isLoggedIn || !hasToken) return void navigateRef.current('/login', { setRedirect: true });
+    // a session that ran out or lost its staff role ends the running attempt, so its late answer moves nothing
+    if (expired || !staff) attempt.current++;
     if (expired) return setState({ step: 'session-expired' });
     if (!staff) return setState({ step: 'error', errorKind: 'not-staff' });
     probe(false);

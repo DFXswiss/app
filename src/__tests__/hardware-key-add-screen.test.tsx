@@ -113,8 +113,12 @@ const apiError = (statusCode: number, code?: string, message?: string) =>
   Object.assign(new Error('api'), { statusCode, code, message });
 const helperError = (kind: 'unreachable' | 'refused' | 'denied' | 'invalid') => new HardwareKeyHelperError(kind, kind);
 
+// replaces the token of the mounted page, as the SDK's context does when the session changes
+let replaceToken: (token?: string) => void = () => undefined;
+
 function Harness({ initialToken, isLoggedIn }: { initialToken?: string; isLoggedIn: boolean }) {
   const [token, setToken] = useState(initialToken);
+  replaceToken = setToken;
   return (
     <mockAuthContext.Provider value={{ token, setToken, isLoggedIn }}>
       <HardwareKeyAddScreen />
@@ -861,6 +865,35 @@ describe('HardwareKeyAddScreen', () => {
       expect(screen.queryByRole('heading', { name: 'Your YubiKey is added' })).not.toBeInTheDocument();
       expect(buttons()).toEqual(['Add this YubiKey', 'To the staff sign-in']);
       expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'the sign-in runs out',
+        () => jwt({ role: 'Account', hardwareKeyUser: 7, exp: inSeconds(-60) }),
+        'Please sign in again',
+      ],
+      ['the staff role goes', () => jwt({ role: 'User', exp: inSeconds(600) }), 'This page is for staff accounts'],
+    ])('ignores the status answer of a registration when %s while it is out', async (_, nextToken, expectedHeading) => {
+      const answer = deferred<unknown>();
+      mockApi.getStatus.mockReturnValueOnce(answer.promise);
+      renderPage();
+      await click('Add this YubiKey');
+      await waitFor(() => expect(mockApi.getStatus).toHaveBeenCalledTimes(1));
+      expect(await heading('Adding your YubiKey')).toBeInTheDocument();
+
+      // the session changes while the status read is out
+      act(() => replaceToken(nextToken()));
+      expect(await heading(expectedHeading)).toBeInTheDocument();
+
+      // the status read of the ended attempt answers late: it moves nothing
+      await act(async () =>
+        answer.resolve({ required: true, approvalRequired: false, nextStep: 'Login', paths: ['Piv'] }),
+      );
+      expect(screen.getByRole('heading', { name: expectedHeading })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Your YubiKey is added' })).not.toBeInTheDocument();
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(1);
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
