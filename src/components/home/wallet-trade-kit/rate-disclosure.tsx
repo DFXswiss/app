@@ -7,10 +7,9 @@ export interface RateDisclosureTexts {
   details: string; // "Details"
 }
 
-// The quote the area shows: the rate line, the line of the total fee and the lines of the details.
+// The quote the area shows: the rate line and the lines of the details (the fees, with their total, only there).
 export interface RateDisclosureQuote {
   rate: string;
-  totalFee: string;
   rows: { label: string; value: string; total?: boolean }[];
   // A hint under the lines, for example the Layer 2 of the asset.
   hint?: string;
@@ -19,8 +18,9 @@ export interface RateDisclosureQuote {
   disclaimerShort: string;
 }
 
-// The exchange rate and the fees: "Exchange rate 1 BTC = … CHF / Total fee … CHF / Details". Details opens in place,
-// downwards, never as a sheet. While no quote is there it says so (`pending`), and its details say when the fees come.
+// The exchange rate and the fees: "Exchange rate 1 BTC = … CHF / Details", no fee under the rate (owner decision of
+// 2026-12-17): the fees and their total stand only in the details. Details opens in place, downwards, never as a
+// sheet. While no quote is there it says so (`pending`), and its details say when the fees come.
 export function RateDisclosure({
   texts,
   quote,
@@ -29,7 +29,7 @@ export function RateDisclosure({
 }: {
   texts: RateDisclosureTexts;
   quote?: RateDisclosureQuote;
-  pending: { title: string; subtitle: string; details: string };
+  pending: { title: string; details: string };
   testId?: string;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -49,7 +49,6 @@ export function RateDisclosure({
           <span className="wtk-rate-value" data-testid="wallet-trade-rate">
             {quote ? quote.rate : pending.title}
           </span>
-          <span className="wtk-rate-fee">{quote ? quote.totalFee : pending.subtitle}</span>
         </span>
         <span className="wtk-rate-control">
           <span className="wtk-rate-details-text">{texts.details}</span>

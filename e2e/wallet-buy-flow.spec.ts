@@ -4,29 +4,39 @@ import { openWalletBuy, type BuyScenario } from './helpers/wallet-buy-fixtures';
 /**
  * The passkey wallet's own bank purchase on /wallet/buy (switch walletBuyFlow): the amount, the bank transfer and the
  * confirmation. Every screen fits the display in every state, also with the fee details open: nothing scrolls, nothing
- * sticks out, no amount is cut off. The DFX API is answered by the synthetic fixtures of helpers/wallet-buy-fixtures.ts.
+ * sticks out, no amount is cut off. The one exception (owner decision of 2026-12-18): held across, from a window 320px
+ * high and below (320px itself included), the content area may scroll; the document never does, and the title bar and
+ * the primary action stay in sight. Every size held upright and every size held across above 320px high never scrolls.
+ * The DFX API is answered by the synthetic fixtures of helpers/wallet-buy-fixtures.ts.
  *
- * The fit check runs every state on every size below. Counter-check: with WALLET_BUY_FIT_OFF=1 the spec holds the
+ * The fit check runs every state on every size of SIZES, and the scroll check on every size of SCROLL_SIZES.
+ * Counter-check: with WALLET_BUY_FIT_OFF=1 the spec holds the
  * screen at its loosest density step (the densification switched off), and the fit check must then fail for the states
  * that only fit dense (the count is in the pull request that added this spec). With WALLET_BUY_TOP_OFF=1 the space above
 the title bar is taken away, and the check that the title bar keeps its margin must fail. A run without either variable
 is the gate.
  */
 
+// The sizes that never scroll: every size held upright, and held across above 320px high.
 const SIZES: { width: number; height: number }[] = [
   { width: 320, height: 568 },
   { width: 360, height: 640 },
   { width: 375, height: 667 },
   { width: 390, height: 844 },
   { width: 430, height: 932 },
-  { width: 568, height: 320 },
-  { width: 640, height: 320 },
-  { width: 740, height: 320 },
   { width: 667, height: 375 },
   { width: 844, height: 390 },
   { width: 768, height: 1024 },
   { width: 1280, height: 720 },
   { width: 1440, height: 900 },
+];
+
+// Held across, 320px high: the content area may scroll here (the emergency scroll), never the document, and the title
+// bar and the primary action stay in sight.
+const SCROLL_SIZES: { width: number; height: number }[] = [
+  { width: 568, height: 320 },
+  { width: 640, height: 320 },
+  { width: 740, height: 320 },
 ];
 
 interface Fit {
@@ -108,6 +118,47 @@ async function settle(page: Page): Promise<void> {
   );
 }
 
+// The screen comes to rest: within two seconds, the control named `button` keeps the same box over ten frames in a
+// row, and in those frames the screen neither changes its density step nor its scrolling. A layout that keeps refitting
+// (an observer that answers the fit's own changes) never reaches it, and a click on the control would wait for ever.
+async function expectRest(page: Page, state: string, button: string): Promise<void> {
+  const rest = await page.evaluate(async (label) => {
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const root = document.querySelector('.wtk-fit') as HTMLElement | null;
+    const control = Array.from(document.querySelectorAll('button')).find(
+      (element) => element.getAttribute('aria-label') === label || element.textContent?.trim() === label,
+    );
+    if (!root || !control) return { rested: false, changes: -1, frames: 0 };
+    let changes = 0;
+    const watcher = new MutationObserver((records) => (changes += records.length));
+    watcher.observe(root, { attributes: true, attributeFilter: ['data-density', 'data-scroll'] });
+    const key = () => {
+      const box = control.getBoundingClientRect();
+      return `${box.x},${box.y},${box.width},${box.height}`;
+    };
+    let last = key();
+    let calm = 0;
+    let frames = 0;
+    let changesAtCalm = changes;
+    const end = performance.now() + 2000;
+    while (calm < 10 && performance.now() < end) {
+      await frame();
+      frames += 1;
+      const now = key();
+      if (now === last && changes === changesAtCalm) calm += 1;
+      else {
+        calm = 0;
+        last = now;
+        changesAtCalm = changes;
+      }
+    }
+    watcher.disconnect();
+    return { rested: calm >= 10, changes, frames };
+  }, button);
+  const message = `${state}: the screen comes to rest (${rest.changes} density or scroll changes in ${rest.frames} frames)`;
+  expect(rest.rested, message).toBe(true);
+}
+
 // Moves the pointer off the control it just clicked, to the top-left corner of the page. Otherwise the pointer rests on
 // that control (the primary action after a click), and the screenshot shows its hover state (as wallet-cancel.spec.ts).
 async function restPointer(page: Page): Promise<void> {
@@ -144,7 +195,8 @@ async function holdLoosest(page: Page): Promise<void> {
   });
 }
 
-// Runs the fit check of the current screen on every size and fails with every size that does not fit.
+// Runs the fit check of the current screen on every size of SIZES and the scroll check on every size of SCROLL_SIZES,
+// and fails with every size that does not hold.
 async function fitsEverywhere(page: Page, state: string): Promise<void> {
   const failures: string[] = [];
   for (const size of SIZES) {
@@ -159,34 +211,46 @@ async function fitsEverywhere(page: Page, state: string): Promise<void> {
     if (!fit.fits)
       failures.push(`${state} ${size.width}x${size.height} (density ${fit.density}): ${fit.problems.join('; ')}`);
   }
+  for (const size of SCROLL_SIZES) {
+    await page.setViewportSize(size);
+    await settle(page);
+    let problems = await scrollProblems(page);
+    for (let attempt = 0; problems.length > 0 && attempt < 20; attempt++) {
+      await page.waitForTimeout(100);
+      problems = await scrollProblems(page);
+    }
+    if (problems.length > 0) failures.push(`${state} ${size.width}x${size.height} (scroll): ${problems.join('; ')}`);
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   await settle(page);
   // Soft: a case goes on to its further states, so a run names every state and size that does not fit, and the
   // message counts them (the counter-checks read that number).
-  expect
-    .soft(failures, `${state}: ${failures.length} of ${SIZES.length} sizes overflow; it must fit every size`)
-    .toEqual([]);
+  const count = SIZES.length + SCROLL_SIZES.length;
+  expect.soft(failures, `${state}: ${failures.length} of ${count} sizes fail; it must hold on every size`).toEqual([]);
 }
 
-// Below a window 320px high held across the content area may scroll instead of cutting anything off. Checks that the
-// page itself does not scroll, that only the content area does, that nothing sticks out sideways or is cut off, and
-// that the primary action can be scrolled to and pressed.
-// Returns whether the content area scrolled.
-async function reachableBelow320(page: Page, state: string, size = { width: 667, height: 250 }): Promise<boolean> {
-  await page.setViewportSize(size);
-  await settle(page);
-  const scrolled = await page.evaluate(
-    () => (document.querySelector('.wtk-fit') as HTMLElement | null)?.dataset.scroll === 'true',
-  );
-  const problems = await page.evaluate(() => {
+// Held across, from a window 320px high and below, the content area may scroll instead of cutting anything off.
+// Checks that the document itself does not scroll, that only the content area does (and only on the compact step),
+// that the title bar and the primary action stay whole in sight and uncovered, at the top of the content area and
+// scrolled to its end, and that nothing sticks out sideways or is cut off. Leaves the content area at its top.
+async function scrollProblems(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
     const found: string[] = [];
     const page = document.scrollingElement as Element;
     const { innerHeight: height, innerWidth: width } = window;
-    if (page.scrollHeight > height + 1) found.push(`page scrollHeight ${page.scrollHeight} > ${height}`);
-    if (page.scrollWidth > width + 1) found.push(`page scrollWidth ${page.scrollWidth} > ${width}`);
+    const name = (element: Element) =>
+      `${element.tagName.toLowerCase()}.${String(element.getAttribute('class') ?? '').split(' ')[0]}`;
     const root = document.querySelector('.wtk-fit') as HTMLElement | null;
     const body = document.querySelector('.wtk-body') as HTMLElement | null;
     if (!root || !body) return ['no screen'];
+    body.scrollTop = 0;
+    // The document never scrolls.
+    const documentScrolls = () => {
+      if (page.scrollHeight > height + 1) found.push(`page scrollHeight ${page.scrollHeight} > ${height}`);
+      if (page.scrollWidth > width + 1) found.push(`page scrollWidth ${page.scrollWidth} > ${width}`);
+      if (page.scrollTop > 0) found.push(`page scrolled by ${page.scrollTop}`);
+    };
+    documentScrolls();
     // The content area scrolls only on the compact step; on any other step it fits as it is.
     if (root.dataset.scroll && root.dataset.density !== '4') found.push(`scrolls on density ${root.dataset.density}`);
     if (!root.dataset.scroll && body.scrollHeight > body.clientHeight + 1) found.push('cut off without scrolling');
@@ -200,7 +264,7 @@ async function reachableBelow320(page: Page, state: string, size = { width: 667,
       const style = window.getComputedStyle(element);
       const scrolls = /(auto|scroll)/.test(style.overflowY) || /(auto|scroll)/.test(style.overflowX);
       if (scrolls && (element.scrollHeight > element.clientHeight + 1 || element.scrollWidth > element.clientWidth + 1))
-        found.push(`${element.tagName.toLowerCase()}.${element.className} scrolls`);
+        found.push(`${name(element)} scrolls`);
     });
     // Nothing reaches beyond the content area sideways or above it; below it, the content area scrolls.
     const area = body.getBoundingClientRect();
@@ -209,18 +273,52 @@ async function reachableBelow320(page: Page, state: string, size = { width: 667,
       const box = element.getBoundingClientRect();
       if (box.width === 0 && box.height === 0) return;
       if (box.right > Math.min(area.right, width) + 1 || box.left < area.left - 1 || box.top < area.top - 1)
-        found.push(`${element.tagName.toLowerCase()}.${element.className} sticks out`);
+        found.push(`${name(element)} sticks out`);
       // Without scrolling, nothing may reach below the window either.
-      if (!root.dataset.scroll && box.bottom > height + 1)
-        found.push(`${element.tagName.toLowerCase()}.${element.className} below the window`);
+      if (!root.dataset.scroll && box.bottom > height + 1) found.push(`${name(element)} below the window`);
     });
     document.querySelectorAll('[data-fit-text]').forEach((element) => {
       const text = element as HTMLElement;
       const value = text instanceof HTMLInputElement ? text.value : (text.textContent ?? '');
-      if (value && text.scrollWidth > text.clientWidth + 1) found.push(`${text.className} cut off`);
+      if (value && text.scrollWidth > text.clientWidth + 1) found.push(`${name(text)} cut off`);
     });
-    return found;
+    // The title bar and the primary action (where the screen has one) whole in the window and not covered.
+    const inSight = (where: string) => {
+      const bar = document.querySelector('main.passkey-fit-main > section > div:first-child');
+      const barBox = bar?.getBoundingClientRect();
+      if (!barBox || barBox.height === 0) found.push(`${where}: no title bar`);
+      else if (barBox.top < -1 || barBox.bottom > height + 1) found.push(`${where}: title bar out of sight`);
+      const action = document.querySelector('.wtk-actions .wtk-primary');
+      if (!action) return;
+      const box = action.getBoundingClientRect();
+      const shown = body.getBoundingClientRect();
+      if (box.top < Math.max(0, shown.top) - 1 || box.bottom > Math.min(height, shown.bottom) + 1) {
+        found.push(`${where}: primary action out of sight (${Math.round(box.top)}-${Math.round(box.bottom)})`);
+        return;
+      }
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      if (!hit || (hit !== action && !action.contains(hit))) found.push(`${where}: primary action covered`);
+    };
+    inSight('at the top');
+    if (root.dataset.scroll) {
+      body.scrollTop = body.scrollHeight;
+      inSight('scrolled to the end');
+      documentScrolls();
+      body.scrollTop = 0;
+    }
+    return found.slice(0, 5);
   });
+}
+
+// One state on one size of the emergency scroll: the checks of scrollProblems, and the primary action, scrolled into
+// view inside the content area if needed, takes a press. Returns whether the content area scrolled.
+async function reachableAt320OrLower(page: Page, state: string, size = { width: 667, height: 250 }): Promise<boolean> {
+  await page.setViewportSize(size);
+  await settle(page);
+  const scrolled = await page.evaluate(
+    () => (document.querySelector('.wtk-fit') as HTMLElement | null)?.dataset.scroll === 'true',
+  );
+  const problems = await scrollProblems(page);
   expect.soft(problems, `${state} at ${size.width}x${size.height}: ${problems.length} problems`).toEqual([]);
   // The primary action: scrolled into view inside the content area, whole in the window, and it takes a press.
   const action = page.locator('.wtk-actions .wtk-primary').first();
@@ -435,6 +533,8 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await expect(page.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeVisible();
     await shot(page, 'wallet-buy-transfer-personal-390.png');
     await fitsEverywhere(page, 'transfer with personal IBAN');
+    // Back from the other sizes, the screen comes to rest.
+    await expectRest(page, 'transfer with personal IBAN after the sizes', 'Show legacy Yapeal IBAN');
 
     // The legacy Yapeal IBAN: a new quote for that provider, checked before it shows.
     await page.getByRole('button', { name: 'Show legacy Yapeal IBAN' }).click();
@@ -497,6 +597,8 @@ test.describe('wallet buy flow: waiting and refused states', () => {
     // A personal IBAN needs no remittance info.
     await openForm(page, 'switch-wait');
     await openTransfer(page, false);
+    // Right after it shows, without a change of size, the screen comes to rest.
+    await expectRest(page, 'transfer with personal IBAN on first show', 'Show legacy Yapeal IBAN');
     await page.getByRole('button', { name: 'Show legacy Yapeal IBAN' }).click();
     await expect(page.getByTestId('wallet-buy-updating')).toBeVisible();
     await expect(page.getByTestId('wallet-buy-transferred')).toBeDisabled();
@@ -524,39 +626,150 @@ test.describe('wallet buy flow: waiting and refused states', () => {
   });
 });
 
-test.describe('wallet buy flow: below a window 320px high held across', () => {
+// The sizes of SIZES held across with two columns (wallet-trade-kit.css: at most 500px high, at least 4:3 and 480px
+// wide).
+const TWO_COLUMNS = SIZES.filter(
+  (size) => size.height <= 500 && size.width >= 480 && size.width / size.height >= 4 / 3,
+);
+
+test.describe('wallet buy flow: the transfer held across', () => {
   test.use({ contextOptions: { reducedMotion: 'reduce' } });
   test.describe.configure({ timeout: 120_000 });
 
-  // 667x250 and 568x300: not even the compact step fits; the content area scrolls, nothing is cut off, and the
-  // primary action is reachable and takes a press.
-  test('the content area scrolls instead of cutting anything off', async ({ page }) => {
+  // The QR card ends where the primary button ends (the same distance to the window's edge), never at the edge, and its
+  // square shows whole with its quiet zone.
+  test('the QR card ends with the primary button, not at the window edge', async ({ page }) => {
+    await openForm(page, 'ok');
+    await openTransfer(page);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await settle(page);
+    await shot(page, 'wallet-buy-transfer-844.png');
+    await page.getByRole('button', { name: 'QR Code' }).click();
+    await expect(page.getByTestId('wallet-buy-qr')).toBeVisible();
+    await settle(page);
+    await shot(page, 'wallet-buy-transfer-qr-844.png');
+    const failures: string[] = [];
+    for (const size of TWO_COLUMNS) {
+      await page.setViewportSize(size);
+      await settle(page);
+      const found = await page.evaluate(() => {
+        const card = (document.querySelector('[data-testid="wallet-buy-qr"]') as HTMLElement).getBoundingClientRect();
+        const square = (document.querySelector('.wtk-qr-square') as HTMLElement).getBoundingClientRect();
+        const button = (document.querySelector('.wtk-actions .wtk-primary') as HTMLElement).getBoundingClientRect();
+        const problems: string[] = [];
+        const gap = window.innerHeight - card.bottom;
+        if (gap < 8) problems.push(`card ends ${Math.round(gap)}px above the window edge`);
+        const offset = Math.abs(card.bottom - button.bottom);
+        if (offset > 4) problems.push(`card ends ${Math.round(offset)}px off the button's bottom`);
+        // The square inside the card, whole, with room around it (its quiet zone inside the code stays).
+        if (
+          square.top < card.top ||
+          square.bottom > card.bottom ||
+          square.left < card.left ||
+          square.right > card.right
+        )
+          problems.push('square not inside the card');
+        return problems;
+      });
+      if (found.length > 0) failures.push(`${size.width}x${size.height}: ${found.join('; ')}`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect
+      .soft(failures, `QR card: ${failures.length} of ${TWO_COLUMNS.length} sizes held across end wrong`)
+      .toEqual([]);
+  });
+
+  // Details: the five lines of the recipient stand as a list of their own in the right column, above the notice;
+  // amount, remittance info, IBAN and BIC stay on the left. QR view: the amount stands on the right above the notice;
+  // the recipient list never shows there.
+  test('the recipient lines and the amount stand on the right, above the notice', async ({ page }) => {
+    await openForm(page, 'ok');
+    await openTransfer(page);
+    const box = async (testId: string) => page.getByTestId(testId).boundingBox();
+    for (const size of TWO_COLUMNS) {
+      await page.setViewportSize(size);
+      await settle(page);
+      const details = await box('wallet-buy-details');
+      const recipient = await box('wallet-buy-recipient-list');
+      const notice = await box('wallet-buy-instruction');
+      expect
+        .soft(details && recipient && recipient.x > details.x + details.width, `${size.width}: recipient on the right`)
+        .toBe(true);
+      expect
+        .soft(
+          recipient && notice && recipient.y + recipient.height <= notice.y + 1,
+          `${size.width}: recipient above the notice`,
+        )
+        .toBe(true);
+    }
+    await page.setViewportSize({ width: 844, height: 390 });
+    await settle(page);
+    await page.getByRole('button', { name: 'QR Code' }).click();
+    await expect(page.getByTestId('wallet-buy-recipient-list')).toHaveCount(0);
+    let shown = 0;
+    for (const size of TWO_COLUMNS) {
+      await page.setViewportSize(size);
+      await settle(page);
+      const qr = await box('wallet-buy-qr');
+      // The densest steps leave the amount out (it repeats the offer); where it shows, it stands on the right.
+      const summary = await box('wallet-buy-summary');
+      if (!summary) continue;
+      shown += 1;
+      const notice = await box('wallet-buy-instruction');
+      expect.soft(qr && summary && summary.x > qr.x + qr.width, `${size.width}: amount on the right`).toBe(true);
+      expect
+        .soft(summary && notice && summary.y + summary.height <= notice.y + 1, `${size.width}: amount above the notice`)
+        .toBe(true);
+    }
+    expect(shown, 'the amount shows on at least one size held across').toBeGreaterThan(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+  });
+});
+
+test.describe('wallet buy flow: held across, scrolls from 320px high and below', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+  test.describe.configure({ timeout: 120_000 });
+
+  // 568, 640 and 740 x 320, 667x250 and 568x300: where not even the compact step fits, only the content area scrolls,
+  // nothing is cut off, the document does not scroll, the title bar and the primary action stay in sight, and the
+  // primary action takes a press.
+  test('only the content area scrolls, the title bar and the primary action stay in sight', async ({ page }) => {
     await openForm(page, 'ok');
     await quoted(page);
     const scrolled: string[] = [];
-    if (await reachableBelow320(page, 'form')) scrolled.push('form');
+    if (await reachableAt320OrLower(page, 'form')) scrolled.push('form');
     for (const size of [
+      ...SCROLL_SIZES,
       { width: 360, height: 300 },
       { width: 400, height: 300 },
     ]) {
-      if (await reachableBelow320(page, `form ${size.width}x${size.height}`, size)) scrolled.push(`form ${size.width}`);
+      if (await reachableAt320OrLower(page, `form ${size.width}x${size.height}`, size)) scrolled.push(`form ${size.width}`);
     }
     await page.getByRole('button', { name: /Exchange rate/ }).click();
-    if (await reachableBelow320(page, 'form with fees')) scrolled.push('form with fees');
-    if (await reachableBelow320(page, 'form with fees', { width: 568, height: 300 })) scrolled.push('fees 568x300');
+    if (await reachableAt320OrLower(page, 'form with fees')) scrolled.push('form with fees');
+    if (await reachableAt320OrLower(page, 'form with fees', { width: 568, height: 300 })) scrolled.push('fees 568x300');
+    for (const size of SCROLL_SIZES) {
+      if (await reachableAt320OrLower(page, `form with fees ${size.width}x${size.height}`, size))
+        scrolled.push(`fees ${size.width}x${size.height}`);
+    }
     await page.getByRole('button', { name: /Exchange rate/ }).click();
     await openTransfer(page);
-    if (await reachableBelow320(page, 'transfer')) scrolled.push('transfer');
+    if (await reachableAt320OrLower(page, 'transfer')) scrolled.push('transfer');
     // A phone held across narrower than 4:3 (one column, not two) scrolls the same way when it must.
     for (const size of [
+      ...SCROLL_SIZES,
       { width: 360, height: 300 },
       { width: 400, height: 300 },
     ]) {
-      if (await reachableBelow320(page, `transfer ${size.width}x${size.height}`, size))
+      if (await reachableAt320OrLower(page, `transfer ${size.width}x${size.height}`, size))
         scrolled.push(`transfer ${size.width}`);
     }
     await page.getByRole('button', { name: 'QR Code' }).click();
-    if (await reachableBelow320(page, 'transfer as QR code')) scrolled.push('transfer as QR code');
+    if (await reachableAt320OrLower(page, 'transfer as QR code')) scrolled.push('transfer as QR code');
+    for (const size of SCROLL_SIZES) {
+      if (await reachableAt320OrLower(page, `transfer as QR code ${size.width}x${size.height}`, size))
+        scrolled.push(`QR ${size.width}x${size.height}`);
+    }
     // At least one of these states really needs the scrolling content area, so the case proves it, not only fits.
     expect(scrolled.length, `states that scrolled: ${scrolled.join(', ')}`).toBeGreaterThan(0);
   });

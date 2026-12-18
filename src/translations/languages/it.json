@@ -1684,9 +1684,7 @@
     "Output amount = (Input amount - DFX fee - Network fee) ÷ Base rate.": "Importo di output = (Importo di input - Commissione DFX - Commissione di rete) ÷ Tasso base.",
     "Pay with": "Paga con",
     "Loading offer": "Caricamento dell'offerta",
-    "The fees follow with the offer": "Le commissioni seguono con l'offerta",
     "Continue to transfer": "Continua al bonifico",
-    "Not binding yet. In the next step you will see the bank details.": "Non ancora vincolante. Nel passaggio successivo vedrai i dati bancari.",
     "Minimum amount: {{amount}} {{currency}}": "Importo minimo: {{amount}} {{currency}}",
     "Maximum amount: {{amount}} {{currency}}": "Importo massimo: {{amount}} {{currency}}",
     "Verify identity": "Conferma l'identità",
@@ -1696,9 +1694,7 @@
     "{{name}}, change": "{{name}}, modifica",
     "View": "Visualizzazione",
     "Details": "Dati",
-    "Transfer the amount with these details via your bank.": "Trasferisci l'importo con questi dati tramite la tua banca.",
-    "The remittance info is important!": "Lo scopo del pagamento è importante!",
-    "This confirms your purchase as binding.": "Con questo confermi l'acquisto in modo vincolante.",
+    "The remittance info is important.": "Lo scopo del pagamento è importante.",
     "I have transferred": "Ho effettuato il bonifico",
     "for ≈ {{amount}} {{asset}}": "per ≈ {{amount}} {{asset}}",
     "Purchase confirmed": "Acquisto confermato",
@@ -1724,7 +1720,8 @@
     "The bank details of this offer are incomplete. Request a new offer.": "I dati bancari di questa offerta sono incompleti. Richiedi una nuova offerta.",
     "Result unknown": "Esito sconosciuto",
     "DFX did not answer in time, so the purchase may or may not be confirmed. Do not transfer the money twice. Check again to ask DFX about this same offer.": "DFX non ha risposto in tempo, quindi l'acquisto potrebbe essere confermato oppure no. Non trasferire il denaro due volte. Verifica di nuovo per chiedere a DFX di questa stessa offerta.",
-    "Check again": "Verifica di nuovo"
+    "Check again": "Verifica di nuovo",
+    "Postal code": "CAP"
   },
   "screens/sell": {
     "Add or select your IBAN": "Aggiungere o selezionare l'IBAN",

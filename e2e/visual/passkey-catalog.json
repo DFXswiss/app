@@ -3011,13 +3011,13 @@
       "id": "wallet-buy-form-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-390",
-      "description": "Step 1 of the wallet buy (/wallet/buy, switch walletBuyFlow) with an offer: amount, currency segment, what it buys, the exchange rate"
+      "description": "Step 1 of the wallet buy (/wallet/buy, switch walletBuyFlow) with an offer: amount, currency segment, what it buys, the exchange rate without a fee line, nothing under the main button"
     },
     {
       "id": "wallet-buy-form-fees-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-fees-390",
-      "description": "Step 1 with the fee details open in place"
+      "description": "Step 1 with the fee details open in place, the total fee as their last line"
     },
     {
       "id": "wallet-buy-form-fees-320",
@@ -3071,7 +3071,7 @@
       "id": "wallet-buy-transfer-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-390",
-      "description": "Step 2, the bank transfer: amount, remittance info, IBAN, BIC and recipient of the current quote"
+      "description": "Step 2, the bank transfer: amount, remittance info, IBAN and BIC of the current quote, the recipient in five lines with a copy button each, the notice The remittance info is important, nothing under I have transferred"
     },
     {
       "id": "wallet-buy-transfer-320",
@@ -3162,6 +3162,18 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-incomplete-390",
       "description": "Step 1 with a quote whose bank details are incomplete: the notice and New offer, no transfer"
+    },
+    {
+      "id": "wallet-buy-transfer-844",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-844",
+      "description": "Step 2 held across (844×390): amount, remittance info, IBAN and BIC on the left, the five recipient lines on the right above the notice, Back with its ring"
+    },
+    {
+      "id": "wallet-buy-transfer-qr-844",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-qr-844",
+      "description": "Step 2 as the QR code held across (844×390): the card ends level with the main button, the amount on the right above the notice"
     },
     {
       "id": "waystone-limits",

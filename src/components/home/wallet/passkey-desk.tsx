@@ -1937,6 +1937,7 @@ export default function PasskeyDesk({
           heading={receiveStage ? t('Receive') : undefined}
           busy={busy || sendBusy}
           fit={receiveStage || tradeFit}
+          ringBack={tradeFit}
           onBack={() => leavePage(current)}
         >
           {subpage(current)}

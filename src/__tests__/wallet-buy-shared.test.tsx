@@ -126,7 +126,9 @@ describe('wallet buy texts', () => {
     const asset = { name: 'BTC', blockchain: 'Bitcoin' } as never;
     const quote = rateQuote({ exchangeRate: 86420.5, fees: FEES as never, currency: CHF, asset }, translate);
     expect(quote.rate).toBe('1 BTC = 86420.50 CHF');
-    expect(quote.totalFee).toBe('Total fee 1.44 CHF');
+    // The total fee is a line of the details only, never a line under the rate.
+    expect(quote).not.toHaveProperty('totalFee');
+    expect(quote.rows.filter((row) => row.total)).toEqual([{ label: 'Total fee', value: '1.44 CHF', total: true }]);
     expect(quote.rows[0]).toEqual({ label: 'DFX fee', value: '0.99 CHF (0.99%)' });
     expect(quote.hint).toBe('Use Lightning as a Layer 2 solution to benefit from lower transaction fees');
     expect(quote.disclaimer).toBe(RATE_NOT_GUARANTEED);

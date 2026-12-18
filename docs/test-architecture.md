@@ -2436,9 +2436,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   already confirmed, `400` expired, or no answer) and `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets
   `404`. The payment request of a CHF quote is an SVG of the Swiss QR code of its SPC text, drawn by the fixture with
   the app's own QR encoder (`qr.js`), that of a EUR quote a GiroCode text. A green run proves that every step and state
-  of the flow fits the thirteen sizes of the spec without scrolling (three of them a phone held across in a window
-  320px high), that below a window 320px high held across only the content area scrolls, nothing is cut off and the
-  main button can be reached, that nothing sticks out of the window, no amount is cut off, and how the screens look. It
+  of the flow fits the ten sizes of the spec without scrolling (every size held upright, and held across above 320px
+  high), that held across from 320px high and below (568, 640 and 740 × 320 for every state, and 667×250, 568×300,
+  360×300 and 400×300) only the content area scrolls, the document does not, nothing is cut off and the title bar and
+  the main button stay in sight, that nothing sticks out of the window, no amount is cut off, and how the screens look. It
   does not prove a quote, a fee, a QR bill or bank details of the real API, nor that the confirmation sets the order to
   waiting for the payment; a `401` of the fixture shows only that the app locks the wallet. The real tests are the buy
   cases of `e2e-stack/specs/passkey-wallet.spec.ts` and `e2e-stack/specs/passkey-password-wallet.spec.ts` below; no

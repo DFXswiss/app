@@ -1684,9 +1684,7 @@
     "Output amount = (Input amount - DFX fee - Network fee) ÷ Base rate.": "Ausgabebetrag = (Eingabebetrag - DFX-Gebühr - Netzwerkgebühr) ÷ Basiskurs.",
     "Pay with": "Bezahlen mit",
     "Loading offer": "Angebot wird geladen",
-    "The fees follow with the offer": "Die Gebühren folgen mit dem Angebot",
     "Continue to transfer": "Weiter zur Überweisung",
-    "Not binding yet. In the next step you will see the bank details.": "Noch nicht verbindlich. Im nächsten Schritt siehst Du die Bankangaben.",
     "Minimum amount: {{amount}} {{currency}}": "Mindestbetrag: {{amount}} {{currency}}",
     "Maximum amount: {{amount}} {{currency}}": "Höchstbetrag: {{amount}} {{currency}}",
     "Verify identity": "Identität bestätigen",
@@ -1696,9 +1694,7 @@
     "{{name}}, change": "{{name}}, ändern",
     "View": "Darstellung",
     "Details": "Angaben",
-    "Transfer the amount with these details via your bank.": "Überweise den Betrag mit diesen Angaben über Deine Bank.",
-    "The remittance info is important!": "Der Verwendungszweck ist wichtig!",
-    "This confirms your purchase as binding.": "Damit bestätigst Du den Kauf verbindlich.",
+    "The remittance info is important.": "Der Verwendungszweck ist wichtig.",
     "I have transferred": "Ich habe überwiesen",
     "for ≈ {{amount}} {{asset}}": "für ≈ {{amount}} {{asset}}",
     "Purchase confirmed": "Kauf bestätigt",
@@ -1724,7 +1720,8 @@
     "The bank details of this offer are incomplete. Request a new offer.": "Die Bankangaben dieses Angebots sind unvollständig. Fordere ein neues Angebot an.",
     "Result unknown": "Ergebnis unbekannt",
     "DFX did not answer in time, so the purchase may or may not be confirmed. Do not transfer the money twice. Check again to ask DFX about this same offer.": "DFX hat nicht rechtzeitig geantwortet, der Kauf ist also vielleicht bestätigt, vielleicht nicht. Überweise das Geld nicht zweimal. Frage DFX mit „Erneut prüfen“ nach genau diesem Angebot.",
-    "Check again": "Erneut prüfen"
+    "Check again": "Erneut prüfen",
+    "Postal code": "PLZ"
   },
   "screens/sell": {
     "Add or select your IBAN": "Deine IBAN hinzufügen oder auswählen",

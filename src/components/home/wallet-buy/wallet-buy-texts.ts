@@ -19,8 +19,8 @@ export function cryptoAmount(value: number): string {
   return new BigNumber(value).toFixed();
 }
 
-// The exchange rate area of a buy quote, from the quote's own figures: the base rate of one unit of the asset, the
-// total fee, and the fee lines of the wallet design (walletFeeRows of the exchange rate's details).
+// The exchange rate area of a buy quote, from the quote's own figures: the base rate of one unit of the asset and the
+// fee lines of the wallet design with their total (walletFeeRows of the exchange rate's details).
 export function rateQuote(
   quote: Pick<Buy, 'exchangeRate' | 'fees'> & { currency: Fiat; asset: Asset },
   translate: Translate,
@@ -32,7 +32,6 @@ export function rateQuote(
   const chain = layerTwoReplacement(quote.asset);
   return {
     rate: `1 ${quote.asset.name} = ${fiatAmount(quote.exchangeRate)} ${quote.currency.name}`,
-    totalFee: `${translate('screens/payment', 'Total fee')} ${fiatAmount(quote.fees.total)} ${quote.currency.name}`,
     rows,
     hint: chain
       ? translate('screens/buy', 'Use {{chain}} as a Layer 2 solution to benefit from lower transaction fees', {

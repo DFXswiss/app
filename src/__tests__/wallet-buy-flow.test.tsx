@@ -85,7 +85,11 @@ jest.mock('../components/home/wallet-buy/wallet-buy-quote.hook', () => ({
   useWalletBuyQuote: (...args: unknown[]) => mockQuote(...args),
 }));
 
-import WalletBuyFlow, { COPIED_MS, WALLET_KYC_TEXTS } from '../components/home/wallet-buy/wallet-buy-flow';
+import WalletBuyFlow, {
+  COPIED_MS,
+  recipientLines,
+  WALLET_KYC_TEXTS,
+} from '../components/home/wallet-buy/wallet-buy-flow';
 
 const CHF = { name: 'CHF' };
 const EUR = { name: 'EUR' };
@@ -259,7 +263,10 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('1 BTC = 86420.50 CHF');
     expect(primary()).toHaveTextContent('Continue to transfer');
     expect(primary()).toBeEnabled();
-    expect(screen.getByText('Not binding yet. In the next step you will see the bank details.')).toBeInTheDocument();
+    // No sentence under the button (a buy is not binding) and no fee under the rate.
+    expect(primary().parentElement?.children).toHaveLength(1);
+    expect(screen.queryByText(/binding/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-rate')).not.toHaveTextContent(/fee/i);
     expect(mockReport).toHaveBeenLastCalledWith(undefined);
     expect(mockSetBack).toHaveBeenLastCalledWith(undefined);
 
@@ -377,7 +384,10 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-buy-kyc')).toBeInTheDocument();
     expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent('0.001');
     expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('1 BTC = 90000.00 CHF');
-    expect(screen.getByTestId('wallet-buy-rate')).toHaveTextContent('Total fee 1.44 CHF');
+    // The fees of the estimate stand in its details, with their total; none under the rate.
+    expect(screen.getByTestId('wallet-buy-rate')).not.toHaveTextContent('1.44 CHF');
+    fireEvent.click(screen.getByRole('button', { name: /Exchange rate/ }));
+    expect(screen.getByTestId('wallet-trade-fees')).toHaveTextContent('Total fee1.44 CHF');
     expect(primary()).toBeDisabled();
   });
 
@@ -455,9 +465,19 @@ describe('WalletBuyFlow', () => {
     expect(iban.querySelectorAll('.wtk-iban-group')).toHaveLength(6);
     expect(iban).toHaveAttribute('data-fit-min', '12');
     expect(iban).toHaveAttribute('data-fit-wrap');
-    expect(screen.getByTestId('wallet-buy-recipient')).toHaveTextContent('Bahnhofstrasse 7, 6300 Zug, Switzerland');
+    // The recipient in five lines of their own list, after the bank details.
+    expect(screen.getByTestId('wallet-buy-recipient')).toHaveTextContent(/^RecipientDFX AG$/);
+    expect(screen.getByTestId('wallet-buy-address')).toHaveTextContent(/^AddressBahnhofstrasse 7$/);
+    expect(screen.getByTestId('wallet-buy-zip')).toHaveTextContent(/^Postal code6300$/);
+    expect(screen.getByTestId('wallet-buy-city')).toHaveTextContent(/^CityZug$/);
+    expect(screen.getByTestId('wallet-buy-country')).toHaveTextContent(/^CountrySwitzerland$/);
+    expect(screen.getByTestId('wallet-buy-recipient-list')).toHaveClass('wtk-list', 'wtk-recipient');
+    expect(screen.getByTestId('wallet-buy-details')).not.toContainElement(screen.getByTestId('wallet-buy-recipient'));
     expect(screen.queryByTestId('wallet-buy-bank')).not.toBeInTheDocument();
-    expect(screen.getByTestId('wallet-buy-instruction')).toHaveTextContent('The remittance info is important!');
+    // The notice is the one sentence about the remittance info; no word about a binding purchase.
+    expect(screen.getByTestId('wallet-buy-instruction')).toHaveTextContent(/^The remittance info is important\.$/);
+    expect(screen.queryByText(/binding/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-transferred').parentElement?.children).toHaveLength(1);
     expect(screen.queryByTestId('wallet-buy-sanction')).not.toBeInTheDocument();
     // No quiet way back on the screen: Back is the page's own.
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
@@ -533,6 +553,141 @@ describe('WalletBuyFlow', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('copies each of the five recipient lines with exactly its own value', async () => {
+    show(quote());
+    fireEvent.click(primary());
+    const lines: [string, string][] = [
+      ['Recipient', 'DFX AG'],
+      ['Address', 'Bahnhofstrasse 7'],
+      ['Postal code', '6300'],
+      ['City', 'Zug'],
+      ['Country', 'Switzerland'],
+    ];
+    const list = screen.getByTestId('wallet-buy-recipient-list');
+    expect(list.querySelectorAll('.wtk-list-row')).toHaveLength(5);
+    expect(list.querySelectorAll('button.wtk-copy')).toHaveLength(5);
+    for (const [label, value] of lines) {
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: `${label}: Copy` }));
+      });
+      expect(mockWriteClipboard).toHaveBeenLastCalledWith(value);
+      expect(screen.getByRole('button', { name: `${label}: Copied` })).toHaveAttribute('data-copied', 'true');
+    }
+    expect(mockWriteClipboard).toHaveBeenCalledTimes(5);
+  });
+
+  it('leaves out a recipient line without a value', () => {
+    show(
+      quote({
+        state: {
+          kind: 'quote',
+          buy: buy({ street: ' ', number: undefined, zip: '', city: undefined, country: 'Switzerland' }),
+          final: true,
+          key: 'k',
+        },
+      }),
+    );
+    fireEvent.click(primary());
+    const list = screen.getByTestId('wallet-buy-recipient-list');
+    expect(list.querySelectorAll('.wtk-list-row')).toHaveLength(2);
+    expect(screen.getByTestId('wallet-buy-recipient')).toHaveTextContent('DFX AG');
+    expect(screen.getByTestId('wallet-buy-country')).toHaveTextContent('Switzerland');
+    for (const key of ['address', 'zip', 'city']) expect(screen.queryByTestId(`wallet-buy-${key}`)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Postal code: Copy' })).not.toBeInTheDocument();
+  });
+
+  it('builds the recipient lines: number without street, and nothing for empty values', () => {
+    const translate = (_scope: string, text: string) => text;
+    expect(
+      recipientLines(
+        { name: 'DFX AG', street: undefined, number: '7', zip: '6300', city: 'Zug', country: '' } as never,
+        translate,
+      ),
+    ).toEqual([
+      { key: 'recipient', label: 'Recipient', value: 'DFX AG' },
+      { key: 'address', label: 'Address', value: '7' },
+      { key: 'zip', label: 'Postal code', value: '6300' },
+      { key: 'city', label: 'City', value: 'Zug' },
+    ]);
+  });
+
+  it('has no Back or other way back under the transfer in any of its states', async () => {
+    const noBack = () => {
+      const transfer = screen.getByTestId('wallet-buy-transfer');
+      const names = Array.from(transfer.querySelectorAll('button')).map((button) =>
+        (button.getAttribute('aria-label') ?? button.textContent ?? '').trim(),
+      );
+      expect(names.filter((name) => /back|zurück|return|cancel/i.test(name))).toEqual([]);
+      expect(transfer.querySelector('.wtk-quiet, a')).toBeNull();
+      // Under the list only the one primary action, or nothing.
+      expect(transfer.querySelectorAll('.wtk-actions > *').length).toBeLessThanOrEqual(1);
+    };
+    // Details, QR code and a failed confirmation.
+    const failing = show(
+      quote({ confirm: jest.fn().mockResolvedValue('failed'), confirmError: 'Internal server error' }),
+    );
+    fireEvent.click(primary());
+    noBack();
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    noBack();
+    await transferred();
+    expect(screen.getByTestId('wallet-buy-confirm-error')).toBeInTheDocument();
+    noBack();
+    failing.unmount();
+
+    // Result unknown.
+    const unknown = show(quote({ confirm: jest.fn().mockResolvedValue('unknown') }));
+    fireEvent.click(primary());
+    await transferred();
+    expect(screen.getByTestId('wallet-buy-unknown')).toBeInTheDocument();
+    noBack();
+    unknown.unmount();
+
+    // A dead quote: only "New offer".
+    const dead = show(quote());
+    fireEvent.click(primary());
+    dead.update(quote({ deadQuotes: [4711] }));
+    expect(screen.getByTestId('wallet-buy-new-offer')).toBeInTheDocument();
+    noBack();
+    dead.unmount();
+
+    // A provisional approval and an unverified account: no action at all.
+    mockUser = { kyc: { level: 20 } };
+    const provisional = show(
+      quote({ state: { kind: 'quote', buy: buy({ provisionalApproval: true }), final: true, key: 'p' } }),
+    );
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-provisional')).toBeInTheDocument();
+    noBack();
+    provisional.unmount();
+
+    // The wait for the switched provider.
+    const switching = show(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' }));
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    expect(screen.getByTestId('wallet-buy-updating')).toBeInTheDocument();
+    noBack();
+    switching.unmount();
+  });
+
+  it('shows the amount of the QR view with the notice, and the recipient list only with the details', () => {
+    show(quote());
+    fireEvent.click(primary());
+    const transfer = screen.getByTestId('wallet-buy-transfer');
+    const [left, right] = Array.from(transfer.querySelectorAll('.wtk-col'));
+    expect(left).toContainElement(screen.getByTestId('wallet-buy-summary'));
+    expect(right.firstElementChild).toBe(screen.getByTestId('wallet-buy-recipient-list'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    expect(screen.queryByTestId('wallet-buy-recipient-list')).not.toBeInTheDocument();
+    const summary = screen.getByTestId('wallet-buy-summary');
+    expect(left).not.toContainElement(summary);
+    expect(right.firstElementChild).toHaveClass('wtk-summary-side');
+    expect(right.firstElementChild).toContainElement(summary);
+    expect(summary.parentElement?.nextElementSibling).toBe(screen.getByTestId('wallet-buy-instruction'));
   });
 
   it('shows no tick of the IBAN once the field shows another one', async () => {
@@ -807,7 +962,10 @@ describe('WalletBuyFlow', () => {
     });
     show(value);
     fireEvent.click(primary());
-    expect(screen.getByTestId('wallet-buy-recipient')).toHaveTextContent('6300 Zug, Switzerland');
+    // Without street and number the address line is left out; postal code, city and country stay.
+    expect(screen.queryByTestId('wallet-buy-address')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-zip')).toHaveTextContent('6300');
+    expect(screen.getByTestId('wallet-buy-country')).toHaveTextContent('Switzerland');
     fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
     expect(screen.getByTestId('wallet-buy-iban')).not.toHaveTextContent('LI00 0000');
     fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));

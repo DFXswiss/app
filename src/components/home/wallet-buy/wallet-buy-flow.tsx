@@ -199,6 +199,22 @@ export function bankDetailsComplete(buy: Buy): boolean {
   return Boolean(buy.iban?.trim() && buy.name?.trim() && (buy.isPersonalIban || buy.remittanceInfo?.trim()));
 }
 
+// The recipient of a transfer in the lines a bank's form asks for, each with its own value: name, street and number,
+// postal code, city, country. A line without a value is left out.
+export function recipientLines(
+  buy: Pick<Buy, 'name' | 'street' | 'number' | 'zip' | 'city' | 'country'>,
+  translate: (key: string, text: string) => string,
+): { key: string; label: string; value: string }[] {
+  const lines = [
+    { key: 'recipient', label: translate('screens/payment', 'Recipient'), value: buy.name },
+    { key: 'address', label: translate('screens/buy', 'Address'), value: `${buy.street ?? ''} ${buy.number ?? ''}` },
+    { key: 'zip', label: translate('screens/buy', 'Postal code'), value: buy.zip },
+    { key: 'city', label: translate('screens/kyc', 'City'), value: buy.city },
+    { key: 'country', label: translate('screens/payment', 'Country'), value: buy.country },
+  ];
+  return lines.map((line) => ({ ...line, value: (line.value ?? '').trim() })).filter((line) => line.value !== '');
+}
+
 function Unavailable(): JSX.Element {
   const { translate } = useSettingsContext();
   return (
@@ -291,12 +307,10 @@ function BuyForm({
         state.kind === 'idle' || state.kind === 'invalid'
           ? {
               title: t('Enter an amount'),
-              subtitle: t('The fees follow with the offer'),
               details: translate('screens/payment', 'Fees are shown as soon as an offer is available.'),
             }
           : {
               title: t('Loading offer'),
-              subtitle: t('The fees follow with the offer'),
               details: translate('screens/payment', 'Fees are shown as soon as an offer is available.'),
             }
       }
@@ -494,20 +508,16 @@ function BuyForm({
       }
       side={side}
       actions={
-        <>
-          <button
-            type="button"
-            className="wtk-primary"
-            disabled={primary.disabled}
-            onClick={primary.onClick}
-            data-testid="wallet-buy-primary"
-          >
-            {primary.label}
-          </button>
-          <p className="wtk-micro wtk-optional">
-            {t('Not binding yet. In the next step you will see the bank details.')}
-          </p>
-        </>
+        // The button alone: no sentence about a binding purchase (owner decision of 2026-12-17).
+        <button
+          type="button"
+          className="wtk-primary"
+          disabled={primary.disabled}
+          onClick={primary.onClick}
+          data-testid="wallet-buy-primary"
+        >
+          {primary.label}
+        </button>
       }
     />
   );
@@ -654,21 +664,28 @@ function BuyTransfer({
       })}
       {row('bic', p('BIC'), buy.bic, buy.bic, { mono: true })}
       {quote.showBank && buy.bank ? row('bank', p('Bank'), buy.bank, buy.bank) : null}
-      {row(
-        'recipient',
-        p('Recipient'),
-        <>
-          {buy.name}
-          <span className="wtk-list-sub">
-            {[`${buy.street} ${buy.number}`.trim(), `${buy.zip} ${buy.city}`.trim(), buy.country]
-              .filter(Boolean)
-              .join(', ')}
-          </span>
-        </>,
-        buy.name,
-      )}
     </dl>
   );
+
+  // The recipient in five lines, each copied on its own as the bank's form asks for it; a line without a value is left
+  // out. It is a list of its own: under the details on a phone held upright, on the right above the notice held across.
+  const recipient = recipientLines(buy, translate);
+  const recipientList = (
+    <dl className="wtk-list wtk-recipient" data-testid="wallet-buy-recipient-list">
+      {recipient.map((line) => row(line.key, line.label, line.value, line.value))}
+    </dl>
+  );
+  const summary = (
+    <div className="wtk-summary wtk-dense-hidden" data-testid="wallet-buy-summary">
+      <span className="wtk-summary-amount" data-fit-text>
+        {fiatAmount(buy.amount)} {buy.currency.name}
+      </span>
+      <span className="wtk-summary-sub">
+        {t('for ≈ {{amount}} {{asset}}', { amount: cryptoAmount(buy.estimatedAmount), asset: buy.asset.name })}
+      </span>
+    </div>
+  );
+  const qrShown = tab === 'qr' && Boolean(qrValue);
 
   // The notes of the account and the personal IBAN, in the notice of the transfer, each a paragraph of its own.
   const hints: { key: string; text: string }[] = [];
@@ -708,14 +725,8 @@ function BuyTransfer({
       qr={tab === 'qr'}
       main={
         <>
-          <div className="wtk-summary wtk-dense-hidden" data-testid="wallet-buy-summary">
-            <span className="wtk-summary-amount" data-fit-text>
-              {fiatAmount(buy.amount)} {buy.currency.name}
-            </span>
-            <span className="wtk-summary-sub">
-              {t('for ≈ {{amount}} {{asset}}', { amount: cryptoAmount(buy.estimatedAmount), asset: buy.asset.name })}
-            </span>
-          </div>
+          {/* The QR view shows the amount with the notice (on the right held across, on top held upright). */}
+          {qrShown ? null : summary}
           {qrValue ? (
             <Segment
               label={t('View')}
@@ -728,11 +739,11 @@ function BuyTransfer({
               testId="wallet-buy-view"
             />
           ) : null}
-          {tab === 'qr' && qrValue ? (
+          {qrShown ? (
             // The payment text the code carries, for a check against the quote (a GiroCode, or the QR bill's SVG).
             <div className="wtk-qr" data-testid="wallet-buy-qr" data-qr-value={qrValue}>
               <div className="wtk-qr-square">
-                <QrBasic data={qrValue} frame={false} />
+                <QrBasic data={qrValue as string} frame={false} />
               </div>
             </div>
           ) : (
@@ -742,6 +753,7 @@ function BuyTransfer({
       }
       side={
         <>
+          {qrShown ? <div className="wtk-summary-side">{summary}</div> : recipientList}
           {dead ? (
             <TradeNotice tone="danger" testId="wallet-buy-dead">
               <span>{t(deadSentence(buy))}</span>
@@ -757,10 +769,7 @@ function BuyTransfer({
           ) : (
             <TradeNotice testId="wallet-buy-instruction">
               {buy.remittanceInfo ? (
-                <span>
-                  <span className="wtk-long">{t('Transfer the amount with these details via your bank.')} </span>
-                  <strong>{t('The remittance info is important!')}</strong>
-                </span>
+                <strong>{t('The remittance info is important.')}</strong>
               ) : (
                 <span>
                   {t(
@@ -788,18 +797,17 @@ function BuyTransfer({
             {t('New offer')}
           </button>
         ) : provisional ? null : (
-          <>
-            <p className="wtk-micro">{t('This confirms your purchase as binding.')}</p>
-            <button
-              type="button"
-              className="wtk-primary"
-              disabled={confirming}
-              onClick={() => onTransferred(buy)}
-              data-testid="wallet-buy-transferred"
-            >
-              {unknown ? t('Check again') : t('I have transferred')}
-            </button>
-          </>
+          // No sentence about a binding purchase: a buy that gets no transfer drops out after the API's waiting days
+          // (owner decision of 2026-12-17). No Back here either; Back is the title bar's.
+          <button
+            type="button"
+            className="wtk-primary"
+            disabled={confirming}
+            onClick={() => onTransferred(buy)}
+            data-testid="wallet-buy-transferred"
+          >
+            {unknown ? t('Check again') : t('I have transferred')}
+          </button>
         )
       }
     />

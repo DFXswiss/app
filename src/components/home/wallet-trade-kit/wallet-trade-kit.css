@@ -16,6 +16,8 @@
   --wtk-unit: clamp(18px, 2.8dvh, 22px);
   --wtk-ctl: clamp(36px, 5dvh, 44px);
   --wtk-row: clamp(4px, 1.1dvh, 10px);
+  /* The space under the buttons, to the window's edge; held across, the QR card ends at the same height. */
+  --wtk-foot: max(clamp(12px, 2.4dvh, 24px), env(safe-area-inset-bottom, 0px));
 
   box-sizing: border-box;
   display: flex;
@@ -38,6 +40,17 @@
 
 .wtk-fit .wtk-chevron {
   transition-property: transform !important;
+}
+
+/* The same for the containers around the screen, whose height follows the fit (the page's column and section): while
+   the system asks for reduced motion, the wallet shell gives every element a transition of 0.01ms on every property
+   (wallet-design.css), so their height would arrive one frame after the fit, the fit would read the old layout and
+   flip between two density steps without end. Only under reduced motion, where every transition lasts 0.01ms and
+   shows no motion anyway. */
+@media (prefers-reduced-motion: reduce) {
+  :has(.wtk-fit) {
+    transition-property: none !important;
+  }
 }
 
 /* Density steps: when the screen does not fit, it gets denser step by step instead of scrolling. The space above the
@@ -69,7 +82,8 @@
   --wtk-row: 3px;
 }
 
-/* The compact step: a phone held across down to a window 320px high (the rules of a phone held across below). */
+/* The compact step: a phone held across down to a window just above 320px high (the rules of a phone held across
+   below); held across from 320px high and below, the content area may scroll (`data-scroll`). */
 .wtk-fit[data-density='4'] {
   --wtk-big: 20px;
   --wtk-unit: 14px;
@@ -107,11 +121,15 @@
 }
 
 /* The densest step also tightens the frames around the content. */
+.wtk-fit[data-density='3'],
+.wtk-fit[data-density='4'] {
+  --wtk-foot: max(8px, env(safe-area-inset-bottom, 0px));
+}
+
 .wtk-fit[data-density='3'] .wtk-actions,
 .wtk-fit[data-density='4'] .wtk-actions {
   gap: 2px;
   padding-top: 4px;
-  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
 }
 
 /* Nothing left to press on the densest step (only the hidden repetitions): no frame around nothing. */
@@ -133,11 +151,6 @@
   font-size: 13px;
 }
 
-.wtk-fit[data-density='3'] .wtk-list-sub,
-.wtk-fit[data-density='4'] .wtk-list-sub {
-  font-size: 12px;
-}
-
 .wtk-fit[data-density='3'] .wtk-rate,
 .wtk-fit[data-density='4'] .wtk-rate {
   padding: 6px 12px;
@@ -153,11 +166,19 @@
   padding: 0 12px 6px;
 }
 
-.wtk-fit[data-density='3'] .wtk-notice,
-.wtk-fit[data-density='4'] .wtk-notice {
+.wtk-fit[data-density='3'] .wtk-notice {
   padding: 6px 12px;
   font-size: 13px;
   line-height: 1.35;
+}
+
+/* The densest step: the notice text a size smaller and its frame tighter, so a long notice (offer no longer valid,
+   result unknown) fits 320×568 held upright without scrolling (owner rule: upright never scrolls). The details and
+   the five recipient lines keep their size. */
+.wtk-fit[data-density='4'] .wtk-notice {
+  padding: 5px 10px;
+  font-size: 12px;
+  line-height: 1.3;
 }
 
 /* Visually hidden, still read: the word "Details" beside the arrow on the densest step. */
@@ -199,7 +220,7 @@
   display: grid;
   flex: none;
   gap: 6px;
-  padding: clamp(8px, 1.6dvh, 16px) 0 max(clamp(12px, 2.4dvh, 24px), env(safe-area-inset-bottom, 0px));
+  padding: clamp(8px, 1.6dvh, 16px) 0 var(--wtk-foot);
 }
 
 .wtk-fit[data-qr] .wtk-space-top {
@@ -311,17 +332,58 @@
 
   .wtk-fit[data-density='4'] .wtk-actions {
     padding-top: 2px;
-    padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
+  }
+
+  /* The QR card ends where the primary button ends: the left column keeps the space under the buttons, so the card
+     neither reaches the window's edge nor stops short of the button. */
+  .wtk-fit[data-qr] .wtk-col:first-child {
+    padding-bottom: var(--wtk-foot);
   }
 }
 
-/* Below a window 320px high held across even the compact step may not fit: then the content area scrolls, never cut
-   off; the page itself still does not. FitScreen sets `data-scroll` only then (any width above the height, two columns
-   or one), so this rule carries no condition of its own. */
+/* Held upright (one column): the recipient's lines continue the list of the bank details, as one card. Held across
+   they are a card of their own in the right column. */
+@media (min-height: 501px), (max-aspect-ratio: 4/3), (max-width: 479.98px) {
+  .wtk-fit:has(.wtk-recipient) .wtk-list:not(.wtk-recipient) {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  .wtk-recipient {
+    margin-top: calc(-1 * var(--wtk-gap));
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+
+  .wtk-recipient > .wtk-list-row:first-child {
+    border-top: 1px solid #eaecf0; /* dfxGray-400 */
+  }
+}
+
+/* The amount of the QR view stands with the notice: on top of the screen held upright, on the right held across. */
+.wtk-summary-side {
+  display: contents;
+}
+
+.wtk-summary-side > .wtk-summary {
+  order: -1;
+}
+
+/* Held across, from a window 320px high and below, even the compact step may not fit: then the content area scrolls,
+   never cut off; the page itself still does not, and the title bar stays where it is. FitScreen sets `data-scroll`
+   only then (any width above the height, two columns or one), so this rule carries no condition of its own. */
 .wtk-fit[data-scroll] .wtk-body {
   grid-template-rows: auto;
   overflow-x: hidden;
   overflow-y: auto;
+}
+
+/* The buttons stay in sight at the bottom of the scrolling content area; the content scrolls beneath them. */
+.wtk-fit[data-scroll] .wtk-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--wtk-surface, #fff);
 }
 
 .wtk-fit[data-scroll] .wtk-qr {
@@ -604,16 +666,6 @@
   overflow-wrap: anywhere;
 }
 
-.wtk-rate-fee {
-  font-size: 13px;
-  color: #124370; /* dfxBlue-400 */
-}
-
-.wtk-fit[data-density='3'] .wtk-rate-fee,
-.wtk-fit[data-density='4'] .wtk-rate-fee {
-  display: none;
-}
-
 .wtk-rate-control {
   display: flex;
   flex: none;
@@ -721,11 +773,18 @@
   line-height: 1.35;
 }
 
-.wtk-fit[data-density='3'] .wtk-notice-hint,
-.wtk-fit[data-density='4'] .wtk-notice-hint {
+.wtk-fit[data-density='3'] .wtk-notice-hint {
   margin-top: 2px;
   font-size: 12px;
   line-height: 1.3;
+}
+
+/* The densest step: the further notes in a smaller type, so the transfer with its notes fits 320×568 and 667×375
+   without scrolling (owner decision of 2026-12-18); the details and the five recipient lines keep their size. */
+.wtk-fit[data-density='4'] .wtk-notice-hint {
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 1.25;
 }
 
 .wtk-fit[data-density='3'] .wtk-notice > svg,
@@ -895,13 +954,6 @@
   letter-spacing: 0.02em;
 }
 
-.wtk-list-sub {
-  display: block;
-  font-size: 13px;
-  font-weight: 400;
-  color: #124370; /* dfxBlue-400 */
-}
-
 /* An IBAN on one line (fitScreen shrinks it, not below 12px); still too long, it breaks only between its groups of
    four, balanced, so the second line never holds a lone group. */
 .wtk-iban {
@@ -947,6 +999,29 @@
 .wtk-fit[data-density='4'] .wtk-copy {
   width: 32px;
   height: 32px;
+}
+
+/* The compact step: each line of the details on one line, its label before its value, and a smaller copy button, so
+   the nine lines of the transfer (and its notice) fit a phone held across down to a window just above 320px high. */
+.wtk-fit[data-density='4'] .wtk-list-text {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.wtk-fit[data-density='4'] .wtk-list-row dt {
+  flex: none;
+  white-space: nowrap;
+}
+
+.wtk-fit[data-density='4'] .wtk-list-row dd {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wtk-fit[data-density='4'] .wtk-copy {
+  width: 26px;
+  height: 26px;
 }
 
 .wtk-copy[data-copied] {

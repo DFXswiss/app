@@ -460,10 +460,12 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   purchase (`src/components/home/wallet-buy/`) in two steps and a confirmation: the amount with the exchange rate,
   whose details open in place, then the bank transfer as details or as the payment QR code, then "Purchase confirmed".
   The page fills the screen without scrolling (`FitScreen` of `src/components/home/wallet-trade-kit/`, checked by
-  `e2e/wallet-buy-flow.spec.ts` on thirteen sizes from 320×568 upright to 1440×900, among them 568, 640 and 740 × 320
-  held across). One exception: a phone held across in a window lower than 320px, where even the compact density step
-  does not fit, scrolls the content area instead of cutting anything off (never the page, never upright; the spec
-  checks 667×250, 568×300, 360×300 and 400×300). Verification and every other reason a quote names show a notice
+  `e2e/wallet-buy-flow.spec.ts` on ten sizes from 320×568 upright to 1440×900, among them 667×375 and 844×390 held
+  across). One exception (owner decision of 2026-12-18): held across, the screen scrolls from 320px high and below
+  (320px itself included). There, where even the compact density step does not fit, the content area scrolls instead of
+  cutting anything off; the document never scrolls, and the title bar and the primary action stay in sight. Held
+  across above 320px high and held upright, nothing ever scrolls. The spec checks the emergency scroll on 568, 640 and
+  740 × 320 for every state, and on 667×250, 568×300, 360×300 and 400×300. Verification and every other reason a quote names show a notice
   without a button (owner decision of 2026-12-17). When it is off, `/wallet/buy` frames the app's buy form as before. Neither
   position has a route or a backend request of its own: both ask the DFX API's buy quote (`PUT /v1/buy/paymentInfos`
   and its exact price), the estimate of `buyPriceEstimate` (`PUT /v1/buy/quote`) and the confirmation
@@ -2100,6 +2102,12 @@ With the switch `walletBuyFlow` on, `/wallet/buy` shows the wallet's own bank pu
 of 2026-12-17): verification, a limit, missing data and every other reason a quote names are explained in a notice of
 its own without a button, the main button stays off, and the page opens neither the KYC steps, `/profile` nor a support
 issue; a refused DFX login locks the wallet, which signs in again, instead of `/login`.
+A buy at DFX is not binding: a buy that gets no transfer drops out after the API's waiting days (7,
+`txRequestWaitingExpiryDays`). So no text of the wallet buy calls a step or the confirmation binding or "not binding
+yet" (owner decision of 2026-12-17): no sentence under "Continue to transfer", "I have transferred" or "Check again".
+The same decision keeps the fees out of the line under the exchange rate (only the opened details list them, with their
+total) and shows the recipient of the transfer in five lines that are copied one by one (recipient, address, postal
+code, city, country; a line without a value is left out).
 
 ## Password wallets are equal to PRF wallets
 
