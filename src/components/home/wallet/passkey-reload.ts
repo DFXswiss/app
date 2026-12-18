@@ -64,8 +64,9 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 //   (SEC-260) is removed by whichever page sees it, also another tab's, identified by the marker its timer read, while
 //   the stored end and the marker read after the store are still that end and the entry is still idle (removeAt); no
 //   session ends there, so B is untouched.
-// - B, whose session: this page's own session (the one it kept or restored, or the entry of its reload that it holds)
-//   may end at once; any other session ends only REPLACED_SESSION_DELAY_MS later, and not at all while it is the stored
+// - B, whose session: this page's own session (the one it kept or restored, the entry of its reload that its offline
+//   view holds, or the entry of its reload whose restore reached wallet-api and was refused or does not open,
+//   forgetRestored) may end at once; any other session ends only REPLACED_SESSION_DELAY_MS later, and not at all while it is the stored
 //   entry when that delay is over (endLater): a tab keeps it and holds the wallet, maybe in a payment. That no tab holds
 //   the wallet's Web Lock is no proof that no payment runs: a tab whose lock Use here took keeps paying without it.
 // - C, what a reload opens: a reload opens only the entry this tab itself wrote, identified by its end in the store, the

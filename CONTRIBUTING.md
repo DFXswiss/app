@@ -3086,8 +3086,9 @@ opens an entry or its display copy keeps C (Review 2 on `dfa12e69`):
   and the entry is still idle; activity meanwhile or a new marker leaves it. No session ends there, so Invariant B is
   untouched. A page whose keep left another tab's entry in the store writes no time of activity for it on later
   activity; the sign-in itself writes the time once, before its keep knows whether it may write its entry.
-- Invariant B, whose session: this page's own session (the one it kept or restored, or the entry of its own reload
-  that its offline view holds) may end at once. Any other session ends only `REPLACED_SESSION_DELAY_MS` later
+- Invariant B, whose session: this page's own session (the one it kept or restored, the entry of its own reload that
+  its offline view holds, or the entry of its own reload whose restore, under the tab's Web Lock and Invariant C,
+  reached wallet-api and got its reload secret refused or one that does not open the entry) may end at once. Any other session ends only `REPLACED_SESSION_DELAY_MS` later
   (`endLater`), and not at all when that token is the stored entry once the delay is over (a tab keeps it and holds the
   wallet, maybe in a payment); a held sign-out is not sent again while its token is the stored entry either. The token
   waits in the page's memory only, so a page closed before the delay ends leaves that session live on wallet-api until
