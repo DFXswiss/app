@@ -107,7 +107,10 @@ function experimentClass(): WaystoneExperimentClass | undefined {
   return typeof value === 'function' ? (value as WaystoneExperimentClass) : undefined;
 }
 
-/** The wallet environment of this page, as the passkey wallet derives it from the host. */
+/**
+ * The wallet environment of this page, as the passkey wallet derives it from the host. The availability checks read it
+ * only after the export is found, so a version without the experiment never reads the package's relying parties.
+ */
 function pageEnv(): string {
   return walletEnvForHost(window.location.hostname);
 }
@@ -118,7 +121,7 @@ function production(env: string): boolean {
 
 /** Whether this app version can offer the experiment at all: the package has it and neither build nor page is PRD. */
 export function waystoneExperimentAvailable(): boolean {
-  return !production(pageEnv()) && experimentClass() !== undefined;
+  return experimentClass() !== undefined && !production(pageEnv());
 }
 
 /** The two calls of a `useWalletApi` answer (or a `WalletApi`), or undefined when this version lacks either. */
@@ -225,7 +228,7 @@ function demoRunner(): WaystoneDemoRunner | undefined {
 
 /** Whether this app version can offer the offline demo: the package has it and neither build nor page is PRD. */
 export function waystoneDemoAvailable(): boolean {
-  return !production(pageEnv()) && demoRunner() !== undefined;
+  return demoRunner() !== undefined && !production(pageEnv());
 }
 
 /** The assumptions of the demo as the package states them (English, technical); empty without them. */
@@ -393,7 +396,7 @@ function liveClass(): WaystoneLiveWalletClass | undefined {
 
 /** Whether this app version can offer the live wallet: the package has it and neither build nor page is PRD. */
 export function waystoneLiveAvailable(): boolean {
-  return !production(pageEnv()) && liveClass() !== undefined;
+  return liveClass() !== undefined && !production(pageEnv());
 }
 
 /** The five calls of a `useWalletApi` answer (or a `WalletApi`), or undefined when this version lacks one. */
