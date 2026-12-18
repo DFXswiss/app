@@ -1611,6 +1611,7 @@
     "Assumptions of the demo (technical, in English)": "Annahmen der Demo (technisch, auf Englisch)",
     "The demo could not sign or check its own example. Nothing was sent.": "Die Demo konnte ihr eigenes Beispiel nicht signieren oder prüfen. Es wurde nichts gesendet.",
     "A P2MR test wallet on this environment's regtest network. Its keys stay in this tab's memory and are wiped when you leave the page. No real coins.": "Eine P2MR-Test-Wallet im Regtest-Netz dieser Umgebung. Ihre Schlüssel bleiben im Speicher dieses Tabs und werden gelöscht, wenn Du die Seite verlässt. Keine echten Coins.",
+    "A P2MR test wallet on the shared experimental Waystone network (regtest). Its keys stay in this tab's memory and are wiped when you leave the page. No real coins.": "Eine P2MR-Test-Wallet im gemeinsamen experimentellen Waystone-Netzwerk (Regtest). Ihre Schlüssel bleiben im Speicher dieses Tabs und werden gelöscht, wenn Du die Seite verlässt. Keine echten Coins.",
     "Amount in sats (at least 1000)": "Betrag in Sats (mindestens 1000)",
     "Block hash": "Block-Hash",
     "Block in the explorer": "Block im Explorer",

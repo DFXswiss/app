@@ -48,6 +48,12 @@ const WAYSTONE_EXPLORER_URL = 'https://waystone.info/';
 /** In the shared mode (DEV on the public experimental Waystone network) there is no faucet. */
 export const WAYSTONE_LIVE_OPERATOR_COINS = 'Test coins on the shared Waystone network come only from the operator.';
 
+/** The introduction by mode: the shared mode is the public experimental Waystone network, not this environment's node. */
+export const WAYSTONE_LIVE_INTRO =
+  "A P2MR test wallet on this environment's regtest network. Its keys stay in this tab's memory and are wiped when you leave the page. No real coins.";
+export const WAYSTONE_LIVE_INTRO_SHARED =
+  "A P2MR test wallet on the shared experimental Waystone network (regtest). Its keys stay in this tab's memory and are wiped when you leave the page. No real coins.";
+
 /** Where the account answer names no mode this page knows: no faucet either. */
 export const WAYSTONE_LIVE_NO_FAUCET = 'The faucet is not available here.';
 
@@ -444,9 +450,7 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
         {t(WAYSTONE_LIVE_LABEL)}
       </p>
       <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
-        {t(
-          "A P2MR test wallet on this environment's regtest network. Its keys stay in this tab's memory and are wiped when you leave the page. No real coins.",
-        )}
+        {t(shared ? WAYSTONE_LIVE_INTRO_SHARED : WAYSTONE_LIVE_INTRO)}
       </p>
       {!open ? (
         <p role="status" className={note}>

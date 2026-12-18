@@ -21,6 +21,8 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeyWaystoneLive, {
   keyTypeLabel,
   WAYSTONE_LIVE_ERROR_TEXT,
+  WAYSTONE_LIVE_INTRO,
+  WAYSTONE_LIVE_INTRO_SHARED,
   WAYSTONE_LIVE_LABEL,
   WAYSTONE_LIVE_MIN_SATS,
   WAYSTONE_LIVE_NO_FAUCET,
@@ -798,6 +800,19 @@ describe('PasskeyWaystoneLive', () => {
       expect(screen.getByTestId('waystone-live-faucet-request')).toBeInTheDocument();
       expect(screen.getByTestId('waystone-live-send')).toBeEnabled();
       expect(current().faucet).not.toHaveBeenCalled();
+    });
+
+    it("names the shared Waystone network in the shared mode and this environment's network otherwise", async () => {
+      const view = await renderLive();
+      expect(screen.getByText(WAYSTONE_LIVE_INTRO)).toBeInTheDocument();
+      expect(screen.queryByText(WAYSTONE_LIVE_INTRO_SHARED)).not.toBeInTheDocument();
+      view.unmount();
+
+      answerInMode('shared');
+      await renderLive();
+      expect(screen.getByText(WAYSTONE_LIVE_INTRO_SHARED)).toBeInTheDocument();
+      expect(screen.queryByText(WAYSTONE_LIVE_INTRO)).not.toBeInTheDocument();
+      expect(WAYSTONE_LIVE_INTRO_SHARED).toMatch(/^A P2MR test wallet on the shared experimental Waystone network/);
     });
 
     it("shows the operator note for DEV's shared answer (available false), and none for a shared answer with true", async () => {
