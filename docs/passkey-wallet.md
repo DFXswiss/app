@@ -38,11 +38,13 @@ dem Passkey an, dann sind sie wieder da.
 
 ![Anmeldung mit Wallet-Vorschau und den Schaltflächen Log in und Create a new wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-available-chromium-linux.png)
 
-Beim ersten Besuch kannst du neben **Log in** auch **Create a new wallet** wählen. So kannst du eine Wallet
-erstellen, ohne vorher eine Passkey-Anfrage des Browsers zu öffnen (#2225). Nach dem Sperren oder Abmelden
-siehst du bei jedem Wallet-Typ nur **Unlock** oder **Log in**. Hat der Browser für diese Seite einen Passkey
-mit PRF-Unterstützung gespeichert, siehst du auch beim nächsten Besuch nur **Log in**. Eine Passwort- oder
-E-Mail-Wallet allein hinterlegt keinen solchen Eintrag. **Log in** öffnet sofort die Passkey-Anfrage.
+Die Anmeldung bietet neben **Log in** auch **Create a new wallet** an (Schalter `walletLoginCreate`, sein Wert je
+Umgebung steht in `src/config/features/`). So erstellst du eine Wallet, ohne vorher eine Passkey-Anfrage des Browsers
+zu öffnen (#2225). Die Karte ist für jede Wallet gleich, ob Passkey, Passwort oder E-Mail: Die App liest dafür nichts
+auf dem Gerät. Nur wenn die Wallet in diesem Tab gesperrt (Inaktivität, ein anderer Tab) oder abgemeldet wurde, zeigt
+die Karte allein **Unlock** oder **Log in**; eine E-Mail-Wallet zeigt dann ihren E-Mail-Schritt. Nach dem Neuladen der
+Seite, nach **Use another passkey** und nach **Block passkey** bietet die Karte wieder beide an. **Log in** öffnet
+immer sofort die Passkey-Anfrage.
 
 Lehnst du die Passkey-Anfrage ab, zeigt die Auswahl oben dieselbe Wallet-Karte ohne Namen und fragt **Do you already
 have a DFX wallet?**. Mit **Log in with existing wallet** meldest du dich mit dem Passkey einer bestehenden Wallet an.
@@ -81,7 +83,7 @@ Während der Vorbereitung einer Anmeldung siehst du die DFX-Ladeanimation: Die B
 
 Falls sich die Wallet mit dem gewählten Passkey nicht öffnen lässt, wähle **Log in** und bestätige den Passkey dieser Wallet.
 
-![Hinweis bei fehlgeschlagener Passkey-Anmeldung mit der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-failed-chromium-linux.png)
+![Hinweis bei fehlgeschlagener Passkey-Anmeldung mit den Schaltflächen Log in und Create a new wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-failed-chromium-linux.png)
 
 Zeigt die Anmeldung eine Fehlerkarte, wählst du **Try again** für einen neuen Versuch oder **Create a new wallet**
 für eine neue Wallet (Schalter `walletCreateOnError`, sein Wert je Umgebung steht in `src/config/features/`): Das führt in denselben

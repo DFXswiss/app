@@ -262,7 +262,7 @@ test.describe('Wallet with e-mail and password', () => {
     await page.clock.setFixedTime(new Date('2026-12-15T09:00:00Z'));
     await openDesk(page, 'unlocked', true, { features: { emailPasswordLogin: true } });
     await expect(page.getByRole('button', { name: 'Use e-mail and password' })).toBeVisible();
-    // A first visit: a new wallet is offered on the start screen too (#2225).
+    // Switch walletLoginCreate: a new wallet is offered on the start screen too (#2225).
     await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-email-start.png', { fullPage: true });
     await page.getByRole('button', { name: 'Log in', exact: true }).click();

@@ -23,7 +23,6 @@ import {
   walletApiBitcoinNetwork,
   WalletManagement,
   type KeyValueStore,
-  type WalletEnv,
   type BitcoinSendKeyOptions,
   type ConfirmableBitcoinPayment,
   type OpenedImportedWallet,
@@ -86,31 +85,6 @@ function credentialBytesOf(session: OpenPasskey): Uint8Array | undefined {
 }
 
 const CREDENTIAL_CACHE_PREFIX = 'dfx.wallet.credentials.v1';
-
-// Where this page keeps the wallet package's credential cache (`<prefix>.<rpId>` in localStorage): the RP ID every
-// ceremony of the page uses (PasskeyCeremonies asks rpIdFor too), `localhost` for a STG or DEV build served from
-// localhost, the environment's app host otherwise. A STG or DEV build on localhost shares that RP ID with the loc app on
-// the same address but not its wallet-api, so its cache gets a prefix of its own.
-function credentialCacheLocation(env: WalletEnv, hostname: string): { prefix: string; rpId: string } {
-  const rpId = rpIdFor(env, hostname);
-  const prefix = rpId === RP_IDS[env] ? CREDENTIAL_CACHE_PREFIX : `${CREDENTIAL_CACHE_PREFIX}.${env}`;
-  return { prefix, rpId };
-}
-
-// Whether this browser already created or opened a passkey wallet on this page: the package's credential cache holds a
-// passkey that is not revoked (the ids it keeps out of a new registration, `activeIds`). The package writes it after a
-// server-verified seed check and keeps no secret in it; nothing new is stored for this question. A password wallet's
-// passkey is not in it (the package caches only a PRF wallet's passkey), so such a visitor sees the login card of a
-// first visit, whose Log in still opens the passkey prompt at once. A storage that cannot be read answers false.
-export function knownPasskeyOnDevice(): boolean {
-  try {
-    const hostname = window.location.hostname;
-    const { prefix, rpId } = credentialCacheLocation(walletEnvForHost(hostname), hostname);
-    return new CredentialCache(undefined, prefix, rpId).activeIds().length > 0;
-  } catch {
-    return false;
-  }
-}
 
 // Where a password wallet stays unlocked on this device: the package's IndexedDB store (an in-memory store where the
 // browser has no IndexedDB). It holds the non-extractable data key of the wallet seed with its expiry, never the
@@ -258,8 +232,11 @@ export function reloadDevice(): {
 export function createWalletClient() {
   const env = walletEnvForHost(window.location.hostname);
   const api = createWalletApi();
-  // The RP ID every ceremony of this page uses and the key of its credential cache (see credentialCacheLocation above).
-  const { prefix: cachePrefix, rpId } = credentialCacheLocation(env, window.location.hostname);
+  // The RP ID every ceremony of this page uses (PasskeyCeremonies asks rpIdFor too): `localhost` for a STG or DEV
+  // build served from localhost, the environment's app host otherwise. A STG or DEV build on localhost shares that RP ID
+  // with the loc app on the same address but not its wallet-api, so its cache gets a key of its own.
+  const rpId = rpIdFor(env, window.location.hostname);
+  const cachePrefix = rpId === RP_IDS[env] ? CREDENTIAL_CACHE_PREFIX : `${CREDENTIAL_CACHE_PREFIX}.${env}`;
   // Before that, such a build kept its cache under the key of the environment's app host; those entries move over.
   if (cachePrefix !== CREDENTIAL_CACHE_PREFIX) {
     moveCredentialEntries(

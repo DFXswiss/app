@@ -86,7 +86,7 @@ import {
   sweepDisplay,
 } from './passkey-reload';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, wipeImports, type OpenPasskey } from './passkey-session';
-import { createWalletClient, knownPasskeyOnDevice, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
+import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
 import {
   claimWalletTab,
   endWalletSession,
@@ -1536,11 +1536,11 @@ export default function ConnectPasskey(
     );
   }
 
-  // The login card of a first visit also offers a new wallet, so a visitor without a passkey never has to start with a
-  // passkey prompt that cannot succeed (#2225). A browser that already created or opened a passkey wallet here (the
-  // wallet package's credential cache, wallet-client.ts), or whose wallet was locked or signed out, keeps the single Log
-  // in. Log in opens the passkey prompt at once in both cases.
-  const firstVisit = lockReason === undefined && !knownPasskeyOnDevice();
+  // Switch walletLoginCreate: the login card also offers a new wallet, so a visitor without a passkey never has to start
+  // with a passkey prompt that cannot succeed (#2225). The card is the same for every account type (PRF, password and
+  // e-mail): it reads nothing on the device. Only a lock or a sign-out in this tab keeps the single Unlock or Log in,
+  // because that tab's wallet waits for its own factor. Log in opens the passkey prompt at once in every case.
+  const offerNewWallet = FeatureFlags.walletLoginCreate && lockReason === undefined;
 
   return (
     <PasskeyFlowFrame
@@ -1554,7 +1554,7 @@ export default function ConnectPasskey(
             label={translate('screens/home', lockReason === 'idle' || lockReason === 'other-tab' ? 'Unlock' : 'Log in')}
             onClick={() => startLogin()}
           />
-          {firstVisit ? (
+          {offerNewWallet ? (
             <PasskeyFlowButton
               tone="secondary"
               label={translate('screens/home', PASSKEY_CREATE)}

@@ -47,12 +47,8 @@ jest.mock('@dfx.swiss/wallet', () => ({
   },
 }));
 
-// Whether this browser opened a passkey wallet before (the package's credential cache): a returning browser unless a case
-// says otherwise, so the login card offers only Log in beside the e-mail sign-in.
-let mockKnownPasskey = true;
 jest.mock('../components/home/wallet/wallet-client', () => ({
   PASSWORD_DEVICE_UNLOCK_DAYS: 7,
-  knownPasskeyOnDevice: () => mockKnownPasskey,
   createWalletClient: () => ({
     login: () => mockLogin(),
     emailLogin: (...args: unknown[]) => mockEmailLogin(...args),
@@ -207,8 +203,14 @@ async function logIn(address = ADDRESS, password = PASSWORD): Promise<void> {
 describe('ConnectPasskey with the e-mail sign-in', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    // The passkey on every opening (walletPasskeyOnOpen) is switched on only by the cases of that switch below.
-    Object.assign(FeatureFlags, flags, { passwordWallet: true, walletReload: false, walletPasskeyOnOpen: false });
+    // The passkey on every opening (walletPasskeyOnOpen) is switched on only by the cases of that switch below, and the
+    // new wallet on the login card (walletLoginCreate) only by its own case, so the other cases keep their buttons.
+    Object.assign(FeatureFlags, flags, {
+      passwordWallet: true,
+      walletReload: false,
+      walletPasskeyOnOpen: false,
+      walletLoginCreate: false,
+    });
     // wallet-api offers the e-mail account (`features.emailPasswordLogin` of GET /v1/wallet/config).
     resetWalletFeatures();
     mockWalletConfig.mockResolvedValue({ features: { emailPasswordLogin: true } });
@@ -216,7 +218,6 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
     setWalletLockReason(undefined);
     rememberEmailAccount(undefined);
     mockClaim.mockResolvedValue('acquired');
-    mockKnownPasskey = true;
   });
 
   afterAll(() => {
@@ -251,8 +252,8 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
   });
 
   describe('switch on', () => {
-    it('offers Log in, a new wallet and the e-mail sign-in on a first visit, without a passkey prompt', async () => {
-      mockKnownPasskey = false;
+    it('offers Log in, a new wallet and the e-mail sign-in with walletLoginCreate, without a passkey prompt', async () => {
+      FeatureFlags.walletLoginCreate = true;
       await renderReady();
       // The way back of the wallet page at the top left has only its label.
       const names = screen
