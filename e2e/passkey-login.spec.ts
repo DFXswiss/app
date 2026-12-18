@@ -36,11 +36,6 @@ const LOGIN_CARDS = {
 } as const;
 type LoginLanguage = keyof typeof LOGIN_CARDS;
 
-// The browser speaks the language of the visit, so the card does not depend on the timing of the visit language
-// (#2212, #2226), as in partner-customer-overview.spec.ts. Each case still opens /login with `lang` and checks the
-// translated heading and tile of exactly that language.
-const BROWSER_LOCALES: Record<LoginLanguage, string> = { en: 'en-US', de: 'de-DE', fr: 'fr-FR', it: 'it-IT' };
-
 // Opens /login with the passkey tile in a language and waits for the card's translated heading and the page's fonts.
 async function openLoginCard(page: Page, lang: LoginLanguage): Promise<void> {
   await page.goto(`/login?feature=Passkey&lang=${lang}`);
@@ -103,46 +98,50 @@ test.describe('Passkey login', () => {
     { lang: 'en', suffix: '', title: '' },
     { lang: 'fr', suffix: '-fr', title: ' in French' },
   ] as const) {
-    test.describe(`with the browser in ${lang}`, () => {
-      test.use({ locale: BROWSER_LOCALES[lang] });
+    test(`shows the name and icon of the passkey tile${title}`, async ({ page }) => {
+      await installLoginRoutes(page);
+      await openLoginCard(page, lang);
+      const passkeyTile = await expectPasskeyLoginTile(page, lang);
+      await expectPicturesLoaded(page);
+      await shoot(page, `passkey-login-tiles${suffix}.png`, [passkeyTile]);
+    });
 
-      test(`shows the name and icon of the passkey tile${title}`, async ({ page }) => {
-        await installLoginRoutes(page);
-        await openLoginCard(page, lang);
-        const passkeyTile = await expectPasskeyLoginTile(page, lang);
-        await expectPicturesLoaded(page);
-        await shoot(page, `passkey-login-tiles${suffix}.png`, [passkeyTile]);
-      });
-
-      test(`shows the passkey tile at phone width${title}`, async ({ page }) => {
-        await page.setViewportSize({ width: 390, height: 844 });
-        await installLoginRoutes(page);
-        await openLoginCard(page, lang);
-        await expectPasskeyLoginTile(page, lang);
-        await expectPicturesLoaded(page);
-        await expect(page).toHaveScreenshot(`passkey-login-tiles${suffix}-phone.png`, { fullPage: true });
-      });
+    test(`shows the passkey tile at phone width${title}`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await installLoginRoutes(page);
+      await openLoginCard(page, lang);
+      await expectPasskeyLoginTile(page, lang);
+      await expectPicturesLoaded(page);
+      await expect(page).toHaveScreenshot(`passkey-login-tiles${suffix}-phone.png`, { fullPage: true });
     });
   }
 
-  // One case per language, each with the browser in that language; together they still cover every language.
-  for (const lang of ['de', 'en', 'fr', 'it'] as const) {
-    test.describe(`with the browser in ${lang}`, () => {
-      test.use({ locale: BROWSER_LOCALES[lang] });
+  test('shows the whole name of the passkey tile at 320 px in every language', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await installLoginRoutes(page);
+    for (const lang of ['de', 'en', 'fr', 'it'] as const) {
+      await openLoginCard(page, lang);
+      const label = page.locator('[data-dfx-tile="login-with-passkey"] .dfx-wallet-auth-choice-label strong');
+      await expect(label).toHaveText(new RegExp(`^${LOGIN_CARDS[lang].tile}$`));
+      await expect(label, lang).toBeVisible();
+      // Never cut with an ellipsis, and no sideways scrolling of the page or of the layout's scroll box.
+      expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth), lang).toBe(true);
+      expect(await horizontalOverflow(page), lang).toEqual({ document: 0, scrollBox: 0 });
+    }
+  });
 
-      test(`shows the whole name of the passkey tile at 320 px (${lang})`, async ({ page }) => {
-        await page.setViewportSize({ width: 320, height: 640 });
-        await installLoginRoutes(page);
-        await openLoginCard(page, lang);
-        const label = page.locator('[data-dfx-tile="login-with-passkey"] .dfx-wallet-auth-choice-label strong');
-        await expect(label).toHaveText(new RegExp(`^${LOGIN_CARDS[lang].tile}$`));
-        await expect(label, lang).toBeVisible();
-        // Never cut with an ellipsis, and no sideways scrolling of the page or of the layout's scroll box.
-        expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth), lang).toBe(true);
-        expect(await horizontalOverflow(page), lang).toEqual({ document: 0, scrollBox: 0 });
-      });
+  // The catalog of the browser's language loads first, the one of the link's language after it: the card must still
+  // end in the link's language, with no further step of the visitor.
+  test.describe('in a German browser', () => {
+    test.use({ locale: 'de-CH' });
+
+    test('shows the sign-in card in French for ?lang=fr', async ({ page }) => {
+      await installLoginRoutes(page);
+      await openLoginCard(page, 'fr');
+      await expectPasskeyLoginTile(page, 'fr');
+      expect(await page.evaluate(() => navigator.language)).toBe('de-CH');
     });
-  }
+  });
 
   test('opens registration and login when this browser can use passkeys', async ({ page }) => {
     await stubPasskeyPlatform(page, true);
