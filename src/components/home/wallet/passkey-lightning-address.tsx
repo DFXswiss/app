@@ -1,3 +1,4 @@
+import type { WalletSparkLightningAddress } from '@dfx.swiss/core';
 import type { KeyRing } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -8,13 +9,9 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 // the device's own derivation (`lightningAddressOf` of @dfx.swiss/wallet), never a name it computed before wallet-api
 // answered it `registered`.
 
-// GET <api>/v1/wallet/spark/lightning-address as WalletApi.sparkLightningAddress answers it (`WalletSparkLightningAddress`
-// of @dfx.swiss/core, DFXswiss/packages#363): `pending` before the address is registered, `registered` with the address,
-// `failed` with the short code of the last attempt.
-export type LightningAddressAnswer =
-  | { status: 'pending'; id?: string }
-  | { status: 'registered'; address: string }
-  | { status: 'failed'; errorCode: string };
+// GET <api>/v1/wallet/spark/lightning-address as WalletApi.sparkLightningAddress answers it: `pending` before the address
+// is registered, `registered` with the address, `failed` with the short code of the last attempt.
+export type LightningAddressAnswer = WalletSparkLightningAddress;
 
 // What the Receive screen shows (`SparkLightningAddressState` of @dfx.swiss/wallet, DFXswiss/packages#363): `off` hides
 // the address, `pending` says it is being set up, `registered` shows it, `failed` says it is not available right now.

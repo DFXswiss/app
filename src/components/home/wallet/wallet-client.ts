@@ -15,6 +15,8 @@ import {
   IMPORT_SEND_SCAN,
   ImportedWallets,
   KeyRing,
+  LIGHTNING_ADDRESS_DOMAINS,
+  lightningAddressOf,
   PasskeyCeremonies,
   PasswordWallet,
   RP_IDS,
@@ -201,14 +203,6 @@ export function walletDataRoutes() {
       call<unknown>(token, { url: `wallet/wallets/${encodeURIComponent(id)}/name`, method: 'POST', data: { name } }),
   };
 }
-
-// Where the wallet reads its Lightning address (passkey-lightning-address.tsx): `WalletApi.sparkLightningAddress` of
-// @dfx.swiss/core and `lightningAddressOf` with `LIGHTNING_ADDRESS_DOMAINS` of @dfx.swiss/wallet, which
-// DFXswiss/packages#363 adds. The pinned packages do not have them yet, so there is no source: the address stays off and
-// no request is sent. The pin of a release that contains them sets the source in createWalletClient to
-//   { sparkLightningAddress: (token) => api.sparkLightningAddress(token), lightningAddressOf,
-//     domain: LIGHTNING_ADDRESS_DOMAINS[env] }
-const LIGHTNING_ADDRESS_SOURCE: LightningAddressSource | undefined = undefined;
 
 // What the reload entry (passkey-reload.ts) needs to be written and removed, without the whole client: the device store,
 // the sign-out of a session (`POST wallet/logout`) and the session's reload secret (`POST wallet/session/reload-secret`,
@@ -696,6 +690,17 @@ export function createWalletClient() {
     };
   }
 
+  // Where the wallet reads its Lightning address (passkey-lightning-address.tsx): wallet-api's answer through WalletApi,
+  // checked against the device's own derivation on the address domain the package pins for this environment. An
+  // environment without a pinned domain reads nothing and keeps the address off. Built when the address is read.
+  function lightningAddressSource(): LightningAddressSource {
+    return {
+      sparkLightningAddress: (token) => api.sparkLightningAddress(token),
+      lightningAddressOf,
+      domain: LIGHTNING_ADDRESS_DOMAINS[env],
+    };
+  }
+
   return {
     bitcoinNetwork,
     // GET /v1/wallet/config (public): the families and `features` wallet-api offers (passkey-wallet-features.ts).
@@ -847,7 +852,7 @@ export function createWalletClient() {
     // The wallet's Lightning address for the Receive screen: off, pending, registered (only the device's own derivation)
     // or failed; off while wallet-api answers 403 WalletFeatureDisabled.
     lightningAddress: (session: OpenPasskey, keys: KeyRing): Promise<LightningAddressState> =>
-      readLightningAddress(LIGHTNING_ADDRESS_SOURCE, session.token, keys),
+      readLightningAddress(lightningAddressSource(), session.token, keys),
     // Signs out: wallet-api ends this session, so its token is refused from then on.
     logout: (session: OpenPasskey) => api.logout(session.token),
     // Switch walletDataCentral: the account's display currency and the names of watch-only wallets on wallet-api.

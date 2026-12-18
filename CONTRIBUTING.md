@@ -560,10 +560,12 @@ with the switch off has it.
   `GET /v1/wallet/spark/lightning-address`) has no switch in this app either, by the same owner rule. It follows
   wallet-api's feature `lightningAddress`, read with `isWalletFeatureEnabled` from `features` of `GET /v1/wallet/config`:
   while that answer has it on, the desk passes the Receive panel a reader of the address; while it has it off or names
-  no `features`, or before it arrives, the panel gets no reader. The pinned `@dfx.swiss/core` has no call for that route
-  yet, so the wallet client has no source (`LIGHTNING_ADDRESS_SOURCE` in `wallet-client.ts`): in every case the address
-  stays off, nothing of it shows and no request is sent. `src/__tests__/passkey-desk.test.tsx` tests the feature on, off
-  and not reported.
+  no `features`, or before it arrives, the panel gets no reader. The reader (`wallet-client.ts`) asks
+  `WalletApi.sparkLightningAddress` only in an environment for which `LIGHTNING_ADDRESS_DOMAINS` of `@dfx.swiss/wallet`
+  pins an address domain, and shows a registered address only when it equals `lightningAddressOf` of the device's Spark
+  identity on that domain; without a pinned domain the address stays off, nothing of it shows and no request is sent.
+  `src/__tests__/passkey-desk.test.tsx` tests the feature on, off and not reported, `src/__tests__/wallet-client.test.ts`
+  an environment with and without a pinned domain.
 - `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
   other layers such as Lightning or Spark): when it is on, the passkey wallet shows a chain icon, named and titled
   "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the

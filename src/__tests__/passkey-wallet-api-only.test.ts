@@ -161,6 +161,11 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     // The recipient of a send (passkey-send-recipient): the output script of an address on the wallet's network, the
     // SDK's own decoding of the checksum and the network prefix on this device; no data, no connection, no storage.
     'bitcoinOutputScript',
+    // The wallet's own Lightning address: the address domain the package pins per environment (a constant table, like
+    // RP_IDS) and the name it derives from the Spark identity on this device; no data, no connection, no storage. The
+    // address itself comes only from wallet-api through WalletApi.
+    'LIGHTNING_ADDRESS_DOMAINS',
+    'lightningAddressOf',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
   // The app's scroll container (a wallet page opens at the top); a DOM ref, no request and no DFX API data.
