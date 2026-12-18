@@ -1608,7 +1608,8 @@
     "The wallet is locked. Open it again to use Waystone.": "Die Wallet ist gesperrt. Öffne sie erneut, um Waystone zu verwenden.",
     "The DFX server answered another transaction than the one you confirmed. Check the payments before you send again.": "Der DFX-Server hat eine andere Transaktion gemeldet als die, die Du bestätigt hast. Prüfe die Zahlungen, bevor Du erneut sendest.",
     "Change of a payment": "Wechselgeld einer Zahlung",
-    "Nothing received yet.": "Noch nichts empfangen."
+    "Nothing received yet.": "Noch nichts empfangen.",
+    "The DFX server did not accept the confirmation of this payment. Nothing was sent. Please send it again.": "Der DFX-Server hat die Bestätigung dieser Zahlung nicht angenommen. Es wurde nichts gesendet. Bitte sende sie erneut."
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "Kaufen für diese Wallet ist noch nicht verfügbar.",

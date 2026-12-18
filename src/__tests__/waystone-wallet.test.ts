@@ -2,7 +2,9 @@
 // Waystone wallet of @dfx.swiss/wallet (DFXswiss/packages#387), what it hands the package, and how it reads wallet-api's
 // answers. The package is replaced by a class with the contract of WaystoneSharedWallet; the pinned package has none.
 const mockEnv = jest.fn();
-jest.mock('../components/home/wallet/passkey-host', () => ({ walletEnvForHost: () => mockEnv() }));
+jest.mock('../components/home/wallet/passkey-host', () => ({
+  walletEnvForHost: (...args: unknown[]) => mockEnv(...args),
+}));
 const mockBuild = { value: 'dev' };
 jest.mock('../config/feature-flags', () => ({
   get FEATURE_ENVIRONMENT() {
@@ -86,8 +88,10 @@ beforeEach(() => {
 });
 
 describe('where Waystone runs', () => {
-  it('runs only on a DEV page of a build that is neither STG nor PRD', () => {
+  it('runs only for a DEV build on the DEV host itself', () => {
     expect(waystoneEnvironmentAllowed()).toBe(true);
+    // The page's own host decides, without the mapping of a local page onto the API it talks to.
+    expect(mockEnv).toHaveBeenCalledWith(window.location.hostname, '');
     for (const env of ['loc', 'stg', 'prd']) {
       mockEnv.mockReturnValue(env);
       expect(waystoneEnvironmentAllowed()).toBe(false);
@@ -180,7 +184,14 @@ describe('openWaystoneWallet', () => {
     expect(options.config).toBe(CONFIG);
     await options.api.waystoneLiveAddress({ stableAddress: true });
     expect(api.waystoneLiveAddress).toHaveBeenCalledWith({ stableAddress: true });
-    expect(api.waystoneLiveAddress.mock.contexts[0]).toBe(api);
+    // Each call reaches the client on its own object.
+    let self: unknown;
+    api.waystoneLiveAccount.mockImplementation(function (this: unknown) {
+      self = this;
+      return Promise.resolve('account');
+    });
+    await options.api.waystoneLiveAccount();
+    expect(self).toBe(api);
     await options.api.waystoneLiveSubmit({ prepareId: 'prep-1' });
     expect(api.waystoneLiveSubmit).toHaveBeenCalledWith({ prepareId: 'prep-1' });
 

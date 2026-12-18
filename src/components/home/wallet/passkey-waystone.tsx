@@ -186,21 +186,22 @@ function ErrorLine({ notice, t, id }: { notice: NonNullable<Notice>; t: Translat
   );
 }
 
+// The link of a transaction on the explorer of waystone.info; `url` is only ever an answer of waystoneExplorerLink.
 function ExplorerLink({
-  href,
+  url,
   testId,
   t,
 }: {
-  href: string | undefined;
+  url: string | undefined;
   testId: string;
   t: Translate;
 }): JSX.Element | null {
-  if (!href) return null;
+  if (!url) return null;
   return (
     <a
       data-testid={testId}
       className="shrink-0 text-sm text-dfxBlue-800 underline"
-      href={href}
+      href={url}
       target="_blank"
       rel="noopener noreferrer"
     >
@@ -236,7 +237,7 @@ function PaymentRow({
           {payment.txid}
         </p>
       </div>
-      <ExplorerLink href={waystoneExplorerLink(account, 'tx', payment.txid)} testId="waystone-payment-link" t={t} />
+      <ExplorerLink url={waystoneExplorerLink(account, 'tx', payment.txid)} testId="waystone-payment-link" t={t} />
     </li>
   );
 }
@@ -284,6 +285,7 @@ function SendSheet({
   onClose,
   onSent,
   onStop,
+  onConfirmationRejected,
   t,
 }: {
   wallet: WaystoneWallet;
@@ -294,6 +296,7 @@ function SendSheet({
   onClose: () => void;
   onSent: () => void;
   onStop: (code: WaystoneErrorCode) => void;
+  onConfirmationRejected: () => void;
   t: Translate;
 }): JSX.Element {
   const [stage, setStage] = useState<SendStage>({ step: 'recipient' });
@@ -334,6 +337,13 @@ function SendSheet({
   }, []);
 
   const busy = stage.step === 'checking' || stage.step === 'confirming';
+  // The review and the result take the focus when they appear, so a screen reader announces them.
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const doneHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (stage.step === 'review') reviewHeading.current?.focus();
+    if (stage.step === 'done') doneHeading.current?.focus();
+  }, [stage.step]);
 
   async function send(destination: string): Promise<void> {
     const typed = amount.trim();
@@ -353,6 +363,9 @@ function SendSheet({
     if (result.kind === 'error') {
       const { code } = result;
       if (WAYSTONE_STOPPING_CODES.has(code)) onStop(code);
+      // wallet-api did not take the confirmation: the kept state of the confirmation feature is forgotten, so the next
+      // payment reads it again and confirms (as for a Bitcoin submit).
+      if (code === 'waystone-shared-confirmation-rejected') onConfirmationRejected();
       if (code === 'waystone-shared-txid-mismatch') onSent();
       setStage(code === 'waystone-live-destination-invalid' ? { step: 'recipient' } : { step: 'amount', destination });
       if (code === 'waystone-live-amount-invalid') setInvalidAmount(true);
@@ -370,7 +383,9 @@ function SendSheet({
   }
 
   function close(): void {
-    // Closing the sheet during the review cancels it: nothing is signed.
+    // While the payment is checked or the confirmation runs, the sheet stays open (also on Escape, which the sheet
+    // passes on while busy), so its result is not lost. Closing it during the review cancels it: nothing is signed.
+    if (busy) return;
     openReview.current?.cancel();
     onClose();
   }
@@ -392,12 +407,8 @@ function SendSheet({
           />
         )}
         {(stage.step === 'amount' || stage.step === 'checking') && (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void send(stage.destination);
-            }}
-          >
+          // No <form> in a wallet file (wallet client rule): Enter in the field and the button send alike.
+          <div>
             <p className={`${small} font-semibold text-dfxGray-800`}>{t('To')}</p>
             <p data-testid="waystone-send-destination" className={mono}>
               {stage.destination}
@@ -419,18 +430,28 @@ function SendSheet({
                 setAmount(event.target.value);
                 setInvalidAmount(false);
               }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || busy || amount.trim() === '') return;
+                event.preventDefault();
+                void send(stage.destination);
+              }}
             />
             <p className={`mt-1 ${small} text-dfxGray-800`}>
               {t('Confirmed balance: {{sats}} sats', { sats: String(balanceSats) })}
             </p>
-            <button type="submit" className={`${button} mt-4`} disabled={busy || amount.trim() === ''}>
+            <button
+              type="button"
+              className={`${button} mt-4`}
+              disabled={busy || amount.trim() === ''}
+              onClick={() => void send(stage.destination)}
+            >
               {stage.step === 'checking' ? t('Checking the payment …') : t('Continue')}
             </button>
-          </form>
+          </div>
         )}
         {(stage.step === 'review' || stage.step === 'confirming') && (
           <section aria-labelledby="waystone-review-title">
-            <h3 id="waystone-review-title" className="text-base font-bold">
+            <h3 id="waystone-review-title" ref={reviewHeading} tabIndex={-1} className="text-base font-bold">
               {t('Check the payment')}
             </h3>
             {(() => {
@@ -487,7 +508,7 @@ function SendSheet({
         )}
         {stage.step === 'done' && (
           <section aria-labelledby="waystone-sent-title">
-            <h3 id="waystone-sent-title" role="status" className="text-base font-bold">
+            <h3 id="waystone-sent-title" ref={doneHeading} tabIndex={-1} role="status" className="text-base font-bold">
               {t('The payment is pending.')}
             </h3>
             <p className={`mt-2 ${small}`}>
@@ -580,7 +601,8 @@ function WaystoneSection({ open, walletApi, busy = false }: PasskeyWaystoneProps
   // wallet-api's switch, from the config the wallet loads once; off until it reads exactly true.
   const switchedOn = useWalletFeature(WAYSTONE_FEATURE);
   const [wallet, setWallet] = useState<WaystoneWallet>();
-  const [phase, setPhase] = useState<Phase>({ step: 'loading' });
+  // Hidden until the adapter opened the wallet: nothing of Waystone flashes where it is not offered.
+  const [phase, setPhase] = useState<Phase>({ step: 'hidden' });
   const [account, setAccount] = useState<WaystoneAccount>();
   const [address, setAddress] = useState<WaystoneAddress>();
   const [notice, setNotice] = useState<Notice>();
@@ -814,7 +836,7 @@ function WaystoneSection({ open, walletApi, busy = false }: PasskeyWaystoneProps
                   </p>
                 </div>
                 <ExplorerLink
-                  href={waystoneExplorerLink(account, 'tx', grant.txid)}
+                  url={waystoneExplorerLink(account, 'tx', grant.txid)}
                   testId="waystone-grant-link"
                   t={t}
                 />
@@ -859,7 +881,7 @@ function WaystoneSection({ open, walletApi, busy = false }: PasskeyWaystoneProps
                     <p className={mono}>{`${utxo.txid}:${utxo.vout}`}</p>
                   </div>
                   <ExplorerLink
-                    href={waystoneExplorerLink(account, 'tx', utxo.txid)}
+                    url={waystoneExplorerLink(account, 'tx', utxo.txid)}
                     testId="waystone-coin-link"
                     t={t}
                   />
@@ -894,7 +916,7 @@ function WaystoneSection({ open, walletApi, busy = false }: PasskeyWaystoneProps
                     </p>
                   </div>
                   <ExplorerLink
-                    href={waystoneExplorerLink(account, 'tx', row.txid)}
+                    url={waystoneExplorerLink(account, 'tx', row.txid)}
                     testId="waystone-incoming-link"
                     t={t}
                   />
@@ -926,6 +948,7 @@ function WaystoneSection({ open, walletApi, busy = false }: PasskeyWaystoneProps
               onClose={() => setSheet(undefined)}
               onSent={() => void read(wallet)}
               onStop={(code) => stop(wallet, code)}
+              onConfirmationRejected={() => createWalletClient().waystoneConfirmationRejected(session.current)}
               t={t}
             />
           )}

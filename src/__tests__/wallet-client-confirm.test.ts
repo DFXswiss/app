@@ -534,6 +534,23 @@ describe('the confirmation of a Waystone payment', () => {
     );
   });
 
+  it('reads the switch again after wallet-api did not take a Waystone confirmation', async () => {
+    rememberWalletConfig('passkey-token', { features: { transactionPasskeyConfirmation: false } } as never);
+    mockConfig.mockClear();
+    const client = createWalletClient();
+    await expect(client.waystoneConfirmation(passkey)(WAYSTONE_PAYMENT)).resolves.toBeUndefined();
+    expect(mockConfig).not.toHaveBeenCalled();
+
+    client.waystoneConfirmationRejected(passkey);
+    mockPasskeyConfirm.mockResolvedValue({ challengeId: 'w-2', response: {} });
+    await expect(client.waystoneConfirmation(passkey)(WAYSTONE_PAYMENT)).resolves.toEqual({
+      challengeId: 'w-2',
+      response: {},
+    });
+    expect(mockConfig).toHaveBeenCalledTimes(1);
+    expect(mockPasskeyConfirm).toHaveBeenCalledWith('passkey-token', TARGET, expect.any(Uint8Array));
+  });
+
   it('refuses a session without its passkey while the confirmation is on', async () => {
     const withoutPasskey: OpenPasskey = { token: 'passkey-token', bitcoinNetwork: 'regtest' };
     await expect(createWalletClient().waystoneConfirmation(withoutPasskey)(WAYSTONE_PAYMENT)).rejects.toThrow();
