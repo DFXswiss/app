@@ -995,6 +995,9 @@ with no defect. Then it starts every light workflow on the head branch with the 
 gh workflow run pr.yml --repo DFXswiss/app --ref <head branch> -f pr=<number> -f head=<head sha> -f base=develop
 ```
 
+The Hub dispatches exactly the workflows that `lifecycle.light_workflows` of `.github/pr-guard.json` lists, `.github/workflows/pr.yml` and no other, and passes exactly the inputs each declares among `pr`, `head` and `base`.
+A person with write access may still start them by hand with the `gh workflow run` command above.
+
 A light job on a dispatch fails closed when the branch moved: when a newer commit reached the branch between the
 gate's check and its dispatch (`inputs.head` is no longer `github.sha`), the first step of every light job, the summary
 job included, fails before any checkout ("the branch moved after the gate's check; post Review 1 for the new head").
@@ -1237,8 +1240,8 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   the review comments, the release pull requests keep their light checks), on the retired workflows, on where the
   workflows run from, on the cost of the dispatch race, on branch names that
   differ only in case, on the keying of a closed pull request, on skip markers, on conflicted pull requests (their
-  close, and a release pull request that a newer commit leaves conflicted), on back-merges, on the pull request's own workflow changes, on the cost of a case-variant release head or
-  on which runs count for a head; or this section or the baseline update names a decision date; or this list omits
+  close, and a release pull request that a newer commit leaves conflicted), on back-merges, on the pull request's own workflow changes, on the cost of a case-variant release head,
+  on which runs count for a head or on the light workflows the Hub dispatches; or this section or the baseline update names a decision date; or this list omits
   one of these topics;
 - the release gate `release-gate-main.yml` leaves its rule: the condition of its job `resolve` is not exactly the
   release gate condition (the release pull request `staging` -> `main` of this repository, a comment that holds a
@@ -1263,7 +1266,8 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   `ci-after-review-1.yml` as a file, `dfx pr guard`, `a38 pr event` or `ci after review 1` as a workflow name or in a
   `workflow_run` list);
 - `.github/pr-guard.json` or `.github/a38.json` makes `Release source branch` a required check, or a canceller is
-  missing from `lifecycle.ignored_workflows` of `.github/pr-guard.json` or from the exclusions of `.github/a38.json`;
+  missing from `lifecycle.ignored_workflows` of `.github/pr-guard.json` or from the exclusions of `.github/a38.json`,
+  or `lifecycle.light_workflows` of `.github/pr-guard.json` is not exactly the light workflows (`.github/workflows/pr.yml`);
 - a heavy suite lacks exactly its group per branch with `cancel-in-progress: true` or its canceller, or a workflow by
   hand outside the heavy list builds or tests;
 - a canceller's group is not exactly the group of its target for a pushed branch and a closed pull request (checked by
@@ -1752,20 +1756,28 @@ allowlist names them). It goes away once `WalletApi` offers the stream.
 
 The Waystone regtest experiment (wallet-api's switch `waystoneRegtest`, DFXswiss/wallet-api#210 and
 DFXswiss/packages#376) is no exception: it talks to wallet-api only, and its experimental offline signing demo
-(`runWaystoneOfflineDemo`, synthetic keys and assumed values, no Waystone) makes no request at all. Its class
-`WaystoneRegtestExperiment` and the demo of `@dfx.swiss/wallet` and the calls `waystoneRegtestPrepare` and
-`waystoneRegtestVerify` are not in the versions this app pins yet, so the one adapter `src/util/waystone-experiment.ts`
-reads them by name at run time and answers "not available in this app version" while one is missing. The wallet files
-may import only the names of the adapter that the test's allowlist names; the adapter loads nothing but the wallet
-package, the page's environment, wallet-api's switches and the name of the build's environment, uses no network global,
-and hands the experiment only the two wallet-api calls of the session (the same test checks it). It goes away once the
-pins name a beta with DFXswiss/packages#376: the screen then imports the class, the demo and the calls by name. The app
-takes all of it from `@dfx.swiss/wallet` only: the P2MR logic lives in `@dfx.swiss/waystone`, which the wallet package
-depends on; the app never imports that package and does not list it in its `package.json`. The live regtest wallet of
-the same page (`WaystoneLiveWallet`, keys made by the package and kept in the tab's memory until the page is left) is read
-the same way and reaches wallet-api only through its five calls `waystoneLiveAddress`, `waystoneLiveFaucet`,
+(`runWaystoneOfflineDemo`, synthetic keys and assumed values, no Waystone) makes no request at all. The pins
+(`@dfx.swiss/wallet` 1.2.0-beta.1, `@dfx.swiss/core` 1.2.0-beta.2, `@dfx.swiss/react` 1.14.0-beta.3) contain
+DFXswiss/packages#376, so the one module `src/util/waystone-experiment.ts` imports the class `WaystoneRegtestExperiment`,
+the demo and their types from `@dfx.swiss/wallet` by name. It keeps the page out of production (build and page) and
+answers "not available in this app version" only where the session's client lacks the calls `waystoneRegtestPrepare`
+and `waystoneRegtestVerify`. The wallet files may import only the names of that module that the test's allowlist names;
+the module loads nothing but the wallet package, the page's environment, wallet-api's switches and the name of the
+build's environment, uses no network global, and hands the experiment only the two wallet-api calls of the session (the
+same test checks it). The app takes all of it from `@dfx.swiss/wallet` only: the P2MR logic lives in
+`@dfx.swiss/waystone`, which the wallet package depends on; the app never imports that package and does not list it in
+its `package.json`. The live regtest wallet of the same page (`WaystoneLiveWallet`, keys made by the package and kept in
+the tab's memory until the page is left) is imported the same way and reaches wallet-api only through its five calls `waystoneLiveAddress`, `waystoneLiveFaucet`,
 `waystoneLiveAccount`, `waystoneLivePrepare` and `waystoneLiveSubmit`; wallet-api hands its payments to its regtest
-node. The page links a block explorer only where wallet-api names one on `http://127.0.0.1:<port>/`.
+node. The live account answer names the mode of the path (`mode`, DFXswiss/wallet-api#211): `isolated`, the regtest
+node of the environment with its faucet, or `shared`, the public experimental Waystone network on DEV without a faucet.
+The page links a block explorer only for a txid or block hash of 64 hexadecimal characters, and only where wallet-api
+names one that fits the mode: `http://127.0.0.1:<port>/` in the isolated mode, exactly `https://waystone.info/` (the
+explorer of the experimental Waystone network) in the shared mode, none without a known mode. It renders the faucet
+button only in the isolated mode and only where the answer's `faucet.available` is exactly `true` (anything else: no
+button and the general note); the shared mode shows the note that test coins on the shared Waystone network come
+only from the operator, and a missing or unknown mode shows no faucet and a general note. The section is labelled
+"EXPERIMENTAL – no value".
 
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
@@ -2019,8 +2031,10 @@ leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: 
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
 `/wallet/buy` and `/wallet/sell`), and other sites the check cannot read from a variable: the block explorer, the
 exit guide on docs.dfx.swiss of "Open your wallet outside DFX", the DFX FAQ on docs.dfx.swiss of the settings'
-Support row and the regtest block explorer that wallet-api names on `http://127.0.0.1:<port>/` for the live regtest
-wallet of the Waystone experiment (switch `waystoneRegtest`, never in production); and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
+Support row, the regtest block explorer that wallet-api names on `http://127.0.0.1:<port>/` for the live regtest
+wallet of the Waystone experiment (switch `waystoneRegtest`, never in production) and the `https://waystone.info/`
+explorer of the experimental Waystone network, which wallet-api names in its shared mode on DEV for the same wallet;
+and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
 have no way out of `/wallet` at all (the platform check, a browser without passkey support, an in-app browser, an
 operating system too old, a host that is not the passkey host, and the login card with its notices: signed out,
 revoked, locked), which opens the root of the main app, which follows `rootLoginRedirect` (no page the customer
@@ -3086,8 +3100,9 @@ opens an entry or its display copy keeps C (Review 2 on `dfa12e69`):
   and the entry is still idle; activity meanwhile or a new marker leaves it. No session ends there, so Invariant B is
   untouched. A page whose keep left another tab's entry in the store writes no time of activity for it on later
   activity; the sign-in itself writes the time once, before its keep knows whether it may write its entry.
-- Invariant B, whose session: this page's own session (the one it kept or restored, or the entry of its own reload
-  that its offline view holds) may end at once. Any other session ends only `REPLACED_SESSION_DELAY_MS` later
+- Invariant B, whose session: this page's own session (the one it kept or restored, the entry of its own reload that
+  its offline view holds, or the entry of its own reload whose restore, under the tab's Web Lock and Invariant C,
+  reached wallet-api and got its reload secret refused or one that does not open the entry) may end at once. Any other session ends only `REPLACED_SESSION_DELAY_MS` later
   (`endLater`), and not at all when that token is the stored entry once the delay is over (a tab keeps it and holds the
   wallet, maybe in a payment); a held sign-out is not sent again while its token is the stored entry either. The token
   waits in the page's memory only, so a page closed before the delay ends leaves that session live on wallet-api until

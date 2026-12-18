@@ -3,6 +3,7 @@ import type { JSX } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { PasskeyGlyph } from '../components/home/wallet/passkey-glyph';
+import { FeatureFlags } from '../config/feature-flags';
 import { FeatureTree } from '../config/feature-tree';
 import { WalletDesignProvider } from '../contexts/wallet-design.context';
 import HomeScreen from '../screens/home.screen';
@@ -527,35 +528,60 @@ describe('HomeScreen', () => {
     expect(screen.queryByText('loading')).not.toBeInTheDocument();
   });
 
-  it('keeps the chosen wallet sign-in mounted while the user of its new session loads, before it calls onLogin', () => {
-    const { container } = setup('/connect');
-    clickImage(container, 'mm.jpg');
-    const wrapper = screen.getByText('wallet:MetaMask');
-    expect(mockWrapperMounts).toBe(1);
+  // #2225, login metrics: the browser wallet screen waits for the session itself and must not be unmounted by the user
+  // load after its sign-in, before it reported the login (walletLoginResilience)
+  it('keeps the browser wallet screen mounted while the user loads before its login is reported', () => {
+    const resilience = FeatureFlags.walletLoginResilience;
+    FeatureFlags.walletLoginResilience = true;
+    try {
+      const { container } = setup('/connect');
+      clickImage(container, 'mm.jpg');
+      const wrapper = screen.getByText('wallet:MetaMask');
 
-    // the sign-in created the session; the user record loads before the sign-in has ended its attempt
-    mockState.isUserLoading = true;
-    redraw();
+      mockState.isUserLoading = true;
+      redraw();
 
-    expect(screen.getByText('wallet:MetaMask')).toBe(wrapper);
-    expect(mockWrapperMounts).toBe(1);
-    expect(screen.queryByText('loading')).not.toBeInTheDocument();
-
-    mockState.isUserLoading = false;
-    redraw();
-    expect(screen.getByText('wallet:MetaMask')).toBe(wrapper);
-    expect(mockWrapperMounts).toBe(1);
+      expect(screen.getByText('wallet:MetaMask')).toBe(wrapper);
+      expect(mockWrapperMounts).toBe(1);
+      expect(screen.queryByText('loading')).not.toBeInTheDocument();
+    } finally {
+      FeatureFlags.walletLoginResilience = resilience;
+    }
   });
 
-  it('still shows the spinner while the user loads for a sign-in the route opened, not the visitor', () => {
-    setup('/login/mail');
-    expect(screen.getByText('wallet:Mail')).toBeInTheDocument();
+  it('shows the spinner of the user load over the browser wallet screen with walletLoginResilience off', () => {
+    const resilience = FeatureFlags.walletLoginResilience;
+    FeatureFlags.walletLoginResilience = false;
+    try {
+      const { container } = setup('/connect');
+      clickImage(container, 'mm.jpg');
+      expect(screen.getByText('wallet:MetaMask')).toBeInTheDocument();
 
-    mockState.isUserLoading = true;
-    redraw();
+      mockState.isUserLoading = true;
+      redraw();
 
-    expect(screen.getByText('loading')).toBeInTheDocument();
-    expect(screen.queryByText('wallet:Mail')).not.toBeInTheDocument();
+      expect(screen.getByText('loading')).toBeInTheDocument();
+      expect(screen.queryByText('wallet:MetaMask')).not.toBeInTheDocument();
+    } finally {
+      FeatureFlags.walletLoginResilience = resilience;
+    }
+  });
+
+  it('shows the spinner of the user load over another wallet before its login is reported', () => {
+    const resilience = FeatureFlags.walletLoginResilience;
+    FeatureFlags.walletLoginResilience = true;
+    try {
+      const { container } = setup('/connect');
+      clickImage(container, 'phantom.jpg');
+      expect(screen.getByText('wallet:PhantomSol')).toBeInTheDocument();
+
+      mockState.isUserLoading = true;
+      redraw();
+
+      expect(screen.getByText('loading')).toBeInTheDocument();
+    } finally {
+      FeatureFlags.walletLoginResilience = resilience;
+    }
   });
 
   it('shows the spinner and leaves the way back to the header when no page is selected', () => {

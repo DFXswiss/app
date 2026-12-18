@@ -1610,20 +1610,31 @@ describe('passkey-reload', () => {
             expectNothingLeft();
           });
 
+          // The restore holds the wallet's Web Lock and reached wallet-api for the entry of this tab's reload: its session is
+          // this page's own and is signed out at once, not after the delay of Invariant B, which a page closed before it
+          // never sends (passkey-reload.spec.ts, the PRF wallet wallet-api found idle).
+          async function endedAtOnce(token: string): Promise<void> {
+            await settle(() => mockLogout.mock.calls.length > 0);
+            expect(mockLogout.mock.calls).toEqual([[token]]);
+            expect(delay.pending()).toBe(0);
+          }
+
           it('a reload secret wallet-api refuses', async () => {
-            await leftByReload();
+            const { token } = await leftByReload();
             mockReloadSecret.mockRejectedValue(Object.assign(new Error('Unauthorized'), { statusCode: 401 }));
             expect(await restoreOpenPasskey()).toBeUndefined();
             await settle(() => stored() === undefined);
             expectNothingLeft();
+            await endedAtOnce(token);
           });
 
           it('a reload secret that does not open the entry', async () => {
-            await leftByReload();
+            const { token } = await leftByReload();
             mockReloadSecret.mockResolvedValue({ secret: OTHER_SECRET });
             expect(await restoreOpenPasskey()).toBeUndefined();
             await settle(() => stored() === undefined);
             expectNothingLeft();
+            await endedAtOnce(token);
           });
         });
       }

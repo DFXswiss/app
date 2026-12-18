@@ -63,6 +63,8 @@ export function boundedErrorText(error: WalletLoginError): string | undefined {
       return genericWalletTimeoutText(error.phase);
     case WalletLoginErrorKind.OFFLINE:
       return 'You are offline. Check your internet connection and try again.';
+    case WalletLoginErrorKind.UNREACHABLE:
+      return 'DFX cannot be reached right now. Please try again in a moment.';
     case WalletLoginErrorKind.EXPIRED:
       return 'The sign-in request has expired. Please try again.';
     default:

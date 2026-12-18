@@ -1,7 +1,7 @@
 /**
  * #2225 finding 1: one wallet is listed once, different wallets stay apart, and no wallet is asked before the choice.
- * Cases tagged @strict state the behaviour #2225 expects and fail on develop until the product is fixed; the others
- * are controls that pass today (docs/wallet-login-regression.md).
+ * The cases named #2225-F1a and #2225-F1b were strict cases until the duplicate entry was fixed; they now guard that
+ * fix like every other control (docs/wallet-login-regression.md).
  */
 import {
   ADDRESS_A,
@@ -34,7 +34,7 @@ async function decided(page: Page, wallets: WalletDouble): Promise<string[] | un
 const WALLET_REQUESTS = ['eth_requestAccounts', 'personal_sign', 'wallet_switchEthereumChain'];
 
 // Which wallet was asked for what, each pair once and in the order of its first request. How often is the business
-// of metrics.spec.ts, whose strict case #2225-F3 keeps the login screen from starting over after the sign-in.
+// of metrics.spec.ts: after the sign-in the login screen starts over and asks the wallet again (#2225-F3).
 function asked(wallets: WalletDouble, walletId?: string): string[] {
   const pairs = wallets
     .requests(undefined, walletId)
@@ -44,7 +44,7 @@ function asked(wallets: WalletDouble, walletId?: string): string[] {
 }
 
 test.describe('one wallet is listed once', () => {
-  test('@strict #2225-F1a Rabby alone (announced provider and window.ethereum are two objects) shows no picker', async ({
+  test('#2225-F1a Rabby alone (announced provider and window.ethereum are two objects) shows no picker', async ({
     page,
     context,
   }) => {
@@ -61,7 +61,7 @@ test.describe('one wallet is listed once', () => {
     expect(asked(wallets)).toEqual(['rabby:eth_requestAccounts', 'rabby:personal_sign']);
   });
 
-  test('@strict #2225-F1b Rabby and MetaMask: the picker lists each wallet once', async ({ page, context }) => {
+  test('#2225-F1b Rabby and MetaMask: the picker lists each wallet once', async ({ page, context }) => {
     // Rabby owns window.ethereum here, as in the tester's browser of #2225 (test 3)
     const wallets = await installWallets(context, [RABBY, { ...METAMASK, address: ADDRESS_B, legacy: undefined }]);
     await openBrowserWalletLogin(page);
