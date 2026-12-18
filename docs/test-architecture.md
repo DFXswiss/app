@@ -2489,6 +2489,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   or answers an unknown chain with 4902 before the add-chain request, that a transaction reaches a chain, a signature
   or transaction cancel in the Solana and Tron wallets, or the swap screen; WalletConnect has its own suite
   (`e2e-stack/specs/wallet-connect.spec.ts`, next entry).
+- **Browser wallet login uses simulated extensions and advances the browser clock.**
+  `e2e-stack/specs/wallet-login.spec.ts` supplies EIP-6963 providers for MetaMask and Rabby and injects a Phantom
+  provider for Solana. The timeout cases advance the browser clock by 121 seconds past a 120-second deadline.
+  The API clock stays unchanged. A passing run does not prove how real extensions keep pending requests open,
+  how long a real wait lasts or when the API expires a request.
+  `e2e-stack/specs/wallet-login-metrics.spec.ts` also injects its wallet and cannot verify a real extension.
 - **The WalletConnect full-stack cases replace the relay, the wallet app and the chain node.**
   `e2e-stack/specs/fixtures/wallet-connect.ts` answers every WebSocket the page opens to
   `wss://relay.walletconnect.org` with `page.routeWebSocket`, a relay in the test process that keeps the

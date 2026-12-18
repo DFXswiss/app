@@ -346,12 +346,11 @@ test.describe('the chosen wallet after a reload', () => {
 });
 
 test.describe('the bounded common connect path', () => {
-  test('Cancel under the signing hint of another wallet goes back and signs nothing in', async ({ page }) => {
-    test.setTimeout(90000);
+  const address = '11111111111111111111111111111112';
 
+  test.beforeEach(async ({ page }) => {
     // A Phantom that connects at once and never answers the signature request.
-    await page.addInitScript(() => {
-      const key = '11111111111111111111111111111112';
+    await page.addInitScript((key) => {
       (window as unknown as { phantom: unknown }).phantom = {
         solana: {
           isPhantom: true,
@@ -372,7 +371,32 @@ test.describe('the bounded common connect path', () => {
           removeListener: () => undefined,
         },
       };
-    });
+    }, address);
+  });
+
+  test('a Phantom signature timeout names the request and Back returns to the wallet list', async ({ page }) => {
+    test.setTimeout(90000);
+    const sent = recordAuthAndErrorReports(page);
+    await page.clock.install();
+    await page.goto('/login/wallet');
+    await page.locator('[data-dfx-tile="phantom-sol"]').click();
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible({ timeout: 30000 });
+    await page.clock.fastForward(121_000);
+    await expect(
+      page.getByText(
+        'Your wallet did not answer in time. Confirm or reject the signature request in your wallet, then try again.',
+      ),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(/Check your wallet and try again/)).toHaveCount(0);
+    expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
+    expect(await userOf(address)).toBeUndefined();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page.locator('[data-dfx-tile="phantom-sol"]')).toBeVisible({ timeout: 20000 });
+  });
+
+  test('Cancel under the signing hint of another wallet goes back and signs nothing in', async ({ page }) => {
+    test.setTimeout(90000);
+
     const sent = recordAuthAndErrorReports(page);
 
     await page.goto('/login/wallet');
