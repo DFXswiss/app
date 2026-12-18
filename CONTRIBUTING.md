@@ -1823,7 +1823,10 @@ the tab's memory until the page is left) is imported the same way and reaches wa
 `waystoneLiveAccount`, `waystoneLivePrepare` and `waystoneLiveSubmit`; wallet-api hands its payments to its regtest
 node. The page links a block explorer only where wallet-api names one on `http://127.0.0.1:<port>/` or names exactly
 `https://waystone.info/` (the explorer of the experimental Waystone network, for the shared mode of wallet-api on DEV),
-and only for a txid or block hash of 64 hexadecimal characters.
+and only for a txid or block hash of 64 hexadecimal characters. It renders the faucet button only where wallet-api's
+account answer says the faucet is available (`faucet.available` exactly `true`, DFXswiss/wallet-api#211); a missing or
+any other value shows no button but the note that test coins on the shared Waystone network come only from the
+operator. The section is labelled "EXPERIMENTAL – no value".
 
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its

@@ -21,9 +21,12 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeyWaystoneLive, {
   keyTypeLabel,
   WAYSTONE_LIVE_ERROR_TEXT,
+  WAYSTONE_LIVE_LABEL,
   WAYSTONE_LIVE_MIN_SATS,
+  WAYSTONE_LIVE_OPERATOR_COINS,
   WAYSTONE_LIVE_POLL_MS,
   WAYSTONE_LIVE_TITLE,
+  waystoneFaucetAvailable,
 } from '../components/home/wallet/passkey-waystone-live';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import type {
@@ -52,7 +55,9 @@ function account(patch: Partial<WaystoneLiveAccount> = {}): WaystoneLiveAccount 
     keyType: 'secp521r1',
     balanceSats: 150_000,
     utxos: [{ txid: 'aa'.repeat(32), vout: 1, amountSats: 150_000, height: 101, confirmations: 3 }],
+    // A wallet-api that offers the faucet (`available`, DFXswiss/wallet-api#211; not in the installed types yet).
     faucet: {
+      available: true,
       remaining: 2,
       nextAt: null,
       requests: [
@@ -66,7 +71,7 @@ function account(patch: Partial<WaystoneLiveAccount> = {}): WaystoneLiveAccount 
           createdAt: '2026-12-18T10:00:00.000Z',
         },
       ],
-    },
+    } as WaystoneLiveAccount['faucet'],
     payments: [
       {
         id: 'p1',
@@ -268,6 +273,7 @@ describe('PasskeyWaystoneLive', () => {
               },
             ],
             faucet: {
+              available: true,
               remaining: 0,
               nextAt: '2026-12-18T12:00:00.000Z',
               requests: [
@@ -282,7 +288,7 @@ describe('PasskeyWaystoneLive', () => {
                   createdAt: '',
                 },
               ],
-            },
+            } as WaystoneLiveAccount['faucet'],
           }),
         ),
       );
@@ -370,7 +376,9 @@ describe('PasskeyWaystoneLive', () => {
 
     expect(screen.getByTestId('waystone-live-address')).toHaveTextContent('Registering the test address …');
     expect(screen.getByTestId('waystone-live-copy')).toBeDisabled();
-    expect(screen.getByTestId('waystone-live-faucet')).toBeDisabled();
+    // No account answer, so nothing says the faucet is offered: no faucet button and no note yet.
+    expect(screen.queryByTestId('waystone-live-faucet')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('waystone-live-faucet-operator')).not.toBeInTheDocument();
     expect(screen.getByTestId('waystone-live-send')).toBeDisabled();
     expect(screen.getByTestId('waystone-live-balance')).toHaveTextContent('–');
     expect(screen.getByText('No payments yet.')).toBeInTheDocument();
@@ -547,7 +555,8 @@ describe('PasskeyWaystoneLive', () => {
         expect(wallet.dispose).toHaveBeenCalledTimes(1);
         expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_LIVE_ERROR_TEXT[code]);
         expect(screen.queryByTestId('waystone-live-retry')).not.toBeInTheDocument();
-        expect(screen.getByTestId('waystone-live-faucet')).toBeDisabled();
+        // The account was never read, so no faucet is offered.
+        expect(screen.queryByTestId('waystone-live-faucet')).not.toBeInTheDocument();
         expect(screen.getByTestId('waystone-live-send')).toBeDisabled();
         expect(screen.getByTestId('waystone-live-key-type')).toBeDisabled();
         await tick();
@@ -725,6 +734,62 @@ describe('PasskeyWaystoneLive', () => {
   });
 
   describe('the faucet', () => {
+    // The account answer with the faucet part changed: `available` as given, or left out for `missing`.
+    function faucetAnswer(available: unknown): WaystoneLiveAccount {
+      const { faucet } = account();
+      const { available: _offered, ...rest } = faucet as WaystoneLiveAccount['faucet'] & { available?: unknown };
+      const changed = available === 'missing' ? rest : { ...rest, available };
+      return account({ faucet: changed as WaystoneLiveAccount['faucet'] });
+    }
+
+    it('labels the section as an experiment whose coins have no value', async () => {
+      await renderLive();
+
+      expect(within(section()).getByTestId('waystone-live-label')).toHaveTextContent(WAYSTONE_LIVE_LABEL);
+      expect(WAYSTONE_LIVE_LABEL).toBe('EXPERIMENTAL – no value');
+    });
+
+    it('offers the faucet where the account answer says it is available', async () => {
+      await renderLive();
+
+      expect(screen.getByTestId('waystone-live-faucet')).toBeEnabled();
+      expect(screen.queryByTestId('waystone-live-faucet-operator')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['the shared mode (available false)', false],
+      ['an answer without the field', 'missing'],
+      ['a text instead of true', 'true'],
+      ['a number instead of true', 1],
+      ['null', null],
+    ])('renders no faucet button for %s, only the note on the operator', async (_case, available) => {
+      mockOpenLive.mockImplementation(() => {
+        const session = liveSession();
+        session.account.mockResolvedValue(ok(faucetAnswer(available)));
+        sessions.push(session);
+        return session;
+      });
+      await renderLive();
+
+      expect(screen.queryByTestId('waystone-live-faucet')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('waystone-live-faucet-remaining')).not.toBeInTheDocument();
+      expect(screen.getByTestId('waystone-live-faucet-operator')).toHaveTextContent(WAYSTONE_LIVE_OPERATOR_COINS);
+      expect(WAYSTONE_LIVE_OPERATOR_COINS).toBe('Test coins on the shared Waystone network come only from the operator.');
+      // The faucet payments the account lists stay visible, and sending stays possible.
+      expect(screen.getByTestId('waystone-live-faucet-request')).toBeInTheDocument();
+      expect(screen.getByTestId('waystone-live-send')).toBeEnabled();
+      expect(current().faucet).not.toHaveBeenCalled();
+    });
+
+    it('reads the faucet as offered only for exactly true', () => {
+      expect(waystoneFaucetAvailable(undefined)).toBe(false);
+      expect(waystoneFaucetAvailable(account({ faucet: null as unknown as WaystoneLiveAccount['faucet'] }))).toBe(false);
+      expect(waystoneFaucetAvailable(account({ faucet: 'on' as unknown as WaystoneLiveAccount['faucet'] }))).toBe(false);
+      expect(waystoneFaucetAvailable(faucetAnswer('missing'))).toBe(false);
+      expect(waystoneFaucetAvailable(faucetAnswer(false))).toBe(false);
+      expect(waystoneFaucetAvailable(faucetAnswer(true))).toBe(true);
+    });
+
     it('asks for regtest coins and reads the account again', async () => {
       await renderLive();
       const wallet = current();

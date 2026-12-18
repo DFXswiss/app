@@ -36,6 +36,20 @@ export function keyTypeLabel(keyType: string, t: Translate): string {
 
 export const WAYSTONE_LIVE_TITLE = 'Live regtest wallet';
 
+/** The label of the section: an experiment, and its coins have no value. */
+export const WAYSTONE_LIVE_LABEL = 'EXPERIMENTAL – no value';
+
+/** Where the faucet is not offered (the shared mode of DEV on the public experimental Waystone network). */
+export const WAYSTONE_LIVE_OPERATOR_COINS = 'Test coins on the shared Waystone network come only from the operator.';
+
+// The faucet is offered only where wallet-api's account answer says so explicitly (`faucet.available` true,
+// DFXswiss/wallet-api#211); a missing or any other value means no faucet (fail closed). The installed types of
+// @dfx.swiss/core do not name the field yet, so it is read from the answer as it is.
+export function waystoneFaucetAvailable(account: WaystoneLiveAccount | undefined): boolean {
+  const faucet: unknown = account?.faucet;
+  return typeof faucet === 'object' && faucet !== null && (faucet as { available?: unknown }).available === true;
+}
+
 /** How often the account is read while the page is visible. */
 export const WAYSTONE_LIVE_POLL_MS = 5_000;
 
@@ -381,6 +395,7 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
       ? account.explorerUrl
       : undefined;
   const disabled = busy || !address || stopped;
+  const faucetAvailable = waystoneFaucetAvailable(account);
 
   return (
     <section
@@ -391,6 +406,9 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
       <h2 id="waystone-live-title" className="text-base font-bold">
         {t(WAYSTONE_LIVE_TITLE)}
       </h2>
+      <p data-testid="waystone-live-label" className="mt-1 text-sm font-bold leading-[1.43] text-dfxRedBlue-400">
+        {t(WAYSTONE_LIVE_LABEL)}
+      </p>
       <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
         {t(
           "A P2MR test wallet on this environment's regtest network. Its keys stay in this tab's memory and are wiped when you leave the page. No real coins.",
@@ -484,25 +502,34 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
             </p>
           )}
           <h3 className={label}>{t('Faucet')}</h3>
-          <button
-            data-testid="waystone-live-faucet"
-            className={`${button} mt-2 w-full bg-dfxBlue-800 text-white`}
-            disabled={disabled || account?.faucet.remaining === 0}
-            onClick={() => void requestFaucet(session)}
-          >
-            {t('Get regtest coins from the faucet')}
-          </button>
-          {account && (
-            <p data-testid="waystone-live-faucet-remaining" className="mt-2 text-sm leading-[1.43]">
-              {t('Faucet payments left: {{remaining}}', { remaining: String(account.faucet.remaining) })}
-              {account.faucet.nextAt && (
-                <span className="block">
-                  {t('Next faucet payment possible from {{time}}', {
-                    time: new Date(account.faucet.nextAt).toLocaleString(),
-                  })}
-                </span>
-              )}
-            </p>
+          {/* No faucet button at all unless the account answer offers the faucet (fail closed). */}
+          {faucetAvailable && account ? (
+            <>
+              <button
+                data-testid="waystone-live-faucet"
+                className={`${button} mt-2 w-full bg-dfxBlue-800 text-white`}
+                disabled={disabled || account.faucet.remaining === 0}
+                onClick={() => void requestFaucet(session)}
+              >
+                {t('Get regtest coins from the faucet')}
+              </button>
+              <p data-testid="waystone-live-faucet-remaining" className="mt-2 text-sm leading-[1.43]">
+                {t('Faucet payments left: {{remaining}}', { remaining: String(account.faucet.remaining) })}
+                {account.faucet.nextAt && (
+                  <span className="block">
+                    {t('Next faucet payment possible from {{time}}', {
+                      time: new Date(account.faucet.nextAt).toLocaleString(),
+                    })}
+                  </span>
+                )}
+              </p>
+            </>
+          ) : (
+            account && (
+              <p data-testid="waystone-live-faucet-operator" className="mt-2 text-sm leading-[1.43]">
+                {t(WAYSTONE_LIVE_OPERATOR_COINS)}
+              </p>
+            )
           )}
           {account && account.faucet.requests.length > 0 && (
             <ul aria-label={t('Faucet payments')} className="mt-2">
