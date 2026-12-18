@@ -10,8 +10,10 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 // of @dfx.swiss/core and @dfx.swiss/react (`waystoneRegtestPrepare`, `waystoneRegtestVerify`). This module reads them at
 // run time instead of importing them by name, so a version without them still builds: where either is missing, the
 // experiment is unavailable in this app version (no entry, no route and no request). The pinned @dfx.swiss/wallet
-// 1.2.0-beta.2 and @dfx.swiss/core 1.2.0-beta.3 have them, so the experiment depends on wallet-api's switch alone (and
-// never runs in production).
+// 1.2.0-beta.2 has the class, the demo and the live wallet, and the pinned @dfx.swiss/core 1.2.0-beta.3 the calls; but
+// the page passes the client of useWalletApi, whose @dfx.swiss/react brings its own older core without them. So the
+// entry, the route and the offline demo follow wallet-api's switch, while a run of the experiment and the live wallet
+// stay unavailable until that client has the calls. None of it runs in production.
 //
 // The switch is wallet-api's `waystoneRegtest` (CONTRIBUTING.md, "A feature switch exists only once"); this app has no
 // switch of its own for it. A production build and a page of the production wallet never offer it, like the package,
