@@ -2347,18 +2347,6 @@ describe('HardwareKeyGate', () => {
       expect(mockWebAuthn.get).not.toHaveBeenCalled();
     });
 
-    it('a WebAuthn registration that stores the key but refuses the sign-in shows the wait', async () => {
-      withoutHelper();
-      mockApi.getStatus.mockResolvedValue(noKey);
-      mockApi.registerWebAuthn.mockRejectedValueOnce(approvalPending());
-      renderGate();
-
-      await click('Add this YubiKey');
-      expect(await heading(WAITS)).toBeInTheDocument();
-      expect(mockSetToken).not.toHaveBeenCalled();
-      expect(screen.queryByRole('heading', { name: 'The YubiKey could not be registered' })).not.toBeInTheDocument();
-    });
-
     it('a WebAuthn registration answered without a token reads the status and waits, without a sign-out', async () => {
       withoutHelper();
       mockApi.getStatus.mockResolvedValue(noKey);
@@ -2452,6 +2440,39 @@ describe('HardwareKeyGate', () => {
           expect(mockApi.verifyLogin).not.toHaveBeenCalled();
           unmount();
         }
+      });
+
+      it("helper: the account's own Pending YubiKey gets the wrong-key screen with the page for a further key, also while a key of its path waits", async () => {
+        mockApi.getStatus.mockResolvedValue(webAuthnApproved);
+        mockApi.createLoginChallenge.mockRejectedValue(approvalPending());
+        mockApi.getOwnKeys.mockResolvedValue([
+          webAuthnKey,
+          waitingPivKey(OTHER_FINGERPRINT),
+          { id: 10, status: 'Pending', path: 'Piv', fingerprint: FINGERPRINT },
+        ]);
+        renderGate();
+
+        // the page for a further key activates the own Pending key
+        expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+        expect(screen.getByTestId('hardware-key-further-key')).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: WAITS })).not.toBeInTheDocument();
+        expect(mockApi.getOwnKeys).toHaveBeenCalledTimes(1);
+        expect(mockHelper.signWithHelper).not.toHaveBeenCalled();
+        expect(mockApi.verifyLogin).not.toHaveBeenCalled();
+      });
+
+      it('helper: a YubiKey of the account approved between the refused challenge and the keys signs in', async () => {
+        mockApi.getStatus.mockResolvedValue(webAuthnApproved);
+        mockApi.createLoginChallenge.mockRejectedValueOnce(approvalPending());
+        mockApi.getOwnKeys.mockResolvedValue([webAuthnKey, { ...waitingPivKey(FINGERPRINT), approved: true }]);
+        renderGate();
+
+        expect(await tool()).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'This is not your registered YubiKey' })).not.toBeInTheDocument();
+        expect(mockApi.getOwnKeys).toHaveBeenCalledTimes(1);
+        expect(mockApi.createLoginChallenge).toHaveBeenCalledTimes(2);
+        expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(1);
+        expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
       });
 
       it('helper: a helper that names no fingerprint waits when its path has keys that wait, without the keys of the account', async () => {
@@ -2580,7 +2601,11 @@ describe('HardwareKeyGate', () => {
       jest.useFakeTimers();
       withOutdatedHelper();
       mockApi.getStatus.mockResolvedValue(noKey);
-      mockApi.registerWebAuthn.mockRejectedValueOnce(approvalPending());
+      // the API's real answer while the approval is required: the stored key, without a token
+      mockApi.registerWebAuthn.mockImplementationOnce(() => {
+        mockApi.getStatus.mockResolvedValue(waiting);
+        return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+      });
       renderGate();
 
       await click('Add this YubiKey');

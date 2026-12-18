@@ -364,8 +364,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       const apiError = error as Partial<ApiError> | undefined;
       switch (apiError?.code) {
         case HardwareKeyErrorCode.APPROVAL_PENDING:
-          // the key is the account's (a WebAuthn registration stored it), but an admin has not approved it yet: the
-          // screen waits for the approval and reads the status again by itself, never with a touch of its own
+          // only the login challenge, the login options and both verifications (helper and WebAuthn) answer this: the
+          // key is the account's, but an admin has not approved it yet. The screen waits for the approval and reads the
+          // status again by itself, never with a touch of its own
           retryAction.current = 'run';
           return update({ step: 'approval-pending' });
         case HardwareKeyErrorCode.NOT_REGISTERED:
@@ -654,19 +655,24 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           // in, and the sign-in adds no further key (owner decision 2026-12-12); /hardware-key/add adds it, also with the
           // first factor. While the API's approval switch is on, the status leaves out a helper path whose keys all wait
           // for an admin (for example next to an approved WebAuthn key): the login challenge of that path tells. It names
-          // the path, not the YubiKey in the helper: only a YubiKey the keys of the account list as waiting waits. Any
-          // other one gets the wrong-key screen: with the page for a further key only when it is no key of the account;
-          // a key of the account an admin revoked or rejected gets no link, as on its refusal (that page would refuse it
-          // as registered). A helper that names no fingerprint waits.
+          // the path, not the YubiKey in the helper: only a YubiKey the keys of the account list as waiting waits. A key
+          // of the account that is active and approved (an admin approved it between the refused challenge and the keys)
+          // signs in. Any other one gets the wrong-key screen: with the page for a further key when it is no key of the
+          // account or only its pending key (that page activates it); a key of the account an admin revoked or rejected
+          // gets no link, as on its refusal (that page would refuse it as registered). A helper that names no
+          // fingerprint waits.
           if (!paths.includes(HardwareKeyPath.PIV)) {
             const onPath = status.approvalRequired ? await pathState(guard, () => api.createLoginChallenge()) : 'none';
             if (onPath === 'waits') {
               if (!helper.fingerprint) return update({ step: 'approval-pending' });
               const own = await ownKeysOf(helper.fingerprint);
               if (waits(own)) return update({ step: 'approval-pending' });
-              return otherKey(helper, own.length === 0);
-            }
-            if (onPath !== 'counts') return otherKey(helper, true);
+              if (!own.some((key) => key.status === HardwareKeyState.ACTIVE && key.approved !== false))
+                return otherKey(
+                  helper,
+                  own.every((key) => key.status === HardwareKeyState.PENDING),
+                );
+            } else if (onPath !== 'counts') return otherKey(helper, true);
           }
 
           // from here on the sign-in runs: a quiet re-check shows it, which also ends the automatic re-checks
