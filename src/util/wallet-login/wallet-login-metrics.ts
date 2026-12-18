@@ -98,12 +98,20 @@ function roundedTimings(timings: WalletLoginTimings): WalletLoginTimings {
   return rounded;
 }
 
+/**
+ * The outcome as the record names it. front-api accepts the outcomes of version 1 only (DFXswiss/front-api,
+ * docs/wallet-login-metrics.md); an unreachable DFX API is an API failure there, recorded without an API code.
+ */
+export function recordedOutcome(outcome: WalletLoginOutcome): WalletLoginOutcome {
+  return outcome === WalletLoginErrorKind.UNREACHABLE ? WalletLoginErrorKind.API : outcome;
+}
+
 export function buildWalletLoginMetric(input: WalletLoginMetricInput): WalletLoginMetric {
   const browser = browserOf(input.userAgent);
   const metric: WalletLoginMetric = {
     v: WALLET_LOGIN_METRIC_VERSION,
     attemptId: /^[0-9a-f]{16}$/.test(input.attemptId) ? input.attemptId : '0'.repeat(16),
-    outcome: input.outcome,
+    outcome: recordedOutcome(input.outcome),
     phase: input.phase,
     timings: roundedTimings(input.timings),
     walletFamily: input.walletFamily ?? WalletFamily.OTHER,

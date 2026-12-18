@@ -18,7 +18,7 @@
 # from this repository); any other pull request into staging or main gets a
 # skipped job (no runner), and GitHub counts a skipped check as passing. Such a
 # pull request is not allowed (every pull request targets develop) and gets no
-# CI from the gate (ci-after-review-1.yml dispatches only for develop); neither
+# CI from the Hub's gate (it dispatches only for develop); neither
 # staging nor main requires this check today (CONTRIBUTING.md, "Branches and
 # environments"). The step below keeps its own head check as a second line.
 

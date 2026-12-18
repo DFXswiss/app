@@ -982,6 +982,11 @@ test.describe('Staff hardware-key login', () => {
       expect(staff.webAuthn.created).toEqual([staff.webAuthn.key.id]);
       expect(staff.webAuthn.asserted).toEqual([]);
 
+      // "Try again" is proven above; from here the page runs in real time again. The paused clock also freezes React's
+      // timers: after the touch the gate opens /compliance, a lazily loaded screen whose Suspense boundary reveals its
+      // content only after a timer (React's fallback throttle), so with the clock still paused the dashboard never
+      // shows (release run 50355202890, shard 7: the path was /compliance, "Database search" never appeared).
+      await page.clock.resume();
       await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
 
       await expectComplianceDashboard(page);

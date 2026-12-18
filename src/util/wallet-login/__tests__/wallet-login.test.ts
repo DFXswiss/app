@@ -18,6 +18,7 @@ import {
   WalletLoginMetricInput,
   browserOf,
   buildWalletLoginMetric,
+  recordedOutcome,
   sendWalletLoginMetric,
 } from '../wallet-login-metrics';
 import {
@@ -105,8 +106,16 @@ describe('toWalletLoginError', () => {
     expect(toWalletLoginError(new Error('x'), P.SIGNING, false).kind).toBe(K.UNKNOWN);
   });
 
-  it('types a request that reached no server (status 0) as offline', () => {
-    expect(toWalletLoginError({ statusCode: 0, message: 'Network error' }, P.CHALLENGE, true).kind).toBe(K.OFFLINE);
+  it('types a request that reached no server (status 0) of an online browser as unreachable, not offline (#2225)', () => {
+    const error = toWalletLoginError({ statusCode: 0, message: 'Network error' }, P.CHALLENGE, true);
+    expect(error.kind).toBe(K.UNREACHABLE);
+    expect(error.isRetryable).toBe(true);
+    expect(toWalletLoginError({ statusCode: 0, message: 'Network error' }, P.AUTH, true).kind).toBe(K.UNREACHABLE);
+  });
+
+  it('types a request that reached no server (status 0) of an offline browser as offline, also outside an API phase', () => {
+    expect(toWalletLoginError({ statusCode: 0, message: 'Network error' }, P.CHALLENGE, false).kind).toBe(K.OFFLINE);
+    expect(toWalletLoginError({ statusCode: 0, message: 'Network error' }, P.SIGNING, false).kind).toBe(K.OFFLINE);
   });
 
   it.each(['CHALLENGE_EXPIRED', 'CHALLENGE_INVALID'])('types the API code %s as expired', (code) => {
@@ -616,6 +625,18 @@ describe('the metrics record', () => {
     expect(metric).not.toHaveProperty('apiCode');
     expect(text).not.toMatch(/0x[0-9a-f]{8}|Mozilla|Invalid|Rabby Wallet/i);
     expect(buildWalletLoginMetric(input({ apiCode: 'INVALID_SIGNATURE' })).apiCode).toBe('INVALID_SIGNATURE');
+  });
+
+  it('records an unreachable DFX API as an API failure, the outcome front-api accepts, and keeps every other one', () => {
+    expect(buildWalletLoginMetric(input({ outcome: K.UNREACHABLE, phase: P.CHALLENGE }))).toMatchObject({
+      outcome: 'api',
+      phase: 'challenge',
+    });
+    expect(buildWalletLoginMetric(input({ outcome: K.UNREACHABLE })).apiCode).toBeUndefined();
+    expect(recordedOutcome(K.UNREACHABLE)).toBe(K.API);
+    for (const outcome of ['success', K.OFFLINE, K.PENDING, K.API, K.CANCELLED] as const) {
+      expect(recordedOutcome(outcome)).toBe(outcome);
+    }
   });
 
   it.each([

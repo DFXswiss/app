@@ -14,6 +14,9 @@ import { expect, Page, Route, test } from './visual/fixtures';
  * 120-second deadline; the wallet doubles never answer the open request. A green run does not prove how long a real
  * wallet keeps a request open. The timeouts with a retry to a real login run in the full-stack harness
  * (e2e-stack/specs/wallet-login.spec.ts, e2e-stack/specs/trezor-suite.spec.ts).
+ * A DFX API that cannot be reached while the browser is online is named as such, never as an offline browser, and a
+ * signature request of the page before a reload is named before a new one is sent (#2225); the full-stack harness runs
+ * both against the real API (e2e-stack/specs/wallet-login.spec.ts).
  * Every connection sends a wallet login record (walletLoginMetrics) to POST /v1/telemetry/wallet-login,
  * which the 501 of unmatched calls answers; the app ignores every answer of that request.
  *
@@ -599,6 +602,73 @@ test.describe('Cancel in the wallet', () => {
     ).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
     await expect(page).toHaveScreenshot('wallet-cancel-08-signature-timeout-common.png', {
+      fullPage: true,
+    });
+  });
+
+  // #2225, API blocked during login: the DFX API fails at the network level while the browser is online. The screen
+  // names DFX, not the visitor's internet connection, and offers Try again.
+  test('a DFX API that cannot be reached is named as such, not as an offline browser', async ({ page }) => {
+    await installRoutes(page, []);
+    await page.route('**/v1/auth/signMessage*', (route: Route) => route.abort('connectionfailed'));
+    await injectWalletLeavingOpen(page, 'personal_sign', '0x1');
+
+    await openMetaMask(page);
+
+    await expect(page.getByText('DFX cannot be reached right now. Please try again in a moment.')).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByText(/offline|internet connection/i)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page).toHaveScreenshot('wallet-cancel-09-dfx-unreachable.png', {
+      fullPage: true,
+    });
+  });
+
+  // #2225, test 6B: a signature request left open survives a reload in the wallet; the reloaded page names it and sends a
+  // new one only after Continue.
+  test('a signature request of the page before a reload is named before a new one is sent', async ({ page }) => {
+    await installRoutes(page, []);
+    await injectWalletLeavingOpen(page, 'personal_sign', '0x1');
+
+    await openMetaMask(page);
+    await expect(page.getByText('Please sign the message in MetaMask.')).toBeVisible({ timeout: 15_000 });
+    await page.reload();
+    await openMetaMask(page);
+
+    await expect(page.getByText('Signature request still open')).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.getByText(
+        'Before the page was reloaded, a signature request was sent to MetaMask. It may still be open there. Close it in MetaMask, then continue here.',
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
+    await expect(page).toHaveScreenshot('wallet-cancel-10-signature-open-after-reload.png', {
+      fullPage: true,
+    });
+  });
+
+  // #2225: a signature request this page stopped waiting for (Cancel) is still open in the wallet; choosing the wallet
+  // again names it before a second one is sent.
+  test('a signature request left open by Cancel is named before a new one is sent', async ({ page }) => {
+    await installRoutes(page, []);
+    await injectWalletLeavingOpen(page, 'personal_sign', '0x1');
+
+    await openMetaMask(page);
+    await expect(page.getByText('Please sign the message in MetaMask.')).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.locator('[data-dfx-tile="metamask"]').click({ timeout: 15_000 });
+    await restPointer(page);
+
+    await expect(page.getByText('Signature request still open')).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.getByText(
+        'A signature request sent to MetaMask earlier was not answered yet. It may still be open there. Close it in MetaMask, then continue here.',
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
+    await expect(page.getByText('Back', { exact: true })).toBeVisible();
+    await expect(page).toHaveScreenshot('wallet-cancel-11-signature-still-open.png', {
       fullPage: true,
     });
   });

@@ -375,10 +375,32 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   PaymentSpentOnward: null,
   SpeedUpNotPossible: null,
   SpeedUpSendsEverything: null,
+  // The Waystone regtest routes (wallet-api switch waystoneRegtest, @dfx.swiss/core 1.2.0-beta.2): only the experiment
+  // page /wallet/waystone calls them, and it reads the package's own codes (src/util/waystone-experiment.ts) and shows its
+  // own sentences. Should one reach the general text, the general sentence shows and the code goes to the diagnostic.
+  WaystoneAddressMismatch: null,
+  WaystoneAddressMissing: null,
+  WaystoneAmountInvalid: null,
+  WaystoneDestinationInvalid: null,
+  WaystoneFaucetLimited: null,
+  // The shared mode of DFXswiss/wallet-api#211 has no faucet; the page offers no faucet there (faucet.available false).
+  WaystoneFaucetUnavailable: null,
+  WaystoneInsufficientFunds: null,
+  WaystoneNodeUnavailable: null,
+  WaystonePrepareExpired: null,
+  WaystonePrepareNotFound: null,
+  WaystonePrepareUsed: null,
+  WaystonePublicKeyInvalid: null,
+  WaystoneRateLimited: null,
+  WaystoneRegtestUnavailable: null,
+  WaystoneRequestInvalid: null,
+  WaystoneTransactionMismatch: null,
+  WaystoneUtxoLocked: null,
+  WaystoneWitnessInvalid: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.1.0-beta.2 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 1.2.0-beta.1 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -567,6 +589,12 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'wallet-name-not-supported': null,
   'invalid-addresses': null,
   'speed-up-mismatch': null,
+  // Added in @dfx.swiss/wallet 1.2.0-beta.1 (DFXswiss/packages#376): the Waystone regtest experiment, which only the page
+  // /wallet/waystone runs; it maps these codes to its own sentences (src/util/waystone-experiment.ts).
+  'waystone-feature-disabled': null,
+  'waystone-prepare-mismatch': null,
+  'waystone-regtest-unavailable': null,
+  'waystone-request-failed': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,

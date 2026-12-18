@@ -914,6 +914,20 @@ describe('ConnectBase with walletLoginResilience', () => {
     ).toBeInTheDocument();
   });
 
+  it('says DFX cannot be reached, not offline, when a DFX request reaches no server while the browser is online', async () => {
+    loginRunsSteps(() => Promise.reject({ statusCode: 0, message: 'Network error' }));
+    await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+
+    expect(
+      await screen.findByText('error: DFX cannot be reached right now. Please try again in a moment.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/offline/)).not.toBeInTheDocument();
+  });
+
   it('keeps the wallet-specific answers: a rejection goes back, a switch of the wallet switches, a text shows', async () => {
     mockGetAccount.mockRejectedValueOnce(new UserRejectedError());
     await renderReady();
