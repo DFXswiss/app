@@ -38,9 +38,7 @@
   "walletOnchainIcon": true,
   "walletPasskeyTilePrompt": true,
   "rootLoginRedirect": true,
-  "realUnitStaffRoleAccess": true,
   "walletLoginResilience": true,
   "walletLoginMetrics": true,
-  "walletNewEntry": true,
-  "walletSourceLinks": true
+  "walletNewEntry": true
 }
