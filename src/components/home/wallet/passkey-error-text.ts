@@ -383,6 +383,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   WaystoneAmountInvalid: null,
   WaystoneDestinationInvalid: null,
   WaystoneFaucetLimited: null,
+  // The shared mode of DFXswiss/wallet-api#211 has no faucet; the page offers no faucet there (faucet.available false).
+  WaystoneFaucetUnavailable: null,
   WaystoneInsufficientFunds: null,
   WaystoneNodeUnavailable: null,
   WaystonePrepareExpired: null,
