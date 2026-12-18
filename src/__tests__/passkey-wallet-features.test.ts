@@ -10,6 +10,7 @@ import {
   EMAIL_LOGIN_FEATURE,
   isLoadedWalletFeatureEnabled,
   isWalletFeatureEnabled,
+  loadedWalletConfig,
   loadWalletFeatures,
   resetWalletFeatures,
   RETRY_DELAYS_MS,
@@ -68,6 +69,16 @@ describe('the loaded wallet features', () => {
     // Only `true` counts as on.
     expect(isLoadedWalletFeatureEnabled('liveUpdates')).toBe(false);
     expect(isLoadedWalletFeatureEnabled('unknown')).toBe(false);
+  });
+
+  it('hands out the loaded config itself, none before it is in or after a reset', async () => {
+    const config = { features: { waystoneRegtest: true } };
+    mockWalletConfig.mockResolvedValue(config);
+    expect(loadedWalletConfig()).toBeUndefined();
+    await loadWalletFeatures();
+    expect(loadedWalletConfig()).toBe(config);
+    resetWalletFeatures();
+    expect(loadedWalletConfig()).toBeUndefined();
   });
 
   it('asks wallet-api once per page', async () => {
@@ -171,6 +182,49 @@ describe('the loaded wallet features', () => {
       expect(mockWalletConfig).toHaveBeenCalledTimes(2);
       expect(result.current).toBe(true);
       unmount();
+    });
+
+    it('asks nothing more when the browser is online again after the answer is in', async () => {
+      mockWalletConfig.mockResolvedValue({ features: {} });
+      const stop = subscribeWalletFeatures(jest.fn());
+      await act(async () => {
+        await loadWalletFeatures();
+        window.dispatchEvent(new Event('online'));
+        await settle();
+      });
+      expect(mockWalletConfig).toHaveBeenCalledTimes(1);
+      stop();
+    });
+
+    it('starts the tries again for a screen that comes after a failure', async () => {
+      mockWalletConfig.mockRejectedValueOnce(new Error('network')).mockResolvedValue({ features: {} });
+      // No screen listens yet: the failure schedules nothing.
+      await loadWalletFeatures();
+      jest.advanceTimersByTime(RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1] * 2);
+      await settle();
+      expect(mockWalletConfig).toHaveBeenCalledTimes(1);
+
+      const stop = subscribeWalletFeatures(jest.fn());
+      await act(async () => {
+        jest.advanceTimersByTime(RETRY_DELAYS_MS[0]);
+        await settle();
+      });
+      expect(mockWalletConfig).toHaveBeenCalledTimes(2);
+      stop();
+    });
+
+    it('keeps trying while another screen still listens', async () => {
+      mockWalletConfig.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ features: {} });
+      const first = subscribeWalletFeatures(jest.fn());
+      const second = subscribeWalletFeatures(jest.fn());
+      await loadWalletFeatures();
+      first();
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+        await settle();
+      });
+      expect(mockWalletConfig).toHaveBeenCalledTimes(2);
+      second();
     });
 
     it('keeps the delays bounded', () => {

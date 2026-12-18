@@ -67,6 +67,10 @@ jest.mock('../components/hardware-key/hardware-key-gate', () => ({
 jest.mock('../components/realunit/workspace', () => ({
   RealunitWorkspace: ({ children }: PropsWithChildren) => children,
 }));
+// The loader of /wallet/waystone; its own decision (wallet-api's switch, the package, production) is tested in
+// waystone-experiment.test.ts.
+const mockWaystoneRoute = jest.fn();
+jest.mock('../util/waystone-experiment', () => ({ waystoneRoute: () => mockWaystoneRoute() }));
 jest.mock('../components/root-route', () => ({ __esModule: true, default: () => <div>root route</div> }));
 jest.mock('../screens/home.screen', () => ({ __esModule: true, default: () => null }));
 jest.mock('../screens/error.screen', () => ({ __esModule: true, default: () => null }));
@@ -186,9 +190,11 @@ describe('App routes', () => {
   });
 
   it('declares exactly the passkey wallet routes that getMode treats as the wallet', () => {
-    // /wallet/hardware is a screen of its own behind the switch hardwareWallets (tested below), not a desk page.
+    // /wallet/hardware is a screen of its own behind the switch hardwareWallets, /wallet/waystone one behind wallet-api's
+    // switch waystoneRegtest (both tested below), not desk pages.
     const declared = collectPaths(Routes as RouteObject[]).filter(
-      (path) => (path === 'wallet' || path.startsWith('wallet/')) && path !== 'wallet/hardware',
+      (path) =>
+        (path === 'wallet' || path.startsWith('wallet/')) && path !== 'wallet/hardware' && path !== 'wallet/waystone',
     );
     const wallet = findRoute(Routes as RouteObject[], 'wallet');
 
@@ -253,6 +259,40 @@ describe('App routes', () => {
       } finally {
         FeatureFlags.serviceNotice = serviceNotice;
       }
+    });
+  });
+
+  // /wallet/waystone: the Waystone experiment, behind wallet-api's switch waystoneRegtest (no switch of this app).
+  describe('Waystone experiment route (wallet-api switch waystoneRegtest)', () => {
+    function loadWaystone(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/waystone').loader as () => unknown;
+      return loader();
+    }
+
+    beforeEach(() => mockWaystoneRoute.mockReset());
+
+    it('opens the Waystone screen, not the wallet desk, with a loading view while its loader runs', () => {
+      const waystone = findRoute(Routes as RouteObject[], 'wallet/waystone');
+      const wallet = findRoute(Routes as RouteObject[], 'wallet');
+
+      expect((waystone.element as JSX.Element).type).not.toBe((wallet.element as JSX.Element).type);
+      expect(lazyScreenLoads.map(({ path }) => path)).toContain('screens/waystone-experiment.screen');
+      render(<>{waystone.hydrateFallbackElement}</>);
+      expect(screen.getByText('loading')).toBeInTheDocument();
+    });
+
+    it('lets the route through when the adapter does', async () => {
+      mockWaystoneRoute.mockResolvedValue(null);
+
+      await expect(loadWaystone()).resolves.toBeNull();
+      expect(mockWaystoneRoute).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers 404 like an unknown path when the adapter refuses', async () => {
+      const notFound = new Response('Not Found', { status: 404 });
+      mockWaystoneRoute.mockRejectedValue(notFound);
+
+      await expect(loadWaystone()).rejects.toBe(notFound);
     });
   });
 
