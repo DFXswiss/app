@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { useClipboard } from '../../../hooks/clipboard.hook';
 import {
   openWaystoneLiveWallet,
-  waystoneDemoKeyTypes,
+  waystoneKeyTypes,
   waystoneLiveApiAvailable,
-  type WaystoneDemoKeyType,
+  type WaystoneKeyType,
   type WaystoneLiveAccount,
   type WaystoneLiveAddress,
   type WaystoneLiveErrorCode,
@@ -13,55 +13,76 @@ import {
 import type { OpenPasskey } from './passkey-session';
 import { loadedWalletConfig } from './passkey-wallet-features';
 
-// The live regtest wallet of /wallet/waystone (contract v2 of DFXswiss/packages#376 and DFXswiss/wallet-api#210): a P2MR
-// test wallet whose keys the package makes for one session and key type and keeps in this tab's memory only. It gets
-// regtest coins from wallet-api's faucet and sends through wallet-api, which hands the payment to its regtest node. Its
-// keys are wiped (`dispose`) when the page is left, the session changes or another key type is chosen. The account is
-// read again every few seconds while the page is visible. Nothing of it touches the wallet's own keys, so a session
-// opened with a passkey with PRF, a password or an e-mail address uses it alike.
+// The live Waystone wallet of /wallet/waystone (contract v2 of DFXswiss/packages#376 and DFXswiss/wallet-api#210): a P2MR
+// test wallet whose keys the package makes for one session and key type and keeps in this tab's memory only. It sends
+// through wallet-api, which hands the payment to its node; in the isolated mode it gets test coins from wallet-api's
+// faucet. Its keys are wiped (`dispose`) when the page is left, the session changes or another key type is chosen. The
+// account is read again every few seconds while the page is visible. Nothing of it touches the wallet's own keys, so a
+// session opened with a passkey with PRF, a password or an e-mail address uses it alike.
+//
+// Naming (owner decision of 2026-12-18): the section is the neutral "Waystone wallet" until wallet-api's account answer
+// names the shared mode; only then does it name the official public test network of waystone.info. The isolated mode is
+// a local test network. No visible text names the technical network (regtest); the address format (bcrt1z…) stays.
 
 export type Translate = (key: string, params?: Record<string, string>) => string;
 
-export const WAYSTONE_DEMO_KEY_TYPE_TEXT: Record<WaystoneDemoKeyType, string> = {
+export const WAYSTONE_KEY_TYPE_TEXT: Record<WaystoneKeyType, string> = {
   secp521r1: 'secp521r1 only',
   'secp256k1+secp521r1': 'Hybrid: secp256k1 and secp521r1',
 };
 
 // The label of a key type: translated for the two the contract names, the package's name for any other.
 export function keyTypeLabel(keyType: string, t: Translate): string {
-  return Object.hasOwn(WAYSTONE_DEMO_KEY_TYPE_TEXT, keyType)
-    ? t(WAYSTONE_DEMO_KEY_TYPE_TEXT[keyType as WaystoneDemoKeyType])
+  return Object.hasOwn(WAYSTONE_KEY_TYPE_TEXT, keyType)
+    ? t(WAYSTONE_KEY_TYPE_TEXT[keyType as WaystoneKeyType])
     : keyType;
 }
 
-export const WAYSTONE_LIVE_TITLE = 'Live regtest wallet';
+export const WAYSTONE_LIVE_TITLE = 'Waystone wallet';
 
 /** The label of the section: an experiment, and its coins have no value. */
 export const WAYSTONE_LIVE_LABEL = 'EXPERIMENTAL – no value';
 
+/** The name of the network by mode; without a known mode (loading, missing, unknown) none. */
+export const WAYSTONE_NETWORK_NAME: Record<WaystoneLiveMode, string> = {
+  shared: 'Official public test network of waystone.info',
+  isolated: 'Local test network',
+};
+
 // wallet-api names an explorer on this machine (http://127.0.0.1:<port>/) in the isolated mode, or, in the shared mode
-// of DEV, the explorer of the public experimental Waystone network (exactly https://waystone.info/); the page links
-// nothing else (waystoneExplorer).
+// of DEV, the explorer of the official public test network of waystone.info (exactly https://waystone.info/); the page
+// links nothing else (waystoneExplorer).
 const EXPLORER_URL = /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/;
 const WAYSTONE_EXPLORER_URL = 'https://waystone.info/';
 
-/** In the shared mode (DEV on the public experimental Waystone network) there is no faucet. */
-export const WAYSTONE_LIVE_OPERATOR_COINS = 'Test coins on the shared Waystone network come only from the operator.';
+/** In the shared mode (DEV on the public test network of waystone.info) there is no faucet. */
+export const WAYSTONE_LIVE_OPERATOR_COINS =
+  'Test coins on this network come only from its operator. There is no public faucet.';
 
-/** The introduction by mode: the shared mode is the public experimental Waystone network, not this environment's node. */
+/**
+ * The introduction by mode: the shared mode is the official public test network of waystone.info, the isolated mode a
+ * local test network of this environment, and without a known mode the text names no network.
+ */
 export const WAYSTONE_LIVE_INTRO =
-  "A P2MR test wallet on this environment's regtest network. Its keys stay in this tab's memory and are wiped when you leave the page. No real coins.";
+  "A P2MR test wallet. Its keys stay in this tab's memory and are wiped when you leave the page. Its test coins have no value.";
+export const WAYSTONE_LIVE_INTRO_ISOLATED =
+  "A P2MR test wallet on a local test network of this environment. Its keys stay in this tab's memory and are wiped when you leave the page. Its test coins have no value.";
 export const WAYSTONE_LIVE_INTRO_SHARED =
-  "A P2MR test wallet on the shared experimental Waystone network (regtest). Its keys stay in this tab's memory and are wiped when you leave the page. No real coins.";
+  "A P2MR test wallet on the official public test network of waystone.info. Its keys stay in this tab's memory and are wiped when you leave the page. Its test coins have no value.";
+
+const INTRO_BY_MODE: Record<WaystoneLiveMode, string> = {
+  shared: WAYSTONE_LIVE_INTRO_SHARED,
+  isolated: WAYSTONE_LIVE_INTRO_ISOLATED,
+};
 
 /** Where the account answer names no mode this page knows: no faucet either. */
 export const WAYSTONE_LIVE_NO_FAUCET = 'The faucet is not available here.';
 
 /**
  * The mode of the live path as wallet-api's account answer names it (`mode`, DFXswiss/wallet-api#211): `isolated`, the
- * regtest node of this environment with its faucet; `shared`, the public experimental Waystone network of DEV without a
- * faucet. Any other or a missing value is no mode. The installed types of @dfx.swiss/core do not name the field yet, so
- * it is read from the answer as it is.
+ * regtest node of this environment with its faucet; `shared`, the official public test network of waystone.info (DEV)
+ * without a faucet. Any other or a missing value is no mode. The installed types of @dfx.swiss/core do not name the
+ * field yet, so it is read from the answer as it is.
  */
 export type WaystoneLiveMode = 'isolated' | 'shared';
 
@@ -108,14 +129,13 @@ const DESTINATION = /^bcrt1z[02-9ac-hj-np-z]{8,}$/;
 
 export const WAYSTONE_LIVE_ERROR_TEXT: Record<WaystoneLiveErrorCode | 'unavailable-in-app', string> = {
   'waystone-feature-disabled': 'The experiment is switched off. Nothing was run.',
-  'waystone-regtest-unavailable':
-    'This environment has no Bitcoin regtest network, so the live regtest wallet cannot run here.',
-  'waystone-node-unavailable': 'The regtest node cannot be reached right now. Nothing was sent.',
+  'waystone-regtest-unavailable': 'This environment has no test network, so the Waystone wallet cannot run here.',
+  'waystone-node-unavailable': 'The test network cannot be reached right now. Nothing was sent.',
   'waystone-faucet-limited': 'The faucet limit is reached for now.',
   'waystone-live-address-mismatch':
     'The DFX server registered another address than this device made, so the test wallet stopped.',
   'waystone-live-no-address': 'The test address is not registered yet. Please wait a moment and try again.',
-  'waystone-live-destination-invalid': 'This is no regtest P2MR address (bcrt1z…).',
+  'waystone-live-destination-invalid': 'This is no P2MR test address (bcrt1z…).',
   'waystone-live-amount-invalid': 'The amount must be a whole number of at least 1000 sats.',
   'waystone-live-insufficient-funds': 'The balance is too low for this amount and the fee.',
   'waystone-live-utxo-locked': 'Coins of this test wallet are held by another payment. Please try again shortly.',
@@ -126,8 +146,8 @@ export const WAYSTONE_LIVE_ERROR_TEXT: Record<WaystoneLiveErrorCode | 'unavailab
     'The payment the DFX server prepared did not match your input, so nothing was signed.',
   'waystone-live-disposed': 'The test wallet was closed. Please open the page again.',
   'waystone-request-failed': 'The DFX server did not answer the test wallet. Please try again in a moment.',
-  'unavailable-in-app': 'The live regtest wallet is not available in this version of the app.',
-  failed: 'The live regtest wallet failed. Nothing was sent.',
+  'unavailable-in-app': 'The Waystone wallet is not available in this version of the app.',
+  failed: 'The Waystone wallet failed. Nothing was sent.',
 };
 
 const PAYMENT_STATUS_TEXT: Record<string, string> = {
@@ -143,7 +163,7 @@ const IN_BLOCK_TEXT: Record<string, string> = {
   paid: 'Paid in block {{height}}',
 };
 
-// Refusals no retry can change: the switch is off, there is no regtest, the wallet was wiped, or wallet-api holds
+// Refusals no retry can change: the switch is off, there is no test network, the wallet was wiped, or wallet-api holds
 // another address than the keys of this tab. The test wallet stops: its keys are wiped once, nothing is read or sent.
 export const WAYSTONE_LIVE_STOPPING_CODES: ReadonlySet<WaystoneLiveErrorCode> = new Set<WaystoneLiveErrorCode>([
   'waystone-feature-disabled',
@@ -272,7 +292,7 @@ interface PasskeyWaystoneLiveProps {
 
 export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWaystoneLiveProps): JSX.Element {
   const { copy } = useClipboard();
-  const keyTypes = waystoneDemoKeyTypes();
+  const keyTypes = waystoneKeyTypes();
   const [keyType, setKeyType] = useState<string>(keyTypes[0]);
   const [address, setAddress] = useState<WaystoneLiveAddress>();
   const [account, setAccount] = useState<WaystoneLiveAccount>();
@@ -435,26 +455,30 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
   const explorer = waystoneExplorer(account);
   const disabled = busy || !address || stopped;
   const faucetAvailable = waystoneFaucetAvailable(account);
-  const shared = waystoneLiveMode(account) === 'shared';
+  // The network is named only from the account answer of the current wallet: before it (loading), after a refusal of
+  // its first read and for a mode this page does not know, the section names none.
+  const mode = waystoneLiveMode(account);
+  const shared = mode === 'shared';
 
   return (
-    <section
-      aria-labelledby="waystone-live-title"
-      data-testid="waystone-live"
-      className="mt-8 border-t-2 border-dfxGray-400 pt-6"
-    >
+    <section aria-labelledby="waystone-live-title" data-testid="waystone-live" className="mt-4">
       <h2 id="waystone-live-title" className="text-base font-bold">
         {t(WAYSTONE_LIVE_TITLE)}
       </h2>
+      {mode && (
+        <p data-testid="waystone-live-network" data-mode={mode} className="mt-1 text-base font-semibold leading-[1.5]">
+          {t(WAYSTONE_NETWORK_NAME[mode])}
+        </p>
+      )}
       <p data-testid="waystone-live-label" className="mt-1 text-sm font-bold leading-[1.43] text-dfxRedBlue-400">
         {t(WAYSTONE_LIVE_LABEL)}
       </p>
-      <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
-        {t(shared ? WAYSTONE_LIVE_INTRO_SHARED : WAYSTONE_LIVE_INTRO)}
+      <p data-testid="waystone-live-intro" className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
+        {t(mode ? INTRO_BY_MODE[mode] : WAYSTONE_LIVE_INTRO)}
       </p>
       {!open ? (
         <p role="status" className={note}>
-          {t('Open your wallet first to use the live regtest wallet.')}
+          {t('Open your wallet first to use the Waystone wallet.')}
         </p>
       ) : !apiAvailable || unavailable ? (
         <p role="status" className={note}>
@@ -492,7 +516,7 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
             </div>
           )}
           <dl>
-            <dt className={label}>{t('Your test address (regtest)')}</dt>
+            <dt className={label}>{t('Your test address')}</dt>
             <dd className="mt-1 flex items-center gap-3">
               <span data-testid="waystone-live-address" className={`${mono} min-w-0 flex-1`}>
                 {address ? address.address : t('Registering the test address …')}
@@ -549,7 +573,7 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
                 disabled={disabled || account.faucet.remaining === 0}
                 onClick={() => void requestFaucet(session)}
               >
-                {t('Get regtest coins from the faucet')}
+                {t('Get test coins from the faucet')}
               </button>
               <p data-testid="waystone-live-faucet-remaining" className="mt-2 text-sm leading-[1.43]">
                 {t('Faucet payments left: {{remaining}}', { remaining: String(account.faucet.remaining) })}
@@ -599,10 +623,10 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
           )}
           <div role="group" aria-labelledby="waystone-live-send-title" className="mt-6">
             <h3 id="waystone-live-send-title" className="text-base font-bold">
-              {t('Send regtest coins')}
+              {t('Send test coins')}
             </h3>
             <label htmlFor="waystone-live-destination" className={label}>
-              {t('Destination (regtest P2MR address, bcrt1z…)')}
+              {t('Destination (P2MR test address, bcrt1z…)')}
             </label>
             <input
               id="waystone-live-destination"
