@@ -1,26 +1,22 @@
-import { useAuthContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
-import { isRealunitPrivilegedRole } from 'src/config/realunit-dashboard-roles';
 import { useRealunitContext } from 'src/contexts/realunit.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { useRealunitQuotesGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import { useRealunitAccess } from 'src/hooks/realunit-access.hook';
 import { quoteIsDeactivated } from 'src/dto/realunit.dto';
 import { blankedAddress, formatSwissDateTimeWithSeconds } from 'src/util/utils';
 
 type QuoteAction = 'confirmPayment' | 'deactivate';
 
 export default function RealunitQuoteDetailScreen(): JSX.Element {
-  useRealunitQuotesGuard();
-
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
-  const { session } = useAuthContext();
+  const { capabilities } = useRealunitAccess();
   const { id } = useParams<{ id: string }>();
   const { quotes, quotesLoading, quotesError, fetchQuotes, resetQuotes, confirmPayment, deactivateQuote } =
     useRealunitContext();
@@ -61,9 +57,10 @@ export default function RealunitQuoteDetailScreen(): JSX.Element {
     return <p className="text-dfxGray-700">{translate('screens/realunit', 'Quote not found')}</p>;
   }
 
-  // Only the privileged roles confirm a payment: Support and the RealUnit role see the quote, but not this action.
+  // The API decides who confirms a payment (canConfirmRealUnitPayment of GET /v2/user); a session that sees the quote
+  // without it gets no button.
   const canConfirmPayment =
-    quote.status === 'WaitingForPayment' && !quoteIsDeactivated(quote) && isRealunitPrivilegedRole(session?.role);
+    quote.status === 'WaitingForPayment' && !quoteIsDeactivated(quote) && capabilities.canConfirmPayment;
 
   const canDeactivate = !quoteIsDeactivated(quote) && quote.status !== 'Completed' && quote.type === 'Buy';
 

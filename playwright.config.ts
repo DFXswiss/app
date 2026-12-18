@@ -99,7 +99,9 @@ export default defineConfig({
     },
     {
       name: 'local',
-      testIgnore: ['**/e2e/synpress/**', ...GATE],
+      // e2e/wallet-login/ has its own configuration (playwright.wallet-login.config.ts) with strict cases that fail on
+      // purpose until #2225 is fixed
+      testIgnore: ['**/e2e/synpress/**', '**/e2e/wallet-login/**', ...GATE],
       // The live-backend baselines keep the names they had before the gate existed (`*-chromium-darwin.png`).
       snapshotPathTemplate: '{snapshotDir}/{testFileName}-{arg}-chromium-{platform}{ext}',
       use: { ...devices['Desktop Chrome'], trace: 'on', screenshot: 'on', video: 'on' },

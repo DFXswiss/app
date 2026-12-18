@@ -1637,7 +1637,7 @@ test.describe('Passkey business history', () => {
     await settings.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
     const exportError = settings.getByText('The export could not be downloaded. Try again.', { exact: true });
     await expect(exportError).toBeVisible();
-    // The groups above Export (Open source among them) push the error below the fold of a phone: the shot shows it.
+    // The groups above Export push the error below the fold of a phone: the shot shows it.
     await exportError.scrollIntoViewIfNeeded();
     await expect(exportError).toBeInViewport();
     await shot(page, 'passkey-business-export-error.png');
