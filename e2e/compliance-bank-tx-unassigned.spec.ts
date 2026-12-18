@@ -1,4 +1,4 @@
-// Visual variants: admin list, expanded admin assign form, and non-admin read-only list.
+// Visual variants: admin list, expanded admin assign form, and the list of a Support staff member.
 import { expect, Page, Route, test } from './visual/fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
@@ -199,7 +199,13 @@ test.describe('Compliance: unassigned bank transactions', () => {
     expect(unexpectedRequests).toEqual([]);
   });
 
-  test('renders the list read-only for a non-admin staff member', async ({ page }) => {
+  // The gate builds with test.json, where complianceBankTxStaffAssign is on: Support then assigns like Compliance and
+  // Admin (CONTRIBUTING.md, the switch's entry under "The DFX feature configuration model"), so its list offers Assign.
+  // The read-only list of the switch off and the BuyCrypto-only form of Support are tested in
+  // src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx; the page's guard admits no staff role without Assign.
+  test('renders the list with Assign for a Support staff member (switch complianceBankTxStaffAssign on)', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 2000, height: 1000 });
     const { unexpectedRequests } = await installSyntheticApi(page);
 
@@ -208,10 +214,11 @@ test.describe('Compliance: unassigned bank transactions', () => {
 
     await expect(page.getByText('Anna Gutschrift')).toBeVisible();
     await expect(page.getByRole('table')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Assign' })).toHaveCount(0);
+    await expect(page.getByRole('columnheader', { name: 'Assign' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Assign' }).first()).toBeVisible();
     await resetHorizontalScroll(page);
 
-    await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-03-read-only.png', {
+    await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-03-support-assign.png', {
       fullPage: true,
     });
 
