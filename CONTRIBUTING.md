@@ -979,6 +979,10 @@ All automatic CI triggered by one push to a branch or one pull request update mu
 total**. Sum the running time of all jobs across workflows, including parallel jobs and automatic follow-ups. Queue
 time does not count.
 
+The [job breakdown and measurement instructions](docs/ci-runner-budget.md) show how to count a push and its
+release pull request together. The measured `develop` push used **38:28** of runner time across five runs and
+exceeded this budget by **28:28**.
+
 Choose automatic checks by the risk of the change, the value of early feedback and the runner time they cost.
 Prioritize fast checks that catch consequential failures and avoid duplicate work. Move all work beyond the budget to
 manually triggered workflows. Required checks remain required even when run manually.
@@ -1079,7 +1083,8 @@ The former `ci-on-ready.yaml` (a notice on ready for review) is removed: it took
 nothing left to say.
 
 [docs/ci-workflows.md](docs/ci-workflows.md) lists every workflow file, what starts it automatically on `main`,
-`staging` and `develop`, and its measured mean runtime; the lint step `Check the CI workflow table` fails when a workflow file and the table differ.
+`staging` and `develop`, and its mean active time per successful run. The lint step `Check the CI workflow table`
+checks that inventory. Use the [runner budget](docs/ci-runner-budget.md) to measure all jobs triggered by one change.
 
 **Light checks** (`.github/workflows/pr.yml`, PR CI; each normally under 5 minutes, without service container,
 database, browser or Docker):
@@ -1161,16 +1166,16 @@ their groups; that is why such branch names are not allowed (**Branch names** ab
 repository runs on an A38 comment (review declarations, local CI reports, Review 1): the Hub of agent.dfx.swiss reads
 them without a runner of this repository.
 
-The runs that are no pull-request runs go on:
+**Pushes and other automatic runs**
 
-- on a push to `develop`, `staging` or `main`: PR CI for that commit (Build and test within 9 minutes, Lint and
-  Markdown format about 2 minutes), the deploy of `develop` or `staging` (`dev.yml`, `stg.yml`: verify and the two
-  builds side by side with 6-minute limits, then a deploy with a 3-minute limit) and, for `develop` and `staging`,
-  `auto-release-pr.yaml` (under 30 seconds); `prd.yml`, the deploy of `main`, and `handbook-deploy.yaml`, the
-  handbook deploy of `develop`, are disabled on GitHub and start on no push (see [Production rollout](#production-rollout));
-- the sweep of the release gate every 15 minutes (`4,19,34,49 * * * *`; seconds, it judges only the open release pull
-  request `staging` -> `main`);
-- a push of a branch and a closed pull request start the cancellers, which take no runner.
+- A push to `develop`, `staging` or `main` starts PR CI for that commit. On `develop` and `staging` it also starts
+  the respective deploy workflow and `auto-release-pr.yaml`. Updating the head of an open release pull request
+  starts another PR CI run and `Release source branch` for the pull request. The release into `main` also has
+  the release gate. The `prd.yml` and `handbook-deploy.yaml` workflows are disabled on GitHub
+  (see [Production rollout](#production-rollout)).
+- The release gate checks for an open `staging` → `main` release pull request every 15 minutes (`4,19,34,49 * * * *`).
+- A push to a branch other than `develop`, `staging` or `main`, or closing a pull request, starts the cancellers.
+  Their jobs are skipped and consume no runner time.
 
 **Heavy suites**, by hand only (see [Tests on demand](#tests-on-demand)): full-stack E2E (`full-stack-e2e.yml`),
 visual regression (`visual.yml`), visual baselines update (`visual-update.yml`), CodeQL (`codeql.yml`), PR Review Bot
@@ -2638,37 +2643,32 @@ characters, test/build infrastructure, and deleting or renaming files under
 `src/` or `functions/`; no label changes the scope. Lint, Markdown formatting
 (`format:md:check`), `build:dev` and `widget:dev` always run in full when the
 job runs. A standard PR into `develop` must finish CI in under 10 minutes
-wall-clock. In fact every run that a pull request or a pull-request comment
-starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
-9 or less, and jobs that run one after another share those 9 minutes (the
-release gate: `resolve` 2 and `evaluate` 7; `scripts/checks/ci-start-rule.test.mjs`
-sums `timeout-minutes` along every chain of `needs` of a workflow a pull
-request or a comment starts). Build
-and test is four jobs that run side by side, each on its own runner: Unit
-tests, Build app and Build widget (7 each) and Release gate tests (8). The required check
-`Build and test` is the summary job after them (1); it passes only when all
+wall-clock. This target includes waiting for runners. The [default CI budget](#default-ci-budget) separately
+counts every parallel job and automatic follow-up, excluding queue time.
+
+`scripts/checks/ci-start-rule.test.mjs` limits the sum of configured timeouts along each chain of `needs` to
+9 minutes for workflows triggered by a pull request or comment. For example, the release gate allows 2 minutes
+for `resolve` and 7 for `evaluate`. These limits leave queue time unbounded.
+
+PR CI starts five jobs in parallel. `Lint and Markdown format` has a 9-minute timeout and its own status.
+`Unit tests`, `Build app` and `Build widget` each allow 7 minutes, and `Release gate tests` allows 8 minutes.
+The required `Build and test` summary has 1 minute after those four jobs. It passes only when all
 four succeeded, so a failed, cancelled or skipped part fails it. Its condition is
 `!cancelled()` together with the light gate of the CI start rule: it runs after a
 failed part (and fails), but when the run itself is cancelled, for example by a
 newer commit, it ends cancelled instead of leaving a red check (`always()` did
 that, run 48552670124); `scripts/checks/ci-start-rule.test.mjs` requires exactly
-this condition. The heavy
-suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploy workflows are
-built the same way: lint and test, the app build and the widget build run side
-by side (6 each), then the deploy job publishes both builds (3 for DEV, STG and
-PRD; on STG and PRD it also runs the smoke test, which waits at most 75
-seconds). The jobs of a DEV, STG or PRD run therefore take at most 9 minutes
-together; from the measured times such a run takes 3.5 to 7.5. `prd.yml` is disabled on GitHub and starts on no
-push (see [Production rollout](#production-rollout)). The limits are guards, not targets: in the PR CI
-runs 48532946977 and 48525661446 (whole Jest suite) Unit tests, the slowest part, took 4m31s (`npm ci` 1m34s, Jest
-2m33s) and 4m29s, Build app 3m4s and 3m9s, and Build widget 2m18s and 2m12s. Waiting counts too: the limits bound the jobs at 9 minutes and leave
-the tenth for the jobs to get their runners. A run never queues behind another run unless it
-must: light runs (per head branch, and per release pull request) and all deploys
-(DEV, STG, PRD and the handbook) cancel the older run of the same branch or pull
-request instead of waiting for it, so an older deploy never goes live after a
-newer one. Only the release pull-request job keeps one run at a time and waits
-for the run in progress; it has a limit of 4, so waiting plus running stays at
-8 minutes or less.
+this condition. The heavy suites run only on demand (see [Tests on demand](#tests-on-demand)).
+
+DEV, STG and PRD run lint and test, app build and widget build in parallel (6 minutes each). The deploy job then
+publishes both builds (3 minutes). On STG and PRD it also runs a smoke test that waits up to 75 seconds.
+Each deploy path has 9 minutes of configured timeouts. The three parallel jobs and deploy job
+together allow up to 21 runner-minutes per workflow. The actual total depends on the time spent in each job.
+`prd.yml` is disabled on GitHub and starts on no push (see [Production rollout](#production-rollout)).
+
+A newer light run or deploy can cancel an older one in the same concurrency group. Count the time the cancelled
+jobs already spent on runners. The Auto Release PR job has a 4-minute timeout and waits for a run already in
+progress. Queue time can extend the elapsed time for any of these workflows.
 
 #### Coverage
 
