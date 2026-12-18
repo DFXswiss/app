@@ -1,7 +1,6 @@
-import { useAuthContext } from '@dfx.swiss/react';
 import { NavLink } from 'react-router-dom';
-import { realunitDashboardRoles, realunitQuotesRoles } from 'src/config/realunit-dashboard-roles';
 import { useSettingsContext } from 'src/contexts/settings.context';
+import { useRealunitAccess } from 'src/hooks/realunit-access.hook';
 
 function navClass({ isActive }: { isActive: boolean }): string {
   return `shrink-0 px-2 py-2.5 text-sm whitespace-nowrap border-b-2 ${
@@ -11,12 +10,14 @@ function navClass({ isActive }: { isActive: boolean }): string {
   }`;
 }
 
+// The section tabs follow the RealUnit staff capabilities of the session (src/util/realunit-capability.util.ts): the
+// tabs of the dashboard for its area, the pending transactions for theirs. No tab while the capabilities load or are
+// missing.
 export function RealunitSectionNav(): JSX.Element {
   const { translate } = useSettingsContext();
-  const { session } = useAuthContext();
-  const role = session?.role;
-  const wide = role != null && realunitDashboardRoles().includes(role);
-  const quotes = role != null && realunitQuotesRoles().includes(role);
+  const { state, capabilities } = useRealunitAccess();
+  const wide = state === 'ready' && capabilities.dashboard.available;
+  const quotes = state === 'ready' && capabilities.quotes.available;
 
   return (
     <nav className="flex gap-1 overflow-x-auto border-b border-dfxGray-400">

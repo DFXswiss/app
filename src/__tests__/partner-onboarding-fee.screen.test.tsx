@@ -9,7 +9,10 @@ const mockRemovePartnerOnboardingFee = jest.fn();
 
 let mockUser: object | undefined;
 
-jest.mock('@dfx.swiss/react', () => ({ UserRole: {}, Utils: {} }));
+// The session of the current sign-in; its role decides only whether customer names are shown (VipPartner).
+let mockSession: { role?: string } | undefined;
+
+jest.mock('@dfx.swiss/react', () => ({ UserRole: {}, Utils: {}, useAuthContext: () => ({ session: mockSession }) }));
 
 // The user of the current session (SessionUserProvider).
 jest.mock('src/contexts/session-user.context', () => ({
@@ -208,6 +211,7 @@ const PARTNER_CAPABILITIES = {
 describe('PartnerOnboardingFeeScreen', () => {
   beforeEach(() => {
     mockUser = { capabilities: PARTNER_CAPABILITIES };
+    mockSession = { role: 'VipPartner' };
     mockGuard.mockReset();
     mockLayoutOptions.mockReset();
     mockSetPartnerOnboardingFee.mockReset();
@@ -303,6 +307,46 @@ describe('PartnerOnboardingFeeScreen', () => {
     });
   });
 
+  // Customer names are shown to exactly the VipPartner role. The dashboard itself stays the API's decision: a staff
+  // role or the legacy Partner the API grants the capabilities keeps the overview, without names.
+  describe('customer names for the VipPartner role', () => {
+    it('lets the overview show names for a VipPartner session', () => {
+      renderScreen();
+
+      expect(mockOverviewProps.showCustomerNames).toBe(true);
+    });
+
+    it.each([
+      ['the legacy Partner', { role: 'Partner' }],
+      ['VIP', { role: 'VIP' }],
+      ['an Admin', { role: 'Admin' }],
+      ['a SuperAdmin', { role: 'SuperAdmin' }],
+      ['a role in another case', { role: 'vippartner' }],
+      ['a session without a role', {}],
+      ['no session', undefined],
+    ])('keeps the overview but shows no names for %s', (_label, session) => {
+      mockSession = session;
+
+      renderScreen();
+
+      expect(screen.getByTestId('overview')).toBeInTheDocument();
+      expect(mockOverviewProps.showCustomerNames).toBe(false);
+    });
+
+    it('follows a switch of the session at once, in both directions', () => {
+      const { rerender } = renderScreen();
+      expect(mockOverviewProps.showCustomerNames).toBe(true);
+
+      mockSession = { role: 'Admin' };
+      rerender(<Screen />);
+      expect(mockOverviewProps.showCustomerNames).toBe(false);
+
+      mockSession = { role: 'VipPartner' };
+      rerender(<Screen />);
+      expect(mockOverviewProps.showCustomerNames).toBe(true);
+    });
+  });
+
   describe('without the customer overview', () => {
     beforeEach(() => {
       mockUser = { capabilities: { ...PARTNER_CAPABILITIES, canViewPartnerCustomerOverview: false } };
@@ -381,7 +425,11 @@ describe('PartnerOnboardingFeeScreen', () => {
       expect(amount).toHaveAttribute('type', 'text');
       expect(amount).toHaveAttribute('inputmode', 'numeric');
       expect(within(assignDialog()).getAllByRole('textbox')).toHaveLength(2);
-      expect(within(assignDialog()).getAllByRole('button').map((button) => button.textContent)).toEqual(['', 'Assign']);
+      expect(
+        within(assignDialog())
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      ).toEqual(['', 'Assign']);
       // The range is named before anything is typed.
       expect(within(assignDialog()).getByText(RANGE_SENTENCE)).toBeInTheDocument();
       expect(submitButton(assignDialog(), 'Assign')).toBeDisabled();
@@ -460,7 +508,9 @@ describe('PartnerOnboardingFeeScreen', () => {
       type(field(assignDialog(), 'Onboarding fee (CHF)'), '900');
       fireEvent.click(submitButton(assignDialog(), 'Assign'));
 
-      await waitFor(() => expect(mockSetPartnerOnboardingFee).toHaveBeenCalledWith({ address: '0xlisted', amount: 900 }));
+      await waitFor(() =>
+        expect(mockSetPartnerOnboardingFee).toHaveBeenCalledWith({ address: '0xlisted', amount: 900 }),
+      );
     });
 
     it('cannot be left while the request runs and sends a second submit nowhere', async () => {
@@ -499,7 +549,11 @@ describe('PartnerOnboardingFeeScreen', () => {
 
     it.each([
       ['the API message', { statusCode: 409, message: 'Address already attributed' }, 'Address already attributed'],
-      ['the translated sentence of the switched-off API', { statusCode: 404, message: 'Not Found' }, API_OFF_TRANSLATED],
+      [
+        'the translated sentence of the switched-off API',
+        { statusCode: 404, message: 'Not Found' },
+        API_OFF_TRANSLATED,
+      ],
       ['its own sentence for an error without a message', { statusCode: 500 }, 'Failed to assign the onboarding fee'],
     ])('keeps the dialog open with the fields and shows %s when the API refuses', async (_case, error, message) => {
       mockSetPartnerOnboardingFee.mockRejectedValue(error);
