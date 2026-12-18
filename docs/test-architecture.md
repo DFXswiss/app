@@ -2745,11 +2745,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   No case of the spec skips. Outside describe 'approval by an admin' the API switch `hardwareKeyAdminApproval` is off
   (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), so no registration there waits for an approval;
   every planted key carries an approval as its starting state. Describe 'approval by an admin' covers the switch, on
-  `api-approval` (the one process with the switch on) unless named otherwise. `useApprovalApi`
+  `api-approval` (the one process without the off override) unless named otherwise. `useApprovalApi`
   (`specs/fixtures/hardware-key-approval.ts`) sends the page's API requests (`http://localhost:3000`, except
   `/v1/wallet`) there instead of front-api. A green run therefore does not prove the approval routes (the status with
   `approvalRequired`, the refusal `HardwareKeyApprovalPending`, the registration answered without a token) behind
-  front-api, nor the switch as an environment file of the API would set it (`api-approval` turns it on in `loc` only):
+  front-api, nor the switch as an environment file of the API would set it (`api-approval` is the one process without
+  the off override, which runs the switch as backend `src/config/environments/loc.ts` sets it):
   - the admin page (on `api`; the approval is stored in both positions) approves the waiting active key of another
     account: `approvedAt`, `approvedBy` = the admin's account, one `Approved` row in `hardware_key_event`, the row
     names "by #<account>" and offers no Approve any more; for a key of the admin's own account it shows the refusal
@@ -2934,7 +2935,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/hardware-key` before the menu can be opened (`navigation.test.tsx` covers it).
   The admin page approves and rejects a Pending key and revokes an active key (switch on). The admin role check for a
   non-admin role runs with the switch on only: the gate proves first (by itself), then the page's role check refuses.
-  The gate of another staff area runs on `api` (switch on), its pass-through on `api-switch-off` (switch off). All of
+  The gate of another staff area runs on `api` (which runs the switch as backend `src/config/environments/loc.ts` sets
+  it), its pass-through on `api-switch-off` (switch off). All of
   them need an API that serves the hardware-key routes. A green run does not prove:
   - the switch-off position as an environment file of the API would configure it: `api-switch-off` runs the `loc`
     file with only this switch turned off, so every other setting of those files is not exercised;
