@@ -2742,17 +2742,19 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   when `proofFor` changes; `hardware-key-gate.test.tsx` re-renders one gate with another `proofFor` and
   `app-routes.test.tsx` checks the admin route's key.
 
-  No case of the spec skips. Outside describe 'approval by an admin' the API switch `hardwareKeyAdminApproval` is off
-  (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), so no registration there waits for an approval;
+  No case of the spec skips. Outside describe 'approval by an admin' the cases run on processes that force the API
+  switch `hardwareKeyAdminApproval` off (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), so no
+  registration there waits for an approval;
   every planted key carries an approval as its starting state. Describe 'approval by an admin' covers the switch, on
-  `api-approval` (the one process without the off override) unless named otherwise, with the wallets 9400 to 9430
+  `api-approval` (the one process without the off override) unless named otherwise, with the wallets 9400 to 9431
   (`HARDWARE_KEY_STAFF_WALLETS` in `specs/fixtures/test-data.ts`, one per account of a case). `useApprovalApi`
   (`specs/fixtures/hardware-key-approval.ts`) sends the page's API requests (`http://localhost:3000`, except
   `/v1/wallet`) there instead of front-api. A green run therefore does not prove the approval routes (the status with
   `approvalRequired`, the refusal `HardwareKeyApprovalPending`, the registration answered without a token) behind
   front-api, nor the switch as the `dev`, `stg` or `prd` environment file of the API sets it (`api-approval` is the one
   process without the off override, which runs the switch as backend `src/config/environments/loc.ts` sets it):
-  - the admin page (on `api`; the approval is stored in both positions) approves the waiting active key of another
+  - the admin page (on `api`, with `LOC_HARDWARE_KEY_ADMIN_APPROVAL=off`; the API stores an approval with or without
+    that override) approves the waiting active key of another
     account: `approvedAt`, `approvedBy` = the admin's account, one `Approved` row in `hardware_key_event`, the row
     names "by #<account>" and offers no Approve any more; for a key of the admin's own account it shows the refusal
     `HardwareKeySelfApproval` and nothing is written;
@@ -2781,9 +2783,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   - without the helper, an account whose only key is revoked (status `nextStep: Register`, `paths: []`): the
     registration screen at once, no request for the WebAuthn login options and no "Connection problem"; the touch
     stores the new YubiKey, which waits for an admin, and the revoked key stays `Revoked`;
-  - a key without approval (status `nextStep: Approval`): the wait on the helper path, no signature, no login row, the
-    session stays pending; after another admin approved it (`PUT hardwareKey/:id/approve` with that admin's proven
-    session) "Check again" signs in by itself;
+  - a key without approval (status `nextStep: Approval`), plugged into the helper: the keys of the account list it as
+    active and not approved, so the wait on the helper path, no signature, no login row, the session stays pending;
+    after another admin approved it (`PUT hardwareKey/:id/approve` with that admin's proven session) "Check again"
+    signs in by itself;
+  - the same status (the account's only active key waits) with a helper YubiKey that is no key of the account: the
+    wrong-key screen with the link to `/hardware-key/add`, without the wait, no login challenge request, no signature
+    and no login row;
   - a YubiKey added in the browser: the registration answers 201 without a token, the page waits, the key is stored
     `Active` without approval and without a login row; after the approval "Check again" leads to the touch, which signs
     in;
@@ -2825,9 +2831,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     cancelled: one read of the keys of the account (the approved credential only), the cancelled screen with "Try
     again" and the link, without that sentence and without the wait; a new browser credential next to an approved helper key is registered once,
     then the page waits, also after its own re-check, and never offers that registration again;
-  - on `api` (switch off): a key without approval signs in at once.
+  - on `api` (with `LOC_HARDWARE_KEY_ADMIN_APPROVAL=off`): a key without approval signs in at once.
 
-  Covered on the staff sign-in with the switch hardwareKeyLogin on (and the approval switch off):
+  Covered on the staff sign-in on `api`, which runs `hardwareKeyLogin` as backend `src/config/environments/loc.ts` sets
+  it, with `LOC_HARDWARE_KEY_ADMIN_APPROVAL=off`:
   - Self-registration through the helper for real. Every `scripts/up.sh` generates a fresh PIV attestation test chain
     in memory (`scripts/piv-test-chain.mjs`, never committed). It passes the root certificate to the API, whose local
     environment alone trusts it, and the f9 certificate and key to the tests. The stand-in's `/attestation` answers a
@@ -2939,10 +2946,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   entries "Hardware keys" (proven admin) and "Add a further YubiKey" (proven session) are clicked, not opened by URL;
   the entry "Staff sign-in" of a pending session has no full-stack case, since every page sends that session to
   `/hardware-key` before the menu can be opened (`navigation.test.tsx` covers it).
-  The admin page approves and rejects a Pending key and revokes an active key (switch on). The admin role check for a
-  non-admin role runs with the switch on only: the gate proves first (by itself), then the page's role check refuses.
-  The gate of another staff area runs on `api` (which runs the switch as backend `src/config/environments/loc.ts` sets
-  it), its pass-through on `api-switch-off` (switch off). All of
+  The admin page approves and rejects a Pending key and revokes an active key on `api` (which runs `hardwareKeyLogin`
+  as backend `src/config/environments/loc.ts` sets it). The admin role check for a non-admin role runs on `api` only:
+  the gate proves first (by itself), then the page's role check refuses.
+  The gate of another staff area runs on `api`, its pass-through on `api-switch-off` (which forces `hardwareKeyLogin`
+  off with `LOC_HARDWARE_KEY_LOGIN=off`). All of
   them need an API that serves the hardware-key routes. A green run does not prove:
   - the switch-off position as an environment file of the API would configure it: `api-switch-off` runs the `loc`
     file with only this switch turned off, so every other setting of those files is not exercised;

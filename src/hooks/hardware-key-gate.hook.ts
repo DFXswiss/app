@@ -627,10 +627,12 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         // open the WebAuthn registration later, and a WebAuthn attempt must not keep a helper retry from the helper path
         retryAction.current = 'run';
 
-        // the API's approval switch is on and none of the account's active keys is approved yet: no key of the account
-        // can sign in, so neither the helper nor the browser is asked; the screen looks again by itself
-        if (nextStep === HardwareKeyNextStep.APPROVAL)
-          return update({ step: 'approval-pending', mode: helper ? 'helper' : 'webauthn' });
+        // the API's approval switch is on and none of the account's active keys is approved yet (nextStep Approval): no
+        // key of the account can sign in. Without the helper the browser is not asked and the screen waits, looking
+        // again by itself; with the helper the YubiKey in it decides the screen below, as for a helper path whose keys
+        // wait
+        const approval = nextStep === HardwareKeyNextStep.APPROVAL;
+        if (approval && !helper) return update({ step: 'approval-pending', mode: 'webauthn' });
 
         if (!helper) return await toWebAuthn(guard, status);
 
@@ -693,8 +695,17 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           // gets no link, as on its refusal (that page would refuse it as registered). A helper that names no
           // fingerprint waits. No active key of the account on the helper path at all: the wrong-key screen, with the
           // link on the same terms (a helper that names no fingerprint gets it).
-          if (!paths.includes(HardwareKeyPath.PIV)) {
-            const onPath = status.approvalRequired ? await pathState(guard, () => api.createLoginChallenge()) : 'none';
+          // nextStep Approval: every active key of the account waits, so the helper's YubiKey is judged as on a path
+          // whose keys wait, without asking for a login challenge: the wait only for a YubiKey the keys of the account
+          // list as active and not approved yet (or a helper that names no fingerprint); a YubiKey that is no key of the
+          // account or its pending key gets the wrong-key screen with the link, a revoked or rejected one without it.
+          // No YubiKey plugged in got the key-missing screen above, as on every other path.
+          if (approval || !paths.includes(HardwareKeyPath.PIV)) {
+            const onPath = approval
+              ? 'waits'
+              : status.approvalRequired
+                ? await pathState(guard, () => api.createLoginChallenge())
+                : 'none';
             const addable = (own: HardwareKey[]): boolean =>
               own.every((key) => key.status === HardwareKeyState.PENDING);
             if (onPath === 'waits') {

@@ -2528,6 +2528,38 @@ test.describe('Staff hardware-key login', () => {
       expect(await accountLoginCount(staff.account)).toBe(0);
     });
 
+    // status Approval (the account's only active key waits for an admin): a YubiKey in the helper that is no key of the
+    // account gets the wrong-key screen with the link to /hardware-key/add, not the wait, and nothing is signed
+    test('with the status Approval, a YubiKey that is no key of the account gets the wrong-key screen instead of the wait', async ({
+      page,
+    }) => {
+      const staff = await loginStaff(9431);
+      const waiting = createFakeHardwareKey();
+      const waitingId = await plantHardwareKey(staff.account, waiting, 'Active', false);
+      const signed = await serveFakeHelper(page, createFakeHardwareKey());
+      await useApprovalApi(page);
+      expect(await approvalStatus(staff.jwt)).toEqual(
+        expect.objectContaining({ approvalRequired: true, nextStep: 'Approval', paths: [] }),
+      );
+      const challenges: string[] = [];
+      page.on('request', (r) => {
+        if (new URL(r.url()).pathname.endsWith('/auth/hardwareKey/challenge')) challenges.push(r.method());
+      });
+
+      await gotoWithSession(page, '/hardware-key', staff.jwt);
+
+      await expect(page.getByRole('heading', { name: WRONG_KEY_HEADING })).toBeVisible({ timeout: 15000 });
+      const link = page.getByRole('link', { name: 'Add a further YubiKey' });
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute('href', '/hardware-key/add');
+      await expect(page.getByRole('heading', { name: WAITS })).toHaveCount(0);
+      expect(signed).toEqual([]);
+      expect(challenges).toEqual([]);
+      expect(await loginCount(waitingId)).toBe(0);
+      expect(await accountLoginCount(staff.account)).toBe(0);
+      expect(tokenClaims((await authToken(page)) as string).hardwareKeyUser).toBe(staff.account);
+    });
+
     // the same account keys, but the helper holds a key of the account that an admin revoked: the login challenge still
     // answers HardwareKeyApprovalPending (for the waiting key), and the keys of the account list the plugged-in YubiKey
     // as revoked. /hardware-key/add would refuse it as registered, so the wrong-key screen names no link to it

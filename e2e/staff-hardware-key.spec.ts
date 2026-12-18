@@ -43,6 +43,9 @@ interface Scenario {
   // the API's approval switch is on, and the own keys (GET auth/hardwareKey) list an approved WebAuthn credential and
   // one that waits for an admin (the status names the WebAuthn path of the approved one)
   credentialWaits?: boolean;
+  // code of refused WebAuthn login options (status 403), e.g. HardwareKeyNotRegistered: no WebAuthn credential of the
+  // account counts or waits
+  webAuthnOptionsCode?: string;
   approveCode?: string; // code of a refused approval
   statusRead?: number; // HTTP status of a refused status read (GET auth/hardwareKey/status)
 }
@@ -242,6 +245,10 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
       return fulfillJson(route, { key: staffKeys.Active[0], accessToken: provenAdminToken(12 * 3600) });
     }
     if (method === 'POST' && path === '/v1/auth/hardwareKey/webAuthn/challenge') {
+      if (scenario.webAuthnOptionsCode) {
+        const body = { statusCode: 403, message: 'synthetic', code: scenario.webAuthnOptionsCode };
+        return fulfillJson(route, body, 403);
+      }
       return fulfillJson(route, {
         challenge: 'CgsM',
         rpId: 'localhost',
@@ -255,6 +262,19 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
       return fulfillJson(route, [
         { ...credential, id: 21, fingerprint: 'SHA256:syntheticApprovedCredential', approved: true },
         { ...credential, id: 22, fingerprint: 'SHA256:syntheticWaitingCredential', approved: false },
+      ]);
+    }
+    // status Approval: the YubiKey of the helper is the account's own key, active and not approved yet
+    if (method === 'GET' && path === '/v1/auth/hardwareKey' && scenario.approvalWaiting) {
+      return fulfillJson(route, [
+        {
+          id: 23,
+          status: 'Active',
+          path: 'Piv',
+          fingerprint: FINGERPRINT,
+          created: '2026-12-06T09:20:00.000Z',
+          approved: false,
+        },
       ]);
     }
     if (method === 'GET' && path === '/v1/hardwareKey') {
@@ -642,6 +662,28 @@ test.describe('Staff hardware-key gate', () => {
     await expect(page.getByText('Danach bist du sofort angemeldet.', { exact: false })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toBeVisible();
     await shot(page, 'hardware-key-34-register-approval-required.png');
+  });
+
+  // the same while the account already has a key (on the helper path) and adds its YubiKey for this browser: the
+  // registration screen says that the YubiKey is added to the account and waits for an admin, instead of a sign-in
+  // right after
+  test('35 the account has a key: the registration in the browser while the approval of an admin is required', async ({
+    page,
+  }) => {
+    await openGate(
+      page,
+      { helper: 'down', registerWaitsForApproval: true, webAuthnOptionsCode: 'HardwareKeyNotRegistered' },
+      'Deinen YubiKey hinzufügen',
+    );
+    await expect(
+      page.getByText(
+        'Dein YubiKey ist für diesen Browser noch nicht hinzugefügt. Stecke deinen YubiKey ein, drücke die Schaltfläche und berühre den YubiKey, wenn er blinkt. Er wird deinem Konto hinzugefügt und öffnet den Mitarbeiterbereich erst, wenn ein DFX-Administrator ihn freigegeben hat.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText('Danach bist du sofort angemeldet.', { exact: false })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toBeVisible();
+    await shot(page, 'hardware-key-35-register-approval-required-further-key.png');
   });
 
   test('13 the proof runs out soon: the touch returns over the open screen', async ({ page }) => {
