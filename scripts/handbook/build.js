@@ -18,6 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const { sortStrings, listPngFiles, parseBadges, resolveGroupKeys } = require('./groups');
+const { rewriteDocLink } = require('./doc-links');
 
 // --- Floor guards (today's counts minus a small buffer; never exact) ---
 const MIN_SCREENSHOTS = 170;
@@ -116,8 +117,24 @@ function createHeadingRenderer() {
 }
 
 // Renderer is created per call so heading-id counters never leak across documents.
-function markedParse(md) {
-  return markedParseImpl(md, { renderer: createHeadingRenderer() });
+// linkContext ({ fromSrc, fromOutDir, docOutBySrc }) points links between markdown
+// documents to their rendered pages, relative to the HTML file that shows them
+// (doc-links.js); every other link is left as written.
+function markedParse(md, linkContext) {
+  const renderer = createHeadingRenderer();
+  if (linkContext) {
+    const defaultLink = renderer.link;
+    renderer.link = function (token) {
+      const href = rewriteDocLink(
+        token.href,
+        linkContext.fromSrc,
+        linkContext.fromOutDir,
+        linkContext.docOutBySrc,
+      );
+      return defaultLink.call(this, { ...token, href });
+    };
+  }
+  return markedParseImpl(md, { renderer });
 }
 
 function escapeHtml(str) {
@@ -534,6 +551,7 @@ function main() {
         '.git, _handbook-deps, build, dist, coverage, e2e, docs/handbook, dot-dirs).',
     );
   }
+  const docOutBySrc = new Map(docSpecs.map((d) => [d.src, d.out]));
   const renderedDocs = [];
   for (const d of docSpecs) {
     const src = path.join(repoRoot, d.src);
@@ -541,7 +559,13 @@ function main() {
       fail(`handbook: missing markdown source ${d.src}`);
     }
     const md = fs.readFileSync(src, 'utf8');
-    const body = markedParse(md);
+    // The full page lives at d.out; the preview in index.html at the handbook root.
+    const body = markedParse(md, {
+      fromSrc: d.src,
+      fromOutDir: path.posix.dirname(d.out),
+      docOutBySrc,
+    });
+    const previewBody = markedParse(md, { fromSrc: d.src, fromOutDir: '', docOutBySrc });
     const page =
       '<!DOCTYPE html>\n<html lang="de">\n<head>\n<meta charset="utf-8">\n' +
       `<meta name="viewport" content="width=device-width, initial-scale=1">\n` +
@@ -556,7 +580,7 @@ function main() {
     const dest = path.join(outDir, d.out);
     ensureDir(path.dirname(dest));
     fs.writeFileSync(dest, page, 'utf8');
-    renderedDocs.push({ ...d, body });
+    renderedDocs.push({ ...d, body: previewBody });
     artifacts.push({
       category: 'doc',
       outputPath: d.out,
