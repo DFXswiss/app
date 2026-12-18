@@ -30,6 +30,7 @@ import {
   sendWalletLoginMetric,
 } from '../../../util/wallet-login/wallet-login-metrics';
 import { WALLET_PHASES, WalletLoginPhase, walletLoginDeadlines } from '../../../util/wallet-login/wallet-login-phase';
+import { walletTimeoutText } from '../../../util/wallet-login/wallet-login-timeout-text';
 import { ConnectError, ConnectProps } from '../connect-shared';
 import { InstallHint } from '../install-hint';
 
@@ -74,15 +75,9 @@ const PHASE_TEXT: Record<WalletLoginPhase, string> = {
  * A rejection in the wallet shows nothing: the screen goes back to the wallet selection, as a cancel does.
  */
 export function errorText(error: WalletLoginError): string | undefined {
-  const isWalletPhase = WALLET_PHASES.includes(error.phase);
-
   switch (error.kind) {
     case WalletLoginErrorKind.TIMEOUT:
-      if (error.phase === WalletLoginPhase.DISCOVERY)
-        return 'No wallet answered. Check that your wallet extension is on.';
-      if (isWalletPhase)
-        return '{{wallet}} did not answer in time. Open {{wallet}}, check that it is unlocked, then try again.';
-      return 'DFX did not answer in time. Please try again.';
+      return walletTimeoutText(error.phase);
 
     case WalletLoginErrorKind.OFFLINE:
       return 'You are offline. Check your internet connection and try again.';
