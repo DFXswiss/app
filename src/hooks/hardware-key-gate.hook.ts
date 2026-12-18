@@ -612,9 +612,10 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         )
           return;
         // a re-check of the waiting screen for the YubiKey whose signed sign-in waits for an admin: no new challenge
-        // and no signature while the API lists that key of the account as not approved yet
+        // and no signature while the API's approval switch is on and lists that key of the account as not approved yet
         if (
           quiet &&
+          status.approvalRequired &&
           stepRef.current === 'approval-pending' &&
           helper.fingerprint &&
           helper.fingerprint === waitingFingerprint.current

@@ -2196,7 +2196,13 @@ describe('HardwareKeyGate', () => {
     // An approved PIV key of the account counts (status Login), the helper holds a further PIV key that waits: the
     // re-checks of the waiting screen do not sign with that YubiKey again until the API reports it approved.
     describe('re-checks of the wait after a signed sign-in of a waiting helper YubiKey', () => {
-      const ownKey = (approved: boolean) => ({ id: 5, status: 'Active', path: 'Piv', fingerprint: FINGERPRINT, approved });
+      const ownKey = (approved: boolean) => ({
+        id: 5,
+        status: 'Active',
+        path: 'Piv',
+        fingerprint: FINGERPRINT,
+        approved,
+      });
 
       async function signedOnceAndWaiting(): Promise<void> {
         jest.useFakeTimers();
@@ -2283,6 +2289,18 @@ describe('HardwareKeyGate', () => {
         await waitFor(() => expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2));
         expect(mockApi.getOwnKeys).not.toHaveBeenCalled();
         expect(await heading(WAITS)).toBeInTheDocument();
+      });
+
+      it('signs again by itself once the API no longer requires the approval', async () => {
+        await signedOnceAndWaiting();
+        mockApi.getStatus.mockResolvedValue(status({ approvalRequired: false }));
+        mockApi.verifyLogin.mockReset();
+        mockApi.verifyLogin.mockResolvedValue({ accessToken: provenToken() });
+
+        await poll();
+        expect(await tool()).toBeInTheDocument();
+        expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2);
+        expect(mockApi.getOwnKeys).not.toHaveBeenCalled();
       });
     });
 
