@@ -331,6 +331,44 @@ case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds 
 for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
 the harness" in `docs/test-architecture.md`).
 
+### The Waystone acceptance on DEV (opt-in only)
+
+`specs/waystone-dev-acceptance.spec.ts` accepts the Waystone network of the passkey wallet with two real wallets on the
+official public test network of waystone.info.
+
+It runs against the deployed app on `https://dev-app.dfx.swiss`, with wallet-api of DEV in the shared mode
+(DFXswiss/wallet-api#224) and the stable Waystone wallet of `@dfx.swiss/wallet` (DFXswiss/packages#387). The harness
+cannot run it: its DEV relying party talks to the harness's own regtest chain, which is no Waystone node and has no
+operator reserve for the welcome grant.
+
+Because it reaches a public service, it belongs to no default run and to no CI job:
+
+- `playwright.config.ts` adds its project `waystone-dev` only while `E2E_WAYSTONE_DEV_ACCEPTANCE=1` is set, and the
+  `chromium` project ignores the file.
+- Start it by hand, from a machine with internet access, once the app with the change is deployed to DEV:
+
+  ```
+  cd e2e-stack && E2E_WAYSTONE_DEV_ACCEPTANCE=1 npx playwright test --project waystone-dev
+  ```
+
+What the run does:
+
+1. It creates two fresh passkey wallets, each in its own browser context with its own virtual authenticator.
+2. It waits for each wallet's welcome grant of 10,000 sats on the chain, then reloads both and checks that the address,
+   the balance and the single grant are unchanged.
+3. It checks Receive: the QR code and Copy.
+4. It sends 3000 sats from A to B and 2000 sats from B to A, each with a fee of 1000 sats and confirmed with the
+   wallet's passkey. The confirmed balances end at 8000 and 10000 sats, and the run checks the payments, the received
+   transfers and the explorer links.
+5. It checks the refusal of an address of another network and of an amount above the balance.
+6. It cancels a review and checks that the coins stay reserved for up to 10 minutes.
+
+It stores nothing: no session, key, recovery word or address goes to a file or a log, and both browser contexts are
+closed at the end. The target is fixed to the DEV host, so no variable can point it at STG or PRD.
+
+Until the deployment it is unexecuted. Only a green run counts as the acceptance; a skipped or absent run proves
+nothing.
+
 ## Frontend widget service
 
 The harness also builds a separate `frontend-widget` image: an isolated build of the widget/web-component entry point (`src/index-widget.tsx`, custom element `<dfx-services>`), which the normal frontend image does not exercise. It is reachable only on the internal Docker `sandbox` network at `http://frontend-widget` (default; overridable via `E2E_WIDGET_URL`). Like `frontend`, it publishes no host port.

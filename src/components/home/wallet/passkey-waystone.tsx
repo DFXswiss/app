@@ -70,8 +70,13 @@ export const WAYSTONE_NOTES = [
 /** How often the account is read while the page is visible. */
 export const WAYSTONE_POLL_MS = 5_000;
 
-/** The user closed the review: the package signs nothing. */
-export const WAYSTONE_REVIEW_CANCELLED = 'The payment was not confirmed. Nothing was sent.';
+/**
+ * The user closed the review, or the confirmation ended without one: the package signs nothing. wallet-api keeps the
+ * coins of the prepared payment reserved until the prepare expires (PREPARE_TTL_SECONDS, 600 s in
+ * DFXswiss/wallet-api#224); neither the package nor wallet-api releases them earlier, so the text says how long.
+ */
+export const WAYSTONE_REVIEW_CANCELLED =
+  'The payment was not confirmed. Nothing was sent. Its coins stay reserved for up to 10 minutes.';
 
 /**
  * The wallet's gate read the payment confirmation as off, but the Waystone wallet needed one: the setting changed since
@@ -89,7 +94,9 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-live-destination-invalid': 'This is no Waystone address (bcrt1z…).',
   'waystone-live-amount-invalid': 'The amount must be a whole number of at least 1000 sats.',
   'waystone-live-insufficient-funds': 'The balance is too low for this amount and the fee.',
-  'waystone-live-utxo-locked': 'Coins of this wallet are held by another payment. Please try again shortly.',
+  // The coins a prepared payment needs stay reserved until the prepare expires (600 s, DFXswiss/wallet-api#224).
+  'waystone-live-utxo-locked':
+    'Coins of this wallet are reserved for a prepared payment for up to 10 minutes. Nothing was sent. Please try again later.',
   'waystone-live-prepare-expired': 'The prepared payment expired. Nothing was sent. Please check it again.',
   'waystone-live-prepare-used': 'This payment was already sent once. Nothing was sent again.',
   'waystone-live-submit-refused': 'The DFX server refused the signed payment. Nothing was sent.',
@@ -605,7 +612,7 @@ export function PasskeyWaystoneChoice({
         type="button"
         aria-pressed={active}
         data-testid="waystone-choice-waystone"
-        className={`${chip} border border-dfxGray-500 bg-white text-dfxBlue-800`}
+        className={`${chip} border border-dfxGray-500 bg-white text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800`}
         onClick={() => setActive(true)}
       >
         {translate('screens/home', WAYSTONE_TITLE)}

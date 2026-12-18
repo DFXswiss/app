@@ -890,7 +890,11 @@ Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
   getippt, eingefügt oder gescannt, dann den Betrag. Das Paket prüft die vorbereitete Zahlung, die Wallet zeigt sie
   mit Betrag, Netzwerkgebühr, Summe, Wechselgeld und Transaktions-ID, und **Confirm and send** bestätigt sie mit der
   gewohnten Zahlungsbestätigung (Passkey, beim E-Mail-Konto das Passwort) für `BitcoinRegtest`, bevor etwas signiert
-  wird. Die Ausnahme für Wegwerf-Schlüssel gilt hier nicht.
+  wird. Die Ausnahme für Wegwerf-Schlüssel gilt hier nicht. Wird die Prüfung abgebrochen oder nicht bestätigt, wird
+  nichts gesendet; die Coins der vorbereiteten Zahlung bleiben bei wallet-api aber bis zu 10 Minuten reserviert (so
+  lange gilt eine Vorbereitung), und die Wallet sagt das.
+- **Abnahme:** `e2e-stack/specs/waystone-dev-acceptance.spec.ts` prüft das alles mit zwei echten Wallets auf DEV, nur
+  auf ausdrücklichen Aufruf (siehe `e2e-stack/README.md`, „The Waystone acceptance on DEV“).
 - **Von den normalen Seiten aus:** Auf **Receive** und **Send** der Wallet steht neben Bitcoin **Waystone**, sobald
   Waystone für diese Sitzung im gemeinsamen Modus geprüft ist, und nur mit Internet. Hat die Startseite das noch nicht
   getan (die Seite direkt geöffnet oder neu geladen), prüft die Seite es selbst. Es öffnet dasselbe Waystone-Fenster auf

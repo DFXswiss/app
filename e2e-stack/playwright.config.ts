@@ -61,9 +61,25 @@ export default defineConfig({
       dependencies: ['setup'],
       // route-coverage.spec.ts and the unit tests of the harness's own fixtures (*.unit.spec.ts)
       // belong to the project below, not to chromium, so the default run (which selects every
-      // project) does not attempt them twice.
-      testIgnore: /route-coverage\.spec\.ts|\.unit\.spec\.ts/,
+      // project) does not attempt them twice. waystone-dev-acceptance.spec.ts runs against the
+      // public DEV service and belongs to no default run (the opt-in project below).
+      testIgnore: /route-coverage\.spec\.ts|\.unit\.spec\.ts|waystone-dev-acceptance\.spec\.ts/,
     },
+    // The Waystone acceptance with two real wallets on DEV (specs/waystone-dev-acceptance.spec.ts): it reaches the
+    // public DEV service, so it exists only on explicit opt-in and never in a default run or a CI job:
+    //   E2E_WAYSTONE_DEV_ACCEPTANCE=1 npx playwright test --project waystone-dev
+    ...(process.env.E2E_WAYSTONE_DEV_ACCEPTANCE === '1'
+      ? [
+          {
+            name: 'waystone-dev',
+            testMatch: /waystone-dev-acceptance\.spec\.ts/,
+            use: { ...devices['Desktop Chrome'], baseURL: 'https://dev-app.dfx.swiss' },
+            // One run of two wallets on the public chain: no retry, no parallel worker, generous waits for blocks.
+            retries: 0,
+            timeout: 30 * 60_000,
+          },
+        ]
+      : []),
     {
       name: 'coverage-gate',
       // Depends on chromium because the gate is no longer purely static: it also reads back which
