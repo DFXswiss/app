@@ -279,7 +279,7 @@ test.describe('the chosen wallet after a reload', () => {
   // A sell-ready account (KYC 50 with a bank account) whose address Rabby holds; MetaMask holds the same address or
   // another one. Signs in with Rabby out of the two announced wallets, reloads the page, opens the sell form and clicks
   // "Complete transaction in your wallet", which asks the wallet the session's choice now names. Returns the methods
-  // each wallet was asked after the reload, read live. Wallet indices of this file: 8600000+ (see wallet-connect.spec.ts).
+  // each wallet was asked after the reload, read live. See the wallet indices in the file header.
   async function sellAfterReload(
     page: Page,
     tag: string,
