@@ -2765,9 +2765,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     `Revoked` with SQL inside the page's route of `PUT hardwareKey/:id/approve`, right before the request goes on, so
     the API's re-read of the proof in the decision (`assertProven`) refuses it with `HardwareKeyProofRequired` while its
     allowlist (refreshed every 30 seconds) still names the key. Should a refresh fall into that gap, the API refuses the
-    token before the decision; the harness then sets the key `Active` again, waits past the API's lookup interval and
-    sends the approval again, at most three times, and the page only receives the last answer. The page shows its text
-    to confirm the sign-in again, and nothing is approved (no `approvedAt`, no `Approved` event);
+    token before the decision with 401 and drops the key from its allowlist; it looks a missing key up again only on a
+    request with that token, at most once per 5 seconds. Only on a 401 does the harness retry: it sets the key `Active`
+    again, waits 6 seconds, sends one `GET auth/hardwareKey/status` with the admin's token to the same API (`api`),
+    which must answer 200 (its lookup re-admits the key), then sets the key `Revoked` and sends the approval again, at
+    most three attempts in all; the page only receives the last answer. Every earlier answer must be a 401, every
+    re-admission a 200, and the last answer 403 `HardwareKeyProofRequired`. The page shows its text to confirm the
+    sign-in again, and nothing is approved (no `approvedAt`, no `Approved` event);
   - the admin page (on `api`) approves a waiting browser (WebAuthn) key: the dialog asks for the confirmation of the
     registration in the browser (no ssh-keygen code), `approvedBy` = the admin's account, the row names "by #<account>";
   - without the helper, an account whose only key is revoked (status `nextStep: Register`, `paths: []`): the
@@ -2796,7 +2800,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   - mixed keys: a waiting helper key next to an approved WebAuthn key (status `paths: ['WebAuthn']`) waits instead of the
     wrong-key screen, without a signature; with the same keys, a helper YubiKey that is no key of the account (the login
     challenge still answers `HardwareKeyApprovalPending`) gets the wrong-key screen with the link to
-    `/hardware-key/add`, without the wait and without a signature; a new browser credential next to an approved helper key is registered once,
+    `/hardware-key/add`, without the wait and without a signature; with the same keys, a revoked helper key of the
+    account (the login challenge still answers `HardwareKeyApprovalPending`) gets the wrong-key screen without that
+    link, without the wait and without a signature, and stays `Revoked`; a new browser credential next to an approved helper key is registered once,
     then the page waits, also after its own re-check, and never offers that registration again;
   - on `api` (switch off): a key without approval signs in at once.
 

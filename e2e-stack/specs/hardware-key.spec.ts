@@ -72,7 +72,8 @@
  * neither that it counts nor that it waits when the status read after the helper registration fails, the wait after a
  * signed sign-in of that new YubiKey ends by itself with its approval (sign-in) and with its revocation (wrong-key
  * screen), and with mixed keys the path in use decides: a waiting helper key next to an approved WebAuthn key waits
- * instead of the wrong-key screen while a YubiKey that is no key of that account gets the wrong-key screen, and a new
+ * instead of the wrong-key screen while a YubiKey that is no key of that account gets the wrong-key screen with the
+ * page for a further key and a revoked helper key of that account gets it without that page, and a new
  * browser credential next to an approved helper key waits and is not offered for a second registration; without the
  * helper, an account whose only key is revoked is offered the registration at once (no connection problem) and its new
  * YubiKey waits; with the switch off, a key without approval signs in at once. No case skips. See
@@ -2040,8 +2041,12 @@ test.describe('Staff hardware-key login', () => {
     // (assertProven); its allowlist of proven keys still names that key until its next refresh (every 30 seconds). The
     // harness revokes the admin's key with SQL inside the route of the approval, right before the request goes on, so the
     // decision refuses it with HardwareKeyProofRequired. Should a refresh of the allowlist fall into that gap, the API
-    // refuses the token itself before the decision: the harness restores the key, waits past the API's lookup interval
-    // (5 seconds) and sends the approval again, so the page only ever sees the answer of the decision.
+    // refuses the token itself before the decision (401) and drops the key from the allowlist; restoring the key alone
+    // re-admits nothing, the API looks a missing key up again only on a request with that token, at most once per 5
+    // seconds. So on a 401, and only on a 401, the harness restores the key, waits past those 5 seconds, sends one status
+    // request with the admin's token to the same API (it must succeed: its lookup re-admits the key), and then revokes
+    // the key and sends the approval again, at most three times. The page only ever sees the last answer, which must be
+    // the refusal of the decision; every earlier one must have been a 401.
     test('the admin page asks to confirm the sign-in again when the proof of the admin no longer counts at the decision', async ({
       page,
     }) => {
@@ -2057,6 +2062,8 @@ test.describe('Staff hardware-key login', () => {
       await expect(row.getByText('Not approved yet')).toBeVisible({ timeout: 15000 });
 
       const answers: { status: number; code?: string }[] = [];
+      // the answers of the status request that re-admits the admin's key after each 401
+      const readmissions: number[] = [];
       await page.route(
         `**/v1/hardwareKey/${keyId}/approve`,
         async (route) => {
@@ -2065,9 +2072,14 @@ test.describe('Staff hardware-key login', () => {
             const answer = await route.fetch();
             const { code } = (await answer.json().catch(() => ({}))) as { code?: string };
             answers.push({ status: answer.status(), code });
-            if (code === 'HardwareKeyProofRequired' || attempt === 3) return route.fulfill({ response: answer });
+            if (answer.status() !== 401 || attempt === 3) return route.fulfill({ response: answer });
             await queryRows(`UPDATE hardware_key SET status = 'Active' WHERE id = $1`, [admin.keyId]);
             await new Promise((resolve) => setTimeout(resolve, 6000));
+            // the same API that refused the token: its lookup of the missing key re-admits it
+            const status = await page.request.get(new URL('/v1/auth/hardwareKey/status', route.request().url()).href, {
+              headers: { Authorization: `Bearer ${admin.jwt}` },
+            });
+            readmissions.push(status.status());
           }
         },
         { times: 1 },
@@ -2083,6 +2095,9 @@ test.describe('Staff hardware-key login', () => {
         { timeout: 30000 },
       );
       expect(answers[answers.length - 1]).toEqual({ status: 403, code: 'HardwareKeyProofRequired' });
+      // a retry only ever followed a 401, and each re-admission succeeded
+      expect(answers.slice(0, -1).map(({ status }) => status)).toEqual(answers.slice(0, -1).map(() => 401));
+      expect(readmissions).toEqual(answers.slice(0, -1).map(() => 200));
       // nothing decided: no approval, no Approved event
       expect((await approvalOf(keyId))?.approvedAt).toBeNull();
       expect(await keyStatus(keyId)).toBe('Active');
@@ -2479,6 +2494,42 @@ test.describe('Staff hardware-key login', () => {
       await expect(link).toHaveAttribute('href', '/hardware-key/add');
       await expect(page.getByRole('heading', { name: WAITS })).toHaveCount(0);
       expect(signed).toEqual([]);
+      expect(await loginCount(waitingId)).toBe(0);
+      expect(await accountLoginCount(staff.account)).toBe(0);
+    });
+
+    // the same account keys, but the helper holds a key of the account that an admin revoked: the login challenge still
+    // answers HardwareKeyApprovalPending (for the waiting key), and the keys of the account list the plugged-in YubiKey
+    // as revoked. /hardware-key/add would refuse it as registered, so the wrong-key screen names no link to it
+    test('with the switch on, a revoked helper key of the account gets the wrong-key screen without the page for a further key, also while a helper key of the account waits', async ({
+      page,
+    }) => {
+      const staff = await loginStaff(9425);
+      await plantWebAuthnKey(staff.account, new FakeYubiKey());
+      const waiting = createFakeHardwareKey();
+      const waitingId = await plantHardwareKey(staff.account, waiting, 'Active', false);
+      const revoked = createFakeHardwareKey();
+      const revokedId = await plantHardwareKey(staff.account, revoked, 'Revoked');
+      const signed = await serveFakeHelper(page, revoked);
+      await useApprovalApi(page);
+      expect(await approvalStatus(staff.jwt)).toEqual(
+        expect.objectContaining({ approvalRequired: true, nextStep: 'Login', paths: ['WebAuthn'] }),
+      );
+      const challenge = page.waitForResponse(
+        (r) => new URL(r.url()).pathname.endsWith('/auth/hardwareKey/challenge') && r.request().method() === 'POST',
+      );
+
+      await gotoWithSession(page, '/hardware-key', staff.jwt);
+
+      const answer = await challenge;
+      expect(answer.status()).toBe(403);
+      expect(((await answer.json()) as { code?: string }).code).toBe('HardwareKeyApprovalPending');
+      await expect(page.getByRole('heading', { name: WRONG_KEY_HEADING })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('link', { name: 'Add a further YubiKey' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: WAITS })).toHaveCount(0);
+      expect(signed).toEqual([]);
+      expect(await keyStatus(revokedId)).toBe('Revoked');
+      expect(await loginCount(revokedId)).toBe(0);
       expect(await loginCount(waitingId)).toBe(0);
       expect(await accountLoginCount(staff.account)).toBe(0);
     });

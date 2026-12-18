@@ -23,6 +23,7 @@ import {
   isWebAuthnSupported,
 } from 'src/util/hardware-key-webauthn';
 import {
+  HardwareKey,
   HardwareKeyErrorCode,
   HardwareKeyNextStep,
   HardwareKeyPath,
@@ -605,14 +606,13 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         webAuthnUnavailable.current = false;
         update({ mode: 'helper', helperOutdated: false });
         if (!helper.keyPresent) return update({ step: 'key-missing' });
-        // the keys of the account list the YubiKey with this fingerprint as active and not approved by an admin yet
-        const keyWaits = async (fingerprint: string): Promise<boolean> => {
-          const keys = await guard(api.getOwnKeys());
-          return keys.some(
-            (key) =>
-              key.fingerprint === fingerprint && key.status === HardwareKeyState.ACTIVE && key.approved === false,
-          );
-        };
+        // the keys of the account with this fingerprint (any state: active, pending, revoked, rejected)
+        const ownKeysOf = async (fingerprint: string): Promise<HardwareKey[]> =>
+          (await guard(api.getOwnKeys())).filter((key) => key.fingerprint === fingerprint);
+        // one of them is active and not approved by an admin yet
+        const waits = (keys: HardwareKey[]): boolean =>
+          keys.some((key) => key.status === HardwareKeyState.ACTIVE && key.approved === false);
+        const keyWaits = async (fingerprint: string): Promise<boolean> => waits(await ownKeysOf(fingerprint));
         // a re-check of a refused YubiKey signs again only when the helper names another one
         if (
           quiet &&
@@ -654,13 +654,18 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           // in, and the sign-in adds no further key (owner decision 2026-12-12); /hardware-key/add adds it, also with the
           // first factor. While the API's approval switch is on, the status leaves out a helper path whose keys all wait
           // for an admin (for example next to an approved WebAuthn key): the login challenge of that path tells. It names
-          // the path, not the YubiKey in the helper: only a YubiKey the keys of the account list as waiting waits; any
-          // other one (no key of the account) gets the wrong-key screen with the page for a further key. A helper that
-          // names no fingerprint waits.
+          // the path, not the YubiKey in the helper: only a YubiKey the keys of the account list as waiting waits. Any
+          // other one gets the wrong-key screen: with the page for a further key only when it is no key of the account;
+          // a key of the account an admin revoked or rejected gets no link, as on its refusal (that page would refuse it
+          // as registered). A helper that names no fingerprint waits.
           if (!paths.includes(HardwareKeyPath.PIV)) {
             const onPath = status.approvalRequired ? await pathState(guard, () => api.createLoginChallenge()) : 'none';
-            if (onPath === 'waits' && (!helper.fingerprint || (await keyWaits(helper.fingerprint))))
-              return update({ step: 'approval-pending' });
+            if (onPath === 'waits') {
+              if (!helper.fingerprint) return update({ step: 'approval-pending' });
+              const own = await ownKeysOf(helper.fingerprint);
+              if (waits(own)) return update({ step: 'approval-pending' });
+              return otherKey(helper, own.length === 0);
+            }
             if (onPath !== 'counts') return otherKey(helper, true);
           }
 
