@@ -4352,9 +4352,13 @@ describe('the states of a speed-up on the transaction page', () => {
       expect(original).toHaveTextContent('Incoming transaction');
       expect(original).toHaveTextContent(PARENT);
       expect(screen.getByTestId('passkey-tx-original-status')).toHaveTextContent(parentStatus);
+      // No «Sent» on the incoming payment's card: its sender's time is not known, and a confirmed row's `time` is the
+      // block's (the page's «Date»). The child's card, sent by this wallet, has its outbox time.
+      expect(original).not.toHaveTextContent('Sent');
       const replacement = screen.getByTestId('passkey-tx-replacement');
       expect(replacement).toHaveTextContent(SPED_UP_TX);
       expect(replacement).toHaveTextContent(CHILD);
+      expect(replacement).toHaveTextContent('Sent');
       fireEvent.click(within(original).getByRole('button', { name: 'Copy transaction ID' }));
       await settle();
       expect(writeText).toHaveBeenLastCalledWith(PARENT);

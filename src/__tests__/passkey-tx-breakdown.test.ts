@@ -337,14 +337,16 @@ describe("speedUpPair and childPair: the two transactions of a speed-up (wallet-
     });
   });
 
-  it("shows the incoming payment without the sender's fee and the child with its own fee and state", () => {
-    const parent = { ...row({ direction: 'incoming', netAmount: 50_000, fee: undefined }), time: 1_765_000_000 };
+  it("shows the incoming payment without the sender's fee or time and the child with its own fee, state and time", () => {
+    // Unconfirmed: wallet-api's history row has no block time yet.
+    const parent = { ...row({ direction: 'incoming', netAmount: 50_000, fee: undefined }), time: undefined };
     const child = replacement({ txid: 'c'.repeat(64), fee: 300, status: 'broadcast', replacesTxid: null });
     expect(childPair(parent as never, { state: 'pending', child, version: child })).toEqual({
-      original: { txid: ORIGINAL_TXID, status: 'Unconfirmed', sent: 1_765_000_000 },
+      original: { txid: ORIGINAL_TXID, status: 'Unconfirmed', sent: null },
       replacement: { txid: 'c'.repeat(64), fee: 300, status: 'Unconfirmed', sent: at('2026-12-08T10:20:02.000Z') },
     });
-    const confirmed = childPair({ ...parent, confirmed: true, time: undefined } as never, {
+    // Confirmed: its `time` is the block's (the page's «Date»), never shown as the time it was sent.
+    const confirmed = childPair({ ...parent, confirmed: true, height: 412, time: 1_795_860_600 } as never, {
       state: 'confirmed',
       child,
       version: child,

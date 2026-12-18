@@ -58,7 +58,8 @@ export interface CancelTx {
   fee?: number;
   // The status text (a key of screens/home).
   status: string;
-  // Unix seconds of its broadcast (or creation), null when unknown.
+  // Unix seconds of this wallet's broadcast (or creation) of it, from wallet-api's outbox; null when unknown (always for an
+  // incoming payment, whose sender's time is not known).
   sent: number | null;
 }
 
@@ -287,8 +288,10 @@ const CHILD_STATUS: Record<ChildView['state'], string> = {
 };
 
 // The incoming payment (the sender's fee is not this wallet's, so none is shown) and the child that pays for it.
-// The child's card shows its live version (childOf): a faster version of the child that waits or is in a block. A version
-// wallet-api still has to send reads «Being sent» (beingSent), as its own page and its speed-up card call it.
+// The incoming payment's card has no time either: when the sender sent it is not known (a history row's `time` is the
+// block's, which the page's «Date» shows). The child's card shows its live version (childOf): a faster version of the
+// child that waits or is in a block, sent at its outbox time. A version wallet-api still has to send reads «Being sent»
+// (beingSent), as its own page and its speed-up card call it.
 export function childPair(
   parent: PasskeyBitcoinHistoryRow,
   child: ChildView,
@@ -298,7 +301,7 @@ export function childPair(
     original: {
       txid: parent.txid,
       status: parent.confirmed ? OUTGOING_TITLES.confirmed : 'Unconfirmed',
-      sent: typeof parent.time === 'number' ? parent.time : null,
+      sent: null,
     },
     replacement: {
       txid: child.version.txid,

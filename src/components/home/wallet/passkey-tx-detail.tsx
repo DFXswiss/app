@@ -1144,7 +1144,8 @@ function TxFacts({
 
 // Both transactions of a cancelled payment, of a payment with its faster version, or of an incoming payment with the
 // child that pays for it (wallet-api's bitcoinSpeedUp), each labelled, with its full txid to copy, its explorer link, its
-// fee, its status and when it was sent; a cancellation also with the refund it pays back to the wallet. Its labels are
+// fee, its status and when this wallet sent it (wallet-api's outbox time; none for an incoming payment, whose block time
+// is the page's «Date»); a cancellation also with the refund it pays back to the wallet. Its labels are
 // not the fact labels of TxFacts (Status, Date), so the page keeps one status line.
 function CancelTxs({
   pair,

@@ -2107,6 +2107,9 @@ test.describe('Passkey speed up', () => {
     ...sent({ txid: FASTER, status, fee: 423, replacesTxid: TXID, replacementKind: 'speedUp', currentTxid: FASTER }),
     prepareId: 'prep-faster',
     createdAt: '2026-11-28T10:05:00.000Z',
+    // Its own broadcast, after the payment's; none while queued or when the node refused it or it was never sent (its card
+    // then shows its creation time).
+    broadcastAt: ['queued', 'rejected', 'failed'].includes(status) ? null : '2026-11-28T10:05:01.000Z',
     cancellable: false,
     speedUp: { possible: false, reason: 'SpeedUpNotPossible' },
     ...change,
@@ -2472,7 +2475,7 @@ test.describe('Passkey speed up', () => {
       const incoming: DeskHistoryRow = {
         txid: PARENT,
         confirmed: status === 'confirmed',
-        ...(status === 'confirmed' ? { height: 412, time: 1764288600 } : {}),
+        ...(status === 'confirmed' ? { height: 412, time: 1795860600 } : {}),
         netAmount: 60_000,
         direction: 'incoming',
         speedUp: status === 'confirmed' ? { possible: false, reason: 'ParentConfirmed' } : { possible: true },
@@ -2509,7 +2512,7 @@ test.describe('Passkey speed up', () => {
         txid: PARENT,
         confirmed: true,
         height: 412,
-        time: 1764288600,
+        time: 1795860600,
         netAmount: 60_000,
         direction: 'incoming',
         speedUp: { possible: false, reason: 'ParentConfirmed' },
