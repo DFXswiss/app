@@ -197,11 +197,21 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
     setLanguage(lang);
     const code = lang.symbol.toLowerCase();
     i18nLanguage.current = code;
-    // i18next lets the change whose catalog arrives last win, also an older one: the newest language is set again
-    void Promise.resolve(i18n.changeLanguage(code)).then(() => {
-      if (i18nLanguage.current !== code) i18n.changeLanguage(i18nLanguage.current);
-    });
+    changeI18nLanguage(code);
     if (!FeatureFlags.languageFromAccount) storedLanguage.set(lang.symbol);
+  }
+
+  // i18next ends every change when its catalog has arrived or failed, and then sets the language of that change, also
+  // an older one: the change whose catalog comes last wins. So every change this context makes, a correcting one
+  // too, checks when it ends whether i18next now holds a language other than the newest one and sets the newest one
+  // again. Only a change of an older language corrects, and a correction is a change of the newest language, so the
+  // corrections end.
+  function changeI18nLanguage(code: string) {
+    const settled = () => {
+      const newest = i18nLanguage.current;
+      if (newest && code !== newest && i18n.language !== newest) changeI18nLanguage(newest);
+    };
+    void Promise.resolve(i18n.changeLanguage(code)).then(settled, settled);
   }
 
   // Signed in, the choice goes to the DFX account (PUT /v2/user); before sign-in it applies on this page only.
