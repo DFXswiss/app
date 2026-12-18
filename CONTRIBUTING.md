@@ -1826,7 +1826,8 @@ node of the environment with its faucet, or `shared`, the public experimental Wa
 The page links a block explorer only for a txid or block hash of 64 hexadecimal characters, and only where wallet-api
 names one that fits the mode: `http://127.0.0.1:<port>/` in the isolated mode, exactly `https://waystone.info/` (the
 explorer of the experimental Waystone network) in the shared mode, none without a known mode. It renders the faucet
-button only in the isolated mode; the shared mode shows the note that test coins on the shared Waystone network come
+button only in the isolated mode and only where the answer's `faucet.available` is exactly `true` (anything else: no
+button and the general note); the shared mode shows the note that test coins on the shared Waystone network come
 only from the operator, and a missing or unknown mode shows no faucet and a general note. The section is labelled
 "EXPERIMENTAL – no value".
 

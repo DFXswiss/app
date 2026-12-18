@@ -59,6 +59,7 @@ function account(patch: Partial<WaystoneLiveAccount> = {}): WaystoneLiveAccount 
     balanceSats: 150_000,
     utxos: [{ txid: 'aa'.repeat(32), vout: 1, amountSats: 150_000, height: 101, confirmations: 3 }],
     faucet: {
+      available: true,
       remaining: 2,
       nextAt: null,
       requests: [
@@ -104,8 +105,8 @@ function account(patch: Partial<WaystoneLiveAccount> = {}): WaystoneLiveAccount 
     ],
     node: { status: 'ok', height: 103 },
     explorerUrl: EXPLORER,
-    // The mode of the live path (DFXswiss/wallet-api#211; not in the installed types yet): the regtest node of the
-    // environment with its faucet.
+    // The mode of the live path and `faucet.available` (DFXswiss/wallet-api#211; not in the installed types yet): the
+    // regtest node of the environment with its faucet.
     mode: 'isolated',
     ...patch,
   } as WaystoneLiveAccount;
@@ -115,6 +116,14 @@ function account(patch: Partial<WaystoneLiveAccount> = {}): WaystoneLiveAccount 
 function inMode(mode: unknown, explorerUrl: string | null = EXPLORER): WaystoneLiveAccount {
   const { mode: _isolated, ...rest } = account({ explorerUrl }) as WaystoneLiveAccount & { mode?: unknown };
   return (mode === 'missing' ? rest : { ...rest, mode }) as WaystoneLiveAccount;
+}
+
+// The account answer in a mode with `faucet.available` as given (`missing` leaves it out).
+function withFaucet(mode: unknown, available: unknown): WaystoneLiveAccount {
+  const answer = inMode(mode);
+  const { available: _given, ...faucet } = answer.faucet as WaystoneLiveAccount['faucet'] & { available?: unknown };
+  const changed = available === 'missing' ? faucet : { ...faucet, available };
+  return { ...answer, faucet: changed } as WaystoneLiveAccount;
 }
 
 const ok = <T,>(value: T): WaystoneLiveResult<T> => ({ kind: 'ok', value });
@@ -283,6 +292,7 @@ describe('PasskeyWaystoneLive', () => {
               },
             ],
             faucet: {
+              available: true,
               remaining: 0,
               nextAt: '2026-12-18T12:00:00.000Z',
               requests: [
@@ -297,7 +307,7 @@ describe('PasskeyWaystoneLive', () => {
                   createdAt: '',
                 },
               ],
-            },
+            } as WaystoneLiveAccount['faucet'],
           }),
         ),
       );
@@ -790,6 +800,44 @@ describe('PasskeyWaystoneLive', () => {
       expect(current().faucet).not.toHaveBeenCalled();
     });
 
+    it("shows the operator note for DEV's shared answer (available false), and none for a shared answer with true", async () => {
+      for (const available of [false, true]) {
+        mockOpenLive.mockImplementation(() => {
+          const session = liveSession();
+          session.account.mockResolvedValue(ok(withFaucet('shared', available)));
+          sessions.push(session);
+          return session;
+        });
+        const view = await renderLive();
+
+        expect(screen.queryByTestId('waystone-live-faucet')).not.toBeInTheDocument();
+        expect(screen.getByTestId('waystone-live-faucet-operator')).toHaveTextContent(WAYSTONE_LIVE_OPERATOR_COINS);
+        view.unmount();
+      }
+    });
+
+    it.each([
+      ['available false', false],
+      ['no available field', 'missing'],
+      ['available as text', 'true'],
+      ['available as a number', 1],
+      ['available null', null],
+    ])('renders no faucet button in the isolated mode with %s, only the general note', async (_case, available) => {
+      mockOpenLive.mockImplementation(() => {
+        const session = liveSession();
+        session.account.mockResolvedValue(ok(withFaucet('isolated', available)));
+        sessions.push(session);
+        return session;
+      });
+      await renderLive();
+
+      expect(screen.queryByTestId('waystone-live-faucet')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('waystone-live-faucet-remaining')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('waystone-live-faucet-operator')).not.toBeInTheDocument();
+      expect(screen.getByTestId('waystone-live-faucet-none')).toHaveTextContent(WAYSTONE_LIVE_NO_FAUCET);
+      expect(current().faucet).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['an answer without a mode', 'missing'],
       ['an unknown mode', 'local'],
@@ -815,9 +863,14 @@ describe('PasskeyWaystoneLive', () => {
       expect(waystoneLiveMode(inMode('shared'))).toBe('shared');
       expect(waystoneLiveMode(inMode('isolated'))).toBe('isolated');
       expect(waystoneFaucetAvailable(undefined)).toBe(false);
-      expect(waystoneFaucetAvailable(inMode('shared'))).toBe(false);
-      expect(waystoneFaucetAvailable(inMode('missing'))).toBe(false);
-      expect(waystoneFaucetAvailable(inMode('isolated'))).toBe(true);
+      expect(waystoneFaucetAvailable(withFaucet('shared', true))).toBe(false);
+      expect(waystoneFaucetAvailable(withFaucet('missing', true))).toBe(false);
+      expect(waystoneFaucetAvailable(withFaucet('isolated', false))).toBe(false);
+      expect(waystoneFaucetAvailable(withFaucet('isolated', 'missing'))).toBe(false);
+      const faucetAs = (faucet: unknown) => ({ ...inMode('isolated'), faucet }) as WaystoneLiveAccount;
+      expect(waystoneFaucetAvailable(faucetAs(null))).toBe(false);
+      expect(waystoneFaucetAvailable(faucetAs('on'))).toBe(false);
+      expect(waystoneFaucetAvailable(withFaucet('isolated', true))).toBe(true);
     });
 
     it('names the explorer by mode only', () => {

@@ -64,9 +64,18 @@ export function waystoneLiveMode(account: WaystoneLiveAccount | undefined): Ways
   return mode === 'isolated' || mode === 'shared' ? mode : undefined;
 }
 
-/** The faucet is offered only in the isolated mode (fail closed: shared, unknown or missing mode means no faucet). */
+/**
+ * The faucet is offered only in the isolated mode and only where the answer says so (`faucet.available` exactly true,
+ * DFXswiss/wallet-api#211, in both modes); anything else means no faucet (fail closed).
+ */
 export function waystoneFaucetAvailable(account: WaystoneLiveAccount | undefined): boolean {
-  return waystoneLiveMode(account) === 'isolated';
+  const faucet: unknown = account?.faucet;
+  return (
+    waystoneLiveMode(account) === 'isolated' &&
+    typeof faucet === 'object' &&
+    faucet !== null &&
+    (faucet as { available?: unknown }).available === true
+  );
 }
 
 /**
@@ -527,7 +536,7 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
             </p>
           )}
           <h3 className={label}>{t('Faucet')}</h3>
-          {/* No faucet button at all unless the account answer names the isolated mode (fail closed). */}
+          {/* No faucet button at all unless the answer names the isolated mode and offers the faucet (fail closed). */}
           {faucetAvailable && account ? (
             <>
               <button
