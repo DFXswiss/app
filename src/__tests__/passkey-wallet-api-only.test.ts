@@ -178,24 +178,20 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // ReadableStream, because EventSource cannot send the session token in a header. It takes no URL, reaches only that
   // route and hands the wallet only event names and data; until WalletApi of @dfx.swiss/core offers the stream.
   'util/wallet-event-stream': new Set(['openWalletEventStream', 'WalletStreamRefused']),
-  // The module of the Waystone regtest experiment (wallet-api switch waystoneRegtest): it imports the experiment class,
-  // the offline demo and the live wallet of @dfx.swiss/wallet by name, keeps them out of production and hands the
-  // experiment only the two wallet-api calls of the session the screen passes, the live wallet only its five; the demo
-  // makes no request. It calls no service itself (checked below).
-  'util/waystone-experiment': new Set([
+  // The module of the Waystone network of the main wallet (wallet-api switch waystoneRegtest, DEV only): it opens the
+  // wallet's stable Waystone wallet of @dfx.swiss/wallet with only the five wallet-api calls of the session the wallet
+  // passes, keeps it off STG and PRD and never falls back to disposable keys. No offline demo. It calls no service itself
+  // (checked below).
+  'util/waystone-wallet': new Set([
     'WAYSTONE_FEATURE',
-    'waystoneDemoKeyTypes',
-    'waystoneAvailable',
-    'waystoneExperimentAvailable',
-    'waystoneApiAvailable',
-    'runWaystoneExperiment',
-    'waystoneDemoAvailable',
-    'waystoneDemoAssumptions',
-    'runWaystoneDemo',
-    // The live regtest wallet (contract v2): only its five wallet-api calls reach it.
-    'waystoneLiveAvailable',
-    'waystoneLiveApiAvailable',
-    'openWaystoneLiveWallet',
+    'waystoneEnvironmentAllowed',
+    'openWaystoneWallet',
+    'waystoneBalance',
+    'waystoneExplorerLink',
+    'waystoneMode',
+    'waystoneWelcomeGrant',
+    'WAYSTONE_DESTINATION',
+    'WAYSTONE_MIN_SATS',
   ]),
   // The device transport of the hardware wallets (src/hardware/, checked below by HARDWARE_PACKAGES): its signers open
   // the browser's connection to a Ledger, Trezor or BitBox02 and read no wallet data. Only these names, and only the
@@ -1072,14 +1068,12 @@ describe('wallet client rule: the device transport module of the hardware wallet
 });
 
 /**
- * The modules the Waystone adapter (`src/util/waystone-experiment.ts`) may load: the wallet package, whose experiment,
- * demo and live wallet it imports by name, the wallet files that name the page's environment and read wallet-api's switches, and the
- * name of the build's environment. Nothing that reaches a service.
+ * The modules the Waystone adapter (`src/util/waystone-wallet.ts`) may load: the wallet package, the wallet file that
+ * names the page's environment, and the name of the build's environment. Nothing that reaches a service.
  */
 const WAYSTONE_ADAPTER_MODULES = new Set([
   '@dfx.swiss/wallet',
   '../components/home/wallet/passkey-host',
-  '../components/home/wallet/passkey-wallet-features',
   '../config/feature-flags',
 ]);
 
@@ -1114,10 +1108,23 @@ export function waystoneAdapterViolations(file: string, text: string): string[] 
   return [...violations, ...globals];
 }
 
-describe('wallet client rule: the adapter of the Waystone experiment', () => {
-  it('loads only the wallet package, the page environment and the switches, and uses no network global', () => {
-    const file = join(__dirname, '../util/waystone-experiment.ts');
-    expect(waystoneAdapterViolations('waystone-experiment.ts', readFileSync(file, 'utf8'))).toEqual([]);
+describe('wallet client rule: the adapter of the Waystone network', () => {
+  it('loads only the wallet package and the environment, and uses no network global', () => {
+    const file = join(__dirname, '../util/waystone-wallet.ts');
+    expect(waystoneAdapterViolations('waystone-wallet.ts', readFileSync(file, 'utf8'))).toEqual([]);
+  });
+
+  // Owner decision of 2026-12-18: no offline signing demo and no disposable keys in the app.
+  it('neither loads the offline demo nor the disposable-key wallet of the package anywhere in the app', () => {
+    const srcDir = join(__dirname, '..');
+    const users = (readdirSync(srcDir, { recursive: true }) as string[])
+      .filter((name) => SOURCE_FILE.test(name) && !name.includes('__tests__'))
+      .filter((name) =>
+        /\b(runWaystoneOfflineDemo|WAYSTONE_DEMO_ASSUMPTIONS|WaystoneLiveWallet|WaystoneRegtestExperiment)\b/.test(
+          readFileSync(join(srcDir, name), 'utf8'),
+        ),
+      );
+    expect(users).toEqual([]);
   });
 
   it.each([
@@ -1143,7 +1150,7 @@ describe('wallet client rule: the adapter of the Waystone experiment', () => {
   });
 
   // Dependency boundary (DFXswiss/packages#376): the P2MR logic lives in @dfx.swiss/waystone, which only
-  // @dfx.swiss/wallet uses; the app reads the experiment and the demo from the wallet package alone.
+  // @dfx.swiss/wallet uses; the app reads Waystone from the wallet package alone.
   it('reports the Waystone package itself, which the app reaches only through @dfx.swiss/wallet', () => {
     expect(waystoneAdapterViolations('a.ts', "import * as waystone from '@dfx.swiss/waystone';")).toEqual([
       "a.ts:1: imports '@dfx.swiss/waystone', which the Waystone adapter may not load",

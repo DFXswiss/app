@@ -67,10 +67,6 @@ jest.mock('../components/hardware-key/hardware-key-gate', () => ({
 jest.mock('../components/realunit/workspace', () => ({
   RealunitWorkspace: ({ children }: PropsWithChildren) => children,
 }));
-// The loader of /wallet/waystone; its own decision (wallet-api's switch, the package, production) is tested in
-// waystone-experiment.test.ts.
-const mockWaystoneRoute = jest.fn();
-jest.mock('../util/waystone-experiment', () => ({ waystoneRoute: () => mockWaystoneRoute() }));
 jest.mock('../components/root-route', () => ({ __esModule: true, default: () => <div>root route</div> }));
 jest.mock('../screens/home.screen', () => ({ __esModule: true, default: () => null }));
 jest.mock('../screens/error.screen', () => ({ __esModule: true, default: () => null }));
@@ -190,11 +186,9 @@ describe('App routes', () => {
   });
 
   it('declares exactly the passkey wallet routes that getMode treats as the wallet', () => {
-    // /wallet/hardware is a screen of its own behind the switch hardwareWallets, /wallet/waystone one behind wallet-api's
-    // switch waystoneRegtest (both tested below), not desk pages.
+    // /wallet/hardware is a screen of its own behind the switch hardwareWallets (tested below), not a desk page.
     const declared = collectPaths(Routes as RouteObject[]).filter(
-      (path) =>
-        (path === 'wallet' || path.startsWith('wallet/')) && path !== 'wallet/hardware' && path !== 'wallet/waystone',
+      (path) => (path === 'wallet' || path.startsWith('wallet/')) && path !== 'wallet/hardware',
     );
     const wallet = findRoute(Routes as RouteObject[], 'wallet');
 
@@ -262,38 +256,11 @@ describe('App routes', () => {
     });
   });
 
-  // /wallet/waystone: the Waystone experiment, behind wallet-api's switch waystoneRegtest (no switch of this app).
-  describe('Waystone experiment route (wallet-api switch waystoneRegtest)', () => {
-    function loadWaystone(): unknown {
-      const loader = findRoute(Routes as RouteObject[], 'wallet/waystone').loader as () => unknown;
-      return loader();
-    }
-
-    beforeEach(() => mockWaystoneRoute.mockReset());
-
-    it('opens the Waystone screen, not the wallet desk, with a loading view while its loader runs', () => {
-      const waystone = findRoute(Routes as RouteObject[], 'wallet/waystone');
-      const wallet = findRoute(Routes as RouteObject[], 'wallet');
-
-      expect((waystone.element as JSX.Element).type).not.toBe((wallet.element as JSX.Element).type);
-      expect(lazyScreenLoads.map(({ path }) => path)).toContain('screens/waystone-experiment.screen');
-      render(<>{waystone.hydrateFallbackElement}</>);
-      expect(screen.getByText('loading')).toBeInTheDocument();
-    });
-
-    it('lets the route through when the adapter does', async () => {
-      mockWaystoneRoute.mockResolvedValue(null);
-
-      await expect(loadWaystone()).resolves.toBeNull();
-      expect(mockWaystoneRoute).toHaveBeenCalledTimes(1);
-    });
-
-    it('answers 404 like an unknown path when the adapter refuses', async () => {
-      const notFound = new Response('Not Found', { status: 404 });
-      mockWaystoneRoute.mockRejectedValue(notFound);
-
-      await expect(loadWaystone()).rejects.toBe(notFound);
-    });
+  // Waystone is a network of the main wallet (/wallet), no page of its own: the old route /wallet/waystone is gone and
+  // answers like any unknown path.
+  it('declares no route /wallet/waystone and loads no Waystone screen', () => {
+    expect(searchRoute(Routes as RouteObject[], 'wallet/waystone')).toBeUndefined();
+    expect(lazyScreenLoads.map(({ path }) => path)).not.toContain('screens/waystone-experiment.screen');
   });
 
   // /wallet/new (switch walletNewEntry): the direct entry for a new wallet, on the same home screen as /wallet.
@@ -590,7 +557,9 @@ describe('the way back of every route', () => {
 
   it('finds every route of the app (the scan itself works)', () => {
     expect(paths.length).toBeGreaterThan(100);
-    expect(paths).toEqual(expect.arrayContaining(['/buy/info', '/compliance/user/p1/kyc-step/p1', '/realunit/quotes/p1']));
+    expect(paths).toEqual(
+      expect.arrayContaining(['/buy/info', '/compliance/user/p1/kyc-step/p1', '/realunit/quotes/p1']),
+    );
   });
 
   it.each(paths)('opened directly, %s leads back to a parent page of the app', async (path) => {

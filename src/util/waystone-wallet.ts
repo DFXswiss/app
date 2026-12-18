@@ -23,14 +23,14 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 //
 // Whose keys: the wallet's own, stable across navigation and reload, made and kept by @dfx.swiss/wallet behind its
 // protected API; the app never sees a key or a secret. The pinned @dfx.swiss/wallet 1.2.0-beta.1 has no such API: its
-// `WaystoneLiveWallet` makes disposable keys from the CSPRNG for one tab and signs and submits in one call. The app does
+// live wallet class makes disposable keys from the CSPRNG for one tab and signs and submits in one call. The app does
 // not use it, so on this pin `openWaystoneWallet` answers `package` and the wallet shows no Waystone network: there is
 // no fallback to disposable keys. `stableWaystoneWallet` below is the one place the package's stable API is connected
 // once its version is pinned.
 //
-// What the package must provide (the interface `WaystoneWallet` below): the stable address registered at wallet-api
-// (`POST /wallet/waystone/regtest/live/address`, on the first eligible registration wallet-api grants 10,000 test sats
-// once and reports them only as chain state), the account (`GET …/live/account`), a prepared payment that the package
+// What the package must provide (the interface `WaystoneWallet` below, DFXswiss/packages#387): the stable address
+// registered at wallet-api (`POST /wallet/waystone/regtest/live/address` with `stableAddress: true`; for a newly
+// registered wallet wallet-api pays a once-only welcome grant of 10,000 test sats on the chain, DFXswiss/wallet-api#224), the account (`GET …/live/account`), a prepared payment that the package
 // checked and that names its fee before anything is signed (`POST …/live/prepare`), and the confirmation of that
 // payment: the wallet's standard confirmation (passkey or password), the signature on the device and the submission
 // (`POST …/live/submit`).
@@ -52,12 +52,55 @@ const WAYSTONE_CALLS: readonly (keyof WaystoneApi)[] = [
   'waystoneLiveSubmit',
 ];
 
-export type WaystoneAddress = PackageWaystoneLiveAddress;
 export type WaystonePayment = PackageWaystoneLivePayment;
 export type WaystoneUtxo = PackageWaystoneLiveUtxo;
-/** wallet-api's account answer, amounts in sats. */
-export type WaystoneAccount = PackageWaystoneLiveAccount;
 export type WaystoneSent = WaystoneLiveSendResult;
+
+/**
+ * The once-only welcome grant of a newly registered wallet (DFXswiss/wallet-api#224, switch `waystoneWelcomeGrant`): a
+ * real payment of the operator's reserve to the stable address, signed by wallet-api's sync service. The wallet only
+ * shows its state; its coins count only once they are coins of the account (`utxos`).
+ */
+export interface WaystoneWelcomeGrant {
+  status: 'pending' | 'queued' | 'confirmed' | 'failed';
+  amountSats: number;
+  address: string;
+  txid: string | null;
+  height: number | null;
+  confirmations: number | null;
+  reason: string | null;
+}
+
+/** `POST live/address` with `stableAddress: true`: the registered address, and the grant where there is one. */
+export type WaystoneAddress = PackageWaystoneLiveAddress & { welcomeGrant?: WaystoneWelcomeGrant | null };
+
+/** wallet-api's account answer, amounts in sats, with the grant where there is one. */
+export type WaystoneAccount = PackageWaystoneLiveAccount & { welcomeGrant?: WaystoneWelcomeGrant | null };
+
+const GRANT_STATUSES: readonly unknown[] = ['pending', 'queued', 'confirmed', 'failed'];
+
+/** The grant of an answer as the wallet shows it, or undefined for `null`, a missing field or an unknown shape. */
+export function waystoneWelcomeGrant(answer: { welcomeGrant?: unknown } | undefined): WaystoneWelcomeGrant | undefined {
+  const grant = answer?.welcomeGrant;
+  if (typeof grant !== 'object' || grant === null) return undefined;
+  const { status, amountSats } = grant as { status?: unknown; amountSats?: unknown };
+  if (!GRANT_STATUSES.includes(status) || typeof amountSats !== 'number') return undefined;
+  return grant as WaystoneWelcomeGrant;
+}
+
+/**
+ * The balance the wallet shows: the coins of the account as wallet-api reports them from the chain, confirmed and not
+ * yet confirmed apart. Nothing else counts: no grant, payment or other field is added.
+ */
+export function waystoneBalance(account: WaystoneAccount): { confirmedSats: number; unconfirmedSats: number } {
+  let confirmedSats = 0;
+  let unconfirmedSats = 0;
+  for (const utxo of account.utxos) {
+    if (utxo.confirmations > 0) confirmedSats += utxo.amountSats;
+    else unconfirmedSats += utxo.amountSats;
+  }
+  return { confirmedSats, unconfirmedSats };
+}
 
 /** A payment wallet-api prepared and the package checked: what the review shows before anything is signed. */
 export interface WaystonePrepared {
@@ -98,7 +141,10 @@ export type WaystoneResult<T> =
 
 /** The Waystone wallet of one open wallet session. No call throws. */
 export interface WaystoneWallet {
-  /** Registers the wallet's stable address at wallet-api, or answers the one registered before. */
+  /**
+   * Registers the wallet's stable address at wallet-api (`POST live/address` with `stableAddress: true`); called on
+   * every open of the unlocked wallet, wallet-api answers the same address and, for a new wallet, its grant.
+   */
   address(): Promise<WaystoneResult<WaystoneAddress>>;
   account(): Promise<WaystoneResult<WaystoneAccount>>;
   prepare(request: { destination: string; amountSats: number }): Promise<WaystoneResult<WaystonePrepared>>;
@@ -111,7 +157,8 @@ export interface WaystoneWallet {
 /** Why the wallet offers no Waystone network. */
 export type WaystoneUnavailable = 'environment' | 'switch-off' | 'client' | 'package';
 
-export type WaystoneOpen = { kind: 'open'; wallet: WaystoneWallet } | { kind: 'unavailable'; reason: WaystoneUnavailable };
+export type WaystoneOpen =
+  { kind: 'open'; wallet: WaystoneWallet } | { kind: 'unavailable'; reason: WaystoneUnavailable };
 
 /** The wallet environment of this page, as the passkey wallet derives it from the host. */
 function pageEnv(): WalletEnv {
@@ -130,7 +177,9 @@ export function waystoneSwitchOn(config: unknown): boolean {
   const features =
     typeof config === 'object' && config !== null ? (config as { features?: unknown }).features : undefined;
   return (
-    typeof features === 'object' && features !== null && (features as Record<string, unknown>)[WAYSTONE_FEATURE] === true
+    typeof features === 'object' &&
+    features !== null &&
+    (features as Record<string, unknown>)[WAYSTONE_FEATURE] === true
   );
 }
 
@@ -152,7 +201,11 @@ function waystoneCalls(api: unknown): WaystoneApi | undefined {
  * pinned @dfx.swiss/wallet 1.2.0-beta.1 offers only disposable keys, which the wallet must not use, so this answers
  * undefined until the package's stable API is pinned and connected here.
  */
-export function stableWaystoneWallet(_calls: WaystoneApi, _env: WalletEnv, _config: unknown): WaystoneWallet | undefined {
+export function stableWaystoneWallet(
+  _calls: WaystoneApi,
+  _env: WalletEnv,
+  _config: unknown,
+): WaystoneWallet | undefined {
   return undefined;
 }
 

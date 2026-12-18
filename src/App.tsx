@@ -24,7 +24,6 @@ import { WindowContextProvider } from './contexts/window.context';
 import ErrorScreen from './screens/error.screen';
 import HomeScreen from './screens/home.screen';
 import { setupLanguages } from './translations';
-import { waystoneRoute } from './util/waystone-experiment';
 
 type ScreenImport = () => Promise<{ default: ComponentType }>;
 
@@ -150,7 +149,6 @@ const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen
 const HardwareKeyAddScreen = lazyScreen(() => import('./screens/hardware-key-add.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
 const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
-const WaystoneExperimentScreen = lazyScreen(() => import('./screens/waystone-experiment.screen'));
 
 setupLanguages();
 
@@ -248,15 +246,6 @@ export const Routes = [
         path: 'wallet/hardware',
         loader: () => featureRoute('hardwareWallets'),
         element: withSuspense(<HardwareWalletScreen />),
-      },
-      {
-        // The Waystone experiment on Bitcoin regtest (wallet-api's switch waystoneRegtest, no switch of this app). While
-        // the switch is off, wallet-api's config is not loaded, this app version lacks both the experiment and its offline
-        // demo, or the page is production, it answers like an unknown path (util/waystone-experiment.ts).
-        path: 'wallet/waystone',
-        loader: () => waystoneRoute(),
-        hydrateFallbackElement: <SuspenseFallback />,
-        element: withSuspense(<WaystoneExperimentScreen />),
       },
       {
         // Orders of the EUR and CHF balances of the passkey wallet (WALLET_FIAT_BALANCE), a wallet page with its own
@@ -847,35 +836,35 @@ function App({ routerFactory, params }: AppProps) {
   return (
     <LanguageGate fallback={<SuspenseFallback />}>
       <WindowContextProvider>
-      <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
-        <SessionUserProvider>
-          <BalanceContextProvider>
-            <OrderUIContextProvider>
-              <AppHandlingContextProvider
-                isWidget={params != null}
-                service={params?.service}
-                closeCallback={params?.onClose}
-                params={params}
-                router={router}
-              >
-                <SettingsContextProvider>
-                  <WalletContextProvider router={router}>
-                    <DeletedAddressGate router={router}>
-                      {/* React Router 7 wraps every navigation in startTransition by default, which keeps the
+        <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
+          <SessionUserProvider>
+            <BalanceContextProvider>
+              <OrderUIContextProvider>
+                <AppHandlingContextProvider
+                  isWidget={params != null}
+                  service={params?.service}
+                  closeCallback={params?.onClose}
+                  params={params}
+                  router={router}
+                >
+                  <SettingsContextProvider>
+                    <WalletContextProvider router={router}>
+                      <DeletedAddressGate router={router}>
+                        {/* React Router 7 wraps every navigation in startTransition by default, which keeps the
                         previous screen visible while a lazy screen loads instead of showing its spinner;
                         false keeps the behaviour of version 6. */}
-                      <RouterProvider router={router} useTransitions={false} />
-                    </DeletedAddressGate>
-                    {/* The password prompt of an e-mail wallet's payment confirmation, once for every screen that pays
+                        <RouterProvider router={router} useTransitions={false} />
+                      </DeletedAddressGate>
+                      {/* The password prompt of an e-mail wallet's payment confirmation, once for every screen that pays
                       with the open wallet (the wallet and /sell); it shows only while the gate asks. */}
-                    <PasskeyConfirmHost />
-                  </WalletContextProvider>
-                </SettingsContextProvider>
-              </AppHandlingContextProvider>
-            </OrderUIContextProvider>
-          </BalanceContextProvider>
-        </SessionUserProvider>
-      </DfxContextProvider>
+                      <PasskeyConfirmHost />
+                    </WalletContextProvider>
+                  </SettingsContextProvider>
+                </AppHandlingContextProvider>
+              </OrderUIContextProvider>
+            </BalanceContextProvider>
+          </SessionUserProvider>
+        </DfxContextProvider>
       </WindowContextProvider>
     </LanguageGate>
   );

@@ -127,6 +127,7 @@ import {
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
+import PasskeyWaystone from './passkey-waystone';
 import { businessPending, linkDfxAccountAtLogin, type BusinessEntry } from './passkey-business';
 import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
@@ -2033,6 +2034,11 @@ export default function PasskeyDesk({
             startDfx({ action, currency }, 'tile');
           }}
         />
+      )}
+      {/* Waystone, the official public test network of waystone.info (DEV only, wallet-api switch waystoneRegtest):
+          passkey-waystone.tsx shows nothing where util/waystone-wallet.ts opens no Waystone wallet. Online only. */}
+      {online && (
+        <PasskeyWaystone key={open.token} open={open} walletApi={walletApi} busy={busy || submissionPending} />
       )}
       {expanded && !assetListShown && (
         <section id="passkey-wallet-details" className="mt-6">

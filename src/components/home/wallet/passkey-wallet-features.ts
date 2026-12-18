@@ -64,7 +64,7 @@ export function isLoadedWalletFeatureEnabled(name: string): boolean {
 
 /**
  * The config this module loaded (`GET /v1/wallet/config`), for a package call that checks a switch itself (the Waystone
- * offline demo); undefined before it is loaded and after `resetWalletFeatures`.
+ * wallet); undefined before it is loaded and after `resetWalletFeatures`.
  */
 export function loadedWalletConfig(): unknown {
   return loaded;

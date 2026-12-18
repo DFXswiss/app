@@ -3,8 +3,12 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { QrBasic } from '../../payment/qr-code';
 import {
   openWaystoneWallet,
+  WAYSTONE_FEATURE,
+  waystoneBalance,
+  waystoneEnvironmentAllowed,
   waystoneExplorerLink,
   waystoneMode,
+  waystoneWelcomeGrant,
   WAYSTONE_DESTINATION,
   WAYSTONE_MIN_SATS,
   type WaystoneAccount,
@@ -14,12 +18,18 @@ import {
   type WaystonePrepared,
   type WaystoneSent,
   type WaystoneWallet,
+  type WaystoneWelcomeGrant,
 } from '../../../util/waystone-wallet';
 import { ADDRESS_COPIED, TXID_COPIED, useCopyFeedback } from './passkey-copy';
 import type { OpenPasskey } from './passkey-session';
 import PasskeySheet from './passkey-sheet';
-import { CopyStatus, PasskeyRecipientCapture, SEND_RECIPIENT_TEXTS, type RecipientCaptureTexts } from './passkey-transfer';
-import { loadedWalletConfig } from './passkey-wallet-features';
+import {
+  CopyStatus,
+  PasskeyRecipientCapture,
+  SEND_RECIPIENT_TEXTS,
+  type RecipientCaptureTexts,
+} from './passkey-transfer';
+import { loadedWalletConfig, useWalletFeature } from './passkey-wallet-features';
 
 // Waystone as a network of the main wallet (/wallet, owner decision of 2026-12-18): the wallet's own stable Waystone
 // address, its balance and coins as wallet-api reports them from the chain, Receive (QR code, copy, share), Send
@@ -50,7 +60,7 @@ export const WAYSTONE_NOTES = [
 /** How often the account is read while the page is visible. */
 export const WAYSTONE_POLL_MS = 5_000;
 
-export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode | 'wrong-mode', string> = {
+export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-feature-disabled': 'Waystone is switched off. Nothing was sent.',
   'waystone-regtest-unavailable': 'This environment has no Waystone network. Nothing was sent.',
   'waystone-node-unavailable': 'The Waystone network cannot be reached right now. Nothing was sent.',
@@ -69,7 +79,6 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode | 'wrong-mode', strin
   'waystone-request-failed': 'The DFX server did not answer. Please try again in a moment.',
   'confirmation-cancelled': 'The confirmation was cancelled. Nothing was sent.',
   failed: 'Waystone failed. Nothing was sent.',
-  'wrong-mode': 'Waystone is not available in this environment.',
 };
 
 // Refusals no retry can change: Waystone stops, nothing is read or sent any more.
@@ -84,6 +93,15 @@ const PAYMENT_STATUS_TEXT: Record<WaystonePayment['status'], string> = {
   queued: 'Pending',
   confirmed: 'Confirmed',
   rejected: 'Rejected',
+};
+
+// The welcome grant of a new wallet (DFXswiss/wallet-api#224): its state only, never a credit. Its coins count once the
+// account lists them as coins.
+export const GRANT_STATUS_TEXT: Record<WaystoneWelcomeGrant['status'], string> = {
+  pending: '{{sats}} sats are being prepared for this wallet.',
+  queued: '{{sats}} sats were sent and wait for a block.',
+  confirmed: '{{sats}} sats confirmed in block {{height}}.',
+  failed: 'The starting test coins could not be sent.',
 };
 
 export const WAYSTONE_RECIPIENT_TEXTS: RecipientCaptureTexts = {
@@ -289,7 +307,9 @@ function SendSheet({
           <PasskeyRecipientCapture
             contained
             texts={WAYSTONE_RECIPIENT_TEXTS}
-            check={(value) => (WAYSTONE_DESTINATION.test(value) ? undefined : WAYSTONE_ERROR_TEXT['waystone-live-destination-invalid'])}
+            check={(value) =>
+              WAYSTONE_DESTINATION.test(value) ? undefined : WAYSTONE_ERROR_TEXT['waystone-live-destination-invalid']
+            }
             onSelect={(destination) => {
               setNotice(undefined);
               setStage({ step: 'amount', destination });
@@ -326,7 +346,7 @@ function SendSheet({
               }}
             />
             <p className={`mt-1 ${small} text-dfxGray-800`}>
-              {t('Available: {{sats}} sats', { sats: String(balanceSats) })}
+              {t('Confirmed balance: {{sats}} sats', { sats: String(balanceSats) })}
             </p>
             <button type="submit" className={`${button} mt-4`} disabled={busy || amount.trim() === ''}>
               {stage.step === 'preparing' ? t('Checking the payment …') : t('Continue')}
@@ -384,7 +404,11 @@ function SendSheet({
               <span className="sr-only">{t('Transaction ID')}: </span>
               {stage.sent.txid}
             </p>
-            <button type="button" className={`${secondary} mt-3`} onClick={() => void copy(stage.sent.txid, TXID_COPIED)}>
+            <button
+              type="button"
+              className={`${secondary} mt-3`}
+              onClick={() => void copy(stage.sent.txid, TXID_COPIED)}
+            >
               {t('Copy')}
             </button>
             <CopyStatus feedback={feedback} text={t} testId="waystone-sent-copy-status" />
@@ -411,8 +435,15 @@ interface PasskeyWaystoneProps {
   busy?: boolean;
 }
 
-export default function PasskeyWaystone({ open, walletApi, busy = false }: PasskeyWaystoneProps): JSX.Element | null {
+// STG and PRD (build or page) render nothing and read nothing for Waystone.
+export default function PasskeyWaystone(props: PasskeyWaystoneProps): JSX.Element | null {
+  return waystoneEnvironmentAllowed() ? <WaystoneSection {...props} /> : null;
+}
+
+function WaystoneSection({ open, walletApi, busy = false }: PasskeyWaystoneProps): JSX.Element | null {
   const { translate } = useSettingsContext();
+  // wallet-api's switch, from the config the wallet loads once; off until it reads exactly true.
+  const switchedOn = useWalletFeature(WAYSTONE_FEATURE);
   const t: Translate = (key, params) => translate('screens/home', key, params);
   const [wallet, setWallet] = useState<WaystoneWallet>();
   const [phase, setPhase] = useState<Phase>({ step: 'loading' });
@@ -481,8 +512,13 @@ export default function PasskeyWaystone({ open, walletApi, busy = false }: Passk
     await read(target);
   }
 
-  // One Waystone wallet per session; another session or leaving the wallet ends its use.
+  // One Waystone wallet per session while the switch is on; another session, the switch going off or leaving the
+  // wallet ends its use.
   useEffect(() => {
+    if (!switchedOn) {
+      setPhase({ step: 'unavailable' });
+      return;
+    }
     const opened = openWaystoneWallet(api.current, loadedWalletConfig());
     if (opened.kind === 'unavailable') {
       setPhase({ step: 'unavailable' });
@@ -505,7 +541,7 @@ export default function PasskeyWaystone({ open, walletApi, busy = false }: Passk
       setWallet(undefined);
       setSheet(undefined);
     };
-  }, [token]);
+  }, [token, switchedOn]);
 
   useEffect(() => {
     const onVisibility = () => setVisible(document.visibilityState !== 'hidden');
@@ -520,11 +556,14 @@ export default function PasskeyWaystone({ open, walletApi, busy = false }: Passk
     return () => clearInterval(timer);
   }, [wallet, phase.step, visible]);
 
-  // Nothing of Waystone where the wallet does not offer it.
-  if (phase.step === 'unavailable') return null;
+  // Nothing of Waystone where the wallet does not offer it, nor where wallet-api names another mode than shared.
+  if (phase.step === 'unavailable' || (phase.step === 'stopped' && phase.code === 'wrong-mode')) return null;
 
   const shared = phase.step === 'ready' && waystoneMode(account) === 'shared';
   const ready = shared && address !== undefined && account !== undefined && wallet !== undefined;
+  const balance = account ? waystoneBalance(account) : { confirmedSats: 0, unconfirmedSats: 0 };
+  // The account's answer is newer than the registration's; the registration's grant shows until the account names one.
+  const grant = waystoneWelcomeGrant(account) ?? waystoneWelcomeGrant(address);
 
   return (
     <section aria-labelledby="waystone-title" data-testid="waystone" className="mt-6">
@@ -546,7 +585,8 @@ export default function PasskeyWaystone({ open, walletApi, busy = false }: Passk
       )}
       {phase.step === 'stopped' && (
         <p role="alert" data-testid="waystone-stopped" className={`mt-2 ${small} text-dfxRedBlue-400`}>
-          {t(WAYSTONE_ERROR_TEXT[phase.code])}
+          {/* wrong-mode returned above: only a code of the package is left. */}
+          {t(WAYSTONE_ERROR_TEXT[phase.code as WaystoneErrorCode])}
         </p>
       )}
       {nodeDown && phase.step !== 'stopped' && (
@@ -584,10 +624,42 @@ export default function PasskeyWaystone({ open, walletApi, busy = false }: Passk
           <div className={card}>
             <div className={rowClass}>
               <b className="font-semibold">{t('Balance')}</b>
-              <span data-testid="waystone-balance" className="text-base font-semibold">
-                {t('{{sats}} sats', { sats: String(account.balanceSats) })}
-              </span>
+              <div className="text-right">
+                <span data-testid="waystone-balance" className="text-base font-semibold">
+                  {t('{{sats}} sats', { sats: String(balance.confirmedSats) })}
+                </span>
+                {balance.unconfirmedSats > 0 && (
+                  <p data-testid="waystone-balance-unconfirmed" className={`${small} text-dfxBlue-400`}>
+                    {t('plus {{sats}} sats not confirmed yet', { sats: String(balance.unconfirmedSats) })}
+                  </p>
+                )}
+              </div>
             </div>
+            {grant && (
+              <div data-testid="waystone-grant" data-status={grant.status} className={rowClass}>
+                <div className="min-w-0">
+                  <b className="font-semibold">{t('Starting test coins')}</b>
+                  <p className={`${small} ${grant.status === 'failed' ? 'text-dfxRedBlue-400' : 'text-dfxBlue-400'}`}>
+                    {t(GRANT_STATUS_TEXT[grant.status], {
+                      sats: String(grant.amountSats),
+                      height: String(grant.height ?? ''),
+                    })}
+                    {grant.status === 'failed' && grant.reason && <span className="block">{grant.reason}</span>}
+                  </p>
+                </div>
+                {waystoneExplorerLink(account, 'tx', grant.txid) && (
+                  <a
+                    data-testid="waystone-grant-link"
+                    className="shrink-0 text-sm text-dfxBlue-800 underline"
+                    href={waystoneExplorerLink(account, 'tx', grant.txid)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {t('Explorer')}
+                  </a>
+                )}
+              </div>
+            )}
             <div className="flex gap-3 px-4 py-3">
               <button
                 type="button"
@@ -653,13 +725,11 @@ export default function PasskeyWaystone({ open, walletApi, busy = false }: Passk
           ) : (
             <p className={`mt-1 ${small}`}>{t('No payments yet.')}</p>
           )}
-          {sheet === 'receive' && (
-            <ReceiveSheet address={address.address} onClose={() => setSheet(undefined)} t={t} />
-          )}
+          {sheet === 'receive' && <ReceiveSheet address={address.address} onClose={() => setSheet(undefined)} t={t} />}
           {sheet === 'send' && (
             <SendSheet
               wallet={wallet}
-              balanceSats={account.balanceSats}
+              balanceSats={balance.confirmedSats}
               onClose={() => setSheet(undefined)}
               onSent={() => void read(wallet)}
               onStop={(code) => stop(wallet, code)}
