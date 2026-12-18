@@ -441,11 +441,17 @@ export function PartnerCustomerOverview({
     );
   }
 
-  // The fee of a customer in its row: its state and amount, the state of earlier charges of a fee assigned after them,
-  // and a warning when the fee was charged more than once. The charges themselves are in the details.
+  // Whether charges exist that the current state does not name: a fee assigned after earlier charges, or a fee removed
+  // after it was charged. Charges stay when a fee changes, so such a customer is never shown as one who never paid.
+  function hasEarlierCharges({ state, chargeCount }: PartnerCustomer['onboardingFee']): boolean {
+    return state !== PartnerOnboardingFeeState.CHARGED && chargeCount > 0;
+  }
+
+  // The fee of a customer in its row: its state and amount, the Charged state of earlier charges the current state does
+  // not name, and a warning when the fee was charged more than once. The charges themselves are in the details.
   function renderFee(customer: PartnerCustomer): JSX.Element {
     const { state, amount, chargeCount } = customer.onboardingFee;
-    const earlierCharges = state === PartnerOnboardingFeeState.ASSIGNED && chargeCount > 0;
+    const earlierCharges = hasEarlierCharges(customer.onboardingFee);
 
     return (
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -466,7 +472,7 @@ export function PartnerCustomerOverview({
   // the state alone.
   function renderFeeDetail(customer: PartnerCustomer, canManage: boolean): JSX.Element {
     const { state, amount, chargeCount, charges } = customer.onboardingFee;
-    const earlierCharges = state === PartnerOnboardingFeeState.ASSIGNED && chargeCount > 0;
+    const earlierCharges = hasEarlierCharges(customer.onboardingFee);
 
     return (
       <div className="flex flex-col gap-1.5 text-sm">
@@ -799,6 +805,10 @@ export function PartnerCustomerOverview({
 
   return (
     <div data-testid="partner-customer-overview" className="w-full flex flex-col gap-8">
+      {/* A screen reader hears that the address is on the clipboard; the button's new label alone is not announced. */}
+      <span data-testid="partner-copy-status" aria-live="polite" className="sr-only">
+        {copiedAddress ? translate('screens/partner', 'Address copied') : ''}
+      </span>
       <section aria-labelledby={`${searchId}-customers`} className="w-full flex flex-col gap-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h2 id={`${searchId}-customers`} className="text-dfxBlue-800 font-semibold text-lg">

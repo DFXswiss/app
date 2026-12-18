@@ -70,6 +70,7 @@ import {
 } from './fixtures';
 import { cleanupCreatedData, createTransaction, createUser, trackRow } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
+import { recordCopiedTexts } from './fixtures/wallet-connect';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -562,6 +563,9 @@ test.describe('Partner onboarding fee', () => {
     const foreignCustomer = await createUser({ tag: 'partner-overview-foreign', kycLevel: 30 });
     await queryRows(`UPDATE "user" SET "usedRef" = $2 WHERE id = $1`, [foreignCustomer.userId, foreignRef]);
 
+    // The stack serves the app over plain http, where the browser offers no navigator.clipboard: the app copies through
+    // copy-to-clipboard, and the test records what that copies (set up before the page loads).
+    const copied = await recordCopiedTexts(page);
     await openScreen(page, '/partner/onboarding-fee', jwt);
     await expect(page.getByRole('heading', { name: 'Your customers', exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('heading', { name: 'Your commission', exact: true })).toBeVisible();
@@ -582,6 +586,15 @@ test.describe('Partner onboarding fee', () => {
     await expect(page.getByTestId('partner-customer')).toHaveCount(1);
     await expect(page.getByText(foreignCustomer.address)).toHaveCount(0);
 
+    // The row shows the address the API listed shortened in the middle, with the whole address as its tooltip, and its
+    // copy button puts the whole address on the clipboard.
+    const shortened = `${customer.address.slice(0, 8)}…${customer.address.slice(-6)}`;
+    await expect(item.getByText(shortened, { exact: true })).toBeVisible();
+    await expect(item.locator('p.font-mono').first()).toHaveAttribute('title', customer.address);
+    await item.getByRole('button', { name: 'Copy address', exact: true }).click();
+    await expect(item.getByRole('button', { name: 'Address copied', exact: true })).toBeVisible();
+    await expect.poll(() => copied, { timeout: 10000 }).toEqual([customer.address]);
+
     // The search finds the customer by a part of its address, in any case, and nothing for the foreign one.
     const search = page.getByRole('searchbox', { name: 'Search customers' });
     await search.fill(customer.address.slice(2, 12).toUpperCase());
@@ -598,6 +611,8 @@ test.describe('Partner onboarding fee', () => {
     await item.getByRole('button', { name: 'Show details', exact: true }).click();
     expect((await detailResponse).status()).toBe(200);
     await expect(item.getByText('No buys yet.', { exact: true })).toBeVisible({ timeout: 20000 });
+    // The details spell the whole address out.
+    await expect(item.locator('code').getByText(customer.address, { exact: true })).toBeVisible();
 
     // "Assign fee" of the row opens the dialog with the customer's address, shown in full and read-only, and its fee;
     // the partner changes the amount.
