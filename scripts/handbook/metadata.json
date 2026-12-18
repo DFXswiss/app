@@ -367,6 +367,10 @@
     "title": "Einstellungen: optionale E-Mails",
     "description": "Einstellungen: Schalter für optionale E-Mails (Newsletter, Marketing, Ankündigungen, Community-Einladungen), eingeschaltet und ausgeschaltet, mit dem Hinweis, dass E-Mails zu Transaktionen und Auszahlungen, KYC und Compliance, Login und Sicherheit sowie gesetzlich vorgeschriebene Mitteilungen immer gesendet werden; dazu der Zustand während des Speicherns, der Fehler, wenn die Einstellung nicht gelesen, und der Fehler, wenn sie nicht gespeichert werden kann, beide je einmal mit der Meldung der API und einmal mit dem eigenen Text, wenn die API keine Meldung sendet."
   },
+  "dashboard-financial-charts": {
+    "title": "Financial-Dashboard: Charts",
+    "description": "Admin-Financial-Dashboard: Verlauf mit Einnahmen, Ausgaben, Bilanz und Bilanz nach Typ, Übersicht und Ausgaben-Detail. Ein Chart wird gezeichnet, sobald er in die Nähe des sichtbaren Bereichs kommt; bis dahin hält ein leerer Platz seiner Höhe die Seite. Der Verlauf beim Öffnen und nach dem Scrollen bis ans Ende."
+  },
   "dashboard-financial-log-validity": {
     "title": "Financial-Log-Gültigkeit",
     "description": "Admin-Screen: Gültigkeit einzelner Logs per ID oder von Financial-Logs per Zeitraum/Schwelle setzen, mit Pflicht-Begründung und Info-Punkt für den Treasury-Chart; Bestätigung vor dem Info-Punkt und Erfolgsmeldung danach."
