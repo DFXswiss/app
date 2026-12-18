@@ -42,6 +42,9 @@ jest.mock('@dfx.swiss/wallet', () => ({
 const mockSeedState = jest.fn();
 jest.mock('../components/home/wallet/wallet-client', () => ({
   PASSWORD_DEVICE_UNLOCK_DAYS: 7,
+  // A browser that opened a passkey wallet before: the login card offers only Log in (connect-passkey.test.tsx covers
+  // the card of a first visit).
+  knownPasskeyOnDevice: () => true,
   createWalletClient: () => ({
     login: () => mockLogin(),
     register: (name: string) => mockRegister(name),

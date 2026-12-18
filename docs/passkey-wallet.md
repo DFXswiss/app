@@ -36,7 +36,13 @@ Passkey-Anmeldung. Weitere Wallets
 kommt aus der Passkey-Anmeldung und bleibt nur im Speicher des Tabs. Wähle **Use another passkey** und melde dich mit
 dem Passkey an, dann sind sie wieder da.
 
-![Anmeldung mit Wallet-Vorschau und der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-available-chromium-linux.png)
+![Anmeldung mit Wallet-Vorschau und den Schaltflächen Log in und Create a new wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-available-chromium-linux.png)
+
+Beim ersten Besuch bietet die Anmeldung neben **Log in** gleich **Create a new wallet** an: Ohne Passkey wählst du
+die neue Wallet, bevor sich ein Passkey-Fenster des Browsers öffnet (#2225). Hat dieser Browser auf der Seite schon
+eine Passkey-Wallet erstellt oder geöffnet (der Passkey-Speicher des Wallet-Pakets im Browser), oder wurde die Wallet
+gesperrt oder abgemeldet, zeigt die Anmeldung nur **Log in**. **Log in** öffnet die Passkey-Anfrage in beiden Fällen
+sofort.
 
 Lehnst du die Passkey-Anfrage ab, zeigt die Auswahl oben dieselbe Wallet-Karte ohne Namen und fragt **Do you already
 have a DFX wallet?**. Mit **Log in with existing wallet** meldest du dich mit dem Passkey einer bestehenden Wallet an.

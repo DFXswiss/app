@@ -86,7 +86,7 @@ import {
   sweepDisplay,
 } from './passkey-reload';
 import { getOpenPasskey, setOpenPasskey, subscribeOpenPasskey, wipeImports, type OpenPasskey } from './passkey-session';
-import { createWalletClient, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
+import { createWalletClient, knownPasskeyOnDevice, PASSWORD_DEVICE_UNLOCK_DAYS } from './wallet-client';
 import {
   claimWalletTab,
   endWalletSession,
@@ -112,7 +112,7 @@ import { walletTxPath } from './passkey-bitcoin';
 type EmailEntry = 'email-login' | 'email-create';
 type SheetView =
   'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere' | 'password-set' | 'password-unlock' | EmailEntry;
-type WelcomeOrigin = 'choice' | 'unknown' | 'error';
+type WelcomeOrigin = 'idle' | 'choice' | 'unknown' | 'error';
 type CeremonyEntry = 'login' | 'authenticate' | 'register' | EmailEntry;
 
 function isEmailEntry(value: string): value is EmailEntry {
@@ -1536,6 +1536,12 @@ export default function ConnectPasskey(
     );
   }
 
+  // The login card of a first visit also offers a new wallet, so a visitor without a passkey never has to start with a
+  // passkey prompt that cannot succeed (#2225). A browser that already created or opened a passkey wallet here (the
+  // wallet package's credential cache, wallet-client.ts), or whose wallet was locked or signed out, keeps the single Log
+  // in. Log in opens the passkey prompt at once in both cases.
+  const firstVisit = lockReason === undefined && !knownPasskeyOnDevice();
+
   return (
     <PasskeyFlowFrame
       variant="start"
@@ -1548,6 +1554,13 @@ export default function ConnectPasskey(
             label={translate('screens/home', lockReason === 'idle' || lockReason === 'other-tab' ? 'Unlock' : 'Log in')}
             onClick={() => startLogin()}
           />
+          {firstVisit ? (
+            <PasskeyFlowButton
+              tone="secondary"
+              label={translate('screens/home', PASSKEY_CREATE)}
+              onClick={() => openWelcome('idle')}
+            />
+          ) : null}
           {/* wallet-api feature emailPasswordLogin (with the app's passwordWallet), read from its config: the wallet of an e-mail address and a password, no passkey.
               Off, nothing of it shows and no request goes to wallet-api's e-mail routes. */}
           {emailOffered ? (

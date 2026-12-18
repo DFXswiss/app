@@ -47,8 +47,12 @@ jest.mock('@dfx.swiss/wallet', () => ({
   },
 }));
 
+// Whether this browser opened a passkey wallet before (the package's credential cache): a returning browser unless a case
+// says otherwise, so the login card offers only Log in beside the e-mail sign-in.
+let mockKnownPasskey = true;
 jest.mock('../components/home/wallet/wallet-client', () => ({
   PASSWORD_DEVICE_UNLOCK_DAYS: 7,
+  knownPasskeyOnDevice: () => mockKnownPasskey,
   createWalletClient: () => ({
     login: () => mockLogin(),
     emailLogin: (...args: unknown[]) => mockEmailLogin(...args),
@@ -212,6 +216,7 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
     setWalletLockReason(undefined);
     rememberEmailAccount(undefined);
     mockClaim.mockResolvedValue('acquired');
+    mockKnownPasskey = true;
   });
 
   afterAll(() => {
@@ -246,6 +251,20 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
   });
 
   describe('switch on', () => {
+    it('offers Log in, a new wallet and the e-mail sign-in on a first visit, without a passkey prompt', async () => {
+      mockKnownPasskey = false;
+      await renderReady();
+      // The way back of the wallet page at the top left has only its label.
+      const names = screen.getAllByRole('button').map((button) => button.textContent || button.getAttribute('aria-label'));
+      expect(names).toEqual([
+        'Back to DFX',
+        'Log in',
+        'Create a new wallet',
+        'Use e-mail and password',
+      ]);
+      expect(mockLogin).not.toHaveBeenCalled();
+    });
+
     it('offers the e-mail sign-in beside the passkey login and opens the wallet with it', async () => {
       const opened = emailSession();
       const answer = deferred<OpenPasskey>();

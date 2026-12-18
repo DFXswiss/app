@@ -87,8 +87,12 @@ const mockSeedState = jest.fn();
 const mockCreatePasswordWallet = jest.fn();
 const mockUnlockWithPassword = jest.fn();
 const mockUnlockFromDevice = jest.fn();
+// Whether this browser created or opened a passkey wallet before (the package's credential cache, wallet-client.ts): a
+// first visit unless a case says otherwise. A plain value, as the Jest setup resets mock implementations.
+let mockKnownPasskey = false;
 jest.mock('../components/home/wallet/wallet-client', () => ({
   PASSWORD_DEVICE_UNLOCK_DAYS: 7,
+  knownPasskeyOnDevice: () => mockKnownPasskey,
   createWalletClient: () => ({
     unlockFromDevice: (...args: unknown[]) => mockUnlockFromDevice(...args),
     login: () => mockLogin(),
@@ -335,6 +339,13 @@ async function createWallet(): Promise<void> {
   await click('Create wallet');
 }
 
+// "Create a new wallet" of the first-visit login card, then Back of the welcome step.
+async function createWalletBack(): Promise<void> {
+  await click('Create a new wallet');
+  expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+  await click('Back');
+}
+
 const DEFAULT_NAME = /^DFX Wallet \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 
 describe('ConnectPasskey', () => {
@@ -346,6 +357,93 @@ describe('ConnectPasskey', () => {
     setWalletLockReason(undefined);
     mockClaim.mockResolvedValue('acquired');
     mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
+    mockKnownPasskey = false;
+  });
+
+  // #2225: a visitor without a passkey chooses a new wallet before any passkey prompt opens; a browser that already
+  // created or opened a passkey wallet keeps the single Log in. Log in opens the prompt at once in both cases.
+  describe('the login card of a first visit and of a returning browser', () => {
+    it('offers Log in and a new wallet on a first visit, before any passkey prompt', async () => {
+      await renderReady();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockRegister).not.toHaveBeenCalled();
+    });
+
+    it('opens the welcome step from the first-visit card and creates the wallet without a login prompt', async () => {
+      const opened = session();
+      mockRegister.mockResolvedValueOnce(opened);
+      await renderReady();
+      await click('Create a new wallet');
+      expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveFocus();
+      expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(DEFAULT_NAME);
+      expect(mockRegister).not.toHaveBeenCalled();
+      await click('Create wallet');
+      expect(mockRegister).toHaveBeenCalledTimes(1);
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(getOpenPasskey()).toBe(opened);
+    });
+
+    it('goes back from the welcome step to the first-visit card without a ceremony', async () => {
+      await renderReady();
+      await createWalletBack();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockRegister).not.toHaveBeenCalled();
+    });
+
+    it('returns from a dismissed registration of the first-visit card to the welcome step', async () => {
+      mockRegister.mockRejectedValueOnce({ code: 'ceremony-cancelled' });
+      await renderReady();
+      await createWallet();
+      expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+      await click('Back');
+      expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
+    });
+
+    it('opens the passkey prompt with one click of Log in on a first visit and keeps the choice after a dismissal', async () => {
+      mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+      await renderReady();
+      await click('Log in');
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+      expect(buttonNames()).toEqual(['Log in with existing wallet', 'Create a new wallet']);
+    });
+
+    it('keeps the single Log in for a browser that created or opened a passkey wallet before', async () => {
+      mockKnownPasskey = true;
+      const opened = session();
+      mockLogin.mockResolvedValueOnce(opened);
+      await renderReady();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      expect(buttonNames()).toEqual(['Log in']);
+      await click('Log in');
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(getOpenPasskey()).toBe(opened);
+    });
+
+    it('keeps the single Log in after a dismissed login of a returning browser leads to the choice', async () => {
+      mockKnownPasskey = true;
+      mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+      await renderReady();
+      await click('Log in');
+      expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+      await click('Create a new wallet');
+      await click('Back');
+      expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['signed-out', 'Log in'],
+      ['idle', 'Unlock'],
+      ['other-tab', 'Unlock'],
+    ] as const)('offers no new wallet on the card of a lock (%s), whose wallet this browser used', async (reason, label) => {
+      setWalletLockReason(reason);
+      await renderReady();
+      expect(buttonNames()).toEqual([label]);
+    });
   });
 
   // The visitor chose Passkey on /login for a page that asked for a sign-in (LOGIN_RETURN_PATHS): the prompt opens at
