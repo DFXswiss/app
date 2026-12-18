@@ -65,7 +65,8 @@
  * admin approved meanwhile (HardwareKeyStatusConflict), shows its general text for a refusal without its own text, asks
  * to confirm the sign-in again when the admin's own key no longer counts at the decision (HardwareKeyProofRequired), and
  * approves a waiting browser (WebAuthn) key after the confirmation of its registration; against api-approval, the one
- * process with the switch on (fixtures/hardware-key-approval.ts), a key without approval waits on the helper path and
+ * process without the override LOC_HARDWARE_KEY_ADMIN_APPROVAL=off, so it runs the switch as backend
+ * src/config/environments/loc.ts sets it (compose.yml, fixtures/hardware-key-approval.ts), a key without approval waits on the helper path and
  * signs in once another admin approved it, a YubiKey added in the browser is stored without a token, waits and signs in
  * with a touch after the approval, the first YubiKey added through the helper waits without a login, /hardware-key/add
  * says that the new YubiKey waits (through the helper, and in the browser, which answers without a token) and says
@@ -77,8 +78,11 @@
  * key of that account gets it with that page, which activates it, a helper key of the account that another admin
  * approves between the refused challenge and the keys signs in with one signature, a revoked helper key of an account
  * without an active helper key gets the wrong-key screen without that page, the touch of a waiting WebAuthn credential
- * next to an approved one (which the browser ends like a cancelled prompt) waits without that page, and a new
- * browser credential next to an approved helper key waits and is not offered for a second registration; without the
+ * next to an approved one (which the browser ends like a cancelled prompt) gets the cancelled screen with "Try again",
+ * the link to the page for a further key and the sentence that a recently added YubiKey opens the staff area only after
+ * an approval, without the waiting screen, and "Try again" signs in with it once another admin approved it, while a
+ * cancelled touch of an account with an approved WebAuthn credential only gets the plain cancelled screen with "Try
+ * again" and that link, without that sentence, and a new browser credential next to an approved helper key waits and is not offered for a second registration; without the
  * helper, an account whose only key is revoked is offered the registration at once (no connection problem) and its new
  * YubiKey waits; with the switch off, a key without approval signs in at once. No case skips. See
  * docs/test-architecture.md.
@@ -1870,7 +1874,9 @@ test.describe('Staff hardware-key login', () => {
 
   // The API switch hardwareKeyAdminApproval: a key counts for the proof only after an admin of another account approved
   // it. The admin page approves on the api service (the approval is stored in both positions of the switch); the wait and
-  // the sign-in after the approval run against api-approval, the only process with the switch on (see the header).
+  // the sign-in after the approval run against api-approval, the one process without the override
+  // LOC_HARDWARE_KEY_ADMIN_APPROVAL=off, which runs the switch as backend src/config/environments/loc.ts sets it (see the
+  // header).
   test.describe('approval by an admin', () => {
     const WAITS = 'Your YubiKey waits for approval by an admin';
     const CREDENTIAL_WAITS_HINT =

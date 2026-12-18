@@ -835,15 +835,32 @@ describe('HardwareKeyAddScreen', () => {
       expect(mockNavigate).toHaveBeenCalledWith('/hardware-key');
     });
 
-    it('ignores the status answer that arrives after the page went away', async () => {
+    it('ignores the status answer of a registration that a newer attempt replaced', async () => {
       const answer = deferred<unknown>();
-      mockApi.getStatus.mockReturnValue(answer.promise);
-      const { unmount } = renderPage();
+      mockApi.getStatus.mockReturnValueOnce(answer.promise);
+      const token = pendingToken();
+      const { rerender } = renderPage(token);
       await click('Add this YubiKey');
-      await waitFor(() => expect(mockApi.getStatus).toHaveBeenCalled());
+      await waitFor(() => expect(mockApi.getStatus).toHaveBeenCalledTimes(1));
+      expect(await heading('Adding your YubiKey')).toBeInTheDocument();
 
-      unmount();
-      await act(async () => answer.reject(apiError(500)));
+      // the wallet starts over while the status read is out (new app params: wallet.context sets isInitialized to
+      // false and back to true), so the page asks the helper again: a newer attempt
+      mockIsInitialized = false;
+      rerender(<Harness initialToken={token} isLoggedIn />);
+      mockIsInitialized = true;
+      rerender(<Harness initialToken={token} isLoggedIn />);
+      expect(await heading('Add a further YubiKey')).toBeInTheDocument();
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(2);
+
+      // the replaced status read answers late: it moves nothing
+      await act(async () =>
+        answer.resolve({ required: true, approvalRequired: false, nextStep: 'Login', paths: ['Piv'] }),
+      );
+      expect(screen.getByRole('heading', { name: 'Add a further YubiKey' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Your YubiKey is added' })).not.toBeInTheDocument();
+      expect(buttons()).toEqual(['Add this YubiKey', 'To the staff sign-in']);
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
