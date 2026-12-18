@@ -674,11 +674,14 @@ describe('deadlines, errors and retry', () => {
     await advance(120_000);
     await advance(0);
 
+    // #2225: the wallet is unlocked and holds the signature request, so the text asks for an answer to it
     expect(
       screen.getByText(
-        'Rabby Wallet did not answer in time. Open Rabby Wallet, check that it is unlocked, then try again.',
+        'Rabby Wallet did not answer in time. Open Rabby Wallet and confirm or reject the signature request, then try again.',
       ),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/check that it is unlocked/)).not.toBeInTheDocument();
+    expect(metrics()[0]).toMatchObject({ outcome: K.TIMEOUT, phase: P.SIGNING });
     await advance(600_000);
     expect(rabby.methods().filter((m) => m === 'personal_sign')).toHaveLength(1);
     expect(mockLogin).toHaveBeenCalledTimes(1);
@@ -926,7 +929,15 @@ describe('errorText', () => {
     expect(text(K.REJECTED, P.CHAIN_ADD)).toBeUndefined();
     expect(text(K.PENDING, P.PERMISSION)).toBeUndefined();
     expect(text(K.TIMEOUT, P.DISCOVERY)).toBe('No wallet answered. Check that your wallet extension is on.');
-    expect(text(K.TIMEOUT, P.CHAIN_SWITCH)).toContain('did not answer in time');
+    expect(text(K.TIMEOUT, P.PERMISSION)).toBe(
+      '{{wallet}} did not answer in time. Open {{wallet}}, check that it is unlocked, then try again.',
+    );
+    expect(text(K.TIMEOUT, P.CHAIN_SWITCH)).toBe(
+      '{{wallet}} did not answer in time. Open {{wallet}} and confirm or reject the network change, then try again.',
+    );
+    expect(text(K.TIMEOUT, P.SIGNING)).toBe(
+      '{{wallet}} did not answer in time. Open {{wallet}} and confirm or reject the signature request, then try again.',
+    );
     expect(text(K.TIMEOUT, P.LOGOUT)).toBe('DFX did not answer in time. Please try again.');
     expect(text(K.OFFLINE, P.CHALLENGE)).toContain('offline');
     expect(text(K.EXPIRED, P.AUTH)).toContain('expired');

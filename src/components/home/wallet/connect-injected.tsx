@@ -30,6 +30,7 @@ import {
   sendWalletLoginMetric,
 } from '../../../util/wallet-login/wallet-login-metrics';
 import { WALLET_PHASES, WalletLoginPhase, walletLoginDeadlines } from '../../../util/wallet-login/wallet-login-phase';
+import { walletTimeoutText } from '../../../util/wallet-login/wallet-login-timeout-text';
 import { ConnectError, ConnectProps } from '../connect-shared';
 import { InstallHint } from '../install-hint';
 
@@ -74,15 +75,9 @@ const PHASE_TEXT: Record<WalletLoginPhase, string> = {
  * A rejection in the wallet shows nothing: the screen goes back to the wallet selection, as a cancel does.
  */
 export function errorText(error: WalletLoginError): string | undefined {
-  const isWalletPhase = WALLET_PHASES.includes(error.phase);
-
   switch (error.kind) {
     case WalletLoginErrorKind.TIMEOUT:
-      if (error.phase === WalletLoginPhase.DISCOVERY)
-        return 'No wallet answered. Check that your wallet extension is on.';
-      if (isWalletPhase)
-        return '{{wallet}} did not answer in time. Open {{wallet}}, check that it is unlocked, then try again.';
-      return 'DFX did not answer in time. Please try again.';
+      return walletTimeoutText(error.phase);
 
     case WalletLoginErrorKind.OFFLINE:
       return 'You are offline. Check your internet connection and try again.';
@@ -126,10 +121,10 @@ export default function ConnectInjected({
   const [showWalletHint, setShowWalletHint] = useState(false);
 
   const isMounted = useRef(true);
-  const attemptRef = useRef<WalletLoginAttempt>();
+  const attemptRef = useRef<WalletLoginAttempt | undefined>(undefined);
   const contextRef = useRef<AttemptContext>({});
   const discovered = useRef<InjectedWallet[]>([]);
-  const discoveryMs = useRef<number>();
+  const discoveryMs = useRef<number | undefined>(undefined);
   const retries = useRef(0);
   // SEC-275, as in ConnectBase: once a sign-in of this screen logged out a live session, a retry still replaces it
   const replacedSession = useRef(false);

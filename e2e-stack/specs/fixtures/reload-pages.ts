@@ -31,6 +31,7 @@ import {
   walletApiFeatureOn,
 } from './password-wallet';
 import { blockCount, mineBlocks, payTo } from './regtest';
+import { isOnPath } from './url-path';
 import { waitFor, waitForChainTip, walletAccountOfCredential } from './wallet-api';
 
 export const ENV = PASSWORD_ENV;
@@ -152,7 +153,7 @@ async function tradePageShows(page: Page, title: 'Buy' | 'Sell'): Promise<void> 
 
 /** The page shows the open wallet: no login, no password step, and `shows` of the page. */
 export async function expectOpenOn(page: Page, path: string, shows: (page: Page) => Promise<void>): Promise<void> {
-  await expect(page).toHaveURL(new RegExp(`${path.replace(/\//g, '\\/')}(\\?|$)`), { timeout: 30_000 });
+  await expect(page).toHaveURL((url) => isOnPath(url, path), { timeout: 30_000 });
   await shows(page);
   await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toHaveCount(0);
