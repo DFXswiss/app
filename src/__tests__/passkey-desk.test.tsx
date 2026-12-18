@@ -216,7 +216,6 @@ import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-hist
 import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
 import { dropWalletDisplay } from '../components/home/wallet/passkey-offline';
 import { retryKeptPayment, walletAnswerText } from '../components/home/wallet/passkey-submit';
-import { forgetLoginReturn, LOGIN_RETURN_TTL_MS, pendingLoginReturn, rememberLoginReturn } from '../util/login-return';
 
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
@@ -6268,63 +6267,51 @@ describe('PasskeyDesk', () => {
     });
   });
 
-  // The Passkey tile of /login opened the wallet for a sign-in /partner/onboarding-fee asked for (LOGIN_RETURN_PATHS).
+  // The Passkey tile of /login opened the wallet for a sign-in /partner/onboarding-fee asked for: the screen hands the
+  // page down as `returnTo` (the wallet reads no target itself, passkey-wallet-api-only.test.ts).
   describe('return to the page that asked for the sign-in', () => {
     const PAGE = '/partner/onboarding-fee';
 
-    afterEach(() => forgetLoginReturn());
+    function deskWith(props: Partial<Parameters<typeof PasskeyDesk>[0]>) {
+      return (
+        <MemoryRouter initialEntries={['/wallet']}>
+          <RouterProbe />
+          <PasskeyDesk onCancel={onCancel} onRevoked={onRevoked} trade={mockTrade} {...props} />
+        </MemoryRouter>
+      );
+    }
 
     it('signs in to DFX once the passkey is open and returns to the page', async () => {
-      rememberLoginReturn(PAGE);
       const session = open();
-      await renderDesk({ loginReturn: true });
+      await renderDesk({ returnTo: PAGE });
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(PAGE, { replace: true }));
       expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
       expect(mockConnect).toHaveBeenCalledTimes(1);
       expect(mockNavigate).toHaveBeenCalledTimes(1);
     });
 
-    it('stays in the wallet without a target, also with a stale one', async () => {
-      open();
-      const first = await renderDesk({ loginReturn: true });
-      await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
-      expect(mockConnect).not.toHaveBeenCalled();
-      expect(mockNavigate).not.toHaveBeenCalled();
-      first.unmount();
-
-      rememberLoginReturn(PAGE, Date.now() - LOGIN_RETURN_TTL_MS - 1);
-      open();
-      await renderDesk({ loginReturn: true });
-      await waitFor(() => expect(mockGetConfig).toHaveBeenCalledTimes(2));
-      expect(mockConnect).not.toHaveBeenCalled();
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-
-    // The wallet's own pages (/wallet): an open passkey never signs in for a pending target and never leaves.
-    it('neither signs in nor leaves without loginReturn, also with a pending target', async () => {
-      rememberLoginReturn(PAGE);
+    // The wallet's own pages (/wallet), no target or a stale one: the screen hands down nothing, and an open passkey
+    // never signs in for a target and never leaves.
+    it('neither signs in nor leaves without returnTo', async () => {
       open();
       await renderDesk();
       await waitFor(() => expect(screen.getByRole('button', { name: 'Receive' })).toBeEnabled());
       expect(mockConnect).not.toHaveBeenCalled();
       expect(mockNavigate).not.toHaveBeenCalled();
-      expect(pendingLoginReturn()).toBe(PAGE);
     });
 
     it('does not sign in without unlocked keys', async () => {
-      rememberLoginReturn(PAGE);
       open(undefined, { keys: undefined });
-      await renderDesk({ loginReturn: true });
+      await renderDesk({ returnTo: PAGE });
       await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
       expect(mockConnect).not.toHaveBeenCalled();
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
     it('shows a failed sign-in, stays in the wallet and does not try again for the same passkey', async () => {
-      rememberLoginReturn(PAGE);
       mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
       open();
-      await renderDesk({ loginReturn: true });
+      await renderDesk({ returnTo: PAGE });
       await waitFor(() =>
         expect(screen.getByRole('status')).toHaveTextContent(
           'Something went wrong. Your bitcoin is safe. Please try again.',
@@ -6333,18 +6320,17 @@ describe('PasskeyDesk', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: 'Receive' })).toBeEnabled());
       expect(mockConnect).toHaveBeenCalledTimes(1);
       expect(mockNavigate).not.toHaveBeenCalled();
-      expect(pendingLoginReturn()).toBe(PAGE);
     });
 
     it('does not return when the target was consumed while the sign-in ran', async () => {
-      rememberLoginReturn(PAGE);
       let finish: () => void = () => undefined;
       mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
       open();
-      await renderDesk({ loginReturn: true });
+      const view = await renderDesk({ returnTo: PAGE });
       await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
 
-      forgetLoginReturn();
+      // the screen consumed or dropped the target meanwhile: it hands down no page any more
+      view.rerender(deskWith({ returnTo: undefined }));
       await act(async () => finish());
 
       await waitFor(() => expect(screen.getByRole('button', { name: 'Receive' })).toBeEnabled());
@@ -6352,7 +6338,6 @@ describe('PasskeyDesk', () => {
     });
 
     it('shows no failure of a sign-in whose passkey was replaced meanwhile, and returns nowhere for it', async () => {
-      rememberLoginReturn(PAGE);
       let fail: () => void = () => undefined;
       mockConnect.mockImplementationOnce(
         () => new Promise<void>((_, reject) => (fail = () => reject(new Error('down')))),
@@ -6360,7 +6345,7 @@ describe('PasskeyDesk', () => {
       // the passkey open afterwards stays in its own sign-in
       mockConnect.mockImplementationOnce(() => new Promise<void>(() => undefined));
       open();
-      await renderDesk({ loginReturn: true });
+      await renderDesk({ returnTo: PAGE });
       await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
 
       act(() => {
@@ -6373,15 +6358,13 @@ describe('PasskeyDesk', () => {
         screen.queryByText('Something went wrong. Your bitcoin is safe. Please try again.'),
       ).not.toBeInTheDocument();
       expect(mockNavigate).not.toHaveBeenCalled();
-      expect(pendingLoginReturn()).toBe(PAGE);
     });
 
     it('does not return when another passkey replaced the one that signed in', async () => {
-      rememberLoginReturn(PAGE);
       let finish: () => void = () => undefined;
       mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
       open();
-      await renderDesk({ loginReturn: true });
+      await renderDesk({ returnTo: PAGE });
       await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
 
       act(() => {

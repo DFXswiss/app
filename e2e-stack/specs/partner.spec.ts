@@ -1,7 +1,7 @@
 /**
  * /partner/onboarding-fee — Partner key-account managers assign an onboarding fee of any whole CHF
  * amount to a customer wallet and remove it again. The amount is typed into the free amount input;
- * the screen offers no suggested amounts.
+ * the dialog offers no suggested amounts.
  *
  * The screen is guarded with usePartnerOnboardingFeeGuard, which follows the canManagePartnerOnboardingFee
  * capability the API returns with the user. The API attributes the named address to the logged-in
@@ -17,12 +17,15 @@
  * clearance (otherwise 403 STAFF_KYC_REQUIRED and canManagePartnerOnboardingFee false): global.setup.ts
  * seeds it for the Admin and SuperAdmin role wallets, and loginAs sets their verified name.
  *
- * The customer overview on the same screen is shown when the API grants canViewPartnerCustomerOverview and
- * is covered by two cases: one lists only the partner's own customers and sets, changes and removes a fee
- * from the list; the other shows a charged fee, the paid-out buy, the partner's commission and its sums,
- * and the second page of customers. The overview lists the caller's own customers only (by the caller's
- * referral code), so the Admin and SuperAdmin cases also check that it lists none, not even the customer
- * they just gave a fee.
+ * The fee is assigned in one dialog (the wallet address and one whole CHF amount) and removed in another, which asks
+ * once more with Cancel focused. The page opens both by wallet address, and, where the API grants
+ * canViewPartnerCustomerOverview, from a row of the customer overview, which is then the centre of the page. The
+ * overview is covered by two cases: one lists only the partner's own customers, finds one with the search and
+ * assigns, changes and removes a fee from its row; the other shows a charged fee, the paid-out buy, the partner's
+ * commission and its sums, and the second page of customers. The overview lists the caller's own customers only (by
+ * the caller's referral code), so the Admin and SuperAdmin cases also check that it lists none, not even the customer
+ * they just gave a fee, and remove that fee by address. The stack's API grants every caller here the overview; a
+ * caller without it is covered by the visual spec e2e/partner-customer-overview.spec.ts and the unit tests.
  *
  * Preconditions written here by SQL (starting state only; every outcome runs through the screen and
  * the API):
@@ -62,6 +65,7 @@ import {
 } from './fixtures';
 import { cleanupCreatedData, createTransaction, createUser, trackRow } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
+import { recordCopiedTexts } from './fixtures/wallet-connect';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -104,24 +108,6 @@ async function restorePartnerRef(): Promise<void> {
 }
 
 /**
- * The input of a StyledInput, found by its field label.
- *
- * `name` on the React component does not become the DOM `name` attribute — StyledInput derives that
- * from its `autocomplete` prop, which these fields do not set, so `input[name="address"]` matches
- * nothing. The label is the stable handle; the input sits in the same field container as the label.
- * The nearest ancestor that actually holds an input is taken because the plain two-level step can
- * land on a container wide enough to also cover the neighbouring field.
- */
-function styledInput(root: Locator, fieldLabel: string): Locator {
-  return root
-    .getByText(fieldLabel, { exact: true })
-    .first()
-    .locator('xpath=ancestor::*[.//input or .//textarea][1]')
-    .locator('input, textarea')
-    .first();
-}
-
-/**
  * The <section> a heading belongs to, taken from the heading rather than from `filter({ hasText })`:
  * a text filter would also match any outer section once the screen is nested in one, while going up
  * to the nearest section always lands on the one the heading was rendered in.
@@ -130,12 +116,14 @@ function sectionOf(page: Page, heading: string): Locator {
   return page.getByRole('heading', { name: heading, exact: true }).locator('xpath=ancestor::section[1]');
 }
 
-function assignSection(page: Page): Locator {
-  return sectionOf(page, 'Assign onboarding fee');
+/** The assign dialog: the wallet address and one whole CHF amount. */
+function assignDialog(page: Page): Locator {
+  return page.getByRole('dialog', { name: 'Assign onboarding fee', exact: true });
 }
 
-function removeSection(page: Page): Locator {
-  return sectionOf(page, 'Remove onboarding fee');
+/** The removal dialog: the address (when it is opened by address), then the question with Cancel and Remove. */
+function removeDialog(page: Page): Locator {
+  return page.getByRole('dialog', { name: 'Remove onboarding fee', exact: true });
 }
 
 const INTRO = 'Enter the wallet address of your customer and the onboarding fee.';
@@ -147,10 +135,29 @@ function onboardingFeeMenuEntry(page: Page): Locator {
   return page.locator('#dfx-navigation-menu').getByText('Onboarding fee', { exact: true });
 }
 
-/** Type the customer address and the amount into the assign form, the way a partner does. */
-async function fillAssignForm(assign: Locator, address: string, amount: string): Promise<void> {
-  await styledInput(assign, 'Customer address').fill(address);
-  await styledInput(assign, 'Onboarding fee (CHF)').fill(amount);
+/** The page is ready once its actions by wallet address show; they are there with and without the overview. */
+async function expectScreen(page: Page): Promise<void> {
+  await expect(page.getByRole('button', { name: 'Assign by address', exact: true })).toBeVisible({ timeout: 20000 });
+}
+
+/** Open the assign dialog by address and type the customer address and the amount, the way a partner does. */
+async function fillAssignByAddress(page: Page, address: string, amount: string): Promise<Locator> {
+  await page.getByRole('button', { name: 'Assign by address', exact: true }).click();
+  const assign = assignDialog(page);
+  await assign.getByLabel('Customer address', { exact: true }).fill(address);
+  await assign.getByLabel('Onboarding fee (CHF)', { exact: true }).fill(amount);
+  return assign;
+}
+
+/** Remove the fee of an address through the dialog by address: the address, Continue, then the question. */
+async function removeByAddress(page: Page, address: string): Promise<void> {
+  await page.getByRole('button', { name: 'Remove by address', exact: true }).click();
+  const remove = removeDialog(page);
+  await remove.getByLabel('Customer address', { exact: true }).fill(address);
+  await remove.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(remove.getByText(`Remove the onboarding fee of ${address}?`, { exact: true })).toBeVisible();
+  // The safe choice has the focus.
+  await expect(remove.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
 }
 
 test.describe('Partner onboarding fee', () => {
@@ -189,17 +196,17 @@ test.describe('Partner onboarding fee', () => {
       .toBe(normPath('/partner/onboarding-fee'));
     await expect(page.getByRole('button', { name: /^(Logout|Login)$/ })).toBeHidden({ timeout: 10000 });
 
-    await expect(page.getByText('Assign onboarding fee', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectScreen(page);
     // The API attributes a Partner's customers to the Partner's ref, so the screen says so.
     await expect(page.getByText(PARTNER_INTRO, { exact: true })).toBeVisible();
 
-    const assign = assignSection(page);
-    // The amount is typed into the free input (the screen offers no quick picks); the request body
-    // below proves the typed value is what the screen sends.
+    const assign = await fillAssignByAddress(page, customer.address, '400');
+    // The dialog asks for the address and one amount, nothing else (no quick picks); the request body below proves the
+    // typed value is what the screen sends. It repeats the attribution where the partner decides.
+    await expect(assign.getByRole('textbox')).toHaveCount(2);
     await expect(assign.getByRole('group')).toHaveCount(0);
-    await styledInput(assign, 'Customer address').fill(customer.address);
-    await styledInput(assign, 'Onboarding fee (CHF)').fill('400');
-    await expect(styledInput(assign, 'Onboarding fee (CHF)')).toHaveValue('400');
+    await expect(assign.getByText(REFERRAL_SENTENCE, { exact: true })).toBeVisible();
+    await expect(assign.getByLabel('Onboarding fee (CHF)', { exact: true })).toHaveValue('400');
 
     const putResponse = page.waitForResponse(
       (response) =>
@@ -213,6 +220,7 @@ test.describe('Partner onboarding fee', () => {
     await expect(
       page.getByText(`Onboarding fee of CHF 400 assigned to ${customer.address}.`, { exact: true }),
     ).toBeVisible({ timeout: 20000 });
+    await expect(assign).toHaveCount(0);
 
     // Attribution and status transition, asserted from the database.
     const userRow = await waitForRow<{ usedRef: string | null; status: string }>(
@@ -246,17 +254,27 @@ test.describe('Partner onboarding fee', () => {
     );
     trackRow('support_log', log.id);
 
-    // Remove the fee again through the UI.
-    const remove = removeSection(page);
-    await styledInput(remove, 'Customer address').fill(customer.address);
-    await remove.getByRole('button', { name: 'Remove', exact: true }).click();
-    await expect(page.getByText(`Remove the onboarding fee of ${customer.address}?`, { exact: true })).toBeVisible();
+    // Remove the fee again through the UI, by address. Cancel first: it sends nothing and the fee stays.
+    const requests: { method: string; pathname: string }[] = [];
+    page.on('request', (request) => {
+      requests.push({ method: request.method(), pathname: new URL(request.url()).pathname });
+    });
+    await removeByAddress(page, customer.address);
+    await removeDialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(removeDialog(page)).toHaveCount(0);
+    expect(requests.filter((request) => request.method === 'DELETE')).toEqual([]);
+    const kept = await queryOne<{ individualFees: string | null }>(
+      `SELECT "individualFees" FROM user_data WHERE id = $1`,
+      [customer.userDataId],
+    );
+    expect((kept?.individualFees ?? '').split(';').filter(Boolean)).toContain(String(fee.id));
 
+    await removeByAddress(page, customer.address);
     const deleteResponse = page.waitForResponse(
       (response) =>
         response.request().method() === 'DELETE' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
     );
-    await page.getByRole('button', { name: 'Remove', exact: true }).click();
+    await removeDialog(page).getByRole('button', { name: 'Remove', exact: true }).click();
     expect((await deleteResponse).status()).toBe(200);
 
     await expect(page.getByText(`Onboarding fee of ${customer.address} removed.`, { exact: true })).toBeVisible({
@@ -295,12 +313,11 @@ test.describe('Partner onboarding fee', () => {
     await queryRows(`UPDATE user_data SET status = 'NA' WHERE id = $1`, [customer.userDataId]);
 
     await openScreen(page, '/partner/onboarding-fee', jwt);
-    await expect(page.getByText('Assign onboarding fee', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectScreen(page);
 
-    const assign = assignSection(page);
-    // The agreed amount is typed into the free input; the screen offers no quick-pick amounts.
+    const assign = await fillAssignByAddress(page, customer.address, '14000');
+    // The agreed amount is typed into the free input; the dialog offers no quick-pick amounts.
     await expect(assign.getByRole('button', { name: /^CHF / })).toHaveCount(0);
-    await fillAssignForm(assign, customer.address, '14000');
 
     const putResponse = page.waitForResponse(
       (response) =>
@@ -371,24 +388,27 @@ test.describe('Partner onboarding fee', () => {
     });
 
     await openScreen(page, '/partner/onboarding-fee', jwt);
-    await expect(page.getByText('Assign onboarding fee', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectScreen(page);
 
-    const assign = assignSection(page);
-    const amountInput = styledInput(assign, 'Onboarding fee (CHF)');
-    const assignButton = assign.getByRole('button', { name: 'Assign', exact: true });
     // The screen fills the bounds with the Swiss grouping; the separator character depends on the
-    // browser's locale data, so only its position is fixed here.
+    // browser's locale data, so only its position is fixed here. The dialog names the range below the
+    // field from the start and marks the field invalid once it is left with an amount outside it.
     const rangeSentence = /^Enter a whole CHF amount between 1 and 1.000.000\.$/;
+    const assign = await fillAssignByAddress(page, customer.address, '0');
+    const amountInput = assign.getByLabel('Onboarding fee (CHF)', { exact: true });
+    const assignButton = assign.getByRole('button', { name: 'Assign', exact: true });
+    await expect(amountInput).toHaveAccessibleDescription(rangeSentence);
 
-    // The form validates on blur first, so the amount field is left before the sentence is expected.
-    await fillAssignForm(assign, customer.address, '0');
     await amountInput.blur();
-    await expect(assign.getByText(rangeSentence)).toBeVisible({ timeout: 10000 });
+    await expect(amountInput).toHaveAttribute('aria-invalid', 'true');
     await expect(assignButton).toBeDisabled();
+    // Enter in the field sends nothing either.
+    await amountInput.press('Enter');
 
     await amountInput.fill('1000001');
     await amountInput.blur();
-    await expect(assign.getByText(rangeSentence)).toBeVisible({ timeout: 10000 });
+    await expect(amountInput).toHaveAttribute('aria-invalid', 'true');
+    await expect(amountInput).toHaveAccessibleDescription(rangeSentence);
     await expect(assignButton).toBeDisabled();
 
     const refusedPuts = requests.filter(
@@ -412,7 +432,7 @@ test.describe('Partner onboarding fee', () => {
     // API stores it.
     await amountInput.fill('1’000’000');
     await amountInput.blur();
-    await expect(assign.getByText(rangeSentence)).toHaveCount(0);
+    await expect(amountInput).toHaveAttribute('aria-invalid', 'false');
     await expect(assignButton).toBeEnabled({ timeout: 10000 });
 
     const putResponse = page.waitForResponse(
@@ -485,10 +505,9 @@ test.describe('Partner onboarding fee', () => {
     );
 
     await openScreen(page, '/partner/onboarding-fee', jwt);
-    await expect(page.getByText('Assign onboarding fee', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expectScreen(page);
 
-    const assign = assignSection(page);
-    await fillAssignForm(assign, customer.address, '400');
+    const assign = await fillAssignByAddress(page, customer.address, '400');
 
     const putResponse = page.waitForResponse(
       (response) =>
@@ -498,12 +517,13 @@ test.describe('Partner onboarding fee', () => {
     const response = await putResponse;
     expect(response.status()).toBe(409);
 
-    // The screen reports exactly the API's conflict message; a 409 without one would be a broken
-    // API contract, not a silently skipped assertion.
+    // The dialog stays open with the fields and reports exactly the API's conflict message; a 409 without one
+    // would be a broken API contract, not a silently skipped assertion.
     const body = (await response.json()) as { message?: unknown };
     expect(typeof body.message).toBe('string');
     expect(body.message).not.toBe('');
-    await expect(page.getByText(body.message as string, { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(assign.getByRole('alert')).toHaveText(body.message as string, { timeout: 20000 });
+    await expect(assign.getByLabel('Customer address', { exact: true })).toHaveValue(customer.address);
     await expect(page.getByText(/assigned to/)).toHaveCount(0);
 
     const afterUser = await queryOne<{ usedRef: string | null; status: string }>(
@@ -538,14 +558,16 @@ test.describe('Partner onboarding fee', () => {
     const foreignCustomer = await createUser({ tag: 'partner-overview-foreign', kycLevel: 30 });
     await queryRows(`UPDATE "user" SET "usedRef" = $2 WHERE id = $1`, [foreignCustomer.userId, foreignRef]);
 
+    // The stack serves the app over plain http, where the browser offers no navigator.clipboard: the app copies through
+    // copy-to-clipboard, and the test records what that copies (set up before the page loads).
+    const copied = await recordCopiedTexts(page);
     await openScreen(page, '/partner/onboarding-fee', jwt);
     await expect(page.getByRole('heading', { name: 'Your customers', exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('heading', { name: 'Your commission', exact: true })).toBeVisible();
     await expect(page.getByText('You have no customers yet.', { exact: true })).toBeVisible({ timeout: 20000 });
 
-    // Assign through the form; the overview reloads from the API and lists the customer with its fee.
-    const assign = assignSection(page);
-    await fillAssignForm(assign, customer.address, '400');
+    // Assign by address: the customer is not listed yet. The overview reloads from the API and lists it with its fee.
+    const assign = await fillAssignByAddress(page, customer.address, '400');
     const putResponse = page.waitForResponse(
       (response) =>
         response.request().method() === 'PUT' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
@@ -554,11 +576,28 @@ test.describe('Partner onboarding fee', () => {
     expect((await putResponse).status()).toBe(200);
 
     const item = page.getByTestId('partner-customer').filter({ hasText: customer.address });
-    await expect(item.getByText('Onboarding fee: Assigned, not yet charged: CHF 400', { exact: true })).toBeVisible({
-      timeout: 20000,
-    });
+    await expect(item.getByText('Assigned, not yet charged', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(item.getByText('CHF 400', { exact: true })).toBeVisible();
     await expect(page.getByTestId('partner-customer')).toHaveCount(1);
     await expect(page.getByText(foreignCustomer.address)).toHaveCount(0);
+
+    // The row shows the address the API listed shortened in the middle, with the whole address as its tooltip, and its
+    // copy button puts the whole address on the clipboard.
+    const shortened = `${customer.address.slice(0, 8)}…${customer.address.slice(-6)}`;
+    await expect(item.getByText(shortened, { exact: true })).toBeVisible();
+    await expect(item.locator('p.font-mono').first()).toHaveAttribute('title', customer.address);
+    await item.getByRole('button', { name: 'Copy address', exact: true }).click();
+    await expect(item.getByRole('button', { name: 'Address copied', exact: true })).toBeVisible();
+    await expect.poll(() => copied, { timeout: 10000 }).toEqual([customer.address]);
+
+    // The search finds the customer by a part of its address, in any case, and nothing for the foreign one.
+    const search = page.getByRole('searchbox', { name: 'Search customers' });
+    await search.fill(customer.address.slice(2, 12).toUpperCase());
+    await expect(page.getByTestId('partner-customer')).toHaveCount(1);
+    await search.fill(foreignCustomer.address);
+    await expect(page.getByText('No customer matches your search.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+    await expect(item).toBeVisible();
 
     // The details come from the API: a new customer has no buys and no commission yet.
     const detailResponse = page.waitForResponse(
@@ -567,11 +606,18 @@ test.describe('Partner onboarding fee', () => {
     await item.getByRole('button', { name: 'Show details', exact: true }).click();
     expect((await detailResponse).status()).toBe(200);
     await expect(item.getByText('No buys yet.', { exact: true })).toBeVisible({ timeout: 20000 });
+    // The details spell the whole address out.
+    await expect(item.locator('code').getByText(customer.address, { exact: true })).toBeVisible();
 
-    // "Set fee" puts the customer into the assign form; the partner changes the amount there.
-    await item.getByRole('button', { name: 'Set fee', exact: true }).click();
-    await expect(styledInput(assign, 'Customer address')).toHaveValue(customer.address);
-    await styledInput(assign, 'Onboarding fee (CHF)').fill('800');
+    // "Assign fee" of the row opens the dialog with the customer's address, shown in full and read-only, and its fee;
+    // the partner changes the amount.
+    await item.getByRole('button', { name: 'Assign fee', exact: true }).click();
+    await expect(assign.getByLabel('Customer address', { exact: true })).toHaveText(customer.address);
+    await expect(assign.getByRole('textbox')).toHaveCount(1);
+    const amount = assign.getByLabel('Onboarding fee (CHF)', { exact: true });
+    await expect(amount).toHaveValue('400');
+    await expect(amount).toBeFocused();
+    await amount.fill('800');
     const changeResponse = page.waitForResponse(
       (response) =>
         response.request().method() === 'PUT' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
@@ -580,21 +626,22 @@ test.describe('Partner onboarding fee', () => {
     const change = await changeResponse;
     expect(change.status()).toBe(200);
     expect(change.request().postDataJSON()).toEqual({ address: customer.address, amount: 800 });
-    await expect(item.getByText('Onboarding fee: Assigned, not yet charged: CHF 800', { exact: true })).toBeVisible({
-      timeout: 20000,
-    });
+    await expect(item.getByText('CHF 800', { exact: true })).toBeVisible({ timeout: 20000 });
 
-    // "Remove fee" asks for the same confirmation as the remove form, then removes the fee.
+    // "Remove fee" of the row asks at once, with the address spelled out, then removes the fee.
     await item.getByRole('button', { name: 'Remove fee', exact: true }).click();
-    await expect(page.getByText(`Remove the onboarding fee of ${customer.address}?`, { exact: true })).toBeVisible();
+    const remove = removeDialog(page);
+    await expect(remove.getByText(`Remove the onboarding fee of ${customer.address}?`, { exact: true })).toBeVisible();
     const deleteResponse = page.waitForResponse(
       (response) =>
         response.request().method() === 'DELETE' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
     );
-    await page.getByRole('button', { name: 'Remove', exact: true }).click();
+    await remove.getByRole('button', { name: 'Remove', exact: true }).click();
     expect((await deleteResponse).status()).toBe(200);
 
-    await expect(item.getByText('Onboarding fee: Not assigned', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(item.getByText('Not assigned', { exact: true })).toBeVisible({ timeout: 20000 });
+    // Without a fee the row offers no removal any more.
+    await expect(item.getByRole('button', { name: 'Remove fee', exact: true })).toHaveCount(0);
 
     const userRow = await queryOne<{ usedRef: string | null }>(`SELECT "usedRef" FROM "user" WHERE id = $1`, [
       customer.userId,
@@ -639,8 +686,8 @@ test.describe('Partner onboarding fee', () => {
 
     // The fee is assigned through the real screen and API.
     await openScreen(page, '/partner/onboarding-fee', jwt);
-    const assign = assignSection(page);
-    await fillAssignForm(assign, customer.address, '600');
+    await expectScreen(page);
+    const assign = await fillAssignByAddress(page, customer.address, '600');
     const putResponse = page.waitForResponse(
       (response) =>
         response.request().method() === 'PUT' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
@@ -683,16 +730,18 @@ test.describe('Partner onboarding fee', () => {
 
     await page.reload();
     const item = page.getByTestId('partner-customer').filter({ hasText: customer.address });
-    await expect(
-      item.getByText(new RegExp(`^Onboarding fee: Charged: CHF 600 on transaction ${buy.transactionId} \\(`)),
-    ).toBeVisible({ timeout: 20000 });
-    await expect(item.getByText('Buys: 1, commission: EUR 4.75, bonus: CHF 12.50', { exact: true })).toBeVisible();
+    await expect(item.getByText('Charged', { exact: true })).toBeVisible({ timeout: 20000 });
+    // The cells of the row: buys, commission and bonus.
+    await expect(item.getByText('EUR 4.75', { exact: true })).toBeVisible();
+    await expect(item.getByText('CHF 12.50', { exact: true })).toBeVisible();
 
     const detailResponse = page.waitForResponse(
       (response) => new URL(response.url()).pathname === '/v1/partner/customer',
     );
     await item.getByRole('button', { name: 'Show details', exact: true }).click();
     expect((await detailResponse).status()).toBe(200);
+    // The charge with its transaction is in the details of the row.
+    await expect(item.getByText(new RegExp(`^CHF 600 on transaction ${buy.transactionId} \\(`))).toBeVisible();
     await expect(item.getByText('Paid out', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(item.getByText('Onboarding fee charged', { exact: true })).toBeVisible();
     await expect(item.getByText('Commission: EUR 4.75', { exact: true })).toBeVisible();
@@ -804,13 +853,11 @@ test.describe('Partner onboarding fee', () => {
       }
 
       // The fee actions act on the ref of the login only; the customer of the legacy ref is read-only.
-      await expect(item(ownCustomer.address).getByRole('button', { name: 'Set fee', exact: true })).toBeVisible();
-      await expect(item(legacyCustomer.address).getByRole('button', { name: 'Set fee', exact: true })).toHaveCount(0);
-      await expect(
-        item(legacyCustomer.address).getByText('The onboarding fee of this customer is managed through its ref.', {
-          exact: true,
-        }),
-      ).toBeVisible();
+      await expect(item(ownCustomer.address).getByRole('button', { name: 'Assign fee', exact: true })).toBeVisible();
+      await expect(item(legacyCustomer.address).getByRole('button', { name: 'Assign fee', exact: true })).toHaveCount(
+        0,
+      );
+      await expect(item(legacyCustomer.address).getByText('Managed via ref', { exact: true })).toBeVisible();
 
       // The commission per ref: the legacy wallet's CHF rewards and, apart from them, its EUR credit.
       await expect(page.getByTestId('partner-ref-commission').filter({ hasText: `${legacyRef}:` })).toHaveText(
@@ -897,14 +944,15 @@ test.describe('Partner onboarding fee', () => {
           timeout: 15000,
         })
         .toBe(normPath('/partner/onboarding-fee'));
-      await expect(page.getByText('Assign onboarding fee', { exact: true })).toBeVisible({ timeout: 20000 });
+      await expectScreen(page);
 
-      // The API does not attribute the customer to a staff caller, so the screen does not claim it.
+      // The API does not attribute the customer to a staff caller, so the screen does not claim it, neither in the
+      // intro nor in the dialog.
       await expect(page.getByText(INTRO, { exact: true })).toBeVisible();
       await expect(page.getByText(REFERRAL_SENTENCE)).toHaveCount(0);
 
-      const assign = assignSection(page);
-      await fillAssignForm(assign, customer.address, '400');
+      const assign = await fillAssignByAddress(page, customer.address, '400');
+      await expect(assign.getByText(REFERRAL_SENTENCE)).toHaveCount(0);
       const putResponse = page.waitForResponse(
         (response) =>
           response.request().method() === 'PUT' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
@@ -959,17 +1007,14 @@ test.describe('Partner onboarding fee', () => {
       // Referrer and status stay what they were: no attribution, no activation.
       expect(await customerState()).toEqual(before);
 
-      // Remove the fee again through the UI.
-      const remove = removeSection(page);
-      await styledInput(remove, 'Customer address').fill(customer.address);
-      await remove.getByRole('button', { name: 'Remove', exact: true }).click();
-      await expect(page.getByText(`Remove the onboarding fee of ${customer.address}?`, { exact: true })).toBeVisible();
+      // Remove the fee again through the UI, by address: the customer is no customer of the caller's list.
+      await removeByAddress(page, customer.address);
 
       const deleteResponse = page.waitForResponse(
         (response) =>
           response.request().method() === 'DELETE' && new URL(response.url()).pathname === '/v1/partner/onboardingFee',
       );
-      await page.getByRole('button', { name: 'Remove', exact: true }).click();
+      await removeDialog(page).getByRole('button', { name: 'Remove', exact: true }).click();
       expect((await deleteResponse).status()).toBe(200);
       await expect(page.getByText(`Onboarding fee of ${customer.address} removed.`, { exact: true })).toBeVisible({
         timeout: 20000,
