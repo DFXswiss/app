@@ -24,6 +24,7 @@ import { WindowContextProvider } from './contexts/window.context';
 import ErrorScreen from './screens/error.screen';
 import HomeScreen from './screens/home.screen';
 import { setupLanguages } from './translations';
+import { waystoneRoute } from './util/waystone-experiment';
 
 type ScreenImport = () => Promise<{ default: ComponentType }>;
 
@@ -149,6 +150,7 @@ const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen
 const HardwareKeyAddScreen = lazyScreen(() => import('./screens/hardware-key-add.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
 const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
+const WaystoneExperimentScreen = lazyScreen(() => import('./screens/waystone-experiment.screen'));
 
 setupLanguages();
 
@@ -246,6 +248,15 @@ export const Routes = [
         path: 'wallet/hardware',
         loader: () => featureRoute('hardwareWallets'),
         element: withSuspense(<HardwareWalletScreen />),
+      },
+      {
+        // The Waystone experiment on Bitcoin regtest (wallet-api's switch waystoneRegtest, no switch of this app). While
+        // the switch is off, wallet-api's config is not loaded, this app version lacks the experiment or the page is
+        // production, it answers like an unknown path (util/waystone-experiment.ts).
+        path: 'wallet/waystone',
+        loader: () => waystoneRoute(),
+        hydrateFallbackElement: <SuspenseFallback />,
+        element: withSuspense(<WaystoneExperimentScreen />),
       },
       {
         // Orders of the EUR and CHF balances of the passkey wallet (WALLET_FIAT_BALANCE), a wallet page with its own

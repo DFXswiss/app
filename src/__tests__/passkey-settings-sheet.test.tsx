@@ -25,8 +25,22 @@ jest.mock('../components/home/wallet/passkey-business', () => ({
   saveFile: (...args: unknown[]) => mockSaveFile(...args),
 }));
 
+// The Waystone experiment: whether this app version can offer it (the adapter; tested in waystone-experiment.test.ts)
+// and wallet-api's config, read by the one reader of wallet-api's switches.
+const mockWaystoneAvailable = jest.fn();
+jest.mock('../util/waystone-experiment', () => ({
+  WAYSTONE_FEATURE: 'waystoneRegtest',
+  waystoneExperimentAvailable: () => mockWaystoneAvailable(),
+}));
+const mockWalletConfig = jest.fn();
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  ...jest.requireActual('../components/home/wallet/wallet-client'),
+  createWalletClient: () => ({ walletConfig: () => mockWalletConfig() }),
+}));
+
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { EXPORT_SCOPE_HINT } from '../components/home/wallet/passkey-business-history';
+import { resetWalletFeatures } from '../components/home/wallet/passkey-wallet-features';
 import PasskeySettingsSheet from '../components/home/wallet/passkey-settings-sheet';
 import { FeatureFlags } from '../config/feature-flags';
 
@@ -39,6 +53,9 @@ beforeEach(() => {
   FeatureFlags.walletSeedImport = true;
   FeatureFlags.hardwareWallets = true;
   mockNavigate.mockClear();
+  mockWaystoneAvailable.mockReturnValue(false);
+  mockWalletConfig.mockReset();
+  resetWalletFeatures();
 });
 afterAll(() => {
   Object.assign(FeatureFlags, configuredFlags);
@@ -344,6 +361,83 @@ describe('PasskeySettingsSheet', () => {
       expect(screen.getByRole('button', { name: /Open your wallet outside DFX/ })).toBeVisible();
       expect(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeVisible();
       expect(screen.getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'false');
+    });
+  });
+
+  // wallet-api's switch waystoneRegtest (no switch of this app): the entry shows only while this app version can offer
+  // the experiment and wallet-api's config names the switch as on.
+  describe('Waystone experiment (wallet-api switch waystoneRegtest)', () => {
+    const ENTRY = /Waystone experiment \(regtest\)/;
+
+    it('opens the experiment from its own group while the switch is on', async () => {
+      mockWaystoneAvailable.mockReturnValue(true);
+      mockWalletConfig.mockResolvedValue({ families: {}, features: { waystoneRegtest: true } });
+      renderSheet();
+
+      const entry = await screen.findByRole('button', { name: ENTRY });
+      expect(entry).toHaveTextContent('P2MR test with a disposable key, no real coins');
+      expect(screen.getByRole('heading', { level: 3, name: 'Experiments' })).toBeInTheDocument();
+      // Below Security, above Export.
+      const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+      expect(headings.indexOf('Experiments')).toBe(headings.indexOf('Security') + 1);
+      expect(headings.indexOf('Export')).toBe(headings.indexOf('Experiments') + 1);
+
+      fireEvent.click(entry);
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/waystone');
+      expect(mockWalletConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['an e-mail account', { emailAccount: true }],
+      ['a password account', { onPassword: jest.fn() }],
+    ])('shows the entry alike for %s, which needs no key for it', async (_case, overrides) => {
+      mockWaystoneAvailable.mockReturnValue(true);
+      mockWalletConfig.mockResolvedValue({ features: { waystoneRegtest: true } });
+      renderSheet(overrides);
+
+      expect(await screen.findByRole('button', { name: ENTRY })).toBeEnabled();
+    });
+
+    it('keeps the entry disabled while the sheet is busy', async () => {
+      mockWaystoneAvailable.mockReturnValue(true);
+      mockWalletConfig.mockResolvedValue({ features: { waystoneRegtest: true } });
+      renderSheet({ busy: true });
+
+      expect(await screen.findByRole('button', { name: ENTRY })).toBeDisabled();
+    });
+
+    it.each([
+      ['off', { features: { waystoneRegtest: false } }],
+      ['absent', { families: {}, features: { liveUpdates: true } }],
+      ['absent from an older wallet-api without features', { families: {} }],
+    ])('shows no entry while the switch is %s', async (_case, config) => {
+      mockWaystoneAvailable.mockReturnValue(true);
+      mockWalletConfig.mockResolvedValue(config);
+      renderSheet();
+
+      await act(async () => undefined);
+      expect(mockWalletConfig).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('button', { name: ENTRY })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Experiments' })).not.toBeInTheDocument();
+    });
+
+    it('shows no entry while the config cannot be loaded', async () => {
+      mockWaystoneAvailable.mockReturnValue(true);
+      mockWalletConfig.mockRejectedValue(new Error('offline'));
+      const { view } = renderSheet();
+
+      await act(async () => undefined);
+      expect(screen.queryByRole('button', { name: ENTRY })).not.toBeInTheDocument();
+      view.unmount();
+    });
+
+    it('neither shows the entry nor reads the config where this app version cannot offer the experiment', async () => {
+      mockWalletConfig.mockResolvedValue({ features: { waystoneRegtest: true } });
+      renderSheet();
+
+      await act(async () => undefined);
+      expect(screen.queryByRole('button', { name: ENTRY })).not.toBeInTheDocument();
+      expect(mockWalletConfig).not.toHaveBeenCalled();
     });
   });
 

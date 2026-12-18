@@ -1795,6 +1795,16 @@ the wallet session token in the `Authorization` header (never in the URL) and ha
 of the events. The wallet files may import only `openWalletEventStream` and `WalletStreamRefused` from it (the test's
 allowlist names them). It goes away once `WalletApi` offers the stream.
 
+The Waystone regtest experiment (wallet-api's switch `waystoneRegtest`, DFXswiss/wallet-api#210 and
+DFXswiss/packages#376) is no exception: it talks to wallet-api only. Its class `WaystoneRegtestExperiment` of
+`@dfx.swiss/wallet` and the calls `waystoneRegtestPrepare` and `waystoneRegtestVerify` are not in the versions this app
+pins yet, so the one adapter `src/util/waystone-experiment.ts` reads them by name at run time and answers "not available
+in this app version" while either is missing. The wallet files may import only its names `WAYSTONE_FEATURE`,
+`waystoneExperimentAvailable`, `waystoneApiAvailable` and `runWaystoneExperiment`; the adapter loads nothing but the
+wallet package, the page's environment, wallet-api's switches and the name of the build's environment, uses no network
+global, and hands the experiment only the two wallet-api calls of the session (the same test checks it). It goes away
+once the pins name a beta with DFXswiss/packages#376: the screen then imports the class and the calls by name.
+
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
 sync service instead of from the device to Spark operators and Breez; only then is it switched on. Until then Spark is

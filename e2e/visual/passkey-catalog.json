@@ -2923,6 +2923,12 @@
       "description": "Settings of an e-mail account: Change password and Sign out, no passkey entry"
     },
     {
+      "id": "settings-waystone-entry",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has no WaystoneRegtestExperiment, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "Settings with the Experiments group and its Waystone experiment entry (wallet-api switch waystoneRegtest on)"
+    },
+    {
       "id": "email-password-change",
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-password-change",
@@ -2975,6 +2981,84 @@
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-password-change-address",
       "description": "The password change of a reopened e-mail account, which asks for its address"
+    },
+    {
+      "id": "waystone-limits",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has no WaystoneRegtestExperiment, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone with the open wallet: the limits of the experiment and Run the experiment"
+    },
+    {
+      "id": "waystone-closed",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has no WaystoneRegtestExperiment, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone before the wallet is open: the limits and the way to open the wallet"
+    },
+    {
+      "id": "waystone-running",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has no WaystoneRegtestExperiment, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone while the experiment runs"
+    },
+    {
+      "id": "waystone-report",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has no WaystoneRegtestExperiment, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after a run: P2MR address, Merkle root, both checks, the tampered signature rejected by both and the parts not implemented"
+    },
+    {
+      "id": "waystone-report-failed-checks",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has no WaystoneRegtestExperiment, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after a run whose checks failed or accepted the tampered signature (red lines)"
+    },
+    {
+      "id": "waystone-error-regtest-unavailable",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has no WaystoneRegtestExperiment, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after the refusal waystone-regtest-unavailable"
+    },
+    {
+      "id": "waystone-error-feature-disabled",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has no WaystoneRegtestExperiment, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after the refusal waystone-feature-disabled"
+    },
+    {
+      "id": "waystone-error-prepare-mismatch",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has no WaystoneRegtestExperiment, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after the error waystone-prepare-mismatch"
+    },
+    {
+      "id": "waystone-error-request-failed",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has no WaystoneRegtestExperiment, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after the error waystone-request-failed"
+    },
+    {
+      "id": "waystone-error-unavailable-in-app",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has no WaystoneRegtestExperiment, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after a run this app version cannot start"
+    },
+    {
+      "id": "waystone-error-failed",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has no WaystoneRegtestExperiment, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after any other error of the run"
+    },
+    {
+      "id": "waystone-unavailable",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has no WaystoneRegtestExperiment, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone in an app version without the experiment or its wallet-api calls"
+    },
+    {
+      "id": "waystone-switched-off",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has no WaystoneRegtestExperiment, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after wallet-api switched the experiment off while the page was open"
     }
   ]
 }
