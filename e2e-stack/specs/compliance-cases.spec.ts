@@ -505,12 +505,17 @@ test.describe('Compliance area (cases)', () => {
     );
     trackRow('buy_crypto', buyCrypto.id);
     expect(buyCrypto.buyId).toBe(buyId);
-    const log = await queryOne<{ id: number; clerk: string }>(
-      `SELECT id, clerk FROM support_log WHERE "userDataId" = $1 AND message = $2`,
-      [customer.userDataId, `bankTx ${btx.bankTxId} assigned: type Pending -> BuyCrypto, buy ${buyId}`],
+    // support_log.message is stored encrypted (PII column), so the entry is matched on its decrypted text, as the other
+    // support log checks of this file do; the clerk is the verified name this case gave the Compliance account above
+    const log = await waitForMatchingRow<{ id: number; clerk: string | null; message: string | null }>(
+      `SELECT id, clerk, message FROM support_log WHERE "userDataId" = $1`,
+      [customer.userDataId],
+      (entry) =>
+        decryptPii(entry.message) === `bankTx ${btx.bankTxId} assigned: type Pending -> BuyCrypto, buy ${buyId}`,
+      20000,
     );
-    expect(log?.clerk).toBe('E2E Compliance');
-    if (log) trackRow('support_log', log.id);
+    trackRow('support_log', log.id);
+    expect(log.clerk).toBe('E2E Compliance');
   });
 
   // -------------------------------------------------------------------------
