@@ -1,6 +1,8 @@
 // The admin page of the staff YubiKeys: lists, approve / reject / revoke with a confirmation that names person and
 // key, failed loads and saves, and late answers of an older load.
 
+import type { JSX } from 'react';
+
 let mockIsLoggedIn = true;
 const mockAdminGuard = jest.fn();
 const mockLayoutOptions = jest.fn();

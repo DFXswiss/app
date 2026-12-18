@@ -1873,6 +1873,8 @@ test.describe('Staff hardware-key login', () => {
   // the sign-in after the approval run against api-approval, the only process with the switch on (see the header).
   test.describe('approval by an admin', () => {
     const WAITS = 'Your YubiKey waits for approval by an admin';
+    const CREDENTIAL_WAITS_HINT =
+      'If you used a YubiKey you added recently, it opens the staff area only after a DFX administrator approved it.';
 
     async function approvalOf(id: number) {
       return queryOne<{ approvedAt: Date | null; approvedBy: number | null }>(
@@ -1963,6 +1965,8 @@ test.describe('Staff hardware-key login', () => {
     });
 
     test('the admin page says so when another admin approved the waiting key meanwhile', async ({ page }) => {
+      // the approval of the other admin may take up to 60 seconds (approveAsOtherAdmin)
+      test.setTimeout(150000);
       const { account } = await loginStaff(9412);
       const waiting = createFakeHardwareKey();
       const keyId = await plantHardwareKey(account, waiting, 'Active', false);
@@ -2183,6 +2187,8 @@ test.describe('Staff hardware-key login', () => {
     test('with the switch on, a key without approval waits on the helper path and signs in once another admin approved it', async ({
       page,
     }) => {
+      // the approval of the other admin may take up to 60 seconds (approveAsOtherAdmin)
+      test.setTimeout(150000);
       const staff = await loginStaff(9403);
       const key = createFakeHardwareKey();
       const keyId = await plantHardwareKey(staff.account, key, 'Active', false);
@@ -2214,6 +2220,8 @@ test.describe('Staff hardware-key login', () => {
     test('with the switch on, a YubiKey added in the browser waits without a token and signs in with a touch once approved', async ({
       page,
     }) => {
+      // the approval of the other admin may take up to 60 seconds (approveAsOtherAdmin)
+      test.setTimeout(150000);
       const staff = await loginStaff(9405);
       await serveFakeHelper(page, { key: createFakeHardwareKey(), mode: 'down' });
       const webAuthn = await serveFakeWebAuthn(page, new FakeYubiKey());
@@ -2650,10 +2658,14 @@ test.describe('Staff hardware-key login', () => {
 
     // without the helper: an approved WebAuthn credential counts and the account added a further one that waits. The
     // login options list only the approved credential, so the browser ends the touch of the waiting one like a
-    // cancelled prompt (NotAllowedError), never with an assertion; the keys of the account tell the page that it waits
-    test('with the switch on and without the helper, the touch of a waiting WebAuthn credential next to an approved one shows the wait', async ({
+    // cancelled prompt (NotAllowedError), never with an assertion. The cancelled screen keeps "Try again" and the page
+    // for a further YubiKey and adds the conditional hint, because the keys of the account list a credential that
+    // waits; once another admin approved it, "Try again" signs in with it
+    test('on api-approval without the helper, a cancelled touch next to a waiting WebAuthn credential shows the hint, and "Try again" signs in once it is approved', async ({
       page,
     }) => {
+      // the approval of the other admin may take up to 60 seconds (approveAsOtherAdmin)
+      test.setTimeout(150000);
       const staff = await loginStaff(9428);
       const approved = new FakeYubiKey();
       const approvedId = await plantWebAuthnKey(staff.account, approved);
@@ -2677,23 +2689,87 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
       await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
 
-      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 15000 });
-      await expect(page.getByRole('heading', { name: 'The confirmation was cancelled' })).toHaveCount(0);
-      await expect(page.getByRole('link', { name: 'Add a further YubiKey' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'The confirmation was cancelled' })).toBeVisible({
+        timeout: 15000,
+      });
+      await expect(page.getByTestId('hardware-key-credential-waits')).toHaveText(CREDENTIAL_WAITS_HINT);
+      await expect(page.getByRole('link', { name: 'Add a further YubiKey' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: WAITS })).toHaveCount(0);
       // the options named the approved credential only, and the browser gave no assertion
       expect(webAuthn.requests.map((r) => r.credentialIds)).toEqual([[approved.id]]);
       expect(webAuthn.asserted).toEqual([]);
       expect(ownKeyReads).toHaveLength(1);
-
-      // the page looks again by itself (every 15 seconds) and keeps waiting while the credential waits
-      await page.waitForTimeout(17000);
-      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible();
-      expect(ownKeyReads.length).toBeGreaterThanOrEqual(2);
-      expect(webAuthn.requests).toHaveLength(1);
       expect(await loginCount(approvedId)).toBe(0);
       expect(await loginCount(waitingId)).toBe(0);
       expect(await accountLoginCount(staff.account)).toBe(0);
       expect(tokenClaims((await authToken(page)) as string).hardwareKeyUser).toBe(staff.account);
+
+      // another admin approves the waiting credential; "Try again" touches it again, now named by the login options
+      await approveAsOtherAdmin(waitingId);
+      await page.getByRole('button', { name: 'Try again' }).click();
+
+      await expectComplianceDashboard(page);
+      expect(webAuthn.requests).toHaveLength(2);
+      expect(webAuthn.requests[1].credentialIds).toEqual(expect.arrayContaining([approved.id, waiting.id]));
+      expect(webAuthn.asserted).toEqual([waiting.id]);
+      expect(ownKeyReads).toHaveLength(1);
+      await expect.poll(() => loginCount(waitingId)).toBe(1);
+      expect(await loginCount(approvedId)).toBe(0);
+      expect(await accountLoginCount(staff.account)).toBe(1);
+      expect(tokenClaims((await authToken(page)) as string)).toEqual(
+        expect.objectContaining({ role: 'Compliance', hardwareKey: waitingId }),
+      );
+    });
+
+    // without the helper: the account has an approved WebAuthn credential only, and the prompt is cancelled. The page
+    // reads the keys of the account once, finds no credential that waits and shows the plain cancelled screen with the
+    // page for a further YubiKey, without the hint
+    test('on api-approval without the helper, a cancelled touch of an account without a waiting credential shows the plain cancelled screen', async ({
+      page,
+    }) => {
+      const staff = await loginStaff(9430);
+      const approved = new FakeYubiKey();
+      const approvedId = await plantWebAuthnKey(staff.account, approved);
+      await serveFakeHelper(page, { key: createFakeHardwareKey(), mode: 'down' });
+      const webAuthn = await serveFakeWebAuthn(page, approved);
+      webAuthn.mode = 'cancel';
+      await useApprovalApi(page);
+      await ensurePasskeyPage();
+      expect(await approvalStatus(staff.jwt)).toEqual(
+        expect.objectContaining({ approvalRequired: true, nextStep: 'Login', paths: ['WebAuthn'] }),
+      );
+      const ownKeyReads = page.waitForResponse(
+        (r) => new URL(r.url()).pathname.endsWith('/auth/hardwareKey') && r.request().method() === 'GET',
+      );
+      let reads = 0;
+      page.on('request', (r) => {
+        if (new URL(r.url()).pathname.endsWith('/auth/hardwareKey') && r.method() === 'GET') reads++;
+      });
+
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
+      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+
+      await expect(page.getByRole('heading', { name: 'The confirmation was cancelled' })).toBeVisible({
+        timeout: 15000,
+      });
+      // the one read of the keys of the account answers the approved credential only
+      const answer = await ownKeyReads;
+      expect(answer.status()).toBe(200);
+      const keys = (await answer.json()) as { id: number; path: string; status: string; approved?: boolean }[];
+      expect(keys).toEqual([
+        expect.objectContaining({ id: approvedId, path: 'WebAuthn', status: 'Active', approved: true }),
+      ]);
+      await expect(page.getByRole('link', { name: 'Add a further YubiKey' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await expect(page.getByTestId('hardware-key-credential-waits')).toHaveCount(0);
+      await expect(page.getByText(CREDENTIAL_WAITS_HINT)).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: WAITS })).toHaveCount(0);
+      expect(reads).toBe(1);
+      expect(webAuthn.requests.map((r) => r.credentialIds)).toEqual([[approved.id]]);
+      expect(webAuthn.asserted).toEqual([]);
+      expect(await accountLoginCount(staff.account)).toBe(0);
     });
 
     // no active key of the account on the helper path at all, next to an approved WebAuthn key: the login challenge

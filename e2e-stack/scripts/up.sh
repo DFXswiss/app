@@ -335,7 +335,8 @@ if ! wait_for_healthy api 540; then
 fi
 
 # The further API processes (compose.yml): api-webauthn with the WebAuthn origin of the staff YubiKey fallback,
-# api-switch-off with the switch hardwareKeyLogin off, api-approval with the switch hardwareKeyAdminApproval on, and
+# api-switch-off with the switch hardwareKeyLogin off, api-approval (the one process without
+# LOC_HARDWARE_KEY_ADMIN_APPROVAL=off, so it runs that switch as backend src/config/environments/loc.ts sets it), and
 # api-dev-login, the DFX API of the DEV pair with the dev
 # login text, which front-api-dev reaches (so before the hosted names below). Only now, on the schema and the seeded rows
 # of the api service, which they neither create nor change; none needs another, so they start together and each gets

@@ -2410,6 +2410,7 @@
     "Touch the gold contact of your YubiKey now. Your browser may show its own window for this.": "Touchez maintenant le contact doré de votre YubiKey. Votre navigateur peut afficher sa propre fenêtre pour cela.",
     "The confirmation was cancelled": "La confirmation a été annulée",
     "The YubiKey was not touched in time, or the window of the browser was closed. Try again.": "La YubiKey n'a pas été touchée à temps, ou la fenêtre du navigateur a été fermée. Réessayez.",
+    "If you used a YubiKey you added recently, it opens the staff area only after a DFX administrator approved it.": "Si vous avez utilisé une YubiKey ajoutée récemment, elle n'ouvre l'espace du personnel qu'après l'approbation d'un administrateur DFX.",
     "The YubiKey you touched is not registered for your account. Use your registered YubiKey.": "La YubiKey que vous avez touchée n'est pas enregistrée pour votre compte. Utilisez votre YubiKey enregistrée.",
     "This browser cannot use your YubiKey": "Ce navigateur ne peut pas utiliser votre YubiKey",
     "Neither the DFX YubiKey app nor this browser can confirm your sign-in. Start the DFX YubiKey app, or use a current version of Chrome, Edge, Firefox or Safari. This page checks again by itself.": "Ni l'application DFX YubiKey ni ce navigateur ne peuvent confirmer votre connexion. Démarrez l'application DFX YubiKey, ou utilisez une version récente de Chrome, Edge, Firefox ou Safari. Cette page vérifie à nouveau d'elle-même.",

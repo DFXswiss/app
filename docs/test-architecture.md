@@ -2745,12 +2745,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   No case of the spec skips. Outside describe 'approval by an admin' the API switch `hardwareKeyAdminApproval` is off
   (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), so no registration there waits for an approval;
   every planted key carries an approval as its starting state. Describe 'approval by an admin' covers the switch, on
-  `api-approval` (the one process without the off override) unless named otherwise. `useApprovalApi`
+  `api-approval` (the one process without the off override) unless named otherwise, with the wallets 9400 to 9430
+  (`HARDWARE_KEY_STAFF_WALLETS` in `specs/fixtures/test-data.ts`, one per account of a case). `useApprovalApi`
   (`specs/fixtures/hardware-key-approval.ts`) sends the page's API requests (`http://localhost:3000`, except
   `/v1/wallet`) there instead of front-api. A green run therefore does not prove the approval routes (the status with
   `approvalRequired`, the refusal `HardwareKeyApprovalPending`, the registration answered without a token) behind
-  front-api, nor the switch as an environment file of the API would set it (`api-approval` is the one process without
-  the off override, which runs the switch as backend `src/config/environments/loc.ts` sets it):
+  front-api, nor the switch as the `dev`, `stg` or `prd` environment file of the API sets it (`api-approval` is the one
+  process without the off override, which runs the switch as backend `src/config/environments/loc.ts` sets it):
   - the admin page (on `api`; the approval is stored in both positions) approves the waiting active key of another
     account: `approvedAt`, `approvedBy` = the admin's account, one `Approved` row in `hardware_key_event`, the row
     names "by #<account>" and offers no Approve any more; for a key of the admin's own account it shows the refusal
@@ -2816,8 +2817,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     screen without the link; without the helper, an approved and a waiting WebAuthn credential of the account, the
     browser holding the waiting one and offering, as a browser does, no credential the login options do not name: the
     options name the approved credential only, the touch ends like a cancelled prompt without an assertion, the page
-    reads the keys of the account and shows the wait without the link and without "The confirmation was cancelled", its
-    own re-check keeps the wait, no login row; a new browser credential next to an approved helper key is registered once,
+    reads the keys of the account once and shows "The confirmation was cancelled" with "Try again", the link to
+    `/hardware-key/add` and the conditional sentence that a recently added YubiKey opens the staff area only after an
+    administrator approved it, no waiting screen, no login row; after another admin approved the waiting credential,
+    "Try again" touches it again, now named by the login options, and signs in (one login row, of that credential; the
+    role token names it); without the helper, an account with an approved WebAuthn credential only whose prompt is
+    cancelled: one read of the keys of the account (the approved credential only), the cancelled screen with "Try
+    again" and the link, without that sentence and without the wait; a new browser credential next to an approved helper key is registered once,
     then the page waits, also after its own re-check, and never offers that registration again;
   - on `api` (switch off): a key without approval signs in at once.
 
@@ -2940,10 +2946,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   them need an API that serves the hardware-key routes. A green run does not prove:
   - the switch-off position as an environment file of the API would configure it: `api-switch-off` runs the `loc`
     file with only this switch turned off, so every other setting of those files is not exercised;
-  - the cases outside describe 'approval by an admin' with the API switch `hardwareKeyAdminApproval` on: every API
-    process but `api-approval` turns it off (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), and
-    every planted key carries an approval (`approvedAt`) that no admin of the run gave, so the approval of those keys is
-    a starting state, not a tested outcome; only the approval cases on `api-approval` exercise the switch on;
+  - the cases outside describe 'approval by an admin' with the API switch `hardwareKeyAdminApproval` as backend
+    `src/config/environments/loc.ts` sets it: every API process but `api-approval` turns it off
+    (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), and every planted key carries an approval
+    (`approvedAt`) that no admin of the run gave, so the approval of those keys is a starting state, not a tested
+    outcome; only the approval cases on `api-approval` (the one process without that override) exercise the switch
+    without the override, and none exercises it as the `dev`, `stg` or `prd` environment file of the API sets it;
   - which refusal a real API sends for a key that disappears: the case for the general refusal text of the admin page
     deletes the key's `hardware_key_event` and `hardware_key` rows with SQL while the page lists it, and the product
     never deletes a key;

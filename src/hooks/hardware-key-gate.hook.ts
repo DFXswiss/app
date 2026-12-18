@@ -83,6 +83,10 @@ interface GateState {
   errorKind?: HardwareKeyGateErrorKind;
   // 'cancelled': the cancelled touch was a registration. "Try again" touches for the registration again
   cancelledRegistration?: boolean;
+  // 'cancelled' after a sign-in touch, only while the API's approval switch is on: the keys of the account list a
+  // WebAuthn credential that is active and not approved by an admin yet. The screen adds one sentence that says so
+  // conditionally; it never claims that the touched YubiKey waits. Every new attempt clears it
+  credentialWaits?: boolean;
   // 'wrong-key': the screen names /hardware-key/add. True for a YubiKey that is no key of this account (the API answers
   // HardwareKeyNotRegistered; it answers a key of another account the same way, so the link shows for it too and
   // /hardware-key/add then says it is registered already) and for the account's own Pending YubiKey in the helper, which
@@ -258,6 +262,7 @@ export interface HardwareKeyGate {
   accountHasKey?: boolean;
   errorKind?: HardwareKeyGateErrorKind;
   cancelledRegistration?: boolean;
+  credentialWaits?: boolean;
   addable?: boolean;
   helperOutdated?: boolean;
   confirm: () => void; // WebAuthn: touch to sign in
@@ -317,9 +322,6 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const webAuthnUnavailable = useRef(false);
   // the API's approval switch, as the last status read answered it
   const approvalRequired = useRef(false);
-  // the waiting screen shows because a WebAuthn touch ended without an answer while the keys of the account listed a
-  // credential that waits for an admin: a re-check by itself keeps it while they still do (see confirm)
-  const waitingCredential = useRef(false);
 
   // a patch that changes nothing keeps the state object, so it causes no render
   const update = useCallback(
@@ -343,8 +345,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       if (error instanceof HardwareKeyWebAuthnError) {
         switch (error.kind) {
           case 'cancelled':
-            // a sign-in touch reaches this point only after confirm() found no credential of the account that waits for
-            // an admin, or while the API's approval switch is off
+            // after a sign-in touch confirm() may add the hint of a credential that waits for an admin (credentialWaits)
             return update({ step: 'cancelled', cancelledRegistration: action === 'register' });
           case 'unsupported':
             // "Check again" asks the helper first (the screen tells the person to start it), never the touch by itself
@@ -448,9 +449,11 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   );
 
   // Starts a new attempt and returns its guard: a promise passed through the guard fails with STALE once a newer
-  // attempt started or the gate went away, so an old answer never moves the gate.
+  // attempt started or the gate went away, so an old answer never moves the gate. Every attempt, on any path, clears the
+  // hint of a credential that waits: it belongs to the one cancelled touch that read the keys.
   const startAttempt = useCallback((): Guard => {
     const id = ++attempt.current;
+    update({ credentialWaits: false });
     return <T>(promise: Promise<T>): Promise<T> =>
       promise.then(
         (value) => {
@@ -461,7 +464,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           throw id !== attempt.current ? STALE : error;
         },
       );
-  }, []);
+  }, [update]);
 
   // --- HELPER PATH --- //
 
@@ -558,7 +561,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   // Pending), not with HardwareKeyNotRegistered - such an account goes straight to the registration.
   // A status with the WebAuthn path shows the touch even when the account also has WebAuthn credentials that wait: the
   // login options list only the credentials that count, so the touch of a waiting one ends like a cancelled prompt, and
-  // confirm() then tells it apart through the keys of the account.
+  // confirm() then adds a conditional hint to the cancelled screen when the keys of the account list such a credential.
   const toWebAuthn = useCallback(
     async (guard: Guard, status: Pick<HardwareKeyStatus, 'paths' | 'approvalRequired'>, helperOutdated = false) => {
       const { paths } = status;
@@ -620,21 +623,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         if (nextStep === HardwareKeyNextStep.APPROVAL)
           return update({ step: 'approval-pending', mode: helper ? 'helper' : 'webauthn' });
 
-        if (!helper) {
-          // a re-check by itself of the wait after a touch of a credential that waits (see confirm): the status still
-          // names the WebAuthn path of the approved credentials, so only the keys of the account tell whether the wait
-          // goes on; "Check again" offers the touch again
-          if (
-            quiet &&
-            waitingCredential.current &&
-            status.approvalRequired &&
-            stepRef.current === 'approval-pending' &&
-            credentialWaits(await guard(api.getOwnKeys()))
-          )
-            return;
-          waitingCredential.current = false;
-          return await toWebAuthn(guard, status);
-        }
+        if (!helper) return await toWebAuthn(guard, status);
 
         // the helper answers and takes over; a WebAuthn refusal of before no longer matters
         webAuthnUnavailable.current = false;
@@ -745,28 +734,22 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         retryAction.current = 'run';
         return void run(false);
       }
+      fail(e, 'confirm');
       // The login options list only the credentials that count. While the API's approval switch is on, a credential of
       // the account that waits for an admin is not among them, and the browser answers its touch like a cancelled
-      // prompt (or refuses it), never with an assertion the API could refuse as waiting. So only after such an end of
-      // the prompt - never before it: the YubiKey in use may be an approved one - the keys of the account tell whether a
-      // credential waits: then the waiting screen, without the page for a further YubiKey (that page refuses a
-      // registered credential). Keys that cannot be read leave the screen of the prompt's end.
-      try {
-        if (
-          approvalRequired.current &&
-          e instanceof HardwareKeyWebAuthnError &&
-          (e.kind === 'cancelled' || e.kind === 'failed') &&
-          credentialWaits(await guard(api.getOwnKeys().catch((): HardwareKey[] => [])))
-        ) {
-          retryAction.current = 'run';
-          waitingCredential.current = true;
-          return update({ step: 'approval-pending' });
+      // prompt, never with an assertion the API could refuse as waiting. A cancelled prompt cannot tell that touch from
+      // a prompt that ran out or was closed, so the cancelled screen stays with "Try again" and the page for a further
+      // YubiKey; only when the keys of the account (read after the prompt, never before it) list a WebAuthn credential
+      // that waits does it add one sentence that says so conditionally. No re-check by itself follows. Keys that cannot
+      // be read, or an answer a newer attempt replaced (STALE), leave the plain cancelled screen. Any other end of the
+      // prompt ('failed') keeps its error screen.
+      if (approvalRequired.current && e instanceof HardwareKeyWebAuthnError && e.kind === 'cancelled') {
+        try {
+          if (credentialWaits(await guard(api.getOwnKeys()))) update({ credentialWaits: true });
+        } catch {
+          // the plain cancelled screen stays
         }
-      } catch (stale) {
-        // only a newer attempt or the end of the gate reaches this point (STALE), which fail() ignores
-        return fail(stale, 'confirm');
       }
-      fail(e, 'confirm');
     }
   }, [api, fail, finish, run, startAttempt, update]);
 
@@ -903,6 +886,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     accountHasKey: state.accountHasKey,
     errorKind: state.errorKind,
     cancelledRegistration: state.cancelledRegistration,
+    credentialWaits: state.credentialWaits,
     addable: state.addable,
     helperOutdated: state.helperOutdated,
     confirm: () => void confirm(),

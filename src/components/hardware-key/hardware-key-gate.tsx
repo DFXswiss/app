@@ -133,9 +133,21 @@ function useStepContent(gate: Gate): StepContent | undefined {
         // the browser answers a YubiKey without a credential of the account like a cancelled prompt: after a sign-in
         // touch the screen names the page for a further YubiKey; after a cancelled first registration "Try again" adds
         // the YubiKey already. While the API's approval switch is on, a touch of a credential of the account that waits
-        // for an admin ends the same way (the login options list only the credentials that count): the gate then shows
-        // the waiting screen instead, without that page, which would refuse the credential as registered
-        details: gate.cancelledRegistration ? undefined : furtherKey,
+        // for an admin ends the same way (the login options list only the credentials that count): when the keys of the
+        // account list such a credential (gate.credentialWaits), one more sentence says so conditionally, never that the
+        // YubiKey in use waits
+        details: gate.cancelledRegistration ? undefined : (
+          <>
+            {gate.credentialWaits && (
+              <p className="text-sm text-dfxGray-800" data-testid="hardware-key-credential-waits">
+                {t(
+                  'If you used a YubiKey you added recently, it opens the staff area only after a DFX administrator approved it.',
+                )}
+              </p>
+            )}
+            {furtherKey}
+          </>
+        ),
         primary: { label: t('Try again'), onClick: gate.retryTouch },
       };
 

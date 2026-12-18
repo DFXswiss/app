@@ -1,18 +1,19 @@
 /**
- * The API process with the API switch hardwareKeyAdminApproval on (compose.yml, api-approval), on the same database as
- * the api service, which turns the switch off (env/api.env, LOC_HARDWARE_KEY_ADMIN_APPROVAL=off). The approval cases of
- * hardware-key.spec.ts send the API requests of their page there. It has the WebAuthn origin http://localhost:3001 of
- * api-webauthn, so the helper path and the WebAuthn path both run there.
+ * api-approval (compose.yml): the one API process without the override LOC_HARDWARE_KEY_ADMIN_APPROVAL=off, so it runs
+ * the API switch hardwareKeyAdminApproval as backend src/config/environments/loc.ts sets it, on the same database as the
+ * api service, which turns the switch off with that override (env/api.env). The approval cases of hardware-key.spec.ts
+ * send the API requests of their page there. It has the WebAuthn origin http://localhost:3001 of api-webauthn, so the
+ * helper path and the WebAuthn path both run there.
  */
 import type { Page, Route } from '@playwright/test';
 
-/** The API process with the switch hardwareKeyAdminApproval on. */
+/** api-approval: the API process without the override LOC_HARDWARE_KEY_ADMIN_APPROVAL=off. */
 export const APPROVAL_API_URL = process.env.E2E_APPROVAL_API_URL ?? 'http://api-approval:3000';
 /** The API base the app bundle calls (images/frontend/Dockerfile, REACT_APP_API_URL). */
 const PAGE_API_ORIGIN = 'http://localhost:3000';
 
 /**
- * Sends the API requests of this page to the API process with the approval switch on instead of front-api. Both
+ * Sends the API requests of this page to api-approval instead of front-api. Both
  * processes share the database. /v1/wallet stays on front-api (wallet-api).
  */
 export async function useApprovalApi(page: Page): Promise<void> {
@@ -23,7 +24,7 @@ export async function useApprovalApi(page: Page): Promise<void> {
   });
 }
 
-/** The address of a request of the page at the API process with the approval switch on (for route.fetch). */
+/** The address of a request of the page at api-approval (for route.fetch). */
 export function approvalApiUrl(pageUrl: string): string {
   const url = new URL(pageUrl);
   return `${APPROVAL_API_URL}${url.pathname}${url.search}`;
@@ -37,7 +38,7 @@ export interface ApprovalStatus {
   nextStep: string;
 }
 
-/** GET auth/hardwareKey/status of the session at the API process with the approval switch on. */
+/** GET auth/hardwareKey/status of the session at api-approval. */
 export async function approvalStatus(jwt: string): Promise<ApprovalStatus> {
   const response = await fetch(`${APPROVAL_API_URL}/v1/auth/hardwareKey/status`, {
     headers: { Authorization: `Bearer ${jwt}` },
@@ -47,7 +48,7 @@ export async function approvalStatus(jwt: string): Promise<ApprovalStatus> {
 }
 
 /**
- * PUT hardwareKey/:id/approve at the API process with the approval switch on, with the proven session of an admin: the
+ * PUT hardwareKey/:id/approve at api-approval, with the proven session of an admin: the
  * approval another admin gives while the staff member waits (the admin page itself has its own cases). Returns the
  * status code and the refusal code, if any.
  */

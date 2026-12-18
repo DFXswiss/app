@@ -40,6 +40,9 @@ interface Scenario {
   // the API's approval switch is on: the WebAuthn registration stores the key and answers without a token, and the
   // status names the wait from then on
   registerWaitsForApproval?: boolean;
+  // the API's approval switch is on, and the own keys (GET auth/hardwareKey) list an approved WebAuthn credential and
+  // one that waits for an admin (the status names the WebAuthn path of the approved one)
+  credentialWaits?: boolean;
   approveCode?: string; // code of a refused approval
   statusRead?: number; // HTTP status of a refused status read (GET auth/hardwareKey/status)
 }
@@ -166,7 +169,10 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         fingerprint: keyState === 'None' ? undefined : FINGERPRINT,
         proven: false,
         paths,
-        approvalRequired: scenario.approvalWaiting === true || scenario.registerWaitsForApproval === true,
+        approvalRequired:
+          scenario.approvalWaiting === true ||
+          scenario.registerWaitsForApproval === true ||
+          scenario.credentialWaits === true,
         nextStep: waitsForApproval ? 'Approval' : paths.length ? 'Login' : 'Register',
       });
     }
@@ -243,6 +249,13 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         userVerification: 'discouraged',
         timeout: 60000,
       });
+    }
+    if (method === 'GET' && path === '/v1/auth/hardwareKey' && scenario.credentialWaits) {
+      const credential = { status: 'Active', path: 'WebAuthn', created: '2026-12-06T09:20:00.000Z' };
+      return fulfillJson(route, [
+        { ...credential, id: 21, fingerprint: 'SHA256:syntheticApprovedCredential', approved: true },
+        { ...credential, id: 22, fingerprint: 'SHA256:syntheticWaitingCredential', approved: false },
+      ]);
     }
     if (method === 'GET' && path === '/v1/hardwareKey') {
       if (scenario.keyList) return fulfillJson(route, { statusCode: scenario.keyList }, scenario.keyList);
@@ -594,6 +607,22 @@ test.describe('Staff hardware-key gate', () => {
     await page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' }).click();
     await expect(page.getByRole('heading', { name: WAITS })).toBeVisible();
     await shot(page, 'hardware-key-32-approval-pending-webauthn.png');
+  });
+
+  // the API's login options list only the approved credentials, so the browser ends the touch of a waiting one like a
+  // cancelled prompt: the cancelled screen keeps "Try again" and the page for a further YubiKey, and adds one sentence
+  // that says conditionally that a recently added YubiKey waits for an admin
+  test('33 the touch was cancelled while a credential of the account waits for the approval', async ({ page }) => {
+    await openGate(page, { ...WEBAUTHN, webAuthn: 'cancel', credentialWaits: true }, CONFIRM);
+    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
+    await expect(page.getByRole('heading', { name: 'Die Bestätigung wurde abgebrochen' })).toBeVisible();
+    await expect(page.getByTestId('hardware-key-credential-waits')).toHaveText(
+      'Hast du einen kürzlich hinzugefügten YubiKey verwendet, öffnet er den Mitarbeiterbereich erst, wenn ein DFX-Administrator ihn freigegeben hat.',
+    );
+    await expect(page.getByRole('link', { name: 'Weiteren YubiKey hinzufügen' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Erneut versuchen' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: WAITS })).toHaveCount(0);
+    await shot(page, 'hardware-key-33-cancelled-credential-waits.png');
   });
 
   test('13 the proof runs out soon: the touch returns over the open screen', async ({ page }) => {
