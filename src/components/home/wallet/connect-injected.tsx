@@ -121,10 +121,10 @@ export default function ConnectInjected({
   const [showWalletHint, setShowWalletHint] = useState(false);
 
   const isMounted = useRef(true);
-  const attemptRef = useRef<WalletLoginAttempt>();
+  const attemptRef = useRef<WalletLoginAttempt | undefined>(undefined);
   const contextRef = useRef<AttemptContext>({});
   const discovered = useRef<InjectedWallet[]>([]);
-  const discoveryMs = useRef<number>();
+  const discoveryMs = useRef<number | undefined>(undefined);
   const retries = useRef(0);
   // SEC-275, as in ConnectBase: once a sign-in of this screen logged out a live session, a retry still replaces it
   const replacedSession = useRef(false);

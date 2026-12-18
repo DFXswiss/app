@@ -80,7 +80,7 @@ jest.mock('../components/home/sign-hint', () => ({
 
 import { Blockchain } from '@dfx.swiss/react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ComponentProps, createRef } from 'react';
+import { ComponentProps, createRef, type JSX } from 'react';
 import { BitcoinAddressType } from '../config/key-path';
 import { ConnectBase, USER_PACED_DEADLINE, boundedErrorText } from '../components/home/connect-base';
 // USER_PACED_WALLETS of connect-base.tsx: WalletConnect (and DFX Taro) get USER_PACED_DEADLINE for the account step

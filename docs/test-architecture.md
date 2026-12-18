@@ -2634,9 +2634,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   with the wallet's message, one report) and the one the wallet is still processing (the hint to confirm or close
   the pending request instead of the wallet's text, one report), and how the sell form renders a cancelled
   transaction (form kept, no
-  error, no report) and a failed one ("Transaction failed"). It does not prove that a real wallet rejects that
-  way, production auth, that the API returns real bootstrap data or that quote, or that the real client-error
-  endpoint receives the report.
+  error, no report) and a failed one ("Transaction failed"). For the timeouts of #2225 a MetaMask leaves the
+  network change or the signature open, and a Phantom leaves the signature open, for good; `GET /v1/auth/signMessage`
+  is answered with a synthetic message, and the case advances the browser clock by 121 seconds past the 120-second
+  deadline. A green run proves which text each of these timeouts shows. It does not prove that a real wallet rejects
+  that way or how long it keeps a request open, production auth, that the API returns real bootstrap data or that
+  quote, or that the real client-error endpoint receives the report.
 - **The partner wallet-selection visual spec answers the bootstrap and the client-error report itself.**
   `e2e/partner-wallet-selection.spec.ts` fulfils the bootstrap GETs `GET /v1/language` (German and
   English), `GET /v1/fiat` (CHF), `GET /v1/asset` (one ETH coin), `GET /v1/bankAccount` and
