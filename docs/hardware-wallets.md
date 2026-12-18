@@ -87,7 +87,7 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
 ## Dependencies
 
 - DFXswiss/packages#312 (merged): `@dfx.swiss/wallet/hardware`, released in `1.0.0-beta.9`; the app pins
-  `1.2.0-beta.2`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
+  `1.2.0-beta.4`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
   signers (`LedgerSigner`, `LedgerBleSigner`, `TrezorSigner`, `BitBox02Signer`) open the device themselves (`connect`,
   `showAddress`, `signPsbt(psbt, context)`, `disconnect`).
 - DFXswiss/packages#310 (merged): `getWallets` and `createXpubWallet` of `useWalletApi`, released in `@dfx.swiss/react`

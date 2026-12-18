@@ -36,14 +36,72 @@ export function keyTypeLabel(keyType: string, t: Translate): string {
 
 export const WAYSTONE_LIVE_TITLE = 'Live regtest wallet';
 
+/** The label of the section: an experiment, and its coins have no value. */
+export const WAYSTONE_LIVE_LABEL = 'EXPERIMENTAL – no value';
+
+// wallet-api names an explorer on this machine (http://127.0.0.1:<port>/) in the isolated mode, or, in the shared mode
+// of DEV, the explorer of the public experimental Waystone network (exactly https://waystone.info/); the page links
+// nothing else (waystoneExplorer).
+const EXPLORER_URL = /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/;
+const WAYSTONE_EXPLORER_URL = 'https://waystone.info/';
+
+/** In the shared mode (DEV on the public experimental Waystone network) there is no faucet. */
+export const WAYSTONE_LIVE_OPERATOR_COINS = 'Test coins on the shared Waystone network come only from the operator.';
+
+/** The introduction by mode: the shared mode is the public experimental Waystone network, not this environment's node. */
+export const WAYSTONE_LIVE_INTRO =
+  "A P2MR test wallet on this environment's regtest network. Its keys stay in this tab's memory and are wiped when you leave the page. No real coins.";
+export const WAYSTONE_LIVE_INTRO_SHARED =
+  "A P2MR test wallet on the shared experimental Waystone network (regtest). Its keys stay in this tab's memory and are wiped when you leave the page. No real coins.";
+
+/** Where the account answer names no mode this page knows: no faucet either. */
+export const WAYSTONE_LIVE_NO_FAUCET = 'The faucet is not available here.';
+
+/**
+ * The mode of the live path as wallet-api's account answer names it (`mode`, DFXswiss/wallet-api#211): `isolated`, the
+ * regtest node of this environment with its faucet; `shared`, the public experimental Waystone network of DEV without a
+ * faucet. Any other or a missing value is no mode. The installed types of @dfx.swiss/core do not name the field yet, so
+ * it is read from the answer as it is.
+ */
+export type WaystoneLiveMode = 'isolated' | 'shared';
+
+export function waystoneLiveMode(account: WaystoneLiveAccount | undefined): WaystoneLiveMode | undefined {
+  const mode: unknown = (account as { mode?: unknown } | undefined)?.mode;
+  return mode === 'isolated' || mode === 'shared' ? mode : undefined;
+}
+
+/**
+ * The faucet is offered only in the isolated mode and only where the answer says so (`faucet.available` exactly true,
+ * DFXswiss/wallet-api#211, in both modes); anything else means no faucet (fail closed).
+ */
+export function waystoneFaucetAvailable(account: WaystoneLiveAccount | undefined): boolean {
+  const faucet: unknown = account?.faucet;
+  return (
+    waystoneLiveMode(account) === 'isolated' &&
+    typeof faucet === 'object' &&
+    faucet !== null &&
+    (faucet as { available?: unknown }).available === true
+  );
+}
+
+/**
+ * The explorer the page links, by mode: in the shared mode only exactly https://waystone.info/, in the isolated mode only
+ * http://127.0.0.1:<port>/; without a known mode none.
+ */
+export function waystoneExplorer(account: WaystoneLiveAccount | undefined): string | undefined {
+  const url = account?.explorerUrl;
+  if (!url) return undefined;
+  const mode = waystoneLiveMode(account);
+  if (mode === 'shared') return url === WAYSTONE_EXPLORER_URL ? url : undefined;
+  if (mode === 'isolated') return EXPLORER_URL.test(url) ? url : undefined;
+  return undefined;
+}
+
 /** How often the account is read while the page is visible. */
 export const WAYSTONE_LIVE_POLL_MS = 5_000;
 
 /** The smallest amount the package sends (contract v2). */
 export const WAYSTONE_LIVE_MIN_SATS = 1_000;
-
-// wallet-api names an explorer only on this machine (http://127.0.0.1:<port>/); the page links nothing else.
-const EXPLORER_URL = /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/;
 
 // A regtest P2MR address as the form checks it before the package decodes it: the prefix bcrt1z and bech32 characters.
 const DESTINATION = /^bcrt1z[02-9ac-hj-np-z]{8,}$/;
@@ -374,8 +432,10 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
     await refresh(wallet);
   }
 
-  const explorer = account?.explorerUrl && EXPLORER_URL.test(account.explorerUrl) ? account.explorerUrl : undefined;
+  const explorer = waystoneExplorer(account);
   const disabled = busy || !address || stopped;
+  const faucetAvailable = waystoneFaucetAvailable(account);
+  const shared = waystoneLiveMode(account) === 'shared';
 
   return (
     <section
@@ -386,10 +446,11 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
       <h2 id="waystone-live-title" className="text-base font-bold">
         {t(WAYSTONE_LIVE_TITLE)}
       </h2>
+      <p data-testid="waystone-live-label" className="mt-1 text-sm font-bold leading-[1.43] text-dfxRedBlue-400">
+        {t(WAYSTONE_LIVE_LABEL)}
+      </p>
       <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
-        {t(
-          "A P2MR test wallet on this environment's regtest network. Its keys stay in this tab's memory and are wiped when you leave the page. No real coins.",
-        )}
+        {t(shared ? WAYSTONE_LIVE_INTRO_SHARED : WAYSTONE_LIVE_INTRO)}
       </p>
       {!open ? (
         <p role="status" className={note}>
@@ -479,25 +540,37 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
             </p>
           )}
           <h3 className={label}>{t('Faucet')}</h3>
-          <button
-            data-testid="waystone-live-faucet"
-            className={`${button} mt-2 w-full bg-dfxBlue-800 text-white`}
-            disabled={disabled || account?.faucet.remaining === 0}
-            onClick={() => void requestFaucet(session)}
-          >
-            {t('Get regtest coins from the faucet')}
-          </button>
-          {account && (
-            <p data-testid="waystone-live-faucet-remaining" className="mt-2 text-sm leading-[1.43]">
-              {t('Faucet payments left: {{remaining}}', { remaining: String(account.faucet.remaining) })}
-              {account.faucet.nextAt && (
-                <span className="block">
-                  {t('Next faucet payment possible from {{time}}', {
-                    time: new Date(account.faucet.nextAt).toLocaleString(),
-                  })}
-                </span>
-              )}
-            </p>
+          {/* No faucet button at all unless the answer names the isolated mode and offers the faucet (fail closed). */}
+          {faucetAvailable && account ? (
+            <>
+              <button
+                data-testid="waystone-live-faucet"
+                className={`${button} mt-2 w-full bg-dfxBlue-800 text-white`}
+                disabled={disabled || account.faucet.remaining === 0}
+                onClick={() => void requestFaucet(session)}
+              >
+                {t('Get regtest coins from the faucet')}
+              </button>
+              <p data-testid="waystone-live-faucet-remaining" className="mt-2 text-sm leading-[1.43]">
+                {t('Faucet payments left: {{remaining}}', { remaining: String(account.faucet.remaining) })}
+                {account.faucet.nextAt && (
+                  <span className="block">
+                    {t('Next faucet payment possible from {{time}}', {
+                      time: new Date(account.faucet.nextAt).toLocaleString(),
+                    })}
+                  </span>
+                )}
+              </p>
+            </>
+          ) : (
+            account && (
+              <p
+                data-testid={shared ? 'waystone-live-faucet-operator' : 'waystone-live-faucet-none'}
+                className="mt-2 text-sm leading-[1.43]"
+              >
+                {t(shared ? WAYSTONE_LIVE_OPERATOR_COINS : WAYSTONE_LIVE_NO_FAUCET)}
+              </p>
+            )
           )}
           {account && account.faucet.requests.length > 0 && (
             <ul aria-label={t('Faucet payments')} className="mt-2">

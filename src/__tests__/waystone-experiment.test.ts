@@ -1,10 +1,11 @@
-// The adapter of the Waystone regtest experiment: the package export and the wallet-api calls present or absent, the
-// production refusal, the error codes, and the route that answers 404 like an unknown path.
+// The module of the Waystone regtest experiment: the wallet-api calls present or absent, the production refusal, the
+// error codes, and the route that answers 404 like an unknown path.
 const mockEnv = { page: 'loc', build: 'loc' };
 const mockLoadWalletFeatures = jest.fn();
 const mockFeatureEnabled = jest.fn();
 
-// The wallet package as one ES module object the cases change: the adapter reads its exports by name at run time.
+// The wallet package as one ES module object the cases fill: the module imports its exports by name, and the compiled
+// import reads them from this object at each call.
 jest.mock('@dfx.swiss/wallet', () => ({ __esModule: true }));
 jest.mock('../components/home/wallet/passkey-host', () => ({ walletEnvForHost: () => mockEnv.page }));
 jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
@@ -21,7 +22,6 @@ import {
   runWaystoneDemo,
   runWaystoneExperiment,
   WAYSTONE_DEMO_ERROR_CODES,
-  WAYSTONE_DEMO_KNOWN_KEY_TYPES,
   WAYSTONE_ERROR_CODES,
   WAYSTONE_FEATURE,
   waystoneApiAvailable,
@@ -45,6 +45,9 @@ const mockWallet = jest.requireMock('@dfx.swiss/wallet') as Record<string, unkno
 // The package's offline demo: synchronous, no request; it answers per key type and throws the package's errors.
 const mockDemo = jest.fn();
 const ASSUMPTIONS = ['Assumed leaf version.', 'Assumed signature encoding.'];
+// The package's record of the demo key types, in its order.
+const KEY_TYPES = { secp521r1: { publicKeyBytes: 67 }, 'secp256k1+secp521r1': { publicKeyBytes: 100 } };
+const KNOWN_KEY_TYPES = ['secp521r1', 'secp256k1+secp521r1'];
 // wallet-api's config the screen loaded; the package's demo checks the switch in it itself.
 const CONFIG = { families: {}, features: { waystoneRegtest: true } };
 
@@ -81,8 +84,8 @@ beforeEach(() => {
   mockWallet.WaystoneRegtestExperiment = FakeExperiment;
   mockWallet.runWaystoneOfflineDemo = mockDemo;
   mockWallet.WAYSTONE_DEMO_ASSUMPTIONS = ASSUMPTIONS;
-  delete mockWallet.WAYSTONE_DEMO_KEY_TYPES;
-  // The live wallet is set by its own cases; the pinned package has none.
+  mockWallet.WAYSTONE_DEMO_KEY_TYPES = KEY_TYPES;
+  // The live wallet is set by its own cases.
   delete mockWallet.WaystoneLiveWallet;
   mockDemo.mockImplementation(({ keyType }: { keyType: string }) => ({ label: 'experimental-offline-demo', keyType }));
   mockEnv.page = 'loc';
@@ -93,18 +96,8 @@ beforeEach(() => {
 });
 
 describe('waystoneExperimentAvailable', () => {
-  it('is available where the package exports the experiment and neither page nor build is production', () => {
+  it('is available where neither page nor build is production', () => {
     expect(waystoneExperimentAvailable()).toBe(true);
-  });
-
-  it('is unavailable without the export, as with the pinned package', () => {
-    delete mockWallet.WaystoneRegtestExperiment;
-    expect(waystoneExperimentAvailable()).toBe(false);
-  });
-
-  it('is unavailable when the export is no class', () => {
-    mockWallet.WaystoneRegtestExperiment = 'WaystoneRegtestExperiment';
-    expect(waystoneExperimentAvailable()).toBe(false);
   });
 
   it('is unavailable on a production page and in a production build', () => {
@@ -164,7 +157,6 @@ describe('runWaystoneExperiment', () => {
   });
 
   it.each([
-    ['the package lacks the experiment', () => delete mockWallet.WaystoneRegtestExperiment, walletApi()],
     ['the client lacks the calls', () => undefined, { getConfig: jest.fn() }],
     ['the page is production', () => (mockEnv.page = 'prd'), walletApi()],
     ['the build is production', () => (mockEnv.build = 'prd'), walletApi()],
@@ -202,22 +194,6 @@ describe('waystoneRoute', () => {
   });
 
   it.each([
-    ['only the experiment', () => delete mockWallet.runWaystoneOfflineDemo],
-    ['only the offline demo', () => delete mockWallet.WaystoneRegtestExperiment],
-  ])('lets the route through while the switch reads on and the package has %s', async (_case, arrange) => {
-    arrange();
-
-    await expect(routeStatus()).resolves.toBeNull();
-  });
-
-  it.each([
-    [
-      'the package lacks the experiment and the demo, as the pinned version',
-      () => {
-        delete mockWallet.WaystoneRegtestExperiment;
-        delete mockWallet.runWaystoneOfflineDemo;
-      },
-    ],
     ['the page is production', () => (mockEnv.page = 'prd')],
     ['the build is production', () => (mockEnv.build = 'prd')],
   ])('answers 404 without loading the config when %s', async (_case, arrange) => {
@@ -229,20 +205,18 @@ describe('waystoneRoute', () => {
 });
 
 describe('waystoneAvailable', () => {
-  it('offers the page where the package has the experiment or the demo, never in production', () => {
-    expect(waystoneAvailable()).toBe(true);
-    delete mockWallet.WaystoneRegtestExperiment;
+  it('offers the page outside production, never on a production page or in a production build', () => {
     expect(waystoneAvailable()).toBe(true);
     mockEnv.page = 'prd';
     expect(waystoneAvailable()).toBe(false);
     mockEnv.page = 'loc';
-    delete mockWallet.runWaystoneOfflineDemo;
+    mockEnv.build = 'prd';
     expect(waystoneAvailable()).toBe(false);
   });
 });
 
 describe('experimental offline demo', () => {
-  it('is available where the package exports it and neither page nor build is production', () => {
+  it('is available where neither page nor build is production', () => {
     expect(waystoneDemoAvailable()).toBe(true);
     mockEnv.page = 'prd';
     expect(waystoneDemoAvailable()).toBe(false);
@@ -251,36 +225,19 @@ describe('experimental offline demo', () => {
     expect(waystoneDemoAvailable()).toBe(false);
   });
 
-  it.each([
-    ['missing', undefined],
-    ['no function', 'runWaystoneOfflineDemo'],
-  ])('is unavailable when the export is %s', (_case, value) => {
-    mockWallet.runWaystoneOfflineDemo = value;
-    expect(waystoneDemoAvailable()).toBe(false);
-  });
-
-  it("states the package's assumptions, and none where it has none or no list", () => {
+  it("states the package's assumptions", () => {
     expect(waystoneDemoAssumptions()).toEqual(ASSUMPTIONS);
-    mockWallet.WAYSTONE_DEMO_ASSUMPTIONS = ['One assumption.', 7];
-    expect(waystoneDemoAssumptions()).toEqual(['One assumption.']);
-    mockWallet.WAYSTONE_DEMO_ASSUMPTIONS = 'One assumption.';
-    expect(waystoneDemoAssumptions()).toEqual([]);
-    delete mockWallet.WAYSTONE_DEMO_ASSUMPTIONS;
-    expect(waystoneDemoAssumptions()).toEqual([]);
   });
 
-  it.each(WAYSTONE_DEMO_KNOWN_KEY_TYPES)(
-    "runs the package's demo for the key type %s on this page's environment",
-    (keyType) => {
-      expect(runWaystoneDemo(keyType, CONFIG)).toEqual({
-        kind: 'report',
-        report: { label: 'experimental-offline-demo', keyType },
-      });
-      expect(mockDemo).toHaveBeenCalledWith({ env: 'loc', keyType, config: CONFIG });
-      // No request: the demo gets no wallet-api client and no call.
-      expect(Object.keys(mockDemo.mock.calls[0][0]).sort()).toEqual(['config', 'env', 'keyType']);
-    },
-  );
+  it.each(KNOWN_KEY_TYPES)("runs the package's demo for the key type %s on this page's environment", (keyType) => {
+    expect(runWaystoneDemo(keyType, CONFIG)).toEqual({
+      kind: 'report',
+      report: { label: 'experimental-offline-demo', keyType },
+    });
+    expect(mockDemo).toHaveBeenCalledWith({ env: 'loc', keyType, config: CONFIG });
+    // No request: the demo gets no wallet-api client and no call.
+    expect(Object.keys(mockDemo.mock.calls[0][0]).sort()).toEqual(['config', 'env', 'keyType']);
+  });
 
   it("offers the keys of the package's record WAYSTONE_DEMO_KEY_TYPES as the key types, in its order", () => {
     mockWallet.WAYSTONE_DEMO_KEY_TYPES = {
@@ -288,18 +245,8 @@ describe('experimental offline demo', () => {
       secp521r1: { publicKeyBytes: 67 },
     };
     expect(waystoneDemoKeyTypes()).toEqual(['secp256k1+secp521r1', 'secp521r1']);
-  });
-
-  it.each([
-    ['missing', undefined],
-    ['empty', {}],
-    ['a list', ['secp521r1']],
-    ['no object', 'secp521r1'],
-    ['null', null],
-  ])('falls back to the two key types of the contract when the record is %s', (_case, value) => {
-    mockWallet.WAYSTONE_DEMO_KEY_TYPES = value;
-    expect(waystoneDemoKeyTypes()).toEqual(['secp521r1', 'secp256k1+secp521r1']);
-    expect(WAYSTONE_DEMO_KNOWN_KEY_TYPES).toEqual(['secp521r1', 'secp256k1+secp521r1']);
+    mockWallet.WAYSTONE_DEMO_KEY_TYPES = KEY_TYPES;
+    expect(waystoneDemoKeyTypes()).toEqual(KNOWN_KEY_TYPES);
   });
 
   it.each(WAYSTONE_DEMO_ERROR_CODES)('answers the package error %s with its code', (code) => {
@@ -341,7 +288,6 @@ describe('experimental offline demo', () => {
   });
 
   it.each([
-    ['the package lacks the demo', () => delete mockWallet.runWaystoneOfflineDemo],
     ['the page is production', () => (mockEnv.page = 'prd')],
     ['the build is production', () => (mockEnv.build = 'prd')],
   ])('answers unavailable in this app version and runs nothing when %s', (_case, arrange) => {
@@ -399,23 +345,13 @@ describe('live regtest wallet (contract v2)', () => {
     Object.values(methods).forEach((method) => method.mockReset());
   });
 
-  it('is available where the package exports it and neither page nor build is production', () => {
+  it('is available where neither page nor build is production', () => {
     expect(waystoneLiveAvailable()).toBe(true);
     mockEnv.page = 'prd';
     expect(waystoneLiveAvailable()).toBe(false);
     mockEnv.page = 'loc';
     mockEnv.build = 'prd';
     expect(waystoneLiveAvailable()).toBe(false);
-    mockEnv.build = 'loc';
-    mockWallet.WaystoneLiveWallet = 'WaystoneLiveWallet';
-    expect(waystoneLiveAvailable()).toBe(false);
-  });
-
-  it('offers the page and its route with the live wallet alone', async () => {
-    delete mockWallet.WaystoneRegtestExperiment;
-    delete mockWallet.runWaystoneOfflineDemo;
-    expect(waystoneAvailable()).toBe(true);
-    await expect(waystoneRoute()).resolves.toBeNull();
   });
 
   it('needs all five calls on the client', () => {
@@ -428,7 +364,6 @@ describe('live regtest wallet (contract v2)', () => {
   });
 
   it.each([
-    ['the package lacks it', () => delete mockWallet.WaystoneLiveWallet, liveApi()],
     ['the client lacks a call', () => undefined, walletApi()],
     ['the page is production', () => (mockEnv.page = 'prd'), liveApi()],
     ['the build is production', () => (mockEnv.build = 'prd'), liveApi()],

@@ -6,7 +6,7 @@ import type {
   WalletManagement as PackageWalletManagement,
 } from '@dfx.swiss/wallet';
 
-// The types of the further wallets (switch walletManagement) as the pinned @dfx.swiss/wallet 1.2.0-beta.2 and
+// The types of the further wallets (switch walletManagement) as the pinned @dfx.swiss/wallet 1.2.0-beta.4 and
 // @dfx.swiss/core 1.2.0-beta.3 export them. Every wallet file takes them from here, so these imports are the only places that need
 // those package versions for their types.
 
