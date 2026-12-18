@@ -25,7 +25,8 @@
 // decision date in the rule's sections, (q) every job condition and every light first-step condition is, on its raw
 // value, at most exactly one `${{ … }}`, (r) Release source branch is no required check of the lifecycle or A38, (t)
 // every workflow has exactly its allowlisted triggers, none starts on status, check_suite, check_run or merge_group,
-// and no retired workflow comes back, (u) every canceller is ignored by pr-guard.json and excluded by a38.json, (z) the
+// and no retired workflow comes back, (u) every canceller is ignored by pr-guard.json and excluded by a38.json, (v)
+// lifecycle.light_workflows of pr-guard.json is exactly the light workflows the Hub dispatches after Review 1, (z) the
 // stable control workflows are pinned as whole files by the SHA-256 of their normalised text.
 // A new light, control, canceller or deploy job must be added to its allowlist here, with the reason in
 // CONTRIBUTING.md.
@@ -1202,6 +1203,19 @@ export function configProblems(prGuardText, a38Text) {
       }
     }
   }
+  // (v) The Hub of agent.dfx.swiss dispatches exactly lifecycle.light_workflows after a defect-free Review 1 (the job of
+  // the retired gate): the light workflows, each once, and no other.
+  const light = prGuard.lifecycle?.light_workflows;
+  const expected = Object.keys(LIGHT).map((file) => `.github/workflows/${file}`);
+  if (
+    !Array.isArray(light) ||
+    light.length !== expected.length ||
+    [...light].sort().some((path, i) => path !== [...expected].sort()[i])
+  ) {
+    found.push(
+      `pr-guard.json: (v) lifecycle.light_workflows must be exactly ${JSON.stringify(expected)}, is ${JSON.stringify(light)}`,
+    );
+  }
   return found;
 }
 
@@ -1253,6 +1267,7 @@ export const RULE_DOC_SENTENCES = [
   'In the head commit of a pull request such an instruction also skips its `pull_request` runs, the close canceller included, so closing that pull request cancels nothing.',
   'These markers and trailers must not be used in this repository.',
   'Such a branch carries no cancellers and the group names from before this rule until `develop` is merged into it once; until then neither a newer commit nor the close of its pull request cancels a run that a person started there by hand, and the Hub dispatches nothing for it.',
+  'The Hub dispatches exactly the workflows that `lifecycle.light_workflows` of `.github/pr-guard.json` lists, `.github/workflows/pr.yml` and no other, and passes exactly the inputs each declares among `pr`, `head` and `base`.',
 ];
 // The rule itself (items 1 to 5 and the release exception) and who counts as a poster, stated in CONTRIBUTING.md.
 export const RULE_ITEM_SENTENCES = [
@@ -1305,6 +1320,7 @@ export const DOC_TOPICS = [
   ["the pull request's own workflow changes", RULE_DOC_SENTENCES.slice(11, 15)],
   ['the cost of a case-variant release head', RULE_DOC_SENTENCES.slice(15, 17)],
   ['which runs count for a head', RULE_DOC_SENTENCES.slice(17, 19)],
+  ['the light workflows the Hub dispatches', RULE_DOC_SENTENCES.slice(24, 25)],
   ['names a decision date', []],
 ];
 export const DOC_LIST_START = '- this file lacks a pinned sentence:';
@@ -2428,6 +2444,36 @@ test('(u) pr-guard.json ignores and a38.json excludes every canceller', () => {
       /\(u\) exclusions lack the canceller job/,
       `U12 ${file}`,
     );
+  }
+});
+
+test('(v) pr-guard.json lists exactly the light workflows for the Hub to dispatch after Review 1', () => {
+  const prGuard = fs.readFileSync(new URL('.github/pr-guard.json', root), 'utf8');
+  const a38 = fs.readFileSync(new URL('.github/a38.json', root), 'utf8');
+  assert.deepEqual(JSON.parse(prGuard).lifecycle.light_workflows, ['.github/workflows/pr.yml']);
+  // Every listed workflow declares the inputs the Hub passes: pr, head and base.
+  for (const path of JSON.parse(prGuard).lifecycle.light_workflows) {
+    const inputs =
+      triggers(parse(readWorkflow(path.replace('.github/workflows/', '')))).workflow_dispatch?.inputs ?? {};
+    assert.deepEqual(
+      Object.keys(inputs)
+        .filter((name) => ['pr', 'head', 'base'].includes(name))
+        .sort(),
+      ['base', 'head', 'pr'],
+      path,
+    );
+  }
+  // Mutations: the key missing, a heavy or control workflow added, the light workflow removed.
+  for (const mutate of [
+    (guard) => delete guard.lifecycle.light_workflows,
+    (guard) => guard.lifecycle.light_workflows.push('.github/workflows/visual.yml'),
+    (guard) => guard.lifecycle.light_workflows.push('.github/workflows/release-source-branch.yml'),
+    (guard) => (guard.lifecycle.light_workflows = []),
+    (guard) => (guard.lifecycle.light_workflows = '.github/workflows/pr.yml'),
+  ]) {
+    const guard = JSON.parse(prGuard);
+    mutate(guard);
+    assert.match(configProblems(JSON.stringify(guard), a38).join('\n'), /\(v\) lifecycle.light_workflows must be/);
   }
 });
 

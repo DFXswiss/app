@@ -995,6 +995,10 @@ with no defect. Then it starts every light workflow on the head branch with the 
 gh workflow run pr.yml --repo DFXswiss/app --ref <head branch> -f pr=<number> -f head=<head sha> -f base=develop
 ```
 
+The Hub dispatches exactly the workflows that `lifecycle.light_workflows` of `.github/pr-guard.json` lists, `.github/workflows/pr.yml` and no other, and passes exactly the inputs each declares among `pr`, `head` and `base`.
+A person with write access may still start them by hand with `gh workflow run` (see
+[How to start CI on a pull request](#how-to-start-ci-on-a-pull-request)).
+
 A light job on a dispatch fails closed when the branch moved: when a newer commit reached the branch between the
 gate's check and its dispatch (`inputs.head` is no longer `github.sha`), the first step of every light job, the summary
 job included, fails before any checkout ("the branch moved after the gate's check; post Review 1 for the new head").
@@ -1237,8 +1241,8 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   the review comments, the release pull requests keep their light checks), on the retired workflows, on where the
   workflows run from, on the cost of the dispatch race, on branch names that
   differ only in case, on the keying of a closed pull request, on skip markers, on conflicted pull requests (their
-  close, and a release pull request that a newer commit leaves conflicted), on back-merges, on the pull request's own workflow changes, on the cost of a case-variant release head or
-  on which runs count for a head; or this section or the baseline update names a decision date; or this list omits
+  close, and a release pull request that a newer commit leaves conflicted), on back-merges, on the pull request's own workflow changes, on the cost of a case-variant release head,
+  on which runs count for a head or on the light workflows the Hub dispatches; or this section or the baseline update names a decision date; or this list omits
   one of these topics;
 - the release gate `release-gate-main.yml` leaves its rule: the condition of its job `resolve` is not exactly the
   release gate condition (the release pull request `staging` -> `main` of this repository, a comment that holds a
@@ -1263,7 +1267,8 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   `ci-after-review-1.yml` as a file, `dfx pr guard`, `a38 pr event` or `ci after review 1` as a workflow name or in a
   `workflow_run` list);
 - `.github/pr-guard.json` or `.github/a38.json` makes `Release source branch` a required check, or a canceller is
-  missing from `lifecycle.ignored_workflows` of `.github/pr-guard.json` or from the exclusions of `.github/a38.json`;
+  missing from `lifecycle.ignored_workflows` of `.github/pr-guard.json` or from the exclusions of `.github/a38.json`,
+  or `lifecycle.light_workflows` of `.github/pr-guard.json` is not exactly the light workflows (`.github/workflows/pr.yml`);
 - a heavy suite lacks exactly its group per branch with `cancel-in-progress: true` or its canceller, or a workflow by
   hand outside the heavy list builds or tests;
 - a canceller's group is not exactly the group of its target for a pushed branch and a closed pull request (checked by

@@ -23,6 +23,7 @@
     "enabled": true,
     "auto_ready": false,
     "required_workflows": [".github/workflows/pr.yml"],
+    "light_workflows": [".github/workflows/pr.yml"],
     "ignored_workflows": [
       ".github/workflows/light-cancel-pr-ci.yml",
       ".github/workflows/heavy-cancel-codeql.yml",
