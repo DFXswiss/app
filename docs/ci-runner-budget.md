@@ -64,6 +64,11 @@ with its base, so the same head alone does not guarantee identical inputs.
   PR CI into `develop` on a clean Review 1 for the current head. A draft also needs the `ci` label. The Hub's
   automatic dispatch counts even though the event is `workflow_dispatch`.
   Include any automatic Code Quality jobs GitHub runs for the change.
+- `PR after Review 1` shows the configured gate, not proof that a run started. The Hub dispatches the workflows in
+  `lifecycle.light_workflows` of `.github/pr-guard.json` ([#2267](https://github.com/DFXswiss/app/pull/2267)) only
+  where the deployed controller supports that key ([DFXswiss/agent#1683](https://github.com/DFXswiss/agent/pull/1683)).
+  Count a run as automatic only when it exists for that PR's branch and head and its triggering actor is the Hub.
+  Count a person's manual dispatch separately. A missing run or an unreadable guard configuration is a blocker.
 - PR CI runs on pushes to `develop`, `staging` and `main`, and on `opened`, `synchronize` and `reopened` for the two
   release pairs. [Release source branch](../.github/workflows/release-source-branch.yml) also checks edits, label
   changes and readiness. A `staging` push starts [STG CI/CD](../.github/workflows/stg.yml) and Auto Release PR
