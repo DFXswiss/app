@@ -3,6 +3,7 @@ jest.mock('@dfx.swiss/react', () => ({ useUserContext: () => ({ user: mockUser }
 jest.mock('src/dto/safe.dto', () => ({}));
 
 import { render, screen, waitFor } from '@testing-library/react';
+import type { JSX } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { ConnectError, ConnectInstructions } from '../components/home/connect-shared';
 
@@ -44,6 +45,18 @@ describe('ConnectError reporting', () => {
       name: 'HandledError',
     });
     expect(mockReportClientError.mock.calls[0][1]).toBe('/buy');
+  });
+
+  it('shows and reports the pending-request hint instead of the wallet text', async () => {
+    renderAt(<ConnectError error="Already processing unlock. Please wait." />);
+
+    expect(screen.getByText('Please confirm or close the pending request in your wallet.')).toBeInTheDocument();
+    expect(screen.queryByText('Already processing unlock. Please wait.')).not.toBeInTheDocument();
+    await waitFor(() => expect(mockReportClientError).toHaveBeenCalledTimes(1));
+    expect(mockReportClientError.mock.calls[0][0]).toMatchObject({
+      message: 'Please confirm or close the pending request in your wallet.',
+      name: 'HandledError',
+    });
   });
 
   it('does not report when error is undefined at runtime and still shows the heading', async () => {

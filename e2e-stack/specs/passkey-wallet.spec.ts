@@ -708,10 +708,16 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
-    // "Back to DFX" leaves the wallet for the start page of the main app (address / and its Buy tile).
+    // "Back to DFX" leaves the wallet for the root of the main app, which follows rootLoginRedirect: the login card at
+    // /login, or with the switch off the start page (address / and its Buy tile).
     await page.getByRole('button', { name: 'Back to DFX', exact: true }).click();
-    await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/');
-    await expect(page.locator('img[src*="/images/app/kaufen_"]')).toHaveCount(1, { timeout: 30_000 });
+    if (testSwitch('rootLoginRedirect')) {
+      await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/login');
+      await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 30_000 });
+    } else {
+      await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/');
+      await expect(page.locator('img[src*="/images/app/kaufen_"]')).toHaveCount(1, { timeout: 30_000 });
+    }
     await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
 
     await openWallet(page);

@@ -32,6 +32,7 @@ import {
   cleanupCreatedData,
   createBankAccount,
   createBankTx,
+  createBuy,
   createCallQueueEntry,
   createKycStep,
   createTransaction,
@@ -40,6 +41,7 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
 function ibanTextPattern(iban: string): RegExp {
@@ -402,7 +404,11 @@ test.describe('Compliance area (cases)', () => {
   // /compliance/bank-tx/unassigned — pending credit visible with role-based assignment action
   // -------------------------------------------------------------------------
 
-  test('/compliance/bank-tx/unassigned lists pending credits and gates assignment to admins', async ({ page }) => {
+  // The assignment of Compliance follows complianceBankTxStaffAssign as the test switch set holds it (the API's loc
+  // configuration has bankTxStaffAssignment on): with it on Compliance assigns like Admin, with it off only Admin does.
+  test('/compliance/bank-tx/unassigned lists pending credits with the assignment for Admin and Compliance', async ({
+    page,
+  }) => {
     const { jwt, userId } = await loginAs('Admin');
     await ensureStaffReady(userId);
 
@@ -427,7 +433,73 @@ test.describe('Compliance area (cases)', () => {
 
     const complianceBankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(complianceBankTxRow).toBeVisible({ timeout: 15000 });
-    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);
+    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(
+      testSwitch('complianceBankTxStaffAssign') ? 1 : 0,
+    );
+  });
+
+  test('/compliance/bank-tx/unassigned suggests the route of the sender IBAN and Compliance assigns it', async ({
+    page,
+  }) => {
+    test.skip(
+      !testSwitch('complianceBankTxStaffAssign'),
+      'complianceBankTxStaffAssign is off in test.json: Compliance has no assignment',
+    );
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    // the API stamps the clerk from the verified name of the staff account (StaffActorService)
+    await queryRows(
+      `UPDATE user_data SET "verifiedName" = 'E2E Compliance' WHERE id = (SELECT "userDataId" FROM "user" WHERE id = $1)`,
+      [userId],
+    );
+
+    // Starting state: a customer with one buy route who entered the sender IBAN, and a credit from that IBAN whose
+    // reference carries no route code.
+    const customer = await createUser({ tag: 'cmp-btx-owner', kycLevel: 30, completePersonalData: true });
+    const iban = syntheticSwissIban();
+    await createBankAccount(customer.jwt, { iban });
+    const { buyId } = await createBuy(customer.jwt);
+    const btx = await createBankTx({ tag: 'cmp-btx-iban', amount: 250, type: 'Pending', iban });
+    trackRow('bank_tx', btx.bankTxId);
+    await queryRows(`UPDATE bank_tx SET "senderAccount" = $1, "remittanceInfo" = 'Eingang IP' WHERE id = $2`, [
+      iban,
+      btx.bankTxId,
+    ]);
+
+    await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
+
+    const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
+    await expect(row).toBeVisible({ timeout: 15000 });
+    await expect(row.getByText('Sender IBAN', { exact: true })).toBeVisible();
+    await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toBeVisible();
+
+    await row.getByRole('button', { name: 'Assign', exact: true }).click();
+    await expect(styledInput(page, 'Buy ID')).toHaveValue(String(buyId));
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+    // the assigned credit leaves the list, and the API stored the assignment with its clerk
+    await expect(page.getByRole('cell', { name: String(btx.bankTxId), exact: true })).toHaveCount(0, {
+      timeout: 20000,
+    });
+    const assigned = await waitForRow<{ type: string }>(
+      `SELECT type FROM bank_tx WHERE id = $1 AND type = 'BuyCrypto'`,
+      [btx.bankTxId],
+      20000,
+    );
+    expect(assigned.type).toBe('BuyCrypto');
+    const buyCrypto = await waitForRow<{ id: number; buyId: number }>(
+      `SELECT id, "buyId" FROM buy_crypto WHERE "bankTxId" = $1`,
+      [btx.bankTxId],
+      20000,
+    );
+    trackRow('buy_crypto', buyCrypto.id);
+    expect(buyCrypto.buyId).toBe(buyId);
+    const log = await queryOne<{ id: number; clerk: string }>(
+      `SELECT id, clerk FROM support_log WHERE "userDataId" = $1 AND message = $2`,
+      [customer.userDataId, `bankTx ${btx.bankTxId} assigned: type Pending -> BuyCrypto, buy ${buyId}`],
+    );
+    expect(log?.clerk).toBe('E2E Compliance');
+    if (log) trackRow('support_log', log.id);
   });
 
   // -------------------------------------------------------------------------

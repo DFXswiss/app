@@ -172,10 +172,11 @@ import { Blockchain } from '@dfx.swiss/react';
 import { WalletConnectionError as SolanaConnectionError, WalletSignMessageError } from '@solana/wallet-adapter-base';
 import { getDefaultNormalizer, render, screen, waitFor } from '@testing-library/react';
 import { WalletConnectionError as TronConnectionError } from '@tronweb3/tronwallet-abstract-adapter';
-import { createRef } from 'react';
+import { createRef, type JSX } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { UserRejectedRequestError } from 'viem';
 import ConnectMetaMask from '../components/home/wallet/connect-metamask';
+import { FeatureFlags } from '../config/feature-flags';
 import ConnectPhantom from '../components/home/wallet/connect-phantom';
 import ConnectTronLinkTrx from '../components/home/wallet/connect-tronlink-trx';
 import ConnectTrustSol from '../components/home/wallet/connect-trust-sol';
@@ -264,6 +265,15 @@ describe('MetaMask and other injected EVM wallets', () => {
 
   let provider: { request: jest.Mock; on: jest.Mock; isMetaMask: boolean };
 
+  // these cases cover the earlier MetaMask screen; connect-injected.test.tsx covers the screen of walletLoginResilience
+  const resilience = FeatureFlags.walletLoginResilience;
+  beforeAll(() => {
+    FeatureFlags.walletLoginResilience = false;
+  });
+  afterAll(() => {
+    FeatureFlags.walletLoginResilience = resilience;
+  });
+
   function answer(method: string, handler: () => Promise<unknown>) {
     const previous = provider.request.getMockImplementation();
     provider.request.mockImplementation((args: { method: string }) =>
@@ -345,7 +355,17 @@ describe('MetaMask and other injected EVM wallets', () => {
 
     renderConnect(ConnectMetaMask, WalletType.META_MASK, Blockchain.ETHEREUM);
 
-    await expectFailed('There is already a request pending. Please confirm it in your MetaMask and retry.');
+    await expectFailed('Please confirm or close the pending request in your wallet.');
+  });
+
+  it('a pending request that carries data shows the pending-request hint', async () => {
+    answer('eth_requestAccounts', () =>
+      Promise.reject(rejection(-32603, 'Already processing unlock. Please wait.', { origin: 'dfx' })),
+    );
+
+    renderConnect(ConnectMetaMask, WalletType.META_MASK, Blockchain.ETHEREUM);
+
+    await expectFailed('Please confirm or close the pending request in your wallet.');
   });
 
   it('a failed request to add the chain is still shown and reported', async () => {

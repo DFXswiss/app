@@ -17,6 +17,7 @@ jest.mock('src/contexts/settings.context', () => ({
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { RealunitWorkspace } from 'src/components/realunit/workspace';
+import { FeatureFlags } from 'src/config/feature-flags';
 
 function renderAt(path: string) {
   return render(
@@ -33,9 +34,16 @@ function renderAt(path: string) {
 }
 
 describe('RealunitSectionNav', () => {
+  const originalStaffRoleAccess = FeatureFlags.realUnitStaffRoleAccess;
+
   beforeEach(() => {
     mockAuth.role = 'Admin';
     mockAuth.signedIn = true;
+    FeatureFlags.realUnitStaffRoleAccess = false;
+  });
+
+  afterAll(() => {
+    FeatureFlags.realUnitStaffRoleAccess = originalStaffRoleAccess;
   });
 
   it('renders ten section links and marks Overview current on /realunit', () => {
@@ -73,10 +81,27 @@ describe('RealunitSectionNav', () => {
     expect(screen.queryByRole('link', { name: 'Overview' })).not.toBeInTheDocument();
   });
 
-  it.each(['User', 'RealUnit'])('hides every link for the %s role, which cannot open RealUnit', (role) => {
-    mockAuth.role = role;
+  it.each([true, false])('hides every link for the User role, which cannot open RealUnit (switch on: %p)', (on) => {
+    FeatureFlags.realUnitStaffRoleAccess = on;
+    mockAuth.role = 'User';
     renderAt('/realunit');
     expect(screen.queryAllByRole('link')).toHaveLength(0);
+  });
+
+  it('hides every link for the RealUnit role while realUnitStaffRoleAccess is off', () => {
+    FeatureFlags.realUnitStaffRoleAccess = false;
+    mockAuth.role = 'RealUnit';
+    renderAt('/realunit');
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+  });
+
+  it('shows the RealUnit role every section link while realUnitStaffRoleAccess is on', () => {
+    FeatureFlags.realUnitStaffRoleAccess = true;
+    mockAuth.role = 'RealUnit';
+    renderAt('/realunit');
+    expect(screen.getAllByRole('link')).toHaveLength(10);
+    expect(screen.getByRole('link', { name: 'Pending Transactions' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Referrals' })).toBeInTheDocument();
   });
 
   it('shows Compliance every section link', () => {

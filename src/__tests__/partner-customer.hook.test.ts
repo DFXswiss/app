@@ -47,6 +47,27 @@ describe('usePartnerCustomers', () => {
     expect(mockCall).toHaveBeenCalledWith({ url: 'partner/commission', method: 'GET' });
   });
 
+  it('getCustomer GETs a page of the buys and commissions of the customer', async () => {
+    mockCall.mockResolvedValue({});
+
+    const { result } = renderHook(() => usePartnerCustomers());
+    await result.current.getCustomer('0xabc', { transactionSkip: 100, commissionSkip: 30, take: 100 });
+
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'partner/customer?address=0xabc&transactionSkip=100&commissionSkip=30&take=100',
+      method: 'GET',
+    });
+  });
+
+  it('getCommission GETs a page of the commissions', async () => {
+    mockCall.mockResolvedValue({});
+
+    const { result } = renderHook(() => usePartnerCustomers());
+    await result.current.getCommission({ skip: 100, take: 100 });
+
+    expect(mockCall).toHaveBeenCalledWith({ url: 'partner/commission?skip=100&take=100', method: 'GET' });
+  });
+
   it('keeps the same function identities across re-renders while the api call is stable', () => {
     const { result, rerender } = renderHook(() => usePartnerCustomers());
     const first = result.current;

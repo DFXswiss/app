@@ -33,6 +33,7 @@ import { usePolling } from 'src/hooks/polling';
 import { useSessionStore } from 'src/hooks/session-store.hook';
 import { Lnurl } from 'src/util/lnurl';
 import { InvalidPaymentLink, isDfxPaymentUrl } from 'src/util/payment-link-origin';
+import { mapWalletErrorMessage } from 'src/util/pending-wallet-request';
 import { hasUserRejectedCode } from 'src/util/user-rejection';
 import { fetchJson, url } from 'src/util/utils';
 import { useAppParams } from '../hooks/app-params.hook';
@@ -589,7 +590,9 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     if (applies)
       updateMetaMaskPayment(
         payRequest.quote.payment,
-        error ? { answer: undefined, checkError: error.message } : { answer, checkError: undefined },
+        error
+          ? { answer: undefined, checkError: mapWalletErrorMessage(error.message) }
+          : { answer, checkError: undefined },
       );
     // the API has the transfer: its hash is no longer held
     if (answer?.state === PaymentLinkWalletPaymentState.SENT)
@@ -660,7 +663,8 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
       await reportAndCheck(payRequest.callback, held);
     } catch (e) {
       // a transfer the visitor cancelled in the wallet ends without an error and without a report
-      if (!hasUserRejectedCode(e)) updateMetaMaskPayment(payment, { payError: (e as Error).message });
+      if (!hasUserRejectedCode(e))
+        updateMetaMaskPayment(payment, { payError: mapWalletErrorMessage((e as Error).message) });
     } finally {
       setIsMetaMaskPaying(false);
     }

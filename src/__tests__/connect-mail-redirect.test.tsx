@@ -409,7 +409,7 @@ describe('ConnectMail login redirect', () => {
     expect(isInviteDelivered('Partner')).toBe(false);
   });
 
-  it('shows the confirmation and Back navigates home clearing user', async () => {
+  it('shows the confirmation and Back navigates to the root clearing user', async () => {
     mockRedirectPath.mockReturnValue('/buy');
 
     renderConnectMail();
