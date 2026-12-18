@@ -793,11 +793,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   and drops it afterwards. A green run proves how the API and the form behave when the database refuses the
   write, not which real database failure would cause that in production.
 - **The partner onboarding-fee full-stack cases write the role, the ref and the starting status
-  themselves.** `e2e-stack/specs/partner.spec.ts` elevates the Partner wallet's role by SQL (via
-  `loginAs`), writes the partner's `ref` by SQL and restores it afterwards, sets the customer's status
-  to `NA` by SQL, and for the conflict case and the customer-overview case writes a customer's `usedRef`
-  to another ref by SQL. A green run does not prove how an account becomes a Partner, how a partner gets
-  its ref, or how a customer becomes attributed to another referrer. The customer-overview case with a
+  themselves.** `e2e-stack/specs/partner.spec.ts` elevates the VipPartner wallet's role (and, for the refusal
+  case, the legacy `Partner` wallet's role) by SQL (via `loginAs`), writes the VipPartner's `ref` by SQL and restores
+  it afterwards, sets the customer's status to `NA` by SQL, for the conflict case and the customer-overview case
+  writes a customer's `usedRef` to another ref by SQL, and for the names cases writes the customers' `firstname`,
+  `surname` and `organizationName` and, for the staff names cases, a `ref` of the Admin and SuperAdmin wallets
+  (restored afterwards) by SQL. A green run does not prove how an account becomes a VipPartner, how a
+  VipPartner gets its ref, how a customer becomes attributed to another referrer, or how a customer's names are
+  recorded; it proves which names the API sends to a VipPartner and how the overview shows them. The customer-overview case with a
   charged fee writes its starting state by SQL after the fee was assigned through the screen: a paid-out
   buy (`createTransaction`), the buy's referral columns (`usedRef`, `refFactor`, `refProvision`,
   `amountInEur`), a used `fee_claim` of the onboarding fee and a `Complete` bonus `ref_reward` of the
@@ -807,9 +810,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   the page without it (the dialogs by wallet address alone) runs here only for no caller; it is pinned by the
   visual spec below and the unit tests.
 - **The partner customer-overview visual answers every API call itself.** `e2e/partner-customer-overview.spec.ts`
-  builds a JWT with role `Partner`, answers `GET /v1/partner/customers`,
-  `GET /v1/partner/commission` and `GET /v1/partner/customer` with synthetic customers, buys and commissions
-  (fake addresses, ids 92101 and up), answers `PUT` and `DELETE /v1/partner/onboardingFee` with an empty 200 or,
+  builds a JWT with role `VipPartner` (`Admin` in the case without attribution), answers `GET /v1/partner/customers`,
+  `GET /v1/partner/commission` and `GET /v1/partner/customer` with synthetic customers (some with synthetic first
+  names, surnames and organization names), buys and commissions (fake addresses, ids 92101 and up), answers `PUT` and `DELETE /v1/partner/onboardingFee` with an empty 200 or,
   in the refusal case, a 409, only to bring the page to its notice or its error; it answers the bootstrap GETs,
   `/v2/user` (with `canManagePartnerOnboardingFee` granted, `canViewPartnerCustomerOverview` granted in every case
   but the one of the page without the overview, and `partnerOnboardingFeeAttributesToCaller` denied in the Admin
@@ -820,8 +823,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   five-digit one, inside its cell with its digits on one line, Commission and Bonus right-aligned from row to row in the
   table, actions inside their cell, no row wider than itself) in German at 320, 390, 768, 1024 and 1280 px, not which
   requests its dialogs send,
-  that the API reports these states for any customer, that it stores or removes a fee, nor that it grants the
-  capabilities to a Partner.
+  that the API reports these states for any customer, that it stores or removes a fee, which names the API sends to
+  which role (the full-stack `e2e-stack/specs/partner.spec.ts` covers that), nor that it grants the capabilities to a
+  VipPartner.
 - **The settings verification-call visual spec answers GET /v2/user itself.**
   `e2e/settings-verification-call.spec.ts` fulfils `/v2/user` with three synthetic kyc payloads
   (`phoneCallAccepted` unset / true / false) and fulfils the Settings bootstrap GETs
