@@ -357,6 +357,10 @@ async function openBlockSheet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Block passkey' }).click();
 }
 
+// Every test installs its own routes and state, so the 32 states spread over workers and render shards; in one
+// worker they kept render shard 4/18 of visual-update.yml past its 7 minutes three times.
+test.describe.configure({ mode: 'parallel' });
+
 test.describe('imported wallets (M-03 part B)', () => {
   test('lists no import yet', async ({ page }) => {
     await openImports(page);
