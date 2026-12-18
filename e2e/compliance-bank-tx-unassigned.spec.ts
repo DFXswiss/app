@@ -1,6 +1,18 @@
 // Visual variants: admin list, expanded admin assign form, and non-admin read-only list.
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, Page, Route, test } from './visual/fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
+
+// The gate builds the app with this switch set. While complianceBankTxStaffAssign is on, Support and Compliance assign
+// a credit to a buy route as Admin does (CONTRIBUTING.md, feature switches), so no staff member of this screen sees the
+// list read-only; the read-only list exists only with the switch off.
+const FEATURE_SWITCH_FILE = path.join(__dirname, '../src/config/features/test.json');
+const featureSwitches = JSON.parse(fs.readFileSync(FEATURE_SWITCH_FILE, 'utf8')) as Record<string, unknown>;
+const STAFF_ASSIGN = featureSwitches.complianceBankTxStaffAssign;
+if (STAFF_ASSIGN !== true && STAFF_ASSIGN !== false) {
+  throw new Error(`Feature switch "complianceBankTxStaffAssign" in ${FEATURE_SWITCH_FILE} must be true or false`);
+}
 
 type UnassignedBankTxFixture = {
   id: number;
@@ -200,6 +212,10 @@ test.describe('Compliance: unassigned bank transactions', () => {
   });
 
   test('renders the list read-only for a non-admin staff member', async ({ page }) => {
+    test.skip(
+      STAFF_ASSIGN === true,
+      'complianceBankTxStaffAssign is on in test.json: Support assigns, see the next case',
+    );
     await page.setViewportSize({ width: 2000, height: 1000 });
     const { unexpectedRequests } = await installSyntheticApi(page);
 
@@ -214,6 +230,25 @@ test.describe('Compliance: unassigned bank transactions', () => {
     await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-03-read-only.png', {
       fullPage: true,
     });
+
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('offers Assign to a Support staff member while staff assignment is on', async ({ page }) => {
+    test.skip(STAFF_ASSIGN === false, 'complianceBankTxStaffAssign is off in test.json: the previous case applies');
+    await page.setViewportSize({ width: 2000, height: 1000 });
+    const { unexpectedRequests } = await installSyntheticApi(page);
+
+    await page.goto(`/compliance/bank-tx/unassigned?session=${jwt('Support')}`);
+    await page.waitForLoadState('networkidle');
+
+    await expect(page.getByText('Anna Gutschrift')).toBeVisible();
+    await expect(page.getByRole('table')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Assign' })).toHaveCount(3);
+
+    await page.getByRole('button', { name: 'Assign' }).first().click();
+    await expect(page.getByText('Buy ID')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible();
 
     expect(unexpectedRequests).toEqual([]);
   });
