@@ -485,10 +485,9 @@ Dieselbe Empfangsseite mit Teilen bei 390×667 und 390×560:
 
 ## Lightning (Spark) empfangen
 
-Lightning gibt es nur, wenn zwei Schalter an sind: der Schalter `walletSpark` der App (sein Wert je
-Umgebung steht in `src/config/features/`) und die Familie `spark` in der Konfiguration von wallet-api
-(`GET /v1/wallet/config`). Ist einer von beiden aus, zeigt die Wallet nichts davon, baut keine
-Spark-Sitzung auf, schickt keine Anfrage an `/v1/wallet/spark/*` und lädt das Signiermodul nicht.
+Lightning gibt es nur, wenn wallet-api die Familie `spark` in seiner Konfiguration eingeschaltet hat
+(`GET /v1/wallet/config`); die App hat dafür keinen eigenen Schalter. Ist sie aus, zeigt die Wallet nichts davon, baut
+keine Spark-Sitzung auf, schickt keine Anfrage an `/v1/wallet/spark/*` und lädt das Signiermodul nicht.
 
 Sind beide an, öffnet die Wallet nach dem Entsperren eine Spark-Sitzung und schliesst sie beim Sperren, beim Abmelden
 und beim Verlassen der Wallet. Das Gerät signiert nur; Guthaben, Rechnungen und die Spark-Adresse kommen von
@@ -708,7 +707,7 @@ Anfrage an diese Route.
   für ein LNURL-pay, eine Lightning-Adresse, einen OpenCryptoPay-Zahlungslink und einen BIP-21-Link mit
   `lightning=` (Rechnung, LNURL oder Lightning-Adresse; wallet-api nennt dann zuerst Lightning, sonst die Bitcoin-Adresse
   des Links), sobald wallet-api sie erkennt (nur, solange wallet-api ihren Lookup `walletLookups.lnurl` eingeschaltet hat). Sie braucht
-  den Schalter `walletSpark`, die Familie `spark` und eine laufende Spark-Sitzung; sonst steht **This destination
+  die Familie `spark` von wallet-api und eine laufende Spark-Sitzung; sonst steht **This destination
   cannot be paid from this wallet.**, und die App versucht nichts.
 
 Können beide Familien bezahlt werden, nennen die Texte der Kameraseite kein Netz mehr: **Point the camera at a QR

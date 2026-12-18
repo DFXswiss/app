@@ -2782,7 +2782,7 @@
       "id": "spark-home-balance",
       "source": "src/components/home/wallet/passkey-spark.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-spark-home-balance",
-      "description": "Home with the Lightning balance of wallet-api and the time of its last sync (switch walletSpark, spark family on)"
+      "description": "Home with the Lightning balance of wallet-api and the time of its last sync (spark family on)"
     },
     {
       "id": "spark-home-balance-fiat",

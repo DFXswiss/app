@@ -137,8 +137,7 @@ jest.mock('../components/home/wallet/passkey-spark', () => ({
     <div data-testid="spark-balance" data-currency={props.currency} />
   ),
   // As the module decides it: the app's switch and the spark family of wallet-api's config.
-  sparkOn: (config?: { families: { spark?: boolean } }) =>
-    jest.requireActual('../config/feature-flags').FeatureFlags.walletSpark && config?.families.spark === true,
+  sparkOn: (config?: { families: { spark?: boolean } }) => config?.families.spark === true,
 }));
 // The list reads the Spark wallet of the scope (passkey-spark-history.test.tsx); here it only is there.
 jest.mock('../components/home/wallet/passkey-spark-history', () => ({
@@ -305,7 +304,6 @@ beforeEach(() => {
   FeatureFlags.walletSeedImport = true;
   // The home's reload button and pull to reload: the block "the reload of the home" switches them on.
   FeatureFlags.walletPullToRefresh = false;
-  FeatureFlags.walletSpark = true;
 });
 afterAll(() => {
   Object.assign(FeatureFlags, configuredFlags);
@@ -1046,14 +1044,7 @@ describe('PasskeyDesk', () => {
     expect(enabledFamilies({ families: {} } as never)).toEqual([]);
   });
 
-  it('offers the Spark family only with the switch walletSpark on, whatever wallet-api enables', () => {
-    FeatureFlags.walletSpark = false;
-    expect(enabledFamilies({ families: { bitcoin: true, evm: true, spark: true } } as never)).toEqual([
-      'evm',
-      'bitcoin',
-    ]);
-    expect(enabledFamilies({ families: { bitcoin: false, evm: false, spark: true } } as never)).toEqual([]);
-    FeatureFlags.walletSpark = true;
+  it('offers the Spark family exactly when wallet-api enables it (no switch of the app)', () => {
     expect(enabledFamilies({ families: { bitcoin: false, evm: false, spark: true } } as never)).toEqual(['spark']);
     expect(enabledFamilies({ families: { bitcoin: true, evm: false, spark: false } } as never)).toEqual(['bitcoin']);
   });
@@ -1181,17 +1172,16 @@ describe('PasskeyDesk', () => {
       expect(mockCheckDestination).not.toHaveBeenCalled();
     });
 
-    it('gives the send page the Lightning view only with the switch walletSpark and the spark family', async () => {
+    it('gives the send page the Lightning view only with the spark family of wallet-api', async () => {
       const config = { families: { bitcoin: true, evm: false, spark: true }, features: { destinationCheck: true } };
-      mockGetConfig.mockResolvedValue(config);
-      FeatureFlags.walletSpark = false;
+      mockGetConfig.mockResolvedValue({ ...config, families: { ...config.families, spark: false } });
       open(ring(), { accountId: 'account-1' });
       const off = await renderDesk({}, '/wallet/send');
       expect(sendProps().checkDestination).toBeDefined();
       expect(sendProps().lightning).toBeUndefined();
       off.unmount();
 
-      FeatureFlags.walletSpark = true;
+      mockGetConfig.mockResolvedValue(config);
       open(ring(), { accountId: 'account-1' });
       await renderDesk({}, '/wallet/send');
       const destination = { kind: 'bolt11', family: 'spark', normalized: 'lnbcrt1invoice' };
@@ -1214,7 +1204,6 @@ describe('PasskeyDesk', () => {
       const destination = { kind: 'bolt11', family: 'spark', normalized: 'lnbcrt1invoice' };
       const fiatDefault = FeatureFlags.walletFiatValues;
       try {
-        FeatureFlags.walletSpark = true;
         FeatureFlags.walletFiatValues = true;
         open(ring(), { accountId: 'account-1' });
         const on = await renderDesk({}, '/wallet/send');
@@ -1279,8 +1268,7 @@ describe('PasskeyDesk', () => {
     });
 
     it('never opens the send page on unfinished Lightning payments while Lightning is off', async () => {
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: true } });
-      FeatureFlags.walletSpark = false;
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
       open(ring(), { accountId: 'account-1' });
       await renderDesk();
 

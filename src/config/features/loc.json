@@ -39,6 +39,5 @@
   "rootLoginRedirect": true,
   "walletLoginResilience": true,
   "walletLoginMetrics": true,
-  "walletNewEntry": true,
-  "walletSpark": true
+  "walletNewEntry": true
 }

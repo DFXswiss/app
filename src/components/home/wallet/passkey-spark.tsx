@@ -13,7 +13,6 @@ import {
   type MutableRefObject,
   type ReactNode,
 } from 'react';
-import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { bitcoinBlockchain } from './passkey-bitcoin';
 import { PASSKEY_ERROR_CLAIM_PENDING, PASSKEY_ERROR_CLAIM_TOO_LARGE } from './passkey-error-text';
@@ -23,7 +22,7 @@ import type { SparkLnurlDevice } from './passkey-spark-device-lnurl';
 import type { SparkLookups } from './passkey-spark-lookup';
 import { createWalletClient, type SparkSessionConfig } from './wallet-client';
 
-// Spark (Lightning) in the passkey wallet, behind the switch walletSpark and only while GET /v1/wallet/config has the
+// Spark (Lightning) in the passkey wallet, only while GET /v1/wallet/config has the
 // spark family on. The device only signs: the session, the balance and every receive go through wallet-api
 // (/v1/wallet/spark/*), in the protocol of SparkDeviceSession (@dfx.swiss/wallet) and useSparkWallet
 // (@dfx.swiss/react). This file opens the session of the unlocked wallet, closes it again and shows what the package
@@ -32,7 +31,7 @@ import { createWalletClient, type SparkSessionConfig } from './wallet-client';
 declare global {
   interface Window {
     // Handbook and visual gate only (never in a production build): a Spark session of the shape the package's hook
-    // takes, shown instead of the device's own. It cannot switch Spark on: the switch walletSpark and the spark family
+    // takes, shown instead of the device's own. It cannot switch Spark on: the spark family
     // of wallet-api's config still decide whether anything of Spark renders.
     __dfxHandbookSpark?: SparkWalletSession;
     // The same for the device's own requests of scan to pay (owner decision D2): scripted answers, never a request.
@@ -44,9 +43,10 @@ function handbookSession(): SparkWalletSession | undefined {
   return process.env.NODE_ENV !== 'production' ? window.__dfxHandbookSpark : undefined;
 }
 
-// Spark is on only when both say so: the app's switch and wallet-api's config.
+// Spark is on exactly when wallet-api's config has the spark family on: the app has no switch of its own for it (owner
+// rule of 2026-12-15, CONTRIBUTING.md "The DFX feature configuration model").
 export function sparkOn(config: SparkSessionConfig | undefined): boolean {
-  return FeatureFlags.walletSpark && config?.families.spark === true;
+  return config?.families.spark === true;
 }
 
 // `unavailable`: the session could not be built or started on this device (for example a network wallet-api names

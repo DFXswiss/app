@@ -343,11 +343,9 @@ function canUseKeys(open: OpenPasskey): open is OpenPasskey & { keys: KeyRing } 
 }
 
 // The app offers exactly the families GET /v1/wallet/config enables; none is assumed. Spark also needs the app's own
-// switch walletSpark: off, the wallet shows nothing of it.
+// spark family of wallet-api (the app has no switch of its own for it): off, the wallet shows nothing of it.
 export function enabledFamilies(config: WalletConfig): ReceiveFamily[] {
-  return RECEIVE_FAMILIES.filter(
-    (family) => config.families[family] === true && (family !== 'spark' || FeatureFlags.walletSpark),
-  );
+  return RECEIVE_FAMILIES.filter((family) => config.families[family] === true);
 }
 
 // Spark has no address of this device: wallet-api answers it (see passkey-spark-receive.tsx).
@@ -1929,7 +1927,7 @@ export default function PasskeyDesk({
                   walletApiRef.current.checkDestination({ input, blockchain: bitcoinBlockchain(network) })
               : undefined
           }
-          // Lightning needs the switch walletSpark and the spark family; without them a Spark answer is unsupported.
+          // Lightning needs wallet-api's spark family; without it a Spark answer is unsupported.
           lightning={
             sparkOn(walletConfig)
               ? (target, back) => (
@@ -1976,7 +1974,7 @@ export default function PasskeyDesk({
     );
   }
   // The Spark session of the open wallet lives around both views, so it survives a change of page; with the switch
-  // walletSpark off or the spark family off the scope only renders the view.
+  // the spark family off the scope only renders the view.
   const withSpark = (view: JSX.Element): JSX.Element => (
     <PasskeySparkScope open={open} config={walletConfig} checkRef={sparkCheckRef}>
       {view}
@@ -2213,7 +2211,7 @@ export default function PasskeyDesk({
           />
         }
       />
-      {/* The Lightning payments wallet-api lists (switch walletSpark), a section of their own only while the History
+      {/* The Lightning payments wallet-api lists (spark family of wallet-api), a section of their own only while the History
           view shows no merged history: wallet-api's merged history lists them itself, in the one list. */}
       {historyShown?.list === 'merged' ? null : <PasskeySparkHistory />}
       {toastView}

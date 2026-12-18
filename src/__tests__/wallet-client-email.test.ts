@@ -102,27 +102,14 @@ describe('the e-mail account of the wallet client', () => {
     Object.assign(FeatureFlags, flags);
   });
 
-  it('leaves the Spark family out of the address sync of an e-mail login while walletSpark is off', async () => {
-    FeatureFlags.walletSpark = false;
-    const answer = signedIn();
-    mockAccount.login.mockResolvedValue(answer);
-    await createWalletClient().emailLogin('person@example.com', 'correct horse battery', true);
-    expect(mockSyncAddresses).toHaveBeenCalledWith(
-      'email-token',
-      answer.keys,
-      { bitcoin: true, evm: true, spark: false },
-      'account-1',
-    );
-  });
-
   it('logs in with the address and the password and opens the session as a password wallet', async () => {
-    FeatureFlags.walletSpark = true;
     const answer = signedIn();
     mockAccount.login.mockResolvedValue(answer);
     const opened = await createWalletClient().emailLogin('person@example.com', 'correct horse battery', true);
     expect(mockAccountCreated).toHaveBeenCalledWith(expect.objectContaining({ bitcoinNetwork: 'regtest', env: 'stg' }));
     expect(mockAccount.login).toHaveBeenCalledWith({ email: 'person@example.com', password: 'correct horse battery' });
-    // With the account of the session, for the proof of the Spark identity (switch walletSpark on, set above).
+    // With the account of the session, for the proof of the Spark identity; which families are registered is
+    // wallet-api's config (the app has no Spark switch of its own).
     expect(mockSyncAddresses).toHaveBeenCalledWith('email-token', answer.keys, undefined, 'account-1');
     expect(answer.wallet.rememberOnDevice).toHaveBeenCalledWith({ store: mockDeviceStore, days: 7 });
     expect(opened).toEqual(

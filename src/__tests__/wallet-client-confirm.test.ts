@@ -13,6 +13,8 @@ const mockConfirmer = jest.fn();
 const mockRun = jest.fn();
 const mockPasskeyConfirm = jest.fn();
 const mockSubmit = jest.fn();
+const mockSparkCreated = jest.fn((_options: unknown) => undefined);
+const mockSparkRun = jest.fn();
 
 jest.mock('@dfx.swiss/wallet', () => ({
   KeyRing: { fromMnemonic: jest.fn() },
@@ -41,6 +43,14 @@ jest.mock('@dfx.swiss/wallet', () => ({
     mockConfirmer(input);
     return (payment: unknown) => mockRun(input, payment);
   },
+  emailSparkSendConfirmer: (input: unknown) => (send: unknown) => mockSparkRun(input, send),
+  SparkDeviceSession: function SparkDeviceSession(options: unknown) {
+    mockSparkCreated(options);
+    return {};
+  },
+  sparkNetworkOf: () => 'regtest',
+  sparkLocalSspOf: () => undefined,
+  sparkLocalOperatorsOf: () => undefined,
   walletApiBitcoinNetwork: () => 'regtest',
   IMPORT_SEND_SCAN: 1000,
   ImportedWallets: function ImportedWallets() {
@@ -153,6 +163,7 @@ describe('the payment confirmation of an e-mail session', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     mockRun.mockReset();
+    mockSparkRun.mockReset();
     mockLogin.mockReset();
     mockPasskeyConfirm.mockReset();
     Object.assign(FeatureFlags, flags, { passwordWallet: true });
@@ -394,6 +405,39 @@ describe('the payment confirmation of an e-mail session', () => {
     // The second run takes the password just entered: no second prompt.
     expect(mockRun).toHaveBeenCalledTimes(2);
     expect(currentConfirmationRequest()).toBeUndefined();
+  });
+
+  // The same for a Lightning send: the begin of its confirmation answers 409 before the user is asked; the account signs
+  // in again, the begin runs again, and the click confirms with the password just entered, without a second prompt.
+  it('signs the account in again on ConfirmationKeyMissing at the begin of a Lightning send and confirms with that password', async () => {
+    mockSparkRun
+      .mockRejectedValueOnce(KEY_MISSING)
+      .mockImplementation(async (input: RunInput) => ({ prepared: true, password: await input.askPassword() }));
+    const signedIn = loginSucceeds();
+    createWalletClient().sparkSession(emailSession(), { families: { spark: true }, sparkNetwork: 'regtest' });
+    const gate = (mockSparkCreated.mock.calls[0][0] as { confirmTransaction: (send: unknown) => Promise<unknown> })
+      .confirmTransaction;
+    const result = gate({ id: 's-1' });
+    await settle();
+    expect(currentConfirmationRequest()).toEqual(expect.objectContaining({ askAddress: false, error: undefined }));
+    answerConfirmationPassword({ password: 'correct horse battery' });
+    await expect(result).resolves.toEqual({ prepared: true, password: 'correct horse battery' });
+    expect(mockLogin).toHaveBeenCalledWith({ email: 'person@example.com', password: 'correct horse battery' });
+    expect(signedIn.keys.wipe).toHaveBeenCalled();
+    expect(signedIn.wallet.lock).toHaveBeenCalled();
+    expect(mockApiLogout).toHaveBeenCalledWith('second-token');
+    expect(mockSparkRun).toHaveBeenCalledTimes(2);
+    expect(currentConfirmationRequest()).toBeUndefined();
+  });
+
+  it('passes on every other refusal of the begin of a Lightning send without a sign-in', async () => {
+    const busy = Object.assign(new Error('ChallengeLockBusy'), { statusCode: 503, code: 'ChallengeLockBusy' });
+    mockSparkRun.mockRejectedValueOnce(busy);
+    createWalletClient().sparkSession(emailSession(), { families: { spark: true }, sparkNetwork: 'regtest' });
+    const gate = (mockSparkCreated.mock.calls[0][0] as { confirmTransaction: (send: unknown) => Promise<unknown> })
+      .confirmTransaction;
+    await expect(gate({ id: 's-1' })).rejects.toBe(busy);
+    expect(mockLogin).not.toHaveBeenCalled();
   });
 
   it('asks for the address when the session knows none, and again after a refused sign-in', async () => {

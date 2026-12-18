@@ -49,11 +49,9 @@ import {
   usePasskeySpark,
   type PasskeySpark,
 } from '../components/home/wallet/passkey-spark';
-import { FeatureFlags } from '../config/feature-flags';
 
 type Wallet = Extract<PasskeySpark, { status: 'open' }>['wallet'];
 
-const switchDefault = FeatureFlags.walletSpark;
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
 const SPARK_ON = { families: { spark: true }, sparkNetwork: 'regtest' };
 // The blockchain id of the wallet's Bitcoin routes (regtest wallet), for the destination check of the hook.
@@ -128,48 +126,36 @@ async function settle(): Promise<void> {
 }
 
 beforeEach(() => {
-  FeatureFlags.walletSpark = true;
   seen = undefined;
   delete window.__dfxHandbookSpark;
   // One object per test, as the package's hook keeps its state object while nothing changed.
   mockUseSparkWallet.mockReturnValue(walletState());
 });
 
-afterAll(() => {
-  FeatureFlags.walletSpark = switchDefault;
-});
-
 describe('sparkOn', () => {
-  it('is on only with the switch on and the spark family on in the config', () => {
+  it('is on exactly when the config has the spark family on (the app has no switch of its own)', () => {
     expect(sparkOn(SPARK_ON)).toBe(true);
     expect(sparkOn({ families: { spark: false } })).toBe(false);
     expect(sparkOn({ families: {} })).toBe(false);
     expect(sparkOn(undefined)).toBe(false);
-    FeatureFlags.walletSpark = false;
-    expect(sparkOn(SPARK_ON)).toBe(false);
   });
 });
 
 describe('PasskeySparkScope', () => {
   it.each([
-    ['the switch walletSpark is off', false, SPARK_ON, passkey()],
-    ['wallet-api has the spark family off', true, { families: { spark: false }, sparkNetwork: 'regtest' }, passkey()],
-    ['wallet-api has not answered its config', true, undefined, passkey()],
-    ['the wallet has no keys', true, SPARK_ON, passkey({ keys: undefined })],
-  ])(
-    'builds no session, reads no Spark state and renders nothing of Spark while %s',
-    async (_name, on, config, open) => {
-      FeatureFlags.walletSpark = on;
-      render(scope(open, config));
-      await settle();
+    ['wallet-api has the spark family off', { families: { spark: false }, sparkNetwork: 'regtest' }, passkey()],
+    ['wallet-api has not answered its config', undefined, passkey()],
+    ['the wallet has no keys', SPARK_ON, passkey({ keys: undefined })],
+  ])('builds no session, reads no Spark state and renders nothing of Spark while %s', async (_name, config, open) => {
+    render(scope(open, config));
+    await settle();
 
-      expect(screen.getByTestId('child')).toHaveTextContent('desk');
-      expect(mockSparkSession).not.toHaveBeenCalled();
-      expect(mockUseSparkWallet).not.toHaveBeenCalled();
-      expect(seen).toBeUndefined();
-      expect(screen.queryByTestId('passkey-spark-balance')).not.toBeInTheDocument();
-    },
-  );
+    expect(screen.getByTestId('child')).toHaveTextContent('desk');
+    expect(mockSparkSession).not.toHaveBeenCalled();
+    expect(mockUseSparkWallet).not.toHaveBeenCalled();
+    expect(seen).toBeUndefined();
+    expect(screen.queryByTestId('passkey-spark-balance')).not.toBeInTheDocument();
+  });
 
   it('opens the session of the unlocked wallet on the network of the config and hands its state to the desk', async () => {
     const session = device();
@@ -300,8 +286,7 @@ describe('PasskeySparkScope', () => {
       expect(ref.current).toBeUndefined();
 
       const off: { current: Check | undefined } = { current: undefined };
-      FeatureFlags.walletSpark = false;
-      render(checked(off));
+      render(checked(off, passkey(), { families: { spark: false }, sparkNetwork: 'regtest' }));
       await settle();
       expect(off.current).toBeUndefined();
     });
@@ -671,8 +656,7 @@ describe('PasskeySparkScope', () => {
 
     it('cannot switch Spark on', async () => {
       window.__dfxHandbookSpark = { handbook: true } as unknown as NonNullable<Window['__dfxHandbookSpark']>;
-      FeatureFlags.walletSpark = false;
-      render(scope(passkey(), SPARK_ON));
+      render(scope(passkey(), { families: { spark: false }, sparkNetwork: 'regtest' }));
       await settle();
 
       expect(mockUseSparkWallet).not.toHaveBeenCalled();

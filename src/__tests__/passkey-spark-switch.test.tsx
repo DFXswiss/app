@@ -1,8 +1,8 @@
 // The Spark switch against the real packages: the real wallet-client builds the real SparkDeviceSession of
 // @dfx.swiss/wallet on the real WalletApi of @dfx.swiss/core. Only the two ends are replaced: the Breez SDK module
 // (its WebAssembly), whose factory records that it was loaded, and `fetch`, which records every request. With the
-// switch walletSpark off or the spark family off, neither may happen; with both on, the module is loaded, which shows
-// that this test would see it.
+// spark family of wallet-api off, neither may happen; with it on, the module is loaded, which shows that this test
+// would see it. The app has no Spark switch of its own.
 import { TextDecoder, TextEncoder } from 'util';
 
 const mockSdkLoaded = jest.fn();
@@ -28,11 +28,9 @@ jest.mock('../contexts/settings.context', () => ({
 
 import { act, render, screen, waitFor } from '@testing-library/react';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
-import { FeatureFlags } from '../config/feature-flags';
 
 type SparkModule = typeof import('../components/home/wallet/passkey-spark');
 
-const switchDefault = FeatureFlags.walletSpark;
 const fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
 const requests: string[] = [];
 let spark: SparkModule;
@@ -76,11 +74,9 @@ beforeAll(() => {
 
 beforeEach(() => {
   requests.length = 0;
-  FeatureFlags.walletSpark = true;
 });
 
 afterAll(() => {
-  FeatureFlags.walletSpark = switchDefault;
   if (fetchDescriptor) Object.defineProperty(globalThis, 'fetch', fetchDescriptor);
   else delete (globalThis as { fetch?: unknown }).fetch;
 });
@@ -88,11 +84,9 @@ afterAll(() => {
 // The off positions run first: the Breez SDK module is loaded at most once per test file.
 describe('Spark switched off', () => {
   it.each([
-    ['the switch walletSpark is off', false, SPARK_ON],
-    ['wallet-api has the spark family off', true, { families: { spark: false }, sparkNetwork: 'regtest' }],
-    ['wallet-api has not answered its config yet', true, undefined],
-  ])('loads no Breez WebAssembly and sends no request while %s', async (_name, on, config) => {
-    FeatureFlags.walletSpark = on;
+    ['wallet-api has the spark family off', { families: { spark: false }, sparkNetwork: 'regtest' }],
+    ['wallet-api has not answered its config yet', undefined],
+  ])('loads no Breez WebAssembly and sends no request while %s', async (_name, config) => {
     const view = render(desk(config));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));

@@ -305,7 +305,7 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       // The confirmation of a Lightning send of such an account, the same way: spark/send/:id/confirm/begin of the
       // session, the password checked on the device, the challenge bound to the send signed there.
       'emailSparkSendConfirmer',
-      // The Spark session of the device (switch walletSpark) on the same WalletApi: it only signs, and every request
+      // The Spark session of the device (spark family of wallet-api) on the same WalletApi: it only signs, and every request
       // of it goes to /v1/wallet/spark/* (the package keeps its own check of that). `sparkNetworkOf` reads and checks
       // the Spark network wallet-api's config names; it is pure and sends nothing.
       'SparkDeviceSession',

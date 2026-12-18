@@ -293,7 +293,7 @@ outside production builds and in a build of the test switch set `test.json`, whi
 gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them; and
 `window.__dfxWalletPasskeyOnOpenOff` (`passkeyOnOpen` in `src/components/home/wallet/passkey-opening.ts`) switches
 `walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off.
-`window.__dfxHandbookSpark` (see `walletSpark` below) shows a given Spark session and switches nothing.
+`window.__dfxHandbookSpark` (see Spark below) shows a given Spark session and switches nothing.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
@@ -747,17 +747,17 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
   it is off, the rows show as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
-- `walletSpark` (Spark and Lightning in the passkey wallet: the device session, the Lightning balance and receiving): it
-  takes effect only while `GET /v1/wallet/config` of wallet-api has the spark family on as well. When the switch is
-  off, or the family is off, the wallet offers no Spark family (no Lightning choice on
-  Receive, no Lightning row on the home, no section Lightning payments in the History), builds no `SparkDeviceSession`, sends no request to `/v1/wallet/spark/*`,
-  leaves the Spark family out of its own address sync and does not load the Breez signer module.
+- Spark and Lightning in the passkey wallet (the device session, the Lightning balance, receiving and paying) have no
+  switch in this app (owner rule of 2026-12-15: a switch of a feature that spans wallet-api and this app exists only in
+  wallet-api, and the app adapts to it). They follow wallet-api's spark family alone (its switch
+  `walletFamilies.spark`, read as `families.spark` of `GET /v1/wallet/config`). While that answer has the family off,
+  or before it arrives, the wallet offers no Spark family (no Lightning choice on Receive, no Lightning row on the
+  home, no section Lightning payments in the History), builds no `SparkDeviceSession`, sends no request to
+  `/v1/wallet/spark/*` and does not load the Breez signer module, and `login`, `register` and the address sync of
+  `@dfx.swiss/wallet` register no Spark address, as the package does for every family that is off.
   `src/__tests__/passkey-spark.test.tsx`, `src/__tests__/passkey-spark-switch.test.tsx` (against the real packages, with
   the Breez module and `fetch` recorded), `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-desk.test.tsx`
-  test both positions. The switch holds for the sign-in as well: `wallet-client.ts` hands it to `WalletApiAuth`
-  (option `spark`), so `login` and `register` of `@dfx.swiss/wallet` store no Spark address and ask no identity proof
-  while it is off, whatever wallet-api's spark family says (`src/__tests__/wallet-client.test.ts`,
-  `src/__tests__/wallet-client-email.test.ts`). The handbook override `window.__dfxHandbookSpark` (`passkey-spark.tsx`, read only outside production builds, for
+  test both positions of the family. The handbook override `window.__dfxHandbookSpark` (`passkey-spark.tsx`, read only outside production builds, for
   the handbook and the visual gate) shows a given Spark session instead of the device's own; it cannot switch Spark on.
   From `GET /v1/wallet/config` the Spark session reads the family, the network (`sparkNetwork`) and, where a wallet-api
   that runs locally on Spark regtest names it, the SSP of that local network (`sparkLocalSsp`, for the full-stack
@@ -825,9 +825,8 @@ are open bugs. Each is fixed in a pull request of its own, and changing what a p
   deciding) or a feature that Staging no longer shows either.
 - The passkey wallet chooses its environment (relying party and wallet-api environment) in `walletEnvForHost`
   (`src/components/home/wallet/passkey-host.ts`). That is environment wiring, not a feature switch, and no deviation.
-- Spark is allowed only behind its switch (see [Wallet client rule](#wallet-client-rule)). In this app that is the
-  switch `walletSpark` above (its value per environment is in `src/config/features/`), together with the spark family
-  of wallet-api's config.
+- Spark is allowed only behind its switch (see [Wallet client rule](#wallet-client-rule)): wallet-api's spark family
+  (`walletFamilies.spark`); this app has no switch of its own for it (see Spark above).
 
 #### A feature switch exists only once
 
@@ -1614,8 +1613,8 @@ For Bitcoin and EVM, balances, prices, fees, input selection, destination checks
 submission belong in that service. The device holds the seed, derives an address from that seed, signs the WebAuthn
 challenge, and signs the unsigned payment. It returns the signed payment.
 
-Spark is allowed in the wallet only through wallet-api and its sync service, behind the switch `walletSpark` (owner
-decision of 2026-12-11): its network traffic runs through wallet-api and its sync service, not from the device (see the
+Spark is allowed in the wallet only through wallet-api and its sync service, behind wallet-api's spark family (owner
+decision of 2026-12-11; the app has no switch of its own for it): its network traffic runs through wallet-api and its sync service, not from the device (see the
 wallet client rule below). wallet-api may store the
 Spark address and return destination checks and prices from its database. LNURL and Lightning-address lookups go
 through wallet-api, which answers from its database; only its sync service resolves them. The one request of the
@@ -1848,8 +1847,8 @@ node. The page links a block explorer only where wallet-api names one on `http:/
 Spark is allowed in the wallet only through wallet-api and its sync service (owner decision of 2026-12-11; it replaces
 the earlier rule that Spark is not allowed in the wallet). The app imports no Breez package and the wallet reaches no
 other host: the device only signs, every Spark and Lightning request goes to wallet-api (`/v1/wallet/spark/*`), and
-only its sync service talks to the Spark operators and Breez. Spark stays behind the switch `walletSpark`; its
-value per environment is in `src/config/features/`. Spark code in the wallet files is not exempt from the check below.
+only its sync service talks to the Spark operators and Breez. Spark stays behind wallet-api's spark family
+(`walletFamilies.spark` of wallet-api). Spark code in the wallet files is not exempt from the check below.
 
 A fourth named exception, the device's own requests of scan to pay, was decided by the owner on 2026-12-17 (D1 and
 D2; the second exception of wallet-api's architecture rule and of rule 8 of its REVIEW.md; wallet-api
@@ -1911,7 +1910,7 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 `walletApiBitcoinNetwork`, `WalletManagement`, `ImportedWallets` for the imported seeds of M-03 part B and
 `EmailPasswordWallet` for the e-mail account of wallet-api's feature `emailPasswordLogin`, both on the same `WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the Spark session of the device on that same `WalletApi`, the check of the Spark network wallet-api names and the
 check of the SSP and of the Spark operators a local wallet-api names for its own Spark regtest (`SparkDeviceSession`,
-`sparkNetworkOf`, `sparkLocalSspOf`, `sparkLocalOperatorsOf`; switch `walletSpark`), the passkey confirmation of its
+`sparkNetworkOf`, `sparkLocalSspOf`, `sparkLocalOperatorsOf`; wallet-api's spark family), the passkey confirmation of its
 sends (`sparkSendConfirmer` of `WalletApiAuth`), `passkey-spark.tsx` the screen state of that session
 (`useSparkWallet` of `@dfx.swiss/react`), the key ring of the words a reload
 kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of

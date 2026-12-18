@@ -188,11 +188,6 @@ export interface SparkSessionConfig {
   sparkLocalOperators?: unknown;
 }
 
-// With the switch walletSpark off, the address sync leaves the Spark family out: no Spark address is derived for
-// registration, no identity challenge is asked and the Spark signer is not loaded. The package can only narrow the
-// families of wallet-api's config with this, never turn one on.
-const FAMILIES_WITHOUT_SPARK = { bitcoin: true, evm: true, spark: false };
-
 // wallet-api sits behind front-api at <api>/v1/wallet/*. The client carries no DFX customer token:
 // WalletApi keeps the wallet session token itself and sends nothing on the public routes.
 // The one DfxHttpClient of the wallet, on the versioned DFX API URL (wallet-api sits below <api>/v1/wallet/).
@@ -297,9 +292,7 @@ export function createWalletClient() {
   dropLegacyCredentialEntries(browserStorage(), credentialCacheStorageKey(cachePrefix, rpId), Date.now, !dataCentral);
   const cache = new CredentialCache(undefined, cachePrefix, rpId);
   const ceremonies = new PasskeyCeremonies(env);
-  // The switch walletSpark also holds for the sign-in (feature configuration model, point 5): while it is off, login and
-  // register store no Spark address and ask no identity proof, as if wallet-api had the spark family off.
-  const auth = new WalletApiAuth({ api, ceremonies, env, cache, spark: FeatureFlags.walletSpark });
+  const auth = new WalletApiAuth({ api, ceremonies, env, cache });
   const bitcoinNetwork: PasskeyBitcoinNetwork = walletApiBitcoinNetwork(env);
 
   // Further wallets of the account (wallet-api walletManagement), only while the switch is on: off, nothing is built and
@@ -498,15 +491,10 @@ export function createWalletClient() {
   // caller's, which holds it as its locked session: the login screen ends it on wallet-api when it never opens the
   // wallet (connect-passkey.tsx), for a seed mismatch as for every other reason.
   // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived. A Spark address
-  // is stored with the proof of its identity, which names the session's account; with the switch walletSpark off the
-  // Spark family is left out.
+  // is stored with the proof of its identity, which names the session's account, while wallet-api has the spark family
+  // on (the app has no switch of its own for Spark: owner rule of 2026-12-15).
   function syncRing(session: OpenPasskey, keys: KeyRing) {
-    return auth.syncAddresses(
-      session.token,
-      keys,
-      FeatureFlags.walletSpark ? undefined : FAMILIES_WITHOUT_SPARK,
-      session.accountId,
-    );
+    return auth.syncAddresses(session.token, keys, undefined, session.accountId);
   }
 
   async function syncPasswordRing(session: OpenPasskey, wallet: PasswordWallet, keys: KeyRing): Promise<void> {
@@ -709,22 +697,40 @@ export function createWalletClient() {
   // payment: the package begins the confirmation of the send before the user is asked, the confirming click asks the
   // wallet password through the prompt of passkey-confirm-password.tsx, the password is checked against the seed's
   // password slot on this device (a wrong one asks again with the refusal shown; a cancelled prompt ends the send
-  // unsigned), and its key signs the challenge bound to the send.
-  function sparkEmailConfirmer(session: OpenPasskey, wallet: PasswordWallet) {
-    const askPassword = async (): Promise<string> => {
-      let refusal: unknown;
-      for (;;) {
-        const { password } = await requestConfirmationPassword({ error: refusal });
-        try {
-          await wallet.slotKeyFromPassword(password);
+  // unsigned), and its key signs the challenge bound to the send. On 409 ConfirmationKeyMissing at the begin the account
+  // signs in again (signInForConfirmationKey), once per send, and the begin runs again; the password just entered then
+  // confirms the send without a second prompt.
+  function sparkEmailConfirmer(session: OpenPasskey, email: { address?: string }, wallet: PasswordWallet) {
+    return async (send: Parameters<ReturnType<typeof emailSparkSendConfirmer>>[0]) => {
+      // A password entered for this send already (the sign-in below), used once without asking again.
+      let known: string | undefined;
+      const askPassword = async (): Promise<string> => {
+        if (known !== undefined) {
+          const password = known;
+          known = undefined;
           return password;
-        } catch (error) {
-          if (!passkeyPasswordWrong(error)) throw error;
-          refusal = error;
         }
+        let refusal: unknown;
+        for (;;) {
+          const { password } = await requestConfirmationPassword({ error: refusal });
+          try {
+            await wallet.slotKeyFromPassword(password);
+            return password;
+          } catch (error) {
+            if (!passkeyPasswordWrong(error)) throw error;
+            refusal = error;
+          }
+        }
+      };
+      const confirmer = emailSparkSendConfirmer({ api, wallet, token: session.token, askPassword });
+      try {
+        return await confirmer(send);
+      } catch (error) {
+        if (!isConfirmationKeyMissing(error)) throw error;
+        known = await signInForConfirmationKey(session, email);
+        return confirmer(send);
       }
     };
-    return emailSparkSendConfirmer({ api, wallet, token: session.token, askPassword });
   }
 
   // The gate of every payment an e-mail session signs (a send from the desk or an imported wallet, a sale, the
@@ -885,7 +891,7 @@ export function createWalletClient() {
     },
     syncAddresses: syncRing,
     // The Spark (Lightning) session of an unlocked wallet: the device only signs, every request goes to wallet-api
-    // (/v1/wallet/spark/*). It runs only with the switch walletSpark on and the spark family on in wallet-api's config,
+    // (/v1/wallet/spark/*). It runs only with the spark family on in wallet-api's config,
     // on the network that config names; otherwise connect() ends at once (`disabled`), loads nothing and sends nothing.
     // The session signs Lightning transfers only to the SSP the package pins for that network. Only where the config
     // names the SSP of a local Spark network does the session pin that one instead, and the package decides whether
@@ -905,10 +911,10 @@ export function createWalletClient() {
       const confirmTransaction = credential
         ? auth.sparkSendConfirmer(session.token, credential)
         : session.email && session.password
-          ? sparkEmailConfirmer(session, session.password)
+          ? sparkEmailConfirmer(session, session.email, session.password)
           : undefined;
       return new SparkDeviceSession({
-        enabled: FeatureFlags.walletSpark && config.families.spark === true,
+        enabled: config.families.spark === true,
         api,
         token: session.token,
         accountId: session.accountId,
