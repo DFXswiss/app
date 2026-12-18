@@ -3103,6 +3103,12 @@
       "description": "/wallet/waystone after the demo error waystone-demo-failed"
     },
     {
+      "id": "waystone-demo-error-feature-disabled",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment nor runWaystoneOfflineDemo, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after the demo refused for the loaded config (waystone-feature-disabled)"
+    },
+    {
       "id": "waystone-demo-error-unavailable-in-app",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
       "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment nor runWaystoneOfflineDemo, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",

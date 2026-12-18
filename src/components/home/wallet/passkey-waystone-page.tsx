@@ -20,7 +20,7 @@ import {
   type WaystoneRegtestReport,
 } from '../../../util/waystone-experiment';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
-import { useWalletFeature } from './passkey-wallet-features';
+import { loadedWalletConfig, useWalletFeature } from './passkey-wallet-features';
 import PasskeyWalletPage from './passkey-wallet-page';
 
 // /wallet/waystone: the Waystone experiment on Bitcoin regtest (wallet-api's switch waystoneRegtest). The page states
@@ -73,6 +73,7 @@ export const WAYSTONE_DEMO_KEY_TYPE_TEXT: Record<WaystoneDemoKeyType, string> = 
 };
 
 export const WAYSTONE_DEMO_ERROR_TEXT: Record<WaystoneDemoErrorCode, string> = {
+  'waystone-feature-disabled': 'The experiment is switched off. Nothing was run.',
   'waystone-regtest-unavailable': 'This environment has no Bitcoin regtest network, so the demo cannot run here.',
   'waystone-demo-invalid-key-type': 'The demo does not know this key type. Nothing was run.',
   'waystone-demo-failed': 'The demo could not sign or check its own example. Nothing was sent.',
@@ -163,7 +164,8 @@ function Report({ report, t }: { report: WaystoneRegtestReport; t: (key: string)
 }
 
 // The offline demo, set apart from the experiment above: its warning first, a key type, the run on this device and its
-// result. The assumptions are the package's own English sentences, technical facts of the demo, shown as they are.
+// result. The assumptions are the package's own English sentences, technical facts of the demo, shown as they are. The
+// demo gets wallet-api's config this tab loaded and checks the switch in it itself.
 function DemoSection({ available, t }: { available: boolean; t: Translate }): JSX.Element {
   const keyTypes = waystoneDemoKeyTypes();
   const [keyType, setKeyType] = useState<string>(keyTypes[0]);
@@ -206,7 +208,7 @@ function DemoSection({ available, t }: { available: boolean; t: Translate }): JS
           </fieldset>
           <button
             className={`${button} mt-4 w-full bg-dfxBlue-800 text-white`}
-            onClick={() => setOutcome(runWaystoneDemo(keyType))}
+            onClick={() => setOutcome(runWaystoneDemo(keyType, loadedWalletConfig()))}
           >
             {t('Run the offline demo')}
           </button>

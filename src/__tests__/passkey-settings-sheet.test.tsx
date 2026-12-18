@@ -364,6 +364,60 @@ describe('PasskeySettingsSheet', () => {
     });
   });
 
+  it('marks the current currency and changes it', () => {
+    const props = renderSheet();
+    const group = screen.getByRole('group', { name: 'Currency' });
+    const chf = within(group).getByRole('button', { name: 'CHF' });
+    expect(chf).toHaveAttribute('aria-pressed', 'true');
+    const other = within(group)
+      .getAllByRole('button')
+      .find((button) => button.textContent !== 'CHF') as HTMLElement;
+    expect(other).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(other);
+    expect(props.onCurrencyChange).toHaveBeenCalledWith(other.textContent);
+  });
+
+  it('opens the hardware wallets page from Security', () => {
+    renderSheet();
+    fireEvent.click(screen.getByRole('button', { name: 'Security' }));
+    fireEvent.click(screen.getByRole('button', { name: /Hardware wallets/ }));
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet/hardware');
+  });
+
+  describe('the note of the last action', () => {
+    const scrollIntoView = jest.fn();
+    beforeAll(() => {
+      Element.prototype.scrollIntoView = scrollIntoView;
+    });
+    afterAll(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+    beforeEach(() => scrollIntoView.mockClear());
+
+    it('shows a failed action at the top and scrolls it into view', () => {
+      renderSheet({ note: 'Reloading failed.', noteKind: 'message' });
+      expect(screen.getByRole('alert')).toHaveTextContent('Reloading failed.');
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    });
+
+    it('shows a note without a kind as an alert too', () => {
+      renderSheet({ note: 'Something went wrong.' });
+      expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong.');
+    });
+
+    it.each([
+      ['refresh', 'Reload data', 'Data reloaded.'],
+      ['status', 'Check passkey status', 'Your passkey is active.'],
+      ['diagnostics', 'Record a diagnostic', 'Diagnostic recorded.'],
+    ] as const)('shows the result of %s in its own row, not as an alert', (noteKind, row, text) => {
+      renderSheet({ note: text, noteKind });
+      fireEvent.click(screen.getByRole('button', { name: 'Help' }));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(within(screen.getByRole('button', { name: row })).getByRole('status')).toHaveTextContent(text);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+  });
+
   // wallet-api's switch waystoneRegtest (no switch of this app): the entry shows only while this app version can offer
   // the experiment and wallet-api's config names the switch as on.
   describe('Waystone experiment (wallet-api switch waystoneRegtest)', () => {

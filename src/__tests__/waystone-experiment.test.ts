@@ -1,11 +1,11 @@
 // The adapter of the Waystone regtest experiment: the package export and the wallet-api calls present or absent, the
 // production refusal, the error codes, and the route that answers 404 like an unknown path.
-const mockWallet: Record<string, unknown> = { __esModule: true };
 const mockEnv = { page: 'loc', build: 'loc' };
 const mockLoadWalletFeatures = jest.fn();
 const mockFeatureEnabled = jest.fn();
 
-jest.mock('@dfx.swiss/wallet', () => mockWallet);
+// The wallet package as one ES module object the cases change: the adapter reads its exports by name at run time.
+jest.mock('@dfx.swiss/wallet', () => ({ __esModule: true }));
 jest.mock('../components/home/wallet/passkey-host', () => ({ walletEnvForHost: () => mockEnv.page }));
 jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
   loadWalletFeatures: () => mockLoadWalletFeatures(),
@@ -34,9 +34,13 @@ import {
   type WaystoneApi,
 } from '../util/waystone-experiment';
 
+const mockWallet = jest.requireMock('@dfx.swiss/wallet') as Record<string, unknown>;
+
 // The package's offline demo: synchronous, no request; it answers per key type and throws the package's errors.
 const mockDemo = jest.fn();
 const ASSUMPTIONS = ['Assumed leaf version.', 'Assumed signature encoding.'];
+// wallet-api's config the screen loaded; the package's demo checks the switch in it itself.
+const CONFIG = { families: {}, features: { waystoneRegtest: true } };
 
 const REPORT = { network: 'regtest', address: 'bcrt1z', broadcast: false };
 
@@ -260,13 +264,13 @@ describe('experimental offline demo', () => {
   it.each(WAYSTONE_DEMO_KNOWN_KEY_TYPES)(
     "runs the package's demo for the key type %s on this page's environment",
     (keyType) => {
-      expect(runWaystoneDemo(keyType)).toEqual({
+      expect(runWaystoneDemo(keyType, CONFIG)).toEqual({
         kind: 'report',
         report: { label: 'experimental-offline-demo', keyType },
       });
-      expect(mockDemo).toHaveBeenCalledWith({ env: 'loc', keyType });
+      expect(mockDemo).toHaveBeenCalledWith({ env: 'loc', keyType, config: CONFIG });
       // No request: the demo gets no wallet-api client and no call.
-      expect(Object.keys(mockDemo.mock.calls[0][0]).sort()).toEqual(['env', 'keyType']);
+      expect(Object.keys(mockDemo.mock.calls[0][0]).sort()).toEqual(['config', 'env', 'keyType']);
     },
   );
 
@@ -295,7 +299,7 @@ describe('experimental offline demo', () => {
       throw Object.assign(new Error(code), { code });
     });
 
-    expect(runWaystoneDemo('secp521r1')).toEqual({ kind: 'error', code });
+    expect(runWaystoneDemo('secp521r1', CONFIG)).toEqual({ kind: 'error', code });
   });
 
   it.each([
@@ -307,7 +311,25 @@ describe('experimental offline demo', () => {
       throw error;
     });
 
-    expect(runWaystoneDemo('secp521r1')).toEqual({ kind: 'error', code: 'failed' });
+    expect(runWaystoneDemo('secp521r1', CONFIG)).toEqual({ kind: 'error', code: 'failed' });
+  });
+
+  it.each([
+    ['off', { features: { waystoneRegtest: false } }],
+    ['absent', { features: {} }],
+    ['in a config without features', { families: {} }],
+    ['in a config that is not loaded', undefined],
+  ])("hands the demo the screen's config as it is and answers its refusal when the switch is %s", (_case, config) => {
+    // The package's rule: only `config.features.waystoneRegtest === true` lets the demo run.
+    mockDemo.mockImplementation(({ config: given }: { config?: { features?: { waystoneRegtest?: unknown } } }) => {
+      if (given?.features?.waystoneRegtest !== true) {
+        throw Object.assign(new Error('off'), { code: 'waystone-feature-disabled' });
+      }
+      return { label: 'experimental-offline-demo' };
+    });
+
+    expect(runWaystoneDemo('secp521r1', config)).toEqual({ kind: 'error', code: 'waystone-feature-disabled' });
+    expect(mockDemo).toHaveBeenCalledWith({ env: 'loc', keyType: 'secp521r1', config });
   });
 
   it.each([
@@ -317,7 +339,7 @@ describe('experimental offline demo', () => {
   ])('answers unavailable in this app version and runs nothing when %s', (_case, arrange) => {
     arrange();
 
-    expect(runWaystoneDemo('secp521r1')).toEqual({ kind: 'error', code: 'unavailable-in-app' });
+    expect(runWaystoneDemo('secp521r1', CONFIG)).toEqual({ kind: 'error', code: 'unavailable-in-app' });
     expect(mockDemo).not.toHaveBeenCalled();
   });
 });

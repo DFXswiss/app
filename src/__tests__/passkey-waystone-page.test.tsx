@@ -10,6 +10,9 @@ const mockDemoAvailable = jest.fn();
 const mockDemoAssumptions = jest.fn();
 const mockRunDemo = jest.fn();
 const mockDemoKeyTypes = jest.fn();
+const mockLoadedConfig = jest.fn();
+// wallet-api's config this tab loaded, which the demo checks itself.
+const CONFIG_ON = { families: {}, features: { waystoneRegtest: true } };
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -22,6 +25,7 @@ jest.mock('@dfx.swiss/react', () => ({ useWalletApi: (token?: string) => mockUse
 jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-wallet-features'),
   useWalletFeature: (name: string) => mockUseWalletFeature(name),
+  loadedWalletConfig: () => mockLoadedConfig(),
 }));
 jest.mock('../util/waystone-experiment', () => ({
   WAYSTONE_FEATURE: 'waystoneRegtest',
@@ -31,7 +35,7 @@ jest.mock('../util/waystone-experiment', () => ({
   waystoneDemoKeyTypes: () => mockDemoKeyTypes(),
   waystoneDemoAvailable: () => mockDemoAvailable(),
   waystoneDemoAssumptions: () => mockDemoAssumptions(),
-  runWaystoneDemo: (keyType: string) => mockRunDemo(keyType),
+  runWaystoneDemo: (keyType: string, config: unknown) => mockRunDemo(keyType, config),
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
@@ -141,6 +145,7 @@ beforeEach(() => {
   mockDemoAvailable.mockReturnValue(true);
   mockDemoAssumptions.mockReturnValue(ASSUMPTIONS);
   mockDemoKeyTypes.mockReturnValue(['secp521r1', 'secp256k1+secp521r1']);
+  mockLoadedConfig.mockReturnValue(CONFIG_ON);
   act(() => setOpenPasskey(PRF_SESSION));
 });
 
@@ -199,7 +204,7 @@ describe('PasskeyWaystonePage', () => {
     expect(screen.getAllByRole('status')[0]).toHaveTextContent(WAYSTONE_ERROR_TEXT['unavailable-in-app']);
     expect(screen.queryByRole('button', { name: 'Run the experiment' })).not.toBeInTheDocument();
     fireEvent.click(within(demoSection()).getByRole('button', { name: 'Run the offline demo' }));
-    expect(mockRunDemo).toHaveBeenCalledWith('secp521r1');
+    expect(mockRunDemo).toHaveBeenCalledWith('secp521r1', CONFIG_ON);
     expect(mockRun).not.toHaveBeenCalled();
   });
 
@@ -374,7 +379,7 @@ describe('PasskeyWaystonePage: experimental offline demo', () => {
     fireEvent.click(within(demoSection()).getByRole('radio', { name: label }));
     runDemo();
 
-    expect(mockRunDemo).toHaveBeenCalledWith(keyType);
+    expect(mockRunDemo).toHaveBeenCalledWith(keyType, CONFIG_ON);
     expect(mockRun).not.toHaveBeenCalled();
     const result = within(demoSection()).getByRole('region', { name: 'Result of the demo' });
     expect(within(result).getAllByText(label)).toHaveLength(1);
@@ -405,7 +410,7 @@ describe('PasskeyWaystonePage: experimental offline demo', () => {
     fireEvent.click(within(demoSection()).getByRole('radio', { name: 'mldsa44' }));
     runDemo();
 
-    expect(mockRunDemo).toHaveBeenCalledWith('mldsa44');
+    expect(mockRunDemo).toHaveBeenCalledWith('mldsa44', CONFIG_ON);
     const result = within(demoSection()).getByRole('region', { name: 'Result of the demo' });
     expect(within(result).getByText('mldsa44')).toBeInTheDocument();
   });
@@ -448,6 +453,36 @@ describe('PasskeyWaystonePage: experimental offline demo', () => {
   it('gives every demo error a sentence of its own', () => {
     const sentences = Object.values(WAYSTONE_DEMO_ERROR_TEXT);
     expect(new Set(sentences).size).toBe(sentences.length);
+  });
+
+  it('says the demo is switched off like the experiment when the package refuses it for the config', () => {
+    expect(WAYSTONE_DEMO_ERROR_TEXT['waystone-feature-disabled']).toBe(
+      WAYSTONE_ERROR_TEXT['waystone-feature-disabled'],
+    );
+  });
+
+  it.each([
+    ['off', { features: { waystoneRegtest: false } }],
+    ['absent', { features: {} }],
+    ['in a config without features', { families: {} }],
+    ['in a config that is not loaded', undefined],
+  ])('hands the demo the loaded config and shows the switched-off state when the switch is %s', (_case, config) => {
+    mockLoadedConfig.mockReturnValue(config);
+    // The package checks the switch in the config itself and refuses before it makes a key.
+    mockRunDemo.mockImplementation((_keyType: string, given: { features?: { waystoneRegtest?: unknown } }) =>
+      given?.features?.waystoneRegtest === true
+        ? { kind: 'report', report: demoReport('secp521r1') }
+        : { kind: 'error', code: 'waystone-feature-disabled' },
+    );
+    render(<PasskeyWaystonePage />);
+
+    runDemo();
+
+    expect(mockRunDemo).toHaveBeenCalledWith('secp521r1', config);
+    expect(within(demoSection()).getByRole('alert')).toHaveTextContent(
+      WAYSTONE_DEMO_ERROR_TEXT['waystone-feature-disabled'],
+    );
+    expect(within(demoSection()).queryByRole('region', { name: 'Result of the demo' })).not.toBeInTheDocument();
   });
 
   it('says that the demo is not available where this app version lacks it, with its warning, and runs nothing', () => {

@@ -199,6 +199,7 @@ export interface WaystoneDemoReport {
 
 /** The error codes of the demo in the package. */
 export const WAYSTONE_DEMO_ERROR_CODES = [
+  'waystone-feature-disabled',
   'waystone-regtest-unavailable',
   'waystone-demo-invalid-key-type',
   'waystone-demo-failed',
@@ -209,7 +210,9 @@ export type WaystoneDemoErrorCode = (typeof WAYSTONE_DEMO_ERROR_CODES)[number] |
 export type WaystoneDemoOutcome =
   { kind: 'report'; report: WaystoneDemoReport } | { kind: 'error'; code: WaystoneDemoErrorCode };
 
-type WaystoneDemoRunner = (options: { env: string; keyType: string }) => WaystoneDemoReport;
+// The demo checks wallet-api's switch itself in `config` (`GET /v1/wallet/config`): it refuses with
+// `waystone-feature-disabled` unless `config.features.waystoneRegtest` is true, before it makes a key.
+type WaystoneDemoRunner = (options: { env: string; keyType: string; config: unknown }) => WaystoneDemoReport;
 
 function demoRunner(): WaystoneDemoRunner | undefined {
   const value = namedExport(walletPackage, DEMO_EXPORT);
@@ -238,13 +241,16 @@ export function waystoneDemoKeyTypes(): readonly string[] {
   return keys.length > 0 ? keys : WAYSTONE_DEMO_KNOWN_KEY_TYPES;
 }
 
-/** Runs the offline demo once on this device: synthetic keys, no request, nothing sent. Never throws. */
-export function runWaystoneDemo(keyType: string): WaystoneDemoOutcome {
+/**
+ * Runs the offline demo once on this device: synthetic keys, no request, nothing sent. `config` is wallet-api's config
+ * the screen already loaded; the demo runs only while it names the switch as on. Never throws.
+ */
+export function runWaystoneDemo(keyType: string, config: unknown): WaystoneDemoOutcome {
   const env = pageEnv();
   const run = demoRunner();
   if (!run || production(env)) return { kind: 'error', code: 'unavailable-in-app' };
   try {
-    return { kind: 'report', report: run({ env, keyType }) };
+    return { kind: 'report', report: run({ env, keyType, config }) };
   } catch (error) {
     return { kind: 'error', code: errorCode(error, WAYSTONE_DEMO_ERROR_CODES) };
   }
