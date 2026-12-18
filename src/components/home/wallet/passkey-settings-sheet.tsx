@@ -56,6 +56,7 @@ const icons = {
   ultra: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
   hardware: 'M7 3h10v18H7zM10 7h4M12 17h.01',
   support: 'M12 3a9 9 0 110 18 9 9 0 010-18zM9.5 9.5a2.5 2.5 0 114 2c-1 .6-1.5 1.2-1.5 2.5M12 17h.01',
+  source: 'M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14',
 };
 
 function Icon({ path, danger = false }: { path: string; danger?: boolean }): JSX.Element {
@@ -282,6 +283,37 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
               <span className={text}>
                 {t('Support for your questions')}
                 <small className={sub}>{t('FAQ on docs.dfx.swiss, opens in a new tab')}</small>
+              </span>
+              <Chevron />
+            </a>
+          </div>
+        </>
+      )}
+      {/* Switch walletSourceLinks: the public source code of the wallet, next to its support, in both positions of
+          walletSettingsGroups. Each repository opens on github.com in a new tab, another site, not the main app; the
+          targets are literals so that wallet-no-main-app-links.test.ts reads them. */}
+      {FeatureFlags.walletSourceLinks && (
+        <>
+          <h3 className={group}>{t('Open source')}</h3>
+          <div className={card}>
+            <a className={row} href="https://github.com/DFXswiss/app" target="_blank" rel="noopener noreferrer">
+              <Icon path={icons.source} />
+              <span className={text}>
+                {t('Source code of the wallet app')}
+                <small className={sub}>{t('github.com/DFXswiss/app, opens in a new tab')}</small>
+              </span>
+              <Chevron />
+            </a>
+            <a
+              className={`${row} border-t`}
+              href="https://github.com/DFXswiss/wallet-api"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Icon path={icons.source} />
+              <span className={text}>
+                {t('Source code of the wallet API')}
+                <small className={sub}>{t('github.com/DFXswiss/wallet-api, opens in a new tab')}</small>
               </span>
               <Chevron />
             </a>
