@@ -1,20 +1,19 @@
-import { ApiError, useAuthContext } from '@dfx.swiss/react';
+import { ApiError } from '@dfx.swiss/react';
 import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
-import { isRealunitPrivilegedRole } from 'src/config/realunit-dashboard-roles';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import {
   RealUnitCodeKind,
   RealUnitManualReviewStatus,
   RealUnitReferralRelationDetail,
 } from 'src/dto/realunit-referral.dto';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import { useRealunitAccess } from 'src/hooks/realunit-access.hook';
 import { useRealunitReferral } from 'src/hooks/realunit-referral.hook';
 import { CODE_KIND_LABEL, REVIEW_STATUS_LABEL } from 'src/util/referral-labels';
 import { formatSwissDateTimeWithSeconds } from 'src/util/utils';
@@ -22,11 +21,9 @@ import { formatSwissDateTimeWithSeconds } from 'src/util/utils';
 type ReferralAction = 'approve' | 'reject' | 'manualPrize';
 
 export default function RealunitReferralDetailScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
-  const { session } = useAuthContext();
+  const { capabilities } = useRealunitAccess();
   const { id } = useParams<{ id: string }>();
   const { getRelation, approveRelation, rejectRelation, createManualPrize } = useRealunitReferral();
 
@@ -104,11 +101,12 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
   if (!relation) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
 
   const canReview = relation.reviewStatus === RealUnitManualReviewStatus.PENDING && !relation.credited;
-  // Only the privileged roles award a manual prize: the RealUnit role reviews relations, but not this action.
+  // The API decides who awards a manual prize (canGrantRealUnitManualPrize of GET /v2/user); a session that reviews
+  // relations without it gets no button.
   const canManualPrize =
     relation.reviewStatus === RealUnitManualReviewStatus.APPROVED &&
     !relation.credited &&
-    isRealunitPrivilegedRole(session?.role);
+    capabilities.canGrantManualPrize;
 
   const rows: [string, string][] = [
     [translate('screens/referral', 'Kind'), translate('screens/referral', CODE_KIND_LABEL[relation.kind])],

@@ -26,6 +26,7 @@ import {
   ROW_PRIMARY_BUTTON,
   ROW_SECONDARY_BUTTON,
 } from './partner-ui';
+import { VipPartnerCustomerName } from './vip-partner-customer-name';
 
 // Customers one page loads; "Show more" loads the next page.
 export const PARTNER_CUSTOMER_PAGE_SIZE = 20;
@@ -72,6 +73,9 @@ interface PartnerCustomerOverviewProps {
   // The customer of the row, so the assign dialog starts with its address and the fee it has.
   onAssign: (customer: PartnerCustomer) => void;
   onRemove: (address: string) => void;
+  // True only for a VipPartner session: then each row shows the name and organization the API sent. Any other caller
+  // of the same endpoints (a staff role, the legacy Partner) sees no names, whatever the answer holds.
+  showCustomerNames?: boolean;
 }
 
 const FEE_STATE_LABELS: Record<PartnerOnboardingFeeState, string> = {
@@ -128,6 +132,7 @@ export function PartnerCustomerOverview({
   isSaving,
   onAssign,
   onRemove,
+  showCustomerNames = false,
 }: PartnerCustomerOverviewProps): JSX.Element {
   const { translate } = useSettingsContext();
   const { getCustomers, getCustomer, getCommission } = usePartnerCustomers();
@@ -622,6 +627,7 @@ export function PartnerCustomerOverview({
             {addressText(address, 'min-w-0 truncate text-sm font-medium text-dfxBlue-800')}
             {copyButton(address)}
           </div>
+          {showCustomerNames && <VipPartnerCustomerName customer={customer} />}
           <div className="flex flex-wrap gap-x-3 text-xs text-dfxGray-800">
             {customer.ref && (
               <p className="font-medium text-dfxBlue-800">

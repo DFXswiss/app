@@ -4,11 +4,6 @@
 
 Wähle in der Login-Karte von DFX **Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
 
-Mit dem Schalter `walletSourceLinks` (sein Wert je Umgebung steht in `src/config/features/`) zeigt die Anmeldekarte
-von `/wallet` unter **Log in with your passkey** zwei Links auf den öffentlichen Quellcode: **Source code of the wallet
-app** (github.com/DFXswiss/app) und **Source code of the wallet API** (github.com/DFXswiss/wallet-api). Du findest sie
-also, ohne eine Wallet zu haben. Beide öffnen github.com in einem neuen Tab, eine andere Seite, nicht die App von DFX.
-
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in
 einem neuen Tab, in einem geschlossenen und wieder geöffneten Tab oder Browser (auch mit wiederhergestellten Tabs), beim
@@ -41,7 +36,15 @@ Passkey-Anmeldung. Weitere Wallets
 kommt aus der Passkey-Anmeldung und bleibt nur im Speicher des Tabs. Wähle **Use another passkey** und melde dich mit
 dem Passkey an, dann sind sie wieder da.
 
-![Anmeldung mit Wallet-Vorschau und der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-available-chromium-linux.png)
+![Anmeldung mit Wallet-Vorschau und den Schaltflächen Log in und Create a new wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-available-chromium-linux.png)
+
+Die Anmeldung bietet neben **Log in** auch **Create a new wallet** an (Schalter `walletLoginCreate`, sein Wert je
+Umgebung steht in `src/config/features/`). So erstellst du eine Wallet, ohne vorher eine Passkey-Anfrage des Browsers
+zu öffnen (#2225). Die Karte ist für jede Wallet gleich, ob Passkey, Passwort oder E-Mail: Die App liest dafür nichts
+auf dem Gerät. Nur wenn die Wallet in diesem Tab gesperrt (Inaktivität, ein anderer Tab) oder abgemeldet wurde, zeigt
+die Karte allein **Unlock** oder **Log in**; eine E-Mail-Wallet zeigt dann ihren E-Mail-Schritt. Nach dem Neuladen der
+Seite, nach **Use another passkey** und nach **Block passkey** bietet die Karte wieder beide an. **Log in** öffnet
+immer sofort die Passkey-Anfrage.
 
 Lehnst du die Passkey-Anfrage ab, zeigt die Auswahl oben dieselbe Wallet-Karte ohne Namen und fragt **Do you already
 have a DFX wallet?**. Mit **Log in with existing wallet** meldest du dich mit dem Passkey einer bestehenden Wallet an.
@@ -80,7 +83,7 @@ Während der Vorbereitung einer Anmeldung siehst du die DFX-Ladeanimation: Die B
 
 Falls sich die Wallet mit dem gewählten Passkey nicht öffnen lässt, wähle **Log in** und bestätige den Passkey dieser Wallet.
 
-![Hinweis bei fehlgeschlagener Passkey-Anmeldung mit der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-failed-chromium-linux.png)
+![Hinweis bei fehlgeschlagener Passkey-Anmeldung mit den Schaltflächen Log in und Create a new wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-failed-chromium-linux.png)
 
 Zeigt die Anmeldung eine Fehlerkarte, wählst du **Try again** für einen neuen Versuch oder **Create a new wallet**
 für eine neue Wallet (Schalter `walletCreateOnError`, sein Wert je Umgebung steht in `src/config/features/`): Das führt in denselben
@@ -921,10 +924,6 @@ questions** direkt unter **Display** und **Wallets** die FAQ von DFX auf docs.df
 neuen Tab; ohne den Schalter sind **Security** und **Help** offen und es gibt keine Support-Zeile. **Security** zeigt
 sich nur, wenn sie einen Eintrag hat, etwa **Change password** einer Passwort-Wallet, **Imported wallets**, **DFX
 Ultra** oder **Hardware wallets**.
-
-Mit dem Schalter `walletSourceLinks` (Werte je Umgebung in `src/config/features/`) folgt auf **Support** (ohne
-`walletSettingsGroups` auf **Display**) die offene Gruppe **Open source** mit zwei Zeilen: **Source code of the wallet
-app** und **Source code of the wallet API**. Jede nennt ihr Ziel auf github.com und öffnet es in einem neuen Tab.
 
 Unter **Help** lädt **Reload data** Guthaben und Verlauf neu. Mit **Check passkey status** siehst du, wie viele
 Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung.
