@@ -3743,7 +3743,9 @@ describe('passkey-reload', () => {
   // wallet-api's refusal of the secret ends the session in the app as well.
   // Develop's idle-limit cases run with the switch walletPasskeyOnOpen off and on. With it on, every load is the reload
   // of the tab that held the entry (its proof names the marker), no tab holds the lock, and a session that is not this
-  // page's own ends after the delay of Invariant B, which a case runs forward (endedNowOrLater).
+  // page's own ends after the delay of Invariant B, which a case runs forward (endedNowOrLater). The session of a restore
+  // that wallet-api answered (a refused secret, a secret that does not open the entry) is this page's own: it ends at once
+  // (endedNow).
   describe.each([false, true])('idle limit (walletPasskeyOnOpen %s)', (switchOn) => {
     const onOpen = opening as jest.Mocked<typeof opening>;
     // The delayed ends of Invariant B, captured while the switch is on.
@@ -3780,6 +3782,15 @@ describe('passkey-reload', () => {
       delayed.splice(0).forEach((handler) => handler());
       await settle(sent);
       expect(mockLogout).toHaveBeenCalledWith(token);
+    }
+
+    // The session of `token` ended at once, in either position of the switch: no end waits for the delay of Invariant B.
+    // A restore that wallet-api answered holds the wallet's Web Lock, and with the switch on it reached wallet-api only
+    // for the entry of this tab's reload, so that session is this page's own (passkey-reload.spec.ts, PRF idle case).
+    async function endedNow(token: string): Promise<void> {
+      await settle(() => mockLogout.mock.calls.some(([each]) => each === token));
+      expect(mockLogout).toHaveBeenCalledWith(token);
+      expect(delayed).toHaveLength(0);
     }
 
     const active = () => window.localStorage.getItem(RELOAD_ACTIVE);
@@ -3878,25 +3889,27 @@ describe('passkey-reload', () => {
     });
 
     it.each([401, 403])(
-      'ends the session when wallet-api refuses the secret (%i), e.g. after its idle limit',
+      'ends the session at once when wallet-api refuses the secret (%i), e.g. after its idle limit',
       async (status) => {
         const session = prfSession();
         await keepOpenPasskey(session);
+        mockLogout.mockClear();
         mockReloadSecret.mockRejectedValue(Object.assign(new Error('refused'), { statusCode: status }));
         expect(await restoreOpenPasskey()).toBeUndefined();
         expect(stored()).toBeUndefined();
         expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
-        await endedNowOrLater(session.token);
+        await endedNow(session.token);
       },
     );
 
-    it('ends the session when the secret wallet-api hands out does not open the entry', async () => {
+    it('ends the session at once when the secret wallet-api hands out does not open the entry', async () => {
       const session = prfSession();
       await keepOpenPasskey(session);
+      mockLogout.mockClear();
       mockReloadSecret.mockResolvedValue({ secret: OTHER_SECRET });
       expect(await restoreOpenPasskey()).toBeUndefined();
       expect(stored()).toBeUndefined();
-      await endedNowOrLater(session.token);
+      await endedNow(session.token);
     });
 
     it('writes nothing while a wallet is merely open: no timer keeps the entry active', async () => {

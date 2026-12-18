@@ -1013,6 +1013,15 @@ export function forgetRestoredEntry(token: string, end: number): Promise<void> {
   return forget(token, true);
 }
 
+// restoreOpenPasskey after wallet-api answered for the entry: its reload secret refused, or one that does not open it.
+// The restore runs after this tab claimed the wallet's Web Lock, and with the switch walletPasskeyOnOpen on it got here
+// only for the entry of this tab's reload (Invariant C), so no other tab holds that session: it counts as this page's
+// own and ends at once, like the entry of the offline view (forgetRestoredEntry), not after the delay of Invariant B,
+// which would leave a session wallet-api refused live until it ends there when the page closes first (SEC-260).
+function forgetRestored(token: string): Promise<void> {
+  return forget(token, true);
+}
+
 // A change of the reload marker in another tab of this browser (a sign-out or lock there removes it, a sign-in there
 // replaces it) ends the offline view of a kept wallet in this tab: the entry it was read from is gone or replaced.
 function followOtherTabs(event: StorageEvent): void {
@@ -1131,8 +1140,9 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     inner = await secretKey(await answerWithin(client.reloadSecret(session), RESTORE_CHECK_MS));
   } catch (error) {
     // wallet-api accepted the token but refuses the secret: the session ended, its secret passed wallet-api's idle
-    // limit, or the switch is off. The token may still be valid for other routes, so the session is ended as well.
-    if (refused(error)) await forgetOpenPasskey(session.token);
+    // limit, or the switch is off. The token may still be valid for other routes, so the session is ended as well, at
+    // once (forgetRestored).
+    if (refused(error)) await forgetRestored(session.token);
     else restoreUnreachable = unreachableError(error);
     return undefined;
   }
@@ -1141,8 +1151,9 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   try {
     keys = client.keysFromWords(await unseal(value.seed as SealedWords, inner));
   } catch {
-    // Another secret than the one of the entry (wallet-api made a new one), or a damaged entry: it goes with its session.
-    await forgetOpenPasskey(session.token);
+    // Another secret than the one of the entry (wallet-api made a new one), or a damaged entry: it goes with its session,
+    // at once (forgetRestored).
+    await forgetRestored(session.token);
     return undefined;
   }
   if (removals !== started) {
