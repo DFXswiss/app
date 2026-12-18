@@ -155,10 +155,10 @@ function useStepContent(add: HardwareKeyAdd): StepContent | undefined {
           : add.approvalUnknown
             ? t('The new YubiKey is a key of your account now. Sign in with it on the staff sign-in.')
             : add.mode === 'webauthn'
-            ? t('The new YubiKey is a key of your account now and counts at once. You are signed in with it.')
-            : t(
-                'The new YubiKey is a key of your account now and counts at once. Sign in with it on the staff sign-in.',
-              ),
+              ? t('The new YubiKey is a key of your account now and counts at once. You are signed in with it.')
+              : t(
+                  'The new YubiKey is a key of your account now and counts at once. Sign in with it on the staff sign-in.',
+                ),
         details: t(
           'If you lost your old YubiKey, ask a DFX administrator to revoke it. Adding a new one does not revoke the old one.',
         ),
