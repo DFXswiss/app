@@ -59,6 +59,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletLoginMetrics', // with walletLoginResilience: one privacy-safe outcome record per login attempt to POST /v1/telemetry/wallet-login; off means no request
   'walletNewEntry', // passkey wallet: /wallet/new (optionally ?invite=) opens the welcome step of a new wallet without a login first; off means no route
   'walletSourceLinks', // passkey wallet: links to the GitHub repositories of the app and wallet-api on the /wallet login card and in an Open source group of the settings; off means neither
+  'walletSpark', // passkey wallet: Spark (Lightning) session, balance and receiving through wallet-api; off means no Spark request and no Spark code path
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

@@ -2,6 +2,25 @@ import de from '../translations/languages/de.json';
 import fr from '../translations/languages/fr.json';
 import italian from '../translations/languages/it.json';
 import { DFX_REASON_TEXTS, DFX_STATE_TEXTS } from '../components/home/wallet/passkey-business';
+import {
+  PASSKEY_ERROR_CLAIM_PENDING,
+  PASSKEY_ERROR_RECEIVE_MISMATCH,
+  PASSKEY_ERROR_SEND_UNCONFIRMED,
+  PASSKEY_ERROR_SIGN_CHECK,
+  PASSKEY_ERROR_SIGN_REFUSED,
+  PASSKEY_ERROR_SWAP_CAP,
+  PASSKEY_ERROR_SWAP_CHANGED,
+  PASSKEY_ERROR_SWAP_INCOMPLETE,
+  PASSKEY_ERROR_SWAP_INTERRUPTED,
+  PASSKEY_ERROR_SWAP_NOT_MINIMAL,
+} from '../components/home/wallet/passkey-error-text';
+import {
+  SPARK_FEE_BINDING,
+  SPARK_SWAP_EXPLAINED,
+  SPARK_SWAP_LABEL,
+  SPARK_SWAP_LIMIT,
+  SPARK_SWAPPING,
+} from '../components/home/wallet/passkey-spark-send';
 
 it('keeps the home translation keys aligned across German, French and Italian', () => {
   const keys = (translation: { 'screens/home': Record<string, string> }) =>
@@ -61,6 +80,7 @@ const addedHomeKeys = [
   'Open in its own tab',
   'Open your passkey wallet first.',
   'This passkey does not match the addresses of this wallet. The wallet was not opened.',
+  'The wallet service runs on a network this app does not accept. The wallet was not opened.',
   'The wallet is not available on this host.',
   // The way back of the views the wallet cannot go on from.
   'Back to DFX',
@@ -418,6 +438,168 @@ const addedHomeKeys = [
   'This payment request needs something this wallet does not support.',
   'This amount is too small to send. The minimum is {{amount}}.',
 ];
+
+// The texts of Spark (Lightning) in the passkey wallet: the session states, the balance row and receiving.
+const sparkHomeKeys = [
+  'Lightning',
+  'Connecting to Lightning…',
+  'Lightning is paused while this page is in the background or offline.',
+  'Lightning is not reachable right now. Trying again…',
+  'Lightning could not be started for this wallet.',
+  'The Lightning balance could not be updated.',
+  'Updated {{time}}',
+  'Lightning is switched off.',
+  'The wallet is locked. Open it again to use Lightning.',
+  'Your wallet session has ended. Open the wallet again to use Lightning.',
+  'Lightning of this wallet is open in another account. Close it there first.',
+  'Lightning invoice',
+  'Creating the invoice…',
+  'The invoice could not be created',
+  'Copy invoice',
+  'Spark address',
+  'Loading the Spark address…',
+  'The Spark address could not be loaded',
+  'Optional',
+  'Description',
+  'Create invoice',
+  'New invoice',
+  'Not every price is current.',
+  'Expires {{time}}',
+  'Payment received',
+  'Received {{time}}',
+  'This invoice has expired.',
+];
+
+it('translates the Spark texts of the passkey wallet in German, French and Italian', () => {
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    const home = messages as Record<string, string>;
+    for (const key of sparkHomeKeys) {
+      expect(typeof home[key]).toBe('string');
+      expect(home[key].trim()).not.toBe('');
+      expect(home[key]).toBe(home[key].trim());
+      // The network's name is the same in every language; every other text is translated.
+      if (key !== 'Lightning') expect(home[key]).not.toBe(key);
+    }
+    expect(home['Updated {{time}}']).toContain('{{time}}');
+    expect(home['Expires {{time}}']).toContain('{{time}}');
+    expect(home['Received {{time}}']).toContain('{{time}}');
+  }
+});
+
+// The texts of the destination check on the send page and of paying over Lightning.
+const sendDestinationKeys = [
+  'Checking the destination…',
+  'This destination cannot be used',
+  'This destination cannot be paid from this wallet.',
+  'The amount comes from the scanned or pasted code.',
+  'Point the camera at a QR code',
+  'Address or invoice',
+  'Nothing to paste',
+  'Copy an address or an invoice first, or enter it by hand.',
+  'The payment could not be completed',
+  'The result of this payment is not known yet. Do not pay it again.',
+  'The amount or the fee has changed. Please check the payment again.',
+  'The payment failed. Nothing was sent.',
+  'The payment was refused. Nothing was sent.',
+  'The payment expired. Nothing was sent.',
+  'Payment',
+  'Amount',
+  'Expires',
+  'Amount ({{currency}})',
+  'This payment cannot be confirmed: its amount, fee or total is missing.',
+  'The amount in sats and the fee are shown before you confirm.',
+  'Fee',
+  'Total',
+  'Amount you entered',
+  'Price of 1 BTC',
+  'Offer valid until',
+  'Refresh the offer',
+  'New payment',
+  'This payment was started but not confirmed yet.',
+  'Continue this payment',
+  'A Lightning payment is unfinished',
+  'Show',
+  'Unfinished Lightning payments',
+  'No Lightning payment is unfinished.',
+  'Loading the unfinished payments…',
+  'The unfinished payments could not be updated.',
+  'This payment is on its way. It is only checked, never paid again.',
+  'This payment cannot be continued here: this device does not hold the code it was started with. Decline it, or scan the code again to pay.',
+  'Check this payment',
+  'Decline this payment',
+  'The code names another amount ({{amount}} sats). The amount of the invoice is paid.',
+  'Check again',
+  'Show the payment that is on its way',
+  'Preparing the payment…',
+];
+
+it('translates the texts of the destination check and of Lightning payments in German, French and Italian', () => {
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    const home = messages as Record<string, string>;
+    for (const key of sendDestinationKeys) {
+      expect(typeof home[key]).toBe('string');
+      expect(home[key].trim()).not.toBe('');
+      expect(home[key]).toBe(home[key].trim());
+      expect(home[key]).not.toBe(key);
+    }
+    expect(home['Amount ({{currency}})']).toContain('{{currency}}');
+  }
+});
+
+// The texts of the leaf swap on the confirm step of a Lightning payment, of the binding fee, and the sentences of the
+// codes of wallet-api and the wallet package that came with the swap and the sign context.
+const sparkSwapKeys = [
+  SPARK_FEE_BINDING,
+  SPARK_SWAP_LABEL,
+  SPARK_SWAP_EXPLAINED,
+  SPARK_SWAP_LIMIT,
+  SPARK_SWAPPING,
+  PASSKEY_ERROR_SWAP_CAP,
+  PASSKEY_ERROR_SWAP_CHANGED,
+  PASSKEY_ERROR_SWAP_NOT_MINIMAL,
+  PASSKEY_ERROR_SWAP_INCOMPLETE,
+  PASSKEY_ERROR_SWAP_INTERRUPTED,
+  PASSKEY_ERROR_SIGN_CHECK,
+  PASSKEY_ERROR_SIGN_REFUSED,
+  PASSKEY_ERROR_SEND_UNCONFIRMED,
+  PASSKEY_ERROR_RECEIVE_MISMATCH,
+  PASSKEY_ERROR_CLAIM_PENDING,
+];
+
+it('translates the texts of the leaf swap and of its codes in German, French and Italian', () => {
+  expect(new Set(sparkSwapKeys).size).toBe(15);
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    const home = messages as Record<string, string>;
+    for (const key of sparkSwapKeys) {
+      expect([key, typeof home[key]]).toEqual([key, 'string']);
+      expect(home[key].trim()).not.toBe('');
+      expect(home[key]).toBe(home[key].trim());
+      expect(home[key]).not.toBe(key);
+    }
+    expect(home[SPARK_SWAP_EXPLAINED]).toContain('{{sats}}');
+    // The cap is the same number in every language.
+    for (const key of [SPARK_SWAP_LIMIT, PASSKEY_ERROR_SWAP_CAP]) expect(home[key]).toMatch(/1[’ ]000[’ ]000/);
+  }
+});
+
+// The texts of the passkey confirmation of a Lightning payment (wallet-api's transactionPasskeyConfirmation).
+const lightningPasskeyKeys = [
+  'Confirm with your passkey…',
+  'The passkey was not confirmed. Nothing was sent.',
+  'Your account asks for your passkey to confirm this payment. Nothing was sent. Please start the payment again.',
+];
+
+it('translates the texts of the passkey confirmation of a Lightning payment in German, French and Italian', () => {
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    const home = messages as Record<string, string>;
+    for (const key of lightningPasskeyKeys) {
+      expect(typeof home[key]).toBe('string');
+      expect(home[key].trim()).not.toBe('');
+      expect(home[key]).toBe(home[key].trim());
+      expect(home[key]).not.toBe(key);
+    }
+  }
+});
 
 // Network names, the fee unit and the name of the Ultra fee read the same in every language.
 const sameEverywhere = ['Bitcoin Regtest', 'Bitcoin Testnet4', '{{rate}} sat/vB', 'sats', 'Ultra'];

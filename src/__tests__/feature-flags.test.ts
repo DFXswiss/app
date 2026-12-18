@@ -209,6 +209,7 @@ describe('exactFeatureFlags', () => {
       walletSettingsGroups: true,
       rootLoginRedirect: false,
       realUnitStaffRoleAccess: false,
+      walletSpark: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -261,6 +262,7 @@ describe('checkedFeatureFlags', () => {
       walletLoginMetrics: false,
       walletNewEntry: true,
       walletSourceLinks: false,
+      walletSpark: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -308,6 +310,7 @@ describe('checkedFeatureFlags', () => {
       walletLoginMetrics: false,
       walletNewEntry: true,
       walletSourceLinks: false,
+      walletSpark: true,
     });
     expect(flags).not.toBe(config);
   });
@@ -606,6 +609,7 @@ describe('checkedFeatureFlags', () => {
         optionalMails: true,
         complianceCustomerBankData: true,
         rootLoginRedirect: true,
+        walletSpark: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',

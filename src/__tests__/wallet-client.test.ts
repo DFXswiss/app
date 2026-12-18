@@ -7,6 +7,7 @@ const mockAuth = {
   exportMnemonic: jest.fn(),
   seedPasswordAssertion: jest.fn(),
   transactionConfirmation: jest.fn(),
+  sparkSendConfirmer: jest.fn(),
 };
 const mockPasswordWallet = {
   state: jest.fn(),
@@ -44,6 +45,13 @@ const mockSendCreated = jest.fn((_deps: unknown) => undefined);
 const mockSendSubmit = jest.fn();
 const mockConfig = jest.fn();
 const mockImportsCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
+const mockSparkCreated = jest.fn((_options: unknown) => undefined);
+const mockForgetSparkSendRecords = jest.fn(async (_store: unknown) => undefined);
+const mockFetchPayRequest = jest.fn((..._args: unknown[]): unknown => 'pay request');
+const mockFetchInvoice = jest.fn((..._args: unknown[]): unknown => 'invoice');
+const mockSparkNetworkOf = jest.fn((_config: unknown, _gate: unknown): unknown => 'regtest');
+const mockSparkLocalSspOf = jest.fn((_config: unknown, _gate: unknown): unknown => undefined);
+const mockSparkLocalOperatorsOf = jest.fn((_config: unknown, _gate: unknown): unknown => undefined);
 const mockNetwork = jest.fn((_env: unknown) => 'regtest');
 const mockWalletEnvForHost = jest.fn((_hostname: unknown) => 'stg');
 const mockRpIdFor = jest.fn((_env: unknown, _hostname: unknown) => 'stg-app.dfx.swiss');
@@ -88,6 +96,16 @@ jest.mock('@dfx.swiss/wallet', () => ({
     mockStoresCreated += 1;
     return mockDeviceStore;
   },
+  SparkDeviceSession: function SparkDeviceSession(options: unknown) {
+    mockSparkCreated(options);
+    return { spark: true };
+  },
+  sparkNetworkOf: (config: unknown, gate: unknown) => mockSparkNetworkOf(config, gate),
+  forgetSparkSendRecords: (store: unknown) => mockForgetSparkSendRecords(store),
+  fetchSparkLnurlPayRequest: (...args: unknown[]) => mockFetchPayRequest(...args),
+  fetchSparkLnurlInvoice: (...args: unknown[]) => mockFetchInvoice(...args),
+  sparkLocalSspOf: (config: unknown, gate: unknown) => mockSparkLocalSspOf(config, gate),
+  sparkLocalOperatorsOf: (config: unknown, gate: unknown) => mockSparkLocalOperatorsOf(config, gate),
 }));
 
 jest.mock('@dfx.swiss/core', () => ({
@@ -123,13 +141,19 @@ import {
   PASSKEY_CONFIRMATION_NO_PASSKEY,
   rememberWalletConfig,
 } from '../components/home/wallet/passkey-transaction-gate';
-import { createWalletApi, createWalletClient, reloadDevice } from '../components/home/wallet/wallet-client';
+import {
+  createWalletApi,
+  createWalletClient,
+  forgetSparkPayments,
+  reloadDevice,
+} from '../components/home/wallet/wallet-client';
 import { Api } from '../config/api';
 import { FeatureFlags } from '../config/feature-flags';
 
 const switchedOn = FeatureFlags.walletManagement;
 const dataCentralDefault = FeatureFlags.walletDataCentral;
 const configuredSeedImport = FeatureFlags.walletSeedImport;
+const sparkSwitch = FeatureFlags.walletSpark;
 const apiConfig = Api as { url: string };
 const originalApiUrl = apiConfig.url;
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
@@ -146,6 +170,13 @@ describe('createWalletClient', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockNetwork.mockReturnValue('regtest');
+    mockSparkNetworkOf.mockReturnValue('regtest');
+    // The package's answer for a config without `sparkLocalSsp`: no SSP of a local network.
+    mockSparkLocalSspOf.mockReturnValue(undefined);
+    // And for a config without `sparkLocalOperators`: no operators of a local network.
+    mockSparkLocalOperatorsOf.mockReturnValue(undefined);
+    // The Spark cases set their own position of the switch; every other case runs with it on.
+    FeatureFlags.walletSpark = true;
     mockWalletEnvForHost.mockReturnValue('stg');
     mockRpIdFor.mockReturnValue('stg-app.dfx.swiss');
     apiConfig.url = originalApiUrl;
@@ -166,6 +197,7 @@ describe('createWalletClient', () => {
     FeatureFlags.walletManagement = switchedOn;
     FeatureFlags.walletDataCentral = dataCentralDefault;
     FeatureFlags.walletSeedImport = configuredSeedImport;
+    FeatureFlags.walletSpark = sparkSwitch;
   });
 
   describe('switch walletDataCentral on', () => {
@@ -576,7 +608,7 @@ describe('createWalletClient', () => {
     const client = createWalletClient();
 
     await expect(client.syncAddresses(session, keys)).resolves.toBe('synced');
-    expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', keys);
+    expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', keys, undefined, undefined);
     await expect(client.revoke(session, { confirmLast: false })).resolves.toBe('revoked');
     expect(mockAuth.revoke).toHaveBeenCalledWith('wallet-token', credentialBytes('AQID'), { confirmLast: false });
     await expect(client.credentials(session)).resolves.toEqual(['one']);
@@ -661,7 +693,7 @@ describe('createWalletClient', () => {
         slotKey: passwordKey,
       });
       expect(mockPasswordWallet.create).toHaveBeenCalledWith('correct horse battery');
-      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', created);
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', created, undefined, 'account-1');
       await expect(client.unlockWithPassword(locked, 'correct horse battery', true)).resolves.toEqual({
         ...locked,
         keys: unlocked,
@@ -669,7 +701,7 @@ describe('createWalletClient', () => {
         imports: { imported: true },
       });
       expect(mockPasswordWallet.unlock).toHaveBeenCalledWith('correct horse battery');
-      expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', unlocked);
+      expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', unlocked, undefined, 'account-1');
       expect(created.wipe).not.toHaveBeenCalled();
       expect(mockPasswordWallet.lock).not.toHaveBeenCalled();
     });
@@ -730,7 +762,7 @@ describe('createWalletClient', () => {
         password: mockPasswordWallet,
       });
       expect(mockPasswordWallet.unlockOnDevice).toHaveBeenCalledWith(mockDeviceStore);
-      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', fromDevice);
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', fromDevice, undefined, 'account-1');
       expect(mockPasswordWallet.unlock).not.toHaveBeenCalled();
       expect(mockPasswordWallet.rememberOnDevice).not.toHaveBeenCalled();
     });
@@ -1157,6 +1189,354 @@ describe('createWalletClient', () => {
         addresses: [],
       });
       expect((await createWalletClient().login()).credentialId).toBe('AQID');
+    });
+  });
+
+  describe('Spark session (switch walletSpark)', () => {
+    const unlocked: OpenPasskey = { token: 'wallet-token', accountId: 'account-1', keys, bitcoinNetwork: 'regtest' };
+
+    it('builds the session on the same wallet api, for the account and on the network wallet-api names', () => {
+      const client = createWalletClient();
+      const config = { families: { spark: true }, sparkNetwork: 'regtest' };
+
+      const built = client.sparkSession(unlocked, config);
+
+      expect(mockSparkNetworkOf).toHaveBeenCalledWith(config, { env: 'stg' });
+      expect(mockSparkCreated).toHaveBeenCalledTimes(1);
+      expect(mockSparkCreated).toHaveBeenCalledWith({
+        enabled: true,
+        api: mockWalletApiCreated.mock.calls[0][1],
+        token: 'wallet-token',
+        accountId: 'account-1',
+        network: 'regtest',
+        env: 'stg',
+        lnurlDirectCheck: { get: expect.any(Function) },
+        sendRecords: mockDeviceStore,
+      });
+      expect(built).toEqual({ spark: true });
+    });
+
+    // wallet-api's transactionPasskeyConfirmation of a Lightning send: the session gets the package's confirmer of the
+    // session's passkey; an e-mail account has no passkey and gets none (wallet-api decides for it).
+    it("gives the Spark session the package's confirmer of the session passkey, and none to an e-mail account", () => {
+      const confirmer = { confirmer: true };
+      mockAuth.sparkSendConfirmer.mockReturnValue(confirmer);
+      const client = createWalletClient();
+      const config = { families: { spark: true }, sparkNetwork: 'regtest' };
+
+      client.sparkSession({ ...unlocked, credentialId: 'AQID' }, config);
+      client.sparkSession({ ...unlocked, credentialId: 'AQID', email: 'a@example.com' } as OpenPasskey, config);
+
+      expect(mockAuth.sparkSendConfirmer).toHaveBeenCalledTimes(1);
+      expect(mockAuth.sparkSendConfirmer).toHaveBeenCalledWith('wallet-token', credentialBytes('AQID'));
+      expect((mockSparkCreated.mock.calls[0][0] as { confirmTransaction?: unknown }).confirmTransaction).toBe(
+        confirmer,
+      );
+      expect(mockSparkCreated.mock.calls[1][0]).not.toHaveProperty('confirmTransaction');
+    });
+
+    // Security review A3: the records live in the page's one device store and go at the sign-out; a failure leaves
+    // them to their own end and is not the caller's.
+    it('removes the records of the Lightning payments from the same device store, and swallows a failure', async () => {
+      const pageStore = reloadDevice().store;
+      const created = mockStoresCreated;
+      createWalletClient().sparkSession(unlocked, { families: { spark: true }, sparkNetwork: 'regtest' });
+      const store = (mockSparkCreated.mock.calls[0][0] as { sendRecords: unknown }).sendRecords;
+      expect(store).toBe(pageStore);
+      mockForgetSparkSendRecords.mockResolvedValueOnce(undefined);
+      await expect(forgetSparkPayments()).resolves.toBeUndefined();
+      expect(mockForgetSparkSendRecords).toHaveBeenCalledWith(store);
+      mockForgetSparkSendRecords.mockRejectedValueOnce(new Error('storage gone'));
+      await expect(forgetSparkPayments()).resolves.toBeUndefined();
+      expect(mockForgetSparkSendRecords).toHaveBeenCalledTimes(2);
+      // No store of their own: the session and the sign-out use the page's one device store.
+      expect(mockStoresCreated).toBe(created);
+    });
+
+    // Owner decision D1 of 17.12.: the device's direct check of a payment link is wired to this page's one GET
+    // (passkey-lnurl-direct.ts); the package chooses the URL.
+    it("gives the session the page's GET for the device's direct check of a payment link", async () => {
+      createWalletClient().sparkSession(unlocked, { families: { spark: true }, sparkNetwork: 'regtest' });
+      const { get } = (mockSparkCreated.mock.calls[0][0] as { lnurlDirectCheck: { get: (url: string) => unknown } })
+        .lnurlDirectCheck;
+      const fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+      const asked: string[] = [];
+      Object.defineProperty(globalThis, 'fetch', {
+        configurable: true,
+        writable: true,
+        value: async (url: string) => {
+          asked.push(url);
+          return { status: 200, body: streamOf('{"pr":"lnbc1"}') };
+        },
+      });
+      try {
+        await expect(get('https://api.dfx.swiss/v1/lnurlp/cb/pl_1?amount=1000')).resolves.toEqual({ pr: 'lnbc1' });
+      } finally {
+        if (fetchDescriptor) Object.defineProperty(globalThis, 'fetch', fetchDescriptor);
+        else delete (globalThis as { fetch?: unknown }).fetch;
+      }
+      expect(asked).toEqual(['https://api.dfx.swiss/v1/lnurlp/cb/pl_1?amount=1000']);
+    });
+
+    // Owner decision D2, reversed flow: the device fetches the pay request and the invoice of a third-party server
+    // itself, with this page's GET, for the environment and the Spark network of the session's config.
+    it("gives the device's own fetch of a third-party server the page's GET, the environment and the network", async () => {
+      mockFetchPayRequest.mockReturnValue('pay request');
+      mockFetchInvoice.mockReturnValue('invoice');
+      const config = { families: { spark: true }, sparkNetwork: 'regtest' };
+      const lnurl = createWalletClient().sparkLnurl(config);
+      expect(mockSparkNetworkOf).toHaveBeenCalledWith(config, { env: 'stg' });
+      expect(await lnurl.payRequest('alice@pay.example.com')).toBe('pay request');
+      const payRequest = { minSats: 1 } as never;
+      expect(await lnurl.invoice(payRequest, 21)).toBe('invoice');
+      const [scanned, direct, env] = mockFetchPayRequest.mock.calls[0] as [
+        string,
+        { get: (url: string) => unknown },
+        string,
+      ];
+      expect([scanned, env]).toEqual(['alice@pay.example.com', 'stg']);
+      const [asked, amount, invoiceDirect, options] = mockFetchInvoice.mock.calls[0] as [
+        unknown,
+        number,
+        { get: unknown },
+        unknown,
+      ];
+      expect([asked, amount, options]).toEqual([payRequest, 21, { env: 'stg', network: 'regtest' }]);
+      expect(invoiceDirect).toBe(direct);
+      const fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+      const urls: string[] = [];
+      Object.defineProperty(globalThis, 'fetch', {
+        configurable: true,
+        writable: true,
+        value: async (url: string) => {
+          urls.push(url);
+          return { status: 200, body: streamOf('{"tag":"payRequest"}') };
+        },
+      });
+      try {
+        await expect(direct.get('https://pay.example.com/.well-known/lnurlp/alice')).resolves.toEqual({
+          tag: 'payRequest',
+        });
+      } finally {
+        if (fetchDescriptor) Object.defineProperty(globalThis, 'fetch', fetchDescriptor);
+        else delete (globalThis as { fetch?: unknown }).fetch;
+      }
+      expect(urls).toEqual(['https://pay.example.com/.well-known/lnurlp/alice']);
+    });
+
+    it('keeps the session switched off while wallet-api has the spark family off', () => {
+      const client = createWalletClient();
+
+      client.sparkSession(unlocked, { families: { spark: false } });
+      client.sparkSession(unlocked, { families: {} });
+
+      expect(mockSparkCreated.mock.calls.map(([options]) => (options as { enabled: boolean }).enabled)).toEqual([
+        false,
+        false,
+      ]);
+    });
+
+    it('keeps the session switched off with the switch off, whatever wallet-api says', () => {
+      FeatureFlags.walletSpark = false;
+      const client = createWalletClient();
+
+      client.sparkSession(unlocked, { families: { spark: true }, sparkNetwork: 'regtest' });
+
+      expect(mockSparkCreated).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+    });
+
+    it('passes the refusal of a Spark network this environment does not allow on', () => {
+      const refused = Object.assign(new Error('not allowed'), { code: 'network-not-allowed' });
+      mockSparkNetworkOf.mockImplementationOnce(() => {
+        throw refused;
+      });
+      const client = createWalletClient();
+
+      expect(() => client.sparkSession(unlocked, { families: { spark: true }, sparkNetwork: 'regtest' })).toThrow(
+        refused,
+      );
+      expect(mockSparkCreated).not.toHaveBeenCalled();
+    });
+
+    // The SSP of a local Spark network: only a wallet-api that runs locally on Spark regtest names one
+    // (`sparkLocalSsp` of its config), and the package decides whether this build may take it.
+    describe('the SSP a local wallet-api names', () => {
+      const SSP = `02${'ab'.repeat(32)}`;
+
+      it('passes no SSP while the config names none: the session is built as before', () => {
+        const client = createWalletClient();
+        const config = { families: { spark: true }, sparkNetwork: 'regtest' };
+
+        client.sparkSession(unlocked, config);
+
+        // The package is asked with the same config and the environment of the build, and answers none.
+        expect(mockSparkLocalSspOf).toHaveBeenCalledTimes(1);
+        expect(mockSparkLocalSspOf).toHaveBeenCalledWith(config, { env: 'stg' });
+        expect(mockSparkCreated).toHaveBeenCalledWith({
+          enabled: true,
+          api: mockWalletApiCreated.mock.calls[0][1],
+          token: 'wallet-token',
+          accountId: 'account-1',
+          network: 'regtest',
+          env: 'stg',
+          lnurlDirectCheck: { get: expect.any(Function) },
+          sendRecords: mockDeviceStore,
+        });
+        expect(mockSparkCreated.mock.calls[0][0]).not.toHaveProperty('localSspIdentityPublicKey');
+      });
+
+      it('gives the session the SSP the package accepted for a loc build on regtest', () => {
+        mockWalletEnvForHost.mockReturnValue('loc');
+        mockSparkLocalSspOf.mockReturnValue(SSP);
+        const client = createWalletClient();
+        const config = {
+          families: { spark: true },
+          sparkNetwork: 'regtest',
+          sparkLocalSsp: { identityPublicKey: SSP },
+        };
+
+        client.sparkSession(unlocked, config);
+
+        // The gate is the environment of this build, the one the session gets as well: the package refuses the SSP
+        // with it everywhere but in a loc build.
+        expect(mockSparkLocalSspOf).toHaveBeenCalledWith(config, { env: 'loc' });
+        expect(mockSparkCreated).toHaveBeenCalledWith({
+          enabled: true,
+          api: mockWalletApiCreated.mock.calls[0][1],
+          token: 'wallet-token',
+          accountId: 'account-1',
+          network: 'regtest',
+          env: 'loc',
+          localSspIdentityPublicKey: SSP,
+          lnurlDirectCheck: { get: expect.any(Function) },
+          sendRecords: mockDeviceStore,
+        });
+      });
+
+      it.each(['network-not-allowed', 'invalid-network'])(
+        'builds no session when the package refuses the named SSP with %s',
+        (code) => {
+          const refused = Object.assign(new Error('refused'), { code });
+          mockSparkLocalSspOf.mockImplementationOnce(() => {
+            throw refused;
+          });
+          const client = createWalletClient();
+
+          expect(() =>
+            client.sparkSession(unlocked, {
+              families: { spark: true },
+              sparkNetwork: 'regtest',
+              sparkLocalSsp: { identityPublicKey: SSP },
+            }),
+          ).toThrow(refused);
+          expect(mockSparkCreated).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    // The Spark operators of a local Spark network: the package pins the operators per network, and only a wallet-api
+    // that runs locally on Spark regtest names its own (`sparkLocalOperators` of its config). The package decides
+    // whether this build may take them.
+    describe('the Spark operators a local wallet-api names', () => {
+      const SSP = `02${'ab'.repeat(32)}`;
+      const NAMED = {
+        threshold: 2,
+        operators: [
+          { id: 0, identifier: '0'.repeat(63) + '1', identityPublicKey: `02${'11'.repeat(32)}` },
+          { id: 1, identifier: '0'.repeat(63) + '2', identityPublicKey: `03${'22'.repeat(32)}` },
+        ],
+      };
+      // What the package hands back for a set it accepted (its own checked object).
+      const ACCEPTED = { accepted: NAMED };
+
+      it('passes no operators while the config names none: the session is built as before', () => {
+        const client = createWalletClient();
+        const config = { families: { spark: true }, sparkNetwork: 'regtest' };
+
+        client.sparkSession(unlocked, config);
+
+        // The package is asked with the same config and the environment of the build, and answers none.
+        expect(mockSparkLocalOperatorsOf).toHaveBeenCalledTimes(1);
+        expect(mockSparkLocalOperatorsOf).toHaveBeenCalledWith(config, { env: 'stg' });
+        expect(mockSparkCreated).toHaveBeenCalledTimes(1);
+        expect(mockSparkCreated.mock.calls[0][0]).not.toHaveProperty('localOperators');
+      });
+
+      it('gives the session the operators the package accepted for a loc build on regtest, beside its SSP', () => {
+        mockWalletEnvForHost.mockReturnValue('loc');
+        mockSparkLocalSspOf.mockReturnValue(SSP);
+        mockSparkLocalOperatorsOf.mockReturnValue(ACCEPTED);
+        const client = createWalletClient();
+        const config = {
+          families: { spark: true },
+          sparkNetwork: 'regtest',
+          sparkLocalSsp: { identityPublicKey: SSP },
+          sparkLocalOperators: NAMED,
+        };
+
+        client.sparkSession(unlocked, config);
+
+        // The gate is the environment of this build: the package refuses the set with it everywhere but in a loc build.
+        expect(mockSparkLocalOperatorsOf).toHaveBeenCalledWith(config, { env: 'loc' });
+        expect(mockSparkCreated).toHaveBeenCalledWith({
+          enabled: true,
+          api: mockWalletApiCreated.mock.calls[0][1],
+          token: 'wallet-token',
+          accountId: 'account-1',
+          network: 'regtest',
+          env: 'loc',
+          localSspIdentityPublicKey: SSP,
+          localOperators: ACCEPTED,
+          lnurlDirectCheck: { get: expect.any(Function) },
+          sendRecords: mockDeviceStore,
+        });
+        // The session gets the package's checked set, not the field of the config.
+        expect(mockSparkCreated.mock.calls[0][0].localOperators).toBe(ACCEPTED);
+      });
+
+      it.each(['network-not-allowed', 'invalid-network'])(
+        'builds no session when the package refuses the named operators with %s',
+        (code) => {
+          const refused = Object.assign(new Error('refused'), { code });
+          mockSparkLocalOperatorsOf.mockImplementationOnce(() => {
+            throw refused;
+          });
+          const client = createWalletClient();
+
+          expect(() =>
+            client.sparkSession(unlocked, {
+              families: { spark: true },
+              sparkNetwork: 'regtest',
+              sparkLocalOperators: NAMED,
+            }),
+          ).toThrow(refused);
+          expect(mockSparkCreated).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    it('leaves the Spark family out of the address sync with the switch off', async () => {
+      FeatureFlags.walletSpark = false;
+      mockAuth.syncAddresses.mockResolvedValue([]);
+      const client = createWalletClient();
+
+      await client.syncAddresses(unlocked, keys);
+
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith(
+        'wallet-token',
+        keys,
+        { bitcoin: true, evm: true, spark: false },
+        'account-1',
+      );
+    });
+
+    it('syncs the addresses of every enabled family for the account with the switch on', async () => {
+      mockAuth.syncAddresses.mockResolvedValue([]);
+      const client = createWalletClient();
+
+      await client.syncAddresses(unlocked, keys);
+
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', keys, undefined, 'account-1');
     });
   });
 
@@ -1620,3 +2000,18 @@ describe('createWalletClient', () => {
     });
   });
 });
+
+/** The body of an answer as the page's fetch gives it: a stream read chunk by chunk (passkey-lnurl-direct.ts). */
+function streamOf(text: string) {
+  let sent = false;
+  return {
+    getReader: () => ({
+      read: async () => {
+        if (sent) return { done: true, value: undefined };
+        sent = true;
+        return { done: false, value: new TextEncoder().encode(text) };
+      },
+      cancel: async () => undefined,
+    }),
+  };
+}

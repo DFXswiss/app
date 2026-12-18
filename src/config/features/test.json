@@ -41,5 +41,6 @@
   "walletLoginResilience": true,
   "walletLoginMetrics": true,
   "walletNewEntry": true,
-  "walletSourceLinks": true
+  "walletSourceLinks": true,
+  "walletSpark": true
 }

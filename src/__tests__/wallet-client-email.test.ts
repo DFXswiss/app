@@ -108,7 +108,8 @@ describe('the e-mail account of the wallet client', () => {
     const opened = await createWalletClient().emailLogin('person@example.com', 'correct horse battery', true);
     expect(mockAccountCreated).toHaveBeenCalledWith(expect.objectContaining({ bitcoinNetwork: 'regtest', env: 'stg' }));
     expect(mockAccount.login).toHaveBeenCalledWith({ email: 'person@example.com', password: 'correct horse battery' });
-    expect(mockSyncAddresses).toHaveBeenCalledWith('email-token', answer.keys);
+    // With the account of the session, for the proof of the Spark identity (switch walletSpark on in the test set).
+    expect(mockSyncAddresses).toHaveBeenCalledWith('email-token', answer.keys, undefined, 'account-1');
     expect(answer.wallet.rememberOnDevice).toHaveBeenCalledWith({ store: mockDeviceStore, days: 7 });
     expect(opened).toEqual(
       expect.objectContaining({
