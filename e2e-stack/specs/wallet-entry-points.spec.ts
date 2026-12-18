@@ -5,14 +5,16 @@
  * `?feature=Passkey`. With it off the app behaves as before the switch: a normal visitor sees no entry, the internal
  * way stays (a direct link to /wallet, and the entries with `?feature=Passkey`).
  *
- * Every case runs in both positions of the switch. Real tests: the real frontend (built with the test switch set
- * test.json, where the switch is on), front-api, wallet-api with its own Postgres and a Chromium virtual authenticator
- * with the PRF extension (fixtures/passkey-wallet.ts). Each case starts where a visitor starts and uses the entry point
- * the visitor has in that position; most create a wallet from there with a real WebAuthn ceremony, checked on the
- * screen and in wallet-api's table of passkeys. The case of the returning customer creates its wallet on /wallet opened
- * directly first and then signs in again through the passkey tile of /login. The position off is switched off by each
- * case itself with the runtime override `window.__dfxWalletEntryPointsOff`, which only a development build and a build
- * of the test switch set read (src/hooks/feature-flag.hook.ts). The passkey tile cases follow the switch
+ * Every case runs in both positions of the switch, except the case of a password account. Real tests: the real
+ * frontend (built with the test switch set test.json, where the switch is on), front-api, wallet-api with its own
+ * Postgres and a Chromium virtual authenticator with the PRF extension (fixtures/passkey-wallet.ts). Each case starts
+ * where a visitor starts and uses the entry point the visitor has in that position; most create a wallet from there
+ * with a real WebAuthn ceremony, checked on the screen and in wallet-api's table of passkeys. The cases of the returning
+ * customer (also with a dismissed prompt) create the wallet on /wallet opened directly first and then sign in again
+ * through the passkey tile of /login. The case of a password account runs once, with the switch as the test switch set
+ * holds it, on the build of the password pair with a passkey without PRF (fixtures/password-wallet.ts), and follows the
+ * password wallet as that fixture does. The position off is switched off by each case itself with the runtime
+ * override `window.__dfxWalletEntryPointsOff`, which only a development build and a build of the test switch set read (src/hooks/feature-flag.hook.ts). The passkey tile cases follow the switch
  * `walletPasskeyTilePrompt` as the test switch set holds it, and one case switches it off with
  * `window.__dfxWalletPasskeyTilePromptOff` (src/components/home/wallet/passkey-login-start.ts) in the same way.
  *
@@ -36,10 +38,21 @@ import {
   registerWallet,
   signOutWallet,
 } from './fixtures/passkey-wallet';
+import {
+  leavePasswordStep,
+  loginWithPassword,
+  passwordWalletOn,
+  registerPasswordWallet,
+  signOut,
+  UNLOCK_HEADING,
+} from './fixtures/password-wallet';
 import { walletAccountOfCredential } from './fixtures/wallet-api';
 import { ensurePasskeyPage } from './passkey-virtual-authenticator';
 
 const FRONTEND = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
+
+/** The sentence of the wallet's error card for a failure without a code of its own. */
+const GENERIC_ERROR = 'Something went wrong. Your bitcoin is safe. Please try again.';
 
 const WIDTHS = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -111,6 +124,31 @@ async function openLoginTile(page: Page, position: Position): Promise<void> {
   await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
   expect(new URL(page.url()).searchParams.get('feature')).toBe(position.on ? null : 'Passkey');
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
+}
+
+/** Opens /login and clicks its passkey tile, which leaves /login for /wallet. */
+async function clickLoginTile(page: Page, position: Position): Promise<void> {
+  await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
+  await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20000 });
+  await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+  await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+}
+
+/**
+ * A returning customer whose device refuses the next prompts: the wallet is created on /wallet opened directly and
+ * closed (Use another passkey), then the device stops confirming the user, so every prompt fails as a cancelled browser
+ * dialog does (NotAllowedError). Watches the login card from the next document on and returns the counter of the
+ * passkey sign-ins from now on.
+ */
+async function signedOutReturningCustomer(page: Page, position: Position): Promise<() => number> {
+  await setPosition(page, position);
+  const device = await installPrfAuthenticator(page);
+  await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet${entryQuery(position)}`);
+  await createWalletHere(page, device);
+  await signOutWallet(page);
+  await device.setUserVerified(false);
+  await watchLoginCard(page);
+  return countPasskeySignIns(page);
 }
 
 /** Creates a wallet from the passkey login form the entry point opened, and checks it in wallet-api. */
@@ -256,6 +294,66 @@ test.describe('Passkey wallet entry points', () => {
         expect(await loginCardShown(page), 'the login card never showed between the click and the prompt').toBe(false);
       });
 
+      // PW-LG-007: a returning customer dismisses the prompt the tile asks for (the device refuses the user
+      // verification, as a cancelled browser dialog does). The choice shows without an error, no second prompt opens by
+      // itself, and Back leads to the login form. With walletPasskeyTilePrompt off the tile opens the login form and no
+      // prompt.
+      test('a dismissed prompt of the passkey login tile of /login ends on the choice and opens no second prompt', async ({
+        page,
+      }) => {
+        test.setTimeout(150000);
+        const signIns = await signedOutReturningCustomer(page, position);
+        if (!tilePromptOn()) {
+          await openLoginTile(page, position);
+          expect(signIns(), 'no passkey prompt before Log in').toBe(0);
+          return;
+        }
+        await clickLoginTile(page, position);
+        await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30000 });
+        await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+        await expect(page.getByText(GENERIC_ERROR)).toHaveCount(0);
+        expect(signIns(), 'one passkey prompt, opened by the tile').toBe(1);
+        expect(await loginCardShown(page), 'the login card never showed between the click and the prompt').toBe(false);
+
+        await page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true }).click();
+        // The login form shows only once the request is over (the preparing view stands in its place until then).
+        await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
+        expect(signIns(), 'no second prompt by itself').toBe(1);
+      });
+
+      // PW-LG-022: after the dismissed prompt the history entry of /wallet holds no request any more, so a reload,
+      // Back to /login and Forward to /wallet show the login form and open no prompt. The visible login form is the
+      // end state: while a request waits, the preparing view stands in its place. The reload before the wallet screen
+      // loaded is not run here (the unit tests of connect-passkey.test.tsx hold it).
+      test('after a dismissed prompt of the passkey login tile of /login a reload, Back and Forward open no prompt', async ({
+        page,
+      }) => {
+        test.setTimeout(150000);
+        const signIns = await signedOutReturningCustomer(page, position);
+        if (!tilePromptOn()) {
+          await openLoginTile(page, position);
+          expect(signIns(), 'no passkey prompt before Log in').toBe(0);
+          return;
+        }
+        await clickLoginTile(page, position);
+        await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30000 });
+        expect(signIns(), 'one passkey prompt, opened by the tile').toBe(1);
+
+        await page.reload();
+        await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
+        expect(signIns(), 'no prompt after the reload').toBe(1);
+
+        await page.goBack();
+        await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
+        await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20000 });
+        await page.goForward();
+        await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+        await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
+        expect(signIns(), 'no prompt after Back and Forward').toBe(1);
+      });
+
       // PW-LG-020: the switch walletPasskeyTilePrompt off, by its runtime override, as a build with the switch off has it:
       // the tile is a plain link to /wallet, whose login card asks for Log in before any prompt.
       test('with walletPasskeyTilePrompt off the passkey login tile of /login opens the login form of /wallet and a wallet is created there', async ({
@@ -335,6 +433,47 @@ test.describe('Passkey wallet entry points', () => {
       }
     });
   }
+
+  // PW-LG-009: a password account (switch passwordWallet of the app and of wallet-api, followed by passwordWalletOn)
+  // gets the same prompt from the tile: the same login as Log in, after it the password step as after Log in. It runs
+  // on the build of the password pair (fixtures/password-wallet.ts) with walletEntryPoints as the test switch set holds
+  // it. The wallet is created on /wallet opened directly, not kept unlocked on this device, and closed with Sign out,
+  // so only the passkey and the password open it again. With walletPasskeyTilePrompt off the tile opens the login form,
+  // and its Log in leads to the same password step.
+  test('the passkey login tile of /login leads a password account to its password step as walletPasskeyTilePrompt says', async ({
+    page,
+  }) => {
+    test.setTimeout(180000);
+    if (!(await passwordWalletOn(page))) return;
+    const { origin } = await registerPasswordWallet(page, 'E2E password tile', { keepUnlocked: false });
+    await signOut(page);
+
+    await watchLoginCard(page);
+    const signIns = countPasskeySignIns(page);
+    await page.goto(`${origin}/login?lang=en`);
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20000 });
+    await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+    if (!tilePromptOn()) {
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
+      expect(signIns(), 'no passkey prompt before Log in').toBe(0);
+      await loginWithPassword(page);
+      return;
+    }
+
+    await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30000 });
+    expect(signIns(), 'one passkey prompt, opened by the tile').toBe(1);
+    expect(await loginCardShown(page), 'the login card never showed between the click and the prompt').toBe(false);
+
+    // Back of the password step leads to the login form, and no second prompt opens by itself.
+    await leavePasswordStep(page);
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
+    expect(signIns(), 'no second prompt by itself').toBe(1);
+
+    await loginWithPassword(page);
+    expect(normPath(new URL(page.url()).pathname)).toBe('/wallet');
+    expect(signIns(), 'the second prompt came from Log in').toBe(2);
+  });
 
   test('with the switch off a normal visitor sees no entry point', async ({ page }) => {
     await setPosition(page, POSITIONS[1]);

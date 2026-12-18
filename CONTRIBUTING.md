@@ -347,8 +347,8 @@ with the switch off has it; and `window.__dfxWalletPasskeyTilePromptOff` (`passk
   consumed or replaced) the tile, like DFX Bitcoin Wallet of the wallet selection (`walletType` passkey), signs in on
   `/login` itself with its prompt at once (`loginReturn`, #2183, #2189), in either position of this switch. The two
   automatic starts of `connect-passkey.tsx` exclude each other: the request is read on `/wallet` only, `loginReturn`
-  comes only outside the wallet pages, and its start stays off while a request was read. It has no route, menu entry or backend request of its own; the home Wallet tile, the menu entry Wallet and
-  the DFX Wallet tile of the wallet selection never carry the request. `src/__tests__/home-screen.test.tsx` and
+  comes only outside the wallet pages, and its start stays off while a request was read. It has no route, menu entry
+  or backend request of its own; the home Wallet tile, the menu entry Wallet and the DFX Wallet tile of the wallet selection never carry the request. `src/__tests__/home-screen.test.tsx` and
   `src/__tests__/passkey-login-start.test.ts` test both positions, `src/__tests__/connect-passkey.test.tsx` the
   wallet's side of the request, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs the tile in the position of
   the test switch set and off (with `window.__dfxWalletPasskeyTilePromptOff`).
@@ -1732,6 +1732,14 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      `walletParent`, and `/wallet/tx/<id>` with the opaque id wallet-api gives the history entry, which does not reveal
      the transaction id. These are no wallet data. A link the user opens on another site (a block explorer such as
      mempool.space) is no storage of this app.
+   - The history state `passkeyLogin` of `/wallet` (switch `walletPasskeyTilePrompt`, `passkey-login-start.ts`, written
+     by `handleNext` of `home.screen.tsx`): only `true`, the one-time request of the Passkey tile of `/login` to open
+     the passkey prompt; no wallet datum. The wallet removes it from the history entry when it reads it, before a
+     prompt can start. Required, because the request must outlast the navigation from `/login` to `/wallet` and the
+     load of the wallet's code, yet must not come from a link: in the URL any page, bookmark or typed `/wallet` could
+     open the prompt, and a mark outside the history entry (`sessionStorage`, a module variable) is not bound to this
+     navigation, so another opening of `/wallet` in the tab (the menu entry, a typed URL) could find it; the history
+     state belongs to exactly the entry the click created.
 
 5. The wallet works offline with the last state it received from wallet-api, as a display cache only: one entry for
    the open wallet in the IndexedDB store `dfx-wallet`, with exactly what the wallet shows from wallet-api answers and
@@ -1863,8 +1871,8 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 `EmailPasswordWallet` for the e-mail account of wallet-api's feature `emailPasswordLogin`, both on the same `WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the key ring of the words a reload
 kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
 the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
-service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, for the runtime switch-off of
-`passkey-opening.ts`), and
+service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, for the runtime switch-offs of
+`passkey-opening.ts` and `passkey-login-start.ts`), and
 `passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
 `WalletType`, `useWalletContext`, `useApi`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
 device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,

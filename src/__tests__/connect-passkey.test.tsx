@@ -4736,6 +4736,35 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(mockLogin).not.toHaveBeenCalled();
   });
 
+  // A password account (switch passwordWallet) gets the same prompt: the request starts the same login as Log in, and
+  // its password step follows as after Log in. The login card never shows, and Back of the step opens no second prompt.
+  it.each([
+    ['a stored seed', { id: 'seed' }, 'Unlock your wallet'],
+    ['no seed yet', null, 'Set your wallet password'],
+  ])(
+    'leads a password account with %s from the prompt to its password step, with no second prompt',
+    async (_name, walletSeed, heading) => {
+      FeatureFlags.passwordWallet = true;
+      mockUnlockFromDevice.mockResolvedValue(undefined);
+      mockLogin.mockResolvedValue(lockedSession());
+      mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed });
+      const card = watchLoginCard();
+      await renderReady();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(mockSeedState).toHaveBeenCalledWith(lockedSession());
+      expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
+      expect(screen.getByLabelText('Password')).toBeInTheDocument();
+      expect(getOpenPasskey()).toBeUndefined();
+      expect(card.shown()).toBe(false);
+      card.stop();
+
+      await flowBack();
+      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+      await act(async () => undefined);
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('a failed prompt ends on the error card and opens no second one', async () => {
     mockLogin.mockRejectedValueOnce(new Error('boom'));
     await renderReady();
