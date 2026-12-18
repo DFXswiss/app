@@ -88,8 +88,8 @@ bash repos/dfxswiss/app/scripts/wallet-login-regression/run.sh
 
 The size matters: the app's dev server alone reaches about 5.5 GiB of resident memory while it compiles, next to
 Chromium, which is more than a VM of 8 GiB holds; on 8 cores and 16 GiB the guest keeps at least 10 GiB available
-through a whole run. A command that names a smaller size itself (`cpus` of the work VM call) gets that smaller VM, so
-run the script directly as above, without `cpus`.
+through a whole run. Run the script directly as above, so its `agent-resources` line sizes the VM; a command that
+does not run the script (for example one that only names `npx playwright test`) gets no declaration from it.
 
 ```sh
 npm ci
