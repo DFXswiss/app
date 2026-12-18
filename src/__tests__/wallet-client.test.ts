@@ -57,7 +57,8 @@ jest.mock('@dfx.swiss/wallet', () => ({
   KeyRing: { fromMnemonic: (words: unknown, options: unknown) => mockFromMnemonic(words, options) },
   RP_IDS: { stg: 'stg-app.dfx.swiss', prd: 'app.dfx.swiss', loc: 'localhost' },
   rpIdFor: (env: unknown, hostname: unknown) => mockRpIdFor(env, hostname),
-  // One environment with an address domain, the others without one, as the package pins them.
+  // Stand-in domains, not the package's table: one environment with an address domain and the others without one, so
+  // the tests cover both paths.
   LIGHTNING_ADDRESS_DOMAINS: { prd: 'example.org', stg: null, dev: null, loc: null },
   lightningAddressOf: (domain: string, identity: string) => mockLightningAddressOf(domain, identity),
   CredentialCache: function CredentialCache(storage: unknown, key: unknown, rpId: unknown) {
