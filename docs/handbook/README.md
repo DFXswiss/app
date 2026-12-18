@@ -39,7 +39,10 @@ Guards (Build bricht ab bei Verletzung):
 - **PNG-Integrität:** Magic-Bytes `\x89PNG…` und Grösse > 1000 Bytes
 - **HTML-Integrität:** jedes Artefakt im Manifest muss im Ausgabeverzeichnis liegen; zusätzlich
   muss jedes lokale `src`/`href` in den gerenderten Markdown-Seiten auflösen. Die `index.html`
-  wird dafür nicht erneut geparst — ihre Artefakte deckt die Manifest-Prüfung ab
+  wird dafür nicht erneut geparst — ihre Artefakte deckt die Manifest-Prüfung ab. Ein Link auf
+  ein anderes Markdown-Dokument des Handbooks zeigt auf dessen gerenderte Seite
+  (`scripts/handbook/doc-links.js`), relativ zur Seite bzw. zur `index.html`; jeder andere Link
+  bleibt, wie er geschrieben ist, und wird weiter geprüft
 
 Überschreitung der Mindestzahl ist **kein** Fehler — neue Baselines landen automatisch.
 

@@ -2614,16 +2614,12 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
 
 ### Test architecture
 
-`docs/test-architecture.md` describes the test layers this repository owns, with
+[docs/test-architecture.md](docs/test-architecture.md) describes the test layers this repository owns, with
 measured numbers for the current state, and points at the canonical
 cross-repository description in `DFXswiss/backend`. Read it before adding a test
-layer, moving a test between layers, or extending the full-stack harness. (Given
-as a path rather than a link on purpose: the handbook build renders every markdown
-file to HTML, and its integrity check then requires every relative reference
-beginning with `docs/`, `assets/` or `screenshots/` to exist in that output — which
-a reference to a `.md` file never does, since only the rendered `.html` is there.
-References outside those three prefixes are unaffected, which is why the link to
-`e2e-stack/README.md` further down is fine.)
+layer, moving a test between layers, or extending the full-stack harness. (The
+handbook build points a link to another markdown document of the handbook to its
+rendered page; a link to a document that is not there still fails its integrity check.)
 
 Two obligations bind every pull request. They are rules of this file. They do
 not follow from `docs/test-architecture.md`, and the reality-declaration

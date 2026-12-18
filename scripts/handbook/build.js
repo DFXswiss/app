@@ -18,7 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const { sortStrings, listPngFiles, parseBadges, resolveGroupKeys } = require('./groups');
-const { rewriteDocLink } = require('./doc-links');
+const { installDocLinks, renderDocument } = require('./doc-links');
 
 // --- Floor guards (today's counts minus a small buffer; never exact) ---
 const MIN_SCREENSHOTS = 170;
@@ -121,19 +121,7 @@ function createHeadingRenderer() {
 // documents to their rendered pages, relative to the HTML file that shows them
 // (doc-links.js); every other link is left as written.
 function markedParse(md, linkContext) {
-  const renderer = createHeadingRenderer();
-  if (linkContext) {
-    const defaultLink = renderer.link;
-    renderer.link = function (token) {
-      const href = rewriteDocLink(
-        token.href,
-        linkContext.fromSrc,
-        linkContext.fromOutDir,
-        linkContext.docOutBySrc,
-      );
-      return defaultLink.call(this, { ...token, href });
-    };
-  }
+  const renderer = installDocLinks(createHeadingRenderer(), linkContext);
   return markedParseImpl(md, { renderer });
 }
 
@@ -560,12 +548,7 @@ function main() {
     }
     const md = fs.readFileSync(src, 'utf8');
     // The full page lives at d.out; the preview in index.html at the handbook root.
-    const body = markedParse(md, {
-      fromSrc: d.src,
-      fromOutDir: path.posix.dirname(d.out),
-      docOutBySrc,
-    });
-    const previewBody = markedParse(md, { fromSrc: d.src, fromOutDir: '', docOutBySrc });
+    const { page: body, preview: previewBody } = renderDocument(markedParse, md, d, docOutBySrc);
     const page =
       '<!DOCTYPE html>\n<html lang="de">\n<head>\n<meta charset="utf-8">\n' +
       `<meta name="viewport" content="width=device-width, initial-scale=1">\n` +

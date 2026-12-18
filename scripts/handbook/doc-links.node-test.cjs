@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { rewriteDocLink } = require('./doc-links.js');
+const { rewriteDocLink, installDocLinks, renderDocument } = require('./doc-links.js');
 
 // Output paths as build.js names them: docs/ is stripped from the source, the
 // page lands under docs/ of the handbook with .html.
@@ -65,4 +65,45 @@ test('every other link stays exactly as written, so the integrity check still ju
     assert.equal(rewriteDocLink(href, 'CONTRIBUTING.md', 'docs', docOutBySrc), href, href);
   }
   assert.equal(rewriteDocLink(undefined, 'CONTRIBUTING.md', 'docs', docOutBySrc), undefined);
+});
+
+test('installDocLinks rewrites the href and keeps the renderer, its this and the other token fields', () => {
+  class StubRenderer {
+    constructor() {
+      this.tag = 'a';
+    }
+    link({ href, title, text }) {
+      return `<${this.tag} href="${href}" title="${title}">${text}</${this.tag}>`;
+    }
+  }
+  const renderer = new StubRenderer();
+  const ctx = { fromSrc: 'CONTRIBUTING.md', fromOutDir: 'docs', docOutBySrc };
+  assert.equal(installDocLinks(renderer, ctx), renderer);
+  assert.equal(
+    renderer.link({ href: 'docs/ci-workflows.md#x', title: 't', text: 'docs/ci-workflows.md' }),
+    '<a href="ci-workflows.html#x" title="t">docs/ci-workflows.md</a>',
+  );
+  assert.equal(
+    renderer.link({ href: 'docs/missing.md', title: null, text: 'm' }),
+    '<a href="docs/missing.md" title="null">m</a>',
+  );
+});
+
+test('renderDocument renders the full page relative to its directory and the preview relative to the root', () => {
+  const calls = [];
+  const parse = (md, ctx) => {
+    calls.push(ctx);
+    return `${md}|${rewriteDocLink('docs/ci-workflows.md', ctx.fromSrc, ctx.fromOutDir, ctx.docOutBySrc)}`;
+  };
+  assert.deepEqual(
+    renderDocument(parse, 'MD', { src: 'CONTRIBUTING.md', out: 'docs/CONTRIBUTING.html' }, docOutBySrc),
+    {
+      page: 'MD|ci-workflows.html',
+      preview: 'MD|docs/ci-workflows.html',
+    },
+  );
+  assert.deepEqual(calls, [
+    { fromSrc: 'CONTRIBUTING.md', fromOutDir: 'docs', docOutBySrc },
+    { fromSrc: 'CONTRIBUTING.md', fromOutDir: '', docOutBySrc },
+  ]);
 });
