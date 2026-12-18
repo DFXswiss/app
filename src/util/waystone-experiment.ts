@@ -8,8 +8,9 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 //
 // The experiment lives in @dfx.swiss/wallet (`WaystoneRegtestExperiment`) and talks to wallet-api through two calls
 // of @dfx.swiss/core and @dfx.swiss/react (`waystoneRegtestPrepare`, `waystoneRegtestVerify`). This module reads them at
-// run time instead of importing them by name, so a version without them still builds: where either is missing, the
-// experiment is unavailable in this app version (no entry, no route and no request). The pinned @dfx.swiss/wallet
+// run time instead of importing them by name, so a version without them still builds: without the class, the demo and
+// the live wallet there is no entry, no route and no request; without the calls on the page's client a run of the
+// experiment is not offered. The pinned @dfx.swiss/wallet
 // 1.2.0-beta.2 has the class, the demo and the live wallet, and the pinned @dfx.swiss/core 1.2.0-beta.3 the calls; but
 // the page passes the client of useWalletApi, whose @dfx.swiss/react brings its own older core without them. So the
 // entry, the route and the offline demo follow wallet-api's switch, while a run of the experiment and the live wallet

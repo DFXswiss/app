@@ -3105,7 +3105,7 @@
     {
       "id": "waystone-switched-off",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "Reachable outside production while wallet-api's switch waystoneRegtest is on, since the pins of DFXswiss/app#2118 (@dfx.swiss/wallet 1.2.0-beta.2) bring the demo and the live wallet; no visual spec takes it yet, and its baseline is a deviation declared in that pull request.",
+      "unreachable": "The route /wallet/waystone answers 404 unless the loaded wallet-api config has waystoneRegtest on (waystoneRoute in src/util/waystone-experiment.ts), and the page reads that same config, which is loaded once; so the page never renders with the switch off.",
       "description": "/wallet/waystone rendered while the loaded config reads the switch waystoneRegtest off: only the switched-off sentence"
     },
     {
@@ -3153,13 +3153,13 @@
     {
       "id": "waystone-demo-error-feature-disabled",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "Reachable outside production while wallet-api's switch waystoneRegtest is on, since the pins of DFXswiss/app#2118 (@dfx.swiss/wallet 1.2.0-beta.2) bring the demo and the live wallet; no visual spec takes it yet, and its baseline is a deviation declared in that pull request.",
+      "unreachable": "The demo gets the config the route was opened with, and the route opens only while that config has waystoneRegtest on (waystoneRoute in src/util/waystone-experiment.ts); the config is loaded once, so the demo never refuses with waystone-feature-disabled.",
       "description": "/wallet/waystone after the demo refused for the loaded config (waystone-feature-disabled)"
     },
     {
       "id": "waystone-demo-error-unavailable-in-app",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "Reachable outside production while wallet-api's switch waystoneRegtest is on, since the pins of DFXswiss/app#2118 (@dfx.swiss/wallet 1.2.0-beta.2) bring the demo and the live wallet; no visual spec takes it yet, and its baseline is a deviation declared in that pull request.",
+      "unreachable": "runWaystoneDemo answers unavailable-in-app only without the demo or in production, the same test as waystoneDemoAvailable (src/util/waystone-experiment.ts); then the page shows no Run button for the demo, so no run can end with it.",
       "description": "/wallet/waystone after a demo run this app version cannot start"
     },
     {
