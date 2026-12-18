@@ -65,6 +65,18 @@ describe('QrBasic', () => {
     expect(qr).toHaveAttribute('data-bg', '#ffffff');
     expect(qr).toHaveStyle({ width: '100%', height: '100%' });
   });
+
+  // A Swiss QR bill comes as a finished SVG: drawn as a QR code it would encode the SVG text instead of the payment.
+  it('shows a Swiss QR bill without the frame as the image it is', () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><path /></svg>';
+    const { container } = render(<QrBasic data={svg} frame={false} />);
+
+    const image = screen.getByRole('img', { name: 'Swiss QR Bill' });
+    expect(container.firstElementChild).toBe(image);
+    expect(image).toHaveAttribute('src', `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`);
+    expect(image).toHaveClass('h-full', 'w-full');
+    expect(screen.queryByTestId('qr')).not.toBeInTheDocument();
+  });
 });
 
 describe('QrCopy', () => {

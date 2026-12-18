@@ -2903,6 +2903,35 @@ describe('PasskeyDesk', () => {
     expect(mockNavigate).not.toHaveBeenCalledWith('/sell', expect.anything());
   });
 
+  describe('switch walletBuyFlow', () => {
+    const original = FeatureFlags.walletBuyFlow;
+
+    afterEach(() => {
+      FeatureFlags.walletBuyFlow = original;
+    });
+
+    it('fits the bank purchase to the screen when it is on, and only the bank purchase', async () => {
+      FeatureFlags.walletBuyFlow = true;
+      open();
+      await renderDesk({}, '/wallet/buy');
+      expect(page('Buy').closest('main')).toHaveClass('passkey-fit-main');
+      expect(page('Buy').closest('main')).not.toHaveClass('pb-10');
+      // Back of the buy page is the round button with its ring.
+      expect(page('Buy').querySelector('button[data-ring]')).toHaveClass('rounded-full', 'h-10', 'w-10');
+      await browse('/wallet/sell');
+      expect(page('Sell').closest('main')).not.toHaveClass('passkey-fit-main');
+    });
+
+    it('frames the bank purchase as before when it is off', async () => {
+      FeatureFlags.walletBuyFlow = false;
+      open();
+      await renderDesk({}, '/wallet/buy');
+      expect(page('Buy').closest('main')).not.toHaveClass('passkey-fit-main');
+      expect(page('Buy').closest('main')).toHaveClass('pb-10');
+      expect(page('Buy').querySelector('button[data-ring]')).toBeNull();
+    });
+  });
+
   it('signs a trade page reached directly in on unlock and keeps it in place', async () => {
     await renderDesk({}, '/wallet/buy');
     expect(screen.getByTestId('empty-desk')).toBeInTheDocument();

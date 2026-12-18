@@ -40,16 +40,17 @@ export const WALLET_FEATURE_DISABLED = {
   message: 'This wallet feature is disabled',
 };
 
-export async function installLoginRoutes(page: Page): Promise<void> {
+// The fiat currencies the app loads at its start (GET /v1/fiat); a case of the wallet's bank purchase names more.
+const LOGIN_FIAT: unknown[] = [{ id: 1, name: 'CHF', buyable: true, sellable: true }];
+
+export async function installLoginRoutes(page: Page, fiat: unknown[] = LOGIN_FIAT): Promise<void> {
   await page.route('https://geolocation-db.com/**', (route) => fulfillJson(route, { country_code: 'CH' }));
 
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (request.method() === 'GET' && path === '/v1/language') return fulfillJson(route, LANGUAGES);
-    if (request.method() === 'GET' && path === '/v1/fiat') {
-      return fulfillJson(route, [{ id: 1, name: 'CHF', buyable: true, sellable: true }]);
-    }
+    if (request.method() === 'GET' && path === '/v1/fiat') return fulfillJson(route, fiat);
     if (request.method() === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
     // the switches of the invitation flow, which the app takes from the DFX API: both on, as the API of the full-stack
     // harness has them (its loc environment)
@@ -792,6 +793,8 @@ export async function openDesk(
   mode: 'unlocked' | 'locked',
   dismissFirstGet = false,
   options: DeskRouteOptions = {},
+  // The fiat currencies the app loads at its start; the login routes' CHF without.
+  loginFiat?: unknown[],
 ): Promise<void> {
   await installDeskAuthenticator(
     page,
@@ -799,7 +802,7 @@ export async function openDesk(
     dismissFirstGet,
     options.slotKey ? DESK_PRF_SECOND_BYTES : undefined,
   );
-  await installLoginRoutes(page);
+  await installLoginRoutes(page, loginFiat);
   await installDeskRoutes(page, options);
   await page.goto('/login?feature=Passkey&lang=en');
   await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();

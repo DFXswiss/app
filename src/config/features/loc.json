@@ -13,6 +13,7 @@
   "walletPasskeyOnOpen": true,
   "realunitCustomerExport": true,
   "walletTradePages": true,
+  "walletBuyFlow": true,
   "walletFiatValues": true,
   "walletCustomFee": true,
   "walletUltraFee": true,

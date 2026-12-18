@@ -1919,10 +1919,16 @@ export default function PasskeyDesk({
     const sendBusy = isTradePage(current)
       ? submissionPending || tradeBusy
       : (current === 'send' || current === 'send-address') && sendProgress?.status === 'submitting';
+    // The wallet's own bank purchase (switches walletTradePages and walletBuyFlow) fills the screen and never scrolls.
+    const tradeFit = current === 'buy' && FeatureFlags.walletTradePages && FeatureFlags.walletBuyFlow;
     return (
       <main
         className={`relative text-left text-dfxBlue-800 max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)] ${
-          receiveStage ? 'passkey-receive-main' : 'mx-auto w-full max-w-[560px] pb-10'
+          receiveStage
+            ? 'passkey-receive-main'
+            : tradeFit
+              ? 'passkey-fit-main'
+              : 'mx-auto w-full max-w-[560px] pb-10'
         }`}
       >
         <PasskeyWalletPage
@@ -1930,7 +1936,8 @@ export default function PasskeyDesk({
           title={t(WALLET_TITLES[current])}
           heading={receiveStage ? t('Receive') : undefined}
           busy={busy || sendBusy}
-          fit={receiveStage}
+          fit={receiveStage || tradeFit}
+          ringBack={tradeFit}
           onBack={() => leavePage(current)}
         >
           {subpage(current)}

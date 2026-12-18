@@ -1,0 +1,1005 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+
+const mockQuote = jest.fn();
+const mockWriteClipboard = jest.fn();
+const mockReport = jest.fn();
+const mockSetBack = jest.fn();
+let mockPageStep: { report: jest.Mock; setBack: jest.Mock } | undefined;
+let mockUser: { kyc: { level: number }; mail?: string } | undefined;
+let mockIsComplete = false;
+
+jest.mock('@dfx.swiss/react', () => ({
+  Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
+  PersonalIbanProvider: { FRICK: 'Frick', YAPEAL: 'Yapeal' },
+  TransactionError: {
+    AMOUNT_TOO_LOW: 'AmountTooLow',
+    AMOUNT_TOO_HIGH: 'AmountTooHigh',
+    KYC_REQUIRED: 'KycRequired',
+    KYC_DATA_REQUIRED: 'KycDataRequired',
+    NATIONALITY_NOT_ALLOWED: 'NationalityNotAllowed',
+    LIMIT_EXCEEDED: 'LimitExceeded',
+    VIDEO_IDENT_REQUIRED: 'VideoIdentRequired',
+    RECOMMENDATION_REQUIRED: 'RecommendationRequired',
+    EMAIL_REQUIRED: 'EmailRequired',
+  },
+  TransactionType: { BUY: 'Buy', SELL: 'Sell', SWAP: 'Swap' },
+  Utils: {
+    formatAmount: (value: number) => value.toFixed(2),
+    formatIban: (iban: string) => (iban.startsWith('XX') ? null : iban.replace(/(.{4})/g, '$1 ').trim()),
+  },
+  useUserContext: () => ({ user: mockUser }),
+}));
+
+jest.mock('@dfx.swiss/react-components', () => ({
+  AssetIconSize: { MD: 'md' },
+  AssetIconVariant: { BTC: 'BTC', CHF: 'CHF', EUR: 'EUR' },
+  DfxAssetIcon: () => <svg />,
+  CopyButton: () => <button type="button" />,
+  SpinnerSize: { LG: 'lg' },
+  StyledLoadingSpinner: () => <div data-testid="spinner" />,
+}));
+
+jest.mock('react-qr-code', () => ({
+  __esModule: true,
+  default: ({ value }: { value: string }) => <svg data-testid="qr-code" data-value={value} />,
+}));
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_scope: string, value: string, interpolation?: Record<string, string | number>) =>
+      Object.entries(interpolation ?? {}).reduce(
+        (text, [key, replacement]) => text.split(`{{${key}}}`).join(String(replacement)),
+        value,
+      ),
+  }),
+}));
+
+jest.mock('../hooks/kyc-helper.hook', () => ({ useKycHelper: () => ({ isComplete: mockIsComplete }) }));
+
+jest.mock('../components/quote-error-hint', () => ({
+  quoteErrorAction: (error: string, complete: boolean) =>
+    error === 'NationalityNotAllowed' || error === 'TradingNotAllowed'
+      ? 'none'
+      : error === 'KycDataRequired'
+        ? 'userData'
+        : error === 'VideoIdentRequired'
+          ? 'video'
+          : error === 'RecommendationRequired'
+            ? 'recommendation'
+            : error === 'EmailRequired'
+              ? 'email'
+              : complete
+                ? 'limit'
+                : 'kyc',
+  useQuoteErrorText: () => (error: string) => (error === 'TradingNotAllowed' ? '' : `hint ${error}`),
+}));
+
+jest.mock('../components/home/wallet/passkey-copy', () => ({
+  COPY_FAILED: 'Clipboard is not available.',
+  writeClipboard: (text: string) => mockWriteClipboard(text),
+}));
+
+jest.mock('../components/home/wallet/passkey-wallet-page', () => ({ useSendPageStep: () => mockPageStep }));
+
+jest.mock('../components/home/wallet-buy/wallet-buy-quote.hook', () => ({
+  useWalletBuyQuote: (...args: unknown[]) => mockQuote(...args),
+}));
+
+import WalletBuyFlow, {
+  COPIED_MS,
+  recipientLines,
+  WALLET_KYC_TEXTS,
+} from '../components/home/wallet-buy/wallet-buy-flow';
+
+const CHF = { name: 'CHF' };
+const EUR = { name: 'EUR' };
+const USD = { name: 'USD' };
+const GBP = { name: 'GBP' };
+const BTC = { name: 'BTC', uniqueName: 'BitcoinRegtest/BTC', description: 'Bitcoin', blockchain: 'BitcoinRegtest' };
+const ETH = { name: 'ETH', uniqueName: 'Ethereum/ETH', description: 'Ether', blockchain: 'Ethereum' };
+
+const FEES = { rate: 0.0099, fixed: 0, min: 0, dfx: 0.99, bank: 0, network: 0.45, total: 1.44, platform: 0 };
+
+// A Swiss QR bill as the API sends it for CHF: a finished SVG.
+const QR_BILL_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>';
+
+function buy(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 4711,
+    amount: 100,
+    currency: CHF,
+    asset: BTC,
+    estimatedAmount: 0.00114047,
+    exchangeRate: 86420.5,
+    fees: FEES,
+    minVolume: 10,
+    maxVolume: 50000,
+    iban: 'CH0000000000000000000',
+    bic: 'XXXXCHZZ',
+    remittanceInfo: '8A6F-2C1D-94B7',
+    paymentRequest: QR_BILL_SVG,
+    name: 'DFX AG',
+    street: 'Bahnhofstrasse',
+    number: '7',
+    zip: '6300',
+    city: 'Zug',
+    country: 'Switzerland',
+    ...overrides,
+  };
+}
+
+function quote(overrides: Record<string, unknown> = {}) {
+  return {
+    catalog: 'ready',
+    retryCatalog: jest.fn(),
+    assets: [BTC],
+    currencies: [CHF, EUR],
+    amount: '100',
+    currency: CHF,
+    asset: BTC,
+    state: { kind: 'quote', buy: buy(), final: true, key: 'k' },
+    setAmount: jest.fn(),
+    setCurrency: jest.fn(),
+    setAsset: jest.fn(),
+    retry: jest.fn(),
+    needsPersonalIbanAcknowledgement: false,
+    personalIbanVerificationFailed: false,
+    personalIbanMismatch: false,
+    frickFallbackHint: false,
+    showBank: false,
+    providerSwitchTarget: undefined,
+    frickCurrencies: ['EUR', 'CHF'],
+    activeFiatNames: ['CHF', 'EUR'],
+    continueWithoutPersonalIban: jest.fn(),
+    showAvailableIban: jest.fn(),
+    switchProvider: jest.fn(),
+    confirm: jest.fn().mockResolvedValue('confirmed'),
+    confirmError: undefined,
+    deadQuotes: [],
+    ...overrides,
+  };
+}
+
+// A personal Bank Frick quote in EUR (its collection IBAN may be shown instead).
+function personalFrick(): Record<string, unknown> {
+  return {
+    state: {
+      kind: 'quote',
+      buy: buy({
+        isPersonalIban: true,
+        bank: 'Bank Frick',
+        currency: EUR,
+        iban: 'LI0000000000000000000',
+        street: '',
+        number: '',
+        paymentRequest: [
+          'BCD',
+          '002',
+          '1',
+          'SCT',
+          'XXXXLI22',
+          'DFX AG',
+          'LI0000000000000000000',
+          'EUR100',
+          '',
+          '',
+          '8A6F-2C1D-94B7',
+        ].join('\n'),
+      }),
+      final: true,
+      key: 'f',
+    },
+  };
+}
+
+// The quote of the legacy Yapeal IBAN the provider switch asks for.
+function yapeal() {
+  return buy({
+    id: 4800,
+    isPersonalIban: true,
+    bank: 'Yapeal',
+    iban: 'CH2222222222222222222',
+    remittanceInfo: undefined,
+  });
+}
+
+function show(value: Record<string, unknown>, props: { onDone?: () => void; onBusy?: () => void } = {}) {
+  mockQuote.mockReturnValue(value);
+  const onDone = props.onDone ?? jest.fn();
+  const onBusy = props.onBusy ?? jest.fn();
+  const view = render(<WalletBuyFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />);
+  const update = (next: Record<string, unknown>) => {
+    mockQuote.mockReturnValue(next);
+    view.rerender(<WalletBuyFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />);
+  };
+  return { ...view, onDone, onBusy, update };
+}
+
+const primary = () => screen.getByTestId('wallet-buy-primary');
+
+async function transferred(): Promise<void> {
+  await act(async () => {
+    fireEvent.click(screen.getByTestId('wallet-buy-transferred'));
+  });
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockPageStep = { report: mockReport, setBack: mockSetBack };
+  mockUser = { kyc: { level: 50 }, mail: 'someone@example.com' };
+  mockIsComplete = false;
+  mockWriteClipboard.mockResolvedValue(true);
+});
+
+describe('WalletBuyFlow', () => {
+  it('loads the catalog, says when it could not and tries again, and says when the chain sells nothing', () => {
+    const failed = quote({ catalog: 'failed' });
+    const { update } = show(quote({ catalog: 'loading' }));
+    expect(screen.getByTestId('wallet-buy-loading')).toBeInTheDocument();
+
+    update(failed);
+    expect(screen.getByTestId('wallet-buy-catalog-failed')).toHaveTextContent(
+      'The currencies and assets could not be loaded.',
+    );
+    fireEvent.click(primary());
+    expect(failed.retryCatalog).toHaveBeenCalled();
+
+    update(quote({ currency: undefined }));
+    expect(screen.getByTestId('wallet-trade-unavailable')).toBeInTheDocument();
+    update(quote({ assets: [] }));
+    expect(screen.getByTestId('wallet-trade-unavailable')).toHaveTextContent(
+      'Buying into this wallet is not available yet.',
+    );
+    expect(mockQuote).toHaveBeenLastCalledWith('BitcoinRegtest');
+  });
+
+  it('shows the offer of step 1: amount, currency segment, what it buys and the exchange rate', () => {
+    const value = quote();
+    show(value);
+    expect(screen.getByRole('textbox', { name: 'You spend' })).toHaveValue('100');
+    expect(screen.getByRole('group', { name: 'Pay with' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'CHF' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent('0.00114047');
+    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('1 BTC = 86420.50 CHF');
+    expect(primary()).toHaveTextContent('Continue to transfer');
+    expect(primary()).toBeEnabled();
+    // No sentence under the button (a buy is not binding) and no fee under the rate.
+    expect(primary().parentElement?.children).toHaveLength(1);
+    expect(screen.queryByText(/binding/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-rate')).not.toHaveTextContent(/fee/i);
+    expect(mockReport).toHaveBeenLastCalledWith(undefined);
+    expect(mockSetBack).toHaveBeenLastCalledWith(undefined);
+
+    // The typed text goes to the hook as it is: the hook decides what it takes.
+    fireEvent.change(screen.getByRole('textbox', { name: 'You spend' }), { target: { value: '-25' } });
+    expect(value.setAmount).toHaveBeenCalledWith('-25');
+    fireEvent.click(screen.getByRole('button', { name: 'EUR' }));
+    expect(value.setCurrency).toHaveBeenCalledWith('EUR');
+  });
+
+  it('asks for an amount while there is none, and refuses one it does not take with a hint', () => {
+    const { update } = show(quote({ state: { kind: 'idle' }, amount: '' }));
+    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('Enter an amount');
+    expect(screen.queryByTestId('spinner')).not.toBeInTheDocument();
+    expect(primary()).toBeDisabled();
+
+    update(quote({ state: { kind: 'invalid' }, amount: '1,000.50' }));
+    expect(screen.getByRole('textbox', { name: 'You spend' })).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByTestId('wallet-buy-limit')).toHaveTextContent(
+      'Enter the amount without sign and thousands separator, with at most two decimals.',
+    );
+    expect(primary()).toBeDisabled();
+  });
+
+  it('offers no segment for one currency and a menu at the unit for more than three, and several assets as a menu', () => {
+    const { update } = show(quote({ currencies: [CHF] }));
+    expect(screen.queryByRole('group', { name: 'Pay with' })).not.toBeInTheDocument();
+
+    const many = quote({ currencies: [CHF, EUR, USD, GBP], assets: [BTC, ETH] });
+    update(many);
+    expect(screen.queryByRole('group', { name: 'Pay with' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'CHF, change' }));
+    expect(screen.getByRole('listbox', { name: 'Choose a currency' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: /USD/ }));
+    expect(many.setCurrency).toHaveBeenCalledWith('USD');
+    fireEvent.click(screen.getByRole('button', { name: 'Bitcoin, change' }));
+    expect(screen.getByRole('listbox', { name: 'Choose an asset' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: /ETH/ }));
+    expect(many.setAsset).toHaveBeenCalledWith('Ethereum/ETH');
+  });
+
+  it('names an asset without a description by its symbol and an unknown asset with no unit', () => {
+    show(quote({ assets: [{ ...BTC, description: '' }, ETH], asset: undefined }));
+    expect(screen.getByRole('button', { name: 'BTC, change' })).toBeInTheDocument();
+  });
+
+  it('holds the button while the offer loads or is not final yet', () => {
+    const { update } = show(quote({ state: { kind: 'loading' } }));
+    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('Loading offer');
+    expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent('0');
+    expect(primary()).toBeDisabled();
+
+    update(quote({ state: { kind: 'quote', buy: buy(), final: false, key: 'k' } }));
+    expect(primary()).toBeDisabled();
+  });
+
+  it('shows the minimum and the maximum in the card', () => {
+    const { update } = show(quote({ state: { kind: 'amount', buy: buy({ amount: 5 }), error: 'AmountTooLow' } }));
+    expect(screen.getByTestId('wallet-buy-limit')).toHaveTextContent('Minimum amount: 10.00 CHF');
+    expect(primary()).toBeDisabled();
+    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('1 BTC = 86420.50 CHF');
+
+    update(quote({ state: { kind: 'amount', buy: buy(), error: 'AmountTooHigh' } }));
+    expect(screen.getByTestId('wallet-buy-limit')).toHaveTextContent('Maximum amount: 50000.00 CHF');
+  });
+
+  // Owner decision of 2026-12-17: the wallet opens no page of the app; the notice explains, the button stays off.
+  it('explains verification in the wallet without a way into the app, the button off', () => {
+    show(quote({ state: { kind: 'kyc', error: 'KycRequired' } }));
+    expect(screen.getByTestId('wallet-buy-kyc')).toHaveTextContent('Verify identity');
+    expect(screen.getByTestId('wallet-buy-kyc')).toHaveTextContent(WALLET_KYC_TEXTS.kyc);
+    expect(screen.getByTestId('wallet-buy-kyc').querySelector('button')).toBeNull();
+    expect(primary()).toHaveTextContent('Continue to transfer');
+    expect(primary()).toBeDisabled();
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).not.toContain('Complete KYC');
+  });
+
+  it.each([
+    ['LimitExceeded', true, WALLET_KYC_TEXTS.limit],
+    ['KycDataRequired', false, WALLET_KYC_TEXTS.userData],
+    ['VideoIdentRequired', false, WALLET_KYC_TEXTS.video],
+    ['RecommendationRequired', false, WALLET_KYC_TEXTS.recommendation],
+    ['EmailRequired', false, WALLET_KYC_TEXTS.email],
+    ['NationalityNotAllowed', false, 'hint NationalityNotAllowed'],
+  ])('explains %s without a button', (error, complete, text) => {
+    mockIsComplete = complete;
+    show(quote({ state: { kind: 'kyc', error } }));
+    expect(screen.getByTestId('wallet-buy-kyc')).toHaveTextContent(text);
+    expect(screen.getByTestId('wallet-buy-kyc')).not.toHaveTextContent('Verify identity');
+    expect(screen.getByTestId('wallet-buy-kyc').querySelector('button')).toBeNull();
+    expect(primary()).toBeDisabled();
+  });
+
+  it('shows an empty notice for a restriction without a hint', () => {
+    show(quote({ state: { kind: 'kyc', error: 'TradingNotAllowed' } }));
+    expect(screen.getByTestId('wallet-buy-kyc').querySelector('span')).toBeNull();
+    expect(primary()).toBeDisabled();
+  });
+
+  it('shows the message of a personal IBAN refusal for verification', () => {
+    show(quote({ state: { kind: 'kyc', error: 'KycRequired', message: 'Personal IBANs require KYC level 50.' } }));
+    expect(screen.getByTestId('wallet-buy-kyc')).toHaveTextContent('Personal IBANs require KYC level 50.');
+  });
+
+  it('shows the estimate of a refused quote with its amount, rate and fees next to the hint', () => {
+    show(
+      quote({
+        state: {
+          kind: 'kyc',
+          error: 'KycRequired',
+          estimate: { amount: 100, estimatedAmount: 0.001, exchangeRate: 90000, fees: FEES, currency: CHF, asset: BTC },
+        },
+      }),
+    );
+    expect(screen.getByTestId('wallet-buy-kyc')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent('0.001');
+    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('1 BTC = 90000.00 CHF');
+    // The fees of the estimate stand in its details, with their total; none under the rate.
+    expect(screen.getByTestId('wallet-buy-rate')).not.toHaveTextContent('1.44 CHF');
+    fireEvent.click(screen.getByRole('button', { name: /Exchange rate/ }));
+    expect(screen.getByTestId('wallet-trade-fees')).toHaveTextContent('Total fee1.44 CHF');
+    expect(primary()).toBeDisabled();
+  });
+
+  it('says when DFX cannot be reached and tries again, and shows a refusal with its message', () => {
+    const value = quote({
+      state: { kind: 'error', message: 'Service Unavailable', providerUnavailable: false, unreachable: true },
+    });
+    const { update } = show(value);
+    expect(screen.getByTestId('wallet-buy-error')).toHaveTextContent('DFX could not be reached');
+    expect(screen.getByTestId('wallet-buy-error')).toHaveTextContent('Your wallet is fine. Try again in a moment.');
+    expect(primary()).toHaveTextContent('Try again');
+    fireEvent.click(primary());
+    expect(value.retry).toHaveBeenCalled();
+
+    const refused = quote({
+      state: {
+        kind: 'error',
+        message: 'Personal IBAN not available for {{currencies}}',
+        providerUnavailable: true,
+        unreachable: false,
+      },
+    });
+    update(refused);
+    expect(screen.getByTestId('wallet-buy-error')).toHaveTextContent('Personal IBAN not available for EUR, CHF');
+    expect(screen.getByTestId('wallet-buy-error')).not.toHaveTextContent('DFX could not be reached');
+    fireEvent.click(screen.getByRole('button', { name: 'Show available IBAN' }));
+    expect(refused.showAvailableIban).toHaveBeenCalled();
+  });
+
+  it('leads back into the wallet when the DFX login expired', () => {
+    const { onDone } = show(quote({ state: { kind: 'expired' } }));
+    expect(screen.getByTestId('wallet-buy-expired')).toHaveTextContent('Your login has expired. Please sign in again.');
+    expect(primary()).toHaveTextContent('Back to wallet');
+    fireEvent.click(primary());
+    expect(onDone).toHaveBeenCalled();
+  });
+
+  it('offers to go on without an unrecognized personal IBAN selector', () => {
+    const value = quote({ state: { kind: 'unrecognized' } });
+    show(value);
+    expect(screen.getByTestId('wallet-buy-unrecognized')).toHaveTextContent(
+      'The requested personal IBAN provider is not recognized.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Continue without personal IBAN' }));
+    expect(value.showAvailableIban).toHaveBeenCalled();
+    expect(primary()).toBeDisabled();
+  });
+
+  it('asks to acknowledge a personal IBAN that does not apply or could not be verified', () => {
+    const value = quote({ needsPersonalIbanAcknowledgement: true });
+    const { update } = show(value);
+    expect(screen.getByTestId('wallet-buy-personal-iban')).toHaveTextContent('only available for EUR and CHF');
+    expect(primary()).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue without personal IBAN' }));
+    expect(value.continueWithoutPersonalIban).toHaveBeenCalled();
+
+    update(quote({ needsPersonalIbanAcknowledgement: true, personalIbanVerificationFailed: true }));
+    expect(screen.getByTestId('wallet-buy-personal-iban')).toHaveTextContent('could not be verified');
+  });
+
+  it('shows the bank transfer of step 2 and confirms the purchase', async () => {
+    const value = quote();
+    const { onBusy, onDone } = show(value);
+    fireEvent.click(primary());
+
+    expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
+    expect(mockReport).toHaveBeenLastCalledWith('Transfer');
+    expect(screen.getByTestId('wallet-buy-summary')).toHaveTextContent('100.00 CHF');
+    expect(screen.getByTestId('wallet-buy-summary')).toHaveTextContent('for ≈ 0.00114047 BTC');
+    expect(screen.getByTestId('wallet-buy-amount')).toHaveTextContent('100.00');
+    expect(screen.getByTestId('wallet-buy-remittance')).toHaveClass('wtk-key');
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH00 0000 0000 0000 0000 0');
+    // The groups of four are the only places the IBAN may break; it shrinks to 12px first.
+    const iban = screen.getByTestId('wallet-buy-iban').querySelector('.wtk-iban') as HTMLElement;
+    expect(iban.querySelectorAll('.wtk-iban-group')).toHaveLength(6);
+    expect(iban).toHaveAttribute('data-fit-min', '12');
+    expect(iban).toHaveAttribute('data-fit-wrap');
+    // The recipient in five lines of their own list, after the bank details.
+    expect(screen.getByTestId('wallet-buy-recipient')).toHaveTextContent(/^RecipientDFX AG$/);
+    expect(screen.getByTestId('wallet-buy-address')).toHaveTextContent(/^AddressBahnhofstrasse 7$/);
+    expect(screen.getByTestId('wallet-buy-zip')).toHaveTextContent(/^Postal code6300$/);
+    expect(screen.getByTestId('wallet-buy-city')).toHaveTextContent(/^CityZug$/);
+    expect(screen.getByTestId('wallet-buy-country')).toHaveTextContent(/^CountrySwitzerland$/);
+    expect(screen.getByTestId('wallet-buy-recipient-list')).toHaveClass('wtk-list', 'wtk-recipient');
+    expect(screen.getByTestId('wallet-buy-details')).not.toContainElement(screen.getByTestId('wallet-buy-recipient'));
+    expect(screen.queryByTestId('wallet-buy-bank')).not.toBeInTheDocument();
+    // The notice is the one sentence about the remittance info; no word about a binding purchase.
+    expect(screen.getByTestId('wallet-buy-instruction')).toHaveTextContent(/^The remittance info is important\.$/);
+    expect(screen.queryByText(/binding/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-transferred').parentElement?.children).toHaveLength(1);
+    expect(screen.queryByTestId('wallet-buy-sanction')).not.toBeInTheDocument();
+    // No quiet way back on the screen: Back is the page's own.
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+
+    await transferred();
+    expect(value.confirm).toHaveBeenCalledWith(value.state.buy);
+    expect(onBusy).toHaveBeenNthCalledWith(1, true);
+    expect(onBusy).toHaveBeenNthCalledWith(2, false);
+
+    expect(screen.getByText('Purchase confirmed')).toBeInTheDocument();
+    expect(screen.getByText('≈ 0.00114047 BTC')).toBeInTheDocument();
+    expect(screen.getByText('Waiting for the payment')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-done')).toHaveTextContent(
+      'As soon as your 100.00 CHF arrive at DFX, the Bitcoin come into this wallet. We will keep you informed about the progress by email.',
+    );
+    expect(mockSetBack).toHaveBeenLastCalledWith(onDone);
+    fireEvent.click(screen.getByTestId('wallet-buy-to-wallet'));
+    expect(onDone).toHaveBeenCalled();
+  });
+
+  it('promises no e-mail to an account without an e-mail address', async () => {
+    mockUser = { kyc: { level: 50 } };
+    show(quote());
+    fireEvent.click(primary());
+    await transferred();
+    expect(screen.getByTestId('wallet-buy-done')).toHaveTextContent('the Bitcoin come into this wallet.');
+    expect(screen.getByTestId('wallet-buy-done')).not.toHaveTextContent('by email');
+  });
+
+  it('copies each field with its value, says copied only when the clipboard took it, and forgets it on a new value', async () => {
+    jest.useFakeTimers();
+    try {
+      const value = quote();
+      const { update } = show(value);
+      fireEvent.click(primary());
+
+      const copy = async (name: string) => {
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: `${name}: Copy` }));
+        });
+      };
+      await copy('Remittance info');
+      expect(mockWriteClipboard).toHaveBeenLastCalledWith('8A6F-2C1D-94B7');
+      expect(screen.getByRole('button', { name: 'Remittance info: Copied' })).toHaveAttribute('data-copied', 'true');
+      act(() => {
+        jest.advanceTimersByTime(COPIED_MS);
+      });
+      expect(screen.queryByRole('button', { name: /Copied/ })).not.toBeInTheDocument();
+
+      // The amount is copied as shown, with two decimals.
+      await copy('Amount in CHF');
+      expect(mockWriteClipboard).toHaveBeenLastCalledWith('100.00');
+      await copy('IBAN');
+      expect(mockWriteClipboard).toHaveBeenLastCalledWith('CH0000000000000000000');
+      await copy('BIC');
+      expect(mockWriteClipboard).toHaveBeenLastCalledWith('XXXXCHZZ');
+      await copy('Recipient');
+      expect(mockWriteClipboard).toHaveBeenLastCalledWith('DFX AG');
+      expect(screen.getByRole('button', { name: 'Recipient: Copied' })).toBeInTheDocument();
+
+      // A refused clipboard says so, never "Copied".
+      mockWriteClipboard.mockResolvedValueOnce(false);
+      await copy('BIC');
+      expect(screen.getByRole('button', { name: 'BIC: Clipboard is not available.' })).not.toHaveAttribute(
+        'data-copied',
+      );
+      expect(screen.queryByRole('button', { name: 'BIC: Copied' })).not.toBeInTheDocument();
+
+      // A new value of the field (the collection IBAN instead) shows no tick of the old one.
+      update(quote(personalFrick()));
+      await copy('IBAN');
+      expect(screen.getByRole('button', { name: 'IBAN: Copied' })).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('copies each of the five recipient lines with exactly its own value', async () => {
+    show(quote());
+    fireEvent.click(primary());
+    const lines: [string, string][] = [
+      ['Recipient', 'DFX AG'],
+      ['Address', 'Bahnhofstrasse 7'],
+      ['Postal code', '6300'],
+      ['City', 'Zug'],
+      ['Country', 'Switzerland'],
+    ];
+    const list = screen.getByTestId('wallet-buy-recipient-list');
+    expect(list.querySelectorAll('.wtk-list-row')).toHaveLength(5);
+    expect(list.querySelectorAll('button.wtk-copy')).toHaveLength(5);
+    for (const [label, value] of lines) {
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: `${label}: Copy` }));
+      });
+      expect(mockWriteClipboard).toHaveBeenLastCalledWith(value);
+      expect(screen.getByRole('button', { name: `${label}: Copied` })).toHaveAttribute('data-copied', 'true');
+    }
+    expect(mockWriteClipboard).toHaveBeenCalledTimes(5);
+  });
+
+  it('leaves out a recipient line without a value', () => {
+    show(
+      quote({
+        state: {
+          kind: 'quote',
+          buy: buy({ street: ' ', number: undefined, zip: '', city: undefined, country: 'Switzerland' }),
+          final: true,
+          key: 'k',
+        },
+      }),
+    );
+    fireEvent.click(primary());
+    const list = screen.getByTestId('wallet-buy-recipient-list');
+    expect(list.querySelectorAll('.wtk-list-row')).toHaveLength(2);
+    expect(screen.getByTestId('wallet-buy-recipient')).toHaveTextContent('DFX AG');
+    expect(screen.getByTestId('wallet-buy-country')).toHaveTextContent('Switzerland');
+    for (const key of ['address', 'zip', 'city']) expect(screen.queryByTestId(`wallet-buy-${key}`)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Postal code: Copy' })).not.toBeInTheDocument();
+  });
+
+  it('builds the recipient lines: number without street, and nothing for empty values', () => {
+    const translate = (_scope: string, text: string) => text;
+    expect(
+      recipientLines(
+        { name: 'DFX AG', street: undefined, number: '7', zip: '6300', city: 'Zug', country: '' } as never,
+        translate,
+      ),
+    ).toEqual([
+      { key: 'recipient', label: 'Recipient', value: 'DFX AG' },
+      { key: 'address', label: 'Address', value: '7' },
+      { key: 'zip', label: 'Postal code', value: '6300' },
+      { key: 'city', label: 'City', value: 'Zug' },
+    ]);
+  });
+
+  it('has no Back or other way back under the transfer in any of its states', async () => {
+    const noBack = () => {
+      const transfer = screen.getByTestId('wallet-buy-transfer');
+      const names = Array.from(transfer.querySelectorAll('button')).map((button) =>
+        (button.getAttribute('aria-label') ?? button.textContent ?? '').trim(),
+      );
+      expect(names.filter((name) => /back|zurück|return|cancel/i.test(name))).toEqual([]);
+      expect(transfer.querySelector('.wtk-quiet, a')).toBeNull();
+      // Under the list only the one primary action, or nothing.
+      expect(transfer.querySelectorAll('.wtk-actions > *').length).toBeLessThanOrEqual(1);
+    };
+    // Details, QR code and a failed confirmation.
+    const failing = show(
+      quote({ confirm: jest.fn().mockResolvedValue('failed'), confirmError: 'Internal server error' }),
+    );
+    fireEvent.click(primary());
+    noBack();
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    noBack();
+    await transferred();
+    expect(screen.getByTestId('wallet-buy-confirm-error')).toBeInTheDocument();
+    noBack();
+    failing.unmount();
+
+    // Result unknown.
+    const unknown = show(quote({ confirm: jest.fn().mockResolvedValue('unknown') }));
+    fireEvent.click(primary());
+    await transferred();
+    expect(screen.getByTestId('wallet-buy-unknown')).toBeInTheDocument();
+    noBack();
+    unknown.unmount();
+
+    // A dead quote: only "New offer".
+    const dead = show(quote());
+    fireEvent.click(primary());
+    dead.update(quote({ deadQuotes: [4711] }));
+    expect(screen.getByTestId('wallet-buy-new-offer')).toBeInTheDocument();
+    noBack();
+    dead.unmount();
+
+    // A provisional approval and an unverified account: no action at all.
+    mockUser = { kyc: { level: 20 } };
+    const provisional = show(
+      quote({ state: { kind: 'quote', buy: buy({ provisionalApproval: true }), final: true, key: 'p' } }),
+    );
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-provisional')).toBeInTheDocument();
+    noBack();
+    provisional.unmount();
+
+    // The wait for the switched provider.
+    const switching = show(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' }));
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    expect(screen.getByTestId('wallet-buy-updating')).toBeInTheDocument();
+    noBack();
+    switching.unmount();
+  });
+
+  it('shows the amount of the QR view with the notice, and the recipient list only with the details', () => {
+    show(quote());
+    fireEvent.click(primary());
+    const transfer = screen.getByTestId('wallet-buy-transfer');
+    const [left, right] = Array.from(transfer.querySelectorAll('.wtk-col'));
+    expect(left).toContainElement(screen.getByTestId('wallet-buy-summary'));
+    expect(right.firstElementChild).toBe(screen.getByTestId('wallet-buy-recipient-list'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    expect(screen.queryByTestId('wallet-buy-recipient-list')).not.toBeInTheDocument();
+    const summary = screen.getByTestId('wallet-buy-summary');
+    expect(left).not.toContainElement(summary);
+    expect(right.firstElementChild).toHaveClass('wtk-summary-side');
+    expect(right.firstElementChild).toContainElement(summary);
+    expect(summary.parentElement?.nextElementSibling).toBe(screen.getByTestId('wallet-buy-instruction'));
+  });
+
+  it('shows no tick of the IBAN once the field shows another one', async () => {
+    show(quote(personalFrick()));
+    fireEvent.click(primary());
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'IBAN: Copy' }));
+    });
+    expect(screen.getByRole('button', { name: 'IBAN: Copied' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    expect(screen.getByRole('button', { name: 'IBAN: Copy' })).toBeInTheDocument();
+  });
+
+  it('shows the Swiss QR bill of a CHF quote as the image it is', () => {
+    show(quote());
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    const bill = screen.getByRole('img', { name: 'Swiss QR Bill' });
+    expect(bill.getAttribute('src')).toBe(`data:image/svg+xml;utf8,${encodeURIComponent(QR_BILL_SVG)}`);
+    expect(screen.queryByTestId('qr-code')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-transfer')).toHaveAttribute('data-qr', 'true');
+  });
+
+  it('draws the GiroCode of a EUR quote as a QR code', () => {
+    const giroCode = ['BCD', '002', '1', 'SCT', 'XXXXLI22', 'DFX AG', 'LI0000000000000000000', 'EUR100'].join('\n');
+    show(quote({ state: { kind: 'quote', buy: buy({ currency: EUR, paymentRequest: giroCode }), final: true } }));
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    expect(screen.getByTestId('qr-code')).toHaveAttribute('data-value', giroCode);
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByTestId('wallet-buy-details')).toBeInTheDocument();
+  });
+
+  it('holds the quote of step 2: a later answer of the live quote never replaces it', () => {
+    const { update } = show(quote());
+    fireEvent.click(primary());
+    // The account's rows came late and the automatic Bank Frick default answered: the details stay the copied ones.
+    update(
+      quote({ state: { kind: 'quote', buy: buy({ id: 9, iban: 'LI1111111111111111111' }), final: true, key: 'k2' } }),
+    );
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH00 0000');
+    update(quote({ state: { kind: 'kyc', error: 'KycRequired' } }));
+    expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH00 0000');
+  });
+
+  it('replaces the held quote only by the own provider switch of the customer, once the new one is payable', () => {
+    const value = quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' });
+    const { update } = show(value);
+    fireEvent.click(primary());
+    // The collection IBAN comes first, then the legacy Yapeal IBAN (nextIbanSwitchTarget).
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    expect(value.switchProvider).toHaveBeenCalledWith('Yapeal');
+
+    // The switch asks for a new quote: the old details are gone and nothing can be confirmed.
+    expect(screen.getByTestId('wallet-buy-updating')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-buy-details')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-transferred')).toBeDisabled();
+    update(quote({ state: { kind: 'loading' } }));
+    update(quote({ state: { kind: 'quote', buy: yapeal(), final: false, key: 'y' } }));
+    expect(screen.getByTestId('wallet-buy-updating')).toBeInTheDocument();
+
+    update(quote({ state: { kind: 'quote', buy: yapeal(), final: true, key: 'y' } }));
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH22 2222');
+    expect(screen.getByTestId('wallet-buy-transferred')).toBeEnabled();
+  });
+
+  it('leads back to the amount when the switched quote needs an acknowledgement or is no offer', () => {
+    const { update } = show(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' }));
+    fireEvent.click(primary());
+    // The collection IBAN comes first, then the legacy Yapeal IBAN (nextIbanSwitchTarget).
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    update(
+      quote({
+        state: { kind: 'quote', buy: yapeal(), final: true, key: 'y' },
+        needsPersonalIbanAcknowledgement: true,
+        personalIbanVerificationFailed: true,
+      }),
+    );
+    expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-personal-iban')).toHaveTextContent('could not be verified');
+
+    // Back to the frick quote, then a switch that ends in a refusal.
+    update(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' }));
+    fireEvent.click(primary());
+    // The collection IBAN comes first, then the legacy Yapeal IBAN (nextIbanSwitchTarget).
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    update(quote({ state: { kind: 'error', message: 'down', providerUnavailable: false, unreachable: true } }));
+    expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
+  });
+
+  it('runs one confirmation at a time and holds Back and the switch while it runs', async () => {
+    let finish!: (result: string) => void;
+    const confirm = jest.fn(() => new Promise<string>((resolve) => (finish = resolve)));
+    const value = quote({ confirm, providerSwitchTarget: 'Yapeal' });
+    const { onBusy } = show(value);
+    fireEvent.click(primary());
+
+    fireEvent.click(screen.getByTestId('wallet-buy-transferred'));
+    expect(screen.getByTestId('wallet-buy-transferred')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('wallet-buy-transferred'));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(onBusy).toHaveBeenLastCalledWith(true);
+    expect(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeDisabled();
+
+    // A failed confirmation releases Back and the button; the transfer stays.
+    await act(async () => finish('failed'));
+    expect(onBusy).toHaveBeenLastCalledWith(false);
+    expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-buy-done')).not.toBeInTheDocument();
+  });
+
+  it('says the result is unknown when the confirmation got no answer, and checks the same quote again', async () => {
+    const confirm = jest.fn().mockResolvedValueOnce('unknown').mockResolvedValueOnce('earlier');
+    const value = quote({ confirm });
+    const { onBusy } = show(value);
+    fireEvent.click(primary());
+    await transferred();
+    expect(onBusy).toHaveBeenLastCalledWith(false);
+    expect(screen.getByTestId('wallet-buy-unknown')).toHaveTextContent('Result unknown');
+    expect(screen.getByTestId('wallet-buy-unknown')).toHaveTextContent('Do not transfer the money twice.');
+    expect(screen.getByTestId('wallet-buy-transferred')).toHaveTextContent('Check again');
+    // A way back stays: Back of the page returns to the amount.
+    expect(mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0]).toEqual(expect.any(Function));
+    await transferred();
+    expect(confirm).toHaveBeenNthCalledWith(2, value.state.buy);
+    expect(screen.getByText('Purchase confirmed before')).toBeInTheDocument();
+  });
+
+  it('stays on a failed confirmation with its message and returns by Back of the page', async () => {
+    const value = quote({
+      confirm: jest.fn().mockResolvedValue('failed'),
+      confirmError: 'Bad request',
+    });
+    show(value);
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-confirm-error')).toHaveTextContent('Bad request');
+    await transferred();
+    expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
+
+    const back = mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void;
+    act(() => back());
+    expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
+  });
+
+  it('shows a quote confirmed before as such, without claiming it waits for the payment', async () => {
+    show(quote({ confirm: jest.fn().mockResolvedValue('earlier') }));
+    fireEvent.click(primary());
+    await transferred();
+    expect(screen.getByText('Purchase confirmed before')).toBeInTheDocument();
+    expect(screen.queryByText('Waiting for the payment')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-done')).toHaveTextContent('This purchase was confirmed before.');
+  });
+
+  it('says a dead quote is gone, asks for no second transfer and leads to a new offer', async () => {
+    const value = quote({ confirm: jest.fn().mockResolvedValue('dead') });
+    const { update } = show(value);
+    fireEvent.click(primary());
+    await transferred();
+    // The hook now knows the quote as dead.
+    const dead = quote({ deadQuotes: [4711] });
+    update(dead);
+    expect(screen.getByTestId('wallet-buy-dead')).toHaveTextContent('do not transfer it again');
+    expect(screen.getByTestId('wallet-buy-dead')).toHaveTextContent('by its remittance info');
+    expect(screen.queryByTestId('wallet-buy-transferred')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('wallet-buy-new-offer'));
+    expect(dead.retry).toHaveBeenCalled();
+    expect(screen.getByTestId('wallet-buy-form')).toBeInTheDocument();
+  });
+
+  it('never opens the transfer again for a quote known as dead, only for a new quote', () => {
+    const dead = quote({ deadQuotes: [4711] });
+    const { update } = show(dead);
+    expect(screen.getByTestId('wallet-buy-dead')).toHaveTextContent('do not transfer it again');
+    expect(primary()).toHaveTextContent('New offer');
+    fireEvent.click(primary());
+    expect(dead.retry).toHaveBeenCalled();
+    expect(screen.queryByTestId('wallet-buy-transfer')).not.toBeInTheDocument();
+
+    update(quote({ deadQuotes: [4711], state: { kind: 'quote', buy: buy({ id: 4712 }), final: true, key: 'n' } }));
+    expect(primary()).toHaveTextContent('Continue to transfer');
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
+  });
+
+  it('names the personal IBAN, not a remittance info, for a dead quote without one', () => {
+    show(quote({ state: { kind: 'quote', buy: yapeal(), final: true, key: 'y' }, deadQuotes: [4800] }));
+    expect(screen.getByTestId('wallet-buy-dead')).toHaveTextContent('by your personal IBAN');
+    expect(screen.getByTestId('wallet-buy-dead')).toHaveTextContent('do not transfer it again');
+  });
+
+  it.each([
+    ['without an IBAN', { iban: undefined }],
+    ['with an empty IBAN', { iban: ' ' }],
+    ['without a recipient', { name: '' }],
+    ['without the remittance info it is assigned by', { remittanceInfo: undefined }],
+  ])('opens no transfer for a quote %s', (_, overrides) => {
+    const value = quote({ state: { kind: 'quote', buy: buy(overrides), final: true } });
+    show(value);
+    expect(screen.getByTestId('wallet-buy-incomplete')).toHaveTextContent(
+      'The bank details of this offer are incomplete.',
+    );
+    expect(primary()).toHaveTextContent('New offer');
+    fireEvent.click(primary());
+    expect(value.retry).toHaveBeenCalled();
+    expect(screen.queryByTestId('wallet-buy-transfer')).not.toBeInTheDocument();
+  });
+
+  it('shows the hints of a provisional, unverified, personal IBAN account without confirmation', () => {
+    mockUser = { kyc: { level: 20 } };
+    show(
+      quote({
+        state: {
+          kind: 'quote',
+          buy: buy({
+            provisionalApproval: true,
+            isPersonalIban: true,
+            remittanceInfo: undefined,
+            paymentRequest: undefined,
+            bank: 'Bank Frick',
+          }),
+          final: true,
+        },
+        frickFallbackHint: true,
+        personalIbanMismatch: true,
+        showBank: true,
+      }),
+    );
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-provisional')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-sanction')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-frick-fallback')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-mismatch')).toHaveTextContent('only available for EUR and CHF');
+    expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Bank Frick');
+    expect(screen.queryByTestId('wallet-buy-transferred')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-buy-remittance')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'View' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-instruction')).toHaveTextContent('no remittance info is required');
+  });
+
+  it('switches to the collection IBAN and to the other personal IBAN provider', () => {
+    const value = quote({
+      state: {
+        kind: 'quote',
+        buy: buy({
+          isPersonalIban: true,
+          bank: 'Bank Frick',
+          currency: EUR,
+          iban: 'LI0000000000000000000',
+          street: '',
+          number: '',
+          paymentRequest: [
+            'BCD',
+            '002',
+            '1',
+            'SCT',
+            'XXXXLI22',
+            'DFX AG',
+            'LI0000000000000000000',
+            'EUR100',
+            '',
+            '',
+            '8A6F-2C1D-94B7',
+          ].join('\n'),
+        }),
+        final: true,
+      },
+      providerSwitchTarget: 'Yapeal',
+    });
+    show(value);
+    fireEvent.click(primary());
+    // Without street and number the address line is left out; postal code, city and country stay.
+    expect(screen.queryByTestId('wallet-buy-address')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-zip')).toHaveTextContent('6300');
+    expect(screen.getByTestId('wallet-buy-country')).toHaveTextContent('Switzerland');
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    expect(screen.getByTestId('wallet-buy-iban')).not.toHaveTextContent('LI00 0000');
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    expect(screen.getByTestId('qr-code').getAttribute('data-value')).not.toContain('LI0000000000000000000');
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    expect(value.switchProvider).toHaveBeenCalledWith('Yapeal');
+  });
+
+  it('runs without a page around it', () => {
+    mockPageStep = undefined;
+    show(quote());
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
+  });
+
+  it('shows an IBAN the formatter does not take as it came', () => {
+    show(quote({ state: { kind: 'quote', buy: buy({ iban: 'XX12 345' }), final: true } }));
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('XX12 345');
+    expect(screen.getByTestId('wallet-buy-iban').querySelectorAll('.wtk-iban-group')).toHaveLength(2);
+  });
+
+  it('names an asset without a description by its symbol in the confirmation', async () => {
+    show(quote({ state: { kind: 'quote', buy: buy({ asset: { ...BTC, description: '' } }), final: true } }));
+    fireEvent.click(primary());
+    await transferred();
+    expect(screen.getByTestId('wallet-buy-done')).toHaveTextContent('the BTC come into this wallet');
+  });
+
+  it('resets the title bar and Back of the page when it leaves', () => {
+    const { unmount } = show(quote());
+    unmount();
+    expect(mockReport).toHaveBeenLastCalledWith(undefined);
+    expect(mockSetBack).toHaveBeenLastCalledWith(undefined);
+  });
+});
