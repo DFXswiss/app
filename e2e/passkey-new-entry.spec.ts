@@ -74,6 +74,56 @@ for (const phone of [false, true]) {
   });
 }
 
+// The offline view of a kept wallet (a restore found wallet-api unreachable): the question with its own heading. The copy
+// is set through the non-production hook of passkey-offline.ts, without driving a reload while wallet-api is down; the
+// restore itself is tested in e2e-stack/specs/passkey-offline.spec.ts.
+const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
+
+for (const phone of [false, true]) {
+  const suffix = phone ? '-phone' : '';
+
+  test(`asks about a kept wallet of this device before a new one${phone ? ' on a phone' : ''}`, async ({ page }) => {
+    if (phone) await page.setViewportSize(PHONE);
+    await openDesk(page, 'unlocked');
+    await goToNewEntry(page);
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+    await page.evaluate((display) => {
+      const hook = (window as unknown as { __dfxShowWalletDisplay?: (next: unknown) => void }).__dfxShowWalletDisplay;
+      if (!hook) throw new Error('the display hook is missing');
+      hook({ entry: 'kept-entry', end: 1_765_000_000_000, display });
+    }, DISPLAY);
+
+    await expect(page.getByRole('heading', { name: 'There is already a wallet on this device' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open my wallet' })).toBeVisible();
+    await repaintVisibleStage(page.getByTestId('passkey-flow'));
+    await expect(page).toHaveScreenshot(`passkey-new-entry-kept${suffix}.png`, { fullPage: !phone });
+  });
+
+  // A confirmed payment that is still being sent holds the desk's slot (reserveDeskSend). The desk's handbook send
+  // callback does not reserve it, so the shot reserves it through the non-production session hook, as sendPayment does.
+  test(`refuses to sign out while a payment is still being sent${phone ? ' on a phone' : ''}`, async ({ page }) => {
+    if (phone) await page.setViewportSize(PHONE);
+    await registerUnlockedDesk(page);
+    await page.evaluate(() => {
+      const hooks = window as unknown as {
+        __dfxGetOpenPasskey?: () => unknown;
+        __dfxReserveDeskSend?: (session: unknown, operation: Promise<unknown>, progress: unknown) => boolean;
+      };
+      const open = hooks.__dfxGetOpenPasskey?.();
+      if (!open || !hooks.__dfxReserveDeskSend?.(open, new Promise(() => undefined), undefined)) {
+        throw new Error('the payment could not be reserved');
+      }
+    });
+
+    await goToNewEntry(page);
+    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await page.getByRole('button', { name: 'Sign out and create a new wallet' }).click();
+    await expect(page.getByText(/A payment of this wallet is still being sent/)).toBeVisible();
+    await repaintVisibleStage(page.getByTestId('passkey-flow'));
+    await expect(page).toHaveScreenshot(`passkey-new-entry-payment-running${suffix}.png`, { fullPage: !phone });
+  });
+}
+
 // The confirmed path: the open wallet is signed out like Sign out of its settings, then the welcome step shows.
 test('signs the open wallet out only after the confirmation and shows the welcome step', async ({ page }) => {
   await registerUnlockedDesk(page);
