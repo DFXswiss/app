@@ -349,8 +349,9 @@ test.describe('the bounded common connect path', () => {
   const address = '11111111111111111111111111111112';
 
   test.beforeEach(async ({ page }) => {
-    // A Phantom that connects at once and never answers the signature request.
+    // The first signature can arrive late. Subsequent requests stay open.
     await page.addInitScript((key) => {
+      let requests = 0;
       (window as unknown as { phantom: unknown }).phantom = {
         solana: {
           isPhantom: true,
@@ -364,7 +365,12 @@ test.describe('the bounded common connect path', () => {
             (this as { isConnected: boolean }).isConnected = true;
             return Promise.resolve({ publicKey });
           },
-          signMessage: () => new Promise(() => undefined),
+          signMessage: () =>
+            new Promise((resolve) => {
+              document.documentElement.dataset.phantomRequests = String(++requests);
+              if (requests === 1)
+                window.addEventListener('release-first-signature', () => resolve(new Uint8Array(64)), { once: true });
+            }),
           disconnect: () => Promise.resolve(),
           on: () => undefined,
           off: () => undefined,
@@ -390,8 +396,17 @@ test.describe('the bounded common connect path', () => {
     await expect(page.getByText(/Check your wallet and try again/)).toHaveCount(0);
     expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
     expect(await userOf(address)).toBeUndefined();
-    await page.getByRole('button', { name: 'Back', exact: true }).click();
-    await expect(page.locator('[data-dfx-tile="phantom-sol"]')).toBeVisible({ timeout: 20000 });
+    await page
+      .getByRole('button', { name: 'Back', exact: true })
+      .filter({ hasText: /^Back$/ })
+      .click();
+    await page.locator('[data-dfx-tile="phantom-sol"]').click();
+    await expect(page.locator('html')).toHaveAttribute('data-phantom-requests', '2', { timeout: 20000 });
+    await page.evaluate(() => window.dispatchEvent(new Event('release-first-signature')));
+    await page.clock.runFor(200);
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
+    expect(await userOf(address)).toBeUndefined();
   });
 
   test('Cancel under the signing hint of another wallet goes back and signs nothing in', async ({ page }) => {

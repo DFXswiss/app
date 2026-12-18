@@ -2488,7 +2488,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   app rejects with exactly those shapes, codes and messages, including the `Already processing … Please wait.` text,
   or answers an unknown chain with 4902 before the add-chain request, that a transaction reaches a chain, a signature
   or transaction cancel in the Solana and Tron wallets, or the swap screen; WalletConnect has its own suite
-  (`e2e-stack/specs/wallet-connect.spec.ts`, next entry).
+  (`e2e-stack/specs/wallet-connect.spec.ts`).
 - **Browser wallet login uses simulated extensions and advances the browser clock.**
   `e2e-stack/specs/wallet-login.spec.ts` supplies EIP-6963 providers for MetaMask and Rabby and injects a Phantom
   provider for Solana. The timeout cases advance the browser clock by 121 seconds past a 120-second deadline.
