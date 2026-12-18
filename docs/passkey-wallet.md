@@ -4,11 +4,6 @@
 
 Wähle in der Login-Karte von DFX **Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
 
-Mit dem Schalter `walletSourceLinks` (sein Wert je Umgebung steht in `src/config/features/`) zeigt die Anmeldekarte
-von `/wallet` unter **Log in with your passkey** zwei Links auf den öffentlichen Quellcode: **Source code of the wallet
-app** (github.com/DFXswiss/app) und **Source code of the wallet API** (github.com/DFXswiss/wallet-api). Du findest sie
-also, ohne eine Wallet zu haben. Beide öffnen github.com in einem neuen Tab, eine andere Seite, nicht die App von DFX.
-
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in
 einem neuen Tab, in einem geschlossenen und wieder geöffneten Tab oder Browser (auch mit wiederhergestellten Tabs), beim
@@ -1160,9 +1155,34 @@ neuen Tab; ohne den Schalter sind **Security** und **Help** offen und es gibt ke
 sich nur, wenn sie einen Eintrag hat, etwa **Change password** einer Passwort-Wallet, **Imported wallets**, **DFX
 Ultra** oder **Hardware wallets**.
 
-Mit dem Schalter `walletSourceLinks` (Werte je Umgebung in `src/config/features/`) folgt auf **Support** (ohne
-`walletSettingsGroups` auf **Display**) die offene Gruppe **Open source** mit zwei Zeilen: **Source code of the wallet
-app** und **Source code of the wallet API**. Jede nennt ihr Ziel auf github.com und öffnet es in einem neuen Tab.
+Unter **Help** lädt **Reload data** Guthaben und Verlauf neu. Mit **Check passkey status** siehst du, wie viele
+Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung.
+
+**Sign out** ist eine eigene Kachel ganz unten in den Einstellungen, außerhalb jeder Gruppe, und sperrt die Wallet.
+
+Unter **Export** liegt alles, was die Daten deiner Wallet nach außen bringt: **Export recovery phrase**, **Open your
+wallet outside DFX** und, wenn die Wallet den Geschäftsverlauf zeigt, die beiden CSV-Exporte für CoinTracking.
+
+Öffne **Export** und wähle **Export recovery phrase**. Lies alle sechs Hinweise und bestätige jeden einzeln.
+Über **Show recovery phrase** bestätigst du anschließend mit deinem Passkey. Die App zeigt dir die zwölf Wörter
+in ihrer Reihenfolge. Schreibe sie auf Papier, bewahre sie sicher auf und schließe die Ansicht mit **Done**.
+Wer die Wörter kennt, kann über das Guthaben verfügen.
+
+![Sicherheitshinweise vor der Anzeige der Wiederherstellungswörter](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-recovery-warnings-chromium-linux.png)
+
+![Sicherheitshinweise und Bestätigungsfelder auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-words-warnings-chromium-linux.png)
+
+Ebenfalls unter **Export** liegt **Open your wallet outside DFX**: die Angaben, mit denen du dieselbe Wallet in einer
+Standard-Wallet oder nur zum Ansehen öffnest. Ohne diesen Eintrag (Schalter `walletExit` aus) enthält **Export** nur
+die Wiederherstellungsphrase und gegebenenfalls die CSV-Exporte.
+
+Die **Danger zone** ist die letzte Gruppe und bei jedem Öffnen der Einstellungen geschlossen: zu sehen ist nur ihre
+Überschrift. Tippe darauf, um sie zu öffnen. Dort kannst du den Passkey mit **Block passkey** dauerhaft sperren. Lies den Hinweis, bestätige
+das Kontrollkästchen und wähle **Block**. Dafür bestätigst du ein letztes Mal mit deinem Passkey. Danach steht
+wieder die Passkey-Anmeldung mit **The passkey wallet was revoked.**
+Erscheint eine Fehlermeldung, bleibt sie zusammen mit den Aktionen im Dialog sichtbar.
+
+![Sperrdialog mit bestätigtem Kontrollkästchen und Fehlermeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-revoke-active-chromium-linux.png)
 
 ### Passkey-Bestätigung einer Lightning-Zahlung
 

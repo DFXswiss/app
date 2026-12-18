@@ -208,7 +208,6 @@ describe('exactFeatureFlags', () => {
       walletOnchainIcon: false,
       walletSettingsGroups: true,
       rootLoginRedirect: false,
-      realUnitStaffRoleAccess: false,
       walletSpark: false,
     };
 
@@ -257,11 +256,9 @@ describe('checkedFeatureFlags', () => {
       walletOnchainIcon: true,
       walletSettingsGroups: false,
       rootLoginRedirect: true,
-      realUnitStaffRoleAccess: true,
       walletLoginResilience: true,
       walletLoginMetrics: false,
       walletNewEntry: true,
-      walletSourceLinks: false,
       walletSpark: true,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -305,11 +302,9 @@ describe('checkedFeatureFlags', () => {
       walletOnchainIcon: true,
       walletSettingsGroups: false,
       rootLoginRedirect: true,
-      realUnitStaffRoleAccess: true,
       walletLoginResilience: true,
       walletLoginMetrics: false,
       walletNewEntry: true,
-      walletSourceLinks: false,
       walletSpark: true,
     });
     expect(flags).not.toBe(config);

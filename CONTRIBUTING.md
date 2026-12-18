@@ -285,17 +285,14 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-five runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+four runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
 outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
 gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them; and
 `window.__dfxWalletPasskeyOnOpenOff` (`passkeyOnOpen` in `src/components/home/wallet/passkey-opening.ts`) switches
-`walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off;
-and `window.__dfxRealUnitStaffRoleAccessOff` (`realUnitStaffRoleAccessOn` in `src/config/realunit-dashboard-roles.ts`)
-switches `realUnitStaffRoleAccess` off under the same condition, so a full-stack case runs the RealUnit role as a build
-with the switch off has it.
+`walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off.
 `window.__dfxHandbookSpark` (see `walletSpark` below) shows a given Spark session and switches nothing.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
@@ -428,20 +425,8 @@ with the switch off has it.
   download with HTTP 503 `TRANSACTIONS_PAUSED`, whose message the panel shows (`e2e-stack/specs/realunit.spec.ts`
   pauses the process on purpose). The handbook and the visual gate switch the panel off with
   `window.__dfxHandbookCustomerExportOff`.
-- `realUnitStaffRoleAccess`: when it is off, the RealUnit dashboard admits DFX internal staff only: the RealUnit role
-  is sent away from every `/realunit` route, has no RealUnit menu entry and no section tabs, and the staff sign-in
-  sends it to the root (`/`), which follows `rootLoginRedirect`. When it is on, the RealUnit role is one of the dashboard roles
-  (`realunitDashboardRoles()` in `src/config/realunit-dashboard-roles.ts`, the one accessor every guard, menu entry,
-  tab and the staff sign-in read), but in either position the payment confirmation of a quote and the manual prize of
-  a relation stay with Admin and Compliance (`REALUNIT_PRIVILEGED_ROLES`). The API has its own service switch of the
-  same name, which admits the RealUnit role on its staff routes except confirm-payment, manual-prize and payout retry.
-  `src/__tests__/realunit-dashboard-roles.test.ts` (also the runtime override
-  `window.__dfxRealUnitStaffRoleAccessOff`), `support-staff-guard.test.tsx`, `realunit-section-nav.test.tsx`,
-  `navigation.test.tsx` and `hardware-key-screen.test.tsx` test both positions. `e2e-stack/specs/realunit.spec.ts`
-  and `e2e-stack/specs/hardware-key.spec.ts` run the position on as `test.json` holds it and switch the app off with
-  that override for the cases of the position off (routes, menu entry, detail screens and the staff sign-in); the API
-  of the harness keeps its own switch on in both, so its refusal of the RealUnit role with that switch off is covered
-  by the API's tests, not here.
+- The RealUnit staff dashboard has no switch, role list or prerequisite of its own in this app: the API decides (see
+  [RealUnit staff access comes from the API](#realunit-staff-access-comes-from-the-api)).
 - `walletLoginResilience`: when it is on, the MetaMask tile of the login opens the browser wallet screen of
   `src/components/home/wallet/connect-injected.tsx`: the injected wallets are found by EIP-6963 (else
   `window.ethereum.providers`, else `window.ethereum`), several of them are chosen explicitly, the chosen one is kept in
@@ -762,13 +747,6 @@ with the switch off has it.
   of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
   it is off, the rows show as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
-- `walletSourceLinks` (the public source code of the passkey wallet): when it is on, the login card of `/wallet` shows
-  the links "Source code of the wallet app" (https://github.com/DFXswiss/app) and "Source code of the wallet API"
-  (https://github.com/DFXswiss/wallet-api) below its heading (`passkey-source-links.tsx`), so a visitor finds them
-  without a wallet, and the settings of an open wallet show the same two links in a group Open source below Support;
-  each opens on github.com in a new tab, another site, since the wallet links nothing of the main app. When it is off,
-  neither shows. It has no route, menu entry or backend request of its own; `src/__tests__/connect-passkey.test.tsx`
-  and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions.
 - `walletSpark` (Spark and Lightning in the passkey wallet: the device session, the Lightning balance and receiving): it
   takes effect only while `GET /v1/wallet/config` of wallet-api has the spark family on as well. When the switch is
   off, or the family is off, the wallet offers no Spark family (no Lightning choice on
@@ -960,9 +938,9 @@ tests the script. A38 does not apply to the release pull requests (`.github/pr-g
 `staging` (today none) and the required check `Release source branch` on `staging` and `main` (today `main` requires
 no check), both without force pushes. Until then, nothing but this rule keeps other heads out of `staging` and
 `main`. A second open point for an admin, of the [Test and review protocol](#test-and-review-protocol): the required
-checks of `main` `release gate` (a commit status, never skipped, source GitHub Actions), `Lint and Markdown format`
-and `Build and test`, a ruleset "Require workflows to pass" with the release gate of the default branch, and
-the repository variable `A38_RELEASE_RECORDERS`.
+checks of `main` `release gate` (a commit status, never skipped, source GitHub Actions, beside `Release source
+branch`), `Lint and Markdown format` and `Build and test`, and the repository variable `A38_RELEASE_RECORDERS`; no
+ruleset "Require workflows to pass" with the release gate, whose run ends green while the gate is pending.
 
 ### Production rollout
 
@@ -1342,8 +1320,8 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   branch), its job `evaluate` runs without a pull request number from `resolve`, its `pull_request` is not filtered to
   `main`, it has a workflow-level concurrency group, `evaluate` has another group than one per pull request number (and
   one of its own for a run without a number) or `cancel-in-progress: true`, its permissions are not exactly
-  `permissions: {}`, on `resolve` `pull-requests: read` and on `evaluate` `actions: write` (only to cancel its own
-  pending run), `contents`, `issues` and `pull-requests` read and `statuses: write`, it takes its recorders from
+  `permissions: {}`, on `resolve` `pull-requests: read` and on `evaluate` `contents`, `issues` and `pull-requests`
+  read and `statuses: write` (no right on runs, `actions`), it takes its recorders from
   anything but the repository variable `A38_RELEASE_RECORDERS`, it does not read its run number, it is not named
   `release gate` or a name of it or of its jobs or statuses holds the protocol's code name, it does not set exactly the
   status `release gate`, or it does not require, and run again on the completion of, every heavy suite but
@@ -2413,6 +2391,38 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
   field parses back to the same value. A field shared by several screens is tested on each (#1692,
   #1697).
 
+### RealUnit staff access comes from the API
+
+Who opens the RealUnit staff dashboard (`/realunit`), which section tabs and menu entry a session sees, where the staff
+sign-in lands and who confirms a payment or awards a manual prize is decided by the API alone. The API returns it in
+the capabilities of every `GET /v2/user` answer (DFXswiss/backend `src/shared/auth/realunit-staff-capabilities.ts`,
+computed with the same predicates as the guards of its routes, including its switches `realUnitStaffDashboard` and
+`realUnitStaffRoleAccess` and the staff KYC clearance): `realUnitStaffDashboard` and `realUnitQuotes`
+(`{ available, missingPrerequisite? }`), `canConfirmRealUnitPayment` and `canGrantRealUnitManualPrize`. This app keeps
+no role list, switch or prerequisite of its own for it.
+
+- `src/util/realunit-capability.util.ts` reads the four fields; a missing or malformed value (an older API) grants
+  nothing. `src/hooks/realunit-access.hook.ts` adds the state of the load: `loading` until the user of this very
+  session has answered (`isSettled` of `SessionUserProvider`, so no answer of an earlier session decides), `loggedOut`,
+  `ready`; a failed load is `ready` with nothing granted.
+- Every `/realunit` route renders through `RealunitAccessGate` in its layout `RealunitWorkspace`
+  (`src/components/realunit/workspace.tsx`, area `dashboard`, or `quotes` for the pending transactions under
+  `/realunit/quotes`): a spinner while loading, the screen once granted, `/staff-kyc-required` when only the staff
+  KYC clearance is missing (`missingPrerequisite: StaffKyc`), else the root (`/`) without remembering the page. The
+  menu entry shows a granted dashboard and one held back only by that clearance; the tabs, the payment confirmation
+  and the manual prize show only what is granted. The staff sign-in (`/hardware-key`) keeps the staff areas of the DFX
+  roles (`STAFF_HOME`) and lands on `/realunit` only when the proven session's capabilities say so.
+- The API's routes stay the authority: a screen shown by mistake still meets the route's 403. Since the app renders
+  what the API grants, a session the API admits on these routes (also SuperAdmin) sees the dashboard.
+- Rollout: the API with the capabilities goes first; an app with this rule in front of an older API shows the
+  dashboard to nobody until the API is updated.
+- Tests: `src/__tests__/realunit-access.test.tsx` (reader, hook and gate: loading, missing, stale, denied, prerequisite,
+  granted), `session-user.context.test.tsx` (`isSettled`), `realunit-section-nav.test.tsx`, `navigation.test.tsx`,
+  `hardware-key-screen.test.tsx`, `realunit-quote-detail.screen.test.tsx` and
+  `realunit-referral-detail.screen.test.tsx`. The full-stack cases in `e2e-stack/specs/realunit.spec.ts` and
+  `e2e-stack/specs/hardware-key.spec.ts` run on the real answers of the e2e API, which grants the RealUnit role its
+  areas; what that leaves unproven is listed in `docs/test-architecture.md`.
+
 ## Testing
 
 ### Real tests
@@ -2619,22 +2629,24 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   - `release gate`, the required status: `success` only when every item is `success` (the same conditions as
     before), `failure` naming the failed items when one is `failure`, `pending` naming the items it waits for
     otherwise, and `error` when a run stops on an error while it judges.
-  - `Release gate (main)`, the status the gate set before `release gate`: until an admin requires `release gate`
-    instead, `main` still requires the old status, and a `success` of it on the judged head would let the merge
-    through whatever the gate judges now. So when the judged head carries it with any state but `error`, the gate sets
-    it once to `error` "replaced by release gate"; the head then stays unmergeable until the admin switches to
-    `release gate`.
+  - `Release gate (main)`, the status the gate set before `release gate`: no setting may require it any more, but a
+    `success` of it left on the judged head could still read as a pass. So only when the judged head carries it as
+    `success` the gate sets it once to `error` "replaced by release gate"; any other state of it stays as it is, so a
+    pending or failed legacy status is never turned red.
 
   Every description is fixed text or built from checked numbers, file names and GitHub's own conclusion words, cut to
   the 140 characters GitHub keeps, and a status is posted only when its state, that text or its own link (the run that
   decides a heavy suite; a link to the gate's own run changes with every run and is not compared) differs from the
   newest status of its context on the commit, so the sweep never re-posts the same verdict (GitHub keeps at most 1000
-  statuses per commit) and a heavy suite's status never keeps the link of a run that no longer decides it. On a `pull_request` event the job never ends green without a passing judgement: it fails when
-  the gate fails, when the head moved since the event, and when the pull request is closed, not into `main` or no
-  release pull request by a case-sensitive comparison; while the gate is pending it cancels its own run, so that run
-  shows `cancelled`, never `success` (and fails if the cancellation does not take effect within 300 s, or if judging
-  took more than 60 s, so that judging and the wait fit into the 7 minutes of `evaluate`, which with the 2 of
-  `resolve` keep the run within 9 minutes). A person re-runs it once every item is in. It judges
+  statuses per commit) and a heavy suite's status never keeps the link of a run that no longer decides it. The verdict
+  is the status `release gate` alone, never the result of a run of the workflow: a green run says only that it judged
+  without a failure or an error. While the gate is pending a run publishes the pending statuses (the overall one and
+  one per item) and ends normally, on every event: it does not cancel itself, wait or fail, so a pending gate shows no
+  red check on the release pull request, and the pending required status keeps the merge out. The job has no right
+  on runs (`actions`). On a `pull_request` event the run fails when the gate fails, when the head moved since the
+  event, and when the pull request is closed, not into `main` or no release pull request by a case-sensitive
+  comparison; a run that stops on an error sets `error` and fails, on every event. The 7 minutes of `evaluate` with
+  the 2 of `resolve` keep the run within 9 minutes. It judges
   again when the release pull request gets a new head, when a comment that holds a record, or held one before an edit,
   is posted, edited or deleted, when a heavy suite started by hand on `staging` completes (its pull request, or else the
   open release pull request found through the API), every 15 minutes in a sweep that catches every other change, and by
@@ -2653,40 +2665,33 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
 - **Forged statuses.** Any account that can push a branch to this repository can add a workflow on that branch (with a
   `pull_request` or `push` trigger) that posts the status `release gate` as `success` with the token of GitHub
   Actions, so with the same source as the gate. `scripts/checks/ci-start-rule.test.mjs` fails every workflow but the
-  gate and the pinned `dfx pr guard` that can write commit statuses, but it sees only the files of the branch it runs on. Against a forged status the
-  admin settings below require, besides the status with the source GitHub Actions, a ruleset "Require workflows to pass"
-  pinned to `.github/workflows/release-gate-main.yml` on the default branch: on every `pull_request` event of the release
-  pull request into `main` (release pull requests keep their checks without Review 1) that run judges from the reviewed
-  file, and its job fails, or cancels itself while the gate is pending, so it never ends `success` while stage 3 does
-  not hold, and the verdict is carried by that run, not by a status anyone could post. Where that ruleset is not available, the gate does not hold against a forged status. One gap stays: on a
-  pull request into `main` that is no release pull request the gate's jobs are skipped (the CI start rule allows no
-  runner there before Review 1), and a required workflow whose jobs are all skipped counts as passed, so such a pull
-  request with a forged status is held only by the rule that only a person merges into `main`. `Release source branch`
-  does not close it either: its job runs only for the release pull requests and is skipped, so counts as passed, on
-  every other pull request into `main` (see [Branches and environments](#branches-and-environments)). Closing it needs the
-  owner's narrow exception named under [Branches and environments](#branches-and-environments): a fail-closed run of
-  seconds for every pull request into `main`. The one exception is a branch of this repository named like `staging` in
-  another case (`Staging`): GitHub's job conditions compare case-insensitively, so the gate's jobs run for its pull
-  request into `main`, and the job `evaluate`, which compares case-sensitively, fails that run instead of ending green.
-  A second gap: the required run judges at its `pull_request` event (and
-  fails when the head moved since). A change after that run passed - a `fail` record, an edited record of a recorder,
-  a deleted record - turns the head red only through the status, which is forgeable as above; the gate starts no
-  workflow and so does not re-run the required run. Before merging, the person who merges re-runs the required run of
-  the head, or checks its records and status.
+  gate and the pinned `dfx pr guard` that can write commit statuses, but it sees only the files of the branch it runs on.
+  A run of the gate is no defence against a forged status: it ends green while the gate is pending, so a ruleset
+  "Require workflows to pass" with `.github/workflows/release-gate-main.yml` would pass a pending head and never
+  carries the verdict, and nothing may rely on the success of a run of the gate for a release. Against a forged status
+  only the rule that only a person merges into `main` holds: before merging, that person opens the link of the
+  `release gate` status on the head, checks that it is a run of `.github/workflows/release-gate-main.yml` in this
+  repository, and judges the head's item statuses, heavy runs and records themselves. `Release source branch` does not
+  close the gap either: its job runs only for the release pull requests and is skipped, so counts as passed, on every
+  other pull request into `main` (see [Branches and environments](#branches-and-environments)). A branch of this
+  repository named like `staging` in another case (`Staging`) runs the gate's jobs (GitHub's job conditions compare
+  case-insensitively), and the job `evaluate`, which compares case-sensitively, fails that run and sets no status.
 - **Admin settings of `main`** (an admin of the repository sets them; the A38 standard lists them per repository):
-  the required checks `release gate` (source GitHub Actions; it replaces `Release gate (main)`), `Lint and Markdown
-format` and `Build and test`;
-  a ruleset "Require workflows to pass" with `.github/workflows/release-gate-main.yml` of the default branch; a pull
+  the required checks `release gate` (the commit status, source GitHub Actions; it replaces `Release gate (main)`, which
+  no setting requires any more), `Release source branch`, `Lint and Markdown format` and `Build and test`; a pull
   request before every merge, without bypass and without force pushes; and the repository variable
-  `A38_RELEASE_RECORDERS` with the people who may record a release review or a Cloudflare security review. The
-  release automation opens the release pull request with `GITHUB_TOKEN`, and neither that nor a push made with
-  `GITHUB_TOKEN` starts a workflow: the first head of a release pull request, and every head the automation pushes, has
-  no `pull_request` run of the gate, neither its own nor the one the ruleset requires, and so nothing to re-run. A
-  person therefore first closes and reopens the release pull request (or pushes a new commit to `staging` as a
-  person), which starts that run: a workflow that a ruleset requires runs only on `opened`, `synchronize` and
-  `reopened`, so an edit of the title or the text does not start it. After the heavy runs and the records of the head
-  are in, the person re-runs that run (while an item is pending the run cancels itself and shows `cancelled`). The
-  statuses themselves follow by the other triggers above (comments, heavy runs, the sweep).
+  `A38_RELEASE_RECORDERS` with the people who may record a release review or a Cloudflare security review. No ruleset
+  "Require workflows to pass" with the gate's workflow and no required check named after a job of it: a run of the gate
+  ends green while the gate is pending, so it carries no verdict.
+  **Prerequisite before rollout:** as reported for #2213 (the branch protection itself can only be read by an admin),
+  `main` requires only `Release source branch` today. Before this pending behaviour
+  reaches `main`'s releases, an admin requires the status `release gate` with the source GitHub Actions on `main`
+  beside `Release source branch` (and removes a ruleset "Require workflows to pass" with the gate's workflow, where one
+  exists). Until then nothing technical holds a pending or failed head, and the person who merges checks the status
+  `release gate` of the head and its items themselves; no one relies on a green run of the gate. The release
+  automation opens the release pull request with `GITHUB_TOKEN`, and neither that nor a push made with `GITHUB_TOKEN`
+  starts a workflow, so the first head of a release pull request has no `pull_request` run of the gate; its statuses
+  follow by the other triggers above (comments, heavy runs, the sweep every 15 minutes, and by hand).
 - **Limits.** CodeQL and the review bot end green even with findings: `codeql.yml` uploads its alerts to code
   scanning and does not fail on them, and `pr-review-bot.yml` runs its checks with `continue-on-error` and only posts
   them as a comment. A green run of either shows that it ran on the head, not that the head is clean, and the gate
@@ -3439,6 +3444,67 @@ grant; a test pins the list, so the addition shows in the diff. Baselines of a
 gate spec come from the update workflow, never from your machine. Whether every
 changed screen and every visual variant has a baseline is still checked in
 review: the check sees files, not screens.
+
+## Terminology: no bare "Partner"
+
+Owner requirement, effective immediately: the bare term "Partner" is prohibited, because it is too unspecific. Every
+new or changed term uses a precise, clearly defined name instead, in code (identifiers, types, files, test names), in
+documents, comments and pull request texts, and in UI texts and their translations. A reviewer treats a new or changed
+bare "Partner" as a defect.
+
+The two defined terms:
+
+- **VipPartner** is the privileged role of the onboarding-fee dashboard (`/partner/onboarding-fee`: the customer list,
+  the customer details, the commission, and assigning and removing an onboarding fee). The API issues it as the role
+  value `VipPartner`; the app names it `VIP_PARTNER_ROLE` in `src/util/vip-partner-role.util.ts`, because `UserRole`
+  of `@dfx.swiss/react` has no member for it yet. It is a role of its own, distinct from `VIP` and from the legacy role
+  `Partner`.
+- **WalletPartner** is a non-custodial wallet that collaborates with DFX (for example one that opens the app with its
+  `wallet` parameter, embeds it, or hands its customer over through a redirect).
+
+Do not conflate the two. A WalletPartner never gets the VipPartner dashboard or its operations, and no wallet
+integration, embedding or `wallet` parameter is ever a reason to show, open or request the dashboard. Access to the
+dashboard stays the API's decision, read from its capabilities (`canManagePartnerOnboardingFee`,
+`canViewPartnerCustomerOverview`); the app grants nothing by role. A role check in the app may only narrow what is shown
+(for example, customer names only for exactly `VipPartner`), never open a page or an operation.
+
+### Compatibility constraints
+
+Names that other systems or released clients read stay as they are until a pull request of their own, agreed with
+their owners, renames them; an unrelated bulk rename of an API contract is not allowed. A pull request that touches
+one of them keeps the name, uses a precise term around it, and says in its text that the name is legacy:
+
+- the API routes `partner/customers`, `partner/customer`, `partner/commission` and `partner/onboardingFee`, the
+  capabilities `canManagePartnerOnboardingFee`, `partnerOnboardingFeeAttributesToCaller` and
+  `canViewPartnerCustomerOverview`, and the role value `Partner` (`UserRole.PARTNER`) the API still issues;
+- the route `/partner/onboarding-fee`, which `LOGIN_RETURN_PATHS`, the navigation, the sitemap, bookmarks and the
+  sign-in return of the passkey wallet use;
+- the translation namespace `screens/partner`, whose keys the catalogs share;
+- existing files, types and functions such as `src/components/partner/`, `PartnerCustomer`,
+  `partner-onboarding-fee.screen.tsx` and `usePartnerOnboardingFeeGuard`, the handbook groups `partner-*` and their
+  baselines, and the line `Customers and partners notice` of the pull request template, which open pull requests
+  answer.
+
+### Legacy uses to replace when they are next changed
+
+The audit of 2026-12-17 found the bare term in about 30 source files under `src/`, in the end-to-end and full-stack
+specs and in their documents. Besides the names above it means different things there, which a change replaces with
+the precise term:
+
+- the dashboard's caller (the role value `Partner` in synthetic sessions and in the full-stack specs, "Partner-like
+  caller" in tests): VipPartner where the dashboard role is meant;
+- the site or wallet that embeds the app, passes `redirect-uri` or hides the receiving address (comments in
+  `buy-info.screen.tsx`, `sell-info.screen.tsx`, `login-redirect.ts`, `link.screen.tsx`, `store.hook.ts`,
+  `app-handling.context.tsx`, `receiving-address.tsx`, `installable-app.ts`, `connect-mail.tsx`,
+  `account-merge.screen.tsx`): WalletPartner where it is a non-custodial wallet, otherwise a precise term such as
+  "embedding site" or "integrator";
+- the KYC provider of the redirect in `kyc.screen.tsx`: "KYC provider".
+
+That makes three meanings, which is why the bare term is not allowed.
+
+The legal entity names "General partnership (OHG)", "Limited partnership (KG)" and "Organization with partners" of the
+KYC forms and the support issue type `PartnershipRequest` are other words with a fixed legal or API meaning; this rule
+does not touch them.
 
 ## Translations
 
