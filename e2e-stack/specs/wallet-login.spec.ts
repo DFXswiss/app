@@ -3,7 +3,8 @@
  * screen (connect-injected.tsx) and of the bounded common connect path (connect-base.tsx) a visitor uses: the choice
  * between several wallets that announce themselves by EIP-6963, Try again after a pending request, Change wallet,
  * Cancel on a waiting screen, the wallet chosen again after a reload (and none while two wallets share the session's
- * address), and Cancel under the signing hint of another wallet.
+ * address), Cancel under the signing hint of another wallet, and the text of a signature or a network change that
+ * ran out of time, with Try again after it (#2225).
  *
  * The browser drives the real frontend through the real front-api, API and database; the injected wallets stand in for
  * the wallet extensions, external providers (fixtures/injected-wallet.ts).
@@ -158,6 +159,93 @@ test.describe('browser wallet login', () => {
     expect(sent).toEqual([]);
     expect(await userOf(rabby.address)).toBeUndefined();
     expect(normPath(new URL(page.url()).pathname)).toBe('/login');
+  });
+});
+
+// #2225: a deadline that runs out names the request still open in the wallet. The signature and the network change
+// keep the wallet open with that request, so the text asks to confirm or reject it, never to unlock the wallet; Try
+// again then signs in. The browser clock runs past the deadline of the phase (DEFAULT_WALLET_LOGIN_DEADLINES, 120 s
+// each); the API's clock stays where it is.
+test.describe('a wallet that does not answer in time', () => {
+  test('a signature left open shows the signature text, and Try again signs in', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const rabby = testWallet(69);
+    let answersSignature = false;
+    const answers = walletAnswers(rabby, {
+      connected: () => true,
+      requestAccounts: () => ({ result: [rabby.address] }),
+    });
+    const calls = await injectAnnouncedWallets(page, [
+      {
+        uuid: 'rb',
+        name: 'Rabby Wallet',
+        rdns: 'io.rabby',
+        answer: (method, params) =>
+          method === 'personal_sign' && !answersSignature ? neverAnswered() : answers(method, params),
+      },
+    ]);
+    const sent = recordAuthAndErrorReports(page);
+    await page.clock.install();
+
+    await openBrowserWallet(page);
+    await expect(page.getByText('Please sign the message in Rabby Wallet.')).toBeVisible({ timeout: 20000 });
+    await page.clock.fastForward(121_000);
+
+    await expect(
+      page.getByText(
+        'Rabby Wallet did not answer in time. Open Rabby Wallet and confirm or reject the signature request, then try again.',
+      ),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(/check that it is unlocked/)).toHaveCount(0);
+    expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
+    expect(await userOf(rabby.address)).toBeUndefined();
+
+    answersSignature = true;
+    await page.getByRole('button', { name: 'Try again' }).click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [rabby.address]);
+    expect(calls.rb.filter((method) => method === 'personal_sign')).toHaveLength(2);
+  });
+
+  test('a network change left open shows the network text, and Try again signs in', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const rabby = testWallet(70);
+    let chainId = '0x89';
+    let answersSwitch = false;
+    const calls = await injectAnnouncedWallets(page, [
+      signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby, {
+        eth_chainId: () => ({ result: chainId }),
+        wallet_switchEthereumChain: () => {
+          if (!answersSwitch) return neverAnswered();
+          chainId = '0x1';
+          return { result: null };
+        },
+      }),
+    ]);
+    await page.clock.install();
+
+    await openBrowserWallet(page);
+    await expect.poll(() => calls.rb.includes('wallet_switchEthereumChain'), { timeout: 20000 }).toBe(true);
+    await expect(page.getByText(/Please confirm the switch to .+ in Rabby Wallet\./)).toBeVisible({ timeout: 20000 });
+    await page.clock.fastForward(121_000);
+
+    await expect(
+      page.getByText(
+        'Rabby Wallet did not answer in time. Open Rabby Wallet and confirm or reject the network change, then try again.',
+      ),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(/check that it is unlocked/)).toHaveCount(0);
+    expect(calls.rb).not.toContain('personal_sign');
+    expect(await userOf(rabby.address)).toBeUndefined();
+
+    answersSwitch = true;
+    await page.getByRole('button', { name: 'Try again' }).click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [rabby.address]);
   });
 });
 
