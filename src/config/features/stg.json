@@ -41,5 +41,6 @@
   "walletLoginResilience": false,
   "walletLoginMetrics": false,
   "walletNewEntry": false,
+  "walletSourceLinks": false,
   "walletLoginCreate": false
 }
