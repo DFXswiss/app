@@ -142,19 +142,6 @@ function styledInput(page: Page, fieldLabel: string): Locator {
     .first();
 }
 
-/**
- * The row of one bank transaction on /compliance/bank-tx/unassigned, found by its Id column (the first cell) only. A
- * cell named by the id alone also matches another column of another row: the Buy candidate column shows a bare buy id,
- * and on a fresh stack bank transaction and buy ids are small and alike, while other workers add credits to the same
- * list (release run 50355202890, shard 4: for the credit 2, a cell named "2" stayed on the page for 20 s after the
- * assignment). The database checks after the list prove the assignment itself.
- */
-function unassignedBankTxRow(page: Page, bankTxId: number): Locator {
-  return page
-    .locator('tbody > tr')
-    .filter({ has: page.locator(':scope > td:first-child', { hasText: new RegExp(`^${bankTxId}$`) }) });
-}
-
 // ---------------------------------------------------------------------------
 // Suite
 // ---------------------------------------------------------------------------
@@ -435,7 +422,7 @@ test.describe('Compliance area (cases)', () => {
 
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
 
-    const bankTxRow = unassignedBankTxRow(page, btx.bankTxId);
+    const bankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(bankTxRow).toBeVisible({ timeout: 15000 });
     await expect(bankTxRow.getByText('E2E Bank Sender', { exact: true })).toBeVisible();
     await expect(bankTxRow.getByRole('button', { name: 'Assign', exact: true })).toBeVisible();
@@ -444,7 +431,7 @@ test.describe('Compliance area (cases)', () => {
     await ensureStaffReady(complianceUserId);
     await openScreen(page, '/compliance/bank-tx/unassigned', complianceJwt);
 
-    const complianceBankTxRow = unassignedBankTxRow(page, btx.bankTxId);
+    const complianceBankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(complianceBankTxRow).toBeVisible({ timeout: 15000 });
     await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(
       testSwitch('complianceBankTxStaffAssign') ? 1 : 0,
@@ -467,31 +454,44 @@ test.describe('Compliance area (cases)', () => {
     );
 
     // Starting state: a customer with one buy route who entered the sender IBAN, and a credit from that IBAN whose
-    // reference carries no route code.
+    // reference carries no route code. Like every credit of a bank statement (TxAmt of the SEPA entry), it carries its
+    // transaction amount and currency: the buy the assignment creates takes txCurrency as its input asset
+    // (BuyCryptoService.createFromBankTx), and without it the API answered PUT bankTx/:id/assign with 500 (release run
+    // 50355202890, shard 4).
     const customer = await createUser({ tag: 'cmp-btx-owner', kycLevel: 30, completePersonalData: true });
     const iban = syntheticSwissIban();
     await createBankAccount(customer.jwt, { iban });
     const { buyId } = await createBuy(customer.jwt);
     const btx = await createBankTx({ tag: 'cmp-btx-iban', amount: 250, type: 'Pending', iban });
     trackRow('bank_tx', btx.bankTxId);
-    await queryRows(`UPDATE bank_tx SET "senderAccount" = $1, "remittanceInfo" = 'Eingang IP' WHERE id = $2`, [
-      iban,
-      btx.bankTxId,
-    ]);
+    await queryRows(
+      `UPDATE bank_tx SET "senderAccount" = $1, "remittanceInfo" = 'Eingang IP', "txAmount" = 250, "txCurrency" = 'CHF'
+       WHERE id = $2`,
+      [iban, btx.bankTxId],
+    );
 
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
 
-    const row = unassignedBankTxRow(page, btx.bankTxId);
+    const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(row).toBeVisible({ timeout: 15000 });
     await expect(row.getByText('Sender IBAN', { exact: true })).toBeVisible();
     await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toBeVisible();
 
     await row.getByRole('button', { name: 'Assign', exact: true }).click();
     await expect(styledInput(page, 'Buy ID')).toHaveValue(String(buyId));
+    const assignAnswer = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}/assign`),
+    );
     await page.getByRole('button', { name: 'Save', exact: true }).click();
+    // the audited staff route answers the assignment with 200
+    expect((await assignAnswer).status()).toBe(200);
 
     // the assigned credit leaves the list, and the API stored the assignment with its clerk
-    await expect(row).toHaveCount(0, { timeout: 20000 });
+    await expect(page.getByRole('cell', { name: String(btx.bankTxId), exact: true })).toHaveCount(0, {
+      timeout: 20000,
+    });
     const assigned = await waitForRow<{ type: string }>(
       `SELECT type FROM bank_tx WHERE id = $1 AND type = 'BuyCrypto'`,
       [btx.bankTxId],
