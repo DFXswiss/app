@@ -19,9 +19,11 @@ import { TranslatedError } from '../../../util/translated-error';
 import { InjectedWallet, WalletFamily, WalletSource } from '../../../util/wallet-login/injected-wallets';
 import {
   WALLET_CHOICE_REQUIRED,
+  WalletChoiceRequiredError,
   beginInjectedWalletRestore,
   injectedProvider,
   isWalletChoiceRequired,
+  isWalletChoiceRequiredError,
   pinInjectedWallet,
   pinnedInjectedWallet,
   resetInjectedWallet,
@@ -461,9 +463,11 @@ describe('restoreInjectedWallet', () => {
       const provider = injectedProvider();
       expect(provider).not.toBe(providers.mm);
       expect(provider).not.toBe(providers.rb);
-      await expect(provider?.request({ method: 'eth_getBalance', params: [ADDRESS, 'latest'] })).rejects.toEqual(
-        new TranslatedError(WALLET_CHOICE_REQUIRED),
-      );
+      const refusal = provider?.request({ method: 'eth_getBalance', params: [ADDRESS, 'latest'] });
+      await expect(refusal).rejects.toBeInstanceOf(WalletChoiceRequiredError);
+      await expect(refusal).rejects.toBeInstanceOf(TranslatedError);
+      await expect(refusal).rejects.toHaveProperty('message', WALLET_CHOICE_REQUIRED);
+      await expect(refusal?.catch(isWalletChoiceRequiredError)).resolves.toBe(true);
       // neither wallet was asked anything beyond the silent read of its shared accounts
       for (const p of [providers.mm, providers.rb]) {
         expect(p.request.mock.calls.map(([args]) => args.method)).toEqual(['eth_accounts']);
