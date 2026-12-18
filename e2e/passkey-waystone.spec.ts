@@ -107,11 +107,51 @@ async function waitForStatus(page: Page, txid: string, status: string): Promise<
   });
 }
 
+/**
+ * Grows the viewport to the height of the content, at the same width, so a screenshot shows the whole state. The
+ * wallet scrolls inside an inner container, and Chromium paints only its visible part: an element or full-page
+ * screenshot taller than the viewport would show blank space and cut the state off (visual-update run 50289128343).
+ */
+async function fitViewport(page: Page): Promise<void> {
+  const viewport = page.viewportSize();
+  if (viewport === null) throw new Error('the viewport is missing');
+  const hidden = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('*')).reduce((most, node) => {
+      if (!(node instanceof HTMLElement)) return most;
+      const overflow = getComputedStyle(node).overflowY;
+      const scrolls = overflow === 'auto' || overflow === 'scroll';
+      return scrolls ? Math.max(most, node.scrollHeight - node.clientHeight) : most;
+    }, 0),
+  );
+  const height = viewport.height + hidden;
+  if (height > 5000) throw new Error(`the state is ${height}px high, more than a screenshot should show`);
+  if (hidden > 0) await page.setViewportSize({ width: viewport.width, height });
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    document.querySelectorAll('*').forEach((node) => {
+      if (node instanceof HTMLElement) node.scrollTop = 0;
+    });
+  });
+  // Nothing scrolls any more: the whole state is inside the viewport.
+  expect(
+    await page.evaluate(() =>
+      Array.from(document.querySelectorAll('*')).some((node) => {
+        if (!(node instanceof HTMLElement)) return false;
+        const overflow = getComputedStyle(node).overflowY;
+        return (overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight + 1;
+      }),
+    ),
+    'a container still scrolls after the viewport grew',
+  ).toBe(false);
+}
+
 async function liveShot(page: Page, name: string): Promise<void> {
+  await fitViewport(page);
   await expect(liveSection(page)).toHaveScreenshot(name);
 }
 
 async function pageShot(page: Page, name: string): Promise<void> {
+  await fitViewport(page);
   await expect(page).toHaveScreenshot(name, { fullPage: true });
 }
 
@@ -218,6 +258,7 @@ test.describe('Waystone offline demo', () => {
   test('shows the demo before a run', async ({ page }) => {
     await openRegistered(page, new WaystoneStandIn());
     await expect(demoSection(page).getByRole('button', { name: 'Run the offline demo' })).toBeVisible();
+    await fitViewport(page);
     await expect(demoSection(page)).toHaveScreenshot('waystone-demo-idle.png');
   });
 
@@ -231,6 +272,7 @@ test.describe('Waystone offline demo', () => {
       await demo.getByRole('radio', { name: label }).check();
       await demo.getByRole('button', { name: 'Run the offline demo' }).click();
       await expect(demo.getByText('The demo verified its own signature.')).toBeVisible();
+      await fitViewport(page);
       await expect(demo).toHaveScreenshot(`${name}.png`);
     });
   }
