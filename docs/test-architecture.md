@@ -2750,6 +2750,18 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     account: `approvedAt`, `approvedBy` = the admin's account, one `Approved` row in `hardware_key_event`, the row
     names "by #<account>" and offers no Approve any more; for a key of the admin's own account it shows the refusal
     `HardwareKeySelfApproval` and nothing is written;
+  - the admin page (on `api`) with a waiting key that another admin approves meanwhile (`PUT hardwareKey/:id/approve` on
+    `api-approval` with that admin's proven session): Approve on the page answers 409 `HardwareKeyStatusConflict`, the
+    page shows its text for a key no longer in a state for the change, the other admin's approval stays and the
+    reloaded list shows it approved;
+  - the admin page (on `api`) with a waiting key whose rows are removed meanwhile: Approve is refused with no code the
+    page names, the page shows its general text ("The change could not be saved. …"), the reloaded lists no longer show
+    the key and stay usable;
+  - the admin page (on `api`) approves a waiting browser (WebAuthn) key: the dialog asks for the confirmation of the
+    registration in the browser (no ssh-keygen code), `approvedBy` = the admin's account, the row names "by #<account>";
+  - without the helper, an account whose only key is revoked (status `nextStep: Register`, `paths: []`): the
+    registration screen at once, no request for the WebAuthn login options and no "Connection problem"; the touch
+    stores the new YubiKey, which waits for an admin, and the revoked key stays `Revoked`;
   - a key without approval (status `nextStep: Approval`): the wait on the helper path, no signature, no login row, the
     session stays pending; after another admin approved it (`PUT hardwareKey/:id/approve` with that admin's proven
     session) "Check again" signs in by itself;
@@ -2888,6 +2900,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     process but `api-approval` turns it off (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), and
     every planted key carries an approval (`approvedAt`) that no admin of the run gave, so the approval of those keys is
     a starting state, not a tested outcome; only the approval cases on `api-approval` exercise the switch on;
+  - which refusal a real API sends for a key that disappears: the case for the general refusal text of the admin page
+    deletes the key's `hardware_key_event` and `hardware_key` rows with SQL while the page lists it, and the product
+    never deletes a key;
   - the browser's own WebAuthn: the stand-in replaces `navigator.credentials`, so the browser's prompt, its handling
     of `allowCredentials` and `excludeCredentials` and its client data are not exercised;
   - that a real YubiKey's attestation chains to a Yubico root, or a FIDO attestation of a real YubiKey;

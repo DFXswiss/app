@@ -72,8 +72,7 @@
  * wrong-key screen, and a new browser credential next to an approved helper key waits and is not offered for a second
  * registration; without the helper, an account whose only key is revoked is offered the registration at once (no
  * connection problem) and its new YubiKey waits; with the switch off, a key without approval signs in at once. No case
- * skips. See
- * docs/test-architecture.md.
+ * skips. See docs/test-architecture.md.
  */
 
 import type { Page } from '@playwright/test';
