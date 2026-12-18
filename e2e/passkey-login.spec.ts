@@ -1173,11 +1173,11 @@ test.describe('Passkey login', () => {
   });
 });
 
-// Product owner order of 2026-12-17, switch walletPasskeyTilePrompt (on in the test switch set test.json): a click on the
-// Passkey tile of /login has /wallet open the passkey prompt without a click on Log in; the wallet's login card does not
-// render in between. The login card with Log in is the end state that shows no request is left: while one waits, the
-// preparing view stands in its place. With the in-page authenticator of the shots: no real user activation, no Safari,
-// no Touch ID, no signature wallet-api would accept. No screenshot: both views have their baselines already
+// Product owner order of 2026-12-17, switch walletPasskeyTilePrompt (on in the test switch set test.json): a click on
+// the Passkey tile of /login has /wallet open the passkey prompt without a click on Log in; the wallet's login card
+// does not render in between. The login card with Log in is the end state that shows no request is left: while one
+// waits, the preparing view stands in its place. With the in-page authenticator of the shots: no real user activation,
+// no Safari, no Touch ID, no signature wallet-api would accept. No screenshot: both views have their baselines already
 // (passkey-login-preparing-ceremony.png above, the open wallet in passkey-wallet.spec.ts).
 test.describe('the Passkey tile of /login', () => {
   test('opens the wallet without another click, and the login card is not added in between', async ({ page }) => {

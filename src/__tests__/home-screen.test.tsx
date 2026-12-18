@@ -917,8 +917,8 @@ describe('HomeScreen', () => {
     );
   });
 
-  // The switch walletPasskeyTilePrompt (passkey-login-start.ts) decides whether the Passkey tile of /login hands /wallet
-  // the request of its passkey prompt; every case sets it itself.
+  // The switch walletPasskeyTilePrompt (passkey-login-start.ts) decides whether the Passkey tile of /login hands
+  // /wallet the request of its passkey prompt; every case sets it itself.
   describe('the Passkey tile of /login and the switch walletPasskeyTilePrompt', () => {
     const configured = FeatureFlags.walletPasskeyTilePrompt;
 

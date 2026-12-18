@@ -9,14 +9,15 @@
  * frontend (built with the test switch set test.json, where the switch is on), front-api, wallet-api with its own
  * Postgres and a Chromium virtual authenticator with the PRF extension (fixtures/passkey-wallet.ts). Each case starts
  * where a visitor starts and uses the entry point the visitor has in that position; most create a wallet from there
- * with a real WebAuthn ceremony, checked on the screen and in wallet-api's table of passkeys. The cases of the returning
- * customer (also with a dismissed prompt) create the wallet on /wallet opened directly first and then sign in again
- * through the passkey tile of /login. The case of a password account runs once, with the switch as the test switch set
- * holds it, on the build of the password pair with a passkey without PRF (fixtures/password-wallet.ts), and follows the
- * password wallet as that fixture does. The position off is switched off by each case itself with the runtime
- * override `window.__dfxWalletEntryPointsOff`, which only a development build and a build of the test switch set read (src/hooks/feature-flag.hook.ts). The passkey tile cases follow the switch
- * `walletPasskeyTilePrompt` as the test switch set holds it, and one case switches it off with
- * `window.__dfxWalletPasskeyTilePromptOff` (src/components/home/wallet/passkey-login-start.ts) in the same way.
+ * with a real WebAuthn ceremony, checked on the screen and in wallet-api's table of passkeys. The cases of the
+ * returning customer (also with a dismissed prompt) create the wallet on /wallet opened directly first and then sign in
+ * again through the passkey tile of /login. The case of a password account runs once, with the switch as the test
+ * switch set holds it, on the build of the password pair with a passkey without PRF (fixtures/password-wallet.ts), and
+ * follows the password wallet as that fixture does. The position off is switched off by each case itself with the
+ * runtime override `window.__dfxWalletEntryPointsOff`, which only a development build and a build of the test switch
+ * set read (src/hooks/feature-flag.hook.ts). The passkey tile cases follow the switch `walletPasskeyTilePrompt` as the
+ * test switch set holds it, and one case switches it off with `window.__dfxWalletPasskeyTilePromptOff`
+ * (src/components/home/wallet/passkey-login-start.ts) in the same way.
  *
  * Owns no route: /, /login, /login/wallet and /wallet are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -108,14 +109,17 @@ async function loginCardShown(page: Page): Promise<boolean> {
   return page.evaluate(() => (window as unknown as { __loginCardShown?: boolean }).__loginCardShown === true);
 }
 
-/** Whether the test switch set has the passkey tile of /login ask /wallet for the prompt (`walletPasskeyTilePrompt`). */
+/**
+ * Whether the test switch set has the passkey tile of /login ask /wallet for the prompt (`walletPasskeyTilePrompt`).
+ */
 function tilePromptOn(): boolean {
   return testSwitch('walletPasskeyTilePrompt');
 }
 
 /**
- * The passkey tile of /login clicked, and the login form of /wallet it opens: only while walletPasskeyTilePrompt is off
- * (by the test switch set or its runtime override) and no fresh sign-in target waits; the callers call it only then.
+ * The passkey tile of /login clicked, and the login form of /wallet it opens: only while walletPasskeyTilePrompt is
+ * off (by the test switch set or its runtime override) and no fresh sign-in target waits; the callers call it only
+ * then.
  */
 async function openLoginTile(page: Page, position: Position): Promise<void> {
   await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
@@ -136,9 +140,9 @@ async function clickLoginTile(page: Page, position: Position): Promise<void> {
 
 /**
  * A returning customer whose device refuses the next prompts: the wallet is created on /wallet opened directly and
- * closed (Use another passkey), then the device stops confirming the user, so every prompt fails as a cancelled browser
- * dialog does (NotAllowedError). Watches the login card from the next document on and returns the counter of the
- * passkey sign-ins from now on.
+ * closed (Use another passkey), then the device stops confirming the user, so every prompt fails as a cancelled
+ * browser dialog does (NotAllowedError). Watches the login card from the next document on and returns the counter of
+ * the passkey sign-ins from now on.
  */
 async function signedOutReturningCustomer(page: Page, position: Position): Promise<() => number> {
   await setPosition(page, position);
@@ -221,10 +225,11 @@ test.describe('Passkey wallet entry points', () => {
         });
       }
 
-      // Product owner order of 2026-12-17, switch walletPasskeyTilePrompt as the test switch set holds it: on, the click
-      // is the choice of the passkey sign-in, so /wallet opens the passkey prompt without its login card and Log in.
-      // This device holds no passkey of the site yet: the virtual authenticator refuses the prompt, the choice shows
-      // without a click, and the visitor creates a wallet from it. Off, the login card shows and its Log in leads there.
+      // Product owner order of 2026-12-17, switch walletPasskeyTilePrompt as the test switch set holds it: on, the
+      // click is the choice of the passkey sign-in, so /wallet opens the passkey prompt without its login card and
+      // Log in. This device holds no passkey of the site yet: the virtual authenticator refuses the prompt, the choice
+      // shows without a click, and the visitor creates a wallet from it. Off, the login card shows and its Log in leads
+      // there.
       test('the passkey login tile of /login opens /wallet as walletPasskeyTilePrompt says and a wallet is created there', async ({
         page,
       }) => {
@@ -262,9 +267,9 @@ test.describe('Passkey wallet entry points', () => {
         expect(account?.revoked_at).toBeNull();
       });
 
-      // A returning customer (PW-LG-005), switch walletPasskeyTilePrompt as the test switch set holds it. The wallet is
-      // created first on /wallet opened directly, then closed (Use another passkey). On, the prompt the tile asks for
-      // signs in and the wallet opens without another click; off, the login card's Log in does it.
+      // A returning customer (PW-LG-005), switch walletPasskeyTilePrompt as the test switch set holds it. The wallet
+      // is created first on /wallet opened directly, then closed (Use another passkey). On, the prompt the tile asks
+      // for signs in and the wallet opens without another click; off, the login card's Log in does it.
       test('the passkey login tile of /login opens the wallet of a returning customer as walletPasskeyTilePrompt says', async ({
         page,
       }) => {
@@ -295,9 +300,9 @@ test.describe('Passkey wallet entry points', () => {
       });
 
       // PW-LG-007: a returning customer dismisses the prompt the tile asks for (the device refuses the user
-      // verification, as a cancelled browser dialog does). The choice shows without an error, no second prompt opens by
-      // itself, and Back leads to the login form. With walletPasskeyTilePrompt off the tile opens the login form and no
-      // prompt.
+      // verification, as a cancelled browser dialog does). The choice shows without an error, no second prompt opens
+      // by itself, and Back leads to the login form. With walletPasskeyTilePrompt off the tile opens the login form and
+      // no prompt.
       test('a dismissed prompt of the passkey login tile of /login ends on the choice and opens no second prompt', async ({
         page,
       }) => {
@@ -354,8 +359,8 @@ test.describe('Passkey wallet entry points', () => {
         expect(signIns(), 'no prompt after Back and Forward').toBe(1);
       });
 
-      // PW-LG-020: the switch walletPasskeyTilePrompt off, by its runtime override, as a build with the switch off has it:
-      // the tile is a plain link to /wallet, whose login card asks for Log in before any prompt.
+      // PW-LG-020: the switch walletPasskeyTilePrompt off, by its runtime override, as a build with the switch off has
+      // it: the tile is a plain link to /wallet, whose login card asks for Log in before any prompt.
       test('with walletPasskeyTilePrompt off the passkey login tile of /login opens the login form of /wallet and a wallet is created there', async ({
         page,
       }) => {
@@ -435,11 +440,11 @@ test.describe('Passkey wallet entry points', () => {
   }
 
   // PW-LG-009: a password account (switch passwordWallet of the app and of wallet-api, followed by passwordWalletOn)
-  // gets the same prompt from the tile: the same login as Log in, after it the password step as after Log in. It runs
-  // on the build of the password pair (fixtures/password-wallet.ts) with walletEntryPoints as the test switch set holds
-  // it. The wallet is created on /wallet opened directly, not kept unlocked on this device, and closed with Sign out,
-  // so only the passkey and the password open it again. With walletPasskeyTilePrompt off the tile opens the login form,
-  // and its Log in leads to the same password step.
+  // gets the same prompt from the tile: the same login as Log in, after it the password step as after Log in. It
+  // runs on the build of the password pair (fixtures/password-wallet.ts) with walletEntryPoints as the test switch set
+  // holds it. The wallet is created on /wallet opened directly, not kept unlocked on this device, and closed with Sign
+  // out, so only the passkey and the password open it again. With walletPasskeyTilePrompt off the tile opens the login
+  // form, and its Log in leads to the same password step.
   test('the passkey login tile of /login leads a password account to its password step as walletPasskeyTilePrompt says', async ({
     page,
   }) => {
