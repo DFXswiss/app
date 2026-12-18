@@ -138,7 +138,9 @@ const STUB = `#!/bin/sh
 } > "$STUB_RECORD"
 if [ "$STUB_MODE" = "wait" ]; then
   # Another member of the process group, as Playwright's workers are: it records whether the signal reached it too.
-  ( trap 'echo "group=TERM" >> "$STUB_RECORD"; exit 0' TERM; while :; do sleep 0.05; done ) &
+  # It says when its trap is set; only then does the stand-in report ready, so the signal never comes too early.
+  ( trap 'echo "group=TERM" >> "$STUB_RECORD"; exit 0' TERM; echo "member=ready" >> "$STUB_RECORD"; while :; do sleep 0.05; done ) &
+  until grep -q '^member=ready$' "$STUB_RECORD"; do sleep 0.01; done
   trap 'echo "signal=TERM" >> "$STUB_RECORD"; wait; exit 143' TERM
   echo "ready=yes" >> "$STUB_RECORD"
   while :; do sleep 0.05; done

@@ -13,8 +13,8 @@
 // puts Playwright's output into a subdirectory of it, so Playwright clears nothing else.
 //
 // Signals: Playwright runs in a process group of its own (npx, Playwright and its workers), so an interrupt of the
-// terminal reaches only this script, which passes SIGINT, SIGTERM and SIGHUP on to that whole group once, waits until
-// npx ended and then cleans up. Only a SIGKILL of this script can leave its directory (mode 0700) behind in the
+// terminal reaches only this script, which passes each SIGINT, SIGTERM and SIGHUP it receives on to that whole group,
+// waits until npx ended and then cleans up. Only a SIGKILL of this script can leave its directory (mode 0700) behind in the
 // temporary directory.
 //
 // Tested without a stack, with a stand-in for npx, in specs/waystone-dev-run.unit.spec.ts.
