@@ -4,12 +4,13 @@
  * between several wallets that announce themselves by EIP-6963, Try again after a pending request, Change wallet,
  * Cancel on a waiting screen, the wallet chosen again after a reload (and none while two wallets share the session's
  * address), Cancel under the signing hint of another wallet, and the text of a signature or a network change that
- * ran out of time, with Try again after it (#2225).
+ * ran out of time, with Try again after it, one Rabby behind two objects listed once, a DFX API that cannot be reached
+ * named as such, and a signature request of the page before a reload named before a second one (#2225).
  *
  * The browser drives the real frontend through the real front-api, API and database; the injected wallets stand in for
  * the wallet extensions, external providers (fixtures/injected-wallet.ts).
  *
- * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600014 to wallet-login.spec.ts.
+ * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600018 to wallet-login.spec.ts.
  */
 
 import type { Page } from '@playwright/test';
@@ -161,6 +162,104 @@ test.describe('browser wallet login', () => {
     expect(sent).toEqual([]);
     expect(await userOf(rabby.address)).toBeUndefined();
     expect(normPath(new URL(page.url()).pathname)).toBe('/login');
+  });
+});
+
+// #2225, findings 1, 3 and 4: one wallet behind two objects is one entry, a DFX API that cannot be reached is no offline
+// browser, and a signature request of the page before a reload is named before a second one is sent.
+test.describe('the remaining findings of #2225', () => {
+  test('Rabby alone with a second object on window.ethereum is one wallet: no choice, and it signs in', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const rabby = testWallet(8600015);
+    const calls = await injectAnnouncedWallets(page, [
+      { ...signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby), legacyFlags: { isRabby: true, isMetaMask: true } },
+    ]);
+
+    await openBrowserWallet(page);
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [rabby.address]);
+    expect(await page.getByRole('heading', { name: 'Choose your wallet' }).count()).toBe(0);
+    // the announced provider did the login; the second object was never asked
+    expect(calls.rb).toEqual(expect.arrayContaining(['eth_requestAccounts', 'personal_sign']));
+    expect(calls.rb.filter((method) => method.startsWith('legacy:'))).toEqual([]);
+    // the screen did not start over after the sign-in (one account request)
+    expect(calls.rb.filter((method) => method === 'eth_requestAccounts')).toHaveLength(1);
+  });
+
+  for (const { step, blocked } of [
+    { step: 'before the signature', blocked: '**/v1/auth/signMessage*' },
+    { step: 'after the signature', blocked: '**/v1/auth' },
+  ]) {
+    test(`a DFX API that cannot be reached ${step} is named as such, not offline, and Try again signs in`, async ({
+      page,
+    }) => {
+      test.setTimeout(90000);
+
+      const rabby = testWallet(step.startsWith('before') ? 8600016 : 8600017);
+      await injectAnnouncedWallets(page, [signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby)]);
+      // the request fails at the network level while the browser stays online, as with an outage or a blocked host
+      await page.route(blocked, (route) => route.abort('connectionfailed'));
+
+      await openBrowserWallet(page);
+      const alert = page.getByRole('alert');
+      await expect(alert).toContainText('DFX cannot be reached right now. Please try again in a moment.', {
+        timeout: 20000,
+      });
+      await expect(alert).not.toContainText(/offline|internet connection/i);
+      expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+      expect(await userOf(rabby.address)).toBeUndefined();
+
+      await page.unroute(blocked);
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+      await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [rabby.address]);
+    });
+  }
+
+  test('a signature request of the page before a reload is named first; Continue sends one new request', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const rabby = testWallet(8600018);
+    let answersSignature = false;
+    const answers = walletAnswers(rabby, {
+      connected: () => true,
+      requestAccounts: () => ({ result: [rabby.address] }),
+    });
+    const calls = await injectAnnouncedWallets(page, [
+      {
+        uuid: 'rb',
+        name: 'Rabby Wallet',
+        rdns: 'io.rabby',
+        answer: (method, params) =>
+          method === 'personal_sign' && !answersSignature ? neverAnswered() : answers(method, params),
+      },
+    ]);
+    const sent = recordAuthAndErrorReports(page);
+
+    await openBrowserWallet(page);
+    await expect(page.getByText('Please sign the message in Rabby Wallet.')).toBeVisible({ timeout: 20000 });
+    await page.reload();
+    await openBrowserWallet(page);
+
+    const alert = page.getByRole('alert');
+    await expect(alert).toContainText('Signature request still open', { timeout: 20000 });
+    await expect(alert).toContainText(
+      'Before the page was reloaded, a signature request was sent to Rabby Wallet. It may still be open there.',
+    );
+    // no second signature request and no sign-in while the visitor has not decided
+    expect(calls.rb.filter((method) => method === 'personal_sign')).toHaveLength(1);
+    expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
+
+    answersSignature = true;
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [rabby.address]);
+    expect(calls.rb.filter((method) => method === 'personal_sign')).toHaveLength(2);
   });
 });
 

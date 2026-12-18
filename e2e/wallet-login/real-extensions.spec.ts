@@ -6,8 +6,8 @@
  * WALLET_LOGIN_RABBY_EXTENSION and WALLET_LOGIN_METAMASK_EXTENSION (fetch-extensions.sh fetches the pinned, checksum
  * verified release builds). No wallet is created or imported, no seed or key exists, and no request is approved: the
  * cases read what the extensions inject and what the app's wallet choice shows, then close the profile and delete it.
- * The DFX API is the same double as in the other specs. Facts about the extensions are plain cases; the expectations
- * of #2225 are tagged @strict.
+ * The DFX API is the same double as in the other specs. Facts about the extensions are plain cases, and so are the
+ * expectations of #2225 (#2225-F1a, #2225-F1b), strict cases until the duplicate Rabby entry was fixed.
  */
 // The plain test object: each case starts its own browser with the extensions, so no default browser is needed.
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
@@ -204,7 +204,7 @@ test.describe('real extensions in a fresh profile', () => {
     );
   });
 
-  test('@strict #2225-F1a real Rabby alone shows no wallet picker', async ({ baseURL }, info) => {
+  test('#2225-F1a real Rabby alone shows no wallet picker', async ({ baseURL }, info) => {
     const ext = rabby();
     info.annotations.push({ type: 'extension', description: `Rabby ${ext.version}` });
     await withExtensions(
@@ -251,9 +251,7 @@ test.describe('real extensions in a fresh profile', () => {
     );
   });
 
-  test('@strict #2225-F1b real Rabby and MetaMask together: the picker lists each wallet once', async ({
-    baseURL,
-  }, info) => {
+  test('#2225-F1b real Rabby and MetaMask together: the picker lists each wallet once', async ({ baseURL }, info) => {
     const exts = [rabby(), metaMask()];
     info.annotations.push({ type: 'extension', description: exts.map((e) => `${e.label} ${e.version}`).join(', ') });
     await withExtensions(

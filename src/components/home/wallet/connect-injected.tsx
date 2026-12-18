@@ -17,6 +17,7 @@ import { getChainId, personalSign, requestAccounts } from '../../../hooks/wallet
 import { PENDING_WALLET_REQUEST_HINT } from '../../../util/pending-wallet-request';
 import { InjectedWallet, discoverInjectedWallets } from '../../../util/wallet-login/injected-wallets';
 import { DriftWatch, watchWalletDrift } from '../../../util/wallet-login/wallet-drift';
+import { forgetOpenSignature, hasStaleSignature, noteOpenSignature } from '../../../util/wallet-login/open-signature';
 import { WalletLoginAttempt } from '../../../util/wallet-login/wallet-login-attempt';
 import {
   WalletLoginError,
@@ -49,6 +50,8 @@ type View =
   | { kind: 'busy'; phase: WalletLoginPhase }
   | { kind: 'choose'; wallets: InjectedWallet[] }
   | { kind: 'error'; error: WalletLoginError }
+  // a signature request of the page before a reload may still be open in the wallet (open-signature.ts)
+  | { kind: 'stale'; wallet: InjectedWallet }
   | { kind: 'install' };
 
 interface AttemptContext {
@@ -81,6 +84,9 @@ export function errorText(error: WalletLoginError): string | undefined {
 
     case WalletLoginErrorKind.OFFLINE:
       return 'You are offline. Check your internet connection and try again.';
+
+    case WalletLoginErrorKind.UNREACHABLE:
+      return 'DFX cannot be reached right now. Please try again in a moment.';
 
     case WalletLoginErrorKind.EXPIRED:
       return 'The sign-in request has expired. Please try again.';
@@ -131,6 +137,8 @@ export default function ConnectInjected({
   const loggedIn = useRef(isLoggedIn);
   loggedIn.current = isLoggedIn;
   const sessionWaiters = useRef<(() => void)[]>([]);
+  // the visitor chose to go on although a signature request of the page before a reload may still be open
+  const staleAcknowledged = useRef(false);
 
   useEffect(() => {
     if (!isLoggedIn) return;
@@ -282,14 +290,26 @@ export default function ConnectInjected({
       if (isSwitchingBlockchain) {
         switchBlockchain(chain);
       } else {
+        // A signature request of the page before a reload may still be open in this wallet: the visitor closes it
+        // first, or goes on knowingly, before a second one is sent and before a live session is logged out (#2225).
+        if (!staleAcknowledged.current && hasStaleSignature(selected)) {
+          report(attempt, WalletLoginErrorKind.PENDING);
+          setView({ kind: 'stale', wallet: selected });
+          return;
+        }
+
         if (!isConnect && loggedIn.current) replacedSession.current = true;
         if (!isConnect) await attempt.run(WalletLoginPhase.LOGOUT, () => logout());
 
+        const signer = selected;
         await login(
           wallet,
           address,
           chain,
-          (a, message) => personalSign(provider, message, a),
+          (a, message) => {
+            const answered = noteOpenSignature(signer);
+            return personalSign(provider, message, a).finally(answered);
+          },
           undefined,
           undefined,
           replacedSession.current,
@@ -329,6 +349,13 @@ export default function ConnectInjected({
   function retry(): void {
     retries.current += 1;
     start(contextRef.current.wallet);
+  }
+
+  // the visitor closed the request of the page before the reload, or goes on knowingly: the wallet may then hold two
+  function continueAfterStale(stale: InjectedWallet): void {
+    staleAcknowledged.current = true;
+    forgetOpenSignature(stale);
+    retry();
   }
 
   // offered only while the last search found more than one wallet
@@ -404,6 +431,32 @@ export default function ConnectInjected({
             ))}
           </ul>
           {backControl}
+        </div>
+      );
+
+    case 'stale':
+      return (
+        <div className="w-full flex flex-col items-center gap-4">
+          <div role="alert" className="flex flex-col items-center gap-2">
+            {view.wallet.icon && <img src={view.wallet.icon} alt="" className="h-8 w-8" />}
+            <h2 className="text-dfxGray-700">{translate('screens/home', 'Signature request still open')}</h2>
+            <p className="text-dfxGray-700">
+              {translate(
+                'screens/home',
+                'Before the page was reloaded, a signature request was sent to {{wallet}}. It may still be open there. Close it in {{wallet}}, then continue here.',
+                params,
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            <StyledButton
+              label={translate('general/actions', 'Continue')}
+              onClick={() => continueAfterStale(view.wallet)}
+              width={StyledButtonWidth.MIN}
+            />
+            {changeButton}
+            {backControl}
+          </div>
         </div>
       );
 
