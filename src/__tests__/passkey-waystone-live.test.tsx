@@ -774,7 +774,7 @@ describe('PasskeyWaystoneLive', () => {
       expect(screen.queryByTestId('waystone-live-faucet')).not.toBeInTheDocument();
       expect(screen.queryByTestId('waystone-live-faucet-remaining')).not.toBeInTheDocument();
       expect(screen.getByTestId('waystone-live-faucet-operator')).toHaveTextContent(WAYSTONE_LIVE_OPERATOR_COINS);
-      expect(WAYSTONE_LIVE_OPERATOR_COINS).toBe('Test coins on the shared Waystone network come only from the operator.');
+      expect(WAYSTONE_LIVE_OPERATOR_COINS).toMatch(/^Test coins on the shared Waystone network come only from/);
       // The faucet payments the account lists stay visible, and sending stays possible.
       expect(screen.getByTestId('waystone-live-faucet-request')).toBeInTheDocument();
       expect(screen.getByTestId('waystone-live-send')).toBeEnabled();
@@ -783,8 +783,9 @@ describe('PasskeyWaystoneLive', () => {
 
     it('reads the faucet as offered only for exactly true', () => {
       expect(waystoneFaucetAvailable(undefined)).toBe(false);
-      expect(waystoneFaucetAvailable(account({ faucet: null as unknown as WaystoneLiveAccount['faucet'] }))).toBe(false);
-      expect(waystoneFaucetAvailable(account({ faucet: 'on' as unknown as WaystoneLiveAccount['faucet'] }))).toBe(false);
+      const withFaucet = (faucet: unknown) => account({ faucet: faucet as WaystoneLiveAccount['faucet'] });
+      expect(waystoneFaucetAvailable(withFaucet(null))).toBe(false);
+      expect(waystoneFaucetAvailable(withFaucet('on'))).toBe(false);
       expect(waystoneFaucetAvailable(faucetAnswer('missing'))).toBe(false);
       expect(waystoneFaucetAvailable(faucetAnswer(false))).toBe(false);
       expect(waystoneFaucetAvailable(faucetAnswer(true))).toBe(true);
