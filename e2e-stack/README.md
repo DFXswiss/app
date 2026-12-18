@@ -248,6 +248,16 @@ gives `wallet-api-dev` and `wallet-api-dev-unlinked`, which share its database, 
 other and from `WALLET_SESSION_SECRET`, as wallet-api requires). The e-mail login needs nothing else: no mail is sent
 and no code is confirmed.
 
+**Spark in DEV.** wallet-api switches Spark and the Lightning address on in DEV (DFXswiss/wallet-api
+`src/config/environments/dev.ts`), so `wallet-sync-dev` starts the Spark part of its sync service. Outside prd that is
+wallet-api's in-process Spark simulator (wallet-api `docs/sync-service.md`, "Spark simulator"): `compose.yml` sets
+`SPARK_BACKEND=simulator` and a ledger directory below the container's `/tmp` (`SPARK_STORAGE`), and no Breez key,
+which wallet-api refuses outside prd. The Lightning address domain `ln.dev-app.e2e.invalid` resolves only in that
+container, through its host entry, to the private address in `SPARK_LNURL_SERVER_ADDRESS`; the simulator keeps the
+addresses in its ledger and asks no LNURL server, so nothing of Spark leaves the container. A wallet-api from before
+the simulator (DFXswiss/wallet-api#215) asks for `SPARK_BREEZ_API_KEY` instead and does not start in DEV.
+`scripts/checks/e2e-stack-front-api-feature-env.test.mjs` checks this configuration.
+
 **The merged business history and the DFX link** (`specs/passkey-business-history.spec.ts`,
 `specs/passkey-business-history-cases.spec.ts`, helpers in `specs/fixtures/business-history.ts`) run on the DEV pair.
 Every case follows the switches it depends on (`followBusinessHistory`): the app switch `walletBusinessHistory` and the
