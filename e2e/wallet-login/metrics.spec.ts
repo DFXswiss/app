@@ -72,7 +72,7 @@ const TIMINGS: { name: string; delays: Record<string, number> }[] = [
 
 test.describe('one login intent is one record', () => {
   for (const { name, delays } of TIMINGS) {
-    test(`@strict #2225-F3 a successful login sends exactly one record, success at session (${name})`, async ({
+    test(`#2225-F3 a successful login sends exactly one record, success at session (${name})`, async ({
       page,
       context,
       api,

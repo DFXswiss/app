@@ -20,7 +20,7 @@ async function failure(page: Page) {
 
 test.describe('the DFX API is blocked while the browser is online', () => {
   for (const { name, blocked } of STEPS) {
-    test(`@strict #2225-F4 a blocked API ${name} is not reported as the visitor being offline`, async ({
+    test(`#2225-F4 a blocked API ${name} is not reported as the visitor being offline`, async ({
       page,
       context,
       api,
@@ -36,6 +36,7 @@ test.describe('the DFX API is blocked while the browser is online', () => {
         `#2225-F4: with only ${blocked} blocked and the browser online, the screen tells the visitor to check their ` +
           'internet connection (every request that reached no server is typed offline)',
       ).not.toContainText(/offline|internet connection/i);
+      await expect(alert).toContainText('DFX cannot be reached right now. Please try again in a moment.');
     });
 
     test(`control: after an API block ${name} the login recovers with Try again`, async ({ page, context, api }) => {
