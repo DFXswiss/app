@@ -48,7 +48,9 @@
  * passkey: kept unlocked on this device, a reload of its open tab keeps the wallet, and a closed and reopened tab shows
  * the start screen with "Use e-mail and password", opens nothing before the e-mail login with the password and asks for
  * no passkey; the entry is gone from IndexedDB and its session is ended on wallet-api. No authenticator is installed for
- * it, as in passkey-email.spec.ts, so nothing could answer a passkey ceremony.
+ * it, as in passkey-email.spec.ts, so nothing could answer a passkey ceremony. wallet-api offers the e-mail account only
+ * while the two secrets of the e-mail login are set (compose.yml gives them to `wallet-api-dev`); the case "wallet-api
+ * in DEV offers the e-mail account" checks that it does.
  *
  * The cases run on the DEV build of the app (scripts/build.sh dev, test.json) on http://localhost:3003 against wallet-api
  * in DEV behind front-api-dev (compose.yml, "The hosted relying parties"): only wallet-api's `dev` environment hands out

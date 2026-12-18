@@ -199,12 +199,15 @@ describe('exactFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: false,
       complianceCustomerBankData: true,
+      complianceBankTxStaffAssign: false,
       walletEntryPoints: false,
       walletLiveUpdates: false,
+      buyPriceEstimate: true,
       walletPullToRefresh: true,
       walletAssetIcons: false,
       walletOnchainIcon: false,
       walletSettingsGroups: true,
+      rootLoginRedirect: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -243,6 +246,7 @@ describe('checkedFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
+      complianceBankTxStaffAssign: true,
       walletEntryPoints: true,
       walletLiveUpdates: true,
       buyPriceEstimate: false,
@@ -250,6 +254,11 @@ describe('checkedFeatureFlags', () => {
       walletAssetIcons: true,
       walletOnchainIcon: true,
       walletSettingsGroups: false,
+      rootLoginRedirect: true,
+      walletLoginResilience: true,
+      walletLoginMetrics: false,
+      walletNewEntry: true,
+      walletLoginCreate: false,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -283,6 +292,7 @@ describe('checkedFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
+      complianceBankTxStaffAssign: true,
       walletEntryPoints: true,
       walletLiveUpdates: true,
       buyPriceEstimate: false,
@@ -290,6 +300,11 @@ describe('checkedFeatureFlags', () => {
       walletAssetIcons: true,
       walletOnchainIcon: true,
       walletSettingsGroups: false,
+      rootLoginRedirect: true,
+      walletLoginResilience: true,
+      walletLoginMetrics: false,
+      walletNewEntry: true,
+      walletLoginCreate: false,
     });
     expect(flags).not.toBe(config);
   });
@@ -587,6 +602,7 @@ describe('checkedFeatureFlags', () => {
         lastPasskeyWarning: true,
         optionalMails: true,
         complianceCustomerBankData: true,
+        rootLoginRedirect: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',

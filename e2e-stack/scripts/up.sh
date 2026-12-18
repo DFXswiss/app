@@ -52,11 +52,22 @@ if [[ -z "${E2E_ELECTRS_IMAGE:-}" ]]; then
 fi
 
 if [[ -z "${E2E_FRONT_API_IMAGE:-}" ]]; then
-  front_api_repo="$(resolve_repo "${E2E_FRONT_API_REPO:-../front-api}" server.js 'front-api' E2E_FRONT_API_REPO)"
+  # Dockerfile, as for the other two: front-api's entry file moved from server.js into its NestJS build.
+  front_api_repo="$(resolve_repo "${E2E_FRONT_API_REPO:-../front-api}" Dockerfile 'front-api' E2E_FRONT_API_REPO)"
   log_info "Building front-api image dfx-front-api:${E2E_PROJECT} from ${front_api_repo} ..."
   docker build -t "dfx-front-api:${E2E_PROJECT}" "$front_api_repo"
   export E2E_FRONT_API_IMAGE="dfx-front-api:${E2E_PROJECT}"
 fi
+
+# front-api's switch set (compose.yml, FEATURE_ENV of front-api, front-api-stg and front-api-dev): `test` when the
+# image ships it, else `loc` for a front-api from before that set existed (scripts/front-api-feature-env.sh says why).
+# front-api refuses an environment it does not know at boot, so the value comes from the image, not from this file.
+if ! E2E_FRONT_API_FEATURE_ENV="$(bash "$STACK_DIR/scripts/front-api-feature-env.sh" "$E2E_FRONT_API_IMAGE")"; then
+  log_error "Cannot choose the feature environment of front-api image '${E2E_FRONT_API_IMAGE}' (see above)."
+  exit 1
+fi
+export E2E_FRONT_API_FEATURE_ENV
+log_info "front-api runs with FEATURE_ENV=${E2E_FRONT_API_FEATURE_ENV} (its config/features/${E2E_FRONT_API_FEATURE_ENV}.json)."
 
 # Same pattern for the three images built from this repository (frontend, widget, tests): remember whether the
 # caller provided a prebuilt image BEFORE defaulting — after the exports below the variables are always set and
@@ -123,6 +134,7 @@ printf 'E2E_TESTS_IMAGE=%s\n' "$E2E_TESTS_IMAGE" >> "$generated_env"
 printf 'E2E_WALLET_API_IMAGE=%s\n' "$E2E_WALLET_API_IMAGE" >> "$generated_env"
 printf 'E2E_ELECTRS_IMAGE=%s\n' "$E2E_ELECTRS_IMAGE" >> "$generated_env"
 printf 'E2E_FRONT_API_IMAGE=%s\n' "$E2E_FRONT_API_IMAGE" >> "$generated_env"
+printf 'E2E_FRONT_API_FEATURE_ENV=%s\n' "$E2E_FRONT_API_FEATURE_ENV" >> "$generated_env"
 # A fresh PIV attestation test chain for this run, made in memory and never committed: the API's local environment
 # trusts its root (and only that environment does), and the tests sign the attestation of a stand-in YubiKey with its
 # f9 key, so hardware-key.spec.ts runs a real self-registration. Every up makes a new chain, so the API and the tests
@@ -197,10 +209,12 @@ compose build wallet-link wallet-link-dev price-mock wallet-db proxy
 # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
 # specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-tx-links.spec.ts,
 # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
-# specs/passkey-reload-pages.spec.ts, specs/passkey-business-history.spec.ts,
-# specs/passkey-business-history-cases.spec.ts, the link case of specs/passkey-fiat-balances.spec.ts,
-# specs/offline-start.spec.ts and
-# specs/passkey-transaction-confirmation.spec.ts): the app
+# specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts,
+# specs/passkey-business-history.spec.ts, specs/passkey-business-history-cases.spec.ts,
+# specs/passkey-offline-kept.spec.ts, specs/passkey-offline-password.spec.ts,
+# the link case of specs/passkey-fiat-balances.spec.ts, specs/offline-start.spec.ts, specs/passkey-email.spec.ts and
+# specs/passkey-transaction-confirmation.spec.ts, and the password wallet cases of specs/passkey-last-passkey.spec.ts
+# and specs/passkey-exit.spec.ts): the app
 # built
 # for STG and DEV,
 # their databases, and tls-edge (their front-api uses the front-api image). The two app builds always run here,
@@ -333,6 +347,24 @@ if ! wait_for_healthy api 540; then
   service_logs --tail=200 api || true
   exit 1
 fi
+
+# front-api's login for its database routes (compose.yml, front-api): SELECT on country and language and nothing
+# else, so a query of any other table fails instead of passing as the schema owner. The tables exist only now that
+# the API has built the schema, and front-api starts below; on a database kept from an earlier up the role is
+# already there and the grants are repeated.
+log_info "Creating front-api's read-only database login..."
+compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'front_api_e2e') THEN
+    CREATE ROLE front_api_e2e LOGIN PASSWORD 'front_api_e2e';
+  END IF;
+END
+$$;
+GRANT CONNECT ON DATABASE dfx TO front_api_e2e;
+GRANT USAGE ON SCHEMA public TO front_api_e2e;
+GRANT SELECT ON country, language TO front_api_e2e;
+SQL
 
 # The further API processes (compose.yml): api-webauthn with the WebAuthn origin of the staff YubiKey fallback,
 # api-switch-off with the switch hardwareKeyLogin off, and api-dev-login, the DFX API of the DEV pair with the dev

@@ -90,7 +90,7 @@ describe('PaymentLinkAssignScreen', () => {
   });
 
   describe('redirect effect', () => {
-    it('sends a visit without a pending pay request home', () => {
+    it('sends a visit without a pending pay request to the root', () => {
       render(<PaymentLinkAssignScreen />);
 
       expect(mockNavigate).toHaveBeenCalledWith('/');
