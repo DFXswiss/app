@@ -8,6 +8,7 @@
  */
 import type { Page } from '@playwright/test';
 import { expect, normPath, queryOne, test, waitForRow } from './fixtures';
+import { testSwitch } from './fixtures/feature-switches';
 import {
   serveSuiteDesktop,
   serveSuiteWebRefusingHandshake,
@@ -112,19 +113,35 @@ test.describe('Trezor through Trezor Suite', () => {
     expect(sent).toEqual(['/v1/auth']);
   });
 
-  // #2225, switch walletLoginResilience: the signature runs out of time while Suite still holds it; the error shows,
-  // and Continue in Trezor Suite retries in the same screen. The late signature of the timed-out attempt then arrives
-  // while the retry waits for its own: it signs nothing in and leaves the retry's signing hint and Cancel on screen.
-  // The browser clock runs past the 120 s deadline of the signature; the API's clock stays where it is.
-  test('a late signature of a timed-out attempt keeps the signing hint of the retry in the same screen', async ({
+  // #2225, switch walletLoginResilience: the signature runs out of time while Suite still holds it; the signing hint
+  // gives way to the signature text, and Continue in Trezor Suite retries in the same screen. The retry's address
+  // request supersedes the timed-out call in the Trezor hook (trezor.hook.ts, latest()), so Suite's late answer to it is
+  // dropped there and signs nothing in; the retry signs in once. The guard of ConnectBase against a late answer that
+  // reaches it during a retry is covered by connect-base.test.tsx. The browser clock runs past the 120 s deadline of the
+  // signature; the API's clock stays where it is.
+  test('a signature left open past its deadline shows the signature text, and a retry in the same screen signs in once', async ({
     page,
   }) => {
+    test.skip(
+      !testSwitch('walletLoginResilience'),
+      'the bounded connect path exists only with walletLoginResilience on',
+    );
     test.setTimeout(180000);
 
     const suite = await serveSuiteDesktop(page, 'hold');
     const sent = recordTrezorFlowReports(page);
-    const address = trezorBitcoinAddress(btcPath(0));
+    // an address of its own: the closed-dialog case after this one asserts that btcPath(0) never signed in
+    const address = trezorBitcoinAddress(btcPath(5));
     const signatures = () => suite.calls.filter((call) => call.startsWith('signMessage')).length;
+    const loads = () => suite.calls.filter((call) => call === 'getAddress 10 paths').length;
+    // the address choice: Load more addresses, then btcPath(5), then Continue in Trezor Suite to sign
+    const signWithChosenAddress = async (load: number) => {
+      await expect(page.getByText('Address index', { exact: true })).toBeVisible({ timeout: 30000 });
+      await page.getByRole('button', { name: 'Load more addresses' }).click();
+      await expect.poll(loads, { timeout: 30000 }).toBe(load);
+      await choose(page, 'Address index', address);
+      await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
+    };
     const cancel = page.getByRole('button', { name: 'Cancel' });
     const timeoutText = page.getByText(
       'Your wallet did not answer in time. Confirm or reject the signature request in your wallet, then try again.',
@@ -133,8 +150,7 @@ test.describe('Trezor through Trezor Suite', () => {
     await page.clock.install();
     await openTrezor(page, 'Bitcoin');
     await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
-    await expect(page.getByText('Address index', { exact: true })).toBeVisible({ timeout: 30000 });
-    await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
+    await signWithChosenAddress(1);
     await expect.poll(signatures, { timeout: 30000 }).toBe(1);
     await expect(cancel).toBeVisible();
 
@@ -142,17 +158,15 @@ test.describe('Trezor through Trezor Suite', () => {
     await expect(timeoutText).toBeVisible({ timeout: 20000 });
     await expect(cancel).toHaveCount(0);
 
-    // the retry in the same screen: Continue in Trezor Suite of the error, then of the address choice if it shows again
+    // the retry in the same screen: Continue in Trezor Suite of the error reads the account again, and the address is
+    // chosen again
     await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
-    const addressChoice = await page
-      .getByText('Address index', { exact: true })
-      .waitFor({ timeout: 15000 })
-      .then(() => true)
-      .catch(() => false);
-    if (addressChoice) {
-      await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
-    }
+    await signWithChosenAddress(2);
     await expect.poll(signatures, { timeout: 30000 }).toBe(2);
+    expect(suite.calls.filter((call) => call.startsWith('signMessage'))).toEqual([
+      `signMessage ${btcPath(5)}`,
+      `signMessage ${btcPath(5)}`,
+    ]);
     await expect(cancel).toBeVisible();
 
     await suite.confirmSignature(0);
