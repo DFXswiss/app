@@ -172,7 +172,10 @@ export async function installSeededRandom(page: Page, seed?: number): Promise<vo
 
 /** Starts the seeded randomness of an open page (see installSeededRandom). */
 export async function seedRandom(page: Page, seed = 0x5eed): Promise<void> {
-  await page.evaluate((value) => (window as unknown as { __seedWaystoneRandom(seed: number): void }).__seedWaystoneRandom(value), seed);
+  await page.evaluate(
+    (value) => (window as unknown as { __seedWaystoneRandom(seed: number): void }).__seedWaystoneRandom(value),
+    seed,
+  );
 }
 
 /** wallet-api's refusal, as its walletError answers it. */
@@ -200,7 +203,10 @@ export interface StandInOptions {
   /** Routes that never answer. */
   hold?: { live?: LiveRoute[]; experiment?: ExperimentRoute[] };
   /** Routes that answer a refusal of wallet-api; `once` refuses only the first call. */
-  refuse?: { live?: Partial<Record<LiveRoute, Refusal & { once?: boolean }>>; experiment?: Partial<Record<ExperimentRoute, Refusal>> };
+  refuse?: {
+    live?: Partial<Record<LiveRoute, Refusal & { once?: boolean }>>;
+    experiment?: Partial<Record<ExperimentRoute, Refusal>>;
+  };
   /** A prepare that pays the destination one sat more than asked (the device must refuse it), first call only. */
   tamperPrepareOnce?: boolean;
   /** The experiment's prepare answers another merkle root than the device's key gives (the device must refuse it). */
@@ -295,8 +301,7 @@ export class WaystoneStandIn {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const live = /\/waystone\/regtest\/live\/(address|account|faucet|prepare|submit)$/.exec(path)?.[1] as
-      | LiveRoute
-      | undefined;
+      LiveRoute | undefined;
     const experiment = /\/waystone\/regtest\/(prepare|verify)$/.exec(path)?.[1] as ExperimentRoute | undefined;
     const body = request.postDataJSON() as Record<string, unknown> | null;
     if (live) {
@@ -321,7 +326,11 @@ export class WaystoneStandIn {
 
   private refuse(route: Route, refusal: Refusal): Promise<void> {
     const { status, code, retryAfter } = refusal;
-    return fulfillJson(route, { statusCode: status, code, message: code, ...(retryAfter ? { retryAfter } : {}) }, status);
+    return fulfillJson(
+      route,
+      { statusCode: status, code, message: code, ...(retryAfter ? { retryAfter } : {}) },
+      status,
+    );
   }
 
   private answerLive(route: Route, name: LiveRoute, body: Record<string, unknown>): Promise<void> {
@@ -571,9 +580,7 @@ export class WaystoneStandIn {
     }
     const spend = waystone.waystoneRegtestSpend(bytes(publicKey));
     this.experimentAddress = spend.address;
-    const merkleRoot = this.options.tamperExperiment
-      ? hex(sha256(spend.tree.merkleRoot))
-      : hex(spend.tree.merkleRoot);
+    const merkleRoot = this.options.tamperExperiment ? hex(sha256(spend.tree.merkleRoot)) : hex(spend.tree.merkleRoot);
     return fulfillJson(route, {
       network: 'regtest',
       blockchain: 'BitcoinRegtest',

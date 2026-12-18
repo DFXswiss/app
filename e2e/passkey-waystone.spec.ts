@@ -209,7 +209,9 @@ test.describe('Waystone experiment', () => {
       const standIn = new WaystoneStandIn();
       await openRegistered(page, standIn, viewport);
       await page.getByRole('button', { name: 'Run the experiment' }).click();
-      await expect(page.getByText('A tampered signature was rejected by this device and by the DFX server.')).toBeVisible();
+      await expect(
+        page.getByText('A tampered signature was rejected by this device and by the DFX server.'),
+      ).toBeVisible();
       // The device accepted wallet-api's prepare only because it was byte for byte its own computation; the report
       // shows the address the stand-in computed for the device's key.
       expect(standIn.mismatches).toEqual([]);
@@ -248,7 +250,12 @@ test.describe('Waystone experiment', () => {
       const standIn = new WaystoneStandIn(options);
       await openRegistered(page, standIn);
       await page.getByRole('button', { name: 'Run the experiment' }).click();
-      await expect(page.getByRole('alert').filter({ hasText: new RegExp(text) }).first()).toBeVisible();
+      await expect(
+        page
+          .getByRole('alert')
+          .filter({ hasText: new RegExp(text) })
+          .first(),
+      ).toBeVisible();
       await pageShot(page, `${name}.png`);
     });
   }
@@ -286,7 +293,10 @@ test.describe('Waystone live regtest wallet', () => {
   });
 
   test('shows that the address could not be registered, with Try again', async ({ page }) => {
-    await openWaystone(page, new WaystoneStandIn({ refuse: { live: { address: { status: 500, code: 'InternalError' } } } }));
+    await openWaystone(
+      page,
+      new WaystoneStandIn({ refuse: { live: { address: { status: 500, code: 'InternalError' } } } }),
+    );
     await expect(liveSection(page).getByTestId('waystone-live-retry')).toBeVisible();
     await liveShot(page, 'waystone-live-address-error.png');
   });
@@ -380,7 +390,10 @@ test.describe('Waystone live regtest wallet', () => {
   });
 
   test('stops for a refusal no retry changes, keeps the account and disables everything', async ({ page }) => {
-    await openRegistered(page, new WaystoneStandIn({ refuse: { live: { faucet: { status: 403, code: 'WalletFeatureDisabled' } } } }));
+    await openRegistered(
+      page,
+      new WaystoneStandIn({ refuse: { live: { faucet: { status: 403, code: 'WalletFeatureDisabled' } } } }),
+    );
     await page.getByTestId('waystone-live-faucet').click();
     await expect(page.getByTestId('waystone-live-error')).toBeVisible();
     await expect(page.getByTestId('waystone-live-send')).toBeDisabled();
@@ -418,7 +431,11 @@ test.describe('Waystone live regtest wallet', () => {
 
   // Each refusal, produced as wallet-api or the package produces it, in the screen's sentence.
   const refusals: [string, StandInOptions, (page: Page, standIn: WaystoneStandIn) => Promise<void>][] = [
-    ['waystone-feature-disabled', { refuse: { live: { account: { status: 403, code: 'WalletFeatureDisabled' } } } }, noAction],
+    [
+      'waystone-feature-disabled',
+      { refuse: { live: { account: { status: 403, code: 'WalletFeatureDisabled' } } } },
+      noAction,
+    ],
     [
       'waystone-regtest-unavailable',
       { refuse: { live: { account: { status: 403, code: 'WaystoneRegtestUnavailable' } } } },
@@ -429,9 +446,17 @@ test.describe('Waystone live regtest wallet', () => {
       { refuse: { live: { faucet: { status: 429, code: 'WaystoneFaucetLimited', retryAfter: 90 } } } },
       clickFaucet,
     ],
-    ['waystone-live-no-address', { refuse: { live: { faucet: { status: 409, code: 'WaystoneAddressMissing' } } } }, clickFaucet],
+    [
+      'waystone-live-no-address',
+      { refuse: { live: { faucet: { status: 409, code: 'WaystoneAddressMissing' } } } },
+      clickFaucet,
+    ],
     // The form refuses an address that is no regtest P2MR address before anything is sent.
-    ['waystone-live-destination-invalid', {}, (page) => sendRaw(page, 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080', '5000')],
+    [
+      'waystone-live-destination-invalid',
+      {},
+      (page) => sendRaw(page, 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080', '5000'),
+    ],
     // wallet-api's bound: more than 21 million BTC.
     ['waystone-live-amount-invalid', {}, (page) => sendRaw(page, DESTINATION, '2100000000000001')],
     ['waystone-live-insufficient-funds', {}, (page) => sendRaw(page, DESTINATION, '500000')],
@@ -445,9 +470,21 @@ test.describe('Waystone live regtest wallet', () => {
         await sendRaw(page, DESTINATION, '5000');
       },
     ],
-    ['waystone-live-prepare-expired', { refuse: { live: { submit: { status: 410, code: 'WaystonePrepareExpired' } } } }, sendValid],
-    ['waystone-live-prepare-used', { refuse: { live: { submit: { status: 409, code: 'WaystonePrepareUsed' } } } }, sendValid],
-    ['waystone-live-submit-refused', { refuse: { live: { submit: { status: 400, code: 'WaystoneTransactionMismatch' } } } }, sendValid],
+    [
+      'waystone-live-prepare-expired',
+      { refuse: { live: { submit: { status: 410, code: 'WaystonePrepareExpired' } } } },
+      sendValid,
+    ],
+    [
+      'waystone-live-prepare-used',
+      { refuse: { live: { submit: { status: 409, code: 'WaystonePrepareUsed' } } } },
+      sendValid,
+    ],
+    [
+      'waystone-live-submit-refused',
+      { refuse: { live: { submit: { status: 400, code: 'WaystoneTransactionMismatch' } } } },
+      sendValid,
+    ],
     ['waystone-live-prepare-mismatch', { tamperPrepareOnce: true }, sendValid],
     ['waystone-request-failed', { refuse: { live: { submit: { status: 500, code: 'InternalError' } } } }, sendValid],
   ];
