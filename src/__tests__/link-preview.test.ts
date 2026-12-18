@@ -64,7 +64,7 @@ describe('App link previews', () => {
     expect(metaContents(template, 'og:description')).toEqual(description);
     expect(metaContents(template, 'twitter:description')).toEqual(description);
     expect(altText).toEqual([
-      'DFX app: Crypto straight to your wallet. Buy and sell Bitcoin and other crypto with a bank transfer in CHF or EUR. VQF member, Zug, Switzerland.',
+      'DFX app: Crypto straight to your wallet. Buy and sell Bitcoin and other crypto with a bank transfer in CHF or EUR. Regulated in Switzerland.',
     ]);
     expect(metaContents(template, 'twitter:image:alt')).toEqual(altText);
     expect(metaContents(template, 'og:url')).toEqual([]);
