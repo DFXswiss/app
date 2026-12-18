@@ -2114,17 +2114,39 @@ test.describe('Passkey speed up', () => {
   const review = (page: Page) => page.getByTestId('passkey-speed-up');
 
   // The page scrolls inside its container and the picture is the viewport: the review card is scrolled into view whole.
-  // A review with its figures is taller than the phone viewport: its buttons are scrolled into view instead.
-  async function showSpeedUpButtons(page: Page): Promise<void> {
-    const keep = review(page).getByRole('button', { name: 'Keep as it is' });
-    await keep.scrollIntoViewIfNeeded();
-    await expect(keep).toBeInViewport();
-  }
-
   async function showSpeedUpCard(page: Page): Promise<void> {
     const card = review(page);
     await card.evaluate((element) => element.scrollIntoView({ block: 'end' }));
     await expect(card).toBeInViewport({ ratio: 1 });
+  }
+
+  // Every speed-up state shows what its catalog entry (e2e/visual/passkey-catalog.json) says it is about, whole: `last`,
+  // the lowest of those elements, is scrolled to the bottom of the viewport, and it and every other one must lie in the
+  // viewport whole, so a picture that cuts the subject of its state cannot pass.
+  async function showWhole(last: Locator, ...others: Locator[]): Promise<void> {
+    await last.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+    for (const element of [last, ...others]) await expect(element).toBeInViewport({ ratio: 1 });
+  }
+
+  // The sentence of a speed-up or child state and both transactions of its pair, whole, with the buttons named (in the
+  // order of the page: Cancel payment above Speed up).
+  async function showSpeedUpState(page: Page, ...buttons: string[]): Promise<void> {
+    const pair = page.getByTestId('passkey-speed-up-txs');
+    const named = buttons.map((name) => page.getByRole('button', { name, exact: true }));
+    await showWhole(
+      named.at(-1) ?? pair,
+      page.getByTestId('passkey-speed-up-state'),
+      pair,
+      pair.getByTestId('passkey-tx-original'),
+      pair.getByTestId('passkey-tx-replacement'),
+      ...named,
+    );
+  }
+
+  // The review's figures and choices that its catalog entry names, whole.
+  async function showReview(page: Page, ...labels: string[]): Promise<void> {
+    const keep = review(page).getByRole('button', { name: 'Keep as it is' });
+    await showWhole(keep, ...labels.map((label) => review(page).getByText(label, { exact: true })));
   }
 
   // The wallet with a second incoming payment in its history (two «Received Bitcoin» rows).
@@ -2141,21 +2163,41 @@ test.describe('Passkey speed up', () => {
 
   test('offers Speed up next to Cancel payment, shows the review and the payment being sped up', async ({ page }) => {
     await openPayment(page, { speedUp: 'ok', submit: 'ok' });
-    await expect(page.getByRole('button', { name: 'Cancel payment' })).toBeVisible();
+    const cancel = page.getByRole('button', { name: 'Cancel payment' });
+    await expect(cancel).toBeVisible();
+    await showWhole(page.getByRole('button', { name: 'Speed up', exact: true }), cancel);
     await shot(page, 'passkey-tx-speed-up-offer.png');
 
     await page.getByRole('button', { name: 'Speed up', exact: true }).click();
     await expect(review(page).getByText('New fee rate', { exact: true })).toBeVisible();
     await expect(review(page).getByText(SEND_DESTINATION)).toBeVisible();
-    await showSpeedUpButtons(page);
+    await showReview(
+      page,
+      'Current fee rate',
+      'New fee rate',
+      'New total network fee',
+      'Recipient',
+      'Amount',
+      'Stays in your wallet',
+    );
+    await expect(review(page).getByText(SEND_DESTINATION)).toBeInViewport({ ratio: 1 });
+    await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-tx-speed-up-review.png');
 
     await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
-    await expect(page.getByText('The speed-up was sent. Its status is shown on this page.')).toBeVisible();
+    const sentNote = page.getByText('The speed-up was sent. Its status is shown on this page.');
+    await expect(sentNote).toBeVisible();
     await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(
       'A faster version of this payment is being sent. It waits for confirmation.',
     );
     await expect(page.getByTestId('passkey-speed-up-txs')).toBeVisible();
+    const pair = page.getByTestId('passkey-speed-up-txs');
+    await showWhole(
+      sentNote,
+      page.getByTestId('passkey-speed-up-state'),
+      pair.getByTestId('passkey-tx-original'),
+      pair.getByTestId('passkey-tx-replacement'),
+    );
     await shot(page, 'passkey-tx-speed-up-sent.png');
   });
 
@@ -2164,6 +2206,7 @@ test.describe('Passkey speed up', () => {
     await page.getByRole('button', { name: 'Speed up', exact: true }).click();
     await expect(page.getByText('Preparing the speed-up…', { exact: true })).toBeVisible();
     await showSpeedUpCard(page);
+    await expect(page.getByText('Preparing the speed-up…', { exact: true })).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-tx-speed-up-preparing.png');
   });
 
@@ -2173,6 +2216,7 @@ test.describe('Passkey speed up', () => {
     await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
     await expect(page.getByText('Sending the speed-up…', { exact: true })).toBeVisible();
     await showSpeedUpCard(page);
+    await expect(page.getByText('Sending the speed-up…', { exact: true })).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-tx-speed-up-sending.png');
   });
 
@@ -2185,7 +2229,9 @@ test.describe('Passkey speed up', () => {
     await review(page).getByRole('button', { name: 'Apply' }).click();
     await expect(review(page).getByTestId('passkey-speed-up-high-fee')).toBeVisible();
     await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeDisabled();
-    await showSpeedUpButtons(page);
+    await showReview(page, 'New fee rate', 'New total network fee');
+    await expect(review(page).getByTestId('passkey-speed-up-high-fee')).toBeInViewport({ ratio: 1 });
+    await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-tx-speed-up-high-fee.png');
   });
 
@@ -2198,7 +2244,9 @@ test.describe('Passkey speed up', () => {
       'The speed-up may have been sent. Try again submits this same speed-up again.',
     );
     await expect(review(page).getByRole('button', { name: 'Try again' })).toBeVisible();
-    await showSpeedUpButtons(page);
+    await showReview(page);
+    await expect(review(page).getByRole('alert')).toBeInViewport({ ratio: 1 });
+    await expect(review(page).getByRole('button', { name: 'Try again' })).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-tx-speed-up-may-be-sent.png');
   });
 
@@ -2225,7 +2273,7 @@ test.describe('Passkey speed up', () => {
       await expect(review(page)).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
       await end.scrollIntoViewIfNeeded();
-      await expect(end).toBeInViewport();
+      await expect(end).toBeInViewport({ ratio: 1 });
       await shot(page, name);
     });
   }
@@ -2251,7 +2299,7 @@ test.describe('Passkey speed up', () => {
       await expect(end).toHaveText(text);
       await expect(review(page)).toHaveCount(0);
       await end.scrollIntoViewIfNeeded();
-      await expect(end).toBeInViewport();
+      await expect(end).toBeInViewport({ ratio: 1 });
       await shot(page, name);
     });
   }
@@ -2270,7 +2318,11 @@ test.describe('Passkey speed up', () => {
       ),
     ).toBeVisible();
     await expect(review(page).getByLabel('Fee rate (sat/vB)')).toHaveValue('3');
-    await showSpeedUpButtons(page);
+    await showReview(
+      page,
+      'At 3 sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.',
+    );
+    await expect(review(page).getByLabel('Fee rate (sat/vB)')).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-tx-speed-up-error.png');
   });
 
@@ -2282,6 +2334,7 @@ test.describe('Passkey speed up', () => {
     await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
     await expect(page.getByTestId('passkey-speed-up-reason')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toHaveCount(0);
+    await showWhole(page.getByTestId('passkey-speed-up-reason'));
     await shot(page, 'passkey-tx-speed-up-reason.png');
   });
 
@@ -2302,7 +2355,8 @@ test.describe('Passkey speed up', () => {
     ).toBeVisible();
     await expect(review(page).getByTestId('passkey-speed-up-hint')).toHaveCount(0);
     await expect(review(page).getByText('New fee rate', { exact: true })).toHaveCount(0);
-    await showSpeedUpButtons(page);
+    await showReview(page, 'At 3 sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.');
+    await expect(review(page).getByLabel('Fee rate (sat/vB)')).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-tx-speed-up-incoming-rate.png');
   });
 
@@ -2312,12 +2366,15 @@ test.describe('Passkey speed up', () => {
     await pending.click();
     await page.getByRole('button', { name: 'Speed up', exact: true }).click();
     await expect(review(page).getByTestId('passkey-speed-up-hint')).toBeVisible();
-    await showSpeedUpButtons(page);
+    await showReview(page, 'Current fee rate', 'New fee rate', 'New total network fee', 'Stays in your wallet');
+    await expect(review(page).getByTestId('passkey-speed-up-hint')).toBeInViewport({ ratio: 1 });
+    await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-tx-speed-up-incoming-review.png');
     await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
     await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(
       'A transaction that speeds up this payment is being sent. It waits for confirmation.',
     );
+    await showSpeedUpState(page);
     await shot(page, 'passkey-tx-speed-up-child-pending.png');
   });
 
@@ -2359,6 +2416,7 @@ test.describe('Passkey speed up', () => {
       const offered = state === 'failed' ? 1 : 0;
       await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toHaveCount(offered);
       await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(offered);
+      await showSpeedUpState(page, ...(state === 'failed' ? ['Cancel payment', 'Speed up'] : []));
       await shot(page, name);
     });
   }
@@ -2392,6 +2450,8 @@ test.describe('Passkey speed up', () => {
     );
     await expect(page.getByTestId('passkey-tx-replacement-status')).toHaveText('Sale confirmed, DFX is processing it');
     await expect(page.getByText('Recipient', { exact: true })).toHaveCount(0);
+    // The sale's sentence and both cards in the words of a sale; the title above them does not fit the same viewport.
+    await showSpeedUpState(page);
     await shot(page, 'passkey-tx-sped-up-sale.png');
   });
 
@@ -2419,6 +2479,7 @@ test.describe('Passkey speed up', () => {
       await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toHaveCount(
         status === 'rejected' ? 1 : 0,
       );
+      await showSpeedUpState(page, ...(status === 'rejected' ? ['Speed up'] : []));
       await shot(page, name);
     });
   }
@@ -2452,6 +2513,8 @@ test.describe('Passkey speed up', () => {
       await navigateInApp(page, `/wallet/tx/${where === 'incoming' ? PARENT : CHILD}?feature=Passkey`);
       await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(text);
       await expect(page.getByTestId('passkey-speed-up-txs')).toBeVisible();
+      // The child's own page offers what wallet-api offers for a broadcast child: Cancel payment and Speed up.
+      await showSpeedUpState(page, ...(where === 'child' ? ['Cancel payment', 'Speed up'] : []));
       await shot(page, name);
     });
   }
@@ -2475,6 +2538,7 @@ test.describe('Passkey speed up', () => {
     // wallet-api offers both for a broadcast child, as for any payment of the account.
     await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toBeVisible();
+    await showSpeedUpState(page, 'Cancel payment', 'Speed up');
     await shot(page, 'passkey-tx-speed-up-child-own.png');
   });
 
@@ -2489,7 +2553,7 @@ test.describe('Passkey speed up', () => {
     // The faster version is no second row: the history holds the fixture's received payment and this payment.
     await expect(history.getByRole('button')).toHaveCount(2);
     await row.scrollIntoViewIfNeeded();
-    await expect(row).toBeInViewport();
+    await expect(row).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-home-outgoing-speeding-up.png');
   });
 });

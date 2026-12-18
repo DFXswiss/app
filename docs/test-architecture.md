@@ -1604,7 +1604,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `prioritisetransaction` (a refused replacement, a payment kept out of a block), the 503 of front-api classed
   `submit-unknown` (Try again submits the same speed-up once), the cancellation after a speed-up by `currentTxid`, and
   the merged-history entries and CoinTracking export rows as the specs asserted them then. Never run, because
-  they came after that run (the pull request text lists the commits): the reads of the receipts' contents, the off
+  they came after that run (on `e6c610d`): the reads of the receipts' contents, the off
   position of the switch on the STG pair and the pages the STG build opens, later corrections of the specs, the row
   reasons, the `ParentFeeSufficient` case and its fixture, the sentence locators derived from the texts, the ancestry
   case and the chain case that hold under both wallet-api contracts, the `ParentReplaced` sentence the sender case

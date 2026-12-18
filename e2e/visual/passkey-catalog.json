@@ -2320,7 +2320,7 @@
       "id": "tx-speed-up-sent",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-sent",
-      "description": "The transaction page after the speed-up was submitted: Speeding up…, both transactions"
+      "description": "The transaction page after the speed-up was submitted: the speed-up's sentence, both transactions and the note that it was sent"
     },
     {
       "id": "tx-speed-up-reason",
@@ -2338,7 +2338,7 @@
       "id": "tx-sped-up-sale",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sped-up-sale",
-      "description": "A sale whose faster version is in a block: the page of the sale, confirmed and processed by DFX"
+      "description": "A sale whose faster version is in a block: its proceeds and payout account, the sale's sentence and both cards in the words of a sale, confirmed and processed by DFX"
     },
     {
       "id": "tx-speed-up-confirmed-first",
