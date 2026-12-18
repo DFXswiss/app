@@ -3003,8 +3003,7 @@ test.describe('Passkey wallet list', () => {
   });
 });
 
-// Spark (Lightning), switch walletSpark (on locally, so the images are made with it) and the spark family on in the
-// config fixture. The session is the handbook's (window.__dfxHandbookSpark, see passkey-spark.tsx): an object of the
+// Spark (Lightning), switch walletSpark and the spark family on in the config fixture. The session is the handbook's (window.__dfxHandbookSpark, see passkey-spark.tsx): an object of the
 // shape the package's hook takes, with a fixed session state, balance and receive answer. No device session runs, so
 // these shots prove neither a signature nor an answer of wallet-api.
 interface SparkFixture {

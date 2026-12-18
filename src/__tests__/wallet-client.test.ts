@@ -39,6 +39,8 @@ const mockHttpRequest = jest.fn();
 const mockWalletApiCreated = jest.fn((_http: unknown, _instance: unknown) => undefined);
 const mockCacheCreated = jest.fn((_storage: unknown, _key: unknown, _rpId: unknown) => undefined);
 const mockAuthCreated = jest.fn((_deps: unknown) => undefined);
+const mockEmailSparkConfirmer = jest.fn((_input: unknown): unknown => ({ emailSparkConfirmer: true }));
+const mockRequestPassword = jest.fn(async (_options: unknown): Promise<{ password: string }> => ({ password: '' }));
 const mockCeremoniesCreated = jest.fn((_env: unknown) => undefined);
 const mockSendCreated = jest.fn((_deps: unknown) => undefined);
 // BitcoinSend.submit of the sends the client builds, and wallet-api's GET /v1/wallet/config.
@@ -106,6 +108,11 @@ jest.mock('@dfx.swiss/wallet', () => ({
   fetchSparkLnurlInvoice: (...args: unknown[]) => mockFetchInvoice(...args),
   sparkLocalSspOf: (config: unknown, gate: unknown) => mockSparkLocalSspOf(config, gate),
   sparkLocalOperatorsOf: (config: unknown, gate: unknown) => mockSparkLocalOperatorsOf(config, gate),
+  emailSparkSendConfirmer: (input: unknown) => mockEmailSparkConfirmer(input),
+}));
+
+jest.mock('../components/home/wallet/passkey-confirm-request', () => ({
+  requestConfirmationPassword: (options: unknown) => mockRequestPassword(options),
 }));
 
 jest.mock('@dfx.swiss/core', () => ({
@@ -298,9 +305,26 @@ describe('createWalletClient', () => {
       ceremonies: { ceremonies: true },
       env: 'stg',
       cache: { cache: true },
+      spark: true,
     });
     expect(mockNetwork).toHaveBeenCalledWith('stg');
     expect(client.bitcoinNetwork).toBe('regtest');
+  });
+
+  // Feature configuration model, point 5: the switch walletSpark holds for the sign-in as well; while it is off, the
+  // package's login and register leave Spark out although wallet-api has the family on.
+  it('hands the switch walletSpark to WalletApiAuth', () => {
+    const before = FeatureFlags.walletSpark;
+    try {
+      FeatureFlags.walletSpark = false;
+      createWalletClient();
+      expect(mockAuthCreated).toHaveBeenLastCalledWith(expect.objectContaining({ spark: false }));
+      FeatureFlags.walletSpark = true;
+      createWalletClient();
+      expect(mockAuthCreated).toHaveBeenLastCalledWith(expect.objectContaining({ spark: true }));
+    } finally {
+      FeatureFlags.walletSpark = before;
+    }
   });
 
   it('keeps the cache of a STG build on localhost under localhost, apart from the loc app on the same address', () => {
@@ -1232,6 +1256,50 @@ describe('createWalletClient', () => {
       expect((mockSparkCreated.mock.calls[0][0] as { confirmTransaction?: unknown }).confirmTransaction).toBe(
         confirmer,
       );
+      expect(mockSparkCreated.mock.calls[1][0]).not.toHaveProperty('confirmTransaction');
+    });
+
+    // An e-mail account has no passkey: its sends are confirmed with its wallet password (emailSparkSendConfirmer), the
+    // password checked on the device before the package signs with it, a wrong one asked again with the refusal.
+    it('gives an e-mail session the confirmation with its wallet password, and asks again after a wrong one', async () => {
+      const slotKeyFromPassword = jest
+        .fn()
+        .mockRejectedValueOnce(
+          Object.assign(new Error('wrong'), { code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' }),
+        )
+        .mockResolvedValueOnce({ key: true });
+      const password = { slotKeyFromPassword } as unknown as NonNullable<OpenPasskey['password']>;
+      // The app's Jest setup resets implementations before every test.
+      mockEmailSparkConfirmer.mockReturnValue({ emailSparkConfirmer: true });
+      const client = createWalletClient();
+      const config = { families: { spark: true }, sparkNetwork: 'regtest' };
+      client.sparkSession({ ...unlocked, email: { address: 'a@example.com' }, password } as OpenPasskey, config);
+
+      expect((mockSparkCreated.mock.calls[0][0] as { confirmTransaction?: unknown }).confirmTransaction).toEqual({
+        emailSparkConfirmer: true,
+      });
+      const input = mockEmailSparkConfirmer.mock.calls[0][0] as {
+        wallet: unknown;
+        token: string;
+        askPassword: () => Promise<string>;
+      };
+      expect(input.wallet).toBe(password);
+      expect(input.token).toBe('wallet-token');
+      mockRequestPassword
+        .mockResolvedValueOnce({ password: 'wrong one' })
+        .mockResolvedValueOnce({ password: 'right one' });
+      await expect(input.askPassword()).resolves.toBe('right one');
+      expect(mockRequestPassword).toHaveBeenNthCalledWith(1, { error: undefined });
+      expect(mockRequestPassword).toHaveBeenNthCalledWith(2, {
+        error: expect.objectContaining({ reason: 'slot-auth-failed' }),
+      });
+      // Another failure of the check is not asked again.
+      const broken = new Error('wallet-locked');
+      slotKeyFromPassword.mockRejectedValueOnce(broken);
+      mockRequestPassword.mockResolvedValueOnce({ password: 'any' });
+      await expect(input.askPassword()).rejects.toBe(broken);
+      // An e-mail session without its password wallet passes no confirmation.
+      client.sparkSession({ ...unlocked, email: { address: 'a@example.com' } } as OpenPasskey, config);
       expect(mockSparkCreated.mock.calls[1][0]).not.toHaveProperty('confirmTransaction');
     });
 

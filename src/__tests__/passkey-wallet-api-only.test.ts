@@ -34,10 +34,9 @@ import { Api } from '../config/api';
 // (the owner's order of 2026-12-08, wallet-api's docs/architecture-rule.md). The owner's order for the fiat balances
 // extends it to the orders of the EUR and CHF balances, which the page /wallet/fiat-balance places outside the wallet
 // files. Wallet data (balances, history, prices, fees, the blocklist), the EUR and CHF balances included, never comes
-// through the DFX API. There is no exception for Spark: the Breez SDK is reported like any SDK with its own
-// connections.
-// The second named exception (owner decision D1 of 17.12.): passkey-lnurl-direct.ts sends the device's one GET
-// of the direct check of scan to pay with `fetch` (GLOBAL_EXCEPTIONS).
+// through the DFX API. Spark has no exception besides scan to pay: the Breez SDK is reported like any SDK with its own
+// connections. The exception of scan to pay (owner decisions D1 and D2 of 2026-12-17, CONTRIBUTING.md "Wallet client
+// rule"): passkey-lnurl-direct.ts sends the device's own GETs of scan to pay with `fetch` (GLOBAL_EXCEPTIONS).
 
 const WALLET_DIR = join(__dirname, '../components/home/wallet');
 
@@ -303,6 +302,9 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       // The payment confirmation of such an account on the same WalletApi: confirm/begin of the session, the password
       // checked against the seed's slot on the device, the challenge signed there; nothing else goes out.
       'emailPasswordConfirmer',
+      // The confirmation of a Lightning send of such an account, the same way: spark/send/:id/confirm/begin of the
+      // session, the password checked on the device, the challenge bound to the send signed there.
+      'emailSparkSendConfirmer',
       // The Spark session of the device (switch walletSpark) on the same WalletApi: it only signs, and every request
       // of it goes to /v1/wallet/spark/* (the package keeps its own check of that). `sparkNetworkOf` reads and checks
       // the Spark network wallet-api's config names; it is pure and sends nothing.

@@ -1202,8 +1202,9 @@ Anfragekennung neu. Lehnt wallet-api die Antwort ab (ein anderer Passkey, eine a
 Challenge), steht **Your passkey could not be verified. Nothing was sent or changed. Please try again with the passkey
 of this wallet.** Wurde die Funktion eingeschaltet, während eine Zahlung schon vorbereitet war, schliesst wallet-api
 diese Zahlung, ohne dass etwas gesendet wird; die Wallet bereitet sie einmal neu vor und zeigt **Nothing was sent yet.
-Confirm this payment with your passkey.** Ein Konto mit E-Mail und Passwort hat keinen Passkey; für es entscheidet
-wallet-api.
+Confirm this payment with your passkey.** Ein Konto mit E-Mail und Passwort hat keinen Passkey: Es bestätigt eine
+Lightning-Zahlung wie eine Bitcoin-Zahlung mit seinem Wallet-Passwort, das das Gerät prüft; ein falsches Passwort wird
+mit dem Hinweis noch einmal abgefragt.
 
 Hat sich die Gebühr einer Lightning-Zahlung nach deiner Bestätigung erhöht, wird nichts signiert: Es steht **The fee
 changed. Nothing was sent. Check the new offer.** mit **Show the new offer**. Ist ein Betrag für eine einzelne

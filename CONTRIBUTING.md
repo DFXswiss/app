@@ -754,10 +754,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   leaves the Spark family out of its own address sync and does not load the Breez signer module.
   `src/__tests__/passkey-spark.test.tsx`, `src/__tests__/passkey-spark-switch.test.tsx` (against the real packages, with
   the Breez module and `fetch` recorded), `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-desk.test.tsx`
-  test both positions. Point 5 is not met for one flow: `WalletApiAuth.login` and `register` of `@dfx.swiss/wallet`
-  store the Spark address of a wallet, with the proof of its identity (which loads the signer module), whenever
-  wallet-api has the spark family on, whatever the position of this switch, and the package has no option to leave it
-  out. The handbook override `window.__dfxHandbookSpark` (`passkey-spark.tsx`, read only outside production builds, for
+  test both positions. The switch holds for the sign-in as well: `wallet-client.ts` hands it to `WalletApiAuth`
+  (option `spark`), so `login` and `register` of `@dfx.swiss/wallet` store no Spark address and ask no identity proof
+  while it is off, whatever wallet-api's spark family says (`src/__tests__/wallet-client.test.ts`,
+  `src/__tests__/wallet-client-email.test.ts`). The handbook override `window.__dfxHandbookSpark` (`passkey-spark.tsx`, read only outside production builds, for
   the handbook and the visual gate) shows a given Spark session instead of the device's own; it cannot switch Spark on.
   From `GET /v1/wallet/config` the Spark session reads the family, the network (`sparkNetwork`) and, where a wallet-api
   that runs locally on Spark regtest names it, the SSP of that local network (`sparkLocalSsp`, for the full-stack
@@ -776,8 +776,11 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   payment (`passkey-spark-send.tsx`) calls `wallet.confirmSend()`, whose first statement opens the passkey prompt
   (`navigator.credentials.get`) with the challenge wallet-api bound to the destination, the amount, the fee and the
   request of that payment, with nothing awaited before it; wallet-api refuses the signature of a send without that
-  confirmation. While it is off, nothing is asked and no confirmation route is called. An e-mail account has no
-  passkey and gets no confirmer; wallet-api decides for it. `src/__tests__/passkey-spark-send.test.tsx` and
+  confirmation. While it is off, nothing is asked and no confirmation route is called. A PRF session and a password
+  session confirm with the passkey of the session alike. An e-mail account has no passkey: its Spark session gets the
+  package's `emailSparkSendConfirmer`, so the confirming click asks the wallet password (the prompt of
+  `passkey-confirm-password.tsx`, checked on the device, asked again after a wrong one) and its key signs the challenge
+  bound to the send, as for a Bitcoin payment. `src/__tests__/passkey-spark-send.test.tsx` and
   `src/__tests__/wallet-client.test.ts` test both positions.
 - The destination check of the send page has no switch in these files: it follows wallet-api's own switch
   (`features.destinationCheck` of `GET /v1/wallet/config`). While wallet-api
@@ -1848,10 +1851,13 @@ other host: the device only signs, every Spark and Lightning request goes to wal
 only its sync service talks to the Spark operators and Breez. Spark stays behind the switch `walletSpark`; its
 value per environment is in `src/config/features/`. Spark code in the wallet files is not exempt from the check below.
 
-The second named exception is the direct check of scan to pay (owner decision D1 of 17.12., the second exception to
-rule 8 of wallet-api's REVIEW.md; wallet-api `docs/spark-scan-to-pay.md`, section 3): after the user's yes and before
-it signs, the device asks the DFX API itself for the invoice of the scanned payment link and signs only exactly the
-invoice of the package. `@dfx.swiss/wallet` chooses the URL (its own host list per environment, host and link id from
+A fourth named exception, the device's own requests of scan to pay, was decided by the owner on 2026-12-17 (D1 and
+D2; the second exception of wallet-api's architecture rule and of rule 8 of its REVIEW.md; wallet-api
+`docs/spark-scan-to-pay.md`, section 3). D1: "after the user's yes the device fetches the invoice from the DFX API
+itself, host from its own fixed list, host and link id from the scanned text, signs only on exact match". D2:
+"Lightning addresses/LNURL-pay of any host: the device fetches pay request and invoice from the scanned host and pays
+exactly that invoice". For D1, after the user's yes and before it signs, the device asks the DFX API itself for the
+invoice of the scanned payment link and signs only exactly the invoice of the package. `@dfx.swiss/wallet` chooses the URL (its own host list per environment, host and link id from
 the scanned text, never from a server answer) and checks the answer; the app only sends that one GET:
 `passkey-lnurl-direct.ts` is the only wallet file that may use `fetch` (by its bare name), without cookie, login,
 redirect or referrer, with a time and a size limit, and `wallet-client.ts` hands it to the Spark session as
@@ -1885,9 +1891,11 @@ fiat amount of the bound invoice text ("Amount in the invoice text") and the hos
 merchant name, fiat amount or host of wallet-api's offer.
 
 **Release note: the package versions.** This code needs the `@dfx.swiss/core`, `@dfx.swiss/react` and
-`@dfx.swiss/wallet` of DFXswiss/packages#378. `package.json` still pins published versions without them
-(`@dfx.swiss/core` 1.1.0-beta.2, `@dfx.swiss/react` 1.13.0-beta.2, `@dfx.swiss/wallet` 1.1.0-beta.2): before a release,
-bump the pins to a published release that contains that pull request. Nothing is published from a feature branch.
+`@dfx.swiss/wallet` of DFXswiss/packages#380 (`@dfx.swiss/core` 1.2.0-beta.3, `@dfx.swiss/react` 1.14.0-beta.4,
+`@dfx.swiss/wallet` 1.2.0-beta.3 with `@dfx.swiss/waystone` 0.2.0-beta.1 at the head of that pull request).
+`package.json` still pins published versions without them (`@dfx.swiss/core` 1.1.0-beta.2, `@dfx.swiss/react`
+1.13.0-beta.2, `@dfx.swiss/wallet` 1.1.0-beta.2): before a release, bump the pins to a published release that contains
+that pull request. Nothing is published from a feature branch.
 
 The full rule, with its reasons, is the architecture rule of DFXswiss/wallet-api,
 [docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/develop/docs/architecture-rule.md) on its

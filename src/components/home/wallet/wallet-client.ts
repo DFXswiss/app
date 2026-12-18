@@ -10,6 +10,7 @@ import {
   createDefaultKeyValueStore,
   CredentialCache,
   emailPasswordConfirmer,
+  emailSparkSendConfirmer,
   EmailPasswordWallet,
   type EmailWalletSignIn,
   fetchSparkLnurlInvoice,
@@ -296,7 +297,9 @@ export function createWalletClient() {
   dropLegacyCredentialEntries(browserStorage(), credentialCacheStorageKey(cachePrefix, rpId), Date.now, !dataCentral);
   const cache = new CredentialCache(undefined, cachePrefix, rpId);
   const ceremonies = new PasskeyCeremonies(env);
-  const auth = new WalletApiAuth({ api, ceremonies, env, cache });
+  // The switch walletSpark also holds for the sign-in (feature configuration model, point 5): while it is off, login and
+  // register store no Spark address and ask no identity proof, as if wallet-api had the spark family off.
+  const auth = new WalletApiAuth({ api, ceremonies, env, cache, spark: FeatureFlags.walletSpark });
   const bitcoinNetwork: PasskeyBitcoinNetwork = walletApiBitcoinNetwork(env);
 
   // Further wallets of the account (wallet-api walletManagement), only while the switch is on: off, nothing is built and
@@ -702,6 +705,28 @@ export function createWalletClient() {
     };
   }
 
+  // The confirmation of a Lightning send by an e-mail session (packages' emailSparkSendConfirmer), as for a Bitcoin
+  // payment: the package begins the confirmation of the send before the user is asked, the confirming click asks the
+  // wallet password through the prompt of passkey-confirm-password.tsx, the password is checked against the seed's
+  // password slot on this device (a wrong one asks again with the refusal shown; a cancelled prompt ends the send
+  // unsigned), and its key signs the challenge bound to the send.
+  function sparkEmailConfirmer(session: OpenPasskey, wallet: PasswordWallet) {
+    const askPassword = async (): Promise<string> => {
+      let refusal: unknown;
+      for (;;) {
+        const { password } = await requestConfirmationPassword({ error: refusal });
+        try {
+          await wallet.slotKeyFromPassword(password);
+          return password;
+        } catch (error) {
+          if (!passkeyPasswordWrong(error)) throw error;
+          refusal = error;
+        }
+      }
+    };
+    return emailSparkSendConfirmer({ api, wallet, token: session.token, askPassword });
+  }
+
   // The gate of every payment an e-mail session signs (a send from the desk or an imported wallet, a sale, the
   // replacement that cancels a payment), in place of the passkey ceremony of passkey-transaction-gate.ts, which an
   // e-mail session never reaches. It reads wallet-api's switch `transactionPasskeyConfirmation` (wallet-api#176) for each
@@ -873,9 +898,15 @@ export function createWalletClient() {
     sparkSession: (session: OpenPasskey, config: SparkSessionConfig) => {
       const localSsp = sparkLocalSspOf(config, { env });
       const localOperators = sparkLocalOperatorsOf(config, { env });
-      // The passkey of the session confirms its sends; an e-mail session (no passkey) and a session without a known
-      // passkey pass none.
+      // The passkey of the session confirms its sends (a PRF session and a password session alike); an e-mail session
+      // has no passkey and confirms with its wallet password (sparkEmailConfirmer); a session without a known passkey
+      // passes none.
       const credential = session.email ? undefined : credentialBytesOf(session);
+      const confirmTransaction = credential
+        ? auth.sparkSendConfirmer(session.token, credential)
+        : session.email && session.password
+          ? sparkEmailConfirmer(session, session.password)
+          : undefined;
       return new SparkDeviceSession({
         enabled: FeatureFlags.walletSpark && config.families.spark === true,
         api,
@@ -890,7 +921,7 @@ export function createWalletClient() {
         // opens the prompt of the session's passkey (`approval.approve()`), and wallet-api takes the assertion before the
         // device signs. Without a passkey of the session none is passed, and while the feature is on wallet-api refuses
         // the send before anything is signed.
-        ...(credential ? { confirmTransaction: auth.sparkSendConfirmer(session.token, credential) } : {}),
+        ...(confirmTransaction ? { confirmTransaction } : {}),
         // Scan to pay, owner decision D1 of 17.12. (docs/spark-scan-to-pay.md of wallet-api, section 3): after the
         // user's yes and before it signs, the device asks the DFX API itself for the invoice of the scanned link and
         // signs only exactly the invoice of the package. The package chooses the URL (its own host list per
