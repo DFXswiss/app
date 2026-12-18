@@ -296,6 +296,7 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 and `window.__dfxRealUnitStaffRoleAccessOff` (`realUnitStaffRoleAccessOn` in `src/config/realunit-dashboard-roles.ts`)
 switches `realUnitStaffRoleAccess` off under the same condition, so a full-stack case runs the RealUnit role as a build
 with the switch off has it.
+`window.__dfxHandbookSpark` (see `walletSpark` below) shows a given Spark session and switches nothing.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
@@ -768,6 +769,44 @@ with the switch off has it.
   each opens on github.com in a new tab, another site, since the wallet links nothing of the main app. When it is off,
   neither shows. It has no route, menu entry or backend request of its own; `src/__tests__/connect-passkey.test.tsx`
   and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions.
+- `walletSpark` (Spark and Lightning in the passkey wallet: the device session, the Lightning balance and receiving): it
+  takes effect only while `GET /v1/wallet/config` of wallet-api has the spark family on as well. When the switch is
+  off, or the family is off, the wallet offers no Spark family (no Lightning choice on
+  Receive, no Lightning row on the home, no section Lightning payments in the History), builds no `SparkDeviceSession`, sends no request to `/v1/wallet/spark/*`,
+  leaves the Spark family out of its own address sync and does not load the Breez signer module.
+  `src/__tests__/passkey-spark.test.tsx`, `src/__tests__/passkey-spark-switch.test.tsx` (against the real packages, with
+  the Breez module and `fetch` recorded), `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-desk.test.tsx`
+  test both positions. Point 5 is not met for one flow: `WalletApiAuth.login` and `register` of `@dfx.swiss/wallet`
+  store the Spark address of a wallet, with the proof of its identity (which loads the signer module), whenever
+  wallet-api has the spark family on, whatever the position of this switch, and the package has no option to leave it
+  out. The handbook override `window.__dfxHandbookSpark` (`passkey-spark.tsx`, read only outside production builds, for
+  the handbook and the visual gate) shows a given Spark session instead of the device's own; it cannot switch Spark on.
+  From `GET /v1/wallet/config` the Spark session reads the family, the network (`sparkNetwork`) and, where a wallet-api
+  that runs locally on Spark regtest names it, the SSP of that local network (`sparkLocalSsp`, for the full-stack
+  test) and the Spark operators of that local network (`sparkLocalOperators`: the package pins the operators per
+  network, and a local network runs operators whose keys exist only in that run). The package checks network, SSP and
+  operators for the build (`sparkNetworkOf`, `sparkLocalSspOf`, `sparkLocalOperatorsOf`) and refuses a named SSP and
+  named operators in every build that is not a loc build on regtest; the wallet then builds no session and sends
+  nothing.
+  Paying a Lightning invoice or a Spark address from the send page needs this switch and the spark family too; without
+  them the page shows such a destination as unsupported and starts nothing.
+- The passkey confirmation of a Lightning payment has no switch of its own here: it follows wallet-api's
+  `transactionPasskeyConfirmation` (`features.transactionPasskeyConfirmation` of `GET /v1/wallet/config`), the same
+  feature that asks the passkey for a Bitcoin payment through the package's `TransactionConfirmer` (`gatedSend` of
+  `wallet-client.ts`, unchanged). While wallet-api reports it on, the Spark session gets the package's
+  `sparkSendConfirmer` of `WalletApiAuth` (`confirmTransaction`): the click on the confirming button of a Lightning
+  payment (`passkey-spark-send.tsx`) calls `wallet.confirmSend()`, whose first statement opens the passkey prompt
+  (`navigator.credentials.get`) with the challenge wallet-api bound to the destination, the amount, the fee and the
+  request of that payment, with nothing awaited before it; wallet-api refuses the signature of a send without that
+  confirmation. While it is off, nothing is asked and no confirmation route is called. An e-mail account has no
+  passkey and gets no confirmer; wallet-api decides for it. `src/__tests__/passkey-spark-send.test.tsx` and
+  `src/__tests__/wallet-client.test.ts` test both positions.
+- The destination check of the send page has no switch in these files: it follows wallet-api's own switch
+  (`features.destinationCheck` of `GET /v1/wallet/config`). While wallet-api
+  reports it on, the scanned, pasted or typed text goes to `POST /v1/wallet/destination` and its answer decides the
+  path. While it is off, or the config names no features, the send page takes the text as the Bitcoin destination
+  unchanged, as before, and sends no request to that route. `src/__tests__/passkey-send-destination.test.tsx` and
+  `src/__tests__/passkey-desk.test.tsx` test both positions.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -805,9 +844,9 @@ are open bugs. Each is fixed in a pull request of its own, and changing what a p
   deciding) or a feature that Staging no longer shows either.
 - The passkey wallet chooses its environment (relying party and wallet-api environment) in `walletEnvForHost`
   (`src/components/home/wallet/passkey-host.ts`). That is environment wiring, not a feature switch, and no deviation.
-- Spark is described as switched off by configuration (see [Where the logic lives](#where-the-logic-lives)); no such
-  switch exists in this repository, so it is not in these files. When Spark comes into the wallet, its switch comes
-  into these files, off in `stg.json` and `prd.json`.
+- Spark is allowed only behind its switch (see [Wallet client rule](#wallet-client-rule)). In this app that is the
+  switch `walletSpark` above (its value per environment is in `src/config/features/`), together with the spark family
+  of wallet-api's config.
 
 #### A feature switch exists only once
 
@@ -1594,11 +1633,13 @@ For Bitcoin and EVM, balances, prices, fees, input selection, destination checks
 submission belong in that service. The device holds the seed, derives an address from that seed, signs the WebAuthn
 challenge, and signs the unsigned payment. It returns the signed payment.
 
-Spark is merged and switched off by configuration; it is completed rule-conforming, with its network traffic through
-wallet-api and its sync service, not from the device (see the wallet client rule below). wallet-api may store the
+Spark is allowed in the wallet only through wallet-api and its sync service, behind the switch `walletSpark` (owner
+decision of 2026-12-11): its network traffic runs through wallet-api and its sync service, not from the device (see the
+wallet client rule below). wallet-api may store the
 Spark address and return destination checks and prices from its database. LNURL and Lightning-address lookups go
-through wallet-api, which answers from its database; only its sync service contacts the LNURL servers. A pull request
-that moves the seed or the private key off the device is incomplete; the one exception follows.
+through wallet-api, which answers from its database; only its sync service resolves them. The one request of the
+device itself is the direct check of scan to pay (owner decision D1 of 17.12.; see the wallet client rule below).
+A pull request that moves the seed or the private key off the device is incomplete; the one exception follows.
 
 Imported seeds are the one exception, approved by the owner on 2026-12-07 for measure M-03 part B (encrypted seed
 import; the product owner decided on 2026-12-04 that existing seeds can be added). An imported seed leaves the device
@@ -1823,10 +1864,52 @@ the same way and reaches wallet-api only through its five calls `waystoneLiveAdd
 `waystoneLiveAccount`, `waystoneLivePrepare` and `waystoneLiveSubmit`; wallet-api hands its payments to its regtest
 node. The page links a block explorer only where wallet-api names one on `http://127.0.0.1:<port>/`.
 
-There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
-off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
-sync service instead of from the device to Spark operators and Breez; only then is it switched on. Until then Spark is
-not allowed in the wallet, and Spark code in the wallet files is not exempt from the check below.
+Spark is allowed in the wallet only through wallet-api and its sync service (owner decision of 2026-12-11; it replaces
+the earlier rule that Spark is not allowed in the wallet). The app imports no Breez package and the wallet reaches no
+other host: the device only signs, every Spark and Lightning request goes to wallet-api (`/v1/wallet/spark/*`), and
+only its sync service talks to the Spark operators and Breez. Spark stays behind the switch `walletSpark`; its
+value per environment is in `src/config/features/`. Spark code in the wallet files is not exempt from the check below.
+
+The second named exception is the direct check of scan to pay (owner decision D1 of 17.12., the second exception to
+rule 8 of wallet-api's REVIEW.md; wallet-api `docs/spark-scan-to-pay.md`, section 3): after the user's yes and before
+it signs, the device asks the DFX API itself for the invoice of the scanned payment link and signs only exactly the
+invoice of the package. `@dfx.swiss/wallet` chooses the URL (its own host list per environment, host and link id from
+the scanned text, never from a server answer) and checks the answer; the app only sends that one GET:
+`passkey-lnurl-direct.ts` is the only wallet file that may use `fetch` (by its bare name), without cookie, login,
+redirect or referrer, with a time and a size limit, and `wallet-client.ts` hands it to the Spark session as
+`lnurlDirectCheck`. When the request gets no answer (offline, a server whose CORS does not allow it), nothing is signed
+and the send page says so. For a Lightning address or an LNURL-pay of any other server (owner decision D2 of 17.12.,
+reversed flow) wallet-api only classifies the scanned text (`resolver` `device`) and asks nothing there: the same
+file sends the device's two GETs to the server named in the scanned text, its pay request and, once the user entered
+the amount, its callback on the same origin with only the amount (`sparkLnurl` of `wallet-client.ts`, through
+`fetchSparkLnurlPayRequest` and `fetchSparkLnurlInvoice` of the package, which refuses every server that is not a
+public name over https on the default port and checks the invoice). The send pays exactly that invoice
+(`send({ lnurlInvoice })`), and the package signs only a package that pays it.
+
+The device pays the destination that was scanned, not the one wallet-api names. `passkey-scanned-destination.ts` (its
+only `@dfx.swiss/wallet` name is `bindSparkScannedDestination`, which reads and compares and sends nothing) binds
+wallet-api's destination answer to the scanned text: the package reads the text on the device, and an answer that
+names another invoice, Spark or Bitcoin address, pay request or amount is refused with `DESTINATION_NOT_SCANNED`.
+The path of a payment and the receiver the page shows (in full) come from the device's read; the send carries the
+scanned text, and the package checks it again before anything is created (`scanned` of the Spark send). The
+on-chain address and amount of a BIP-21 code are the device's own. The device's GET (`passkey-lnurl-direct.ts`) reads
+the answer as a stream and stops at its limit of 64 KiB. A payment taken up again (the unfinished payments, or a payment that
+ended open) is bound to the record the package stored on this device when the user started it (`sendRecords` of the
+Spark session, the page's one device store in `wallet-client.ts`, per wallet identity), never to wallet-api's row;
+a payment this device holds no record of is listed decline-only, with `SPARK_OPEN_UNBOUND` and "Scan the code
+again". A payment the device signed a package of is marked in its record before the signature and never signed
+again (`spark-send-signed`): the page offers no "Try again" for it, only "Scan the code again" with the warning that
+the earlier payment may still complete (`PASSKEY_ERROR_SEND_SIGNED`), and a row the package lists with
+`deviceSigned` shows the same warning (`SPARK_OPEN_SIGNED`). The records go at the sign-out, at "Use another passkey"
+and when the passkey is blocked (`forgetSparkPayments`), not at the idle lock, and at the latest a week after their
+last activity. The merchant confirmation of scan to pay shows only what the device verified: the sats first, then the
+fiat amount of the bound invoice text ("Amount in the invoice text") and the host of the scanned code; never the
+merchant name, fiat amount or host of wallet-api's offer.
+
+**Release note: the package versions.** This code needs the `@dfx.swiss/core`, `@dfx.swiss/react` and
+`@dfx.swiss/wallet` of DFXswiss/packages#378. `package.json` still pins published versions without them
+(`@dfx.swiss/core` 1.1.0-beta.2, `@dfx.swiss/react` 1.13.0-beta.2, `@dfx.swiss/wallet` 1.1.0-beta.2): before a release,
+bump the pins to a published release that contains that pull request. Nothing is published from a feature branch.
 
 The full rule, with its reasons, is the architecture rule of DFXswiss/wallet-api,
 [docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/develop/docs/architecture-rule.md) on its
@@ -1840,7 +1923,11 @@ and `DfxData`, which stay out) and the app's modules outside the wallet folder, 
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
 `walletApiBitcoinNetwork`, `WalletManagement`, `ImportedWallets` for the imported seeds of M-03 part B and
-`EmailPasswordWallet` for the e-mail account of wallet-api's feature `emailPasswordLogin`, both on the same `WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the key ring of the words a reload
+`EmailPasswordWallet` for the e-mail account of wallet-api's feature `emailPasswordLogin`, both on the same `WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the Spark session of the device on that same `WalletApi`, the check of the Spark network wallet-api names and the
+check of the SSP and of the Spark operators a local wallet-api names for its own Spark regtest (`SparkDeviceSession`,
+`sparkNetworkOf`, `sparkLocalSspOf`, `sparkLocalOperatorsOf`; switch `walletSpark`), the passkey confirmation of its
+sends (`sparkSendConfirmer` of `WalletApiAuth`), `passkey-spark.tsx` the screen state of that session
+(`useSparkWallet` of `@dfx.swiss/react`), the key ring of the words a reload
 kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
 the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
 service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, for the runtime switch-off of
