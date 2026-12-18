@@ -31,9 +31,12 @@ export const ALLOWED_EXITS: Record<string, string> = {
   // The live regtest wallet of the Waystone experiment (wallet-api switch waystoneRegtest, never in production) links a
   // payment's transaction and block on the regtest block explorer that wallet-api names: another site in a new tab, not
   // the main app. passkey-waystone-live.tsx builds the link only from an explorerUrl of exactly
-  // http://127.0.0.1:<port>/ and a txid or block hash of 64 hexadecimal characters, so it never names a path of the app.
-  'passkey-waystone-live.tsx href={txLink}': 'regtest block explorer of wallet-api on 127.0.0.1',
-  'passkey-waystone-live.tsx href={blockLink}': 'regtest block explorer of wallet-api on 127.0.0.1',
+  // http://127.0.0.1:<port>/ or exactly https://waystone.info/ (the shared mode of DEV against the public experimental
+  // Waystone network) and a txid or block hash of 64 hexadecimal characters, so it never names a path of the app.
+  'passkey-waystone-live.tsx href={txLink}':
+    'regtest block explorer of wallet-api on 127.0.0.1, or https://waystone.info/ explorer of the experimental Waystone network',
+  'passkey-waystone-live.tsx href={blockLink}':
+    'regtest block explorer of wallet-api on 127.0.0.1, or https://waystone.info/ explorer of the experimental Waystone network',
   // The exit guide of "Open your wallet outside DFX" opens on docs.dfx.swiss in a new tab: another site, not the main
   // app (passkeyExitGuideUrl in passkey-help-links.ts builds only https://docs.dfx.swiss/<language>/wallet-exit.html).
   'passkey-exit-sheet.tsx href={guideUrl}': 'external guide on docs.dfx.swiss',
@@ -180,13 +183,14 @@ describe('the passkey wallet has no way into the main app', () => {
     expect(desk).toContain(
       "if (!FeatureFlags.walletTradePages) { if (origin === 'tile') navigate(LEGACY_TRADE_PATHS[target]); else navigate(LEGACY_TRADE_PATHS[target], { replace: true }); return; }",
     );
-    // The regtest explorer links of the live Waystone wallet: only an explorer of exactly http://127.0.0.1:<port>/ and
-    // only a txid or block hash of 64 hexadecimal characters.
+    // The explorer links of the live Waystone wallet: only an explorer of exactly http://127.0.0.1:<port>/ or exactly
+    // https://waystone.info/, and only a txid or block hash of 64 hexadecimal characters.
     const live = readFileSync(join(WALLET_DIR, 'passkey-waystone-live.tsx'), 'utf8').replace(/\s+/g, ' ');
     expect(live).toContain('const EXPLORER_URL = /^http:\\/\\/127\\.0\\.0\\.1:\\d{1,5}\\/$/;');
+    expect(live).toContain("const WAYSTONE_EXPLORER_URL = 'https://waystone.info/';");
     expect(live).toContain('const HASH = /^[0-9a-f]{64}$/i;');
     expect(live).toContain(
-      'const explorer = account?.explorerUrl && EXPLORER_URL.test(account.explorerUrl) ? account.explorerUrl : undefined;',
+      'const explorer = account?.explorerUrl && (EXPLORER_URL.test(account.explorerUrl) || account.explorerUrl === WAYSTONE_EXPLORER_URL) ? account.explorerUrl : undefined;',
     );
     expect(live).toContain('const txLink = explorer && row.txid && HASH.test(row.txid) ? `');
     expect(live).toContain('const blockLink = explorer && row.blockHash && HASH.test(row.blockHash) ? `');

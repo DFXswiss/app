@@ -1821,7 +1821,9 @@ same test checks it). The app takes all of it from `@dfx.swiss/wallet` only: the
 its `package.json`. The live regtest wallet of the same page (`WaystoneLiveWallet`, keys made by the package and kept in
 the tab's memory until the page is left) is imported the same way and reaches wallet-api only through its five calls `waystoneLiveAddress`, `waystoneLiveFaucet`,
 `waystoneLiveAccount`, `waystoneLivePrepare` and `waystoneLiveSubmit`; wallet-api hands its payments to its regtest
-node. The page links a block explorer only where wallet-api names one on `http://127.0.0.1:<port>/`.
+node. The page links a block explorer only where wallet-api names one on `http://127.0.0.1:<port>/` or names exactly
+`https://waystone.info/` (the explorer of the experimental Waystone network, for the shared mode of wallet-api on DEV),
+and only for a txid or block hash of 64 hexadecimal characters.
 
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
@@ -2075,8 +2077,10 @@ leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: 
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
 `/wallet/buy` and `/wallet/sell`), and other sites the check cannot read from a variable: the block explorer, the
 exit guide on docs.dfx.swiss of "Open your wallet outside DFX", the DFX FAQ on docs.dfx.swiss of the settings'
-Support row and the regtest block explorer that wallet-api names on `http://127.0.0.1:<port>/` for the live regtest
-wallet of the Waystone experiment (switch `waystoneRegtest`, never in production); and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
+Support row, the regtest block explorer that wallet-api names on `http://127.0.0.1:<port>/` for the live regtest
+wallet of the Waystone experiment (switch `waystoneRegtest`, never in production) and the `https://waystone.info/`
+explorer of the experimental Waystone network, which wallet-api names in its shared mode on DEV for the same wallet;
+and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
 have no way out of `/wallet` at all (the platform check, a browser without passkey support, an in-app browser, an
 operating system too old, a host that is not the passkey host, and the login card with its notices: signed out,
 revoked, locked), which opens the root of the main app, which follows `rootLoginRedirect` (no page the customer

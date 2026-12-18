@@ -310,10 +310,41 @@ describe('PasskeyWaystoneLive', () => {
     );
   });
 
+  it('links the transaction and the block on the explorer of the experimental Waystone network', async () => {
+    mockOpenLive.mockImplementation(() => {
+      const session = liveSession();
+      session.account.mockResolvedValue(ok(account({ explorerUrl: 'https://waystone.info/' })));
+      sessions.push(session);
+      return session;
+    });
+    await renderLive();
+
+    const [confirmed] = screen.getAllByTestId('waystone-live-payment');
+    expect(within(confirmed).getByTestId('waystone-live-payment-tx-link')).toHaveAttribute(
+      'href',
+      `https://waystone.info/tx/${'cc'.repeat(32)}`,
+    );
+    expect(within(confirmed).getByTestId('waystone-live-payment-block-link')).toHaveAttribute(
+      'href',
+      `https://waystone.info/block/${'dd'.repeat(32)}`,
+    );
+  });
+
   it.each([
     ['no explorer', null],
     ['an explorer elsewhere', 'https://mempool.space/'],
     ['an explorer with a path', 'http://127.0.0.1:3002/explorer/'],
+    ['the Waystone explorer over http', 'http://waystone.info/'],
+    ['the Waystone explorer without the closing slash', 'https://waystone.info'],
+    ['the Waystone explorer with a path', 'https://waystone.info/tx/'],
+    ['the Waystone explorer with a query', 'https://waystone.info/?x=1'],
+    ['the Waystone explorer with a port', 'https://waystone.info:8443/'],
+    ['the Waystone explorer with user info', 'https://user@waystone.info/'],
+    ['a subdomain of the Waystone explorer', 'https://www.waystone.info/'],
+    ['a host that ends like the Waystone explorer', 'https://evilwaystone.info/'],
+    ['a host that starts like the Waystone explorer', 'https://waystone.info.example/'],
+    ['the Waystone explorer in capitals', 'https://WAYSTONE.INFO/'],
+    ['the Waystone explorer with a space', ' https://waystone.info/'],
   ])('links nothing for %s', async (_case, explorerUrl) => {
     mockOpenLive.mockImplementation(() => {
       const session = liveSession();

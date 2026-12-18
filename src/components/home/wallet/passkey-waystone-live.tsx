@@ -42,8 +42,10 @@ export const WAYSTONE_LIVE_POLL_MS = 5_000;
 /** The smallest amount the package sends (contract v2). */
 export const WAYSTONE_LIVE_MIN_SATS = 1_000;
 
-// wallet-api names an explorer only on this machine (http://127.0.0.1:<port>/); the page links nothing else.
+// wallet-api names an explorer on this machine (http://127.0.0.1:<port>/), or, in the shared mode of DEV, the explorer
+// of the public experimental Waystone network (exactly https://waystone.info/); the page links nothing else.
 const EXPLORER_URL = /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/;
+const WAYSTONE_EXPLORER_URL = 'https://waystone.info/';
 
 // A regtest P2MR address as the form checks it before the package decodes it: the prefix bcrt1z and bech32 characters.
 const DESTINATION = /^bcrt1z[02-9ac-hj-np-z]{8,}$/;
@@ -374,7 +376,10 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
     await refresh(wallet);
   }
 
-  const explorer = account?.explorerUrl && EXPLORER_URL.test(account.explorerUrl) ? account.explorerUrl : undefined;
+  const explorer =
+    account?.explorerUrl && (EXPLORER_URL.test(account.explorerUrl) || account.explorerUrl === WAYSTONE_EXPLORER_URL)
+      ? account.explorerUrl
+      : undefined;
   const disabled = busy || !address || stopped;
 
   return (
