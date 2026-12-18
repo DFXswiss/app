@@ -2175,6 +2175,7 @@ test.describe('Passkey speed up', () => {
       page,
       'Current fee rate',
       'New fee rate',
+      'Additional network fee',
       'New total network fee',
       'Recipient',
       'Amount',
@@ -2357,6 +2358,9 @@ test.describe('Passkey speed up', () => {
     await expect(review(page).getByText('New fee rate', { exact: true })).toHaveCount(0);
     await showReview(page, 'At 3 sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.');
     await expect(review(page).getByLabel('Fee rate (sat/vB)')).toBeInViewport({ ratio: 1 });
+    await expect(review(page).getByRole('heading', { name: 'Speed up this incoming payment?' })).toBeInViewport({
+      ratio: 1,
+    });
     await shot(page, 'passkey-tx-speed-up-incoming-rate.png');
   });
 
@@ -2450,8 +2454,11 @@ test.describe('Passkey speed up', () => {
     );
     await expect(page.getByTestId('passkey-tx-replacement-status')).toHaveText('Sale confirmed, DFX is processing it');
     await expect(page.getByText('Recipient', { exact: true })).toHaveCount(0);
-    // The sale's sentence and both cards in the words of a sale; the title above them does not fit the same viewport.
+    // The sale's proceeds and payout account, its sentence and both cards in the words of a sale; the title above them
+    // does not fit the same viewport.
     await showSpeedUpState(page);
+    await expect(page.getByText('Proceeds', { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText('Payout account', { exact: true })).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-tx-sped-up-sale.png');
   });
 
