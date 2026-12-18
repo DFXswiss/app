@@ -230,7 +230,10 @@ beforeEach(() => {
   mockUseWalletFeature.mockReturnValue(true);
   mockLoadedConfig.mockReturnValue(CONFIG);
   mockRefreshFeatures.mockReset();
-  mockRefreshFeatures.mockResolvedValue(undefined);
+  // A refresh that wallet-api answered: the loaded config is a new object afterwards.
+  mockRefreshFeatures.mockImplementation(async () => {
+    mockLoadedConfig.mockReturnValue({ ...CONFIG });
+  });
   mockConfirmationRejected.mockReset();
   mockGate.mockReset();
   mockGate.mockResolvedValue({ signature: 'confirmation' });
@@ -795,7 +798,9 @@ describe('Send', () => {
     // The fresh config, and the wallet opened anew with it.
     const fresh = { ...CONFIG, features: { ...CONFIG.features, transactionPasskeyConfirmation: false } };
     const again = makeWallet();
-    mockLoadedConfig.mockReturnValue(fresh);
+    mockRefreshFeatures.mockImplementation(async () => {
+      mockLoadedConfig.mockReturnValue(fresh);
+    });
     mockOpen.mockImplementation((options: { confirm: WaystoneConfirm }) => {
       confirm = options.confirm;
       return { kind: 'open', wallet: again };
@@ -861,6 +866,65 @@ describe('Send', () => {
     amount(next, '2000');
     await flush();
     expect(again.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('reopens nothing where the config could not be read again, and the sheet keeps its text', async () => {
+    mockGate.mockResolvedValue(undefined);
+    wallet.send = jest.fn(async () => {
+      await confirm(PAYMENT);
+      return refused('waystone-shared-confirmation-refused');
+    });
+    // The read failed: the module keeps the config it had.
+    mockRefreshFeatures.mockResolvedValue(undefined);
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    await flush();
+    expect(mockConfirmationRejected).toHaveBeenCalledWith(SESSION);
+    expect(mockRefreshFeatures).toHaveBeenCalledTimes(1);
+    expect(mockOpen).toHaveBeenCalledTimes(1);
+    expect(wallet.dispose).not.toHaveBeenCalled();
+    expect(within(sheet).getByRole('alert')).toHaveTextContent(WAYSTONE_CONFIRMATION_STATE_CHANGED);
+  });
+
+  it("never makes another session's open quiet", async () => {
+    mockGate.mockResolvedValue(undefined);
+    wallet.send = jest.fn(async () => {
+      await confirm(PAYMENT);
+      return refused('waystone-shared-confirmation-refused');
+    });
+    let answer!: () => void;
+    mockRefreshFeatures.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          answer = () => {
+            mockLoadedConfig.mockReturnValue({ ...CONFIG });
+            resolve();
+          };
+        }),
+    );
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    // Another session opens while the config is read again, and becomes ready.
+    const other = makeWallet();
+    mockOpen.mockReturnValue({ kind: 'open', wallet: other });
+    reopenWith({ ...SESSION, token: 'token-2' });
+    await flush();
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+    // The answer of the refresh opens the section anew; that open is no quiet one for the other session: it loads.
+    const pending = makeWallet();
+    pending.account.mockReturnValue(new Promise(() => undefined));
+    mockOpen.mockReturnValue({ kind: 'open', wallet: pending });
+    await act(async () => answer());
+    await flush();
+    expect(mockOpen).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('waystone-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('waystone-balance')).not.toBeInTheDocument();
   });
 
   it('opens a later wallet as usual after the quiet reopen', async () => {

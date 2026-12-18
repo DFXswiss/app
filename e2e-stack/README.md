@@ -363,6 +363,7 @@ Because it reaches a public service, it belongs to no default run and to no CI j
   SIGKILL of the script can leave its directory (mode 0700) behind. The config accepts the opt-in only for such a
   directory (`specs/fixtures/waystone-dev-run.ts`: directly below the temporary directory, no link, its marker holding
   the run's token) and writes Playwright's output into its subdirectory, so no caller-supplied path is ever cleared.
+
 - `specs/waystone-dev-run.unit.spec.ts` tests the script and that guard without a stack, a browser or the network: the
   script runs with a stand-in for `npx` and a temporary directory of the test. It runs with the light checks in the
   project `coverage-gate`.

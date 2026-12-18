@@ -81,11 +81,11 @@ export const WAYSTONE_REVIEW_CANCELLED =
 /**
  * The wallet's gate read the payment confirmation as off, but the Waystone wallet, opened with the config this tab
  * loaded, needed one: the setting changed since one of them read it (switched on, or switched off after the page
- * loaded). The gate's kept state is forgotten and wallet-api's config read again, and the Waystone wallet opens anew with
- * it, so the next payment the user sends agrees with the gate. Nothing is sent again by itself.
+ * loaded). The gate's kept state is forgotten and wallet-api's config read again; once it answered, the Waystone wallet
+ * opens anew with it, so the next payment the user sends agrees with the gate. Nothing is sent again by itself.
  */
 export const WAYSTONE_CONFIRMATION_STATE_CHANGED =
-  'The setting for confirming payments changed in the meantime. Nothing was sent. The wallet read it again; please send the payment again.';
+  'The setting for confirming payments changed in the meantime. Nothing was sent. Please send the payment again.';
 
 /** How long the check of a page opened directly waits before it tries again, after each failed try (at most three). */
 export const WAYSTONE_PROBE_RETRY_MS: readonly number[] = [5_000, 15_000, 45_000];
@@ -747,7 +747,8 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
   // Raised once wallet-api's config was read again after a confirmation the package and the gate disagreed on: the
   // wallet opens anew with it, in place (`reopenQuietly`: the state shown so far stays until the new wallet answers).
   const [configRead, setConfigRead] = useState(0);
-  const reopenQuietly = useRef(false);
+  // The session and key ring a quiet reopen was asked for: only their next open is quiet, never another session's.
+  const reopenQuietly = useRef<{ token: string; keys: OpenPasskey['keys'] } | undefined>(undefined);
   // The wallet whose start ended ready. A quiet reopen keeps the phase `ready` for a new wallet that has not registered
   // yet: Try again decides by this wallet, not by the phase.
   const readyWallet = useRef<WaystoneWallet | undefined>(undefined);
@@ -856,9 +857,10 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
   useEffect(() => {
     // A quiet reopen keeps what is shown (an open sheet with its text stays); the new wallet registers the same stable
     // address again (no new grant: wallet-api pays it once per account) and reads the account. Only the open that the
-    // fresh config asked for is quiet.
-    const quiet = reopenQuietly.current;
-    reopenQuietly.current = false;
+    // fresh config asked for is quiet, and only for the session and key ring it was asked for.
+    const asked = reopenQuietly.current;
+    const quiet = asked !== undefined && asked.token === token && asked.keys === keys;
+    reopenQuietly.current = undefined;
     if (!switchedOn) {
       setPhase({ step: 'hidden' });
       setWaystoneReady(undefined);
@@ -930,13 +932,17 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
     gateText: () => gateFailure.current,
     confirmationRejected: () => createWalletClient().waystoneConfirmationRejected(session.current),
     // The package refused a payment that the gate let through without a confirmation: the gate's kept state or the
-    // config the wallet was opened with is stale. Both are read again, and the wallet opens anew with the fresh config,
-    // in place; nothing is sent again by itself.
+    // config the wallet was opened with is stale. Both are read again, and once wallet-api answered with a config the
+    // wallet opens anew with it, in place; a failed read changes nothing (the next payment asks again). Nothing is sent
+    // again by itself.
     confirmationRefused: () => {
       if (gateFailure.current !== WAYSTONE_CONFIRMATION_STATE_CHANGED) return;
       createWalletClient().waystoneConfirmationRejected(session.current);
+      const before = loadedWalletConfig();
+      const asked = { token: session.current.token, keys: session.current.keys };
       void refreshWalletFeatures().then(() => {
-        reopenQuietly.current = true;
+        if (loadedWalletConfig() === before) return;
+        reopenQuietly.current = asked;
         setConfigRead((count) => count + 1);
       });
     },
