@@ -190,6 +190,8 @@ export function ConnectBase({
         setIsConnecting(false);
 
         if (text) {
+          // The signing deadline can expire while the extension still holds its promise.
+          setShowSignHint(false);
           setConnectError(text);
         } else if (e instanceof AbortError) {
           onCancel();
@@ -255,10 +257,11 @@ export function ConnectBase({
     index?: number,
     addressType?: BitcoinAddressType,
   ): Promise<string> {
+    const signingAttempt = attemptRef.current;
     if (isMounted.current) setShowSignHint(true);
 
     return signMessage(message, address, blockchain, accountIndex, index, addressType).finally(() => {
-      if (isMounted.current) setShowSignHint(false);
+      if (isMounted.current && attemptRef.current === signingAttempt) setShowSignHint(false);
     });
   }
 

@@ -771,7 +771,36 @@ describe('ConnectBase with walletLoginResilience', () => {
       ),
     ).toBeInTheDocument();
     expect(mockSignMessage).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText('sign hint')).toBeInTheDocument();
+    expect(screen.queryByText('sign hint')).not.toBeInTheDocument();
+    expect(screen.getByText(/^error:/).closest('.hidden')).toBeNull();
+  });
+
+  it('keeps the new signing hint when a timed-out signature arrives during a retry', async () => {
+    jest.useFakeTimers();
+    const first = deferred<string>();
+    const retry = deferred<string>();
+    mockSignMessage.mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
+    await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+    await advance(0);
+    await advance(120_000);
+    expect(screen.queryByText('sign hint')).not.toBeInTheDocument();
+
+    act(() => {
+      content().connect();
+    });
+    await advance(0);
+    expect(mockSignMessage).toHaveBeenCalledTimes(2);
+    await act(async () => first.resolve('late'));
+    expect(screen.getByText('sign hint')).toBeInTheDocument();
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    await act(async () => retry.resolve('current'));
+    await advance(0);
+    expect(screen.queryByText('sign hint')).not.toBeInTheDocument();
+    expect(mockOnLogin).toHaveBeenCalledTimes(1);
   });
 
   it('cancels a waiting signature with Cancel: back to the selection, the late signature signs nothing in', async () => {
