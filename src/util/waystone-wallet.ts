@@ -190,13 +190,15 @@ function pageEnv(): WalletEnv {
 }
 
 /**
- * Whether this build and page may offer the Waystone network at all: DEV only, a DEV build on a DEV page. Never LOC
- * (also a local build whose page counts as DEV because it talks to the DEV API), never a test build, STG or PRD.
+ * Whether this build and page may offer the Waystone network at all: DEV only, on the DEV host itself. The build is
+ * the DEV build, or the test build the full-stack harness serves on that host against wallet-api of DEV (so a real
+ * test reaches it); never LOC (also a local build whose page counts as DEV because it talks to the DEV API), STG or PRD.
  */
 export function waystoneEnvironmentAllowed(): boolean {
+  const build: string = FEATURE_ENVIRONMENT;
   // The page's own host, without the mapping of a local page onto the API it talks to (an empty API URL): only the DEV
   // host itself counts as DEV here.
-  return FEATURE_ENVIRONMENT === 'dev' && walletEnvForHost(window.location.hostname, '') === 'dev';
+  return (build === 'dev' || build === 'test') && walletEnvForHost(window.location.hostname, '') === 'dev';
 }
 
 /** Whether the switch reads exactly `true` in wallet-api's config the wallet loaded. */

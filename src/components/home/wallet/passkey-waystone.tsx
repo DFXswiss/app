@@ -73,6 +73,13 @@ export const WAYSTONE_POLL_MS = 5_000;
 /** The user closed the review: the package signs nothing. */
 export const WAYSTONE_REVIEW_CANCELLED = 'The payment was not confirmed. Nothing was sent.';
 
+/**
+ * The wallet's gate read the payment confirmation as off, but the Waystone wallet needed one: the setting changed since
+ * this tab read it. The kept state is forgotten, so the next payment confirms.
+ */
+export const WAYSTONE_CONFIRMATION_STATE_CHANGED =
+  'The confirmation of payments was switched on in the meantime. Nothing was sent. Please send the payment again.';
+
 export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-feature-disabled': 'Waystone is switched off. Nothing was sent.',
   'waystone-regtest-unavailable': 'This environment has no Waystone network. Nothing was sent.',
@@ -289,6 +296,7 @@ function SendSheet({
   onSent,
   onStop,
   onConfirmationRejected,
+  onConfirmationRefused,
   t,
 }: {
   wallet: WaystoneWallet;
@@ -300,6 +308,7 @@ function SendSheet({
   onSent: () => void;
   onStop: (code: WaystoneErrorCode) => void;
   onConfirmationRejected: () => void;
+  onConfirmationRefused: () => void;
   t: Translate;
 }): JSX.Element {
   const [stage, setStage] = useState<SendStage>({ step: 'recipient' });
@@ -362,13 +371,20 @@ function SendSheet({
     // The package prepares and checks the payment, then asks for the review (registerReview above) and the
     // confirmation, then signs and submits.
     const result = await wallet.send({ destination, amountSats: sats });
-    if (!alive.current) return;
+    // What the answer means for the wallet holds also when the sheet was closed meanwhile; only the sheet's own view
+    // needs it open.
     if (result.kind === 'error') {
       const { code } = result;
       if (WAYSTONE_STOPPING_CODES.has(code)) onStop(code);
-      // wallet-api did not take the confirmation: the kept state of the confirmation feature is forgotten, so the next
-      // payment reads it again and confirms (as for a Bitcoin submit).
+      // wallet-api did not take the confirmation (rejected), or the package needed one where this tab's kept state
+      // read the feature as off (refused after a skipped gate): the kept state of the confirmation feature is
+      // forgotten, so the next payment reads it again and confirms (as for a Bitcoin submit).
       if (code === 'waystone-shared-confirmation-rejected') onConfirmationRejected();
+      if (code === 'waystone-shared-confirmation-refused') onConfirmationRefused();
+    }
+    if (!alive.current) return;
+    if (result.kind === 'error') {
+      const { code } = result;
       if (code === 'waystone-shared-txid-mismatch') onSent();
       setStage(code === 'waystone-live-destination-invalid' ? { step: 'recipient' } : { step: 'amount', destination });
       if (code === 'waystone-live-amount-invalid') setInvalidAmount(true);
@@ -569,9 +585,11 @@ export function PasskeyWaystoneChoice({
   const { translate } = useSettingsContext();
   const ready = useWaystoneReady(open.token);
   const [active, setActive] = useState(false);
-  // An open sheet stays until it is closed, so it can say why Waystone stopped meanwhile.
-  if ((!ready && !active) || !waystoneEnvironmentAllowed()) return null;
-  const chip = 'min-h-[44px] rounded-full px-4 py-2 text-sm focus-visible:outline focus-visible:outline-2';
+  if (!waystoneEnvironmentAllowed()) return null;
+  // A page opened directly or reloaded, before the home section ran in this tab: the page verifies the session itself
+  // (shared mode, address registered), which sets the same mark, and offers Waystone once it holds.
+  if (!ready && !active) return <WaystoneProbe open={open} walletApi={walletApi} />;
+  const chip = 'min-h-[44px] rounded-full px-4 py-2 text-sm';
   return (
     <div
       role="group"
@@ -579,9 +597,10 @@ export function PasskeyWaystoneChoice({
       data-testid="waystone-choice"
       className="flex shrink-0 items-center justify-center gap-2 px-5 pb-3"
     >
-      <button type="button" aria-pressed={!active} className={`${chip} bg-dfxBlue-800 text-white`}>
+      {/* The page's own network: no control, it only says where the user is (until Waystone is chosen). */}
+      <span aria-current={active ? undefined : 'true'} className={`${chip} bg-dfxBlue-800 text-white`}>
         {bitcoinLabel}
-      </button>
+      </span>
       <button
         type="button"
         aria-pressed={active}
@@ -594,6 +613,13 @@ export function PasskeyWaystoneChoice({
       {active && <WaystonePageSheet open={open} walletApi={walletApi} sheet={sheet} onClose={() => setActive(false)} />}
     </div>
   );
+}
+
+// The check of a Receive or Send page opened before the home section ran: the session's Waystone wallet, opened and
+// verified as the section does it (it marks the session ready in the shared mode), with nothing to show.
+function WaystoneProbe({ open, walletApi }: { open: OpenPasskey; walletApi: unknown }): null {
+  useWaystone(open, walletApi);
+  return null;
 }
 
 // The Waystone sheet of a Receive or Send page: it opens the session's Waystone wallet as the section does, says so while
@@ -667,6 +693,7 @@ interface WaystoneState {
   registerReview: (handler: ReviewHandler | undefined) => void;
   gateText: () => string | undefined;
   confirmationRejected: () => void;
+  confirmationRefused: () => void;
 }
 
 // The Waystone wallet of the open session: opened while the switch is on, the account read first, the stable address
@@ -771,6 +798,9 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
       const confirmation: WalletSubmitConfirmation | undefined = await createWalletClient().waystoneConfirmation(
         session.current,
       )(payment);
+      // No confirmation: this tab reads the feature as off. Should the package need one all the same (its config says
+      // on), it refuses before signing, and this text says why.
+      if (confirmation === undefined) gateFailure.current = WAYSTONE_CONFIRMATION_STATE_CHANGED;
       return confirmation;
     } catch (error) {
       gateFailure.current = passkeyErrorMessage(error);
@@ -823,10 +853,12 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
     return () => clearInterval(timer);
   }, [wallet, phase.step, visible]);
 
+  // Try again shows only with a refusal or the network down, which only an opened wallet answers: the wallet is set
+  // together with the phase that leaves `hidden` and stays set until the effect ends.
   const retry = () => {
-    if (!wallet) return;
+    const target = wallet as WaystoneWallet;
     setNotice(undefined);
-    void (address ? read(wallet) : start(wallet));
+    void (address ? read(target) : start(target));
   };
 
   return {
@@ -844,6 +876,12 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
     },
     gateText: () => gateFailure.current,
     confirmationRejected: () => createWalletClient().waystoneConfirmationRejected(session.current),
+    // The package refused a payment that the gate let through without a confirmation: the kept state was stale.
+    confirmationRefused: () => {
+      if (gateFailure.current === WAYSTONE_CONFIRMATION_STATE_CHANGED) {
+        createWalletClient().waystoneConfirmationRejected(session.current);
+      }
+    },
   };
 }
 
@@ -873,6 +911,7 @@ function sendSheetOf(
       onSent={() => void state.read(ready.wallet)}
       onStop={(code) => state.stop(ready.wallet, code)}
       onConfirmationRejected={state.confirmationRejected}
+      onConfirmationRefused={state.confirmationRefused}
       t={t}
     />
   );

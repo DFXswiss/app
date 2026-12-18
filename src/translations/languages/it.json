@@ -1609,7 +1609,8 @@
     "The DFX server answered another transaction than the one you confirmed. Check the payments before you send again.": "Il server DFX ha risposto con una transazione diversa da quella che hai confermato. Controlla i pagamenti prima di inviare di nuovo.",
     "Change of a payment": "Resto di un pagamento",
     "Nothing received yet.": "Ancora niente ricevuto.",
-    "The DFX server did not accept the confirmation of this payment. Nothing was sent. Please send it again.": "Il server DFX non ha accettato la conferma di questo pagamento. Non è stato inviato nulla. Invialo di nuovo."
+    "The DFX server did not accept the confirmation of this payment. Nothing was sent. Please send it again.": "Il server DFX non ha accettato la conferma di questo pagamento. Non è stato inviato nulla. Invialo di nuovo.",
+    "The confirmation of payments was switched on in the meantime. Nothing was sent. Please send the payment again.": "La conferma dei pagamenti è stata attivata nel frattempo. Non è stato inviato nulla. Invia di nuovo il pagamento."
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'acquisto in questo wallet non è ancora disponibile.",

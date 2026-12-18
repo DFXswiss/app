@@ -601,6 +601,60 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  // Where the desk puts the Waystone network (passkey-waystone.tsx): the section on the home page of the open wallet,
+  // online only, and Waystone next to Bitcoin on the primary Receive and Send pages only, online only. What they show
+  // and do is tested in passkey-waystone.test.tsx.
+  describe('Waystone', () => {
+    it('puts the Waystone section on the home page with the session and its client', async () => {
+      open();
+      await renderDesk();
+      expect(screen.getByTestId('waystone-section-stub')).toHaveAttribute('data-token', 'wallet-token');
+      expect(mockWaystoneSection).toHaveBeenLastCalledWith(
+        expect.objectContaining({ open: expect.objectContaining({ token: 'wallet-token' }) }),
+      );
+      expect(screen.queryByTestId('waystone-choice-stub')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['/wallet/receive', 'receive'],
+      ['/wallet/send', 'send'],
+    ])('offers Waystone next to the Bitcoin of the wallet on %s', async (path, sheet) => {
+      open();
+      await renderDesk({}, path);
+      const choice = screen.getByTestId('waystone-choice-stub');
+      expect(choice).toHaveAttribute('data-sheet', sheet);
+      expect(choice.getAttribute('data-label')).toMatch(/^Bitcoin/);
+      expect(mockWaystoneChoice).toHaveBeenLastCalledWith(
+        expect.objectContaining({ open: expect.objectContaining({ token: 'wallet-token' }), sheet }),
+      );
+      expect(screen.queryByTestId('waystone-section-stub')).not.toBeInTheDocument();
+    });
+
+    it.each(['/wallet/receive/address', '/wallet/send/address', '/wallet/buy', '/wallet/sell'])(
+      'offers no Waystone on %s',
+      async (path) => {
+        open();
+        await renderDesk({}, path);
+        expect(screen.queryByTestId('waystone-choice-stub')).not.toBeInTheDocument();
+      },
+    );
+
+    it('offers neither the section nor the choice while the browser is offline', async () => {
+      const onLine = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+      try {
+        open();
+        const view = await renderDesk();
+        expect(screen.queryByTestId('waystone-section-stub')).not.toBeInTheDocument();
+        view.unmount();
+        open();
+        await renderDesk({}, '/wallet/receive');
+        expect(screen.queryByTestId('waystone-choice-stub')).not.toBeInTheDocument();
+      } finally {
+        onLine.mockRestore();
+      }
+    });
+  });
+
   // Switch walletPullToRefresh: in the installed app the reload button of the home and pull to reload run the reload of
   // «Reload data» (passkey-pull-refresh.ts, passkey-pull-indicator.tsx); a browser tab has neither.
   describe('the reload of the home', () => {
@@ -7210,59 +7264,5 @@ describe('followPortfolio', () => {
     stop();
     await act(async () => undefined);
     expect(fail).not.toHaveBeenCalled();
-  });
-});
-
-// Where the desk puts the Waystone network (passkey-waystone.tsx): the section on the home page of the open wallet,
-// online only and keyed by its session, and Waystone next to Bitcoin on the primary Receive and Send pages only, online
-// only. What they show and do is tested in passkey-waystone.test.tsx.
-describe('PasskeyDesk: Waystone', () => {
-  it('puts the Waystone section on the home page with the session and its client', async () => {
-    open();
-    await renderDesk();
-    expect(screen.getByTestId('waystone-section-stub')).toHaveAttribute('data-token', 'wallet-token');
-    expect(mockWaystoneSection).toHaveBeenLastCalledWith(
-      expect.objectContaining({ open: expect.objectContaining({ token: 'wallet-token' }) }),
-    );
-    expect(screen.queryByTestId('waystone-choice-stub')).not.toBeInTheDocument();
-  });
-
-  it.each([
-    ['/wallet/receive', 'receive'],
-    ['/wallet/send', 'send'],
-  ])('offers Waystone next to the Bitcoin of the wallet on %s', async (path, sheet) => {
-    open();
-    await renderDesk({}, path);
-    const choice = screen.getByTestId('waystone-choice-stub');
-    expect(choice).toHaveAttribute('data-sheet', sheet);
-    expect(choice.getAttribute('data-label')).toMatch(/^Bitcoin/);
-    expect(mockWaystoneChoice).toHaveBeenLastCalledWith(
-      expect.objectContaining({ open: expect.objectContaining({ token: 'wallet-token' }), sheet }),
-    );
-    expect(screen.queryByTestId('waystone-section-stub')).not.toBeInTheDocument();
-  });
-
-  it.each(['/wallet/receive/address', '/wallet/send/address', '/wallet/buy', '/wallet/sell'])(
-    'offers no Waystone on %s',
-    async (path) => {
-      open();
-      await renderDesk({}, path);
-      expect(screen.queryByTestId('waystone-choice-stub')).not.toBeInTheDocument();
-    },
-  );
-
-  it('offers neither the section nor the choice while the browser is offline', async () => {
-    const onLine = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
-    try {
-      open();
-      const view = await renderDesk();
-      expect(screen.queryByTestId('waystone-section-stub')).not.toBeInTheDocument();
-      view.unmount();
-      open();
-      await renderDesk({}, '/wallet/receive');
-      expect(screen.queryByTestId('waystone-choice-stub')).not.toBeInTheDocument();
-    } finally {
-      onLine.mockRestore();
-    }
   });
 });

@@ -80,6 +80,7 @@ import PasskeyWaystone, {
   WAYSTONE_POLL_MS,
   WAYSTONE_RECIPIENT_TEXTS,
   WAYSTONE_REVIEW_CANCELLED,
+  WAYSTONE_CONFIRMATION_STATE_CHANGED,
   WAYSTONE_VALUE_LABEL,
 } from '../components/home/wallet/passkey-waystone';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -689,6 +690,16 @@ describe('Send', () => {
     expect(sheet).not.toBeInTheDocument();
   });
 
+  it('sends nothing for another key, nor for Enter on an empty amount', async () => {
+    const sheet = await toAmount();
+    const field = within(sheet).getByLabelText('Amount in sats (at least 1000)');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.change(field, { target: { value: '2000' } });
+    fireEvent.keyDown(field, { key: 'a' });
+    await flush();
+    expect(wallet.send).not.toHaveBeenCalled();
+  });
+
   it('sends with Enter in the amount field too', async () => {
     const sheet = await toAmount();
     const field = within(sheet).getByLabelText('Amount in sats (at least 1000)');
@@ -718,6 +729,45 @@ describe('Send', () => {
       WAYSTONE_ERROR_TEXT['waystone-shared-confirmation-rejected'],
     );
     expect(within(sheet).getByTestId('waystone-send')).toHaveAttribute('data-stage', 'amount');
+  });
+
+  it('forgets the kept state when the package needed a confirmation the gate did not ask for, and says so', async () => {
+    mockGate.mockResolvedValue(undefined);
+    wallet.send = jest.fn(async () => {
+      await confirm(PAYMENT);
+      return refused('waystone-shared-confirmation-refused');
+    });
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    expect(mockConfirmationRejected).toHaveBeenCalledWith(SESSION);
+    expect(within(sheet).getByRole('alert')).toHaveTextContent(WAYSTONE_CONFIRMATION_STATE_CHANGED);
+  });
+
+  it('forgets nothing when the review was cancelled', async () => {
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    await flush();
+    expect(mockConfirmationRejected).not.toHaveBeenCalled();
+  });
+
+  it('forgets the kept state also when wallet-api rejects the confirmation after the wallet was left', async () => {
+    let finish!: (value: WaystoneResult<never>) => void;
+    wallet.send.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    cleanup();
+    await act(async () => finish(refused('waystone-shared-confirmation-rejected')));
+    expect(sheet).not.toBeInTheDocument();
+    expect(mockConfirmationRejected).toHaveBeenCalledWith(SESSION);
   });
 
   it('forgets nothing for any other refusal', async () => {
@@ -855,28 +905,42 @@ describe('Waystone next to Bitcoin on the Receive and Send pages', () => {
     await flush();
   }
 
-  it('offers nothing before the section verified Waystone for this session', () => {
+  it('verifies the session itself on a page opened before the home section, and offers Waystone then', async () => {
     renderChoice('receive');
     expect(screen.queryByTestId('waystone-choice')).not.toBeInTheDocument();
+    await flush();
+    expect(wallet.address).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('group', { name: 'Network' })).toBeInTheDocument();
+    // The check ends its use of the wallet once the mark is set.
+    expect(wallet.dispose).toHaveBeenCalledTimes(1);
   });
 
-  it('marks the session ready once the home section is ready in the shared mode', async () => {
+  it('offers nothing where the page cannot verify the shared mode', async () => {
+    wallet.account.mockResolvedValue(ok(account({ mode: 'isolated' })));
+    renderChoice('send');
+    await flush();
+    expect(screen.queryByTestId('waystone-choice')).not.toBeInTheDocument();
+    expect(wallet.address).not.toHaveBeenCalled();
+  });
+
+  it('shows the page own Bitcoin as the current network, no control, and Waystone as the choice', async () => {
     await renderSection();
     renderChoice('send', 'Bitcoin Regtest');
     const group = screen.getByRole('group', { name: 'Network' });
-    expect(within(group).getByRole('button', { name: 'Bitcoin Regtest' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(group).getByText('Bitcoin Regtest')).toHaveAttribute('aria-current', 'true');
+    expect(within(group).queryByRole('button', { name: 'Bitcoin Regtest' })).not.toBeInTheDocument();
     expect(within(group).getByRole('button', { name: 'Waystone' })).toHaveAttribute('aria-pressed', 'false');
+    await chooseWaystone();
+    expect(within(group).getByText('Bitcoin Regtest')).not.toHaveAttribute('aria-current');
+    expect(within(group).getByRole('button', { name: 'Waystone' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('offers it only for the session the section verified, and only on DEV', () => {
-    readyFor('other-token');
-    renderChoice('send');
-    expect(screen.queryByRole('group', { name: 'Network' })).not.toBeInTheDocument();
-    cleanup();
+  it('offers it only on DEV, and opens nothing elsewhere', () => {
     readyFor(SESSION.token);
     mockAllowed.mockReturnValue(false);
     renderChoice('send');
     expect(screen.queryByRole('group', { name: 'Network' })).not.toBeInTheDocument();
+    expect(mockOpen).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -953,16 +1017,106 @@ describe('Waystone next to Bitcoin on the Receive and Send pages', () => {
     await renderSection();
     await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
     renderChoice('send');
+    await flush();
     expect(screen.queryByTestId('waystone-choice')).not.toBeInTheDocument();
   });
 
-  it('keeps one mark and tells the pages of a change only', () => {
+  it('keeps one mark and tells the pages of a change only', async () => {
+    wallet.account.mockResolvedValue(ok(account({ mode: 'isolated' })));
     readyFor('a');
     readyFor('a');
     renderChoice('send');
+    await flush();
     expect(screen.queryByTestId('waystone-choice')).not.toBeInTheDocument();
     readyFor(SESSION.token);
     expect(screen.getByTestId('waystone-choice')).toBeInTheDocument();
+  });
+});
+
+describe('reads and answers in flight', () => {
+  it('starts no second read of the account while one is under way', async () => {
+    jest.useFakeTimers();
+    await renderSection();
+    const reads = wallet.account.mock.calls.length;
+    wallet.account.mockReturnValue(new Promise(() => undefined));
+    await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
+    await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
+    await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
+    expect(wallet.account.mock.calls.length).toBe(reads + 1);
+  });
+
+  it('drops the answers of a wallet the session left, and its read does not block the new one', async () => {
+    let finishAccount!: (value: WaystoneResult<WaystoneAccount>) => void;
+    let finishAddress!: (value: WaystoneResult<never>) => void;
+    const first = makeWallet();
+    first.account.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishAccount = resolve;
+      }),
+    );
+    const second = makeWallet();
+    second.address.mockReturnValue(
+      new Promise((resolve) => {
+        finishAddress = resolve;
+      }),
+    );
+    const third = makeWallet();
+    mockOpen
+      .mockImplementationOnce((options: { confirm: WaystoneConfirm }) => {
+        confirm = options.confirm;
+        return { kind: 'open', wallet: first };
+      })
+      .mockImplementationOnce((options: { confirm: WaystoneConfirm }) => {
+        confirm = options.confirm;
+        return { kind: 'open', wallet: second };
+      })
+      .mockImplementation((options: { confirm: WaystoneConfirm }) => {
+        confirm = options.confirm;
+        return { kind: 'open', wallet: third };
+      });
+    const view = await renderSection();
+    // Another session while the first wallet's read is still under way: its answer is dropped.
+    view.rerender(<PasskeyWaystone open={{ ...SESSION, token: 'token-2' }} walletApi={API} />);
+    await flush();
+    await act(async () => finishAccount(ok(account())));
+    expect(first.address).not.toHaveBeenCalled();
+    // The second wallet registers; another session again before its answer: that answer is dropped too.
+    expect(second.address).toHaveBeenCalledTimes(1);
+    view.rerender(<PasskeyWaystone open={{ ...SESSION, token: 'token-3' }} walletApi={API} />);
+    await flush();
+    await act(async () => finishAddress(ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp521r1', welcomeGrant: null })));
+    expect(second.account).toHaveBeenCalledTimes(1);
+    expect(third.address).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('waystone-network-name')).toBeInTheDocument();
+  });
+
+  it("drops the answer of a read when another session's wallet took over meanwhile", async () => {
+    let finishRead!: (value: WaystoneResult<WaystoneAccount>) => void;
+    const first = makeWallet();
+    const later = makeWallet();
+    mockOpen
+      .mockImplementationOnce((options: { confirm: WaystoneConfirm }) => {
+        confirm = options.confirm;
+        return { kind: 'open', wallet: first };
+      })
+      .mockImplementation((options: { confirm: WaystoneConfirm }) => {
+        confirm = options.confirm;
+        return { kind: 'open', wallet: later };
+      });
+    jest.useFakeTimers();
+    const view = await renderSection();
+    first.account.mockReturnValue(
+      new Promise((resolve) => {
+        finishRead = resolve;
+      }),
+    );
+    await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
+    later.account.mockReturnValue(new Promise(() => undefined));
+    view.rerender(<PasskeyWaystone open={{ ...SESSION, token: 'token-2' }} walletApi={API} />);
+    await flush();
+    await act(async () => finishRead(ok(account({ mode: 'isolated' }))));
+    // The old read changed nothing: the new wallet is still loading, not hidden.
+    expect(screen.getByTestId('waystone-loading')).toBeInTheDocument();
   });
 });
 

@@ -862,8 +862,9 @@ Passkey-Wallet nicht bezahlt.
 
 ## Waystone (nur DEV)
 
-Waystone ist ein Netzwerk der Wallet selbst, nur auf DEV (dev-app.dfx.swiss mit einem DEV-Build), nie lokal, auf STG
-oder in Produktion, und nur, solange der Schalter `waystoneRegtest` von wallet-api an ist. So hat es der Owner am
+Waystone ist ein Netzwerk der Wallet selbst, nur auf DEV (auf dev-app.dfx.swiss selbst, mit dem DEV-Build oder dem
+Test-Build, den der Full-Stack-Harness dort gegen wallet-api von DEV ausliefert), nie lokal, auf STG oder in Produktion,
+und nur, solange der Schalter `waystoneRegtest` von wallet-api an ist. So hat es der Owner am
 2026-12-18 entschieden: kein eigenes Experiment und keine Offline-Demo mehr, sondern das gemeinsame Netz von
 waystone.info als normales Netzwerk der Wallet. Die frühere Seite /wallet/waystone mit dem Eintrag **Experiments** in den
 Einstellungen, ihrem P2MR-Experiment, der Live-Wallet mit Wegwerf-Schlüsseln und der Offline-Demo gibt es nicht mehr;
@@ -890,9 +891,10 @@ Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
   mit Betrag, Netzwerkgebühr, Summe, Wechselgeld und Transaktions-ID, und **Confirm and send** bestätigt sie mit der
   gewohnten Zahlungsbestätigung (Passkey, beim E-Mail-Konto das Passwort) für `BitcoinRegtest`, bevor etwas signiert
   wird. Die Ausnahme für Wegwerf-Schlüssel gilt hier nicht.
-- **Von den normalen Seiten aus:** Auf **Receive** und **Send** der Wallet steht neben Bitcoin **Waystone**, sobald die
-  Startseite Waystone für diese Sitzung im gemeinsamen Modus geprüft hat, und nur mit Internet. Es öffnet dasselbe
-  Waystone-Fenster auf der Seite selbst; Schliessen führt auf die Seite zurück.
+- **Von den normalen Seiten aus:** Auf **Receive** und **Send** der Wallet steht neben Bitcoin **Waystone**, sobald
+  Waystone für diese Sitzung im gemeinsamen Modus geprüft ist, und nur mit Internet. Hat die Startseite das noch nicht
+  getan (die Seite direkt geöffnet oder neu geladen), prüft die Seite es selbst. Es öffnet dasselbe Waystone-Fenster auf
+  der Seite selbst; Schliessen führt auf die Seite zurück.
 - **Kein Faucet:** Test-Coins gibt es nur vom Betreiber des Netzes; sie haben keinen Wert.
 
 Bis das Paket mit `WaystoneSharedWallet` veröffentlicht und gepinnt ist, zeigt die Wallet auch auf DEV nichts davon.

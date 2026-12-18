@@ -88,7 +88,7 @@ beforeEach(() => {
 });
 
 describe('where Waystone runs', () => {
-  it('runs only for a DEV build on the DEV host itself', () => {
+  it('runs only for a DEV or test build on the DEV host itself', () => {
     expect(waystoneEnvironmentAllowed()).toBe(true);
     // The page's own host decides, without the mapping of a local page onto the API it talks to.
     expect(mockEnv).toHaveBeenCalledWith(window.location.hostname, '');
@@ -97,11 +97,16 @@ describe('where Waystone runs', () => {
       expect(waystoneEnvironmentAllowed()).toBe(false);
     }
     mockEnv.mockReturnValue('dev');
-    // A local or test build on a page that counts as DEV (a local run against the DEV API) is no DEV.
-    for (const build of ['loc', 'test', 'stg', 'prd']) {
+    // The harness's test build on the DEV host runs it; a local build is no DEV, nor STG or PRD.
+    mockBuild.value = 'test';
+    expect(waystoneEnvironmentAllowed()).toBe(true);
+    for (const build of ['loc', 'stg', 'prd']) {
       mockBuild.value = build;
       expect(waystoneEnvironmentAllowed()).toBe(false);
     }
+    mockBuild.value = 'test';
+    mockEnv.mockReturnValue('loc');
+    expect(waystoneEnvironmentAllowed()).toBe(false);
   });
 
   it.each([
@@ -184,14 +189,9 @@ describe('openWaystoneWallet', () => {
     expect(options.config).toBe(CONFIG);
     await options.api.waystoneLiveAddress({ stableAddress: true });
     expect(api.waystoneLiveAddress).toHaveBeenCalledWith({ stableAddress: true });
-    // Each call reaches the client on its own object.
-    let self: unknown;
-    api.waystoneLiveAccount.mockImplementation(function (this: unknown) {
-      self = this;
-      return Promise.resolve('account');
-    });
+    // Each call reaches the client on its own object (Jest records the `this` of every call in `mock.instances`).
     await options.api.waystoneLiveAccount();
-    expect(self).toBe(api);
+    expect(api.waystoneLiveAccount.mock.instances[0]).toBe(api);
     await options.api.waystoneLiveSubmit({ prepareId: 'prep-1' });
     expect(api.waystoneLiveSubmit).toHaveBeenCalledWith({ prepareId: 'prep-1' });
 
