@@ -416,8 +416,6 @@ async function injectWallet(page: Page, rejection: typeof CANCEL | typeof FAILUR
   }, rejection);
 }
 
-// An injected MetaMask on `chainId` that grants the account at once and leaves the request `open` unanswered for good:
-// the network change (wallet_switchEthereumChain) or the signature (personal_sign).
 // A MetaMask whose account is not authorized on the current network: every signature is refused at once with 4100.
 async function injectWalletRefusingSignature(page: Page, chainId: string): Promise<void> {
   await page.addInitScript(
@@ -444,6 +442,8 @@ async function injectWalletRefusingSignature(page: Page, chainId: string): Promi
   );
 }
 
+// An injected MetaMask on `chainId` that grants the account at once and leaves the request `open` unanswered for good:
+// the network change (wallet_switchEthereumChain) or the signature (personal_sign).
 async function injectWalletLeavingOpen(
   page: Page,
   open: 'wallet_switchEthereumChain' | 'personal_sign',
