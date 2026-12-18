@@ -22,6 +22,11 @@ verbraucht noch ersetzt, melden dich **Passkey** und **DFX Bitcoin Wallet** der 
 mit oder ohne den Schalter: Die Passkey-Abfrage öffnet sich dort sofort, und nach der Anmeldung kehrst du zu dieser
 Seite zurück. Ist das Ziel abgelaufen, verhalten sich beide wie ohne Ziel.
 
+Mit dem Schalter `walletSourceLinks` (sein Wert je Umgebung steht in `src/config/features/`) zeigt die Anmeldekarte
+von `/wallet` unter **Log in with your passkey** zwei Links auf den öffentlichen Quellcode: **Source code of the wallet
+app** (github.com/DFXswiss/app) und **Source code of the wallet API** (github.com/DFXswiss/wallet-api). Du findest sie
+also, ohne eine Wallet zu haben. Beide öffnen github.com in einem neuen Tab, eine andere Seite, nicht die App von DFX.
+
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in
 einem neuen Tab, in einem geschlossenen und wieder geöffneten Tab oder Browser (auch mit wiederhergestellten Tabs), beim
@@ -934,6 +939,10 @@ questions** direkt unter **Display** und **Wallets** die FAQ von DFX auf docs.df
 neuen Tab; ohne den Schalter sind **Security** und **Help** offen und es gibt keine Support-Zeile. **Security** zeigt
 sich nur, wenn sie einen Eintrag hat, etwa **Change password** einer Passwort-Wallet, **Imported wallets**, **DFX
 Ultra** oder **Hardware wallets**.
+
+Mit dem Schalter `walletSourceLinks` (Werte je Umgebung in `src/config/features/`) folgt auf **Support** (ohne
+`walletSettingsGroups` auf **Display**) die offene Gruppe **Open source** mit zwei Zeilen: **Source code of the wallet
+app** und **Source code of the wallet API**. Jede nennt ihr Ziel auf github.com und öffnet es in einem neuen Tab.
 
 Unter **Help** lädt **Reload data** Guthaben und Verlauf neu. Mit **Check passkey status** siehst du, wie viele
 Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung.

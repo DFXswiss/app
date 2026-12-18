@@ -41,5 +41,6 @@
   "realUnitStaffRoleAccess": true,
   "walletLoginResilience": true,
   "walletLoginMetrics": true,
-  "walletNewEntry": true
+  "walletNewEntry": true,
+  "walletSourceLinks": true
 }
