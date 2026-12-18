@@ -675,8 +675,9 @@ gibt es nicht.
 
 ### Zielprüfung und Lightning
 
-Meldet wallet-api in seiner Konfiguration `features.destinationCheck` (heute aus in Staging und Production), nimmt
-die Sendeseite den gescannten, eingefügten oder eingegebenen Text nicht mehr unbesehen: Sie schickt ihn an
+Meldet wallet-api in seiner Konfiguration den Schalter `features.destinationCheck` (sein Wert je Umgebung steht in
+der Konfiguration von wallet-api), nimmt die Sendeseite den gescannten, eingefügten oder eingegebenen Text nicht mehr
+unbesehen: Sie schickt ihn an
 `POST /v1/wallet/destination` und zeigt solange **Checking the destination…**; **Paste** und **Enter** sind dann
 deaktiviert. Die App liest dabei weder ein Präfix noch eine Rechnung oder eine BIP-21-Adresse aus; die Antwort von
 wallet-api entscheidet den Weg. Ist die Prüfung aus, bleibt alles wie oben beschrieben, und die Seite schickt keine
