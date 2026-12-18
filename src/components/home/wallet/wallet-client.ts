@@ -258,7 +258,7 @@ export function reloadDevice(): {
 export function createWalletClient() {
   const env = walletEnvForHost(window.location.hostname);
   const api = createWalletApi();
-  // The RP ID every ceremony of this page uses and the key of its credential cache (passkey-known.ts).
+  // The RP ID every ceremony of this page uses and the key of its credential cache (see credentialCacheLocation above).
   const { prefix: cachePrefix, rpId } = credentialCacheLocation(env, window.location.hostname);
   // Before that, such a build kept its cache under the key of the environment's app host; those entries move over.
   if (cachePrefix !== CREDENTIAL_CACHE_PREFIX) {
