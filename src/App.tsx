@@ -239,6 +239,13 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // The DFX referral link and invitations inside the wallet. With the switch `walletReferral` off it answers like an
+        // unknown path.
+        path: 'wallet/referral',
+        loader: () => featureRoute('walletReferral'),
+        element: <HomeScreen />,
+      },
+      {
         // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
         path: 'wallet/tx/:txid',
         element: <HomeScreen />,

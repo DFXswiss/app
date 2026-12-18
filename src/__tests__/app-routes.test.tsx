@@ -373,6 +373,47 @@ describe('App routes', () => {
     });
   });
 
+  describe('wallet referral route', () => {
+    const original = FeatureFlags.walletReferral;
+
+    afterEach(() => {
+      FeatureFlags.walletReferral = original;
+    });
+
+    function loadReferralRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/referral').loader as (
+        args: LoaderFunctionArgs,
+      ) => unknown;
+      const url = 'https://app.example/wallet/referral';
+      return loader({
+        request: new Request(url),
+        url: new URL(url),
+        params: {},
+        pattern: 'wallet/referral',
+        context: undefined,
+      });
+    }
+
+    it('opens /wallet/referral while the switch is on', () => {
+      FeatureFlags.walletReferral = true;
+
+      expect(loadReferralRoute()).toBeNull();
+    });
+
+    it('answers /wallet/referral like an unknown path while the switch is off', () => {
+      FeatureFlags.walletReferral = false;
+      let thrown: unknown;
+      try {
+        loadReferralRoute();
+      } catch (caught) {
+        thrown = caught;
+      }
+
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
   describe('hardware-key gate', () => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { HardwareKeyGate } = require('../components/hardware-key/hardware-key-gate');

@@ -746,6 +746,15 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
   it is off, the rows show as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
+- `walletReferral` (the referral link and the invitations of the account page in the passkey wallet): when it is on, the
+  passkey wallet settings show the row Recommendations right below the passkey tile, for every kind of account, and it
+  opens `/wallet/referral`, which signs in to the DFX API the way the trade pages do and shows the referral and
+  recommendation system of `/account` (`src/components/home/wallet-referral.tsx`, handed in by `connect-wrapper.tsx`)
+  only over the wallet's own DFX session. When it is off, `/wallet/referral` answers 404 like an unknown path
+  (`featureRoute` in `src/App.tsx`), the settings show no row, and no request goes to `GET /v2/user/ref` or the
+  `recommendation` routes from the wallet. `src/__tests__/app-routes.test.tsx`, `src/__tests__/passkey-desk.test.tsx`
+  and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions, and `e2e-stack/specs/passkey-referral.spec.ts`
+  runs the page with it on.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every

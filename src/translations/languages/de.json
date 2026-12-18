@@ -1655,7 +1655,9 @@
     "Paid": "Bezahlt",
     "Payments": "Zahlungen",
     "Coins": "Coins",
-    "Faucet": "Faucet"
+    "Faucet": "Faucet",
+    "Recommendations": "Empfehlungen",
+    "Referral link and invitations": "Referral-Link und Einladungen"
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "Kaufen für diese Wallet ist noch nicht verfügbar.",
@@ -2133,7 +2135,17 @@
     "Pending": "Ausstehend",
     "Expired": "Abgelaufen",
     "Completed": "Abgeschlossen",
-    "Rejected": "Abgelehnt"
+    "Rejected": "Abgelehnt",
+    "Invitations and your referral link are available once your account is verified.": "Einladungen und Deinen Referral-Link gibt es, sobald Dein Konto verifiziert ist.",
+    "Copy referral link": "Referral-Link kopieren",
+    "Copy code": "Code kopieren",
+    "For an invitation, your account must be verified first.": "Für eine Einladung muss Dein Konto zuerst verifiziert sein.",
+    "For an invitation, your account must be approved for trading first.": "Für eine Einladung muss Dein Konto zuerst für den Handel freigegeben sein.",
+    "For an invitation, you first need a purchase or sale with DFX.": "Für eine Einladung brauchst Du zuerst einen Kauf oder Verkauf bei DFX.",
+    "This account is already approved.": "Dieses Konto ist bereits freigegeben.",
+    "There is already an active invitation for this account.": "Für dieses Konto gibt es bereits eine aktive Einladung.",
+    "There is already an active invitation for this e-mail address.": "Für diese E-Mail-Adresse gibt es bereits eine aktive Einladung.",
+    "This e-mail address has reached the maximum number of invitations.": "Für diese E-Mail-Adresse ist die maximale Anzahl an Einladungen erreicht."
   },
   "screens/settings": {
     "Settings": "Einstellungen",

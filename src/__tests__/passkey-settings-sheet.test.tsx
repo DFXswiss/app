@@ -101,6 +101,40 @@ describe('PasskeySettingsSheet', () => {
     expect(mockChangeLanguage).toHaveBeenCalledWith(LANGUAGES[0]);
   });
 
+  describe('Recommendations (switch walletReferral)', () => {
+    const referralRow = /^Recommendations/;
+
+    it.each([
+      ['a passkey account', false],
+      ['an e-mail account', true],
+    ])('shows the row first, right below the tile, for %s and opens the page', (_kind, emailAccount) => {
+      const { onReferral } = renderSheet({ onReferral: jest.fn(), emailAccount });
+      const dialog = screen.getByRole('dialog', { name: 'Settings' });
+      const row = within(dialog).getByRole('button', { name: referralRow });
+      expect(row).toHaveTextContent('Referral link and invitations');
+      // The first entry after the X: a box of its own, no group heading above it, before Display.
+      expect(within(dialog).getAllByRole('button')[1]).toBe(row);
+      expect(follows(row, screen.getByText('Display'))).toBe(true);
+      expect(row.closest('div')?.previousElementSibling).toHaveTextContent(
+        emailAccount ? 'E-mail and password' : 'Passkey on this device',
+      );
+      expect(row.closest('div')?.previousElementSibling).toHaveClass('mb-3');
+      fireEvent.click(row);
+      expect(onReferral).toHaveBeenCalledTimes(1);
+    });
+
+    it('is disabled while the wallet is busy', () => {
+      renderSheet({ onReferral: jest.fn(), busy: true });
+      expect(screen.getByRole('button', { name: referralRow })).toBeDisabled();
+    });
+
+    it('shows no row without its action, and the tile keeps its spacing', () => {
+      renderSheet();
+      expect(screen.queryByRole('button', { name: referralRow })).not.toBeInTheDocument();
+      expect(screen.getByText('Passkey on this device').closest('div.flex')).toHaveClass('mb-5');
+    });
+  });
+
   describe('Export (owner order of 2026-12-15)', () => {
     it('holds the recovery phrase, the way out of DFX and the CoinTracking exports, closed at first', async () => {
       const file = { data: new Blob(['csv']), headers: {} };
