@@ -1244,6 +1244,39 @@ describe('a signature request of the page before a reload', () => {
     expect(Object.keys(notes())).toEqual(['io.metamask']);
   });
 
+  it('keeps the request of a legacy isMetaMask wallet named after Continue for the announced MetaMask', async () => {
+    earlierRequest('io.metamask', Date.now() - 5_000, 'metamask');
+    const announcedMetaMask = simulatedWallet();
+    const legacy = simulatedWallet('0x1', { isMetaMask: true });
+    win.ethereum = legacy;
+    announce({ uuid: 'mm', name: 'MetaMask', rdns: 'io.metamask', provider: announcedMetaMask });
+    loginRunsSteps(() => Promise.reject({ statusCode: 500, message: 'Server error' }));
+
+    renderScreen();
+    // the wallet list keeps both: isMetaMask alone proves nothing
+    const [announcedEntry] = await screen.findAllByRole('button', { name: /MetaMask/ });
+    fireEvent.click(announcedEntry);
+    await screen.findByText(RELOAD_TEXT('MetaMask'));
+    fireEvent.click(screen.getByText('Continue'));
+    await screen.findByText('Server error');
+    expect(signs(announcedMetaMask)).toBe(1);
+    expect(Object.keys(notes())).toEqual(['metamask']);
+
+    loginRunsSteps();
+    fireEvent.click(screen.getByText('Change wallet'));
+    const entries = await screen.findAllByRole('button', { name: /MetaMask/ });
+    expect(entries).toHaveLength(2);
+    fireEvent.click(entries[1]);
+
+    expect(await screen.findByText(RELOAD_TEXT('MetaMask'))).toBeInTheDocument();
+    expect(legacy.methods()).not.toContain('personal_sign');
+    fireEvent.click(screen.getByText('Continue'));
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(signs(legacy)).toBe(1);
+    expect(signs(announcedMetaMask)).toBe(1);
+    expect(sessionStorage.getItem(NOTE)).toBeNull();
+  });
+
   it('names the request when the reload finds the wallet the legacy way instead of by its announcement', async () => {
     earlierRequest('io.rabby');
     const rabby = simulatedWallet('0x1', { isRabby: true });

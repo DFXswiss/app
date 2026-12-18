@@ -63,7 +63,9 @@ visible to the new page, and a wallet queues a second one next to it); the reloa
 The F2 fix decides per wallet: Continue forgets only the notes of the wallet it names and goes on with exactly that
 wallet, so another wallet's open request is still named after a change of wallet. A note matches its wallet also when
 the reload finds it the other way (by its EIP-6963 rdns before, the legacy way after, or the reverse) within the same
-known wallet family; two rdns and wallets of no known family stay apart. The same notice, with its own text, names a
+known wallet family; two rdns and wallets of no known family stay apart. Continue removes such a note only where the
+wallet list itself merges the two forms: a legacy provider that only sets `isMetaMask` keeps its note after Continue for
+the announced MetaMask, and the reverse. The same notice, with its own text, names a
 request of this page load that the screen stopped waiting for (Cancel, Change wallet, a closed screen). Try again after
 a signature timeout counts as the visitor's word that the request was confirmed or rejected, as that timeout text asks.
 

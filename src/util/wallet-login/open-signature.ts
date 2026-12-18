@@ -30,9 +30,15 @@ interface OpenSignature {
 // The notes the visitor decided on in this page load, also when the store refused to remove them: a decision is never
 // asked again, and a newer request to the same wallet is a new note.
 const forgotten = new Set<string>();
+// The notes that may belong to another wallet as well, decided on for one wallet only: by note and that wallet.
+const decidedFor = new Set<string>();
 
 function fingerprint(name: string, note: OpenSignature): string {
   return JSON.stringify([name, note.load, note.at]);
+}
+
+function decision(name: string, note: OpenSignature, wallet: WalletIdentity): string {
+  return JSON.stringify([name, note.load, note.at, identity(wallet)]);
 }
 
 /** Where an open signature request of a wallet comes from: a load of the page before a reload, or this load. */
@@ -58,6 +64,16 @@ function belongsTo(name: string, note: OpenSignature, wallet: WalletIdentity): b
 
   const noteHasRdns = name !== note.family;
   return noteHasRdns !== !!wallet.rdns;
+}
+
+/**
+ * Whether the note under `name` is surely `wallet`'s own: its own name, or the other form of a family the wallet list
+ * itself merges (injected-wallets.ts). A legacy provider that only sets `isMetaMask` may be another wallet next to the
+ * announced MetaMask, so a decision for one of them never removes the other one's note.
+ */
+function isOwn(name: string, note: OpenSignature, wallet: WalletIdentity): boolean {
+  if (name === identity(wallet)) return true;
+  return wallet.family !== WalletFamily.METAMASK && belongsTo(name, note, wallet);
 }
 
 function isNote(value: unknown): value is OpenSignature {
@@ -116,18 +132,27 @@ export function openSignatureOf(
   now = Date.now(),
   load = PAGE_LOAD,
 ): OpenSignatureOrigin | undefined {
-  const notes = Object.entries(readAll(now)).filter(([name, note]) => now >= note.at && belongsTo(name, note, wallet));
+  const notes = Object.entries(readAll(now)).filter(
+    ([name, note]) => now >= note.at && belongsTo(name, note, wallet) && !decidedFor.has(decision(name, note, wallet)),
+  );
   if (notes.some(([, note]) => note.load !== load)) return 'reload';
   return notes.length ? 'this-load' : undefined;
 }
 
-/** Forgets the notes of `wallet`, and only of it: the visitor closed its request or chose to go on with it. */
+/**
+ * Forgets the notes of `wallet`, and only of it: the visitor closed its request or chose to go on with it. A note that
+ * may belong to another wallet as well stays for that wallet and no longer counts for this one.
+ */
 export function forgetOpenSignature(wallet: WalletIdentity, now = Date.now()): void {
   const notes = readAll(now);
   for (const [name, note] of Object.entries(notes)) {
     if (!belongsTo(name, note, wallet)) continue;
-    forgotten.add(fingerprint(name, note));
-    delete notes[name];
+    if (isOwn(name, note, wallet)) {
+      forgotten.add(fingerprint(name, note));
+      delete notes[name];
+    } else {
+      decidedFor.add(decision(name, note, wallet));
+    }
   }
   writeAll(notes);
 }

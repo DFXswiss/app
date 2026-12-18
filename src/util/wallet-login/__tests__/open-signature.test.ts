@@ -156,6 +156,29 @@ describe('open signature notes', () => {
     expect(Object.keys(stored() as object)).toEqual(['trust']);
   });
 
+  it('never remove the note of a legacy isMetaMask wallet by a decision for the announced MetaMask, or the reverse', () => {
+    noteOpenSignature(METAMASK, NOW, 'load-1');
+    noteOpenSignature(LEGACY_METAMASK, NOW, 'load-1');
+
+    forgetOpenSignature(METAMASK, NOW + 1);
+    // the announced MetaMask goes on; the legacy wallet, which may be another one, still holds its request
+    expect(openSignatureOf(METAMASK, NOW + 1, 'load-2')).toBeUndefined();
+    expect(openSignatureOf(LEGACY_METAMASK, NOW + 1, 'load-2')).toBe('reload');
+    expect(Object.keys(stored() as object)).toEqual(['metamask']);
+
+    forgetOpenSignature(LEGACY_METAMASK, NOW + 2);
+    expect(openSignatureOf(LEGACY_METAMASK, NOW + 2, 'load-2')).toBeUndefined();
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+
+    // the reverse: a decision for the legacy wallet keeps the announced MetaMask's note
+    noteOpenSignature(METAMASK, NOW + 3, 'load-1');
+    noteOpenSignature(LEGACY_METAMASK, NOW + 3, 'load-1');
+    forgetOpenSignature(LEGACY_METAMASK, NOW + 4);
+    expect(openSignatureOf(LEGACY_METAMASK, NOW + 4, 'load-2')).toBeUndefined();
+    expect(openSignatureOf(METAMASK, NOW + 4, 'load-2')).toBe('reload');
+    expect(Object.keys(stored() as object)).toEqual(['io.metamask']);
+  });
+
   it('stay forgotten in this page load when the store refuses to remove them, and count a newer request again', () => {
     noteOpenSignature(RABBY, NOW, 'load-1');
     noteOpenSignature(METAMASK, NOW, 'load-1');
