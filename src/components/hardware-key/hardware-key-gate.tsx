@@ -104,16 +104,25 @@ function useStepContent(gate: Gate): StepContent | undefined {
 
     case 'register':
       // adding a YubiKey is always free: the first one of the account, or one for this browser when the account's
-      // keys are set up for the DFX YubiKey app only
+      // keys are set up for the DFX YubiKey app only. While the API's approval switch is on, the new YubiKey waits for
+      // an admin and signs in only after the approval: the text says so instead of a sign-in right after
       return {
         title: t('Add your YubiKey'),
-        text: gate.accountHasKey
-          ? t(
-              'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and you are signed in right after.',
-            )
-          : t(
-              'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. You are signed in right after.',
-            ),
+        text: gate.approvalRequired
+          ? gate.accountHasKey
+            ? t(
+                'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and opens the staff area only after a DFX administrator approved it.',
+              )
+            : t(
+                'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It opens the staff area only after a DFX administrator approved it.',
+              )
+          : gate.accountHasKey
+            ? t(
+                'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and you are signed in right after.',
+              )
+            : t(
+                'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. You are signed in right after.',
+              ),
         plugged: true,
         primary: { label: t('Add this YubiKey'), onClick: gate.register },
       };

@@ -2179,6 +2179,14 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
       await expect(page.getByRole('heading', { name: 'Connection problem' })).toHaveCount(0);
       expect(loginOptions).toEqual([]);
+      // the screen says that an administrator approves the new YubiKey; it promises no sign-in right after
+      await expect(
+        page.getByText(
+          'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It opens the staff area only after a DFX administrator approved it.',
+          { exact: true },
+        ),
+      ).toBeVisible();
+      await expect(page.getByText(/signed in right after/)).toHaveCount(0);
 
       await page.getByRole('button', { name: 'Add this YubiKey' }).click();
       // stored without a token: the new YubiKey waits for an admin; the revoked one stays revoked
@@ -2822,8 +2830,16 @@ test.describe('Staff hardware-key login', () => {
       await ensurePasskeyPage();
 
       await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
-      // no credential of the account in this browser: the registration
+      // no credential of the account in this browser: the registration, which says that an administrator approves the
+      // new YubiKey and promises no sign-in right after
       await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
+      await expect(
+        page.getByText(
+          'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and opens the staff area only after a DFX administrator approved it.',
+          { exact: true },
+        ),
+      ).toBeVisible();
+      await expect(page.getByText(/signed in right after/)).toHaveCount(0);
       await page.getByRole('button', { name: 'Add this YubiKey' }).click();
 
       await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 15000 });

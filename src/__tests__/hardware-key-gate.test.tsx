@@ -2193,6 +2193,93 @@ describe('HardwareKeyGate', () => {
       expect(mockApi.verifyLogin).toHaveBeenCalledTimes(2);
     });
 
+    it('an answer of a re-check of the wait that comes after the sign-in ran out keeps the sign-in screen', async () => {
+      jest.useFakeTimers();
+      mockApi.getStatus.mockResolvedValue(waiting);
+      renderGate(jwt({ role: 'Account', hardwareKeyUser: 7, exp: inSeconds(20) }));
+      expect(await heading(WAITS)).toBeInTheDocument();
+
+      // the re-check of the waiting screen starts before the token runs out; its status answers only after that
+      let answer: (value: unknown) => void = () => undefined;
+      mockApi.getStatus.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const reads = mockApi.getStatus.mock.calls.length;
+      await poll();
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(reads + 1);
+      await act(async () => {
+        jest.advanceTimersByTime(6_000);
+      });
+      expect(await heading('Please sign in again')).toBeInTheDocument();
+
+      // the key was approved meanwhile: the late answer would sign in, but the attempt ended with the token
+      await act(async () => answer(approved));
+      await act(async () => undefined);
+      expect(screen.getByRole('heading', { name: 'Please sign in again' })).toBeInTheDocument();
+      expect(screen.getByTestId('hardware-key-gate-session-expired')).toBeInTheDocument();
+      expect(mockApi.createLoginChallenge).not.toHaveBeenCalled();
+      expect(mockHelper.signWithHelper).not.toHaveBeenCalled();
+      expect(mockSetToken).not.toHaveBeenCalled();
+    });
+
+    // The registration screen of the browser: while the switch is on, the new YubiKey waits for an admin after the
+    // touch (the API answers without a token), so the screen never promises a sign-in right after.
+    describe('the registration screen of the browser', () => {
+      const SIGNED_IN_RIGHT_AFTER = /signed in right after/;
+      const FIRST_KEY_WAITS =
+        'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It opens the staff area only after a DFX administrator approved it.';
+      const FURTHER_KEY_WAITS =
+        'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and opens the staff area only after a DFX administrator approved it.';
+      const FIRST_KEY_SIGNS_IN =
+        'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. You are signed in right after.';
+      const FURTHER_KEY_SIGNS_IN =
+        'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and you are signed in right after.';
+      const APPROVED_BY = /DFX administrator approved it/;
+
+      beforeEach(() => {
+        withoutHelper();
+        // an account with a key on the helper path: its login options name no WebAuthn credential of the account
+        mockApi.createWebAuthnLoginOptions.mockRejectedValue(apiError(403, 'HardwareKeyNotRegistered'));
+      });
+
+      it.each([
+        ['the first YubiKey', { ...noKey, approvalRequired: true }, FIRST_KEY_WAITS],
+        ['a YubiKey for this browser', status({ approvalRequired: true }), FURTHER_KEY_WAITS],
+      ])(
+        'switch on, %s: says that an administrator approves it, no sign-in right after',
+        async (_name, answer, text) => {
+          mockApi.getStatus.mockResolvedValue(answer);
+          renderGate();
+
+          expect(await heading('Add your YubiKey')).toBeInTheDocument();
+          expect(screen.getByText(text)).toBeVisible();
+          expect(screen.queryByText(SIGNED_IN_RIGHT_AFTER)).not.toBeInTheDocument();
+        },
+      );
+
+      it.each([
+        ['the first YubiKey', { ...noKey, approvalRequired: false }, FIRST_KEY_SIGNS_IN],
+        ['a YubiKey for this browser', status({ approvalRequired: false }), FURTHER_KEY_SIGNS_IN],
+        ['a YubiKey for this browser, an API without the switch', status(), FURTHER_KEY_SIGNS_IN],
+      ])('switch off, %s: the text stays as it was', async (_name, answer, text) => {
+        mockApi.getStatus.mockResolvedValue(answer);
+        renderGate();
+
+        expect(await heading('Add your YubiKey')).toBeInTheDocument();
+        expect(screen.getByText(text)).toBeVisible();
+        expect(screen.queryByText(APPROVED_BY)).not.toBeInTheDocument();
+      });
+
+      it('switch on: the touch stores the YubiKey without a token and the waiting screen follows', async () => {
+        mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
+        mockApi.registerWebAuthn.mockResolvedValueOnce({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+        renderGate();
+
+        expect(await screen.findByText(FIRST_KEY_WAITS)).toBeVisible();
+        await click('Add this YubiKey');
+        expect(await heading(WAITS)).toBeInTheDocument();
+        expect(mockSetToken).not.toHaveBeenCalled();
+      });
+    });
+
     // An approved PIV key of the account counts (status Login), the helper holds a further PIV key that waits: the
     // re-checks of the waiting screen do not sign with that YubiKey again until the API reports it approved.
     describe('re-checks of the wait after a signed sign-in of a waiting helper YubiKey', () => {

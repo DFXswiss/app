@@ -80,6 +80,9 @@ interface GateState {
   fingerprint?: string;
   // the account has an active key (on another path): the WebAuthn registration adds one for this browser
   accountHasKey?: boolean;
+  // the API's approval switch, as the status read of the WebAuthn path answered it: the register screen then says that a
+  // DFX administrator approves the new YubiKey before it signs in, instead of a sign-in right after
+  approvalRequired?: boolean;
   errorKind?: HardwareKeyGateErrorKind;
   // 'cancelled': the cancelled touch was a registration. "Try again" touches for the registration again
   cancelledRegistration?: boolean;
@@ -260,6 +263,7 @@ export interface HardwareKeyGate {
   renewal: boolean;
   fingerprint?: string;
   accountHasKey?: boolean;
+  approvalRequired?: boolean;
   errorKind?: HardwareKeyGateErrorKind;
   cancelledRegistration?: boolean;
   credentialWaits?: boolean;
@@ -566,7 +570,12 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     async (guard: Guard, status: Pick<HardwareKeyStatus, 'paths' | 'approvalRequired'>, helperOutdated = false) => {
       const { paths } = status;
       const accountHasKey = paths.length > 0;
-      const patch = { mode: 'webauthn' as const, accountHasKey, helperOutdated };
+      const patch = {
+        mode: 'webauthn' as const,
+        accountHasKey,
+        approvalRequired: status.approvalRequired === true,
+        helperOutdated,
+      };
       if (webAuthnUnavailable.current || !isWebAuthnSupported()) return update({ step: 'unsupported', ...patch });
       if (paths.includes(HardwareKeyPath.WEBAUTHN)) return update({ step: 'confirm', ...patch });
       const onPath =
@@ -815,10 +824,14 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     });
   }, [state.step, proven, expiresAt, token, run, update]);
 
-  // A token that ran out cannot ask for a proof any more.
+  // A token that ran out cannot ask for a proof any more. The running attempt ends with it: an answer of a re-check that
+  // comes after the expiry (for example the poll of the waiting screen) never moves the gate back.
   useEffect(() => {
     if (state.step === 'open' || state.step === 'session-expired' || expiresAt == null) return;
-    return runAt(expiresAt, () => update({ step: 'session-expired' }));
+    return runAt(expiresAt, () => {
+      attempt.current++;
+      update({ step: 'session-expired' });
+    });
   }, [state.step, expiresAt, update]);
 
   // Re-check by itself while waiting for the helper or the YubiKey, or the network. A refusal with its own screen stays
@@ -884,6 +897,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     renewal: state.renewal,
     fingerprint: state.fingerprint,
     accountHasKey: state.accountHasKey,
+    approvalRequired: state.approvalRequired,
     errorKind: state.errorKind,
     cancelledRegistration: state.cancelledRegistration,
     credentialWaits: state.credentialWaits,

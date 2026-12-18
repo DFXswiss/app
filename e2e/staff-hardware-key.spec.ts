@@ -625,6 +625,25 @@ test.describe('Staff hardware-key gate', () => {
     await shot(page, 'hardware-key-33-cancelled-credential-waits.png');
   });
 
+  // while the API's approval switch is on, the YubiKey added in the browser waits for an admin: the registration screen
+  // says so instead of a sign-in right after
+  test('34 the registration in the browser while the approval of an admin is required', async ({ page }) => {
+    await openGate(
+      page,
+      { keyState: 'None', helper: 'down', registerWaitsForApproval: true },
+      'Deinen YubiKey hinzufügen',
+    );
+    await expect(
+      page.getByText(
+        'Dein Konto hat noch keinen YubiKey. Stecke deinen YubiKey ein, drücke die Schaltfläche und berühre den YubiKey, wenn er blinkt. Er öffnet den Mitarbeiterbereich erst, wenn ein DFX-Administrator ihn freigegeben hat.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText('Danach bist du sofort angemeldet.', { exact: false })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toBeVisible();
+    await shot(page, 'hardware-key-34-register-approval-required.png');
+  });
+
   test('13 the proof runs out soon: the touch returns over the open screen', async ({ page }) => {
     await installSyntheticApi(page, WEBAUTHN);
     await page.goto(`/sitemap?session=${provenAdminToken(9 * 60)}`);
