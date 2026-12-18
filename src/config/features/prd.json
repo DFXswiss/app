@@ -39,6 +39,6 @@
   "rootLoginRedirect": true,
   "walletLoginResilience": false,
   "walletLoginMetrics": false,
-  "walletNewEntry": false,
+  "walletNewEntry": true,
   "walletLoginCreate": false
 }
