@@ -3,10 +3,13 @@
  * screen (connect-injected.tsx) and of the bounded common connect path (connect-base.tsx) a visitor uses: the choice
  * between several wallets that announce themselves by EIP-6963, Try again after a pending request, Change wallet,
  * Cancel on a waiting screen, the wallet chosen again after a reload (and none while two wallets share the session's
- * address), and Cancel under the signing hint of another wallet.
+ * address), Cancel under the signing hint of another wallet, and the text of a signature or a network change that
+ * ran out of time, with Try again after it (#2225).
  *
  * The browser drives the real frontend through the real front-api, API and database; the injected wallets stand in for
  * the wallet extensions, external providers (fixtures/injected-wallet.ts).
+ *
+ * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600014 to wallet-login.spec.ts.
  */
 
 import type { Page } from '@playwright/test';
@@ -60,8 +63,8 @@ test.describe('browser wallet login', () => {
   test('several wallets: no wallet is asked before the choice, and the chosen one signs in', async ({ page }) => {
     test.setTimeout(90000);
 
-    const metaMask = testWallet(63);
-    const rabby = testWallet(64);
+    const metaMask = testWallet(8600006);
+    const rabby = testWallet(8600007);
     const calls = await injectAnnouncedWallets(page, [
       signingWallet('mm', 'MetaMask', 'io.metamask', metaMask),
       signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby),
@@ -84,7 +87,7 @@ test.describe('browser wallet login', () => {
   test('a request still open in the wallet shows the pending hint, and Try again signs in', async ({ page }) => {
     test.setTimeout(90000);
 
-    const rabby = testWallet(65);
+    const rabby = testWallet(8600008);
     let isPending = true;
     await injectAnnouncedWallets(page, [
       signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby, {
@@ -111,8 +114,8 @@ test.describe('browser wallet login', () => {
   test('Change wallet while one waits shows the choice again, and the other wallet signs in', async ({ page }) => {
     test.setTimeout(90000);
 
-    const metaMask = testWallet(66);
-    const rabby = testWallet(67);
+    const metaMask = testWallet(8600009);
+    const rabby = testWallet(8600010);
     const calls = await injectAnnouncedWallets(page, [
       signingWallet('mm', 'MetaMask', 'io.metamask', metaMask, { eth_requestAccounts: neverAnswered }),
       signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby),
@@ -135,7 +138,7 @@ test.describe('browser wallet login', () => {
   test('Cancel on the waiting screen goes back to the selection and signs nothing in', async ({ page }) => {
     test.setTimeout(90000);
 
-    const rabby = testWallet(68);
+    const rabby = testWallet(8600011);
     const signature: { release?: () => void } = {};
     await injectAnnouncedWallets(page, [
       signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby, {
@@ -158,6 +161,135 @@ test.describe('browser wallet login', () => {
     expect(sent).toEqual([]);
     expect(await userOf(rabby.address)).toBeUndefined();
     expect(normPath(new URL(page.url()).pathname)).toBe('/login');
+  });
+});
+
+// #2225: a deadline that runs out names the request still open in the wallet. The signature and the network change
+// keep the wallet open with that request, so the text asks to confirm or reject it, never to unlock the wallet; Try
+// again then signs in. The browser clock runs past the deadline of the phase (DEFAULT_WALLET_LOGIN_DEADLINES, 120 s
+// each); the API's clock stays where it is.
+test.describe('a wallet that does not answer in time', () => {
+  test('a signature left open shows the signature text, and Try again signs in', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const rabby = testWallet(8600012);
+    let answersSignature = false;
+    const answers = walletAnswers(rabby, {
+      connected: () => true,
+      requestAccounts: () => ({ result: [rabby.address] }),
+    });
+    const calls = await injectAnnouncedWallets(page, [
+      {
+        uuid: 'rb',
+        name: 'Rabby Wallet',
+        rdns: 'io.rabby',
+        answer: (method, params) =>
+          method === 'personal_sign' && !answersSignature ? neverAnswered() : answers(method, params),
+      },
+    ]);
+    const sent = recordAuthAndErrorReports(page);
+    await page.clock.install();
+
+    await openBrowserWallet(page);
+    await expect(page.getByText('Please sign the message in Rabby Wallet.')).toBeVisible({ timeout: 20000 });
+    await page.clock.fastForward(121_000);
+
+    await expect(
+      page.getByText(
+        'Rabby Wallet did not answer in time. Open Rabby Wallet and confirm or reject the signature request, then try again.',
+      ),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(/check that it is unlocked/)).toHaveCount(0);
+    expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
+    expect(await userOf(rabby.address)).toBeUndefined();
+
+    answersSignature = true;
+    await page.getByRole('button', { name: 'Try again' }).click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [rabby.address]);
+    expect(calls.rb.filter((method) => method === 'personal_sign')).toHaveLength(2);
+  });
+
+  test('a network change left open shows the network text, and Try again signs in', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const rabby = testWallet(8600013);
+    let chainId = '0x89';
+    let answersSwitch = false;
+    const calls = await injectAnnouncedWallets(page, [
+      signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby, {
+        eth_chainId: () => ({ result: chainId }),
+        wallet_switchEthereumChain: () => {
+          if (!answersSwitch) return neverAnswered();
+          chainId = '0x1';
+          return { result: null };
+        },
+      }),
+    ]);
+    await page.clock.install();
+
+    await openBrowserWallet(page);
+    await expect.poll(() => calls.rb.includes('wallet_switchEthereumChain'), { timeout: 20000 }).toBe(true);
+    await expect(page.getByText(/Please confirm the switch to .+ in Rabby Wallet\./)).toBeVisible({ timeout: 20000 });
+    await page.clock.fastForward(121_000);
+
+    await expect(
+      page.getByText(
+        'Rabby Wallet did not answer in time. Open Rabby Wallet and confirm or reject the network change, then try again.',
+      ),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(/check that it is unlocked/)).toHaveCount(0);
+    expect(calls.rb).not.toContain('personal_sign');
+    expect(await userOf(rabby.address)).toBeUndefined();
+
+    answersSwitch = true;
+    await page.getByRole('button', { name: 'Try again' }).click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [rabby.address]);
+  });
+
+  test('a network to add left open shows the network text, and Try again signs in', async ({ page }) => {
+    test.setTimeout(90000);
+
+    // The wallet does not know the network (4902 on the switch) and leaves the request to add it open.
+    const rabby = testWallet(8600014);
+    let chainId = '0x89';
+    let answersAdd = false;
+    const calls = await injectAnnouncedWallets(page, [
+      signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby, {
+        eth_chainId: () => ({ result: chainId }),
+        wallet_switchEthereumChain: () =>
+          chainId === '0x1' ? { result: null } : { error: { code: 4902, message: 'Unrecognized chain ID.' } },
+        wallet_addEthereumChain: () => {
+          if (!answersAdd) return neverAnswered();
+          chainId = '0x1';
+          return { result: null };
+        },
+      }),
+    ]);
+    await page.clock.install();
+
+    await openBrowserWallet(page);
+    await expect.poll(() => calls.rb.includes('wallet_addEthereumChain'), { timeout: 20000 }).toBe(true);
+    await expect(page.getByText(/Please confirm adding .+ in Rabby Wallet\./)).toBeVisible({ timeout: 20000 });
+    await page.clock.fastForward(121_000);
+
+    await expect(
+      page.getByText(
+        'Rabby Wallet did not answer in time. Open Rabby Wallet and confirm or reject the network change, then try again.',
+      ),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(/check that it is unlocked/)).toHaveCount(0);
+    expect(calls.rb).not.toContain('personal_sign');
+    expect(await userOf(rabby.address)).toBeUndefined();
+
+    answersAdd = true;
+    await page.getByRole('button', { name: 'Try again' }).click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [rabby.address]);
   });
 });
 
@@ -189,7 +321,7 @@ test.describe('the chosen wallet after a reload', () => {
   // A sell-ready account (KYC 50 with a bank account) whose address Rabby holds; MetaMask holds the same address or
   // another one. Signs in with Rabby out of the two announced wallets, reloads the page, opens the sell form and clicks
   // "Complete transaction in your wallet", which asks the wallet the session's choice now names. Returns the methods
-  // each wallet was asked after the reload, read live. Wallet indices of this file: 8600000+ (see wallet-connect.spec.ts).
+  // each wallet was asked after the reload, read live. See the wallet indices in the file header.
   async function sellAfterReload(
     page: Page,
     tag: string,
@@ -256,33 +388,86 @@ test.describe('the chosen wallet after a reload', () => {
 });
 
 test.describe('the bounded common connect path', () => {
-  test('Cancel under the signing hint of another wallet goes back and signs nothing in', async ({ page }) => {
-    test.setTimeout(90000);
+  const address = '11111111111111111111111111111112';
 
-    // A Phantom that connects at once and never answers the signature request.
-    await page.addInitScript(() => {
-      const key = '11111111111111111111111111111112';
+  test.beforeEach(async ({ page }) => {
+    // The first signature can arrive late. Subsequent requests stay open.
+    await page.addInitScript((key) => {
+      const bytes = new Uint8Array(32);
+      bytes[31] = 1;
+      const publicKey = { toBase58: () => key, toBytes: () => bytes, toString: () => key };
+      let requests = 0;
       (window as unknown as { phantom: unknown }).phantom = {
         solana: {
           isPhantom: true,
           isConnected: false,
           publicKey: null,
           connect() {
-            const bytes = new Uint8Array(32);
-            bytes[31] = 1;
-            const publicKey = { toBase58: () => key, toBytes: () => bytes, toString: () => key };
             (this as { publicKey: unknown; isConnected: boolean }).publicKey = publicKey;
             (this as { isConnected: boolean }).isConnected = true;
             return Promise.resolve({ publicKey });
           },
-          signMessage: () => new Promise(() => undefined),
+          signMessage: () =>
+            new Promise((resolve) => {
+              document.documentElement.dataset.phantomRequests = String(++requests);
+              if (requests === 1)
+                window.addEventListener(
+                  'release-first-signature',
+                  () => resolve({ publicKey, signature: new Uint8Array(64) }),
+                  { once: true },
+                );
+            }),
           disconnect: () => Promise.resolve(),
           on: () => undefined,
           off: () => undefined,
           removeListener: () => undefined,
         },
       };
-    });
+    }, address);
+  });
+
+  test('a Phantom signature timeout names the request and Back returns to the wallet list', async ({ page }) => {
+    test.setTimeout(90000);
+    const sent = recordAuthAndErrorReports(page);
+    await page.clock.install();
+    await page.goto('/login/wallet');
+    await page.locator('[data-dfx-tile="phantom-sol"]').click();
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible({ timeout: 30000 });
+    await page.clock.fastForward(121_000);
+    await expect(
+      page.getByText(
+        'Your wallet did not answer in time. Confirm or reject the signature request in your wallet, then try again.',
+      ),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(/Check your wallet and try again/)).toHaveCount(0);
+    expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
+    expect(await userOf(address)).toBeUndefined();
+
+    // The signature of the timed-out attempt arrives late while its error card is still on screen: it signs nothing
+    // in, and the card keeps the timeout text and Back.
+    await page.evaluate(() => window.dispatchEvent(new Event('release-first-signature')));
+    await page.waitForTimeout(2000);
+    await expect(
+      page.getByText(
+        'Your wallet did not answer in time. Confirm or reject the signature request in your wallet, then try again.',
+      ),
+    ).toBeVisible();
+    expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
+    expect(await userOf(address)).toBeUndefined();
+
+    await page
+      .getByRole('button', { name: 'Back', exact: true })
+      .filter({ hasText: /^Back$/ })
+      .click();
+    await expect(page.locator('[data-dfx-tile="phantom-sol"]')).toBeVisible({ timeout: 20000 });
+    await page.locator('[data-dfx-tile="phantom-sol"]').click();
+    await expect(page.locator('html')).toHaveAttribute('data-phantom-requests', '2', { timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  });
+
+  test('Cancel under the signing hint of another wallet goes back and signs nothing in', async ({ page }) => {
+    test.setTimeout(90000);
+
     const sent = recordAuthAndErrorReports(page);
 
     await page.goto('/login/wallet');

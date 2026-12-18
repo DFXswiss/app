@@ -86,9 +86,9 @@ export const RELEASE_GATE_EVALUATE_IF = "needs.resolve.outputs.numbers != '' && 
 export const RELEASE_GATE_GROUP =
   "${{ matrix.number && format('release-gate-main-pr-{0}', matrix.number) || format('release-gate-main-none-{0}', github.run_id) }}";
 export const RELEASE_GATE_RESOLVE_PERMISSIONS = { 'pull-requests': 'read' };
-// actions: write only so that the release pull request's own pull_request run cancels itself while the gate is pending.
+// No right on runs (actions): the gate cancels, starts and re-runs no run, its own included; a pending gate ends its run
+// normally and the status `release gate` carries the verdict.
 export const RELEASE_GATE_JOB_PERMISSIONS = {
-  actions: 'write',
   contents: 'read',
   issues: 'read',
   'pull-requests': 'read',
@@ -436,7 +436,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual.yml': '369c1f3f6dd42203065f5ba0adb3feda309839e7860345d5287662225a5ce7be',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': 'a3d1a7a55b42e23f8e534801a10471bdd49459e1a52c45ffb701d5a482d7abb2',
-  'release-gate-main.yml': '8124642acb408a3344dab45adb42d94c1dd7ad3381ba1ea36cd0d430afe0c3f8',
+  'release-gate-main.yml': '45cb3d185a4c07374780f6bbe81af979335cbc70f34cb5614a28c975153534d0',
 };
 export const normaliseFile = (text) =>
   `${String(text)
@@ -1725,7 +1725,7 @@ export const RULE_ITEM_SENTENCES = [
   'A new commit voids it until a Review 1 comment names the new head.',
   'Draft or not, no CI until the Review 1 comment for the head; then only the light checks start automatically.',
   'A draft additionally needs the label `ci` at that moment.',
-  "Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), or by an agent on a person's explicit order.",
+  'Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an agent for the work of its authorized task.',
   'A newer commit cancels everything of the older one at once.',
   'The limits of this (skip instructions in a commit message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all listed under [The gate](#the-gate) and [What runs where](#what-runs-where).',
   'The deploy workflows keep their serialization.',
@@ -4770,10 +4770,10 @@ export const MUTATIONS = [
     ['l', 'z'],
   ],
   [
-    'G22 release gate without the right to cancel its own pending run',
+    'G22 release gate with a right on runs (a self-cancel)',
     'release-gate-main.yml',
-    '      actions: write\n      contents: read',
-    '      actions: read\n      contents: read',
+    '    permissions:\n      contents: read\n      issues: read',
+    '    permissions:\n      actions: write\n      contents: read\n      issues: read',
     ['l', 'z'],
   ],
   [
