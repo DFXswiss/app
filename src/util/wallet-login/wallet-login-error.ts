@@ -9,6 +9,9 @@ export enum WalletLoginErrorKind {
   PENDING = 'pending',
   TIMEOUT = 'timeout',
   OFFLINE = 'offline',
+  // a request to the DFX API reached no server while the browser is online (an outage, a blocked request, DNS): the
+  // visitor's internet connection is fine, so the screen does not send them to check it (#2225)
+  UNREACHABLE = 'unreachable',
   EXPIRED = 'expired',
   CANCELLED = 'cancelled',
   IDENTITY_CHANGED = 'identityChanged',
@@ -90,8 +93,11 @@ export function toWalletLoginError(e: unknown, phase: WalletLoginPhase, isOnline
   if (isApiPhase && !isOnline) return new WalletLoginError(WalletLoginErrorKind.OFFLINE, phase);
 
   if (isApiFailure(e)) {
-    // the SDK answers a request that reached no server with the status 0
-    if (e.statusCode === 0) return new WalletLoginError(WalletLoginErrorKind.OFFLINE, phase);
+    // the SDK answers a request that reached no server with the status 0: offline when the browser says so, else the
+    // DFX API is what could not be reached
+    if (e.statusCode === 0) {
+      return new WalletLoginError(isOnline ? WalletLoginErrorKind.UNREACHABLE : WalletLoginErrorKind.OFFLINE, phase);
+    }
 
     const code = apiCode(e.code);
     if (code && EXPIRED_API_CODES.includes(code)) return new WalletLoginError(WalletLoginErrorKind.EXPIRED, phase);

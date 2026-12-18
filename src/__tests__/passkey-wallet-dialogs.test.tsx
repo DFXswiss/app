@@ -12,6 +12,9 @@ function mockPickRecoveryChallenge(words: string[], count: number): number[] {
     .sort((a, b) => a - b);
 }
 jest.mock('@dfx.swiss/wallet', () => ({
+  // The relying parties of the package: the settings sheet asks the Waystone module whether the page is production,
+  // which derives the page's environment from the host with them.
+  RP_IDS: jest.requireActual('@dfx.swiss/wallet').RP_IDS,
   RECOVERY_CHALLENGE_SIZE: 3,
   pickRecoveryChallenge: (words: string[], count: number) => mockPickRecoveryChallenge(words, count),
   recoveryWordOptions: (words: string[], position: number) => {

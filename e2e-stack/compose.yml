@@ -292,6 +292,10 @@ services:
   # the API's own answer (test.fixme until DFXswiss/front-api#86).
   # Pending DFXswiss/front-api#86: front-api's develop has no feature dbMasterData and forwards a request with an empty
   # Authorization header, so these answers do not carry `x-front-api: db` yet.
+  # FEATURE_ENV (here and in front-api-stg and front-api-dev) is E2E_FRONT_API_FEATURE_ENV, which scripts/up.sh reads
+  # from the image (scripts/front-api-feature-env.sh): `test` when the image ships that set; `loc` for a front-api from
+  # before it existed (its `staging` and `main` until its release carries it), which refuses `test` at boot and whose
+  # files are all empty, no feature existing yet. A compose call without up.sh's .env.generated uses `test`.
   front-api:
     image: ${E2E_FRONT_API_IMAGE:-dfx-front-api:e2e}
     networks:
@@ -301,7 +305,7 @@ services:
       BIND: 0.0.0.0
       BACKEND_URL: http://api:3000
       WALLET_API_URL: http://wallet-link:3000
-      FEATURE_ENV: test
+      FEATURE_ENV: ${E2E_FRONT_API_FEATURE_ENV:-test}
       FRONT_API_DB_ROUTES: /v1/country,/v1/language
       SQL_HOST: sql-dfx-api-loc
       SQL_PORT: "5432"
@@ -760,7 +764,7 @@ services:
       BIND: 0.0.0.0
       BACKEND_URL: http://api:3000
       WALLET_API_URL: http://wallet-api-stg:3000
-      FEATURE_ENV: test
+      FEATURE_ENV: ${E2E_FRONT_API_FEATURE_ENV:-test}
       SQL_HOST: sql-dfx-api-loc
       SQL_PORT: "5432"
       SQL_DB: dfx
