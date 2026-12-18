@@ -2746,7 +2746,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   switch `hardwareKeyAdminApproval` off (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), so no
   registration there waits for an approval;
   every planted key carries an approval as its starting state. Describe 'approval by an admin' covers the switch, on
-  `api-approval` (the one process without the off override) unless named otherwise, with the wallets 9400 to 9431
+  `api-approval` (the one process without the off override) unless named otherwise, with the wallets 9400 to 9432
   (`HARDWARE_KEY_STAFF_WALLETS` in `specs/fixtures/test-data.ts`, one per account of a case). `useApprovalApi`
   (`specs/fixtures/hardware-key-approval.ts`) sends the page's API requests (`http://localhost:3000`, except
   `/v1/wallet`) there instead of front-api. A green run therefore does not prove the approval routes (the status with
@@ -2794,6 +2794,14 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   - a YubiKey added in the browser: the registration answers 201 without a token, the page waits, the key is stored
     `Active` without approval and without a login row; after the approval "Check again" leads to the touch, which signs
     in;
+  - the same with an outdated helper (it lists both namespaces and refuses the registration namespace,
+    `refuse-enrollment`): the registration screen with the hint to set the helper up again, the browser registration
+    answers without a token and the page waits; two re-checks by themselves (15 seconds each) read only the status: no
+    request to the helper, no signature, no `POST auth/hardwareKey/challenge`, no registration challenge, no request for
+    the WebAuthn options, no login row, and the waiting screen is the only screen of the gate the page shows ("Checking
+    your YubiKey" never); after another admin approved the key, the next re-check by itself shows the touch screen with
+    the hint, still without a request to the helper, and the touch signs in (one login row, the role token names the
+    key);
   - the first YubiKey added through the helper: registered (enrollment signature only), the login challenge refused
     with `HardwareKeyApprovalPending`, the wait, no login row;
   - `/hardware-key/add` through the helper: "added", with the text that the new YubiKey waits for an admin, stored

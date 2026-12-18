@@ -69,7 +69,8 @@
  * process without the override LOC_HARDWARE_KEY_ADMIN_APPROVAL=off, so it runs the switch as backend
  * src/config/environments/loc.ts sets it (compose.yml, fixtures/hardware-key-approval.ts), a key without approval waits on the helper path and
  * signs in once another admin approved it, a YubiKey added in the browser is stored without a token, waits and signs in
- * with a touch after the approval, the first YubiKey added through the helper waits without a login, /hardware-key/add
+ * with a touch after the approval (also with an outdated helper, whose wait looks again without the helper and shows
+ * the touch by itself after the approval), the first YubiKey added through the helper waits without a login, /hardware-key/add
  * says that the new YubiKey waits (through the helper, and in the browser, which answers without a token) and says
  * neither that it counts nor that it waits when the status read after the helper registration fails, the wait after a
  * signed sign-in of that new YubiKey ends by itself with its approval (sign-in) and with its revocation (wrong-key
@@ -2272,6 +2273,114 @@ test.describe('Staff hardware-key login', () => {
       await expectComplianceDashboard(page);
       expect(webAuthn.asserted).toEqual([webAuthn.key.id]);
       await expect.poll(() => loginCount(stored.id)).toBe(1);
+    });
+
+    // an outdated helper (it refuses the registration namespace) on api-approval: the first YubiKey is added in the
+    // browser and waits. The re-check by itself of that wait (every 15 seconds) leaves the helper out: it asks the helper
+    // nothing, signs nothing, asks for no login or registration challenge and never shows "Checking your YubiKey"; once
+    // another admin approved the key, the next re-check shows the touch of the browser, still with the hint, and the
+    // touch signs in
+    test('with the switch on and an outdated helper, the wait after the browser registration looks again without the helper and leads to the touch once another admin approved it', async ({
+      page,
+    }) => {
+      // two re-checks of 15 seconds, the approval of the other admin (up to 60 seconds) and the re-check after it
+      test.setTimeout(180000);
+      const staff = await staffWithOutdatedHelper(page, 9432, 'refuse-enrollment');
+      await useApprovalApi(page);
+      const helperRequests: string[] = [];
+      const apiRequests: string[] = [];
+      let statusReads = 0;
+      page.on('request', (r) => {
+        const url = new URL(r.url());
+        if (url.host === '127.0.0.1:48217') helperRequests.push(`${r.method()} ${url.pathname}`);
+        else if (url.pathname.includes('/auth/hardwareKey') && r.method() !== 'OPTIONS')
+          apiRequests.push(`${r.method()} ${url.pathname}`);
+      });
+      page.on('response', (r) => {
+        if (new URL(r.url()).pathname.endsWith('/auth/hardwareKey/status') && r.request().method() === 'GET')
+          statusReads += 1;
+      });
+
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveText(HELPER_OUTDATED_HINT);
+      expect(staff.refused).toEqual(['enrollment@api.dfx.swiss']);
+      const registration = page.waitForResponse((r) =>
+        new URL(r.url()).pathname.endsWith('/auth/hardwareKey/webAuthn/registration'),
+      );
+      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+
+      const answer = await registration;
+      expect(answer.ok()).toBe(true);
+      expect(((await answer.json()) as { accessToken?: string }).accessToken).toBeUndefined();
+      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 15000 });
+      const stored = await webAuthnKeyOf(staff.account, staff.webAuthn.key);
+      if (!stored) throw new Error('the registration stored no key');
+      expect(stored.status).toBe('Active');
+      expect((await approvalOf(stored.id))?.approvedAt).toBeNull();
+      expect(await loginCount(stored.id)).toBe(0);
+
+      // from here on: every screen of the gate the page shows, the requests to the helper and to the API
+      await page.evaluate(() => {
+        const seen: string[] = [];
+        (window as unknown as { gateScreens: string[] }).gateScreens = seen;
+        const note = () => {
+          const screen = document.querySelector('section[data-testid^="hardware-key-gate-"]');
+          const id = screen?.getAttribute('data-testid') ?? 'none';
+          if (seen[seen.length - 1] !== id) seen.push(id);
+        };
+        note();
+        new MutationObserver(note).observe(document.body, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ['data-testid'],
+        });
+      });
+      const gateScreens = () => page.evaluate(() => (window as unknown as { gateScreens: string[] }).gateScreens);
+      const helperMark = helperRequests.length;
+      const apiMark = apiRequests.length;
+      const statusMark = statusReads;
+      const webAuthnMark = staff.webAuthn.requests.length;
+
+      // two re-checks by itself pass: each reads the status, and nothing else
+      await expect
+        .poll(() => statusReads - statusMark, { timeout: 40000, intervals: [1000] })
+        .toBeGreaterThanOrEqual(2);
+      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible();
+      expect(await gateScreens()).toEqual(['hardware-key-gate-approval-pending']);
+      await expect(page.getByRole('heading', { name: 'Checking your YubiKey' })).toHaveCount(0);
+      expect(helperRequests.slice(helperMark)).toEqual([]);
+      expect(staff.signed).toEqual([]);
+      expect(staff.refused).toEqual(['enrollment@api.dfx.swiss']);
+      const sinceWait = apiRequests.slice(apiMark);
+      expect(sinceWait.filter((r) => r.endsWith('/auth/hardwareKey/challenge'))).toEqual([]);
+      expect(sinceWait.filter((r) => r.endsWith('/auth/hardwareKey/enrollment/challenge'))).toEqual([]);
+      expect(sinceWait.filter((r) => r !== 'GET /v1/auth/hardwareKey/status')).toEqual([]);
+      expect(staff.webAuthn.requests).toHaveLength(webAuthnMark);
+      expect(await accountLoginCount(staff.account)).toBe(0);
+
+      // another admin approves the key; the next re-check by itself shows the touch of the browser, with the hint
+      await approveAsOtherAdmin(stored.id);
+      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 35000 });
+      await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveText(HELPER_OUTDATED_HINT);
+      expect(await gateScreens()).toEqual(['hardware-key-gate-approval-pending', 'hardware-key-gate-confirm']);
+      expect(helperRequests.slice(helperMark)).toEqual([]);
+      expect(staff.signed).toEqual([]);
+      expect(staff.refused).toEqual(['enrollment@api.dfx.swiss']);
+      expect(apiRequests.slice(apiMark).filter((r) => r.endsWith('/challenge'))).toEqual([]);
+      expect(staff.webAuthn.asserted).toEqual([]);
+
+      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+
+      await expectComplianceDashboard(page);
+      expect(staff.webAuthn.asserted).toEqual([staff.webAuthn.key.id]);
+      await expect.poll(() => loginCount(stored.id)).toBe(1);
+      expect(await accountLoginCount(staff.account)).toBe(1);
+      expect(staff.signed).toEqual([]);
+      expect(tokenClaims((await authToken(page)) as string)).toEqual(
+        expect.objectContaining({ role: 'Compliance', hardwareKey: stored.id }),
+      );
     });
 
     test('with the switch on, the first YubiKey added through the helper waits for the approval without a login', async ({
