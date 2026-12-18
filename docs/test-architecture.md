@@ -3175,7 +3175,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   past `REPLACED_SESSION_DELAY_MS` (two minutes) and then checks that exactly one session stays live and that one more is
   revoked in wallet-api's `wallet_session` rows, for a PRF wallet and a password wallet kept unlocked. That a tab still in
   a payment keeps its session until the delay ends is covered by the unit tests of `passkey-reload.ts` only. Like the
-  other cases it was written against the harness and type-checks; it runs when a person starts the heavy suite.
+  other cases it was written against the harness and type-checks; it runs when the heavy suite is started by hand.
 - **`e2e-stack/specs/passkey-open.spec.ts` spends the reload proof with a token check its page's route answers with
   500, and leaves the wallet by the browser history.** The case reloads the open tab while the route answers
   `GET /v1/wallet/credentials` with 500 (wallet-api itself is not touched, and the sign-out reaches it), checks the
@@ -3187,7 +3187,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `walletOfflineView` off), which the unit tests of `connect-passkey.tsx` and `passkey-reload.ts` cover, nor a navigation
   by the app's own links; a proven reload of a page without the wallet screen, which keeps the proof unspent until the
   first restore in that document, is covered by no case. Like the other cases it was written against the harness and
-  type-checks; it runs when a person starts the heavy suite.
+  type-checks; it runs when the heavy suite is started by hand.
 - **What the passkey reload keeps on the device, key by key, and the unit cases that prove each removal leaves nothing
   behind** (switch `walletPasskeyOnOpen` on unless a case says otherwise; "reload tests" is
   `src/__tests__/passkey-reload.test.ts`). The time of activity exists only together with the marker (the rule in the
