@@ -6,7 +6,7 @@
  * The browser drives the real frontend through the real front-api and the real API; the injected wallet stands in for
  * the wallet extension, an external provider (fixtures/injected-wallet.ts).
  *
- * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600014 to wallet-login.spec.ts.
+ * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600015 to wallet-login.spec.ts.
  */
 
 import type { Page, Request } from '@playwright/test';

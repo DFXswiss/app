@@ -34,7 +34,7 @@ async function decided(page: Page, wallets: WalletDouble): Promise<string[] | un
 const WALLET_REQUESTS = ['eth_requestAccounts', 'personal_sign', 'wallet_switchEthereumChain'];
 
 // Which wallet was asked for what, each pair once and in the order of its first request. How often is the business
-// of metrics.spec.ts: after the sign-in the login screen starts over and asks the wallet again (#2225-F3).
+// of metrics.spec.ts, whose strict case #2225-F3 keeps the login screen from starting over after the sign-in.
 function asked(wallets: WalletDouble, walletId?: string): string[] {
   const pairs = wallets
     .requests(undefined, walletId)

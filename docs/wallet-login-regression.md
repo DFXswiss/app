@@ -12,12 +12,12 @@ declaration of `docs/test-architecture.md`.
 
 ## Layers
 
-| Layer                     | Where                                                               | Runs                                                         | State on develop                                   |
-| ------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------- |
-| Discovery controls (Jest) | `src/util/wallet-login/__tests__/injected-wallets-identity.test.ts` | PR CI, `Unit tests` (light checks)                           | pass                                               |
-| Browser controls          | `e2e/wallet-login/*.spec.ts` without `@strict`, project `controls`  | by hand: `scripts/wallet-login-regression/run.sh controls`   | pass                                               |
-| Browser strict cases      | `e2e/wallet-login/*.spec.ts` with `@strict`, project `strict`       | by hand: `scripts/wallet-login-regression/run.sh strict`     | fail, one named diagnostic per finding (see below) |
-| Real extensions (opt-in)  | `e2e/wallet-login/real-extensions.spec.ts`, project `extensions`    | by hand: `scripts/wallet-login-regression/run.sh extensions` | facts pass; the two `@strict` cases fail           |
+| Layer                     | Where                                                               | Runs                                                         | State on develop                                      |
+| ------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------- |
+| Discovery controls (Jest) | `src/util/wallet-login/__tests__/injected-wallets-identity.test.ts` | PR CI, `Unit tests` (light checks)                           | pass                                                  |
+| Browser controls          | `e2e/wallet-login/*.spec.ts` without `@strict`, project `controls`  | by hand: `scripts/wallet-login-regression/run.sh controls`   | pass                                                  |
+| Browser strict cases      | `e2e/wallet-login/*.spec.ts` with `@strict`, project `strict`       | by hand: `scripts/wallet-login-regression/run.sh strict`     | F3 passes; the others fail, one named diagnostic each |
+| Real extensions (opt-in)  | `e2e/wallet-login/real-extensions.spec.ts`, project `extensions`    | by hand: `scripts/wallet-login-regression/run.sh extensions` | facts pass; the two `@strict` cases fail              |
 
 The browser layers are no part of PR CI, of `visual.yml` or of the full-stack run: like the other heavy suites they
 start only by hand (CONTRIBUTING.md, "CI start rule"). They are not in the Playwright project `local` either
@@ -42,18 +42,21 @@ start only by hand (CONTRIBUTING.md, "CI start rule"). They are not in the Playw
 
 ## Strict cases and what they show on develop
 
-| Case                                                | Finding of #2225                                                                              | Observed on develop                                                              |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `#2225-F1a` Rabby alone shows no picker             | Test 1: "Rabby Wallet" and "Rabby" for one wallet                                             | the picker shows `["Rabby Wallet","Rabby"]`                                      |
-| `#2225-F1b` Rabby and MetaMask: each listed once    | Test 3: a third entry "Rabby"                                                                 | `["Rabby Wallet","MetaMask","Rabby"]`                                            |
-| `#2225-F2` no second signature request after reload | Test 6B: after a reload the wallet holds two signature requests                               | two `personal_sign` requests open at once                                        |
-| `#2225-F3` one login, one record (four timings)     | Login metrics: a successful login is `cancelled` at `session` plus a `success` at `chainRead` | `["cancelled@session","success@chainRead"]`, and a second account request        |
-| `#2225-F4` blocked API is not "offline" (two steps) | API blocked: "You are offline" while the browser is online                                    | the alert reads "You are offline. Check your internet connection and try again." |
+| Case                                                | Finding of #2225                                                                              | Observed on develop                                                                          |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `#2225-F1a` Rabby alone shows no picker             | Test 1: "Rabby Wallet" and "Rabby" for one wallet                                             | the picker shows `["Rabby Wallet","Rabby"]`                                                  |
+| `#2225-F1b` Rabby and MetaMask: each listed once    | Test 3: a third entry "Rabby"                                                                 | `["Rabby Wallet","MetaMask","Rabby"]`                                                        |
+| `#2225-F2` no second signature request after reload | Test 6B: after a reload the wallet holds two signature requests                               | two `personal_sign` requests open at once                                                    |
+| `#2225-F3` one login, one record (four timings)     | Login metrics: a successful login is `cancelled` at `session` plus a `success` at `chainRead` | fixed: one `success@session`, no second account request (passes, stays as a regression case) |
+| `#2225-F4` blocked API is not "offline" (two steps) | API blocked: "You are offline" while the browser is online                                    | the alert reads "You are offline. Check your internet connection and try again."             |
 
-Cause of F3, measured: after the sign-in `wallet.context.tsx` reloads the user, `home.screen.tsx` shows its spinner
-while the user loads (`isUserLoading && !loginSuccessful`) and unmounts the login screen, whose clean-up counts the
-running attempt as cancelled; the screen mounts again, finds the session and counts a short second attempt as the
-success. A delay of the user request moves the second record by the same time. F2 may not be fully fixable (a
+Cause of F3, measured before its fix: after the sign-in `wallet.context.tsx` reloads the user, `home.screen.tsx` showed
+its spinner while the user loaded (`isUserLoading && !loginSuccessful`) and unmounted the login screen, whose clean-up
+counted the running attempt as cancelled; the screen mounted again, found the session and counted a short second
+attempt as the success. A delay of the user request moved the second record by the same time. Fix: the sign-in of a
+wallet the visitor chose on the screen stays mounted while the user of its new session loads (`chosenWalletOpen` in
+`home.screen.tsx`), so the attempt ends itself and calls onLogin; its real test is the full-stack case
+`wallet-login-metrics.spec.ts` ("one allowlisted record"). F2 may not be fully fixable (a
 signature request of a page that was reloaded is not visible to the new page); the strict case states the expectation
 of #2225, and a decision against it changes the case with the reason.
 

@@ -9,13 +9,14 @@
  * The browser drives the real frontend through the real front-api, API and database; the injected wallets stand in for
  * the wallet extensions, external providers (fixtures/injected-wallet.ts).
  *
- * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600014 to wallet-login.spec.ts.
+ * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600015 to wallet-login.spec.ts.
  */
 
 import type { Page } from '@playwright/test';
 import { expect, normPath, queryOne, test, testWallet, waitForRow } from './fixtures';
 import { createBankAccount, createUser, TEST_IBAN } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
+import { type CapturedResponse, expectUnavailableQuoteOnScreen, type SwapUnavailableResponse } from './fixtures/paused';
 import {
   AnnouncedWallet,
   injectAnnouncedWallets,
@@ -318,16 +319,23 @@ test.describe('the chosen wallet after a reload', () => {
     };
   }
 
-  // A sell-ready account (KYC 50 with a bank account) whose address Rabby holds; MetaMask holds the same address or
-  // another one. Signs in with Rabby out of the two announced wallets, reloads the page, opens the sell form and clicks
-  // "Complete transaction in your wallet", which asks the wallet the session's choice now names. Returns the methods
-  // each wallet was asked after the reload, read live. See the wallet indices in the file header.
-  async function sellAfterReload(
+  // The trade forms that hand a transaction to the browser wallet: /sell (with a bank account) and /swap.
+  const TRADE_FORMS = {
+    sell: '/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1',
+    swap: '/swap?asset-in=ETH&asset-out=USDT&blockchain=Ethereum&amount-in=0.1',
+  };
+
+  // A sell- and swap-ready account (KYC 50 with a bank account) whose address Rabby holds; MetaMask holds the same
+  // address or another one. Signs in with Rabby out of the two announced wallets, reloads the page, opens the trade form
+  // and clicks "Complete transaction in your wallet", which asks the wallet the session's choice now names. Returns the
+  // methods each wallet was asked after the reload, read live. See the wallet indices in the file header.
+  async function tradeAfterReload(
     page: Page,
     tag: string,
     metaMaskShares: boolean,
-  ): Promise<{ after: (uuid: 'mm' | 'rb') => string[] }> {
-    const walletIndex = metaMaskShares ? 8600002 : 8600001;
+    form: keyof typeof TRADE_FORMS = 'sell',
+  ): Promise<{ after: (uuid: 'mm' | 'rb') => string[]; unavailable?: SwapUnavailableResponse }> {
+    const walletIndex = form === 'swap' ? 8600015 : metaMaskShares ? 8600002 : 8600001;
     const user = await createUser({ walletIndex, tag, kycLevel: 50, completePersonalData: true, language: 'EN' });
     await createBankAccount(user.jwt, { iban: TEST_IBAN, label: 'Wallet login reload BA' });
     const rabby = testWallet(walletIndex);
@@ -348,19 +356,30 @@ test.describe('the chosen wallet after a reload', () => {
     await page.waitForLoadState('networkidle');
 
     const before = { mm: calls.mm.length, rb: calls.rb.length };
+    const after = (uuid: 'mm' | 'rb') => calls[uuid].slice(before[uuid]);
     await page.reload();
     await page.waitForLoadState('networkidle');
-    await page.goto('/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1');
+    let quote: CapturedResponse | null = null;
+    page.on('response', async (response) => {
+      const url = new URL(response.url());
+      if (quote || response.request().method() !== 'PUT' || !url.pathname.endsWith(`/v1/${form}/paymentInfos`)) return;
+      quote = { status: response.status(), body: await response.text().catch(() => '') };
+    });
+    await page.goto(TRADE_FORMS[form]);
+    // The harness runs the API with swap off (fixtures/paused.ts): the swap form then shows the API's not-mounted or
+    // paused answer, which is asserted here, and no payment information to complete.
+    const unavailable = form === 'swap' ? await expectUnavailableQuoteOnScreen(page, () => quote) : undefined;
+    if (unavailable) return { after, unavailable };
     const complete = page.getByRole('button', { name: 'Complete transaction in your wallet' });
     await expect(complete).toBeEnabled({ timeout: 30000 });
     await complete.click();
-    return { after: (uuid) => calls[uuid].slice(before[uuid]) };
+    return { after };
   }
 
   test('the one wallet that shares the session address is chosen again and gets the transaction', async ({ page }) => {
     test.setTimeout(150000);
 
-    const { after } = await sellAfterReload(page, 'wallet-login-reload-one', false);
+    const { after } = await tradeAfterReload(page, 'wallet-login-reload-one', false);
 
     await expect.poll(() => after('rb').includes('eth_sendTransaction'), { timeout: 30000 }).toBe(true);
     await expect(page.getByText('Nice! You are all set! Give us a minute to handle your transaction.')).toBeVisible({
@@ -375,13 +394,41 @@ test.describe('the chosen wallet after a reload', () => {
   }) => {
     test.setTimeout(150000);
 
-    const { after } = await sellAfterReload(page, 'wallet-login-reload-both', true);
+    const { after } = await tradeAfterReload(page, 'wallet-login-reload-both', true);
 
     await expect(
       page.getByText(
         'Several wallets in this browser could belong to this session. Sign in again and choose your wallet.',
       ),
     ).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText(/Click Retry to see the deposit address for manual transfer/)).toHaveCount(0);
+    expect(after('mm').every((method) => method === 'eth_accounts')).toBe(true);
+    expect(after('rb').every((method) => method === 'eth_accounts')).toBe(true);
+  });
+
+  test('two wallets that share the session address: the swap asks no wallet either and the visitor is asked to choose', async ({
+    page,
+  }) => {
+    test.setTimeout(150000);
+
+    const { after, unavailable } = await tradeAfterReload(page, 'wallet-login-reload-swap', true, 'swap');
+    // No wallet may be asked before the choice, also while the swap is unavailable.
+    expect(after('mm').every((method) => method === 'eth_accounts')).toBe(true);
+    expect(after('rb').every((method) => method === 'eth_accounts')).toBe(true);
+    // Reported as not executed while the harness keeps swap off; any run with swap on continues below.
+    test.skip(
+      unavailable !== undefined,
+      unavailable === undefined
+        ? undefined
+        : `Swap wallet choice not executed (${unavailable.kind}, HTTP ${unavailable.status}): ${unavailable.message}`,
+    );
+
+    await expect(
+      page.getByText(
+        'Several wallets in this browser could belong to this session. Sign in again and choose your wallet.',
+      ),
+    ).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText(/Click Retry to see the deposit address for manual transfer/)).toHaveCount(0);
     expect(after('mm').every((method) => method === 'eth_accounts')).toBe(true);
     expect(after('rb').every((method) => method === 'eth_accounts')).toBe(true);
   });
