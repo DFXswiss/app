@@ -457,5 +457,9 @@
   "fiat-balance": {
     "title": "Guthaben in EUR und CHF: Aufträge",
     "description": "Die Auftragsseite der Guthaben in EUR und CHF (/wallet/fiat-balance, eine Seite der Wallet ohne Kopfzeile und Menü der App), die die Passkey-Wallet nach dem DFX-Login öffnet: Einzahlungsdaten ohne Wahl eines Assets, Kauf eines Teilbetrags aus dem Guthaben, erteilter Auftrag, Verkauf ins Guthaben mit der Zahlung, ein von der API abgelehnter Verkauf ohne Einzahlungsadresse, Auszahlung auf das eigene Bankkonto und die Aufforderung zur Verifizierung. Die Antworten der DFX API sind Fixtures."
+  },
+  "passkey-waystone": {
+    "title": "Passkey-Wallet: Waystone-Experiment (Regtest)",
+    "description": "Die Seite /wallet/waystone, nur solange der Schalter waystoneRegtest von wallet-api an ist und nie in Produktion: der Eintrag unter Experiments in den Einstellungen, das Experiment mit Bericht und Fehlern, die Offline-Demo und die Live-Regtest-Wallet mit dem Hinweis «EXPERIMENTAL – no value». Im isolierten Modus mit Faucet und Links zum Explorer auf 127.0.0.1, im gemeinsamen DEV-Modus ohne Faucet, mit dem Hinweis, dass Testmünzen nur vom Betreiber kommen, und mit Links auf https://waystone.info/. Gerät und Antworten von wallet-api sind deterministisch nachgebildet; die Bytes kommen aus den gepinnten Paketen. Telefon, die Hauptzustände auch auf dem Desktop."
   }
 }
