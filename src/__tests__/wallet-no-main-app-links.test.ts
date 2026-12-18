@@ -194,6 +194,7 @@ describe('the passkey wallet has no way into the main app', () => {
       "waystoneExplorerLink(account, 'tx', payment.txid)",
       "waystoneExplorerLink(account, 'tx', grant.txid)",
       "waystoneExplorerLink(account, 'tx', utxo.txid)",
+      "waystoneExplorerLink(account, 'tx', row.txid)",
     ]);
   });
 

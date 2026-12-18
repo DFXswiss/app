@@ -68,7 +68,14 @@ jest.mock('../components/home/wallet/passkey-transfer', () => ({
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  requestWaystoneSheet,
+  resetWaystoneEntry,
+  setWaystoneReady,
+  takeWaystoneSheet,
+} from '../components/home/wallet/passkey-waystone-entry';
 import PasskeyWaystone, {
+  PasskeyWaystoneChoice,
   GRANT_STATUS_TEXT,
   WAYSTONE_ERROR_TEXT,
   WAYSTONE_NETWORK_NAME,
@@ -202,6 +209,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   jest.useRealTimers();
+  resetWaystoneEntry();
   visibility = 'visible';
   mockAllowed.mockReturnValue(true);
   mockUseWalletFeature.mockReturnValue(true);
@@ -649,5 +657,175 @@ describe('Send', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     await act(async () => finish(refused('waystone-live-submit-refused')));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('registration, reload and an earlier disposable address', () => {
+  it('registers the stable address on the first open of a new wallet and shows its pending grant', async () => {
+    const grant = { status: 'pending', amountSats: 10_000, address: OWN, txid: null, height: null, confirmations: 0, reason: null };
+    wallet.account.mockResolvedValue(ok(account({ utxos: [], payments: [], welcomeGrant: grant })));
+    await renderSection();
+    expect(wallet.address).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('waystone-grant')).toHaveAttribute('data-status', 'pending');
+    expect(screen.getByTestId('waystone-balance')).toHaveTextContent('0 sats');
+  });
+
+  it('opens again after a reload, with the new key ring of the same session, and registers the same address', async () => {
+    const view = await renderSection();
+    const reloaded = { wiped: false } as unknown as NonNullable<OpenPasskey['keys']>;
+    const again = makeWallet();
+    mockOpen.mockImplementation((options: { confirm: WaystoneConfirm }) => {
+      confirm = options.confirm;
+      return { kind: 'open', wallet: again };
+    });
+    view.rerender(<PasskeyWaystone open={{ ...SESSION, keys: reloaded }} walletApi={API} />);
+    await flush();
+    expect(wallet.dispose).toHaveBeenCalledTimes(1);
+    expect(mockOpen).toHaveBeenLastCalledWith(expect.objectContaining({ keys: reloaded }));
+    expect(again.address).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('waystone-network-name')).toBeInTheDocument();
+  });
+
+  it('hides Waystone while the wallet is locked (no key ring), and the pages offer it no more', async () => {
+    const view = await renderSection();
+    mockOpen.mockReturnValue({ kind: 'unavailable', reason: 'locked' });
+    view.rerender(<PasskeyWaystone open={{ ...SESSION, keys: undefined }} walletApi={API} />);
+    await flush();
+    expect(screen.queryByRole('region', { name: 'Waystone' })).not.toBeInTheDocument();
+    render(<PasskeyWaystoneChoice token={SESSION.token} sheet="send" bitcoinLabel="Bitcoin" onOpen={jest.fn()} />);
+    expect(screen.queryByTestId('waystone-choice')).not.toBeInTheDocument();
+  });
+
+  it('registers the stable address first where the account still holds an earlier disposable one', async () => {
+    wallet.account
+      .mockResolvedValueOnce(refused('waystone-live-address-mismatch'))
+      .mockResolvedValue(ok(account()));
+    await renderSection();
+    expect(wallet.address).toHaveBeenCalledTimes(1);
+    expect(wallet.account.mock.invocationCallOrder[0]).toBeLessThan(wallet.address.mock.invocationCallOrder[0]);
+    expect(screen.getByTestId('waystone-network-name')).toHaveTextContent(WAYSTONE_NETWORK_NAME);
+    expect(screen.queryByTestId('waystone-stopped')).not.toBeInTheDocument();
+  });
+
+  it("replaces nothing where wallet-api refuses the registration (a locked stable address): it shows the refusal", async () => {
+    wallet.account.mockResolvedValue(refused('waystone-live-address-mismatch'));
+    wallet.address.mockResolvedValue(refused('waystone-request-failed'));
+    await renderSection();
+    expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-request-failed']);
+    expect(screen.queryByTestId('waystone-network-name')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('waystone-balance')).not.toBeInTheDocument();
+  });
+
+  it('stops where the account names another address after the registration', async () => {
+    wallet.account.mockResolvedValue(refused('waystone-live-address-mismatch'));
+    await renderSection();
+    expect(wallet.address).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('waystone-stopped')).toHaveTextContent(
+      WAYSTONE_ERROR_TEXT['waystone-live-address-mismatch'],
+    );
+  });
+
+  it('hides Waystone where the account names no shared mode after the registration of a legacy address', async () => {
+    wallet.account
+      .mockResolvedValueOnce(refused('waystone-live-address-mismatch'))
+      .mockResolvedValue(ok(account({ mode: 'isolated' })));
+    const { container } = await renderSection();
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('received transfers', () => {
+  it("lists what reached the address, also after it was spent, by kind, with links to waystone.info", async () => {
+    wallet.account.mockResolvedValue(
+      ok(
+        account({
+          utxos: [],
+          incoming: [
+            { txid: TX_A, vout: 0, amountSats: 5_000, height: 110, confirmations: 2, kind: 'received' },
+            { txid: TX_B, vout: 1, amountSats: 7_000, height: 0, confirmations: 0, kind: 'change' },
+            { txid: TX_C, vout: 0, amountSats: 10_000, height: 101, confirmations: 11, kind: 'welcomeGrant' },
+            { txid: 'broken', kind: 'received' },
+          ],
+        }),
+      ),
+    );
+    await renderSection();
+    const rows = screen.getAllByTestId('waystone-incoming-row');
+    expect(rows.map((row) => row.getAttribute('data-kind'))).toEqual(['received', 'change', 'welcomeGrant']);
+    expect(rows[0]).toHaveTextContent('Received');
+    expect(rows[0]).toHaveTextContent('5000 sats');
+    expect(rows[0]).toHaveTextContent('Confirmed in block 110');
+    expect(within(rows[0]).getByRole('link')).toHaveAttribute('href', `https://waystone.info/tx/${TX_A}`);
+    expect(rows[1]).toHaveTextContent('Change of a payment');
+    expect(rows[1]).toHaveTextContent('Not confirmed yet');
+    expect(rows[2]).toHaveTextContent('Starting test coins');
+    // Spent: no coin left, the balance is 0, the history stays.
+    expect(screen.getByTestId('waystone-balance')).toHaveTextContent('0 sats');
+  });
+
+  it('says nothing was received for an account without incoming outputs', async () => {
+    await renderSection();
+    expect(screen.getByText('Nothing received yet.')).toBeInTheDocument();
+  });
+});
+
+describe('Waystone next to Bitcoin on the Receive and Send pages', () => {
+  it('offers nothing before the section verified Waystone for this session', () => {
+    render(<PasskeyWaystoneChoice token={SESSION.token} sheet="receive" bitcoinLabel="Bitcoin" onOpen={jest.fn()} />);
+    expect(screen.queryByTestId('waystone-choice')).not.toBeInTheDocument();
+  });
+
+  it('offers Waystone next to Bitcoin once the section is ready, only for that session and on DEV', async () => {
+    await renderSection();
+    const onOpen = jest.fn();
+    const { unmount } = render(
+      <PasskeyWaystoneChoice token={SESSION.token} sheet="send" bitcoinLabel="Bitcoin Regtest" onOpen={onOpen} />,
+    );
+    const group = screen.getByRole('group', { name: 'Network' });
+    expect(within(group).getByRole('button', { name: 'Bitcoin Regtest' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(group).getByRole('button', { name: 'Waystone' }));
+    expect(onOpen).toHaveBeenCalledWith('send');
+    unmount();
+
+    render(<PasskeyWaystoneChoice token="other-token" sheet="send" bitcoinLabel="Bitcoin" onOpen={onOpen} />);
+    expect(screen.queryByRole('group', { name: 'Network' })).not.toBeInTheDocument();
+    mockAllowed.mockReturnValue(false);
+    render(<PasskeyWaystoneChoice token={SESSION.token} sheet="send" bitcoinLabel="Bitcoin" onOpen={onOpen} />);
+    expect(screen.queryByRole('group', { name: 'Network' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['receive', 'Receive on Waystone'],
+    ['send', 'Send on Waystone'],
+  ] as const)('opens the %s sheet the page asked for once the section is ready', async (sheet, title) => {
+    requestWaystoneSheet(SESSION.token, sheet);
+    await renderSection();
+    expect(screen.getByRole('dialog', { name: title })).toBeInTheDocument();
+    expect(takeWaystoneSheet(SESSION.token)).toBeUndefined();
+  });
+
+  it('opens no sheet asked for another session, and forgets it when another session is ready', async () => {
+    requestWaystoneSheet('other-token', 'send');
+    await renderSection();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(takeWaystoneSheet('other-token')).toBeUndefined();
+  });
+
+  it('offers it no more once Waystone stopped', async () => {
+    wallet.account.mockResolvedValueOnce(ok(account())).mockResolvedValueOnce(ok(account())).mockResolvedValue(refused('waystone-shared-locked'));
+    jest.useFakeTimers();
+    await renderSection();
+    await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
+    render(<PasskeyWaystoneChoice token={SESSION.token} sheet="send" bitcoinLabel="Bitcoin" onOpen={jest.fn()} />);
+    expect(screen.queryByTestId('waystone-choice')).not.toBeInTheDocument();
+  });
+
+  it('keeps the entry store free of a stale session', () => {
+    setWaystoneReady('a');
+    requestWaystoneSheet('a', 'receive');
+    setWaystoneReady('b');
+    expect(takeWaystoneSheet('a')).toBeUndefined();
+    setWaystoneReady('b');
+    resetWaystoneEntry();
   });
 });

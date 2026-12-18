@@ -107,6 +107,7 @@ export type WaystoneErrorCode =
   | 'waystone-shared-key-type'
   | 'waystone-shared-locked'
   | 'waystone-shared-confirmation-refused'
+  | 'waystone-shared-confirmation-rejected'
   | 'waystone-shared-txid-mismatch'
   | 'failed';
 
@@ -129,6 +130,8 @@ export const WAYSTONE_ERROR_CODES: readonly WaystoneErrorCode[] = [
   'waystone-shared-key-type',
   'waystone-shared-locked',
   'waystone-shared-confirmation-refused',
+  // wallet-api refused the submit for its confirmation (TransactionConfirmationRequired or ...Invalid); nothing queued.
+  'waystone-shared-confirmation-rejected',
   'waystone-shared-txid-mismatch',
 ];
 
@@ -189,10 +192,14 @@ function pageEnv(): WalletEnv {
   return walletEnvForHost(window.location.hostname);
 }
 
-/** Whether this build and page may offer the Waystone network at all: DEV only, never LOC, STG or PRD. */
+/**
+ * Whether this build and page may offer the Waystone network at all: DEV only, a DEV build on a DEV page. Never LOC
+ * (also a local build whose page counts as DEV because it talks to the DEV API), never a test build, STG or PRD.
+ */
 export function waystoneEnvironmentAllowed(): boolean {
-  const build: string = FEATURE_ENVIRONMENT;
-  return build !== 'prd' && build !== 'stg' && pageEnv() === 'dev';
+  // The page's own host, without the mapping of a local page onto the API it talks to (an empty API URL): only the DEV
+  // host itself counts as DEV here.
+  return FEATURE_ENVIRONMENT === 'dev' && walletEnvForHost(window.location.hostname, '') === 'dev';
 }
 
 /** Whether the switch reads exactly `true` in wallet-api's config the wallet loaded. */
@@ -317,6 +324,43 @@ export type WaystoneMode = 'isolated' | 'shared';
 export function waystoneMode(account: WaystoneAccount | undefined): WaystoneMode | undefined {
   const mode: unknown = (account as { mode?: unknown } | undefined)?.mode;
   return mode === 'isolated' || mode === 'shared' ? mode : undefined;
+}
+
+/**
+ * One output to the wallet's address that wallet-api's sync service saw in a block of the best chain
+ * (DFXswiss/wallet-api#224, account answer `incoming`, shared mode, newest first): `received` a payment of another
+ * wallet, `change` the change of an own payment, `welcomeGrant` the grant. It stays in the history after it was spent.
+ */
+export interface WaystoneIncoming {
+  txid: string;
+  vout: number;
+  amountSats: number;
+  height: number;
+  confirmations: number;
+  kind: 'received' | 'change' | 'welcomeGrant';
+}
+
+const INCOMING_KINDS: readonly unknown[] = ['received', 'change', 'welcomeGrant'];
+
+/**
+ * The incoming outputs of the account answer, each only in its known shape. The installed types of @dfx.swiss/core do
+ * not name the field yet, so it is read from the answer as it is; a wallet-api without it lists none.
+ */
+export function waystoneIncoming(account: WaystoneAccount | undefined): WaystoneIncoming[] {
+  const list: unknown = (account as { incoming?: unknown } | undefined)?.incoming;
+  if (!Array.isArray(list)) return [];
+  return list.filter((row): row is WaystoneIncoming => {
+    if (typeof row !== 'object' || row === null) return false;
+    const item = row as Record<string, unknown>;
+    return (
+      typeof item.txid === 'string' &&
+      typeof item.vout === 'number' &&
+      typeof item.amountSats === 'number' &&
+      typeof item.height === 'number' &&
+      typeof item.confirmations === 'number' &&
+      INCOMING_KINDS.includes(item.kind)
+    );
+  });
 }
 
 const GRANT_STATUSES: readonly unknown[] = ['pending', 'queued', 'confirmed', 'failed'];

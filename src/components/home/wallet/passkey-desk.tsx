@@ -127,7 +127,8 @@ import {
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
-import PasskeyWaystone from './passkey-waystone';
+import PasskeyWaystone, { PasskeyWaystoneChoice } from './passkey-waystone';
+import { requestWaystoneSheet, type WaystoneSheet } from './passkey-waystone-entry';
 import { businessPending, linkDfxAccountAtLogin, type BusinessEntry } from './passkey-business';
 import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
@@ -1824,6 +1825,23 @@ export default function PasskeyDesk({
     );
   }
 
+  // Waystone next to Bitcoin on the primary Receive and Send pages (DEV, shared mode, passkey-waystone.tsx): it opens
+  // the Waystone sheet on the home page. Nothing shows for every other wallet, page or environment.
+  function waystoneChoice(sheet: WaystoneSheet): JSX.Element {
+    return (
+      <PasskeyWaystoneChoice
+        token={open?.token}
+        sheet={sheet}
+        bitcoinLabel={t(bitcoinLabel(network))}
+        onOpen={(choice) => {
+          if (!open) return;
+          requestWaystoneSheet(open.token, choice);
+          navigate(WALLET_PATHS.home);
+        }}
+      />
+    );
+  }
+
   function subpage(current: WalletSubpage): JSX.Element {
     if (current === 'ultra') return <PasskeyUltra />;
     if (isTradePage(current)) return tradePage(current);
@@ -1831,6 +1849,7 @@ export default function PasskeyDesk({
       return (
         <>
           {pageAlert()}
+          {current === 'receive' && waystoneChoice('receive')}
           <PasskeyReceivePanel
             scrollRef={scrollRef}
             families={shownFamilies}
@@ -1861,6 +1880,7 @@ export default function PasskeyDesk({
     return (
       <>
         {pageAlert()}
+        {current === 'send' && waystoneChoice('send')}
         <PasskeySendPanel
           scrollRef={scrollRef}
           loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}

@@ -179,15 +179,16 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // route and hands the wallet only event names and data; until WalletApi of @dfx.swiss/core offers the stream.
   'util/wallet-event-stream': new Set(['openWalletEventStream', 'WalletStreamRefused']),
   // The module of the Waystone network of the main wallet (wallet-api switch waystoneRegtest, DEV only): it opens the
-  // wallet's stable Waystone wallet of @dfx.swiss/wallet with only the five wallet-api calls of the session the wallet
-  // passes, keeps it off STG and PRD and never falls back to disposable keys. No offline demo. It calls no service itself
-  // (checked below).
+  // wallet's stable Waystone wallet of @dfx.swiss/wallet with only the four wallet-api calls of the session the wallet
+  // passes (address, account, prepare, submit; no faucet), keeps it off LOC, STG and PRD and never falls back to
+  // disposable keys. No offline demo. It calls no service itself (checked below).
   'util/waystone-wallet': new Set([
     'WAYSTONE_FEATURE',
     'waystoneEnvironmentAllowed',
     'openWaystoneWallet',
     'waystoneBalance',
     'waystoneExplorerLink',
+    'waystoneIncoming',
     'waystoneMode',
     'waystoneWelcomeGrant',
     'WAYSTONE_DESTINATION',

@@ -12,11 +12,13 @@ import {
   waystoneExplorerLink,
   waystoneMode,
   waystoneWelcomeGrant,
+  waystoneIncoming,
   type WaystoneAccount,
   type WaystoneAddress,
   type WaystoneConfirm,
   type WaystoneConfirmable,
   type WaystoneErrorCode,
+  type WaystoneIncoming,
   type WaystonePayment,
   type WaystoneSent,
   type WaystoneWallet,
@@ -33,6 +35,7 @@ import {
   type RecipientCaptureTexts,
 } from './passkey-transfer';
 import { loadedWalletConfig, useWalletFeature } from './passkey-wallet-features';
+import { setWaystoneReady, takeWaystoneSheet, useWaystoneReady, type WaystoneSheet } from './passkey-waystone-entry';
 import { createWalletClient } from './wallet-client';
 
 // Waystone as a network of the main wallet (/wallet, owner decision of 2026-12-18): the wallet's own stable Waystone
@@ -86,6 +89,8 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-shared-key-type': 'Waystone failed. Nothing was sent.',
   'waystone-shared-locked': 'The wallet is locked. Open it again to use Waystone.',
   'waystone-shared-confirmation-refused': WAYSTONE_REVIEW_CANCELLED,
+  'waystone-shared-confirmation-rejected':
+    'The DFX server did not accept the confirmation of this payment. Nothing was sent. Please send it again.',
   'waystone-shared-txid-mismatch':
     'The DFX server answered another transaction than the one you confirmed. Check the payments before you send again.',
   failed: 'Waystone failed. Nothing was sent.',
@@ -113,6 +118,14 @@ export const GRANT_STATUS_TEXT: Record<WaystoneWelcomeGrant['status'], string> =
   queued: '{{sats}} sats were sent and wait for a block.',
   confirmed: '{{sats}} sats confirmed in block {{height}}.',
   failed: 'The starting test coins could not be sent.',
+};
+
+// What reached the wallet's address (wallet-api's `incoming`): from another wallet, the change of an own payment, or the
+// welcome grant.
+export const INCOMING_KIND_TEXT: Record<WaystoneIncoming['kind'], string> = {
+  received: 'Received',
+  change: 'Change of a payment',
+  welcomeGrant: 'Starting test coins',
 };
 
 export const WAYSTONE_RECIPIENT_TEXTS: RecipientCaptureTexts = {
@@ -511,6 +524,51 @@ interface PasskeyWaystoneProps {
   busy?: boolean;
 }
 
+/**
+ * The network choice of the wallet's primary Receive and Send pages: Bitcoin, the page itself, and Waystone next to it,
+ * shown only for the session whose Waystone the home section verified (shared mode, address registered). Waystone
+ * opens the section's own Receive or Send sheet on the home page (passkey-waystone-entry.ts). Without it the page is
+ * exactly as before.
+ */
+export function PasskeyWaystoneChoice({
+  token,
+  sheet,
+  bitcoinLabel,
+  onOpen,
+}: {
+  token: string | undefined;
+  sheet: WaystoneSheet;
+  // The wallet's own name of its Bitcoin network, translated.
+  bitcoinLabel: string;
+  onOpen: (sheet: WaystoneSheet) => void;
+}): JSX.Element | null {
+  const { translate } = useSettingsContext();
+  const ready = useWaystoneReady(token);
+  if (!ready || !waystoneEnvironmentAllowed()) return null;
+  const chip = 'min-h-[44px] rounded-full px-4 py-2 text-sm focus-visible:outline focus-visible:outline-2';
+  return (
+    <div
+      role="group"
+      aria-label={translate('screens/home', 'Network')}
+      data-testid="waystone-choice"
+      className="flex shrink-0 items-center justify-center gap-2 px-5 pb-3"
+    >
+      <button type="button" aria-pressed="true" className={`${chip} bg-dfxBlue-800 text-white`}>
+        {bitcoinLabel}
+      </button>
+      <button
+        type="button"
+        aria-pressed="false"
+        data-testid="waystone-choice-waystone"
+        className={`${chip} border border-dfxGray-500 bg-white text-dfxBlue-800`}
+        onClick={() => onOpen(sheet)}
+      >
+        {translate('screens/home', WAYSTONE_TITLE)}
+      </button>
+    </div>
+  );
+}
+
 // LOC, STG and PRD (build or page) render nothing and read nothing for Waystone.
 export default function PasskeyWaystone(props: PasskeyWaystoneProps): JSX.Element | null {
   return waystoneEnvironmentAllowed() ? <WaystoneSection {...props} /> : null;
@@ -547,6 +605,7 @@ function WaystoneSection({ open, walletApi, busy = false }: PasskeyWaystoneProps
     live.current = undefined;
     target.dispose();
     setSheet(undefined);
+    setWaystoneReady(undefined);
     setPhase(code ? { step: 'stopped', code } : { step: 'hidden' });
   }
 
@@ -556,7 +615,9 @@ function WaystoneSection({ open, walletApi, busy = false }: PasskeyWaystoneProps
     setNotice({ text: WAYSTONE_ERROR_TEXT[result.code], retryAfter: result.retryAfter });
   }
 
-  async function read(target: WaystoneWallet): Promise<WaystoneAccount | undefined> {
+  // `legacy`: the first read of an open, where an account that still holds an earlier disposable address is no refusal
+  // (the package answers it as another address) but the cue to register the stable address first.
+  async function read(target: WaystoneWallet, legacy = false): Promise<WaystoneAccount | 'legacy' | undefined> {
     if (reading.current === target) return undefined;
     reading.current = target;
     let result: Awaited<ReturnType<WaystoneWallet['account']>>;
@@ -566,6 +627,7 @@ function WaystoneSection({ open, walletApi, busy = false }: PasskeyWaystoneProps
       if (reading.current === target) reading.current = undefined;
     }
     if (live.current !== target) return undefined;
+    if (result.kind === 'error' && legacy && result.code === 'waystone-live-address-mismatch') return 'legacy';
     if (result.kind === 'error') {
       refused(target, result);
       return undefined;
@@ -581,17 +643,28 @@ function WaystoneSection({ open, walletApi, busy = false }: PasskeyWaystoneProps
     return result.value;
   }
 
-  // The account first, then the wallet's stable address: its registration (on every open of the unlocked wallet) is
-  // what lets wallet-api pay the welcome grant of a new wallet. The account is read again after it.
+  // The account first, then the wallet's stable address: its registration (on every open of the unlocked wallet, after a
+  // sign-in, a new wallet or a reload alike) is what lets wallet-api pay the welcome grant of a new wallet. The account
+  // is read again after it, and only an answer in the shared mode makes Waystone ready.
+  //
+  // An account that still holds an earlier disposable address (the old page /wallet/waystone): the package refuses its
+  // account answer, so the stable address is registered first. wallet-api replaces a disposable address with it but never
+  // a stable one: a stable address of the account is locked (409 WaystoneStableAddressLocked, DFXswiss/wallet-api#224),
+  // which shows as a refusal of the registration and replaces nothing.
   async function start(target: WaystoneWallet): Promise<void> {
-    const first = await read(target);
+    const first = await read(target, true);
     if (!first || live.current !== target) return;
     const registered = await target.address();
     if (live.current !== target) return;
     if (registered.kind === 'error') return refused(target, registered);
     setAddress(registered.value);
+    const account = await read(target);
+    if (!account || account === 'legacy' || live.current !== target) return;
     setPhase({ step: 'ready' });
-    await read(target);
+    setWaystoneReady(token);
+    // A sheet the Receive or Send page asked for opens now.
+    const asked = takeWaystoneSheet(token);
+    if (asked) setSheet(asked);
   }
 
   // The review, then the wallet's standard confirmation for the payment the package checked. Its answer goes back to the
@@ -617,11 +690,13 @@ function WaystoneSection({ open, walletApi, busy = false }: PasskeyWaystoneProps
   useEffect(() => {
     if (!switchedOn) {
       setPhase({ step: 'hidden' });
+      setWaystoneReady(undefined);
       return;
     }
     const opened = openWaystoneWallet({ api: api.current, config: loadedWalletConfig(), keys, confirm });
     if (opened.kind === 'unavailable') {
       setPhase({ step: 'hidden' });
+      setWaystoneReady(undefined);
       return;
     }
     const target = opened.wallet;
@@ -664,6 +739,7 @@ function WaystoneSection({ open, walletApi, busy = false }: PasskeyWaystoneProps
   const balance = account ? waystoneBalance(account) : { confirmedSats: 0, unconfirmedSats: 0 };
   // The account's answer is newer than the registration's; the registration's grant shows until the account names one.
   const grant = waystoneWelcomeGrant(account) ?? waystoneWelcomeGrant(address);
+  const incoming = waystoneIncoming(account);
   const retry = () => {
     if (!wallet) return;
     setNotice(undefined);
@@ -792,6 +868,41 @@ function WaystoneSection({ open, walletApi, busy = false }: PasskeyWaystoneProps
             </ul>
           ) : (
             <p className={`mt-1 ${small}`}>{t('No coins yet.')}</p>
+          )}
+          {/* What reached the address on the chain, also after it was spent (wallet-api's `incoming`). */}
+          <h3 className="mt-4 text-base font-bold">{t('Received')}</h3>
+          {incoming.length > 0 ? (
+            <ul aria-label={t('Received')} data-testid="waystone-incoming" className={card}>
+              {incoming.map((row) => (
+                <li
+                  key={`${row.txid}:${row.vout}`}
+                  data-testid="waystone-incoming-row"
+                  data-kind={row.kind}
+                  className={rowClass}
+                >
+                  <div className="min-w-0">
+                    <b className="font-semibold">{t(INCOMING_KIND_TEXT[row.kind])}</b>
+                    <p className={`${small} text-dfxBlue-400`}>
+                      {t('{{sats}} sats', { sats: String(row.amountSats) })} ·{' '}
+                      {row.confirmations > 0
+                        ? t('Confirmed in block {{height}}', { height: String(row.height) })
+                        : t('Not confirmed yet')}
+                    </p>
+                    <p className={mono}>
+                      <span className="sr-only">{t('Transaction ID')}: </span>
+                      {row.txid}
+                    </p>
+                  </div>
+                  <ExplorerLink
+                    href={waystoneExplorerLink(account, 'tx', row.txid)}
+                    testId="waystone-incoming-link"
+                    t={t}
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={`mt-1 ${small}`}>{t('Nothing received yet.')}</p>
           )}
           <h3 className="mt-4 text-base font-bold">{t('Payments')}</h3>
           {account.payments.length > 0 ? (

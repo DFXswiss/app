@@ -93,7 +93,8 @@ describe('where Waystone runs', () => {
       expect(waystoneEnvironmentAllowed()).toBe(false);
     }
     mockEnv.mockReturnValue('dev');
-    for (const build of ['stg', 'prd']) {
+    // A local or test build on a page that counts as DEV (a local run against the DEV API) is no DEV.
+    for (const build of ['loc', 'test', 'stg', 'prd']) {
       mockBuild.value = build;
       expect(waystoneEnvironmentAllowed()).toBe(false);
     }

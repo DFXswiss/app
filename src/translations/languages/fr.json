@@ -1575,16 +1575,13 @@
     "Waystone is switched off. Nothing was sent.": "Waystone est désactivé. Rien n’a été envoyé.",
     "This environment has no Waystone network. Nothing was sent.": "Cet environnement n’a pas de réseau Waystone. Rien n’a été envoyé.",
     "The Waystone network cannot be reached right now. Nothing was sent.": "Le réseau Waystone est injoignable pour le moment. Rien n’a été envoyé.",
-    "No more test coins can be requested right now.": "Aucun autre coin de test ne peut être demandé pour le moment.",
     "The DFX server registered another address than this wallet. Waystone stopped.": "Le serveur DFX a enregistré une autre adresse que ce wallet. Waystone a été arrêté.",
     "The Waystone address is not registered yet. Please wait a moment and try again.": "L’adresse Waystone n’est pas encore enregistrée. Merci de patienter un instant et de réessayer.",
     "This is no Waystone address (bcrt1z…).": "Ce n’est pas une adresse Waystone (bcrt1z…).",
     "Coins of this wallet are held by another payment. Please try again shortly.": "Des coins de ce wallet sont réservés par un autre paiement. Merci de réessayer sous peu.",
     "The prepared payment expired. Nothing was sent. Please check it again.": "Le paiement préparé a expiré. Rien n’a été envoyé. Merci de le vérifier à nouveau.",
     "The prepared payment did not match your input, so nothing was signed.": "Le paiement préparé ne correspondait pas à votre saisie, rien n’a donc été signé.",
-    "Waystone was closed. Please open the wallet again.": "Waystone a été fermé. Merci d’ouvrir à nouveau le wallet.",
     "The DFX server did not answer. Please try again in a moment.": "Le serveur DFX n’a pas répondu. Merci de réessayer dans un instant.",
-    "The confirmation was cancelled. Nothing was sent.": "La confirmation a été annulée. Rien n’a été envoyé.",
     "Waystone failed. Nothing was sent.": "Waystone a échoué. Rien n’a été envoyé.",
     "Point the camera at a Waystone QR code": "Pointez la caméra vers un code QR Waystone",
     "Waystone address": "Adresse Waystone",
@@ -1609,7 +1606,9 @@
     "Change back to this wallet": "Monnaie rendue à ce wallet",
     "Waystone is not available in this environment.": "Waystone n’est pas disponible dans cet environnement.",
     "The wallet is locked. Open it again to use Waystone.": "Le wallet est verrouillé. Ouvrez-le à nouveau pour utiliser Waystone.",
-    "The DFX server answered another transaction than the one you confirmed. Check the payments before you send again.": "Le serveur DFX a répondu avec une autre transaction que celle que vous avez confirmée. Vérifiez les paiements avant d’envoyer à nouveau."
+    "The DFX server answered another transaction than the one you confirmed. Check the payments before you send again.": "Le serveur DFX a répondu avec une autre transaction que celle que vous avez confirmée. Vérifiez les paiements avant d’envoyer à nouveau.",
+    "Change of a payment": "Monnaie d’un paiement",
+    "Nothing received yet.": "Rien reçu pour l’instant."
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'achat dans ce wallet n'est pas encore disponible.",
