@@ -356,8 +356,9 @@ describe('ConnectPasskey', () => {
   });
 
   // #2225, switch walletLoginCreate: a visitor without a passkey chooses a new wallet before any passkey prompt opens.
-  // The card is the same for every account type, as it reads nothing on the device; only a lock or a sign-out of this
-  // tab keeps the single Unlock or Log in. Log in opens the prompt at once in every case.
+  // The card is the same for every account type, as it reads nothing on the device; only the lock reasons inactivity
+  // and another tab and a sign-out of the wallet in this tab keep the single Unlock or Log in, and a lock without a
+  // reason leaves Create a new wallet visible. Log in opens the prompt at once in every case.
   describe('the login card with the switch walletLoginCreate', () => {
     const walletLoginCreateDefault = FeatureFlags.walletLoginCreate;
 
