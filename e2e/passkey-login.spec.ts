@@ -134,6 +134,19 @@ test.describe('Passkey login', () => {
     }
   });
 
+  // The catalog of the browser's language loads first, the one of the link's language after it: the card must still
+  // end in the link's language, with no further step of the visitor.
+  test.describe('in a German browser', () => {
+    test.use({ locale: 'de-CH' });
+
+    test('shows the sign-in card in French for ?lang=fr', async ({ page }) => {
+      await installLoginRoutes(page);
+      await openLoginCard(page, 'fr');
+      await expectPasskeyLoginTile(page, 'fr');
+      expect(await page.evaluate(() => navigator.language)).toBe('de-CH');
+    });
+  });
+
   // The login card of /wallet opened directly; with walletPasskeyTilePrompt the Passkey tile of /login has the wallet
   // open the prompt instead (below).
   test('opens registration and login when this browser can use passkeys', async ({ page }) => {
