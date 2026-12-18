@@ -53,10 +53,12 @@ function codeOf(error: unknown): unknown {
   return (error as { code?: unknown } | null)?.code;
 }
 
-// Reads the wallet's Lightning address and checks a registered one against the device's own derivation, as
-// SparkDeviceSession.lightningAddress of @dfx.swiss/wallet does. Without a source or an address domain it is off and sends
+// Reads the wallet's Lightning address and checks a registered one against the device's own derivation, like
+// SparkDeviceSession.lightningAddress of @dfx.swiss/wallet. Without a source or an address domain it is off and sends
 // no request; wallet-api's 403 `WalletFeatureDisabled` (or `WalletFamilyDisabled`) is off as well. Any other failure is
-// thrown.
+// thrown. Unlike the package, it does not check the answered row (`isLightningAddressRow`) and sets no read timeout: an
+// unknown status shows the pending note, and a read that never settles shows the Spark address without a note. Neither
+// case ever shows an address other than the device's own derivation.
 export async function readLightningAddress(
   source: LightningAddressSource | undefined,
   token: string,
