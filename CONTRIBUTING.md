@@ -761,13 +761,6 @@ with the switch off has it.
   of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
   it is off, the rows show as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
-- `walletSourceLinks` (the public source code of the passkey wallet): when it is on, the login card of `/wallet` shows
-  the links "Source code of the wallet app" (https://github.com/DFXswiss/app) and "Source code of the wallet API"
-  (https://github.com/DFXswiss/wallet-api) below its heading (`passkey-source-links.tsx`), so a visitor finds them
-  without a wallet, and the settings of an open wallet show the same two links in a group Open source below Support;
-  each opens on github.com in a new tab, another site, since the wallet links nothing of the main app. When it is off,
-  neither shows. It has no route, menu entry or backend request of its own; `src/__tests__/connect-passkey.test.tsx`
-  and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
