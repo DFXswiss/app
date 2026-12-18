@@ -442,18 +442,27 @@ test.describe('the bounded common connect path', () => {
     await expect(page.getByText(/Check your wallet and try again/)).toHaveCount(0);
     expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
     expect(await userOf(address)).toBeUndefined();
+
+    // The signature of the timed-out attempt arrives late while its error card is still on screen: it signs nothing
+    // in, and the card keeps the timeout text and Back.
+    await page.evaluate(() => window.dispatchEvent(new Event('release-first-signature')));
+    await page.waitForTimeout(2000);
+    await expect(
+      page.getByText(
+        'Your wallet did not answer in time. Confirm or reject the signature request in your wallet, then try again.',
+      ),
+    ).toBeVisible();
+    expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
+    expect(await userOf(address)).toBeUndefined();
+
     await page
       .getByRole('button', { name: 'Back', exact: true })
       .filter({ hasText: /^Back$/ })
       .click();
+    await expect(page.locator('[data-dfx-tile="phantom-sol"]')).toBeVisible({ timeout: 20000 });
     await page.locator('[data-dfx-tile="phantom-sol"]').click();
     await expect(page.locator('html')).toHaveAttribute('data-phantom-requests', '2', { timeout: 20000 });
-    await page.evaluate(() => window.dispatchEvent(new Event('release-first-signature')));
-    // Back remounted the connector. Allow real time for any accidental auth request from the old instance.
-    await page.waitForTimeout(2000);
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
-    expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
-    expect(await userOf(address)).toBeUndefined();
   });
 
   test('Cancel under the signing hint of another wallet goes back and signs nothing in', async ({ page }) => {

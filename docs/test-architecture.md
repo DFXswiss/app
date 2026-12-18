@@ -2537,7 +2537,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   signatures for Bitcoin and as `personal_sign` signatures without `0x` for EVM; in one case it answers the first call
   like a closed Suite dialog (`Method_Interrupted`, "Popup closed"), in another it leaves the first call open and
   answers each later call only after 25 seconds, longer than the 20 seconds Connect waits for the answer to a message
-  without a deadline of its own before it closes the socket. Without Suite desktop it
+  without a deadline of its own before it closes the socket, and in a third it keeps each signature open until the case
+  confirms it, while the case advances the browser clock by 121 seconds past the 120-second deadline of the signature
+  (the API's clock stays where it is). Without Suite desktop it
   answers `https://suite.trezor.io` (the Suite Web popup and its hidden bootstrap frame) with a page that refuses the
   handshake of the bootstrap frame (`storage-access-denied`). `e2e-stack/specs/trezor-suite.spec.ts` uses it, and so
   does `e2e-stack/specs/hardware-wallet.spec.ts` (see "The hardware wallet full-stack cases replace Trezor Suite and
@@ -2546,7 +2548,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   Postgres, that a Trezor signs in on Bitcoin with an address chosen from the loaded address list and on an EVM chain
   (Arbitrum), that a closed Suite dialog returns to the wallet selection with no error, no `POST /v1/log/clientError`,
   no `POST /v1/auth` and no user row, that a retry behind a call Suite leaves open signs in on the same socket although
-  Suite confirms it only after 25 seconds, and that a refused Suite Web handshake is shown and reported. It does not prove
+  Suite confirms it only after 25 seconds, that a signature left open past its deadline shows the timeout text and a late
+  signature of that attempt signs nothing in and leaves the signing hint of the retry in the same screen, and that a
+  refused Suite Web handshake is shown and reported. It does not prove how long a real wait lasts, when the API expires a
+  request, and
   that real Trezor Suite (desktop or Suite Web) or a Trezor device answers with exactly these shapes and codes, the
   Suite permission prompt, device choice and passphrase in Suite, Chrome's local network access prompt, quitting
   Suite desktop during a request, a popup the browser blocks, or a successful call through the Suite Web popup.

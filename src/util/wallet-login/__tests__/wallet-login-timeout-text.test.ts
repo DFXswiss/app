@@ -67,7 +67,8 @@ describe('timeout texts in the catalogs', () => {
     ['fr', fr],
     ['it', it_],
   ])('translates every timeout text in %s', (_language, catalog) => {
-    const texts = Object.assign({}, ...Object.values(catalog as Record<string, Record<string, string>>));
+    // The screens translate these texts in the namespace screens/home only.
+    const texts = (catalog as Record<string, Record<string, string>>)['screens/home'];
     for (const key of keys) {
       expect(texts[key]).toEqual(expect.any(String));
       expect(texts[key]).not.toBe(key);

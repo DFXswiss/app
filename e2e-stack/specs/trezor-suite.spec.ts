@@ -112,6 +112,59 @@ test.describe('Trezor through Trezor Suite', () => {
     expect(sent).toEqual(['/v1/auth']);
   });
 
+  // #2225, switch walletLoginResilience: the signature runs out of time while Suite still holds it; the error shows,
+  // and Continue in Trezor Suite retries in the same screen. The late signature of the timed-out attempt then arrives
+  // while the retry waits for its own: it signs nothing in and leaves the retry's signing hint and Cancel on screen.
+  // The browser clock runs past the 120 s deadline of the signature; the API's clock stays where it is.
+  test('a late signature of a timed-out attempt keeps the signing hint of the retry in the same screen', async ({
+    page,
+  }) => {
+    test.setTimeout(180000);
+
+    const suite = await serveSuiteDesktop(page, 'hold');
+    const sent = recordTrezorFlowReports(page);
+    const address = trezorBitcoinAddress(btcPath(0));
+    const signatures = () => suite.calls.filter((call) => call.startsWith('signMessage')).length;
+    const cancel = page.getByRole('button', { name: 'Cancel' });
+    const timeoutText = page.getByText(
+      'Your wallet did not answer in time. Confirm or reject the signature request in your wallet, then try again.',
+    );
+
+    await page.clock.install();
+    await openTrezor(page, 'Bitcoin');
+    await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
+    await expect(page.getByText('Address index', { exact: true })).toBeVisible({ timeout: 30000 });
+    await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
+    await expect.poll(signatures, { timeout: 30000 }).toBe(1);
+    await expect(cancel).toBeVisible();
+
+    await page.clock.fastForward(121_000);
+    await expect(timeoutText).toBeVisible({ timeout: 20000 });
+    await expect(cancel).toHaveCount(0);
+
+    // the retry in the same screen: Continue in Trezor Suite of the error, then of the address choice if it shows again
+    await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
+    const addressChoice = await page
+      .getByText('Address index', { exact: true })
+      .waitFor({ timeout: 15000 })
+      .then(() => true)
+      .catch(() => false);
+    if (addressChoice) {
+      await page.getByRole('button', { name: 'Continue in Trezor Suite' }).click();
+    }
+    await expect.poll(signatures, { timeout: 30000 }).toBe(2);
+    await expect(cancel).toBeVisible();
+
+    await suite.confirmSignature(0);
+    await page.waitForTimeout(2000);
+    await expect(cancel).toBeVisible();
+    expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
+
+    await suite.confirmSignature(1);
+    await expectSignedIn(page, address);
+    expect(sent.filter((path) => path.endsWith('/auth'))).toEqual(['/v1/auth']);
+  });
+
   test('a closed Suite dialog is a cancel: back to the wallet selection, no error, no sign-in', async ({ page }) => {
     test.setTimeout(120000);
 
