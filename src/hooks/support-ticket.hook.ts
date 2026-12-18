@@ -62,6 +62,12 @@ export interface SupportTicket {
 // Always the SDK's plain request (useSupportChat), never createSupportIssue of the chat context: that one adds the new
 // message to whatever ticket the context still holds, also when the DFX API puts it into another ticket. The chat then
 // loads the ticket by the uid this request answers.
+// Accepted delay in the main app: when the DFX API adds the message to the very ticket the shared support context of
+// /support already holds (support-issue.screen.tsx), the chat shows that ticket without the new message until the
+// context's next sync (every 5 seconds while the chat is open). loadSupportIssue of the SDK returns early for the uid
+// it holds, and the context offers no other way to load a ticket again or to take this request's answer, so the app
+// cannot show the message at once without going back to createSupportIssue. What the SDK must offer: a forced reload
+// of loadSupportIssue, or a create that takes the answer only into the ticket it names.
 export function useSupportTicket(): SupportTicket {
   const { createIssue } = useSupportChat();
 
