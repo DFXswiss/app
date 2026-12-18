@@ -342,8 +342,8 @@ with the switch off has it; and `window.__dfxWalletPasskeyTilePromptOff` (`passk
   history entry before a prompt can start; every other view of the sign-in (an open or restored wallet, the password
   step, an e-mail account of this tab, the offline view, another tab, the platform views) ends it without a prompt. A
   reload, Back or Forward before the wallet screen mounted (its code or the session still loading) keeps the request,
-  and the prompt then opens once after it. When the switch is off, the tile is a plain link to `/wallet` as before:
-  the login card with Log in. With a fresh sign-in target of `LOGIN_RETURN_PATHS` (at most 30 minutes old, not
+  and the prompt then opens once after it. When the switch is off and no fresh sign-in target waits, the tile is a
+  plain link to `/wallet` as before: the login card with Log in. With a fresh sign-in target of `LOGIN_RETURN_PATHS` (at most 30 minutes old, not
   consumed or replaced) the tile, like DFX Bitcoin Wallet of the wallet selection (`walletType` passkey), signs in on
   `/login` itself with its prompt at once (`loginReturn`, #2183, #2189), in either position of this switch. The two
   automatic starts of `connect-passkey.tsx` exclude each other: the request is read on `/wallet` only, `loginReturn`
