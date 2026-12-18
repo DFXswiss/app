@@ -15,10 +15,10 @@ import { expectDesk, installPrfAuthenticator, loginWallet, registerWallet } from
  * welcome grant and a P2MR payment need the Waystone network itself. No fully isolated Waystone node path exists yet.
  *
  * Opt-in only. This file runs in no default run and in no CI job: playwright.config.ts adds its project `waystone-dev`
- * only while `E2E_WAYSTONE_DEV_ACCEPTANCE=1` is set, and the `chromium` project ignores it. Run it by hand, from a
- * machine that reaches the internet, after the app with this change is deployed to DEV:
+ * only for a run of scripts/waystone-dev-acceptance.mjs, and the `chromium` project ignores it. Run it by hand, from a
+ * machine that reaches the internet, after the app with this change is deployed to DEV, from the repository root:
  *
- *   cd e2e-stack && E2E_WAYSTONE_DEV_ACCEPTANCE=1 npx playwright test --project waystone-dev
+ *   npm run e2e:waystone-dev
  *
  * Tier guard: the target is the constant DEV origin; no variable points it elsewhere. The run checks the host after the
  * first load and on every page it checks, and the shared mode right after each registration, before any payment. It
@@ -27,8 +27,8 @@ import { expectDesk, installPrfAuthenticator, loginWallet, registerWallet } from
  * What it leaves: nothing but the result and, once each is confirmed on the chain, the four public transaction IDs (the
  * two welcome grants and the two payments), named in the test's annotations and printed once, for an independent check
  * on the public explorer. The project records no trace, video or screenshot, writes no HTML report, copies no failure
- * prompt, and its output directory (where Playwright may still write a failure's page snapshot) is a fresh temporary
- * directory that the teardown `waystone-dev-cleanup` removes. No session, key, recovery word or token is read into the
+ * prompt, and its output directory (where Playwright may still write a failure's page snapshot) lies in the run's own
+ * fresh temporary directory, which the script removes when Playwright ends. No session, key, recovery word or token is read into the
  * test, written or logged; the passkeys live in the virtual authenticators of two browser contexts closed at the end.
  *
  * Until the deployment it is unexecuted; a green run of it is the acceptance, a skipped or absent run proves nothing.
@@ -53,7 +53,7 @@ const confirmed: { what: string; txid: string }[] = [];
 
 function optedIn(): void {
   if (process.env.E2E_WAYSTONE_DEV_ACCEPTANCE !== '1') {
-    throw new Error('The Waystone DEV acceptance runs only with E2E_WAYSTONE_DEV_ACCEPTANCE=1 (see this file).');
+    throw new Error('The Waystone DEV acceptance runs only through scripts/waystone-dev-acceptance.mjs.');
   }
 }
 

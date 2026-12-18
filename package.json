@@ -115,7 +115,8 @@
     "start-widget": "node start-widget.js",
     "e2e:stack:up": "bash e2e-stack/scripts/up.sh",
     "e2e:stack:down": "bash e2e-stack/scripts/down.sh",
-    "e2e:stack": "bash e2e-stack/scripts/run.sh"
+    "e2e:stack": "bash e2e-stack/scripts/run.sh",
+    "e2e:waystone-dev": "node e2e-stack/scripts/waystone-dev-acceptance.mjs"
   },
   "overrides": {
     "react-scripts": {

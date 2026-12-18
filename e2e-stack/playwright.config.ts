@@ -1,19 +1,36 @@
-import { mkdtempSync } from 'node:fs';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * The opt-in Waystone acceptance on the live DEV service (specs/waystone-dev-acceptance.spec.ts): set only by hand,
- * never in a default run or CI. With it, Playwright copies no failure prompt (PLAYWRIGHT_NO_COPY_PROMPT) and writes its
- * output to a fresh temporary directory outside the repository, which the teardown project `waystone-dev-cleanup`
- * removes when the run ends.
+ * The opt-in Waystone acceptance on the live DEV service (specs/waystone-dev-acceptance.spec.ts), never in a default run
+ * or CI. Its only entry is scripts/waystone-dev-acceptance.mjs, which makes a fresh directory for the run, sets the
+ * variables below and removes the directory when Playwright ends. The opt-in holds only for a directory that script made
+ * for this run: directly below the system's temporary directory, named waystone-dev-XXXXXX, no link, with the run's token
+ * in its marker. Playwright's output goes to its subdirectory `output`, so Playwright clears nothing a caller named.
  */
 const WAYSTONE_DEV_ACCEPTANCE = process.env.E2E_WAYSTONE_DEV_ACCEPTANCE === '1';
+
+function waystoneDevOutputDir(): string {
+  const runDir = process.env.E2E_WAYSTONE_DEV_RUN_DIR ?? '';
+  const token = process.env.E2E_WAYSTONE_DEV_RUN_TOKEN ?? '';
+  const refuse = (): never => {
+    throw new Error('The Waystone DEV acceptance runs only through scripts/waystone-dev-acceptance.mjs.');
+  };
+  if (!/^[0-9a-f]{64}$/.test(token)) refuse();
+  if (dirname(runDir) !== realpathSync(tmpdir()) || !/^waystone-dev-[A-Za-z0-9]{6}$/.test(basename(runDir))) refuse();
+  const stat = lstatSync(runDir, { throwIfNoEntry: false });
+  if (!stat?.isDirectory() || stat.isSymbolicLink() || realpathSync(runDir) !== runDir) refuse();
+  if (readFileSync(join(runDir, '.waystone-dev-run'), 'utf8') !== token) refuse();
+  const output = join(runDir, 'output');
+  const outputStat = lstatSync(output, { throwIfNoEntry: false });
+  if (!outputStat?.isDirectory() || outputStat.isSymbolicLink()) refuse();
+  return output;
+}
+
 if (WAYSTONE_DEV_ACCEPTANCE) process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
-const WAYSTONE_DEV_OUTPUT_DIR = WAYSTONE_DEV_ACCEPTANCE
-  ? (process.env.E2E_WAYSTONE_DEV_OUTPUT_DIR ??= mkdtempSync(join(tmpdir(), 'waystone-dev-')))
-  : './test-results';
+const WAYSTONE_DEV_OUTPUT_DIR = WAYSTONE_DEV_ACCEPTANCE ? waystoneDevOutputDir() : './test-results';
 
 /**
  * Full-stack E2E harness config. The Docker stack (compose.yml) is already running;
@@ -85,8 +102,8 @@ export default defineConfig({
       testIgnore: /route-coverage\.spec\.ts|\.unit\.spec\.ts|waystone-dev-acceptance\.spec\.ts/,
     },
     // The Waystone acceptance with two real wallets on DEV (specs/waystone-dev-acceptance.spec.ts): it reaches the
-    // public DEV service, so it exists only on explicit opt-in and never in a default run or a CI job:
-    //   E2E_WAYSTONE_DEV_ACCEPTANCE=1 npx playwright test --project waystone-dev
+    // public DEV service, so it exists only on explicit opt-in and never in a default run or a CI job, started only by
+    // scripts/waystone-dev-acceptance.mjs (`npm run e2e:waystone-dev` from the repository root).
     ...(WAYSTONE_DEV_ACCEPTANCE
       ? [
           {
@@ -94,7 +111,7 @@ export default defineConfig({
             testMatch: /waystone-dev-acceptance\.spec\.ts/,
             // Authenticated pages of the live DEV service: no trace, video or screenshot of them, real certificates
             // only, and the output (where Playwright also writes the page snapshot of a failure, error-context.md,
-            // which it cannot be told to skip) goes to a fresh directory outside the repository; the teardown removes it.
+            // which it cannot be told to skip) goes to the run's own directory, which the script removes afterwards.
             use: {
               ...devices['Desktop Chrome'],
               baseURL: 'https://dev-app.dfx.swiss',
@@ -107,12 +124,6 @@ export default defineConfig({
             // One run of two wallets on the public chain: no retry, no parallel worker, generous waits for blocks.
             retries: 0,
             timeout: 30 * 60_000,
-            // Removes the output directory once every test of the project ended, failures included.
-            teardown: 'waystone-dev-cleanup',
-          },
-          {
-            name: 'waystone-dev-cleanup',
-            testMatch: /waystone-dev-cleanup\.teardown\.ts/,
           },
         ]
       : []),

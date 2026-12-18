@@ -343,13 +343,21 @@ operator reserve for the welcome grant.
 
 Because it reaches a public service, it belongs to no default run and to no CI job:
 
-- `playwright.config.ts` adds its project `waystone-dev` only while `E2E_WAYSTONE_DEV_ACCEPTANCE=1` is set, and the
-  `chromium` project ignores the file.
-- Start it by hand, from a machine with internet access, once the app with the change is deployed to DEV:
+- `playwright.config.ts` adds its project `waystone-dev` only for a run of `scripts/waystone-dev-acceptance.mjs`, and
+  the `chromium` project ignores the file.
+- Start it by hand, from a machine with internet access and the stack's dependencies installed (`npm ci` in
+  `e2e-stack`), once the app with the change is deployed to DEV, from the repository root:
 
   ```
-  cd e2e-stack && E2E_WAYSTONE_DEV_ACCEPTANCE=1 npx playwright test --project waystone-dev
+  npm run e2e:waystone-dev
   ```
+
+  The script takes no arguments. It makes a fresh directory of its own below the system's temporary directory with a
+  random run token, starts Playwright once with an environment it sets itself (caller-supplied `E2E_WAYSTONE_*` and
+  `PLAYWRIGHT_*` variables are dropped), and removes that directory when Playwright ends, also on a failure or an
+  interrupt. The config accepts the opt-in only for such a directory (below the temporary directory, no link, its marker
+  holding the run's token) and writes Playwright's output into its subdirectory, so no caller-supplied path is ever
+  cleared.
 
 What the run does:
 
@@ -371,8 +379,8 @@ page is visible.
 What it leaves: the result and the four public transaction IDs of the two welcome grants and the two payments, each
 only once it is confirmed, in the test's annotations and printed once, for an independent check on the explorer. The
 project records no trace, video or screenshot, uses real certificates only, writes no HTML report and copies no failure
-prompt. Its output directory, where Playwright may still write the page snapshot of a failure, is a fresh temporary
-directory that the teardown project `waystone-dev-cleanup` removes. No session, key, recovery word or token is read into
+prompt. Its output directory, where Playwright may still write the page snapshot of a failure, lies in the run's own
+directory, which the script removes. No session, key, recovery word or token is read into
 the test or logged, and both browser contexts are closed at the end.
 
 The target is the constant DEV origin; no variable can point it at STG or PRD. The run checks the host after the first
