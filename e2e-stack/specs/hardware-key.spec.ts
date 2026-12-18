@@ -1989,7 +1989,10 @@ test.describe('Staff hardware-key login', () => {
       const row = activeRow(page, waiting.fingerprint);
       await expect(row.getByText('Waiting for approval')).toBeVisible({ timeout: 15000 });
 
-      // the key is gone meanwhile (the page still lists it): the API refuses the approval with no code the page names
+      // the key is gone meanwhile (the page still lists it): the API refuses the approval with no code the page names.
+      // Only hardware_key_event and hardware_key_login reference hardware_key; the planted key never signed in, so it has
+      // no login row, and its events go first
+      expect(await loginCount(keyId)).toBe(0);
       await queryRows('DELETE FROM hardware_key_event WHERE "hardwareKeyId" = $1', [keyId]);
       await queryRows('DELETE FROM hardware_key WHERE id = $1', [keyId]);
 
