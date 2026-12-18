@@ -843,38 +843,11 @@ describe('ConnectPasskey', () => {
       expect(screen.getByTestId('desk')).toBeInTheDocument();
     });
 
-    describe('the source code links of the login card (switch walletSourceLinks)', () => {
-      const configured = FeatureFlags.walletSourceLinks;
-      afterEach(() => {
-        FeatureFlags.walletSourceLinks = configured;
-      });
-
-      it('shows both repositories to a visitor without a wallet, each in a new tab', async () => {
-        FeatureFlags.walletSourceLinks = true;
-        await renderReady();
-        const nav = screen.getByRole('navigation', { name: 'Open source' });
-        const app = within(nav).getByRole('link', { name: 'Source code of the wallet app' });
-        const api = within(nav).getByRole('link', { name: 'Source code of the wallet API' });
-        expect(app).toHaveAttribute('href', 'https://github.com/DFXswiss/app');
-        expect(api).toHaveAttribute('href', 'https://github.com/DFXswiss/wallet-api');
-        for (const link of [app, api]) {
-          expect(link).toHaveAttribute('target', '_blank');
-          expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-        }
-        // Below the heading of the login card, and no login starts from them.
-        expect(
-          screen.getByText('Log in with your passkey').compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING,
-        ).toBeTruthy();
-        fireEvent.click(app);
-        expect(mockLogin).not.toHaveBeenCalled();
-      });
-
-      it('shows no links with the switch off', async () => {
-        FeatureFlags.walletSourceLinks = false;
-        await renderReady();
-        expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
-        expect(screen.queryByTestId('passkey-source-links')).not.toBeInTheDocument();
-      });
+    it('shows no source code links on the login card', async () => {
+      await renderReady();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Source code/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('navigation', { name: 'Open source' })).not.toBeInTheDocument();
     });
   });
 
