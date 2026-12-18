@@ -68,11 +68,12 @@ with its base, so the same head alone does not guarantee identical inputs.
   `lifecycle.light_workflows` of `.github/pr-guard.json` ([#2267](https://github.com/DFXswiss/app/pull/2267)) only
   with a controller version that supports the key ([DFXswiss/agent#1683](https://github.com/DFXswiss/agent/pull/1683),
   which #2267 requires to be deployed first). Look for a `workflow_dispatch` run of the listed workflow on that PR's
-  head. The `triggering_actor` of its first attempt names the account that started it; count a person's dispatch
-  separately as manual. The Hub skips its dispatch when the head already has a run of that workflow, so such a run is
-  no blocker. When a head that meets the conditions of [The gate](../CONTRIBUTING.md#the-gate) has no run of the
-  listed workflow, or the platform reports the guard configuration as unreadable, report it as a blocker of that
-  head's light checks. A missing run adds no runner time.
+  head created after its Review 1 comment. The `triggering_actor` of its first attempt names the account that started
+  it; count a person's dispatch separately as manual. The Hub skips its dispatch when the head already has a run of
+  that workflow created at or after its Review 1 comment, so such a run is no blocker. When a head that meets the
+  conditions of [The gate](../CONTRIBUTING.md#the-gate) has no run of the listed workflow created since its Review 1
+  comment, or the platform reports the guard configuration as unreadable, report it as a blocker of that head's light
+  checks. A missing run adds no runner time.
 - PR CI runs on pushes to `develop`, `staging` and `main`, and on `opened`, `synchronize` and `reopened` for the two
   release pairs. [Release source branch](../.github/workflows/release-source-branch.yml) also checks edits, label
   changes and readiness. A `staging` push starts [STG CI/CD](../.github/workflows/stg.yml) and Auto Release PR
