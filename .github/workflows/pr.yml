@@ -217,6 +217,11 @@ jobs:
       - name: Check the Jest test scope
         run: node --test scripts/checks/jest-scope.test.mjs
 
+      # The full-stack harness starts front-api with the switch set its image knows (e2e-stack/scripts/
+      # front-api-feature-env.sh); a stand-in docker plays each image, so no container runs here.
+      - name: Check the front-api switch set of the full-stack harness
+        run: node --test scripts/checks/e2e-stack-front-api-feature-env.test.mjs
+
       # The CI workflow table (docs/ci-workflows.md) names every workflow file once, when it starts automatically and
       # its measured mean runtime; a changed trigger or job condition fails until reviewed (scripts/checks/ci-workflows.mjs).
       - name: Check the CI workflow table
