@@ -1,17 +1,40 @@
-import * as walletPackage from '@dfx.swiss/wallet';
+import {
+  runWaystoneOfflineDemo,
+  WAYSTONE_DEMO_ASSUMPTIONS,
+  WAYSTONE_DEMO_KEY_TYPES,
+  WaystoneLiveWallet,
+  WaystoneRegtestExperiment,
+  type WalletEnv,
+  type WaystoneCheck as PackageWaystoneCheck,
+  type WaystoneDemoKeyType as PackageWaystoneDemoKeyType,
+  type WaystoneDemoOptions,
+  type WaystoneDemoReport as PackageWaystoneDemoReport,
+  type WaystoneLiveAccount as PackageWaystoneLiveAccount,
+  type WaystoneLiveAddress as PackageWaystoneLiveAddress,
+  type WaystoneLiveApi as PackageWaystoneLiveApi,
+  type WaystoneLiveErrorCode as PackageWaystoneLiveErrorCode,
+  type WaystoneLiveFaucet,
+  type WaystoneLiveFaucetEntry,
+  type WaystoneLivePayment as PackageWaystoneLivePayment,
+  type WaystoneLiveSendResult,
+  type WaystoneLiveUtxo as PackageWaystoneLiveUtxo,
+  type WaystoneRegtestApi,
+  type WaystoneRegtestReport as PackageWaystoneRegtestReport,
+  type WaystoneUnsupportedPart as PackageWaystoneUnsupportedPart,
+} from '@dfx.swiss/wallet';
 import { walletEnvForHost } from '../components/home/wallet/passkey-host';
 import { isLoadedWalletFeatureEnabled, loadWalletFeatures } from '../components/home/wallet/passkey-wallet-features';
 import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 
-// The one adapter of the Waystone regtest experiment of the passkey wallet (a P2MR, BIP-360, test on Bitcoin regtest
+// The one module of the Waystone regtest experiment of the passkey wallet (a P2MR, BIP-360, test on Bitcoin regtest
 // with a disposable key; DFXswiss/wallet-api#210, DFXswiss/packages#376).
 //
 // The experiment lives in @dfx.swiss/wallet (`WaystoneRegtestExperiment`) and talks to wallet-api through two calls
-// of @dfx.swiss/core and @dfx.swiss/react (`waystoneRegtestPrepare`, `waystoneRegtestVerify`). The versions this app
-// pins do not have them yet, so this module reads them at run time instead of importing them by name: a named import
-// of an export the installed package lacks fails the type check and the build. Where either is missing, the experiment
-// is unavailable in this app version: no entry, no route and no request. Once a beta with packages#376 is pinned, the
-// screen imports the class and calls directly and this module goes away.
+// of @dfx.swiss/core and @dfx.swiss/react (`waystoneRegtestPrepare`, `waystoneRegtestVerify`). The pinned versions
+// (@dfx.swiss/wallet 1.2.0-beta.1, @dfx.swiss/core 1.2.0-beta.2, @dfx.swiss/react 1.14.0-beta.3) have all of it, so
+// this module imports the class, the demo, the live wallet and their types by name. It keeps the page's rules in one
+// place: nothing in production (build or page), only the session's own wallet-api calls reach the package, and every
+// refusal of the package becomes a code the screen has a sentence for.
 //
 // The switch is wallet-api's `waystoneRegtest` (CONTRIBUTING.md, "A feature switch exists only once"); this app has no
 // switch of its own for it. A production build and a page of the production wallet never offer it, like the package,
@@ -19,15 +42,13 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 //
 // The same package also exports an experimental offline signing demo (`runWaystoneOfflineDemo`, with
 // `WAYSTONE_DEMO_ASSUMPTIONS`): synthetic keys and assumed values where Waystone has no rules yet, synchronous and
-// without any request. It is no Waystone, agrees only with itself and claims no interoperability and no consensus. This
-// module reads it the same way, by name at run time.
+// without any request. It is no Waystone, agrees only with itself and claims no interoperability and no consensus.
 //
 // Dependency boundary: the app reads all of this only from @dfx.swiss/wallet. The P2MR, spend and signing logic lives in
 // @dfx.swiss/waystone, which the wallet package depends on and re-exports; the app never imports it and does not list it
 // in its package.json (it comes with the wallet version that contains it).
 //
-// Contract v2 adds the live regtest wallet (`WaystoneLiveWallet`) with five wallet-api calls (`waystoneLive*`); this
-// module reads it the same way.
+// Contract v2 adds the live regtest wallet (`WaystoneLiveWallet`) with five wallet-api calls (`waystoneLive*`).
 //
 // The wallet files may import the names of this module (CONTRIBUTING.md, "Wallet client rule"). It calls no service
 // itself: the experiment gets only the two wallet-api calls of the session the screen hands over, the live wallet only
@@ -36,49 +57,17 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 /** wallet-api's switch of the experiment, in `features` of `GET /v1/wallet/config`. */
 export const WAYSTONE_FEATURE = 'waystoneRegtest';
 
-const EXPERIMENT_EXPORT = 'WaystoneRegtestExperiment';
-
 /** The result of one check of the signature: whether it held, and the reason when it did not. */
-export interface WaystoneCheck {
-  valid: boolean;
-  error?: string;
-}
+export type WaystoneCheck = PackageWaystoneCheck;
 
 /** A part of Waystone the experiment does not run, with the package's reason. */
-export interface WaystoneUnsupportedPart {
-  part: string;
-  reason: string;
-}
+export type WaystoneUnsupportedPart = PackageWaystoneUnsupportedPart;
 
 /** The report of one run, as `WaystoneRegtestExperiment.run()` answers it. */
-export interface WaystoneRegtestReport {
-  network: 'regtest';
-  address: string;
-  merkleRoot: string;
-  scriptPubKey: string;
-  leafCount: number;
-  spentLeafIndex: number;
-  controlBlock: string;
-  sigHash: string;
-  witness: string[];
-  device: WaystoneCheck;
-  walletApi: WaystoneCheck;
-  tamperedSignature: { device: WaystoneCheck; walletApi: WaystoneCheck };
-  broadcast: false;
-  unsupported: WaystoneUnsupportedPart[];
-}
+export type WaystoneRegtestReport = PackageWaystoneRegtestReport;
 
 /** The two wallet-api calls the experiment uses, bound to the session of the screen. */
-export interface WaystoneApi {
-  waystoneRegtestPrepare: (request: unknown) => Promise<unknown>;
-  waystoneRegtestVerify: (request: unknown) => Promise<unknown>;
-}
-
-interface WaystoneExperiment {
-  run(): Promise<WaystoneRegtestReport>;
-}
-
-type WaystoneExperimentClass = new (options: { api: WaystoneApi; env: string }) => WaystoneExperiment;
+export type WaystoneApi = WaystoneRegtestApi;
 
 /** The error codes of the package, each with a sentence of its own on the screen. */
 export const WAYSTONE_ERROR_CODES = [
@@ -89,42 +78,29 @@ export const WAYSTONE_ERROR_CODES = [
 ] as const;
 
 /**
- * What a run can end with besides a report: a code of the package, `unavailable-in-app` (this app version has the
- * experiment or its calls not, or the page is production) or `failed` (any other error).
+ * What a run can end with besides a report: a code of the package, `unavailable-in-app` (the session's client lacks
+ * the calls, or the page is production) or `failed` (any other error).
  */
 export type WaystoneErrorCode = (typeof WAYSTONE_ERROR_CODES)[number] | 'unavailable-in-app' | 'failed';
 
 export type WaystoneOutcome =
   { kind: 'report'; report: WaystoneRegtestReport } | { kind: 'error'; code: WaystoneErrorCode };
 
-// The export by its name at run time: the module object is used as a whole, so the bundler expects no single name.
-function namedExport(module: object, name: string): unknown {
-  return Reflect.get(module, name);
-}
-
-function experimentClass(): WaystoneExperimentClass | undefined {
-  const value = namedExport(walletPackage, EXPERIMENT_EXPORT);
-  return typeof value === 'function' ? (value as WaystoneExperimentClass) : undefined;
-}
-
-/**
- * The wallet environment of this page, as the passkey wallet derives it from the host. The availability checks read it
- * only after the export is found, so a version without the experiment never reads the package's relying parties.
- */
-function pageEnv(): string {
+/** The wallet environment of this page, as the passkey wallet derives it from the host. */
+function pageEnv(): WalletEnv {
   return walletEnvForHost(window.location.hostname);
 }
 
-function production(env: string): boolean {
+function production(env: WalletEnv): boolean {
   return FEATURE_ENVIRONMENT === 'prd' || env === 'prd';
 }
 
-/** Whether this app version can offer the experiment at all: the package has it and neither build nor page is PRD. */
+/** Whether this app version can offer the experiment: neither build nor page is PRD. */
 export function waystoneExperimentAvailable(): boolean {
-  return experimentClass() !== undefined && !production(pageEnv());
+  return !production(pageEnv());
 }
 
-/** The two calls of a `useWalletApi` answer (or a `WalletApi`), or undefined when this version lacks either. */
+/** The two calls of a `useWalletApi` answer (or a `WalletApi`), or undefined when the client lacks either. */
 function waystoneCalls(api: unknown): WaystoneApi | undefined {
   if (typeof api !== 'object' || api === null) return undefined;
   const calls = api as Partial<Record<keyof WaystoneApi, unknown>>;
@@ -154,11 +130,10 @@ function errorCode<T extends string>(error: unknown, known: readonly T[]): T | '
  */
 export async function runWaystoneExperiment(api: unknown): Promise<WaystoneOutcome> {
   const env = pageEnv();
-  const Experiment = experimentClass();
   const calls = waystoneCalls(api);
-  if (!Experiment || !calls || production(env)) return { kind: 'error', code: 'unavailable-in-app' };
+  if (!calls || production(env)) return { kind: 'error', code: 'unavailable-in-app' };
   try {
-    return { kind: 'report', report: await new Experiment({ api: calls, env }).run() };
+    return { kind: 'report', report: await new WaystoneRegtestExperiment({ api: calls, env }).run() };
   } catch (error) {
     return { kind: 'error', code: errorCode(error, WAYSTONE_ERROR_CODES) };
   }
@@ -167,42 +142,11 @@ export async function runWaystoneExperiment(api: unknown): Promise<WaystoneOutco
 // ---------------------------------------------------------------------------------------------------------------------
 // The experimental offline signing demo (assumptions, not Waystone).
 
-const DEMO_EXPORT = 'runWaystoneOfflineDemo';
-const DEMO_ASSUMPTIONS_EXPORT = 'WAYSTONE_DEMO_ASSUMPTIONS';
-const DEMO_KEY_TYPES_EXPORT = 'WAYSTONE_DEMO_KEY_TYPES';
-
-/** The key types of the demo the contract names; the page has a label for each. */
-export const WAYSTONE_DEMO_KNOWN_KEY_TYPES = ['secp521r1', 'secp256k1+secp521r1'] as const;
-
-export type WaystoneDemoKeyType = (typeof WAYSTONE_DEMO_KNOWN_KEY_TYPES)[number];
-
-/** One negative test of the demo: a changed input that its own check must refuse (`valid` false). */
-export interface WaystoneDemoNegative {
-  name: string;
-  valid: boolean;
-  error?: string;
-}
+/** The key types of the demo, as the package names them. */
+export type WaystoneDemoKeyType = PackageWaystoneDemoKeyType;
 
 /** The report of one demo run, as `runWaystoneOfflineDemo` answers it. */
-export interface WaystoneDemoReport {
-  label: 'experimental-offline-demo';
-  interoperable: false;
-  consensus: false;
-  broadcast: false;
-  network: 'regtest';
-  keyType: string;
-  flag: number;
-  leafVersion: number;
-  publicKeyBytes: number;
-  signatureBytes: number;
-  address: string;
-  merkleRoot: string;
-  sigHash: string;
-  witness: string[];
-  check: WaystoneCheck;
-  negatives: WaystoneDemoNegative[];
-  assumptions: readonly string[];
-}
+export type WaystoneDemoReport = PackageWaystoneDemoReport;
 
 /** The error codes of the demo in the package. */
 export const WAYSTONE_DEMO_ERROR_CODES = [
@@ -217,47 +161,38 @@ export type WaystoneDemoErrorCode = (typeof WAYSTONE_DEMO_ERROR_CODES)[number] |
 export type WaystoneDemoOutcome =
   { kind: 'report'; report: WaystoneDemoReport } | { kind: 'error'; code: WaystoneDemoErrorCode };
 
-// The demo checks wallet-api's switch itself in `config` (`GET /v1/wallet/config`): it refuses with
-// `waystone-feature-disabled` unless `config.features.waystoneRegtest` is true, before it makes a key.
-type WaystoneDemoRunner = (options: { env: string; keyType: string; config: unknown }) => WaystoneDemoReport;
-
-function demoRunner(): WaystoneDemoRunner | undefined {
-  const value = namedExport(walletPackage, DEMO_EXPORT);
-  return typeof value === 'function' ? (value as WaystoneDemoRunner) : undefined;
-}
-
-/** Whether this app version can offer the offline demo: the package has it and neither build nor page is PRD. */
+/** Whether this app version can offer the offline demo: neither build nor page is PRD. */
 export function waystoneDemoAvailable(): boolean {
-  return demoRunner() !== undefined && !production(pageEnv());
+  return !production(pageEnv());
 }
 
-/** The assumptions of the demo as the package states them (English, technical); empty without them. */
+/** The assumptions of the demo as the package states them (English, technical). */
 export function waystoneDemoAssumptions(): readonly string[] {
-  const value = namedExport(walletPackage, DEMO_ASSUMPTIONS_EXPORT);
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+  return WAYSTONE_DEMO_ASSUMPTIONS;
 }
 
-/**
- * The key types to choose from: the keys of the package's record `WAYSTONE_DEMO_KEY_TYPES`, in its order; the two the
- * contract names where the package has no such record.
- */
-export function waystoneDemoKeyTypes(): readonly string[] {
-  const value = namedExport(walletPackage, DEMO_KEY_TYPES_EXPORT);
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return WAYSTONE_DEMO_KNOWN_KEY_TYPES;
-  const keys = Object.keys(value);
-  return keys.length > 0 ? keys : WAYSTONE_DEMO_KNOWN_KEY_TYPES;
+/** The key types to choose from: the keys of the package's record `WAYSTONE_DEMO_KEY_TYPES`, in its order. */
+export function waystoneDemoKeyTypes(): readonly WaystoneDemoKeyType[] {
+  return Object.keys(WAYSTONE_DEMO_KEY_TYPES) as WaystoneDemoKeyType[];
 }
 
 /**
  * Runs the offline demo once on this device: synthetic keys, no request, nothing sent. `config` is wallet-api's config
- * the screen already loaded; the demo runs only while it names the switch as on. Never throws.
+ * the screen already loaded; the demo runs only while it names the switch as on (the package checks it, and refuses a
+ * key type it does not know). Never throws.
  */
 export function runWaystoneDemo(keyType: string, config: unknown): WaystoneDemoOutcome {
   const env = pageEnv();
-  const run = demoRunner();
-  if (!run || production(env)) return { kind: 'error', code: 'unavailable-in-app' };
+  if (production(env)) return { kind: 'error', code: 'unavailable-in-app' };
   try {
-    return { kind: 'report', report: run({ env, keyType, config }) };
+    return {
+      kind: 'report',
+      report: runWaystoneOfflineDemo({
+        env,
+        keyType: keyType as WaystoneDemoKeyType,
+        config: config as WaystoneDemoOptions['config'],
+      }),
+    };
   } catch (error) {
     return { kind: 'error', code: errorCode(error, WAYSTONE_DEMO_ERROR_CODES) };
   }
@@ -268,16 +203,8 @@ export function runWaystoneDemo(keyType: string, config: unknown): WaystoneDemoO
 // device, funded by wallet-api's regtest faucet and sending through wallet-api, which hands the payment to its regtest
 // node. Regtest only: no real coins.
 
-const LIVE_EXPORT = 'WaystoneLiveWallet';
-
 /** The five wallet-api calls of the live wallet, bound to the session of the screen. */
-export interface WaystoneLiveApi {
-  waystoneLiveAddress: (request: { keyType: string; publicKey: string; address: string }) => Promise<unknown>;
-  waystoneLiveFaucet: () => Promise<unknown>;
-  waystoneLiveAccount: () => Promise<unknown>;
-  waystoneLivePrepare: (request: { destination: string; amountSats: number }) => Promise<unknown>;
-  waystoneLiveSubmit: (request: { prepareId: string; signedTx: string }) => Promise<unknown>;
-}
+export type WaystoneLiveApi = PackageWaystoneLiveApi;
 
 const LIVE_CALLS: readonly (keyof WaystoneLiveApi)[] = [
   'waystoneLiveAddress',
@@ -287,72 +214,15 @@ const LIVE_CALLS: readonly (keyof WaystoneLiveApi)[] = [
   'waystoneLiveSubmit',
 ];
 
-export interface WaystoneLiveAddress {
-  address: string;
-  scriptPubKey: string;
-  keyType: string;
-}
-
-export interface WaystoneLiveFaucetRequest {
-  id: string;
-  status: 'queued' | 'paid' | 'failed';
-  txid: string | null;
-  blockHash: string | null;
-  height: number | null;
-  reason: string | null;
-  createdAt: string;
-}
-
-export interface WaystoneLivePayment {
-  id: string;
-  txid: string;
-  status: 'queued' | 'confirmed' | 'rejected';
-  blockHash: string | null;
-  height: number | null;
-  reason: string | null;
-  createdAt: string;
-}
-
-export interface WaystoneLiveUtxo {
-  txid: string;
-  vout: number;
-  amountSats: number;
-  height: number;
-  confirmations: number;
-}
+export type WaystoneLiveAddress = PackageWaystoneLiveAddress;
+export type WaystoneLiveFaucetRequest = WaystoneLiveFaucetEntry;
+export type WaystoneLivePayment = PackageWaystoneLivePayment;
+export type WaystoneLiveUtxo = PackageWaystoneLiveUtxo;
 
 /** wallet-api's answer of the live account, amounts in sats. */
-export interface WaystoneLiveAccount {
-  address: string | null;
-  keyType: string | null;
-  balanceSats: number;
-  utxos: WaystoneLiveUtxo[];
-  faucet: { remaining: number; nextAt: string | null; requests: WaystoneLiveFaucetRequest[] };
-  payments: WaystoneLivePayment[];
-  node: { status: 'ok' | 'unavailable'; height: number | null };
-  explorerUrl: string | null;
-}
+export type WaystoneLiveAccount = PackageWaystoneLiveAccount;
 
-export interface WaystoneLiveSent {
-  paymentId: string;
-  txid: string;
-  status: 'queued';
-}
-
-interface WaystoneLiveWalletLike {
-  address(): Promise<WaystoneLiveAddress>;
-  faucet(): Promise<{ requestId: string; status: 'queued' }>;
-  account(): Promise<WaystoneLiveAccount>;
-  send(request: { destination: string; amountSats: number }): Promise<WaystoneLiveSent>;
-  dispose(): void;
-}
-
-type WaystoneLiveWalletClass = new (options: {
-  api: WaystoneLiveApi;
-  env: string;
-  config: unknown;
-  keyType: string;
-}) => WaystoneLiveWalletLike;
+export type WaystoneLiveSent = WaystoneLiveSendResult;
 
 /** The error codes of the live wallet in the package (contract v2). */
 export const WAYSTONE_LIVE_ERROR_CODES = [
@@ -374,7 +244,8 @@ export const WAYSTONE_LIVE_ERROR_CODES = [
   'waystone-request-failed',
 ] as const;
 
-export type WaystoneLiveErrorCode = (typeof WAYSTONE_LIVE_ERROR_CODES)[number] | 'failed';
+/** A code of the package's live wallet, or `failed` for any other error. */
+export type WaystoneLiveErrorCode = PackageWaystoneLiveErrorCode | 'failed';
 
 /** One call of the live wallet: its answer, or the code of its refusal (with wallet-api's `retryAfter` in seconds). */
 export type WaystoneLiveResult<T> =
@@ -383,23 +254,18 @@ export type WaystoneLiveResult<T> =
 /** The live wallet of one session and key type. No call throws; `dispose` wipes its keys. */
 export interface WaystoneLiveSession {
   address(): Promise<WaystoneLiveResult<WaystoneLiveAddress>>;
-  faucet(): Promise<WaystoneLiveResult<{ requestId: string; status: 'queued' }>>;
+  faucet(): Promise<WaystoneLiveResult<WaystoneLiveFaucet>>;
   account(): Promise<WaystoneLiveResult<WaystoneLiveAccount>>;
   send(request: { destination: string; amountSats: number }): Promise<WaystoneLiveResult<WaystoneLiveSent>>;
   dispose(): void;
 }
 
-function liveClass(): WaystoneLiveWalletClass | undefined {
-  const value = namedExport(walletPackage, LIVE_EXPORT);
-  return typeof value === 'function' ? (value as WaystoneLiveWalletClass) : undefined;
-}
-
-/** Whether this app version can offer the live wallet: the package has it and neither build nor page is PRD. */
+/** Whether this app version can offer the live wallet: neither build nor page is PRD. */
 export function waystoneLiveAvailable(): boolean {
-  return liveClass() !== undefined && !production(pageEnv());
+  return !production(pageEnv());
 }
 
-/** The five calls of a `useWalletApi` answer (or a `WalletApi`), or undefined when this version lacks one. */
+/** The five calls of a `useWalletApi` answer (or a `WalletApi`), or undefined when the client lacks one. */
 function liveCalls(api: unknown): WaystoneLiveApi | undefined {
   if (typeof api !== 'object' || api === null) return undefined;
   const record = api as Record<string, unknown>;
@@ -437,7 +303,7 @@ async function liveCall<T>(run: () => Promise<T>): Promise<WaystoneLiveResult<T>
 
 /**
  * Opens the live wallet of the package for one session and key type, with wallet-api's config the screen loaded (the
- * package checks the switch in it). Undefined where this app version or the client lacks it, or in production.
+ * package checks the switch in it). Undefined where the client lacks a call, or in production.
  */
 export function openWaystoneLiveWallet(
   api: unknown,
@@ -445,12 +311,16 @@ export function openWaystoneLiveWallet(
   config: unknown,
 ): WaystoneLiveSession | undefined {
   const env = pageEnv();
-  const Live = liveClass();
   const calls = liveCalls(api);
-  if (!Live || !calls || production(env)) return undefined;
-  let wallet: WaystoneLiveWalletLike;
+  if (!calls || production(env)) return undefined;
+  let wallet: WaystoneLiveWallet;
   try {
-    wallet = new Live({ api: calls, env, config, keyType });
+    wallet = new WaystoneLiveWallet({
+      api: calls,
+      env,
+      config: config as WaystoneDemoOptions['config'],
+      keyType: keyType as WaystoneDemoKeyType,
+    });
   } catch (error) {
     // A wallet the package refuses to make (for example the switch off in the config) answers every call with that
     // refusal and holds no key.
@@ -479,9 +349,9 @@ export function waystoneAvailable(): boolean {
 }
 
 /**
- * The loader of /wallet/waystone: the route exists only while this app version can offer the experiment, the demo or the
- * live wallet and wallet-api's config names its switch as on. Otherwise, and when the config cannot be loaded, it answers
- * 404 like an unknown path; without any of the three in this version it does not even load the config.
+ * The loader of /wallet/waystone: the route exists only outside production and while wallet-api's config names its
+ * switch as on. Otherwise, and when the config cannot be loaded, it answers 404 like an unknown path; in production it
+ * does not even load the config.
  */
 export async function waystoneRoute(): Promise<null> {
   if (waystoneAvailable()) {
