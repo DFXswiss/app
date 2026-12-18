@@ -8,6 +8,8 @@
  *
  * The browser drives the real frontend through the real front-api, API and database; the injected wallets stand in for
  * the wallet extensions, external providers (fixtures/injected-wallet.ts).
+ *
+ * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600013 to wallet-login.spec.ts.
  */
 
 import type { Page } from '@playwright/test';
@@ -61,8 +63,8 @@ test.describe('browser wallet login', () => {
   test('several wallets: no wallet is asked before the choice, and the chosen one signs in', async ({ page }) => {
     test.setTimeout(90000);
 
-    const metaMask = testWallet(63);
-    const rabby = testWallet(64);
+    const metaMask = testWallet(8600006);
+    const rabby = testWallet(8600007);
     const calls = await injectAnnouncedWallets(page, [
       signingWallet('mm', 'MetaMask', 'io.metamask', metaMask),
       signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby),
@@ -85,7 +87,7 @@ test.describe('browser wallet login', () => {
   test('a request still open in the wallet shows the pending hint, and Try again signs in', async ({ page }) => {
     test.setTimeout(90000);
 
-    const rabby = testWallet(65);
+    const rabby = testWallet(8600008);
     let isPending = true;
     await injectAnnouncedWallets(page, [
       signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby, {
@@ -112,8 +114,8 @@ test.describe('browser wallet login', () => {
   test('Change wallet while one waits shows the choice again, and the other wallet signs in', async ({ page }) => {
     test.setTimeout(90000);
 
-    const metaMask = testWallet(66);
-    const rabby = testWallet(67);
+    const metaMask = testWallet(8600009);
+    const rabby = testWallet(8600010);
     const calls = await injectAnnouncedWallets(page, [
       signingWallet('mm', 'MetaMask', 'io.metamask', metaMask, { eth_requestAccounts: neverAnswered }),
       signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby),
@@ -136,7 +138,7 @@ test.describe('browser wallet login', () => {
   test('Cancel on the waiting screen goes back to the selection and signs nothing in', async ({ page }) => {
     test.setTimeout(90000);
 
-    const rabby = testWallet(68);
+    const rabby = testWallet(8600011);
     const signature: { release?: () => void } = {};
     await injectAnnouncedWallets(page, [
       signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby, {
@@ -170,7 +172,7 @@ test.describe('a wallet that does not answer in time', () => {
   test('a signature left open shows the signature text, and Try again signs in', async ({ page }) => {
     test.setTimeout(90000);
 
-    const rabby = testWallet(69);
+    const rabby = testWallet(8600012);
     let answersSignature = false;
     const answers = walletAnswers(rabby, {
       connected: () => true,
@@ -212,7 +214,7 @@ test.describe('a wallet that does not answer in time', () => {
   test('a network change left open shows the network text, and Try again signs in', async ({ page }) => {
     test.setTimeout(90000);
 
-    const rabby = testWallet(70);
+    const rabby = testWallet(8600013);
     let chainId = '0x89';
     let answersSwitch = false;
     const calls = await injectAnnouncedWallets(page, [
