@@ -603,8 +603,8 @@ describe('createWalletClient', () => {
     expect(mockApiLogout).toHaveBeenCalledWith('wallet-token');
   });
 
-  // The pinned packages have no WalletApi.sparkLightningAddress yet (DFXswiss/packages#363): the address is off and
-  // nothing is requested.
+  // Where the package pins no address domain for the environment, nothing is requested and the address is off; otherwise
+  // it is read through WalletApi.sparkLightningAddress and checked with lightningAddressOf.
   describe('Lightning address', () => {
     // The Spark identity of the ring: a compressed public key.
     const identity = Uint8Array.from([0x02, ...Array.from({ length: 32 }, () => 0xab)]);
