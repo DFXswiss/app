@@ -23,10 +23,13 @@ import PasskeyWaystoneLive, {
   WAYSTONE_LIVE_ERROR_TEXT,
   WAYSTONE_LIVE_LABEL,
   WAYSTONE_LIVE_MIN_SATS,
+  WAYSTONE_LIVE_NO_FAUCET,
   WAYSTONE_LIVE_OPERATOR_COINS,
   WAYSTONE_LIVE_POLL_MS,
   WAYSTONE_LIVE_TITLE,
+  waystoneExplorer,
   waystoneFaucetAvailable,
+  waystoneLiveMode,
 } from '../components/home/wallet/passkey-waystone-live';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import type {
@@ -55,9 +58,7 @@ function account(patch: Partial<WaystoneLiveAccount> = {}): WaystoneLiveAccount 
     keyType: 'secp521r1',
     balanceSats: 150_000,
     utxos: [{ txid: 'aa'.repeat(32), vout: 1, amountSats: 150_000, height: 101, confirmations: 3 }],
-    // A wallet-api that offers the faucet (`available`, DFXswiss/wallet-api#211; not in the installed types yet).
     faucet: {
-      available: true,
       remaining: 2,
       nextAt: null,
       requests: [
@@ -71,7 +72,7 @@ function account(patch: Partial<WaystoneLiveAccount> = {}): WaystoneLiveAccount 
           createdAt: '2026-12-18T10:00:00.000Z',
         },
       ],
-    } as WaystoneLiveAccount['faucet'],
+    },
     payments: [
       {
         id: 'p1',
@@ -103,8 +104,17 @@ function account(patch: Partial<WaystoneLiveAccount> = {}): WaystoneLiveAccount 
     ],
     node: { status: 'ok', height: 103 },
     explorerUrl: EXPLORER,
+    // The mode of the live path (DFXswiss/wallet-api#211; not in the installed types yet): the regtest node of the
+    // environment with its faucet.
+    mode: 'isolated',
     ...patch,
-  };
+  } as WaystoneLiveAccount;
+}
+
+// The account answer in another mode (`missing` leaves the field out), with the explorer given.
+function inMode(mode: unknown, explorerUrl: string | null = EXPLORER): WaystoneLiveAccount {
+  const { mode: _isolated, ...rest } = account({ explorerUrl }) as WaystoneLiveAccount & { mode?: unknown };
+  return (mode === 'missing' ? rest : { ...rest, mode }) as WaystoneLiveAccount;
 }
 
 const ok = <T,>(value: T): WaystoneLiveResult<T> => ({ kind: 'ok', value });
@@ -273,7 +283,6 @@ describe('PasskeyWaystoneLive', () => {
               },
             ],
             faucet: {
-              available: true,
               remaining: 0,
               nextAt: '2026-12-18T12:00:00.000Z',
               requests: [
@@ -288,7 +297,7 @@ describe('PasskeyWaystoneLive', () => {
                   createdAt: '',
                 },
               ],
-            } as WaystoneLiveAccount['faucet'],
+            },
           }),
         ),
       );
@@ -316,10 +325,10 @@ describe('PasskeyWaystoneLive', () => {
     );
   });
 
-  it('links the transaction and the block on the explorer of the experimental Waystone network', async () => {
+  it('links the transaction and the block on the explorer of the experimental Waystone network in the shared mode', async () => {
     mockOpenLive.mockImplementation(() => {
       const session = liveSession();
-      session.account.mockResolvedValue(ok(account({ explorerUrl: 'https://waystone.info/' })));
+      session.account.mockResolvedValue(ok(inMode('shared', 'https://waystone.info/')));
       sessions.push(session);
       return session;
     });
@@ -337,24 +346,32 @@ describe('PasskeyWaystoneLive', () => {
   });
 
   it.each([
-    ['no explorer', null],
-    ['an explorer elsewhere', 'https://mempool.space/'],
-    ['an explorer with a path', 'http://127.0.0.1:3002/explorer/'],
-    ['the Waystone explorer over http', 'http://waystone.info/'],
-    ['the Waystone explorer without the closing slash', 'https://waystone.info'],
-    ['the Waystone explorer with a path', 'https://waystone.info/tx/'],
-    ['the Waystone explorer with a query', 'https://waystone.info/?x=1'],
-    ['the Waystone explorer with a port', 'https://waystone.info:8443/'],
-    ['the Waystone explorer with user info', 'https://user@waystone.info/'],
-    ['a subdomain of the Waystone explorer', 'https://www.waystone.info/'],
-    ['a host that ends like the Waystone explorer', 'https://evilwaystone.info/'],
-    ['a host that starts like the Waystone explorer', 'https://waystone.info.example/'],
-    ['the Waystone explorer in capitals', 'https://WAYSTONE.INFO/'],
-    ['the Waystone explorer with a space', ' https://waystone.info/'],
-  ])('links nothing for %s', async (_case, explorerUrl) => {
+    ['no explorer', 'isolated', null],
+    ['an explorer elsewhere', 'isolated', 'https://mempool.space/'],
+    ['an explorer with a path', 'isolated', 'http://127.0.0.1:3002/explorer/'],
+    ['the Waystone explorer in the isolated mode', 'isolated', 'https://waystone.info/'],
+    ['the explorer of this machine in the shared mode', 'shared', EXPLORER],
+    ['no explorer in the shared mode', 'shared', null],
+    ['an explorer elsewhere in the shared mode', 'shared', 'https://mempool.space/'],
+    ['the explorer of this machine without a mode', 'missing', EXPLORER],
+    ['the Waystone explorer without a mode', 'missing', 'https://waystone.info/'],
+    ['the explorer of this machine in an unknown mode', 'local', EXPLORER],
+    ['the Waystone explorer in an unknown mode', 'SHARED', 'https://waystone.info/'],
+    ['the Waystone explorer over http', 'shared', 'http://waystone.info/'],
+    ['the Waystone explorer without the closing slash', 'shared', 'https://waystone.info'],
+    ['the Waystone explorer with a path', 'shared', 'https://waystone.info/tx/'],
+    ['the Waystone explorer with a query', 'shared', 'https://waystone.info/?x=1'],
+    ['the Waystone explorer with a port', 'shared', 'https://waystone.info:8443/'],
+    ['the Waystone explorer with user info', 'shared', 'https://user@waystone.info/'],
+    ['a subdomain of the Waystone explorer', 'shared', 'https://www.waystone.info/'],
+    ['a host that ends like the Waystone explorer', 'shared', 'https://evilwaystone.info/'],
+    ['a host that starts like the Waystone explorer', 'shared', 'https://waystone.info.example/'],
+    ['the Waystone explorer in capitals', 'shared', 'https://WAYSTONE.INFO/'],
+    ['the Waystone explorer with a space', 'shared', ' https://waystone.info/'],
+  ])('links nothing for %s', async (_case, mode, explorerUrl) => {
     mockOpenLive.mockImplementation(() => {
       const session = liveSession();
-      session.account.mockResolvedValue(ok(account({ explorerUrl })));
+      session.account.mockResolvedValue(ok(inMode(mode, explorerUrl)));
       sessions.push(session);
       return session;
     });
@@ -734,12 +751,13 @@ describe('PasskeyWaystoneLive', () => {
   });
 
   describe('the faucet', () => {
-    // The account answer with the faucet part changed: `available` as given, or left out for `missing`.
-    function faucetAnswer(available: unknown): WaystoneLiveAccount {
-      const { faucet } = account();
-      const { available: _offered, ...rest } = faucet as WaystoneLiveAccount['faucet'] & { available?: unknown };
-      const changed = available === 'missing' ? rest : { ...rest, available };
-      return account({ faucet: changed as WaystoneLiveAccount['faucet'] });
+    function answerInMode(mode: unknown): void {
+      mockOpenLive.mockImplementation(() => {
+        const session = liveSession();
+        session.account.mockResolvedValue(ok(inMode(mode)));
+        sessions.push(session);
+        return session;
+      });
     }
 
     it('labels the section as an experiment whose coins have no value', async () => {
@@ -749,30 +767,21 @@ describe('PasskeyWaystoneLive', () => {
       expect(WAYSTONE_LIVE_LABEL).toBe('EXPERIMENTAL – no value');
     });
 
-    it('offers the faucet where the account answer says it is available', async () => {
+    it('offers the faucet in the isolated mode', async () => {
       await renderLive();
 
       expect(screen.getByTestId('waystone-live-faucet')).toBeEnabled();
       expect(screen.queryByTestId('waystone-live-faucet-operator')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('waystone-live-faucet-none')).not.toBeInTheDocument();
     });
 
-    it.each([
-      ['the shared mode (available false)', false],
-      ['an answer without the field', 'missing'],
-      ['a text instead of true', 'true'],
-      ['a number instead of true', 1],
-      ['null', null],
-    ])('renders no faucet button for %s, only the note on the operator', async (_case, available) => {
-      mockOpenLive.mockImplementation(() => {
-        const session = liveSession();
-        session.account.mockResolvedValue(ok(faucetAnswer(available)));
-        sessions.push(session);
-        return session;
-      });
+    it('renders no faucet button in the shared mode, only the note that the coins come from the operator', async () => {
+      answerInMode('shared');
       await renderLive();
 
       expect(screen.queryByTestId('waystone-live-faucet')).not.toBeInTheDocument();
       expect(screen.queryByTestId('waystone-live-faucet-remaining')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('waystone-live-faucet-none')).not.toBeInTheDocument();
       expect(screen.getByTestId('waystone-live-faucet-operator')).toHaveTextContent(WAYSTONE_LIVE_OPERATOR_COINS);
       expect(WAYSTONE_LIVE_OPERATOR_COINS).toMatch(/^Test coins on the shared Waystone network come only from/);
       // The faucet payments the account lists stay visible, and sending stays possible.
@@ -781,14 +790,44 @@ describe('PasskeyWaystoneLive', () => {
       expect(current().faucet).not.toHaveBeenCalled();
     });
 
-    it('reads the faucet as offered only for exactly true', () => {
+    it.each([
+      ['an answer without a mode', 'missing'],
+      ['an unknown mode', 'local'],
+      ['a mode in capitals', 'ISOLATED'],
+      ['a mode that is no text', 1],
+      ['a null mode', null],
+    ])('renders no faucet button for %s, only the general note', async (_case, mode) => {
+      answerInMode(mode);
+      await renderLive();
+
+      expect(screen.queryByTestId('waystone-live-faucet')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('waystone-live-faucet-remaining')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('waystone-live-faucet-operator')).not.toBeInTheDocument();
+      expect(screen.getByTestId('waystone-live-faucet-none')).toHaveTextContent(WAYSTONE_LIVE_NO_FAUCET);
+      expect(WAYSTONE_LIVE_NO_FAUCET).toBe('The faucet is not available here.');
+      expect(current().faucet).not.toHaveBeenCalled();
+    });
+
+    it('reads the mode only as isolated or shared, and offers the faucet only in the isolated mode', () => {
+      expect(waystoneLiveMode(undefined)).toBeUndefined();
+      expect(waystoneLiveMode(inMode('missing'))).toBeUndefined();
+      expect(waystoneLiveMode(inMode('Shared'))).toBeUndefined();
+      expect(waystoneLiveMode(inMode('shared'))).toBe('shared');
+      expect(waystoneLiveMode(inMode('isolated'))).toBe('isolated');
       expect(waystoneFaucetAvailable(undefined)).toBe(false);
-      const withFaucet = (faucet: unknown) => account({ faucet: faucet as WaystoneLiveAccount['faucet'] });
-      expect(waystoneFaucetAvailable(withFaucet(null))).toBe(false);
-      expect(waystoneFaucetAvailable(withFaucet('on'))).toBe(false);
-      expect(waystoneFaucetAvailable(faucetAnswer('missing'))).toBe(false);
-      expect(waystoneFaucetAvailable(faucetAnswer(false))).toBe(false);
-      expect(waystoneFaucetAvailable(faucetAnswer(true))).toBe(true);
+      expect(waystoneFaucetAvailable(inMode('shared'))).toBe(false);
+      expect(waystoneFaucetAvailable(inMode('missing'))).toBe(false);
+      expect(waystoneFaucetAvailable(inMode('isolated'))).toBe(true);
+    });
+
+    it('names the explorer by mode only', () => {
+      expect(waystoneExplorer(undefined)).toBeUndefined();
+      expect(waystoneExplorer(inMode('isolated', EXPLORER))).toBe(EXPLORER);
+      expect(waystoneExplorer(inMode('shared', 'https://waystone.info/'))).toBe('https://waystone.info/');
+      expect(waystoneExplorer(inMode('isolated', 'https://waystone.info/'))).toBeUndefined();
+      expect(waystoneExplorer(inMode('shared', EXPLORER))).toBeUndefined();
+      expect(waystoneExplorer(inMode('missing', EXPLORER))).toBeUndefined();
+      expect(waystoneExplorer(inMode('shared', ''))).toBeUndefined();
     });
 
     it('asks for regtest coins and reads the account again', async () => {

@@ -3208,7 +3208,13 @@
       "id": "waystone-live-faucet-operator",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
       "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
-      "description": "/wallet/waystone live section in the shared mode of DEV (the account answer offers no faucet, or does not say it does): no faucet button, the note that test coins come only from the operator"
+      "description": "/wallet/waystone live section in the shared mode of DEV (account answer mode shared): no faucet button, the note that test coins come only from the operator"
+    },
+    {
+      "id": "waystone-live-faucet-none",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
+      "description": "/wallet/waystone live section whose account answer names no known mode: no faucet button, no explorer links, the general note that the faucet is not available"
     },
     {
       "id": "waystone-live-label",

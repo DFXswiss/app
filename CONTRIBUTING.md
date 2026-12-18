@@ -1821,12 +1821,14 @@ same test checks it). The app takes all of it from `@dfx.swiss/wallet` only: the
 its `package.json`. The live regtest wallet of the same page (`WaystoneLiveWallet`, keys made by the package and kept in
 the tab's memory until the page is left) is imported the same way and reaches wallet-api only through its five calls `waystoneLiveAddress`, `waystoneLiveFaucet`,
 `waystoneLiveAccount`, `waystoneLivePrepare` and `waystoneLiveSubmit`; wallet-api hands its payments to its regtest
-node. The page links a block explorer only where wallet-api names one on `http://127.0.0.1:<port>/` or names exactly
-`https://waystone.info/` (the explorer of the experimental Waystone network, for the shared mode of wallet-api on DEV),
-and only for a txid or block hash of 64 hexadecimal characters. It renders the faucet button only where wallet-api's
-account answer says the faucet is available (`faucet.available` exactly `true`, DFXswiss/wallet-api#211); a missing or
-any other value shows no button but the note that test coins on the shared Waystone network come only from the
-operator. The section is labelled "EXPERIMENTAL – no value".
+node. The live account answer names the mode of the path (`mode`, DFXswiss/wallet-api#211): `isolated`, the regtest
+node of the environment with its faucet, or `shared`, the public experimental Waystone network on DEV without a faucet.
+The page links a block explorer only for a txid or block hash of 64 hexadecimal characters, and only where wallet-api
+names one that fits the mode: `http://127.0.0.1:<port>/` in the isolated mode, exactly `https://waystone.info/` (the
+explorer of the experimental Waystone network) in the shared mode, none without a known mode. It renders the faucet
+button only in the isolated mode; the shared mode shows the note that test coins on the shared Waystone network come
+only from the operator, and a missing or unknown mode shows no faucet and a general note. The section is labelled
+"EXPERIMENTAL – no value".
 
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its

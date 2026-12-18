@@ -1640,6 +1640,7 @@
     "The DFX server registered another address than this device made, so the test wallet stopped.": "Der DFX-Server hat eine andere Adresse registriert, als dieses Gerät erzeugt hat, deshalb wurde die Test-Wallet gestoppt.",
     "The amount must be a whole number of at least 1000 sats.": "Der Betrag muss eine ganze Zahl von mindestens 1000 Sats sein.",
     "The balance is too low for this amount and the fee.": "Das Guthaben reicht für diesen Betrag und die Gebühr nicht aus.",
+    "The faucet is not available here.": "Der Faucet ist hier nicht verfügbar.",
     "The faucet limit is reached for now.": "Das Faucet-Limit ist vorerst erreicht.",
     "The faucet payment is queued.": "Die Faucet-Zahlung ist in der Warteschlange.",
     "The live regtest wallet failed. Nothing was sent.": "Die Live-Regtest-Wallet ist fehlgeschlagen. Es wurde nichts gesendet.",

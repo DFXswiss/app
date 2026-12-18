@@ -39,15 +39,47 @@ export const WAYSTONE_LIVE_TITLE = 'Live regtest wallet';
 /** The label of the section: an experiment, and its coins have no value. */
 export const WAYSTONE_LIVE_LABEL = 'EXPERIMENTAL – no value';
 
-/** Where the faucet is not offered (the shared mode of DEV on the public experimental Waystone network). */
+// wallet-api names an explorer on this machine (http://127.0.0.1:<port>/) in the isolated mode, or, in the shared mode
+// of DEV, the explorer of the public experimental Waystone network (exactly https://waystone.info/); the page links
+// nothing else (waystoneExplorer).
+const EXPLORER_URL = /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/;
+const WAYSTONE_EXPLORER_URL = 'https://waystone.info/';
+
+/** In the shared mode (DEV on the public experimental Waystone network) there is no faucet. */
 export const WAYSTONE_LIVE_OPERATOR_COINS = 'Test coins on the shared Waystone network come only from the operator.';
 
-// The faucet is offered only where wallet-api's account answer says so explicitly (`faucet.available` true,
-// DFXswiss/wallet-api#211); a missing or any other value means no faucet (fail closed). The installed types of
-// @dfx.swiss/core do not name the field yet, so it is read from the answer as it is.
+/** Where the account answer names no mode this page knows: no faucet either. */
+export const WAYSTONE_LIVE_NO_FAUCET = 'The faucet is not available here.';
+
+/**
+ * The mode of the live path as wallet-api's account answer names it (`mode`, DFXswiss/wallet-api#211): `isolated`, the
+ * regtest node of this environment with its faucet; `shared`, the public experimental Waystone network of DEV without a
+ * faucet. Any other or a missing value is no mode. The installed types of @dfx.swiss/core do not name the field yet, so
+ * it is read from the answer as it is.
+ */
+export type WaystoneLiveMode = 'isolated' | 'shared';
+
+export function waystoneLiveMode(account: WaystoneLiveAccount | undefined): WaystoneLiveMode | undefined {
+  const mode: unknown = (account as { mode?: unknown } | undefined)?.mode;
+  return mode === 'isolated' || mode === 'shared' ? mode : undefined;
+}
+
+/** The faucet is offered only in the isolated mode (fail closed: shared, unknown or missing mode means no faucet). */
 export function waystoneFaucetAvailable(account: WaystoneLiveAccount | undefined): boolean {
-  const faucet: unknown = account?.faucet;
-  return typeof faucet === 'object' && faucet !== null && (faucet as { available?: unknown }).available === true;
+  return waystoneLiveMode(account) === 'isolated';
+}
+
+/**
+ * The explorer the page links, by mode: in the shared mode only exactly https://waystone.info/, in the isolated mode only
+ * http://127.0.0.1:<port>/; without a known mode none.
+ */
+export function waystoneExplorer(account: WaystoneLiveAccount | undefined): string | undefined {
+  const url = account?.explorerUrl;
+  if (!url) return undefined;
+  const mode = waystoneLiveMode(account);
+  if (mode === 'shared') return url === WAYSTONE_EXPLORER_URL ? url : undefined;
+  if (mode === 'isolated') return EXPLORER_URL.test(url) ? url : undefined;
+  return undefined;
 }
 
 /** How often the account is read while the page is visible. */
@@ -55,11 +87,6 @@ export const WAYSTONE_LIVE_POLL_MS = 5_000;
 
 /** The smallest amount the package sends (contract v2). */
 export const WAYSTONE_LIVE_MIN_SATS = 1_000;
-
-// wallet-api names an explorer on this machine (http://127.0.0.1:<port>/), or, in the shared mode of DEV, the explorer
-// of the public experimental Waystone network (exactly https://waystone.info/); the page links nothing else.
-const EXPLORER_URL = /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/;
-const WAYSTONE_EXPLORER_URL = 'https://waystone.info/';
 
 // A regtest P2MR address as the form checks it before the package decodes it: the prefix bcrt1z and bech32 characters.
 const DESTINATION = /^bcrt1z[02-9ac-hj-np-z]{8,}$/;
@@ -390,12 +417,10 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
     await refresh(wallet);
   }
 
-  const explorer =
-    account?.explorerUrl && (EXPLORER_URL.test(account.explorerUrl) || account.explorerUrl === WAYSTONE_EXPLORER_URL)
-      ? account.explorerUrl
-      : undefined;
+  const explorer = waystoneExplorer(account);
   const disabled = busy || !address || stopped;
   const faucetAvailable = waystoneFaucetAvailable(account);
+  const shared = waystoneLiveMode(account) === 'shared';
 
   return (
     <section
@@ -502,7 +527,7 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
             </p>
           )}
           <h3 className={label}>{t('Faucet')}</h3>
-          {/* No faucet button at all unless the account answer offers the faucet (fail closed). */}
+          {/* No faucet button at all unless the account answer names the isolated mode (fail closed). */}
           {faucetAvailable && account ? (
             <>
               <button
@@ -526,8 +551,11 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
             </>
           ) : (
             account && (
-              <p data-testid="waystone-live-faucet-operator" className="mt-2 text-sm leading-[1.43]">
-                {t(WAYSTONE_LIVE_OPERATOR_COINS)}
+              <p
+                data-testid={shared ? 'waystone-live-faucet-operator' : 'waystone-live-faucet-none'}
+                className="mt-2 text-sm leading-[1.43]"
+              >
+                {t(shared ? WAYSTONE_LIVE_OPERATOR_COINS : WAYSTONE_LIVE_NO_FAUCET)}
               </p>
             )
           )}
