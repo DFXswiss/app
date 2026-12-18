@@ -2425,6 +2425,7 @@
     "Your YubiKey is added": "Dein YubiKey ist hinzugefügt",
     "The new YubiKey is a key of your account now and counts at once. You are signed in with it.": "Der neue YubiKey ist jetzt ein Schlüssel deines Kontos und gilt sofort. Du bist damit angemeldet.",
     "The new YubiKey is a key of your account now and counts at once. Sign in with it on the staff sign-in.": "Der neue YubiKey ist jetzt ein Schlüssel deines Kontos und gilt sofort. Melde dich damit in der Mitarbeiter-Anmeldung an.",
+    "The new YubiKey is a key of your account now. Sign in with it on the staff sign-in.": "Der neue YubiKey ist jetzt ein Schlüssel deines Kontos. Melde dich damit in der Mitarbeiter-Anmeldung an.",
     "If you lost your old YubiKey, ask a DFX administrator to revoke it. Adding a new one does not revoke the old one.": "Wenn du deinen alten YubiKey verloren hast, bitte einen DFX-Administrator, ihn zu sperren. Das Hinzufügen eines neuen sperrt den alten nicht.",
     "Continue": "Weiter",
     "Neither the DFX YubiKey app nor this browser can add your YubiKey. Start the DFX YubiKey app, or use a current version of Chrome, Edge, Firefox or Safari. This page checks again by itself.": "Weder die DFX-YubiKey-App noch dieser Browser kann deinen YubiKey hinzufügen. Starte die DFX-YubiKey-App oder verwende eine aktuelle Version von Chrome, Edge, Firefox oder Safari. Diese Seite prüft von selbst erneut.",

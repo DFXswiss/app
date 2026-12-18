@@ -2425,6 +2425,7 @@
     "Your YubiKey is added": "La tua YubiKey è stata aggiunta",
     "The new YubiKey is a key of your account now and counts at once. You are signed in with it.": "La nuova YubiKey ora è una chiave del tuo account e vale subito. Hai effettuato l'accesso con essa.",
     "The new YubiKey is a key of your account now and counts at once. Sign in with it on the staff sign-in.": "La nuova YubiKey ora è una chiave del tuo account e vale subito. Accedi con essa nell'accesso del personale.",
+    "The new YubiKey is a key of your account now. Sign in with it on the staff sign-in.": "La nuova YubiKey ora è una chiave del tuo account. Accedi con essa nell'accesso del personale.",
     "If you lost your old YubiKey, ask a DFX administrator to revoke it. Adding a new one does not revoke the old one.": "Se hai perso la tua vecchia YubiKey, chiedi a un amministratore DFX di revocarla. Aggiungerne una nuova non revoca quella vecchia.",
     "Continue": "Continua",
     "Neither the DFX YubiKey app nor this browser can add your YubiKey. Start the DFX YubiKey app, or use a current version of Chrome, Edge, Firefox or Safari. This page checks again by itself.": "Né l'app DFX YubiKey né questo browser possono aggiungere la tua YubiKey. Avvia l'app DFX YubiKey, oppure usa una versione recente di Chrome, Edge, Firefox o Safari. Questa pagina controlla di nuovo da sola.",

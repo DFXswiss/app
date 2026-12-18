@@ -815,18 +815,24 @@ describe('HardwareKeyAddScreen', () => {
       expect(mockNavigate).toHaveBeenCalledWith('/hardware-key');
     });
 
-    it('with the helper: a status without an answer says nothing about an approval', async () => {
+    it('with the helper: a status without an answer says neither that the key counts at once nor that it waits', async () => {
       mockApi.getStatus.mockRejectedValue(apiError(500));
       renderPage();
 
       await click('Add this YubiKey');
       expect(await heading('Your YubiKey is added')).toBeInTheDocument();
       expect(
-        screen.getByText(
+        screen.getByText('The new YubiKey is a key of your account now. Sign in with it on the staff sign-in.'),
+      ).toBeVisible();
+      expect(
+        screen.queryByText(
           'The new YubiKey is a key of your account now and counts at once. Sign in with it on the staff sign-in.',
         ),
-      ).toBeVisible();
+      ).not.toBeInTheDocument();
       expect(screen.queryByText(WAITS)).not.toBeInTheDocument();
+
+      await click('Continue');
+      expect(mockNavigate).toHaveBeenCalledWith('/hardware-key');
     });
 
     it('ignores the status answer that arrives after the page went away', async () => {

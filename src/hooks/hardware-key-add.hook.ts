@@ -61,6 +61,9 @@ interface AddState {
   // 'added' while the API's approval switch is on: the new YubiKey counts only after an admin approved it (the app has
   // no switch of its own; the WebAuthn registration answers HardwareKeyApprovalPending, the status approvalRequired)
   approvalPending?: boolean;
+  // 'added' through the helper while the status read after the registration got no answer: the page cannot tell whether
+  // the new YubiKey counts at once or waits for an admin, so it says neither
+  approvalUnknown?: boolean;
 }
 
 export interface HardwareKeyAdd extends AddState {
@@ -248,15 +251,15 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
         }),
       );
       // the key is stored: whether it waits for an approval says the API's switch in the status. Without an answer the
-      // page says nothing about an approval; the staff sign-in shows the wait itself
-      const approvalPending = await guard(apiRef.current.getStatus()).then(
-        (status) => status.approvalRequired === true,
+      // page says neither that it counts at once nor that it waits; the staff sign-in shows the wait itself
+      const approval = await guard(apiRef.current.getStatus()).then(
+        (status) => ({ approvalPending: status.approvalRequired === true }),
         (e) => {
           if (e === STALE) throw e;
-          return false;
+          return { approvalUnknown: true };
         },
       );
-      setState({ step: 'added', mode: 'helper', approvalPending });
+      setState({ step: 'added', mode: 'helper', ...approval });
     } catch (e) {
       // an outdated helper cannot register its YubiKey: the browser adds it with one touch, after a new click (the
       // touch needs the gesture of the person); every other refusal keeps its own screen

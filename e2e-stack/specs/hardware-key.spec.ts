@@ -61,14 +61,18 @@
  * every API process above (env/api.env, LOC_HARDWARE_KEY_ADMIN_APPROVAL=off), so the cases above register keys and sign
  * in with them at once; every planted key carries an approval as part of its starting state
  * (fixtures/hardware-key-proof.ts). describe 'approval by an admin' covers the switch: an admin approves the waiting key
- * of another account on the admin page and is refused for a key of the own account; against api-approval, the one
+ * of another account on the admin page and is refused for a key of the own account; the admin page names a key another
+ * admin approved meanwhile (HardwareKeyStatusConflict), shows its general text for a refusal without its own text, and
+ * approves a waiting browser (WebAuthn) key after the confirmation of its registration; against api-approval, the one
  * process with the switch on (fixtures/hardware-key-approval.ts), a key without approval waits on the helper path and
  * signs in once another admin approved it, a YubiKey added in the browser is stored without a token, waits and signs in
  * with a touch after the approval, the first YubiKey added through the helper waits without a login, /hardware-key/add
  * says that the new YubiKey waits (through the helper, and in the browser, which answers without a token), and with
  * mixed keys the path in use decides: a waiting helper key next to an approved WebAuthn key waits instead of the
  * wrong-key screen, and a new browser credential next to an approved helper key waits and is not offered for a second
- * registration; with the switch off, a key without approval signs in at once. No case skips. See
+ * registration; without the helper, an account whose only key is revoked is offered the registration at once (no
+ * connection problem) and its new YubiKey waits; with the switch off, a key without approval signs in at once. No case
+ * skips. See
  * docs/test-architecture.md.
  */
 
@@ -1933,6 +1937,146 @@ test.describe('Staff hardware-key login', () => {
       );
       expect((await approvalOf(keyId))?.approvedAt).toBeNull();
       await expect(row.getByText('Waiting for approval')).toBeVisible();
+    });
+
+    test('the admin page says so when another admin approved the waiting key meanwhile', async ({ page }) => {
+      const { account } = await loginStaff(9412);
+      const waiting = createFakeHardwareKey();
+      const keyId = await plantHardwareKey(account, waiting, 'Active', false);
+      const admin = await staffWithKey(page, 9413);
+
+      await gotoWithSession(page, '/admin/hardware-keys', admin.jwt);
+      await provenByHelper(page);
+      const row = activeRow(page, waiting.fingerprint);
+      await expect(row.getByText('Waiting for approval')).toBeVisible({ timeout: 15000 });
+
+      // another admin approves the key while the page still lists it as waiting
+      await approveAsOtherAdmin(keyId);
+      const approvedBy = (await approvalOf(keyId))?.approvedBy;
+      expect(approvedBy).not.toBe(admin.account);
+
+      const refusal = page.waitForResponse(
+        (r) => new URL(r.url()).pathname.endsWith(`/hardwareKey/${keyId}/approve`) && r.request().method() === 'PUT',
+      );
+      await row.getByRole('button', { name: 'Approve' }).click();
+      await page
+        .getByRole('dialog', { name: 'Approve this YubiKey?' })
+        .getByRole('button', { name: 'Approve' })
+        .click();
+
+      const answer = await refusal;
+      expect(answer.status()).toBe(409);
+      expect(((await answer.json()) as { code?: string }).code).toBe('HardwareKeyStatusConflict');
+      await expect(page.getByRole('alert')).toHaveText(
+        'The YubiKey is no longer in a state for this change, for example another administrator approved or revoked it meanwhile. The lists show the current state.',
+      );
+      // the approval of the other admin stays, and the reloaded list shows it
+      expect((await approvalOf(keyId))?.approvedBy).toBe(approvedBy);
+      await expect(row.getByText('Approved', { exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(row.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+    });
+
+    test('the admin page shows the general text for a refusal without its own text, and the lists stay usable', async ({
+      page,
+    }) => {
+      const { account } = await loginStaff(9416);
+      const waiting = createFakeHardwareKey();
+      const keyId = await plantHardwareKey(account, waiting, 'Active', false);
+      const admin = await staffWithKey(page, 9417);
+
+      await gotoWithSession(page, '/admin/hardware-keys', admin.jwt);
+      await provenByHelper(page);
+      const row = activeRow(page, waiting.fingerprint);
+      await expect(row.getByText('Waiting for approval')).toBeVisible({ timeout: 15000 });
+
+      // the key is gone meanwhile (the page still lists it): the API refuses the approval with no code the page names
+      await queryRows('DELETE FROM hardware_key_event WHERE "hardwareKeyId" = $1', [keyId]);
+      await queryRows('DELETE FROM hardware_key WHERE id = $1', [keyId]);
+
+      const refusal = page.waitForResponse(
+        (r) => new URL(r.url()).pathname.endsWith(`/hardwareKey/${keyId}/approve`) && r.request().method() === 'PUT',
+      );
+      await row.getByRole('button', { name: 'Approve' }).click();
+      await page
+        .getByRole('dialog', { name: 'Approve this YubiKey?' })
+        .getByRole('button', { name: 'Approve' })
+        .click();
+
+      const answer = await refusal;
+      expect(answer.ok()).toBe(false);
+      const { code } = (await answer.json().catch(() => ({}))) as { code?: string };
+      expect(['HardwareKeySelfApproval', 'HardwareKeyProofRequired', 'HardwareKeyStatusConflict']).not.toContain(code);
+      await expect(page.getByRole('alert')).toHaveText(
+        'The change could not be saved. The lists show the current state; please try again.',
+      );
+      // the reloaded lists no longer show the key, and the admin's own key stays listed
+      await expect(row).toHaveCount(0, { timeout: 15000 });
+      await expect(page.getByRole('heading', { name: 'Active keys' })).toBeVisible();
+      await expect(page.getByText('The hardware keys could not be loaded.')).toHaveCount(0);
+    });
+
+    test('the admin page approves a waiting browser (WebAuthn) key after the confirmation of its registration', async ({
+      page,
+    }) => {
+      const { account } = await loginStaff(9414);
+      const credential = new FakeYubiKey();
+      const keyId = await plantWebAuthnKey(account, credential, false);
+      const admin = await staffWithKey(page, 9415);
+
+      await gotoWithSession(page, '/admin/hardware-keys', admin.jwt);
+      await provenByHelper(page);
+      const row = activeRow(page, credential.fingerprint);
+      await expect(row.getByText('Waiting for approval')).toBeVisible({ timeout: 15000 });
+      await expect(row.getByText('Browser (WebAuthn)')).toBeVisible();
+      await row.getByRole('button', { name: 'Approve' }).click();
+
+      // a browser key has no code that ssh-keygen shows: the dialog asks for the confirmation of the registration itself
+      const dialog = page.getByRole('dialog', { name: 'Approve this YubiKey?' });
+      await expect(dialog).toContainText('registered this YubiKey in their browser on');
+      await expect(dialog).not.toContainText('ssh-keygen');
+      await dialog.getByRole('button', { name: 'Approve' }).click();
+
+      await expect.poll(async () => (await approvalOf(keyId))?.approvedBy).toBe(admin.account);
+      expect(await keyStatus(keyId)).toBe('Active');
+      await expect(row.getByText('Approved', { exact: true })).toBeVisible();
+      await expect(row.getByText(`by #${admin.account}`)).toBeVisible();
+      await expect(page.getByRole('alert')).toHaveCount(0);
+    });
+
+    test('with the switch on and without the helper, an account whose only key is revoked is offered the registration', async ({
+      page,
+    }) => {
+      const staff = await loginStaff(9418);
+      const revokedId = await plantHardwareKey(staff.account, createFakeHardwareKey(), 'Revoked');
+      await serveFakeHelper(page, { key: createFakeHardwareKey(), mode: 'down' });
+      const webAuthn = await serveFakeWebAuthn(page, new FakeYubiKey());
+      await useApprovalApi(page);
+      await ensurePasskeyPage();
+      // no key counts: the status names the registration, and no path
+      expect(await approvalStatus(staff.jwt)).toEqual(
+        expect.objectContaining({ approvalRequired: true, nextStep: 'Register', paths: [] }),
+      );
+      const loginOptions: string[] = [];
+      page.on('request', (r) => {
+        // the login options of the WebAuthn path (createWebAuthnLoginOptions)
+        if (new URL(r.url()).pathname.endsWith('/auth/hardwareKey/webAuthn/challenge')) loginOptions.push(r.url());
+      });
+
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+
+      // the registration at once, never the connection problem the refused login options of the revoked key would show
+      await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('heading', { name: 'Connection problem' })).toHaveCount(0);
+      expect(loginOptions).toEqual([]);
+
+      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+      // stored without a token: the new YubiKey waits for an admin; the revoked one stays revoked
+      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 15000 });
+      const stored = await webAuthnKeyOf(staff.account, webAuthn.key);
+      if (!stored) throw new Error('the registration stored no key');
+      expect((await approvalOf(stored.id))?.approvedAt).toBeNull();
+      expect(await keyStatus(revokedId)).toBe('Revoked');
+      expect(await accountLoginCount(staff.account)).toBe(0);
     });
 
     test('with the switch on, a key without approval waits on the helper path and signs in once another admin approved it', async ({

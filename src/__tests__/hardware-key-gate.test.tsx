@@ -2341,6 +2341,38 @@ describe('HardwareKeyGate', () => {
         expect(mockSetToken).not.toHaveBeenCalled();
       });
 
+      // No key that counts at all (nextStep Register): the API refuses the login options with the state of the newest
+      // key, not with HardwareKeyNotRegistered, so the gate does not ask them and offers the registration at once.
+      it.each(['HardwareKeyRevoked', 'HardwareKeyRejected', 'HardwareKeyPending'])(
+        'browser: an account whose newest key is refused with %s and that has no key that counts registers',
+        async (code) => {
+          jest.useFakeTimers();
+          withoutHelper();
+          mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
+          mockApi.createWebAuthnLoginOptions.mockRejectedValue(apiError(403, code));
+          renderGate();
+
+          expect(await heading('Add your YubiKey')).toBeInTheDocument();
+          expect(screen.getByRole('button', { name: 'Add this YubiKey' })).toBeInTheDocument();
+          expect(mockApi.createWebAuthnLoginOptions).not.toHaveBeenCalled();
+
+          // the registration screen waits for the click: no re-check turns it into a connection problem
+          await poll(2);
+          expect(screen.getByRole('heading', { name: 'Add your YubiKey' })).toBeInTheDocument();
+          expect(screen.queryByRole('heading', { name: 'Connection problem' })).not.toBeInTheDocument();
+        },
+      );
+
+      it('browser: without the switch, an account without a key that counts registers as well', async () => {
+        withoutHelper();
+        mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: false });
+        mockApi.createWebAuthnLoginOptions.mockRejectedValue(apiError(403, 'HardwareKeyRevoked'));
+        renderGate();
+
+        expect(await heading('Add your YubiKey')).toBeInTheDocument();
+        expect(mockApi.createWebAuthnLoginOptions).not.toHaveBeenCalled();
+      });
+
       it('browser: login options that go through lead to the touch', async () => {
         withoutHelper();
         mockApi.getStatus.mockResolvedValue(pivApproved);
