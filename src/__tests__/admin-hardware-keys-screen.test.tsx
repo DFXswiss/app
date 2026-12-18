@@ -376,13 +376,15 @@ describe('AdminHardwareKeysScreen', () => {
       expect(bare.getAllByText('-').length).toBeGreaterThanOrEqual(2);
 
       const waiting = rowOf(active, 'SHA256:active');
-      expect(waiting.getByText('Waiting for approval')).toBeInTheDocument();
+      expect(waiting.getByText('Not approved yet')).toBeInTheDocument();
+      // the cell does not use the words of the list of Pending keys
+      expect(waiting.queryByText('Waiting for approval')).not.toBeInTheDocument();
       expect(waiting.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
       expect(waiting.getByRole('button', { name: 'Revoke' })).toBeInTheDocument();
 
       // an API that sends no approval: no state and no action
       const old = rowOf(active, 'SHA256:old');
-      expect(old.queryByText('Waiting for approval')).not.toBeInTheDocument();
+      expect(old.queryByText('Not approved yet')).not.toBeInTheDocument();
       expect(old.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
       // the pending list has no approval column
       expect(

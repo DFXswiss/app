@@ -2343,6 +2343,7 @@
     "Plug in your YubiKey": "Branchez votre YubiKey",
     "Plug your YubiKey into this computer. The sign-in continues by itself.": "Branchez votre YubiKey sur cet ordinateur. La connexion se poursuit d'elle-même.",
     "Waiting for approval": "En attente d'approbation",
+    "Not approved yet": "Pas encore approuvée",
     "This is not your registered YubiKey": "Ce n'est pas votre YubiKey enregistrée",
     "The YubiKey plugged in is not the one registered for your account. Plug in your registered YubiKey. The sign-in continues by itself.": "La YubiKey branchée n'est pas celle enregistrée pour votre compte. Branchez votre YubiKey enregistrée. La connexion se poursuit d'elle-même.",
     "Please sign in again": "Veuillez vous reconnecter",

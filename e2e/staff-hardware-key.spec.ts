@@ -41,6 +41,7 @@ interface Scenario {
   // status names the wait from then on
   registerWaitsForApproval?: boolean;
   approveCode?: string; // code of a refused approval
+  statusRead?: number; // HTTP status of a refused status read (GET auth/hardwareKey/status)
 }
 
 function jwt(claims: Record<string, unknown>): string {
@@ -155,6 +156,10 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
     const method = request.method();
 
     if (method === 'GET' && path === '/v1/auth/hardwareKey/status') {
+      if (scenario.statusRead) {
+        const body = { statusCode: scenario.statusRead, message: 'synthetic' };
+        return fulfillJson(route, body, scenario.statusRead);
+      }
       return fulfillJson(route, {
         required: true,
         keyState,
@@ -789,6 +794,21 @@ test.describe('Page for a further YubiKey', () => {
     await expect(page.getByText('Er wartet auf die Freigabe durch einen Admin', { exact: false })).toBeVisible();
     await shot(page, 'hardware-key-add-23-added-approval-pending.png');
   });
+
+  // the status read after the registration through the DFX YubiKey app gets no answer: the page cannot tell whether the
+  // new YubiKey counts at once or waits for an admin, and says only that it is added
+  test('24 added through the DFX YubiKey app, the status gets no answer', async ({ page }) => {
+    await addAndExpect(page, { statusRead: 500 }, 'Dein YubiKey ist hinzugefügt');
+    await expect(
+      page.getByText(
+        'Der neue YubiKey ist jetzt ein Schlüssel deines Kontos. Melde dich damit in der Mitarbeiter-Anmeldung an.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByText('gilt sofort', { exact: false })).toHaveCount(0);
+    await expect(page.getByText('Er wartet auf die Freigabe durch einen Admin', { exact: false })).toHaveCount(0);
+    await shot(page, 'hardware-key-add-24-added-status-unknown.png');
+  });
 });
 
 test.describe('Admin page of the staff YubiKeys', () => {
@@ -884,7 +904,7 @@ test.describe('Admin page of the staff YubiKeys', () => {
 
   test('10 an active key waits for the approval of an admin', async ({ page }) => {
     await openAdmin(page, WITH_WAITING);
-    await expect(page.getByRole('cell', { name: 'Warten auf Freigabe' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Noch nicht freigegeben' })).toBeVisible();
     await expect(page.getByText('von #4001')).toBeVisible();
     await shot(page, 'hardware-keys-admin-10-approval-waiting.png');
   });

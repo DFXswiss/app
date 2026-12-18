@@ -97,6 +97,8 @@ export interface HardwareKey {
   serial?: number;
   created: string;
   lastUsed?: string;
+  // whether an admin of another account approved the key; an API without the approval does not send it
+  approved?: boolean;
 }
 
 // One key as the admin list shows it. Person, serial and firmware come from the account and the attestation.
@@ -131,6 +133,7 @@ export interface HardwareKeyWebAuthnRegistrationResult {
 // means an expired session or a refused proof; the gate shows its own screen for it instead of a silent logout.
 export function useHardwareKeyAuth(): {
   getStatus: () => Promise<HardwareKeyStatus>;
+  getOwnKeys: () => Promise<HardwareKey[]>;
   createLoginChallenge: () => Promise<HardwareKeyChallenge>;
   verifyLogin: (challenge: string, signature: string) => Promise<{ accessToken: string }>;
   createEnrollmentChallenge: () => Promise<HardwareKeyChallenge>;
@@ -148,6 +151,8 @@ export function useHardwareKeyAuth(): {
     () => ({
       getStatus: () =>
         call<HardwareKeyStatus>({ url: 'auth/hardwareKey/status', method: 'GET', skipAuthHandling: true }),
+      // the keys of the account itself (every state), each with its approval
+      getOwnKeys: () => call<HardwareKey[]>({ url: 'auth/hardwareKey', method: 'GET', skipAuthHandling: true }),
       createLoginChallenge: () =>
         call<HardwareKeyChallenge>({ url: 'auth/hardwareKey/challenge', method: 'POST', skipAuthHandling: true }),
       verifyLogin: (challenge: string, signature: string) =>

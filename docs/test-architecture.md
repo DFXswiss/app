@@ -2771,7 +2771,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   - the first YubiKey added through the helper: registered (enrollment signature only), the login challenge refused
     with `HardwareKeyApprovalPending`, the wait, no login row;
   - `/hardware-key/add` through the helper: "added", with the text that the new YubiKey waits for an admin, stored
-    without approval; the staff sign-in after it waits for that key; in the browser: 201 without a token, the same text,
+    without approval; the staff sign-in after it waits for that key after one signed sign-in, and its re-check reads
+    the keys of the account (`GET auth/hardwareKey`) and signs nothing more; in the browser: 201 without a token, the same text,
     the session stays the pending one;
   - mixed keys: a waiting helper key next to an approved WebAuthn key (status `paths: ['WebAuthn']`) waits instead of the
     wrong-key screen, without a signature; a new browser credential next to an approved helper key is registered once,

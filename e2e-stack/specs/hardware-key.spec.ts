@@ -1897,7 +1897,7 @@ test.describe('Staff hardware-key login', () => {
       await gotoWithSession(page, '/admin/hardware-keys', admin.jwt);
       await provenByHelper(page);
       const row = activeRow(page, waiting.fingerprint);
-      await expect(row.getByText('Waiting for approval')).toBeVisible({ timeout: 15000 });
+      await expect(row.getByText('Not approved yet')).toBeVisible({ timeout: 15000 });
       await row.getByRole('button', { name: 'Approve' }).click();
       const dialog = page.getByRole('dialog', { name: 'Approve this YubiKey?' });
       await expect(dialog).toContainText(waiting.fingerprint);
@@ -1935,7 +1935,7 @@ test.describe('Staff hardware-key login', () => {
         'You cannot approve a YubiKey of your own account. Another administrator has to approve it.',
       );
       expect((await approvalOf(keyId))?.approvedAt).toBeNull();
-      await expect(row.getByText('Waiting for approval')).toBeVisible();
+      await expect(row.getByText('Not approved yet')).toBeVisible();
     });
 
     test('the admin page says so when another admin approved the waiting key meanwhile', async ({ page }) => {
@@ -1947,7 +1947,7 @@ test.describe('Staff hardware-key login', () => {
       await gotoWithSession(page, '/admin/hardware-keys', admin.jwt);
       await provenByHelper(page);
       const row = activeRow(page, waiting.fingerprint);
-      await expect(row.getByText('Waiting for approval')).toBeVisible({ timeout: 15000 });
+      await expect(row.getByText('Not approved yet')).toBeVisible({ timeout: 15000 });
 
       // another admin approves the key while the page still lists it as waiting
       await approveAsOtherAdmin(keyId);
@@ -1986,7 +1986,7 @@ test.describe('Staff hardware-key login', () => {
       await gotoWithSession(page, '/admin/hardware-keys', admin.jwt);
       await provenByHelper(page);
       const row = activeRow(page, waiting.fingerprint);
-      await expect(row.getByText('Waiting for approval')).toBeVisible({ timeout: 15000 });
+      await expect(row.getByText('Not approved yet')).toBeVisible({ timeout: 15000 });
 
       // the key is gone meanwhile (the page still lists it): the API refuses the approval with no code the page names.
       // Only hardware_key_event and hardware_key_login reference hardware_key; the planted key never signed in, so it has
@@ -2028,7 +2028,7 @@ test.describe('Staff hardware-key login', () => {
       await gotoWithSession(page, '/admin/hardware-keys', admin.jwt);
       await provenByHelper(page);
       const row = activeRow(page, credential.fingerprint);
-      await expect(row.getByText('Waiting for approval')).toBeVisible({ timeout: 15000 });
+      await expect(row.getByText('Not approved yet')).toBeVisible({ timeout: 15000 });
       await expect(row.getByText('Browser (WebAuthn)')).toBeVisible();
       await row.getByRole('button', { name: 'Approve' }).click();
 
@@ -2209,6 +2209,18 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 15000 });
       expect(await loginCount(stored.id)).toBe(0);
       expect(tokenClaims((await authToken(page)) as string).hardwareKeyUser).toBe(account);
+      // one signed sign-in, refused as waiting; the page looks again by itself (every 15 seconds) through the keys of the
+      // account and signs nothing more while the new YubiKey is not approved
+      await expect.poll(() => signed).toEqual(['enrollment@api.dfx.swiss', 'login@api.dfx.swiss']);
+      const ownKeysRead = page.waitForResponse(
+        (r) => new URL(r.url()).pathname.endsWith('/auth/hardwareKey') && r.request().method() === 'GET',
+        { timeout: 20000 },
+      );
+      expect((await ownKeysRead).ok()).toBe(true);
+      await page.waitForTimeout(2000);
+      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible();
+      expect(signed).toEqual(['enrollment@api.dfx.swiss', 'login@api.dfx.swiss']);
+      expect(await loginCount(stored.id)).toBe(0);
     });
 
     test('with the switch on, /hardware-key/add in the browser stores the YubiKey without a token and says it waits', async ({

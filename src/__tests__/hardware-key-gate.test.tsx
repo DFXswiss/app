@@ -61,6 +61,7 @@ jest.mock('src/contexts/settings.context', () => ({
 
 const mockApi = {
   getStatus: jest.fn(),
+  getOwnKeys: jest.fn(),
   createLoginChallenge: jest.fn(),
   verifyLogin: jest.fn(),
   createEnrollmentChallenge: jest.fn(),
@@ -205,6 +206,7 @@ beforeEach(() => {
   mockIsInitialized = true;
   mockWebAuthn.supported = true;
   mockApi.getStatus.mockResolvedValue(status());
+  mockApi.getOwnKeys.mockResolvedValue([]);
   mockApi.createLoginChallenge.mockResolvedValue({
     challenge: 'c1',
     message: 'sign me',
@@ -2189,6 +2191,99 @@ describe('HardwareKeyGate', () => {
       await click('Check again');
       expect(await tool()).toBeInTheDocument();
       expect(mockApi.verifyLogin).toHaveBeenCalledTimes(2);
+    });
+
+    // An approved PIV key of the account counts (status Login), the helper holds a further PIV key that waits: the
+    // re-checks of the waiting screen do not sign with that YubiKey again until the API reports it approved.
+    describe('re-checks of the wait after a signed sign-in of a waiting helper YubiKey', () => {
+      const ownKey = (approved: boolean) => ({ id: 5, status: 'Active', path: 'Piv', fingerprint: FINGERPRINT, approved });
+
+      async function signedOnceAndWaiting(): Promise<void> {
+        jest.useFakeTimers();
+        mockApi.getStatus.mockResolvedValue(approved);
+        mockApi.verifyLogin.mockRejectedValue(approvalPending());
+        mockApi.getOwnKeys.mockResolvedValue([ownKey(false)]);
+        renderGate();
+
+        expect(await heading(WAITS)).toBeInTheDocument();
+        expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(1);
+        expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+      }
+
+      it('asks only for the keys of the account while the YubiKey is not approved, and signs once it is', async () => {
+        await signedOnceAndWaiting();
+        const steps: string[] = [];
+        const observer = new MutationObserver(() => {
+          const section = document.querySelector('section[data-testid^="hardware-key-gate-"]');
+          if (section) steps.push(section.getAttribute('data-testid') as string);
+        });
+        observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+
+        for (let look = 1; look <= 3; look++) {
+          await poll();
+          await waitFor(() => expect(mockApi.getOwnKeys).toHaveBeenCalledTimes(look));
+        }
+        observer.disconnect();
+        expect(screen.getByRole('heading', { name: WAITS })).toBeInTheDocument();
+        expect(mockApi.createLoginChallenge).toHaveBeenCalledTimes(1);
+        expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(1);
+        expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+        // the screen never flips to the sign-in in between
+        expect(steps).not.toContain('hardware-key-gate-working');
+
+        // approved meanwhile: the next look signs in, once
+        mockApi.getOwnKeys.mockResolvedValue([ownKey(true)]);
+        mockApi.verifyLogin.mockReset();
+        mockApi.verifyLogin.mockResolvedValue({ accessToken: provenToken() });
+        await poll();
+        expect(await tool()).toBeInTheDocument();
+        expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2);
+        expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+      });
+
+      it('signs at once when the helper names another YubiKey', async () => {
+        await signedOnceAndWaiting();
+        const looks = mockApi.getOwnKeys.mock.calls.length;
+        mockHelper.getHelperStatus.mockResolvedValue(helperWith(OTHER_FINGERPRINT));
+        mockApi.verifyLogin.mockReset();
+        mockApi.verifyLogin.mockResolvedValue({ accessToken: provenToken() });
+
+        await poll();
+        expect(await tool()).toBeInTheDocument();
+        expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2);
+        expect(mockApi.getOwnKeys).toHaveBeenCalledTimes(looks);
+      });
+
+      it('signs again when the keys of the account do not list the YubiKey as waiting', async () => {
+        await signedOnceAndWaiting();
+        mockApi.getOwnKeys.mockResolvedValue([{ ...ownKey(false), fingerprint: OTHER_FINGERPRINT }]);
+
+        await poll();
+        await waitFor(() => expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2));
+        expect(await heading(WAITS)).toBeInTheDocument();
+      });
+
+      it('a helper that names no fingerprint is asked to sign on every re-check, without the keys of the account', async () => {
+        jest.useFakeTimers();
+        mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true });
+        mockApi.getStatus.mockResolvedValue(approved);
+        mockApi.verifyLogin.mockRejectedValue(approvalPending());
+        renderGate();
+        expect(await heading(WAITS)).toBeInTheDocument();
+
+        await poll();
+        await waitFor(() => expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2));
+        expect(mockApi.getOwnKeys).not.toHaveBeenCalled();
+      });
+
+      it('"Check again" signs again at once, also for the waiting YubiKey', async () => {
+        await signedOnceAndWaiting();
+
+        await click('Check again');
+        await waitFor(() => expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2));
+        expect(mockApi.getOwnKeys).not.toHaveBeenCalled();
+        expect(await heading(WAITS)).toBeInTheDocument();
+      });
     });
 
     it('the first YubiKey added through the helper waits for the approval instead of a failure', async () => {

@@ -199,6 +199,7 @@ type HardwareKeyApi = ReturnType<typeof useHardwareKeyAuth>;
 function forwardTo(ref: { readonly current: HardwareKeyApi }): HardwareKeyApi {
   return {
     getStatus: () => ref.current.getStatus(),
+    getOwnKeys: () => ref.current.getOwnKeys(),
     createLoginChallenge: () => ref.current.createLoginChallenge(),
     verifyLogin: (challenge, signature) => ref.current.verifyLogin(challenge, signature),
     createEnrollmentChallenge: () => ref.current.createEnrollmentChallenge(),
@@ -299,6 +300,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   modeRef.current = state.mode;
   // the fingerprint of the helper's YubiKey that the API refused: a re-check signs again only for another one
   const refusedFingerprint = useRef<string | undefined>(undefined);
+  // the fingerprint of the helper's YubiKey whose signed sign-in the API refused as waiting for the approval of an admin:
+  // a re-check of the waiting screen signs again only for another YubiKey or once the API reports that key approved
+  const waitingFingerprint = useRef<string | undefined>(undefined);
   // the API (HardwareKeyWebAuthnUnavailable) or the browser (NotSupportedError) refused WebAuthn: until the helper
   // answers or the session changes, the gate stays on the unsupported screen instead of offering the touch again
   const webAuthnUnavailable = useRef(false);
@@ -494,6 +498,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         } catch (e) {
           const code = codeOf(e);
           if (retry === 0 && code === HardwareKeyErrorCode.CHALLENGE_INVALID) continue;
+          // the signed YubiKey waits for an admin: the waiting screen follows (fail), and its re-checks do not sign
+          // with this YubiKey again until it is approved
+          if (code === HardwareKeyErrorCode.APPROVAL_PENDING) waitingFingerprint.current = helper.fingerprint;
           if (code === HardwareKeyErrorCode.PENDING && !added) {
             added = true;
             try {
@@ -604,6 +611,17 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           (!helper.fingerprint || helper.fingerprint === refusedFingerprint.current)
         )
           return;
+        // a re-check of the waiting screen for the YubiKey whose signed sign-in waits for an admin: no new challenge
+        // and no signature while the API lists that key of the account as not approved yet
+        if (
+          quiet &&
+          stepRef.current === 'approval-pending' &&
+          helper.fingerprint &&
+          helper.fingerprint === waitingFingerprint.current
+        ) {
+          const keys = await guard(api.getOwnKeys());
+          if (keys.some((key) => key.fingerprint === helper.fingerprint && key.approved === false)) return;
+        }
 
         try {
           if (nextStep === HardwareKeyNextStep.REGISTER) {

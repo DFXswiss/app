@@ -81,7 +81,8 @@ function ApprovalCell({ staffKey }: { staffKey: StaffHardwareKey }): JSX.Element
       </>
     );
   }
-  if (staffKey.approved === false) return <div className="text-dfxRed-100">{t('Waiting for approval')}</div>;
+  // not the words of the list of Pending keys ("Waiting for approval"): an active key without approval is another state
+  if (staffKey.approved === false) return <div className="text-dfxRed-100">{t('Not approved yet')}</div>;
   return <>-</>;
 }
 
