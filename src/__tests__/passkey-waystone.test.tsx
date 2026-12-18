@@ -826,6 +826,43 @@ describe('Send', () => {
     expect(again.send).toHaveBeenCalledTimes(1);
   });
 
+  it('registers the wallet of a quiet reopen on Try again when its first registration failed', async () => {
+    mockGate.mockResolvedValue(undefined);
+    wallet.send = jest.fn(async () => {
+      await confirm(PAYMENT);
+      return refused('waystone-shared-confirmation-refused');
+    });
+    const sheet = await toAmount();
+    const again = makeWallet();
+    again.address.mockResolvedValueOnce(refused('waystone-request-failed'));
+    mockOpen.mockImplementation((options: { confirm: WaystoneConfirm }) => {
+      confirm = options.confirm;
+      return { kind: 'open', wallet: again };
+    });
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    await flush();
+    expect(again.address).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    // The section, still showing the earlier state, offers Try again for the refused registration.
+    expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-request-failed']);
+    fireEvent.click(screen.getByTestId('waystone-retry'));
+    await flush();
+    // Not only a read: the new wallet registers, then reads, and the next payment goes through it.
+    expect(again.address).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('waystone-error')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const next = screen.getByRole('dialog', { name: 'Send on Waystone' });
+    const field = within(next).getByLabelText('Waystone address');
+    (field as HTMLInputElement).value = DEST;
+    fireEvent.keyDown(field, { key: 'Enter' });
+    amount(next, '2000');
+    await flush();
+    expect(again.send).toHaveBeenCalledTimes(1);
+  });
+
   it('opens a later wallet as usual after the quiet reopen', async () => {
     mockGate.mockResolvedValue(undefined);
     wallet.send = jest.fn(async () => {

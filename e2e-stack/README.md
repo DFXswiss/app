@@ -358,7 +358,8 @@ Because it reaches a public service, it belongs to no default run and to no CI j
   `E2E_WAYSTONE_*` variable and every `PLAYWRIGHT_*` variable is dropped, except `PLAYWRIGHT_BROWSERS_PATH`, which only
   says where the installed browsers are. It removes that directory, and only it, when Playwright ends, fails, does not
   start or is interrupted. Playwright runs in its own process group: an interrupt of the terminal reaches only the
-  script, which passes SIGINT, SIGTERM and SIGHUP on to Playwright once, waits for it to end and then cleans up. Only a
+  script, which passes SIGINT, SIGTERM and SIGHUP on to that whole group (npx, Playwright and its workers) once, waits
+  for it to end and then cleans up; a Playwright that ends by a signal counts as failed (exit code 1). Only a
   SIGKILL of the script can leave its directory (mode 0700) behind. The config accepts the opt-in only for such a
   directory (`specs/fixtures/waystone-dev-run.ts`: directly below the temporary directory, no link, its marker holding
   the run's token) and writes Playwright's output into its subdirectory, so no caller-supplied path is ever cleared.

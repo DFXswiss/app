@@ -23,6 +23,8 @@ export const RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 1
 let loaded: unknown;
 let answered = false;
 let loading: Promise<void> | undefined;
+// The refresh under way (refreshWalletFeatures): a second call hands it out instead of reading again.
+let refreshing: Promise<void> | undefined;
 let failures = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
@@ -93,8 +95,13 @@ export function loadWalletFeatures(): Promise<void> {
  * screen; until it is in, and after a failure, the loaded config stays. A load under way is not started twice.
  */
 export function refreshWalletFeatures(): Promise<void> {
-  if (answered) loading = undefined;
-  return loadWalletFeatures();
+  if (!refreshing) {
+    if (answered) loading = undefined;
+    refreshing = loadWalletFeatures().finally(() => {
+      refreshing = undefined;
+    });
+  }
+  return refreshing;
 }
 
 export function subscribeWalletFeatures(listener: () => void): () => void {
@@ -124,6 +131,7 @@ export function resetWalletFeatures(): void {
   loaded = undefined;
   answered = false;
   loading = undefined;
+  refreshing = undefined;
   failures = 0;
   clearRetry();
   publish();

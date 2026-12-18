@@ -90,18 +90,27 @@ describe('the loaded wallet features', () => {
     const listener = jest.fn();
     const unsubscribe = subscribeWalletFeatures(listener);
     const refreshing = refreshWalletFeatures();
-    // A refresh under way is not started twice, and the loaded config stays until its answer.
-    void refreshWalletFeatures();
+    // A refresh under way is not started twice: the second call hands out the same one.
+    const again = refreshWalletFeatures();
+    expect(again).toBe(refreshing);
+    // Once the request went out (the client loads lazily), there is exactly one more, and the loaded config stays.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(mockWalletConfig).toHaveBeenCalledTimes(2);
     expect(loadedWalletConfig()).toBe(first);
     answer(second);
-    await refreshing;
+    await Promise.all([refreshing, again]);
+    expect(mockWalletConfig).toHaveBeenCalledTimes(2);
     expect(loadedWalletConfig()).toBe(second);
     expect(listener).toHaveBeenCalled();
+    // After it ended, a new refresh reads again.
+    mockWalletConfig.mockResolvedValueOnce(first);
+    await refreshWalletFeatures();
+    expect(mockWalletConfig).toHaveBeenCalledTimes(3);
+    expect(loadedWalletConfig()).toBe(first);
 
     mockWalletConfig.mockRejectedValueOnce(new Error('offline'));
     await refreshWalletFeatures();
-    expect(loadedWalletConfig()).toBe(second);
+    expect(loadedWalletConfig()).toBe(first);
     unsubscribe();
   });
 

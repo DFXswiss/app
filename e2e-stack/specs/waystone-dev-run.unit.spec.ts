@@ -137,9 +137,16 @@ const STUB = `#!/bin/sh
   echo "extra=\${E2E_WAYSTONE_EXTRA:-unset}"
 } > "$STUB_RECORD"
 if [ "$STUB_MODE" = "wait" ]; then
-  trap 'echo "signal=TERM" >> "$STUB_RECORD"; exit 143' TERM
+  # Another member of the process group, as Playwright's workers are: it records whether the signal reached it too.
+  ( trap 'echo "group=TERM" >> "$STUB_RECORD"; exit 0' TERM; while :; do sleep 0.05; done ) &
+  trap 'echo "signal=TERM" >> "$STUB_RECORD"; wait; exit 143' TERM
   echo "ready=yes" >> "$STUB_RECORD"
   while :; do sleep 0.05; done
+fi
+if [ "$STUB_MODE" = "die" ]; then
+  # Ends by a signal it does not handle: no exit code.
+  kill -TERM $$
+  sleep 5
 fi
 exit "\${STUB_EXIT:-0}"
 `;
@@ -280,13 +287,41 @@ test.describe('the entry script of the acceptance', () => {
     expect(leftRunDirs()).toEqual([]);
   });
 
-  test('passes a SIGTERM on to Playwright, waits for it and removes its run directory', async () => {
+  test("passes a SIGTERM on to Playwright's whole process group, waits for it and removes its run directory", async () => {
     const run = await runScript({
       env: { STUB_MODE: 'wait' },
       onReady: (pid) => process.kill(pid, 'SIGTERM'),
     });
     expect(run.record.signal).toBe('TERM');
+    expect(run.record.group).toBe('TERM');
     expect(run.code).toBe(143);
+    expect(existsSync(run.record.run_dir)).toBe(false);
+    expect(leftRunDirs()).toEqual([]);
+  });
+
+  test('takes a second signal while or after Playwright ended without an error', async () => {
+    const run = await runScript({
+      env: { STUB_MODE: 'wait' },
+      onReady: (pid) => {
+        process.kill(pid, 'SIGTERM');
+        setTimeout(() => {
+          try {
+            process.kill(pid, 'SIGTERM');
+          } catch {
+            // The script ended already.
+          }
+        }, 30);
+      },
+    });
+    expect(run.code).toBe(143);
+    expect(run.stderr).toBe('');
+    expect(leftRunDirs()).toEqual([]);
+  });
+
+  test('counts a Playwright that ended by a signal it did not handle as failed, and removes its run directory', async () => {
+    const run = await runScript({ env: { STUB_MODE: 'die' } });
+    expect(run.code).toBe(1);
+    expect(run.record.run_dir).toBeTruthy();
     expect(existsSync(run.record.run_dir)).toBe(false);
     expect(leftRunDirs()).toEqual([]);
   });

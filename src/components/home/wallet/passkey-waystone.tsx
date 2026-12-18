@@ -748,6 +748,9 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
   // wallet opens anew with it, in place (`reopenQuietly`: the state shown so far stays until the new wallet answers).
   const [configRead, setConfigRead] = useState(0);
   const reopenQuietly = useRef(false);
+  // The wallet whose start ended ready. A quiet reopen keeps the phase `ready` for a new wallet that has not registered
+  // yet: Try again decides by this wallet, not by the phase.
+  const readyWallet = useRef<WaystoneWallet | undefined>(undefined);
   // The wallet of the current session; an answer for another one is dropped.
   const live = useRef<WaystoneWallet | undefined>(undefined);
   const reading = useRef<WaystoneWallet | undefined>(undefined);
@@ -821,6 +824,7 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
     setAddress(registered.value);
     const account = await read(target);
     if (!account || account === 'legacy' || live.current !== target) return;
+    readyWallet.current = target;
     setPhase({ step: 'ready' });
     // The Receive and Send pages of this session offer Waystone from now on.
     setWaystoneReady(token);
@@ -900,13 +904,14 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
   }, [wallet, phase.step, visible]);
 
   // Try again shows only with a refusal or the network down, which only an opened wallet answers: the wallet is set
-  // together with the phase that leaves `hidden` and stays set until the effect ends. Until Waystone is ready it runs the
-  // whole start again (read, registration, read: the registration of the same address changes nothing at wallet-api),
-  // so a failed read after the registration also ends in ready; once ready it only reads.
+  // together with the phase that leaves `hidden` and stays set until the effect ends. Until this wallet's start ended
+  // ready it runs the whole start again (read, registration, read: the registration of the same address changes nothing
+  // at wallet-api), so a failed read after the registration, and a failed start of a wallet a quiet reopen opened, also
+  // end in ready; once this wallet is ready it only reads.
   const retry = () => {
     const target = wallet as WaystoneWallet;
     setNotice(undefined);
-    void (phase.step === 'ready' ? read(target) : start(target));
+    void (readyWallet.current === target ? read(target) : start(target));
   };
 
   return {

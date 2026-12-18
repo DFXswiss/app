@@ -12,9 +12,10 @@
 // directory that this script made for this run (specs/fixtures/waystone-dev-run.ts: its marker holds the token), and
 // puts Playwright's output into a subdirectory of it, so Playwright clears nothing else.
 //
-// Signals: Playwright runs in a process group of its own, so an interrupt of the terminal reaches only this script,
-// which passes SIGINT, SIGTERM and SIGHUP on to Playwright once, waits until it ended and then cleans up. Only a SIGKILL
-// of this script can leave its directory (mode 0700) behind in the temporary directory.
+// Signals: Playwright runs in a process group of its own (npx, Playwright and its workers), so an interrupt of the
+// terminal reaches only this script, which passes SIGINT, SIGTERM and SIGHUP on to that whole group once, waits until
+// npx ended and then cleans up. Only a SIGKILL of this script can leave its directory (mode 0700) behind in the
+// temporary directory.
 //
 // Tested without a stack, with a stand-in for npx, in specs/waystone-dev-run.unit.spec.ts.
 import { spawn } from 'node:child_process';
@@ -48,9 +49,15 @@ Object.assign(env, {
   PLAYWRIGHT_NO_COPY_PROMPT: '1',
 });
 
+// The signal goes to the whole process group the detached child leads (npx, Playwright and its workers), not to npx
+// alone. Before the child exists, after the group ended or when it never started, there is no group: nothing to do.
 let child;
 const forward = (signal) => {
-  if (child && child.exitCode === null && child.signalCode === null) child.kill(signal);
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    // No such group (any more).
+  }
 };
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => forward(signal));
 
@@ -67,7 +74,8 @@ try {
       console.error(`Playwright did not start: ${error.message}`);
       resolve(1);
     });
-    child.on('exit', (exitCode, signal) => resolve(exitCode ?? (signal ? 1 : 0)));
+    // Ended by a signal it did not handle (no exit code): a failure.
+    child.on('exit', (exitCode) => resolve(exitCode ?? 1));
   });
 } finally {
   rmSync(runDir, { recursive: true, force: true });
