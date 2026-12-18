@@ -7,7 +7,7 @@ A violation stays listed until its repair is merged.
 
 | What                                              | Figures                                                                             | Cause                                                                                                      | Repair                                       |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `GET /v1/sell/address-check`                      | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms | calls the screening provider inside the request (deadline 15 s)                                            | DFXswiss/backend#7043, DFXswiss/packages#373 |
+| `GET /v1/sell/address-check`                      | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms | calls the screening provider inside the request (deadline 15 s)                                            | a pull request of the DFX API, DFXswiss/packages#373 |
 | Page `/dashboard/financial/history` (staff)       | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                | the browser's work after its data is there; its requests take 2 to 9 ms                                    | DFXswiss/app#2207                            |
 | `GET /v1/transaction/detail`, waited for by `/tx` | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)             | over the 50 ms of a request a page waits for; reads every transaction of the account in one unpaged answer | none yet                                     |
 | Page `/account`                                   | median 63.1 to 66.8 ms, slowest 97.2 ms                                             | 3 ms under the bound at its slowest visit; waits for its requests one after another                        | none yet                                     |
@@ -21,8 +21,9 @@ an exemption for each, and until then each one is open ([100-ms-rule.md](100-ms-
 | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `PUT /v1/sell/paymentInfos/:id/confirm`, `PUT /v1/swap/paymentInfos/:id/confirm` (`confirmSell`, `confirmSwap`)                     | in their EIP-7702 branch they broadcast a transaction and wait for its confirmation inside the request | accept and return: answer once the transaction is broadcast, and the app follows its status with calls that each answer within 100 ms |
 | `GET /v1/paymentLink/payment/wait` (point of sale), `GET /v1/lnurlp/wait/:id` (payment link)                                        | wait on purpose until the payment resolves, at most 60 s                                               | the opening and the answer once the payment resolved within 100 ms; the wait itself not counted                                       |
+| `GET /v1/lnurlp/tx/:id` (payment link, a route the DFX API exempts from the segment `wait`) | waits for one confirmation of the payer's broadcast | accept and return: answer at once, and the app follows the status with calls that each answer within 100 ms |
 | The event stream of wallet-api (switch `walletLiveUpdates`)                                                                         | a live channel that stays open                                                                         | the opening and the preparation of every event within 100 ms; the time it stays open not counted                                      |
-| The file downloads (the transaction and IP-log PDFs of the compliance screens, invoice PDFs, the CoinTracking export of wallet-api) | a whole file in one answer, its size set by the file                                                   | files small enough to hold the bound, or a bound in bytes for the owner to decide                                                     |
+| The file downloads: the transaction, IP-log, onboarding and limit-request PDFs of the compliance screens, invoice PDFs, `GET /v1/balance/pdf`, `GET /v1/custody/pdf`, and wallet-api's CoinTracking export and PDF receipt (`GET /v1/wallet/history/:id/receipt`) | a whole file in one answer, its size set by the file                                                   | files small enough to hold the bound, or a bound in bytes for the owner to decide                                                     |
 
 ## How it was measured
 
@@ -36,7 +37,7 @@ include runs 1 and 2.
   visit. A visit lasts from the navigation to the first moment at which no API request the visit started is open and
   no loading spinner is shown, stable for 150 ms. "Landed on" names the page the app redirected to. This end point is
   narrower than the rule's (the frame in which the page's content is visible, at a volume like production's), so these
-  page figures are a lower bound; the timing test of the rule measures them again with the rule's end point.
+  page figures are a lower bound; the pages were not measured with the rule's own end point.
 - **API calls, backend:** the access line of the DFX API, which ends when the headers are written, so
   it is a lower bound of the rule's measure.
 - **API calls, browser:** the browser's Resource Timing duration of each request to `api.dfx.swiss` (here front-api on
@@ -144,6 +145,7 @@ first. Every call not listed stayed at or below 5.8 ms at the backend and 12.1 m
 | `GET /v1/mros`                         |        5 |               5.8 |            6.1 |               8.3 |           10.9 |
 | `GET /v1/balance/pdf/blockchains`      |       22 |               0.4 |            0.9 |              11.2 |           20.3 |
 | `GET /v2/user`                         |        4 |               3.9 |            6.0 |              13.1 |           17.9 |
+| `GET /v1/asset`                        |        7 |               1.6 |            2.4 |               6.8 |           15.3 |
 
 The browser does not name the method of a request, so a `PUT` or `POST` shares the browser's row of its path; "-"
 marks a call the browser's figures do not separate.

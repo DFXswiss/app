@@ -58,9 +58,9 @@ the owner fills; measuring something narrower than section 1 (only the handler, 
 percentile); dropping data or cutting an answer below what the visitor needs.
 
 This decision grants no exemption. Some calls the app makes cannot answer within 100 ms by their nature: a held
-request that waits on purpose for another actor (a route with the path segment `wait` in the DFX API, which the API's
-own rules require for such waits), a call that waits for a chain confirmation it started (the confirm routes of sell
-and swap), a live channel that stays open (the event stream of wallet-api) and a whole file in one answer (the file
+request that waits on purpose for another actor (in the DFX API a route with the path segment `wait`, and the routes
+its own rules exempt from that segment, such as `GET /v1/lnurlp/tx/:id`), a call that waits for a chain confirmation
+it started (the confirm routes of sell and swap), a live channel that stays open (the event stream of wallet-api) and a whole file in one answer (the file
 downloads). Only the owner decides an exemption for such a call. Until then each one is open and listed in
 [docs/100-ms-inventory.md](100-ms-inventory.md), section "Open calls", with a proposal: the opening and the answer
 within 100 ms and the wait itself not counted for a held request or a channel, accept and return for a call that
@@ -69,8 +69,9 @@ waits for work it started, and a bound in bytes for a file.
 ### 4. A violation is a product defect
 
 A call, a statement or a page over the bound is a product defect. It is repaired in a pull request of its own, with
-the figures before and after, measured as above. It is never explained with the noise of a test machine and never
-answered with a higher bound: the calls are made fast enough to stay far under 100 ms on the machines the CI runs on.
+the figures before and after, measured as above. It is never repaired behind a feature switch, and the repair never
+waits for another feature. It is never explained with the noise of a test machine and never answered with a higher
+bound: the calls are made fast enough to stay far under 100 ms on the machines the CI runs on.
 
 A pull request that adds or changes a page or a call shows that it holds the bound at a volume like production's (the
 rows of the tables it reads, as production has them); a measurement on an empty or small database is no proof.
