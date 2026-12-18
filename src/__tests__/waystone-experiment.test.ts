@@ -21,13 +21,14 @@ import {
   runWaystoneDemo,
   runWaystoneExperiment,
   WAYSTONE_DEMO_ERROR_CODES,
-  WAYSTONE_DEMO_KEY_TYPES,
+  WAYSTONE_DEMO_KNOWN_KEY_TYPES,
   WAYSTONE_ERROR_CODES,
   WAYSTONE_FEATURE,
   waystoneApiAvailable,
   waystoneAvailable,
   waystoneDemoAssumptions,
   waystoneDemoAvailable,
+  waystoneDemoKeyTypes,
   waystoneExperimentAvailable,
   waystoneRoute,
   type WaystoneApi,
@@ -70,6 +71,7 @@ beforeEach(() => {
   mockWallet.WaystoneRegtestExperiment = FakeExperiment;
   mockWallet.runWaystoneOfflineDemo = mockDemo;
   mockWallet.WAYSTONE_DEMO_ASSUMPTIONS = ASSUMPTIONS;
+  delete mockWallet.WAYSTONE_DEMO_KEY_TYPES;
   mockDemo.mockImplementation(({ keyType }: { keyType: string }) => ({ label: 'experimental-offline-demo', keyType }));
   mockEnv.page = 'loc';
   mockEnv.build = 'loc';
@@ -255,7 +257,7 @@ describe('experimental offline demo', () => {
     expect(waystoneDemoAssumptions()).toEqual([]);
   });
 
-  it.each(WAYSTONE_DEMO_KEY_TYPES)(
+  it.each(WAYSTONE_DEMO_KNOWN_KEY_TYPES)(
     "runs the package's demo for the key type %s on this page's environment",
     (keyType) => {
       expect(runWaystoneDemo(keyType)).toEqual({
@@ -268,8 +270,24 @@ describe('experimental offline demo', () => {
     },
   );
 
-  it('names both key types of the package', () => {
-    expect(WAYSTONE_DEMO_KEY_TYPES).toEqual(['secp521r1', 'secp256k1+secp521r1']);
+  it("offers the keys of the package's record WAYSTONE_DEMO_KEY_TYPES as the key types, in its order", () => {
+    mockWallet.WAYSTONE_DEMO_KEY_TYPES = {
+      'secp256k1+secp521r1': { publicKeyBytes: 100 },
+      secp521r1: { publicKeyBytes: 67 },
+    };
+    expect(waystoneDemoKeyTypes()).toEqual(['secp256k1+secp521r1', 'secp521r1']);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['empty', {}],
+    ['a list', ['secp521r1']],
+    ['no object', 'secp521r1'],
+    ['null', null],
+  ])('falls back to the two key types of the contract when the record is %s', (_case, value) => {
+    mockWallet.WAYSTONE_DEMO_KEY_TYPES = value;
+    expect(waystoneDemoKeyTypes()).toEqual(['secp521r1', 'secp256k1+secp521r1']);
+    expect(WAYSTONE_DEMO_KNOWN_KEY_TYPES).toEqual(['secp521r1', 'secp256k1+secp521r1']);
   });
 
   it.each(WAYSTONE_DEMO_ERROR_CODES)('answers the package error %s with its code', (code) => {

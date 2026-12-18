@@ -9,6 +9,7 @@ const mockApiAvailable = jest.fn();
 const mockDemoAvailable = jest.fn();
 const mockDemoAssumptions = jest.fn();
 const mockRunDemo = jest.fn();
+const mockDemoKeyTypes = jest.fn();
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -27,7 +28,7 @@ jest.mock('../util/waystone-experiment', () => ({
   waystoneExperimentAvailable: () => mockAvailable(),
   waystoneApiAvailable: (api: unknown) => mockApiAvailable(api),
   runWaystoneExperiment: (api: unknown) => mockRun(api),
-  WAYSTONE_DEMO_KEY_TYPES: ['secp521r1', 'secp256k1+secp521r1'],
+  waystoneDemoKeyTypes: () => mockDemoKeyTypes(),
   waystoneDemoAvailable: () => mockDemoAvailable(),
   waystoneDemoAssumptions: () => mockDemoAssumptions(),
   runWaystoneDemo: (keyType: string) => mockRunDemo(keyType),
@@ -139,6 +140,7 @@ beforeEach(() => {
   mockApiAvailable.mockReturnValue(true);
   mockDemoAvailable.mockReturnValue(true);
   mockDemoAssumptions.mockReturnValue(ASSUMPTIONS);
+  mockDemoKeyTypes.mockReturnValue(['secp521r1', 'secp256k1+secp521r1']);
   act(() => setOpenPasskey(PRF_SESSION));
 });
 
@@ -383,6 +385,29 @@ describe('PasskeyWaystonePage: experimental offline demo', () => {
     expect(within(result).getByText('Refused: flipped signature bit')).toHaveClass('text-dfxGreen-300');
     expect(within(result).getByText('Refused: other message')).toHaveClass('text-dfxGreen-300');
     expect(within(result).getByText('Nothing was broadcast.')).toBeInTheDocument();
+  });
+
+  it("offers the package's key types in its order, and one the page does not know yet by the package's name", () => {
+    mockDemoKeyTypes.mockReturnValue(['secp256k1+secp521r1', 'secp521r1', 'mldsa44']);
+    mockRunDemo.mockImplementation((type: string) => ({
+      kind: 'report',
+      report: { ...demoReport('secp521r1'), keyType: type },
+    }));
+    render(<PasskeyWaystonePage />);
+
+    const radios = within(demoSection()).getAllByRole('radio');
+    expect(radios.map((radio) => (radio as HTMLInputElement).value)).toEqual([
+      'secp256k1+secp521r1',
+      'secp521r1',
+      'mldsa44',
+    ]);
+    expect(radios[0]).toBeChecked();
+    fireEvent.click(within(demoSection()).getByRole('radio', { name: 'mldsa44' }));
+    runDemo();
+
+    expect(mockRunDemo).toHaveBeenCalledWith('mldsa44');
+    const result = within(demoSection()).getByRole('region', { name: 'Result of the demo' });
+    expect(within(result).getByText('mldsa44')).toBeInTheDocument();
   });
 
   it('marks a failed own check and an accepted negative in red, and shows the assumptions of the run', () => {

@@ -5,11 +5,11 @@ import { useNavigation } from '../../../hooks/navigation.hook';
 import {
   runWaystoneDemo,
   runWaystoneExperiment,
-  WAYSTONE_DEMO_KEY_TYPES,
   WAYSTONE_FEATURE,
   waystoneApiAvailable,
   waystoneDemoAssumptions,
   waystoneDemoAvailable,
+  waystoneDemoKeyTypes,
   waystoneExperimentAvailable,
   type WaystoneCheck,
   type WaystoneDemoErrorCode,
@@ -75,6 +75,7 @@ export const WAYSTONE_DEMO_KEY_TYPE_TEXT: Record<WaystoneDemoKeyType, string> = 
 export const WAYSTONE_DEMO_ERROR_TEXT: Record<WaystoneDemoErrorCode, string> = {
   'waystone-regtest-unavailable': 'This environment has no Bitcoin regtest network, so the demo cannot run here.',
   'waystone-demo-invalid-key-type': 'The demo does not know this key type. Nothing was run.',
+  'waystone-demo-failed': 'The demo could not sign or check its own example. Nothing was sent.',
   'unavailable-in-app': 'The offline demo is not available in this version of the app.',
   failed: 'The demo failed. Nothing was sent.',
 };
@@ -84,6 +85,13 @@ const button =
 const note = 'mt-4 rounded-[16px] bg-dfxGray-300 p-4 text-sm leading-[1.43]';
 
 type Translate = (key: string, params?: Record<string, string>) => string;
+
+// The label of a key type: translated for the two the contract names, the package's name for any other.
+function keyTypeLabel(keyType: string, t: Translate): string {
+  return Object.hasOwn(WAYSTONE_DEMO_KEY_TYPE_TEXT, keyType)
+    ? t(WAYSTONE_DEMO_KEY_TYPE_TEXT[keyType as WaystoneDemoKeyType])
+    : keyType;
+}
 
 type RunState = { step: 'idle' } | { step: 'running' } | { step: 'done'; outcome: WaystoneOutcome };
 
@@ -157,7 +165,8 @@ function Report({ report, t }: { report: WaystoneRegtestReport; t: (key: string)
 // The offline demo, set apart from the experiment above: its warning first, a key type, the run on this device and its
 // result. The assumptions are the package's own English sentences, technical facts of the demo, shown as they are.
 function DemoSection({ available, t }: { available: boolean; t: Translate }): JSX.Element {
-  const [keyType, setKeyType] = useState<WaystoneDemoKeyType>(WAYSTONE_DEMO_KEY_TYPES[0]);
+  const keyTypes = waystoneDemoKeyTypes();
+  const [keyType, setKeyType] = useState<string>(keyTypes[0]);
   const [outcome, setOutcome] = useState<WaystoneDemoOutcome>();
   const report = outcome?.kind === 'report' ? outcome.report : undefined;
   const assumptions = report ? report.assumptions : waystoneDemoAssumptions();
@@ -182,7 +191,7 @@ function DemoSection({ available, t }: { available: boolean; t: Translate }): JS
         <>
           <fieldset className="mt-4">
             <legend className="text-sm font-semibold leading-[1.43]">{t('Key type')}</legend>
-            {WAYSTONE_DEMO_KEY_TYPES.map((type) => (
+            {keyTypes.map((type) => (
               <label key={type} className="mt-2 flex min-h-11 items-center gap-3 text-base">
                 <input
                   type="radio"
@@ -191,7 +200,7 @@ function DemoSection({ available, t }: { available: boolean; t: Translate }): JS
                   checked={keyType === type}
                   onChange={() => setKeyType(type)}
                 />
-                {t(WAYSTONE_DEMO_KEY_TYPE_TEXT[type])}
+                {keyTypeLabel(type, t)}
               </label>
             ))}
           </fieldset>
@@ -213,7 +222,7 @@ function DemoSection({ available, t }: { available: boolean; t: Translate }): JS
               </h3>
               <dl>
                 <dt className={label}>{t('Key type')}</dt>
-                <dd className="mt-1 text-sm leading-[1.43]">{t(WAYSTONE_DEMO_KEY_TYPE_TEXT[report.keyType])}</dd>
+                <dd className="mt-1 text-sm leading-[1.43]">{keyTypeLabel(report.keyType, t)}</dd>
                 <dt className={label}>{t('Demo address (regtest)')}</dt>
                 <dd className={value}>{report.address}</dd>
                 <dt className={label}>{t('Public key size')}</dt>

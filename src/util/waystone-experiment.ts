@@ -22,6 +22,10 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 // without any request. It is no Waystone, agrees only with itself and claims no interoperability and no consensus. This
 // module reads it the same way, by name at run time.
 //
+// Dependency boundary: the app reads all of this only from @dfx.swiss/wallet. The P2MR, spend and signing logic lives in
+// @dfx.swiss/waystone, which the wallet package depends on and re-exports; the app never imports it and does not list it
+// in its package.json (it comes with the wallet version that contains it).
+//
 // The wallet files may import the names of this module (CONTRIBUTING.md, "Wallet client rule"). It calls no service
 // itself: the experiment gets only the two wallet-api calls of the session the screen hands over, the demo none.
 
@@ -158,11 +162,12 @@ export async function runWaystoneExperiment(api: unknown): Promise<WaystoneOutco
 
 const DEMO_EXPORT = 'runWaystoneOfflineDemo';
 const DEMO_ASSUMPTIONS_EXPORT = 'WAYSTONE_DEMO_ASSUMPTIONS';
+const DEMO_KEY_TYPES_EXPORT = 'WAYSTONE_DEMO_KEY_TYPES';
 
-/** The key types of the demo, as the package names them (`WAYSTONE_DEMO_KEY_TYPES`). */
-export const WAYSTONE_DEMO_KEY_TYPES = ['secp521r1', 'secp256k1+secp521r1'] as const;
+/** The key types of the demo the contract names; the page has a label for each. */
+export const WAYSTONE_DEMO_KNOWN_KEY_TYPES = ['secp521r1', 'secp256k1+secp521r1'] as const;
 
-export type WaystoneDemoKeyType = (typeof WAYSTONE_DEMO_KEY_TYPES)[number];
+export type WaystoneDemoKeyType = (typeof WAYSTONE_DEMO_KNOWN_KEY_TYPES)[number];
 
 /** One negative test of the demo: a changed input that its own check must refuse (`valid` false). */
 export interface WaystoneDemoNegative {
@@ -178,7 +183,7 @@ export interface WaystoneDemoReport {
   consensus: false;
   broadcast: false;
   network: 'regtest';
-  keyType: WaystoneDemoKeyType;
+  keyType: string;
   flag: number;
   leafVersion: number;
   publicKeyBytes: number;
@@ -193,7 +198,11 @@ export interface WaystoneDemoReport {
 }
 
 /** The error codes of the demo in the package. */
-export const WAYSTONE_DEMO_ERROR_CODES = ['waystone-regtest-unavailable', 'waystone-demo-invalid-key-type'] as const;
+export const WAYSTONE_DEMO_ERROR_CODES = [
+  'waystone-regtest-unavailable',
+  'waystone-demo-invalid-key-type',
+  'waystone-demo-failed',
+] as const;
 
 export type WaystoneDemoErrorCode = (typeof WAYSTONE_DEMO_ERROR_CODES)[number] | 'unavailable-in-app' | 'failed';
 
@@ -216,6 +225,17 @@ export function waystoneDemoAvailable(): boolean {
 export function waystoneDemoAssumptions(): readonly string[] {
   const value = namedExport(walletPackage, DEMO_ASSUMPTIONS_EXPORT);
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+/**
+ * The key types to choose from: the keys of the package's record `WAYSTONE_DEMO_KEY_TYPES`, in its order; the two the
+ * contract names where the package has no such record.
+ */
+export function waystoneDemoKeyTypes(): readonly string[] {
+  const value = namedExport(walletPackage, DEMO_KEY_TYPES_EXPORT);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return WAYSTONE_DEMO_KNOWN_KEY_TYPES;
+  const keys = Object.keys(value);
+  return keys.length > 0 ? keys : WAYSTONE_DEMO_KNOWN_KEY_TYPES;
 }
 
 /** Runs the offline demo once on this device: synthetic keys, no request, nothing sent. Never throws. */

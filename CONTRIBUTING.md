@@ -1804,7 +1804,9 @@ reads them by name at run time and answers "not available in this app version" w
 may import only the names of the adapter that the test's allowlist names; the adapter loads nothing but the wallet
 package, the page's environment, wallet-api's switches and the name of the build's environment, uses no network global,
 and hands the experiment only the two wallet-api calls of the session (the same test checks it). It goes away once the
-pins name a beta with DFXswiss/packages#376: the screen then imports the class, the demo and the calls by name.
+pins name a beta with DFXswiss/packages#376: the screen then imports the class, the demo and the calls by name. The app
+takes all of it from `@dfx.swiss/wallet` only: the P2MR logic lives in `@dfx.swiss/waystone`, which the wallet package
+depends on; the app never imports that package and does not list it in its `package.json`.
 
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its

@@ -1605,7 +1605,8 @@
     "The demo could not verify its own signature.": "La demo non ha potuto verificare la propria firma.",
     "Accepted, which is wrong: {{name}}": "Accettato, il che è sbagliato: {{name}}",
     "Refused: {{name}}": "Rifiutato: {{name}}",
-    "Assumptions of the demo (technical, in English)": "Ipotesi della demo (tecniche, in inglese)"
+    "Assumptions of the demo (technical, in English)": "Ipotesi della demo (tecniche, in inglese)",
+    "The demo could not sign or check its own example. Nothing was sent.": "La demo non ha potuto firmare o verificare il proprio esempio. Non è stato inviato nulla."
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'acquisto in questo wallet non è ancora disponibile.",

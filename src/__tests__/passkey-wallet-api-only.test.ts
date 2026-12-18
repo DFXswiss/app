@@ -184,7 +184,7 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // service itself (checked below); it goes away with the pin bump.
   'util/waystone-experiment': new Set([
     'WAYSTONE_FEATURE',
-    'WAYSTONE_DEMO_KEY_TYPES',
+    'waystoneDemoKeyTypes',
     'waystoneAvailable',
     'waystoneExperimentAvailable',
     'waystoneApiAvailable',
@@ -1136,6 +1136,29 @@ describe('wallet client rule: the adapter of the Waystone experiment', () => {
 
   it('accepts the wallet package as a whole', () => {
     expect(waystoneAdapterViolations('a.ts', "import * as walletPackage from '@dfx.swiss/wallet';")).toEqual([]);
+  });
+
+  // Dependency boundary (DFXswiss/packages#376): the P2MR logic lives in @dfx.swiss/waystone, which only
+  // @dfx.swiss/wallet uses; the app reads the experiment and the demo from the wallet package alone.
+  it('reports the Waystone package itself, which the app reaches only through @dfx.swiss/wallet', () => {
+    expect(waystoneAdapterViolations('a.ts', "import * as waystone from '@dfx.swiss/waystone';")).toEqual([
+      "a.ts:1: imports '@dfx.swiss/waystone', which the Waystone adapter may not load",
+    ]);
+  });
+
+  it('has no file of the app that loads @dfx.swiss/waystone, and no dependency on it', () => {
+    const srcDir = join(__dirname, '..');
+    const loaders = (readdirSync(srcDir, { recursive: true }) as string[])
+      .filter((name) => SOURCE_FILE.test(name) && !name.includes('__tests__'))
+      .filter((name) => /['"]@dfx\.swiss\/waystone(['"/])/.test(readFileSync(join(srcDir, name), 'utf8')));
+    expect(loaders).toEqual([]);
+    const manifest = JSON.parse(readFileSync(join(srcDir, '../package.json'), 'utf8')) as Record<string, unknown>;
+    const sections = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
+    for (const section of sections) {
+      expect(Object.keys((manifest[section] as Record<string, string> | undefined) ?? {})).not.toContain(
+        '@dfx.swiss/waystone',
+      );
+    }
   });
 });
 
