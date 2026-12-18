@@ -2955,7 +2955,7 @@
     {
       "id": "settings-waystone-entry",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "Settings with the Experiments group and its Waystone experiment entry (wallet-api switch waystoneRegtest on)"
     },
     {
@@ -3015,319 +3015,319 @@
     {
       "id": "waystone-limits",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone with the open wallet: the limits of the experiment and Run the experiment"
     },
     {
       "id": "waystone-closed",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone before the wallet is open: the limits and the way to open the wallet"
     },
     {
       "id": "waystone-running",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone while the experiment runs"
     },
     {
       "id": "waystone-report",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after a run: P2MR address, Merkle root, both checks, the tampered signature rejected by both and the parts not implemented"
     },
     {
       "id": "waystone-report-failed-checks",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after a run whose checks failed or accepted the tampered signature (red lines)"
     },
     {
       "id": "waystone-error-regtest-unavailable",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after the refusal waystone-regtest-unavailable"
     },
     {
       "id": "waystone-error-feature-disabled",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after the refusal waystone-feature-disabled"
     },
     {
       "id": "waystone-error-prepare-mismatch",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after the error waystone-prepare-mismatch"
     },
     {
       "id": "waystone-error-request-failed",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after the error waystone-request-failed"
     },
     {
       "id": "waystone-error-unavailable-in-app",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after a run this app version cannot start"
     },
     {
       "id": "waystone-error-failed",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after any other error of the run"
     },
     {
       "id": "waystone-unavailable",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone in an app version without the experiment or its wallet-api calls"
     },
     {
       "id": "waystone-switched-off",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone rendered while the loaded config reads the switch waystoneRegtest off: only the switched-off sentence"
     },
     {
       "id": "waystone-demo-idle",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone: the separate offline demo section with its warning, the key type choice, Run the offline demo and the assumptions block"
     },
     {
       "id": "waystone-demo-report-secp521r1",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after an offline demo run with secp521r1: address, sizes, own check and each negative refused"
     },
     {
       "id": "waystone-demo-report-hybrid",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after an offline demo run with secp256k1+secp521r1: address, sizes, own check and each negative refused"
     },
     {
       "id": "waystone-demo-report-failed",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after an offline demo run whose own check failed or which accepted a negative (red lines)"
     },
     {
       "id": "waystone-demo-error-regtest-unavailable",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after the demo error waystone-regtest-unavailable"
     },
     {
       "id": "waystone-demo-error-invalid-key-type",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after the demo error waystone-demo-invalid-key-type"
     },
     {
       "id": "waystone-demo-error-demo-failed",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after the demo error waystone-demo-failed"
     },
     {
       "id": "waystone-demo-error-feature-disabled",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after the demo refused for the loaded config (waystone-feature-disabled)"
     },
     {
       "id": "waystone-demo-error-unavailable-in-app",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after a demo run this app version cannot start"
     },
     {
       "id": "waystone-demo-error-failed",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone after any other error of the demo"
     },
     {
       "id": "waystone-demo-unavailable",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone in an app version with the experiment but without the offline demo"
     },
     {
       "id": "waystone-experiment-unavailable-demo-only",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes.",
       "description": "/wallet/waystone in an app version with the offline demo but without the experiment or its wallet-api calls"
     },
     {
       "id": "waystone-live-closed",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section before the wallet is open"
     },
     {
       "id": "waystone-live-unavailable",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section in an app version whose client or package lacks the live wallet"
     },
     {
       "id": "waystone-live-registering",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section while the test address is registered (copy, faucet and send disabled)"
     },
     {
       "id": "waystone-live-account",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section with address, copy, balance, coins, faucet payments and payments confirmed, rejected (reason) and queued with explorer links"
     },
     {
       "id": "waystone-live-account-no-explorer",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section whose account names no explorer of this machine: no links"
     },
     {
       "id": "waystone-live-faucet-queued",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after a faucet request: queued"
     },
     {
       "id": "waystone-live-faucet-exhausted",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section with no faucet payment left and the time of the next"
     },
     {
       "id": "waystone-live-node-unavailable",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section while the regtest node cannot be reached, with Try again"
     },
     {
       "id": "waystone-live-stopped",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section stopped by a refusal no retry changes (switch off, no regtest, wallet closed, address mismatch): keys wiped, faucet, send and key type disabled, the message kept"
     },
     {
       "id": "waystone-live-send-invalid-field",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section with a refused destination or amount: the field marked invalid and described by the message"
     },
     {
       "id": "waystone-live-address-error",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the address could not be registered, with Try again"
     },
     {
       "id": "waystone-live-send-queued",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after a payment was sent: queued, form cleared"
     },
     {
       "id": "waystone-live-error-waystone-feature-disabled",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal waystone-feature-disabled"
     },
     {
       "id": "waystone-live-error-waystone-regtest-unavailable",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal waystone-regtest-unavailable"
     },
     {
       "id": "waystone-live-error-waystone-faucet-limited",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal waystone-faucet-limited"
     },
     {
       "id": "waystone-live-error-waystone-live-address-mismatch",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal waystone-live-address-mismatch"
     },
     {
       "id": "waystone-live-error-waystone-live-no-address",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal waystone-live-no-address"
     },
     {
       "id": "waystone-live-error-waystone-live-destination-invalid",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal waystone-live-destination-invalid"
     },
     {
       "id": "waystone-live-error-waystone-live-amount-invalid",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal waystone-live-amount-invalid"
     },
     {
       "id": "waystone-live-error-waystone-live-insufficient-funds",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal waystone-live-insufficient-funds"
     },
     {
       "id": "waystone-live-error-waystone-live-utxo-locked",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal waystone-live-utxo-locked"
     },
     {
       "id": "waystone-live-error-waystone-live-prepare-expired",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal waystone-live-prepare-expired"
     },
     {
       "id": "waystone-live-error-waystone-live-prepare-used",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal waystone-live-prepare-used"
     },
     {
       "id": "waystone-live-error-waystone-live-submit-refused",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal waystone-live-submit-refused"
     },
     {
       "id": "waystone-live-error-waystone-live-prepare-mismatch",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal waystone-live-prepare-mismatch"
     },
     {
       "id": "waystone-live-error-waystone-live-disposed",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal waystone-live-disposed"
     },
     {
       "id": "waystone-live-error-waystone-request-failed",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal waystone-request-failed"
     },
     {
       "id": "waystone-live-error-failed",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "unreachable": "Shown only while wallet-api's switch waystoneRegtest is on, which is off in every environment and never on in production; otherwise /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The pinned @dfx.swiss/wallet 1.2.0-beta.1 has the experiment, the demo and the live wallet, but no visual spec takes this screen yet: the baseline comes with the spec of /wallet/waystone, whose report and send states need wallet-api answers that match what the package computes. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section after the refusal failed"
     }
   ]
