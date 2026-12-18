@@ -86,9 +86,11 @@ bash repos/dfxswiss/app/scripts/wallet-login-regression/run.sh
 ```
 
 The size matters: the app's dev server alone reaches about 5 GiB of resident memory while it compiles, next to
-Chromium. On a VM of 4 cores and 8 GiB (the size of a command without a declaration) the kernel's OOM killer ended
-the dev server in a run (`Out of memory: Killed process … (node-MainThread) … anon-rss:5452500kB`); on 8 cores and
-16 GiB the guest kept at least 10 GiB available through whole runs, with no OOM kill.
+Chromium. While this suite was written, a first work VM of 4 cores and 8 GiB was explicitly requested (`cpus` 4 of the
+command, no declaration in a script); it was neither the platform's default (one core without a size) nor what the
+script declares. On it the kernel's OOM killer ended the dev server (`Out of memory: Killed process … (node-MainThread)
+… anon-rss:5452500kB`, a global OOM). On the declared 8 cores and 16 GiB the guest kept at least 10 GiB available
+through whole runs, with no OOM kill (`oom_kill 0` in the cgroup's `memory.events`).
 
 ```sh
 npm ci
@@ -105,6 +107,18 @@ eval "$(scripts/wallet-login-regression/fetch-extensions.sh)"   # pinned builds,
 scripts/wallet-login-regression/run.sh extensions
 ```
 
+`fetch-extensions.sh` prints nothing on stdout but two `export` lines whose values are shell-quoted (`printf %q`), so the
+`eval` sets exactly those two variables whatever the target directory's path holds. Without `eval`, export the two
+directories by hand.
+
+What the extension cases do around the extensions, as measured with the pinned builds: they wait until each
+extension's background runs, and open the login page again until the extensions injected into it (a fresh Rabby
+injects only into pages opened after its first-run tab). Every host but this machine fails to resolve
+(`--host-resolver-rules`), also for the extensions' own requests. With Rabby and MetaMask together the page receives
+uncaught rejections (`[object Object]`); the error overlay of the dev server would lay itself over the page and take
+every click, so these cases hide that overlay (an element of `npm start` only) and keep each page error as an
+annotation of the case.
+
 An operator may point `WALLET_LOGIN_RABBY_EXTENSION` and `WALLET_LOGIN_METAMASK_EXTENSION` at other unpacked builds
 instead; the spec checks that each directory is the named extension and records its version in the report. Every case
 starts a fresh temporary profile and deletes it afterwards. No wallet is created or imported and no request is
@@ -115,9 +129,30 @@ Playwright version, else the newest Chromium in `$PLAYWRIGHT_BROWSERS_PATH` or `
 VM the preinstalled Chrome for Testing), else `chromium` or `google-chrome` on `PATH`. The extensions load in the new
 headless mode; `WALLET_LOGIN_HEADED=1` runs headed, under `xvfb-run` when there is no display.
 
-Exit codes of `run.sh`: `0` every selected case passed; `1` a control or an extension fact failed; `2` only strict
-cases failed (the known findings); `3` a prerequisite is missing (the message names it: Node.js, `npm ci`, the browser,
-a port in use, `xvfb-run`, the extension directories); `fetch-extensions.sh` exits `4` on a checksum mismatch.
+Exit codes of `run.sh`:
+
+- `0`: every selected case passed, the run had no error, and Playwright ended with `0`.
+- `2`: the known findings and nothing else. Every failed case is tagged `@strict #2225-F…`, failed (not timed out,
+  interrupted or skipped) and carries the diagnostic `#2225-F…:` of the id its own title names; the run had no other
+  error; and Playwright ended with `1`, its code for failed cases.
+- `1`: everything else, also when it looks like a finding: a failed control or extension fact; a skipped, timed out,
+  interrupted or flaky case; a strict case that failed with another message (for example `ERR_CONNECTION_REFUSED` after
+  the app's server went away) or with another finding's diagnostic; a global error of the run (a web server that did
+  not start); a missing, empty or unreadable report or one without cases; any other exit of Playwright.
+- `3`: a prerequisite is missing (the message names it: Node.js, `npm ci`, the browser, a port in use, `xvfb-run`, the
+  extension directories). `64`: wrong usage. `fetch-extensions.sh` exits `4` on a checksum mismatch.
+
+`scripts/wallet-login-regression/summary.mjs` decides the verdict from the report. Its tests feed it fake reports, one
+for each of these cases, and run in a second without a browser:
+
+```sh
+node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 \
+  --test-coverage-functions=100 --test-coverage-include='scripts/wallet-login-regression/summary.mjs' \
+  scripts/wallet-login-regression/summary.test.mjs
+```
+
+PR CI does not run them yet: its Node tests are listed one by one in `.github/workflows/pr.yml`, and a change of a
+workflow needs a person's review (CONTRIBUTING.md, "The gate"); adding this line there is a decision for a person.
 
 ## Artefacts
 

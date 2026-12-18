@@ -49,5 +49,7 @@ for pin in "${PINS[@]}"; do
   }
 done
 
-echo "export WALLET_LOGIN_RABBY_EXTENSION=$TARGET/rabby-0.94.20"
-echo "export WALLET_LOGIN_METAMASK_EXTENSION=$TARGET/metamask-13.61.0"
+# Shell-quoted (%q), so `eval "$(fetch-extensions.sh)"` sets exactly these two variables whatever the target path
+# holds (spaces, quotes, $, ;, newlines); the only output on stdout.
+printf 'export WALLET_LOGIN_RABBY_EXTENSION=%q\n' "$TARGET/rabby-0.94.20"
+printf 'export WALLET_LOGIN_METAMASK_EXTENSION=%q\n' "$TARGET/metamask-13.61.0"

@@ -13,9 +13,13 @@
 #   extensions  the real Rabby and MetaMask extensions (opt-in; see fetch-extensions.sh)
 #   check       only checks the prerequisites
 #
-# Exit codes: 0 every selected case passed; 1 a control or an extension fact failed (a regression or a fault of the
-# harness); 2 only strict cases failed (the known findings of #2225); 3 a prerequisite is missing; other codes come
-# from Playwright itself.
+# Exit codes (summary.mjs decides 0, 1 and 2):
+#   0   every selected case passed and the run had no error
+#   1   anything unexpected: a control or an extension fact failed, a case was skipped, timed out or interrupted, a
+#       strict case failed without its own #2225-F… diagnostic, the app's server failed, the report is missing or empty
+#   2   only @strict cases failed, each with the #2225-F… diagnostic its title names (the known findings of #2225)
+#   3   a prerequisite is missing
+#   64  wrong usage
 #
 # Environment (all optional):
 #   WALLET_LOGIN_CHROMIUM            Chromium or Chrome for Testing executable; else Playwright's own, else the newest
@@ -118,11 +122,16 @@ rm -f "$RESULTS/report.json"
 
 set +e
 "${RUNNER[@]}" npx playwright test -c playwright.wallet-login.config.ts "${PROJECTS[@]}"
-status=$?
+playwright=$?
+node scripts/wallet-login-regression/summary.mjs "$RESULTS/report.json"
+verdict=$?
 set -e
 
-if [ ! -f "$RESULTS/report.json" ]; then
-  echo "wallet-login-regression: Playwright wrote no report (exit $status)" >&2
-  exit "$status"
+# The summary alone decides 0 and 2, and only when Playwright's own exit agrees: 0 with 0, 2 with Playwright's 1 (its
+# code for failed cases). Any other combination - a crash, a signal, a missing report - is 1, never a known finding.
+if [ "$verdict" = 0 ] && [ "$playwright" = 0 ]; then exit 0; fi
+if [ "$verdict" = 2 ] && [ "$playwright" = 1 ]; then exit 2; fi
+if [ "$verdict" != 1 ]; then
+  echo "wallet-login-regression: Playwright ended with exit $playwright, the report says $verdict: counted as unexpected" >&2
 fi
-node scripts/wallet-login-regression/summary.mjs "$RESULTS/report.json"
+exit 1

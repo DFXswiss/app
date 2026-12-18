@@ -17,6 +17,9 @@ const port = Number(process.env.WALLET_LOGIN_PORT ?? 3101);
 const baseURL = `http://localhost:${port}`;
 const outputDir = process.env.WALLET_LOGIN_RESULTS ?? './e2e/wallet-login/test-results';
 
+// every host but this machine goes to a closed port
+const NO_OTHER_HOST = { server: 'http://127.0.0.1:9', bypass: 'localhost,127.0.0.1' };
+
 export default defineConfig({
   testDir: './e2e/wallet-login',
   outputDir: `${outputDir}/artifacts`,
@@ -32,7 +35,6 @@ export default defineConfig({
     baseURL,
     locale: 'en-US',
     launchOptions: { executablePath: process.env.WALLET_LOGIN_CHROMIUM || undefined },
-    proxy: { server: 'http://127.0.0.1:9', bypass: 'localhost,127.0.0.1' },
     // opt-in: writing the trace of a failed case did not finish on the arm64 work VM (Chrome for Testing 159) and held
     // the run; the screenshot and the error context of a failed case are always kept
     trace: process.env.WALLET_LOGIN_TRACE === '1' ? 'retain-on-failure' : 'off',
@@ -40,8 +42,10 @@ export default defineConfig({
     video: 'off',
   },
   projects: [
-    { name: 'controls', grepInvert: /@strict/, testIgnore: /real-extensions\.spec\.ts/ },
-    { name: 'strict', grep: /@strict/, testIgnore: /real-extensions\.spec\.ts/ },
+    { name: 'controls', grepInvert: /@strict/, testIgnore: /real-extensions\.spec\.ts/, use: { proxy: NO_OTHER_HOST } },
+    { name: 'strict', grep: /@strict/, testIgnore: /real-extensions\.spec\.ts/, use: { proxy: NO_OTHER_HOST } },
+    // no proxy here: the test runner hands it to every launch, and a persistent context with extensions then cannot reach
+    // localhost; those cases block every other host by resolver rules instead (real-extensions.spec.ts)
     { name: 'extensions', testMatch: /real-extensions\.spec\.ts/ },
   ],
   webServer: {
