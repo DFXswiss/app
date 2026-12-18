@@ -1384,5 +1384,196 @@ describe('errorText', () => {
     expect(text(K.UNKNOWN, P.AUTH)).toBeUndefined();
     expect(text(K.CANCELLED, P.AUTH)).toBeUndefined();
     expect(text(K.NO_WALLET, P.DISCOVERY)).toBeUndefined();
+    expect(text(K.UNAUTHORIZED, P.SIGNING)).toBe(UNAUTHORIZED_TEXT);
+  });
+});
+
+const UNAUTHORIZED_TEXT =
+  '{{wallet}} has not allowed DFX to use your account on {{network}}. Connect {{wallet}} again and confirm your account, then sign the message.';
+
+// #2225 follow-up, MetaMask 13.61 measured on DEV: a network the wallet adds for the site (wallet_addEthereumChain) is
+// granted without the site's account, so personal_sign on it fails at once with 4100 and no window. The simulated
+// wallet keeps MetaMask's permission per network: wallet_requestPermissions grants the confirmed account on every
+// network of the site.
+describe('a wallet that has not authorized the account on a network it just added', () => {
+  const MM_UNAUTHORIZED = {
+    code: 4100,
+    message: 'The requested account and/or method has not been authorized by the user.',
+  };
+  const NOTE = 'dfx.walletLogin.openSignatures';
+
+  function metaMask13({ confirms = [ADDRESS] as string[] | (() => never), keepsRefusing = false } = {}) {
+    const wallet = simulatedWallet('0x1');
+    let chain = '0x1';
+    const known = new Set(['0x1']);
+    // the accounts the site may use, per network (MetaMask's CAIP-25 scopes)
+    const permitted = new Map<string, string[]>([['0x1', [ADDRESS]]]);
+    let account = ADDRESS;
+
+    wallet.answer('eth_chainId', () => chain);
+    wallet.answer('eth_requestAccounts', () => [account]);
+    wallet.answer('wallet_switchEthereumChain', (params) => {
+      const target = (params as [{ chainId: string }])[0].chainId;
+      if (!known.has(target)) throw { code: 4902, message: `Unrecognized chain ID "${target}".` };
+      chain = target;
+      return null;
+    });
+    wallet.answer('wallet_addEthereumChain', (params) => {
+      const target = (params as [{ chainId: string }])[0].chainId;
+      known.add(target);
+      // granted automatically with the new network, but with no account
+      if (!permitted.has(target)) permitted.set(target, []);
+      chain = target;
+      return null;
+    });
+    wallet.answer('wallet_requestPermissions', () => {
+      if (typeof confirms === 'function') confirms();
+      account = (confirms as string[])[0];
+      if (!keepsRefusing) for (const network of permitted.keys()) permitted.set(network, [...(confirms as string[])]);
+      return [{ parentCapability: 'eth_accounts' }];
+    });
+    wallet.answer('personal_sign', (params) => {
+      const from = String((params as unknown[])[1]).toLowerCase();
+      if (!(permitted.get(chain) ?? []).some((a) => a.toLowerCase() === from)) throw MM_UNAUTHORIZED;
+      return '0xsignature';
+    });
+    return wallet;
+  }
+
+  const count = (wallet: Wallet, method: string) => wallet.methods().filter((m) => m === method).length;
+
+  async function refusedAfterAdd(wallet: Wallet): Promise<void> {
+    announce({ uuid: 'mm', name: 'MetaMask', rdns: 'io.metamask', provider: wallet });
+    renderScreen({ blockchain: 'Polygon' });
+    expect(
+      await screen.findByText(
+        'MetaMask has not allowed DFX to use your account on Polygon. Connect MetaMask again and confirm your account, then sign the message.',
+      ),
+    ).toBeInTheDocument();
+  }
+
+  it('explains the refusal instead of the raw wallet text, asks nothing on its own, then signs in once after Connect again', async () => {
+    const wallet = metaMask13();
+    await refusedAfterAdd(wallet);
+
+    expect(screen.queryByText(/has not been authorized/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Try again')).not.toBeInTheDocument();
+    expect(wallet.methods()).toEqual([
+      'eth_requestAccounts',
+      'eth_chainId',
+      'wallet_switchEthereumChain',
+      'wallet_addEthereumChain',
+      'eth_chainId',
+      'personal_sign',
+    ]);
+    // the refused request opened nothing in the wallet, so no open signature request is noted
+    expect(sessionStorage.getItem(NOTE)).toBeNull();
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    expect(metrics()).toEqual([expect.objectContaining({ outcome: 'unknown', phase: P.SIGNING, retry: 0 })]);
+
+    fireEvent.click(screen.getByText('Connect MetaMask again'));
+
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(count(wallet, 'wallet_requestPermissions')).toBe(1);
+    expect(count(wallet, 'personal_sign')).toBe(2);
+    // the wallet is on the added network already: it is neither added nor switched again
+    expect(count(wallet, 'wallet_addEthereumChain')).toBe(1);
+    expect(count(wallet, 'wallet_switchEthereumChain')).toBe(1);
+    expect(signed).toBe('0xsignature');
+    expect(mockLogin).toHaveBeenCalledTimes(2);
+    expect(mockLogin.mock.calls[1].slice(1, 3)).toEqual([ADDRESS, 'Polygon']);
+    expect(metrics().map((m) => [m.outcome, m.phase, m.retry])).toEqual([
+      ['unknown', P.SIGNING, 0],
+      ['success', P.SESSION, 1],
+    ]);
+  });
+
+  it('signs in with the account the visitor confirms in the wallet, and asks only that one to sign', async () => {
+    const wallet = metaMask13({ confirms: [OTHER] });
+    await refusedAfterAdd(wallet);
+
+    fireEvent.click(screen.getByText('Connect MetaMask again'));
+
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(mockLogin.mock.calls[1][1]).toBe(OTHER);
+    const signers = wallet.request.mock.calls
+      .filter(([args]) => args.method === 'personal_sign')
+      .map(([args]) => String(args.params[1]).toLowerCase());
+    expect(signers).toEqual([ADDRESS.toLowerCase(), OTHER.toLowerCase()]);
+  });
+
+  it('goes back without a signature when the visitor rejects the confirmation in the wallet', async () => {
+    const wallet = metaMask13({
+      confirms: () => {
+        throw { code: 4001, message: 'User rejected the request.' };
+      },
+    });
+    await refusedAfterAdd(wallet);
+
+    fireEvent.click(screen.getByText('Connect MetaMask again'));
+
+    await waitFor(() => expect(mockOnCancel).toHaveBeenCalledTimes(1));
+    expect(count(wallet, 'personal_sign')).toBe(1);
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    expect(metrics().map((m) => [m.outcome, m.phase, m.retry])).toEqual([
+      ['unknown', P.SIGNING, 0],
+      [K.REJECTED, P.PERMISSION, 1],
+    ]);
+  });
+
+  it('explains it again when the wallet still refuses after the confirmation, and never retries on its own', async () => {
+    const wallet = metaMask13({ keepsRefusing: true });
+    await refusedAfterAdd(wallet);
+
+    fireEvent.click(screen.getByText('Connect MetaMask again'));
+
+    await waitFor(() => expect(metrics()).toHaveLength(2));
+    expect(screen.getByText('Connect MetaMask again')).toBeInTheDocument();
+    expect(count(wallet, 'personal_sign')).toBe(2);
+    expect(count(wallet, 'wallet_requestPermissions')).toBe(1);
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    // Back and another wallet stay offered: the visitor is never held on the error
+    expect(screen.getByText('Back')).toBeInTheDocument();
+  });
+
+  it('stops the reconfirmed attempt when the network changes before the signature is answered', async () => {
+    const wallet = metaMask13();
+    await refusedAfterAdd(wallet);
+    const signature = deferred<string>();
+    wallet.answer('personal_sign', () => signature.promise);
+
+    fireEvent.click(screen.getByText('Connect MetaMask again'));
+    await waitFor(() => expect(count(wallet, 'personal_sign')).toBe(2));
+    act(() => wallet.emit('chainChanged', '0x1'));
+    signature.resolve('0xlate');
+
+    expect(await screen.findByText('The network in MetaMask is not Polygon. Please try again.')).toBeInTheDocument();
+    expect(mockOnLogin).not.toHaveBeenCalled();
+  });
+
+  it('asks again for the account the wallet shares with a wallet without wallet_requestPermissions', async () => {
+    const wallet = metaMask13();
+    wallet.answer('wallet_requestPermissions', () => {
+      throw { code: -32601, message: 'The method "wallet_requestPermissions" does not exist / is not available.' };
+    });
+    await refusedAfterAdd(wallet);
+
+    fireEvent.click(screen.getByText('Connect MetaMask again'));
+
+    // such a wallet keeps refusing: the same explanation comes back, after exactly one more request of each kind
+    await waitFor(() => expect(metrics()).toHaveLength(2));
+    expect(count(wallet, 'eth_requestAccounts')).toBe(2);
+    expect(count(wallet, 'personal_sign')).toBe(2);
+    expect(screen.getByText('Connect MetaMask again')).toBeInTheDocument();
+  });
+
+  it('has its texts in every catalog with the same placeholders', () => {
+    for (const catalog of [de, fr, itLang]) {
+      const home = (catalog as Record<string, Record<string, string>>)['screens/home'];
+      for (const key of [UNAUTHORIZED_TEXT, 'Connect {{wallet}} again']) {
+        expect(home[key]).toBeTruthy();
+        expect(new Set(home[key].match(/{{\w+}}/g))).toEqual(new Set(key.match(/{{\w+}}/g)));
+      }
+    }
   });
 });
