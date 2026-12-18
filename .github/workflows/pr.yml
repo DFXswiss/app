@@ -217,6 +217,11 @@ jobs:
       - name: Check the Jest test scope
         run: node --test scripts/checks/jest-scope.test.mjs
 
+      # The CI workflow table (docs/ci-workflows.md) names every workflow file once, when it starts automatically and
+      # its measured mean runtime; a changed trigger or job condition fails until reviewed (scripts/checks/ci-workflows.mjs).
+      - name: Check the CI workflow table
+        run: node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/ci-workflows.mjs' scripts/checks/ci-workflows.test.mjs
+
   # The four parts of Build and test run side by side. Their limit is a guard, not a target.
   # Measured on 4-vCPU GitHub-hosted runners (runs 48532946977 and 48525661446, both with the whole
   # Jest suite): Unit tests 4m31s (npm ci 1m34s, Jest 2m33s) and 4m29s, Build app 3m4s and 3m9s,

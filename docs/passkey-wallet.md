@@ -4,6 +4,11 @@
 
 Wähle in der Login-Karte von DFX **Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
 
+Mit dem Schalter `walletSourceLinks` (sein Wert je Umgebung steht in `src/config/features/`) zeigt die Anmeldekarte
+von `/wallet` unter **Log in with your passkey** zwei Links auf den öffentlichen Quellcode: **Source code of the wallet
+app** (github.com/DFXswiss/app) und **Source code of the wallet API** (github.com/DFXswiss/wallet-api). Du findest sie
+also, ohne eine Wallet zu haben. Beide öffnen github.com in einem neuen Tab, eine andere Seite, nicht die App von DFX.
+
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in
 einem neuen Tab, in einem geschlossenen und wieder geöffneten Tab oder Browser (auch mit wiederhergestellten Tabs), beim
@@ -98,6 +103,18 @@ available.** Auf dem iPhone zeigt der Hinweis, wo du das Browsersymbol findest.
 ![In-App-Browser: der Link konnte nicht kopiert werden](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-entry-inapp-no-clipboard-chromium-linux.png)
 
 ![Passkey-Hinweis für den Browser innerhalb einer App auf dem iPhone](../screenshots/baseline/passkey-login.spec.ts-passkey-login-inapp-ios-chromium-linux.png)
+
+### Direkt eine neue Wallet erstellen (/wallet/new)
+
+Mit dem Schalter `walletNewEntry` (Wert in `src/config/features/`) öffnet `/wallet/new` sofort den Willkommensschritt
+einer neuen Wallet, für alle, mit oder ohne Einladung (`/wallet/new?invite=…`). Vor **Create wallet** gibt es keine
+Anmeldung und keine Passkey-Abfrage. **Log in with existing wallet** und der Weg zurück führen zur Anmeldung unter
+`/wallet`; die Einladung bleibt dabei erhalten, wie unter `/wallet?invite=…`. `/wallet` selbst bleibt unverändert.
+
+Ist auf dem Gerät schon eine Wallet (offen, in der Offline-Ansicht oder nach einem Neuladen beim Passwortschritt),
+fragt die Seite zuerst: **Open my wallet** öffnet sie, **Create a new wallet** zeigt eine Bestätigung. Erst **Sign out
+and create a new wallet** meldet diese Wallet ab, wie **Sign out** in ihren Einstellungen; gelöscht wird sie nicht.
+Solange eine Zahlung noch gesendet wird, meldet die Seite nichts ab.
 
 ### Mit E-Mail und Passwort, ohne Passkey
 
@@ -904,6 +921,10 @@ questions** direkt unter **Display** und **Wallets** die FAQ von DFX auf docs.df
 neuen Tab; ohne den Schalter sind **Security** und **Help** offen und es gibt keine Support-Zeile. **Security** zeigt
 sich nur, wenn sie einen Eintrag hat, etwa **Change password** einer Passwort-Wallet, **Imported wallets**, **DFX
 Ultra** oder **Hardware wallets**.
+
+Mit dem Schalter `walletSourceLinks` (Werte je Umgebung in `src/config/features/`) folgt auf **Support** (ohne
+`walletSettingsGroups` auf **Display**) die offene Gruppe **Open source** mit zwei Zeilen: **Source code of the wallet
+app** und **Source code of the wallet API**. Jede nennt ihr Ziel auf github.com und öffnet es in einem neuen Tab.
 
 Unter **Help** lädt **Reload data** Guthaben und Verlauf neu. Mit **Check passkey status** siehst du, wie viele
 Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung.

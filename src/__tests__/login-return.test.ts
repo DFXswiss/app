@@ -1,0 +1,131 @@
+import {
+  forgetLoginReturn,
+  LOGIN_RETURN_KEY,
+  LOGIN_RETURN_PATHS,
+  LOGIN_RETURN_TTL_MS,
+  loginReturnPath,
+  pendingLoginReturn,
+  rememberLoginReturn,
+} from 'src/util/login-return';
+
+const PAGE = '/partner/onboarding-fee';
+const NOW = 1_800_000_000_000;
+
+function stored(): unknown {
+  const raw = sessionStorage.getItem(LOGIN_RETURN_KEY);
+  return raw == null ? undefined : JSON.parse(raw);
+}
+
+describe('login-return', () => {
+  beforeEach(() => sessionStorage.clear());
+
+  it('names exactly the partner onboarding-fee page', () => {
+    expect(LOGIN_RETURN_PATHS).toEqual([PAGE]);
+  });
+
+  describe('loginReturnPath', () => {
+    it.each([[PAGE], ['/Partner/Onboarding-Fee'], ['/partner/onboarding-fee/']])('accepts %s as the page', (path) => {
+      expect(loginReturnPath(path)).toBe(PAGE);
+    });
+
+    // An open redirect, a query that could carry a secret, a look-alike or any other page never becomes a target.
+    it.each([
+      [undefined],
+      [null],
+      [42],
+      [''],
+      ['/'],
+      ['/buy'],
+      ['/account'],
+      ['/wallet'],
+      ['/login'],
+      ['//evil.example/partner/onboarding-fee'],
+      ['https://evil.example/partner/onboarding-fee'],
+      ['javascript:alert(1)'],
+      ['/partner/onboarding-fee?session=secret'],
+      ['/partner/onboarding-fee#x'],
+      ['/partner/onboarding-fee/x'],
+      ['\\partner\\onboarding-fee'],
+      ['/partner/onboarding-fee-evil'],
+    ])('refuses %p', (path) => {
+      expect(loginReturnPath(path)).toBeUndefined();
+    });
+  });
+
+  describe('rememberLoginReturn and pendingLoginReturn', () => {
+    it('keeps the page for this tab and hands it out while it is fresh', () => {
+      expect(rememberLoginReturn('/partner/onboarding-fee/', NOW)).toBe(PAGE);
+      expect(stored()).toEqual({ path: PAGE, at: NOW });
+      expect(pendingLoginReturn(NOW)).toBe(PAGE);
+      expect(pendingLoginReturn(NOW + LOGIN_RETURN_TTL_MS)).toBe(PAGE);
+      // handing out does not consume it
+      expect(pendingLoginReturn(NOW)).toBe(PAGE);
+    });
+
+    it('drops a stale target', () => {
+      rememberLoginReturn(PAGE, NOW);
+      expect(pendingLoginReturn(NOW + LOGIN_RETURN_TTL_MS + 1)).toBeUndefined();
+      expect(stored()).toBeUndefined();
+    });
+
+    it('drops a target stamped in the future', () => {
+      rememberLoginReturn(PAGE, NOW);
+      expect(pendingLoginReturn(NOW - 1)).toBeUndefined();
+      expect(stored()).toBeUndefined();
+    });
+
+    it('lets another target or none replace it', () => {
+      rememberLoginReturn(PAGE, NOW);
+      expect(rememberLoginReturn('/kyc?code=1', NOW)).toBeUndefined();
+      expect(stored()).toBeUndefined();
+
+      rememberLoginReturn(PAGE, NOW);
+      expect(rememberLoginReturn(undefined, NOW)).toBeUndefined();
+      expect(pendingLoginReturn(NOW)).toBeUndefined();
+    });
+
+    it('never stores a path outside the list', () => {
+      expect(rememberLoginReturn('//evil.example', NOW)).toBeUndefined();
+      expect(stored()).toBeUndefined();
+    });
+
+    it('stamps the current time by default', () => {
+      rememberLoginReturn(PAGE);
+      expect(pendingLoginReturn()).toBe(PAGE);
+    });
+
+    it('forgets the target', () => {
+      rememberLoginReturn(PAGE, NOW);
+      forgetLoginReturn();
+      expect(pendingLoginReturn(NOW)).toBeUndefined();
+    });
+
+    it('has nothing pending in a fresh tab', () => {
+      expect(pendingLoginReturn(NOW)).toBeUndefined();
+    });
+
+    // A value written by another script or an older app is read like a foreign one: only the list's constant is ever
+    // handed out, and anything else is removed.
+    it.each([
+      [{ path: 'https://evil.example', at: NOW }],
+      [{ path: '/partner/onboarding-fee?x=1', at: NOW }],
+      [{ path: PAGE }],
+      [{ path: PAGE, at: 'now' }],
+      [{ path: PAGE, at: Number.NaN }],
+      [{ path: PAGE, at: Infinity }],
+      ['/partner/onboarding-fee'],
+      [null],
+      [7],
+    ])('removes the stored value %p', (value) => {
+      sessionStorage.setItem(LOGIN_RETURN_KEY, JSON.stringify(value));
+      expect(pendingLoginReturn(NOW)).toBeUndefined();
+      expect(sessionStorage.getItem(LOGIN_RETURN_KEY)).toBeNull();
+    });
+
+    it('removes a value that is no JSON', () => {
+      sessionStorage.setItem(LOGIN_RETURN_KEY, '{');
+      expect(pendingLoginReturn(NOW)).toBeUndefined();
+      expect(sessionStorage.getItem(LOGIN_RETURN_KEY)).toBeNull();
+    });
+  });
+});

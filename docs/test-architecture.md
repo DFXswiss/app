@@ -189,6 +189,16 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `Address is blocked or deleted`. A green run proves how the form renders those values, not that the
   account has that address, that the API resolves that clerk, or that it rejects a real address. For `-24`, a green run proves that the form shows
   the range hint and a disabled Save for a typed `0`, not that the API refuses that amount.
+- **The sign-in return to the partner onboarding fee answers the DFX API and wallet-api itself.**
+  `e2e/partner-onboarding-fee-login-return.spec.ts` opens `/partner/onboarding-fee` signed out and signs in
+  with the Passkey tile (the in-page authenticator of `e2e/passkey-desk-authenticator.ts` and the wallet-api
+  answers of `e2e/helpers/passkey-wallet.ts`), the command-line wallet after a reload of `/login`, and the mail
+  link in a new tab. The DFX API answers are synthetic: the login text of the local API, an unsigned JWT for the
+  address that signed, `POST /v1/auth/mail` recorded, `GET /v1/auth/mail/redirect` answering the callback the
+  app sent with the session, and a `/v2/user` that grants `canManagePartnerOnboardingFee`. A green run proves the
+  path of each sign-in from the signed-out link to the page (no `/`, `/buy`, `/account` or `/wallet` between, one
+  passkey prompt without the wallet's Log in, the callback of the mail), not a real signature check, a real mail
+  or the API's capability decision; `e2e-stack/specs/partner.spec.ts` runs the page against the real API.
 - **The personal-data edit visual answers the save itself.** `e2e/compliance.spec.ts`
   (`compliance-user-20`) intercepts `PUT /v1/userData/1005/operatorMutation` and answers HTTP 404, as
   the API does while its switch `userDataOperatorMutation` is off. A green run proves how the form
@@ -326,8 +336,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   customer endpoint writes; `GET /v1/paymentLink/payment` with invoice parameters answers `403` without it. The
   `/invoice` valid-recipient case and the `/pl` valid-lightning-parameter case of `e2e-stack/specs/payment-links.spec.ts`
   and the `/stickers` valid-route case of `e2e-stack/specs/sepa-misc.spec.ts` set it with `openToAnonymousInvoices`
-  (`e2e-stack/specs/fixtures/factories.ts`). A green run does not prove how staff set it or that a route stays hidden
-  without it.
+  (`e2e-stack/specs/fixtures/factories.ts`); the `/invoice` case also checks that another owner's Lightning route
+  without it is not recognized. A green run does not prove how staff set it, that a route stays hidden without it on
+  `/stickers`, or the `403` of `GET /v1/paymentLink/payment` without it.
 - **No payment is driven through `/pl` or `/pl/pos`, and no Lightning invoice is paid.** The `Lightning` process is on
   in the stack (`e2e-stack/compose.yml`), so a payment link's quote has its Lightning method and the `/pl` cases of
   `e2e-stack/specs/payment-links.spec.ts` assert the pending payment with its quote; the block "Payment links: EVM
@@ -792,14 +803,25 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `amountInEur`), a used `fee_claim` of the onboarding fee and a `Complete` bonus `ref_reward` of the
   partner, and it attributes 20 further customers to the partner's ref by SQL for the second page. A green
   run does not prove that the buy processing, the fee booking or the reward jobs write these rows; it proves
-  what the overview shows for them.
+  what the overview shows for them. The stack's API grants every caller of these cases the customer overview, so
+  the page without it (the dialogs by wallet address alone) runs here only for no caller; it is pinned by the
+  visual spec below and the unit tests.
 - **The partner customer-overview visual answers every API call itself.** `e2e/partner-customer-overview.spec.ts`
   builds a JWT with role `Partner`, answers `GET /v1/partner/customers`,
   `GET /v1/partner/commission` and `GET /v1/partner/customer` with synthetic customers, buys and commissions
-  (fake addresses, ids 92101 and up), answers the bootstrap GETs, `/v2/user` (with the capabilities
-  `canManagePartnerOnboardingFee` and `canViewPartnerCustomerOverview` granted) and the client-error report
-  `POST /v1/log/clientError`, and asserts that no other request was made. A green run proves how the overview renders those answers, not that the API reports these states for
-  any customer, nor that the API grants the capabilities to a Partner.
+  (fake addresses, ids 92101 and up), answers `PUT` and `DELETE /v1/partner/onboardingFee` with an empty 200 or,
+  in the refusal case, a 409, only to bring the page to its notice or its error; it answers the bootstrap GETs,
+  `/v2/user` (with `canManagePartnerOnboardingFee` granted, `canViewPartnerCustomerOverview` granted in every case
+  but the one of the page without the overview, and `partnerOnboardingFeeAttributesToCaller` denied in the Admin
+  case) and the client-error report `POST /v1/log/clientError`, and asserts that no other request was made. Its
+  German case (1c) also answers `GET /v1/language` with English and German, by a route registered after the others,
+  and runs with a German browser. A green run proves how the page renders those answers on the desktop and the mobile
+  width, and that the customer rows stay compact (the address whole on one line, the text of each amount, also a
+  five-digit one, inside its cell with its digits on one line, Commission and Bonus right-aligned from row to row in the
+  table, actions inside their cell, no row wider than itself) in German at 320, 390, 768, 1024 and 1280 px, not which
+  requests its dialogs send,
+  that the API reports these states for any customer, that it stores or removes a fee, nor that it grants the
+  capabilities to a Partner.
 - **The settings verification-call visual spec answers GET /v2/user itself.**
   `e2e/settings-verification-call.spec.ts` fulfils `/v2/user` with three synthetic kyc payloads
   (`phoneCallAccepted` unset / true / false) and fulfils the Settings bootstrap GETs
@@ -3242,6 +3264,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `navigator.clipboard.writeText` with a function that keeps the copied text, in a second browser context that stands
   for the messenger's in-app browser. A green run proves that the copied link carries the invitation to a browser with
   its own storage, not how a real messenger detects or opens the page.
+- **The wallet login regression suite answers the DFX API and the browser wallets itself.** `e2e/wallet-login/`
+  (`docs/wallet-login-regression.md`, #2225) answers every `/v1/` and `/v2/` request with `ApiDouble` (a single-use
+  challenge, a sign-in that accepts the fake signature over it, an unsigned test token, a fixed user) and every wallet
+  request with `WalletDouble` (fake signatures, no key), shaped like Rabby 0.94.20 and MetaMask 13.61.0. A green run
+  proves what the app's screens, router, session handling and metrics do with those answers, not that the DFX API
+  issues them, verifies a signature or stores a session, nor that another wallet or version injects the same shapes;
+  the opt-in project `extensions` checks the shapes against the pinned real extensions only.
 
 ## Known gaps
 

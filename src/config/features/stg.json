@@ -38,5 +38,9 @@
   "walletAssetIcons": false,
   "walletOnchainIcon": false,
   "rootLoginRedirect": true,
-  "realUnitStaffRoleAccess": false
+  "realUnitStaffRoleAccess": true,
+  "walletLoginResilience": false,
+  "walletLoginMetrics": false,
+  "walletNewEntry": false,
+  "walletSourceLinks": false
 }

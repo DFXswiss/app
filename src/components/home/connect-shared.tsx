@@ -34,6 +34,10 @@ export interface ConnectProps {
   onLogin: () => void;
   onCancel: () => void;
   onSwitch: (wallet: WalletType) => void;
+  // The page of LOGIN_RETURN_PATHS that asked for this sign-in, while its target is fresh: the passkey sign-in starts
+  // its prompt at once and the open wallet returns there (ConnectPasskey, PasskeyDesk). The screen reads the target and
+  // hands it down, so the wallet imports nothing of it.
+  loginReturn?: string;
 }
 
 export interface ConnectContentProps {

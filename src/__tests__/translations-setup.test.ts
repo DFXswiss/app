@@ -52,8 +52,10 @@ describe('translations', () => {
       expect(localStorage.getItem(DETECTOR_LANGUAGE_KEY)).toBe('de');
       expect(mockInit).toHaveBeenCalledWith(expect.not.objectContaining({ detection: expect.anything() }));
       expect(mockInit.mock.calls[0][0]).toEqual(
-        expect.objectContaining({ resources: expect.any(Object), interpolation: { escapeValue: false } }),
+        expect.objectContaining({ initImmediate: false, interpolation: { escapeValue: false } }),
       );
+      // the catalogs come from the backend, chunk by chunk, never inline in the entry chunk (#1181)
+      expect(mockInit.mock.calls[0][0]).not.toHaveProperty('resources');
     });
   });
 
