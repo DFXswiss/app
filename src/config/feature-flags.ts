@@ -58,6 +58,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletLoginResilience', // wallet login: the browser wallet screen (EIP-6963 choice, the chosen wallet kept for the tab, bounded phases, cancel, retry) and the bounded, cancel-safe connect path of every other wallet; off means the earlier screens and path
   'walletLoginMetrics', // with walletLoginResilience: one privacy-safe outcome record per login attempt to POST /v1/telemetry/wallet-login; off means no request
   'walletNewEntry', // passkey wallet: /wallet/new (optionally ?invite=) opens the welcome step of a new wallet without a login first; off means no route
+  'walletLoginCreate', // passkey login: "Create a new wallet" under Log in on the login card unless this tab was locked for inactivity or by another tab or the wallet was signed out (a lock without a reason keeps it); off means only Log in
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

@@ -179,10 +179,11 @@ jobs:
 
       # Every handbook screenshot group and screenshot spec has its metadata.json entry, and no
       # entry is orphaned. Here and not in handbook-check.yaml: that workflow does not run for a
-      # pull request that only adds a spec under e2e/.
+      # pull request that only adds a spec under e2e/. The links between rendered markdown documents
+      # (doc-links.js) are tested here for the same reason.
       - name: Check handbook metadata
         run: |
-          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/handbook/groups.js' --test-coverage-include='scripts/handbook/metadata-check.js' scripts/handbook/groups.node-test.cjs scripts/handbook/metadata-check.node-test.cjs
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/handbook/groups.js' --test-coverage-include='scripts/handbook/metadata-check.js' --test-coverage-include='scripts/handbook/doc-links.js' scripts/handbook/groups.node-test.cjs scripts/handbook/metadata-check.node-test.cjs scripts/handbook/doc-links.node-test.cjs
           node scripts/handbook/metadata-check.js
 
       - name: Check Markdown formatting
@@ -206,6 +207,13 @@ jobs:
       - name: Handbook deep-link unit tests
         run: node --test scripts/handbook/deep-link.node-test.cjs
 
+      # The handbook build on fixture repositories (links between rendered documents, guards, integrity
+      # checks), with marked installed in isolation as in Dockerfile.handbook; build.js fully covered.
+      - name: Handbook build test
+        run: |
+          npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7
+          NODE_PATH=./_handbook-deps/node_modules node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/handbook/build.js' scripts/handbook/build.node-test.cjs
+
       # The CI start rule (CONTRIBUTING.md, "CI start rule"): every workflow under .github/workflows
       # is parsed and checked, so a run on a pull request before Review 1 or a heavy suite on an
       # automatic trigger fails here.
@@ -216,6 +224,11 @@ jobs:
       # scope step of the job test runs on real git histories.
       - name: Check the Jest test scope
         run: node --test scripts/checks/jest-scope.test.mjs
+
+      # The full-stack harness starts front-api with the switch set its image knows (e2e-stack/scripts/
+      # front-api-feature-env.sh); a stand-in docker plays each image, so no container runs here.
+      - name: Check the front-api switch set of the full-stack harness
+        run: node --test scripts/checks/e2e-stack-front-api-feature-env.test.mjs
 
       # The CI workflow table (docs/ci-workflows.md) names every workflow file once, when it starts automatically and
       # its measured mean runtime; a changed trigger or job condition fails until reviewed (scripts/checks/ci-workflows.mjs).
