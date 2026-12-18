@@ -2218,11 +2218,8 @@ test.describe('Passkey wallet with wallet-api', () => {
 
       await create.click();
       await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
-      // the Back of the welcome step (a Back of the page header is an icon button with only its label)
-      await page
-        .getByRole('button', { name: 'Back', exact: true })
-        .filter({ hasText: /^Back$/ })
-        .click();
+      // the Back of the welcome step: the icon button of the flow frame, named by its label only
+      await page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true }).click();
       await expect(page.getByText('Log in with your passkey')).toBeVisible();
       await create.click();
       await page.getByLabel('Wallet name').fill(`E2E login card ${kind}`);

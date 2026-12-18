@@ -1538,8 +1538,9 @@ export default function ConnectPasskey(
 
   // Switch walletLoginCreate: the login card also offers a new wallet, so a visitor without a passkey never has to start
   // with a passkey prompt that cannot succeed (#2225). The card is the same for every account type (PRF, password and
-  // e-mail): it reads nothing on the device. Only a lock or a sign-out in this tab keeps the single Unlock or Log in,
-  // because that tab's wallet waits for its own factor. Log in opens the passkey prompt at once in every case.
+  // e-mail): it reads nothing on the device. Only a lock of this tab for inactivity or by another tab, or a sign-out,
+  // keeps the single Unlock or Log in, because that tab's wallet waits for its own factor; a lock without a reason (the
+  // back/forward cache, a DFX logout) shows the button. Log in opens the passkey prompt at once in every case.
   const offerNewWallet = FeatureFlags.walletLoginCreate && lockReason === undefined;
 
   return (
