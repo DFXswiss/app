@@ -9,7 +9,7 @@ import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invit
  * cards on a phone, with the assign dialog and the removal question of a row. The last case denies the overview: the
  * page offers the two dialogs by wallet address and sends no customer request.
  *
- * Auth and data are fully synthetic: a JWT with role Partner is built in the test, and every `/v1` and `/v2` request
+ * Auth and data are fully synthetic: a JWT with role VipPartner is built in the test, and every `/v1` and `/v2` request
  * is answered by the test; the assignment and the removal get an empty 200 (case 4b: a 409 refusal) only to bring the
  * page to its notice or its error. Which requests the dialogs send is not checked here. No backend is needed.
  * Unexpected requests are collected and asserted empty. The dates shown are dates of the fixtures, not of today, so
@@ -48,6 +48,11 @@ const CUSTOMERS = {
       transactionCount: 2,
       commissionEur: 4.75,
       bonusChf: 103.12,
+      // Synthetic names: a person with an organization, a person alone, nobody (customer 3) and a long organization
+      // name alone (customer 4), as the API may send them.
+      firstname: 'Ada',
+      surname: 'Example',
+      organizationName: 'Example Trading AG',
     },
     {
       address: 'bc1qexampleexampleexampleexampleexample0000',
@@ -56,6 +61,8 @@ const CUSTOMERS = {
       transactionCount: 0,
       commissionEur: 0,
       bonusChf: 0,
+      firstname: 'Max',
+      surname: 'Mustermann-Beispielhausen',
     },
     {
       address: '0x2222222222222222222222222222222222222222',
@@ -81,6 +88,7 @@ const CUSTOMERS = {
       transactionCount: 2,
       commissionEur: 12.4,
       bonusChf: 0,
+      organizationName: 'Synthetische Beispiel Holding und Beteiligungsverwaltungsgesellschaft AG',
     },
   ],
 };
@@ -136,12 +144,14 @@ const DETAIL = {
   commissions: [COMMISSION.commissions[1]],
 };
 
-function jwt(): string {
+// The dashboard's own role by default: only a VipPartner session sees the customer names the API sends. The case of a
+// caller the API does not attribute customers to is an Admin session, which sees no names.
+function jwt(role: 'VipPartner' | 'Admin' = 'VipPartner'): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     account: PARTNER_ACCOUNT,
     user: PARTNER_ACCOUNT,
-    role: 'Partner',
+    role,
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
 }
@@ -316,7 +326,8 @@ async function installSyntheticApi(
         addresses: [],
         kyc: { level: 50, status: 'Completed' },
         language: { id: 1, name: 'English', symbol: 'EN' },
-        // The API's decisions for a Partner session: the screen and the overview follow them, not the role.
+        // The API's decisions for a VipPartner session: the screen and the overview follow them; the role decides only
+        // whether the customer names are shown.
         capabilities: {
           canManagePartnerOnboardingFee: true,
           partnerOnboardingFeeAttributesToCaller,
@@ -339,9 +350,13 @@ async function installSyntheticApi(
 }
 
 // The page is ready once its actions by address show; they are there in both branches of the capability.
-async function gotoScreen(page: Page, viewport: Viewport = 'desktop'): Promise<void> {
+async function gotoScreen(
+  page: Page,
+  viewport: Viewport = 'desktop',
+  role: 'VipPartner' | 'Admin' = 'VipPartner',
+): Promise<void> {
   await page.setViewportSize(VIEWPORTS[viewport]);
-  await page.goto(`/partner/onboarding-fee?session=${jwt()}`);
+  await page.goto(`/partner/onboarding-fee?session=${jwt(role)}`);
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('button', { name: 'Assign by address', exact: true })).toBeVisible({ timeout: 20000 });
 }
@@ -475,6 +490,16 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
       await expect(charged.getByText('0x111111…111111', { exact: true })).toBeVisible();
       await expect(charged.getByText('CHF 400 on transaction 92101 (25.11.2026)', { exact: true })).toHaveCount(0);
       await expect(customerItem(page, CUSTOMERS.customers[2].address).getByText('Not assigned')).toBeVisible();
+      // The names the API sent stand in the collapsed row below the address; a customer without them shows none.
+      await expect(charged.getByTestId('vip-partner-customer-name').locator('p')).toHaveText([
+        'Ada Example',
+        'Example Trading AG',
+      ]);
+      const names = (index: number) =>
+        customerItem(page, CUSTOMERS.customers[index].address).getByTestId('vip-partner-customer-name');
+      await expect(names(1)).toHaveText('Max Mustermann-Beispielhausen');
+      await expect(names(2)).toHaveCount(0);
+      await expect(names(3)).toHaveText('Synthetische Beispiel Holding und Beteiligungsverwaltungsgesellschaft AG');
       await expect(
         customerItem(page, CUSTOMERS.customers[3].address).getByText('Charged 2 times', { exact: true }),
       ).toBeVisible();
@@ -728,12 +753,15 @@ test.describe('Partner onboarding fee with the customer overview - Visual Regres
       partnerOnboardingFeeAttributesToCaller: false,
     });
 
-    await gotoScreen(page);
+    await gotoScreen(page, 'desktop', 'Admin');
 
     await expect(
       page.getByText('Enter the wallet address of your customer and the onboarding fee.', { exact: true }),
     ).toBeVisible();
     await expect(page.getByText(/attributed to your referral code/)).toHaveCount(0);
+    // An Admin session is no VipPartner: the rows show no names, even where the answer held them.
+    await expect(page.getByTestId('partner-customer').first()).toBeVisible();
+    await expect(page.getByTestId('vip-partner-customer-name')).toHaveCount(0);
     await customerItem(page, CUSTOMERS.customers[1].address).getByRole('button', { name: 'Assign fee' }).click();
     const assign = dialog(page, 'Assign onboarding fee');
     await expect(assign.getByLabel('Onboarding fee (CHF)', { exact: true })).toBeFocused();

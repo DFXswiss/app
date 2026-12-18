@@ -285,17 +285,14 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-five runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+four runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
 outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
 gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them; and
 `window.__dfxWalletPasskeyOnOpenOff` (`passkeyOnOpen` in `src/components/home/wallet/passkey-opening.ts`) switches
-`walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off;
-and `window.__dfxRealUnitStaffRoleAccessOff` (`realUnitStaffRoleAccessOn` in `src/config/realunit-dashboard-roles.ts`)
-switches `realUnitStaffRoleAccess` off under the same condition, so a full-stack case runs the RealUnit role as a build
-with the switch off has it.
+`walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
@@ -427,20 +424,8 @@ with the switch off has it.
   download with HTTP 503 `TRANSACTIONS_PAUSED`, whose message the panel shows (`e2e-stack/specs/realunit.spec.ts`
   pauses the process on purpose). The handbook and the visual gate switch the panel off with
   `window.__dfxHandbookCustomerExportOff`.
-- `realUnitStaffRoleAccess`: when it is off, the RealUnit dashboard admits DFX internal staff only: the RealUnit role
-  is sent away from every `/realunit` route, has no RealUnit menu entry and no section tabs, and the staff sign-in
-  sends it to the root (`/`), which follows `rootLoginRedirect`. When it is on, the RealUnit role is one of the dashboard roles
-  (`realunitDashboardRoles()` in `src/config/realunit-dashboard-roles.ts`, the one accessor every guard, menu entry,
-  tab and the staff sign-in read), but in either position the payment confirmation of a quote and the manual prize of
-  a relation stay with Admin and Compliance (`REALUNIT_PRIVILEGED_ROLES`). The API has its own service switch of the
-  same name, which admits the RealUnit role on its staff routes except confirm-payment, manual-prize and payout retry.
-  `src/__tests__/realunit-dashboard-roles.test.ts` (also the runtime override
-  `window.__dfxRealUnitStaffRoleAccessOff`), `support-staff-guard.test.tsx`, `realunit-section-nav.test.tsx`,
-  `navigation.test.tsx` and `hardware-key-screen.test.tsx` test both positions. `e2e-stack/specs/realunit.spec.ts`
-  and `e2e-stack/specs/hardware-key.spec.ts` run the position on as `test.json` holds it and switch the app off with
-  that override for the cases of the position off (routes, menu entry, detail screens and the staff sign-in); the API
-  of the harness keeps its own switch on in both, so its refusal of the RealUnit role with that switch off is covered
-  by the API's tests, not here.
+- The RealUnit staff dashboard has no switch, role list or prerequisite of its own in this app: the API decides (see
+  [RealUnit staff access comes from the API](#realunit-staff-access-comes-from-the-api)).
 - `walletLoginResilience`: when it is on, the MetaMask tile of the login opens the browser wallet screen of
   `src/components/home/wallet/connect-injected.tsx`: the injected wallets are found by EIP-6963 (else
   `window.ethereum.providers`, else `window.ethereum`), several of them are chosen explicitly, the chosen one is kept in
@@ -761,13 +746,6 @@ with the switch off has it.
   of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
   it is off, the rows show as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
-- `walletSourceLinks` (the public source code of the passkey wallet): when it is on, the login card of `/wallet` shows
-  the links "Source code of the wallet app" (https://github.com/DFXswiss/app) and "Source code of the wallet API"
-  (https://github.com/DFXswiss/wallet-api) below its heading (`passkey-source-links.tsx`), so a visitor finds them
-  without a wallet, and the settings of an open wallet show the same two links in a group Open source below Support;
-  each opens on github.com in a new tab, another site, since the wallet links nothing of the main app. When it is off,
-  neither shows. It has no route, menu entry or backend request of its own; `src/__tests__/connect-passkey.test.tsx`
-  and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -2336,6 +2314,38 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
   field parses back to the same value. A field shared by several screens is tested on each (#1692,
   #1697).
 
+### RealUnit staff access comes from the API
+
+Who opens the RealUnit staff dashboard (`/realunit`), which section tabs and menu entry a session sees, where the staff
+sign-in lands and who confirms a payment or awards a manual prize is decided by the API alone. The API returns it in
+the capabilities of every `GET /v2/user` answer (DFXswiss/backend `src/shared/auth/realunit-staff-capabilities.ts`,
+computed with the same predicates as the guards of its routes, including its switches `realUnitStaffDashboard` and
+`realUnitStaffRoleAccess` and the staff KYC clearance): `realUnitStaffDashboard` and `realUnitQuotes`
+(`{ available, missingPrerequisite? }`), `canConfirmRealUnitPayment` and `canGrantRealUnitManualPrize`. This app keeps
+no role list, switch or prerequisite of its own for it.
+
+- `src/util/realunit-capability.util.ts` reads the four fields; a missing or malformed value (an older API) grants
+  nothing. `src/hooks/realunit-access.hook.ts` adds the state of the load: `loading` until the user of this very
+  session has answered (`isSettled` of `SessionUserProvider`, so no answer of an earlier session decides), `loggedOut`,
+  `ready`; a failed load is `ready` with nothing granted.
+- Every `/realunit` route renders through `RealunitAccessGate` in its layout `RealunitWorkspace`
+  (`src/components/realunit/workspace.tsx`, area `dashboard`, or `quotes` for the pending transactions under
+  `/realunit/quotes`): a spinner while loading, the screen once granted, `/staff-kyc-required` when only the staff
+  KYC clearance is missing (`missingPrerequisite: StaffKyc`), else the root (`/`) without remembering the page. The
+  menu entry shows a granted dashboard and one held back only by that clearance; the tabs, the payment confirmation
+  and the manual prize show only what is granted. The staff sign-in (`/hardware-key`) keeps the staff areas of the DFX
+  roles (`STAFF_HOME`) and lands on `/realunit` only when the proven session's capabilities say so.
+- The API's routes stay the authority: a screen shown by mistake still meets the route's 403. Since the app renders
+  what the API grants, a session the API admits on these routes (also SuperAdmin) sees the dashboard.
+- Rollout: the API with the capabilities goes first; an app with this rule in front of an older API shows the
+  dashboard to nobody until the API is updated.
+- Tests: `src/__tests__/realunit-access.test.tsx` (reader, hook and gate: loading, missing, stale, denied, prerequisite,
+  granted), `session-user.context.test.tsx` (`isSettled`), `realunit-section-nav.test.tsx`, `navigation.test.tsx`,
+  `hardware-key-screen.test.tsx`, `realunit-quote-detail.screen.test.tsx` and
+  `realunit-referral-detail.screen.test.tsx`. The full-stack cases in `e2e-stack/specs/realunit.spec.ts` and
+  `e2e-stack/specs/hardware-key.spec.ts` run on the real answers of the e2e API, which grants the RealUnit role its
+  areas; what that leaves unproven is listed in `docs/test-architecture.md`.
+
 ## Testing
 
 ### Real tests
@@ -3362,6 +3372,67 @@ grant; a test pins the list, so the addition shows in the diff. Baselines of a
 gate spec come from the update workflow, never from your machine. Whether every
 changed screen and every visual variant has a baseline is still checked in
 review: the check sees files, not screens.
+
+## Terminology: no bare "Partner"
+
+Owner requirement, effective immediately: the bare term "Partner" is prohibited, because it is too unspecific. Every
+new or changed term uses a precise, clearly defined name instead, in code (identifiers, types, files, test names), in
+documents, comments and pull request texts, and in UI texts and their translations. A reviewer treats a new or changed
+bare "Partner" as a defect.
+
+The two defined terms:
+
+- **VipPartner** is the privileged role of the onboarding-fee dashboard (`/partner/onboarding-fee`: the customer list,
+  the customer details, the commission, and assigning and removing an onboarding fee). The API issues it as the role
+  value `VipPartner`; the app names it `VIP_PARTNER_ROLE` in `src/util/vip-partner-role.util.ts`, because `UserRole`
+  of `@dfx.swiss/react` has no member for it yet. It is a role of its own, distinct from `VIP` and from the legacy role
+  `Partner`.
+- **WalletPartner** is a non-custodial wallet that collaborates with DFX (for example one that opens the app with its
+  `wallet` parameter, embeds it, or hands its customer over through a redirect).
+
+Do not conflate the two. A WalletPartner never gets the VipPartner dashboard or its operations, and no wallet
+integration, embedding or `wallet` parameter is ever a reason to show, open or request the dashboard. Access to the
+dashboard stays the API's decision, read from its capabilities (`canManagePartnerOnboardingFee`,
+`canViewPartnerCustomerOverview`); the app grants nothing by role. A role check in the app may only narrow what is shown
+(for example, customer names only for exactly `VipPartner`), never open a page or an operation.
+
+### Compatibility constraints
+
+Names that other systems or released clients read stay as they are until a pull request of their own, agreed with
+their owners, renames them; an unrelated bulk rename of an API contract is not allowed. A pull request that touches
+one of them keeps the name, uses a precise term around it, and says in its text that the name is legacy:
+
+- the API routes `partner/customers`, `partner/customer`, `partner/commission` and `partner/onboardingFee`, the
+  capabilities `canManagePartnerOnboardingFee`, `partnerOnboardingFeeAttributesToCaller` and
+  `canViewPartnerCustomerOverview`, and the role value `Partner` (`UserRole.PARTNER`) the API still issues;
+- the route `/partner/onboarding-fee`, which `LOGIN_RETURN_PATHS`, the navigation, the sitemap, bookmarks and the
+  sign-in return of the passkey wallet use;
+- the translation namespace `screens/partner`, whose keys the catalogs share;
+- existing files, types and functions such as `src/components/partner/`, `PartnerCustomer`,
+  `partner-onboarding-fee.screen.tsx` and `usePartnerOnboardingFeeGuard`, the handbook groups `partner-*` and their
+  baselines, and the line `Customers and partners notice` of the pull request template, which open pull requests
+  answer.
+
+### Legacy uses to replace when they are next changed
+
+The audit of 2026-12-17 found the bare term in about 30 source files under `src/`, in the end-to-end and full-stack
+specs and in their documents. Besides the names above it means different things there, which a change replaces with
+the precise term:
+
+- the dashboard's caller (the role value `Partner` in synthetic sessions and in the full-stack specs, "Partner-like
+  caller" in tests): VipPartner where the dashboard role is meant;
+- the site or wallet that embeds the app, passes `redirect-uri` or hides the receiving address (comments in
+  `buy-info.screen.tsx`, `sell-info.screen.tsx`, `login-redirect.ts`, `link.screen.tsx`, `store.hook.ts`,
+  `app-handling.context.tsx`, `receiving-address.tsx`, `installable-app.ts`, `connect-mail.tsx`,
+  `account-merge.screen.tsx`): WalletPartner where it is a non-custodial wallet, otherwise a precise term such as
+  "embedding site" or "integrator";
+- the KYC provider of the redirect in `kyc.screen.tsx`: "KYC provider".
+
+That makes three meanings, which is why the bare term is not allowed.
+
+The legal entity names "General partnership (OHG)", "Limited partnership (KG)" and "Organization with partners" of the
+KYC forms and the support issue type `PartnershipRequest` are other words with a fixed legal or API meaning; this rule
+does not touch them.
 
 ## Translations
 
