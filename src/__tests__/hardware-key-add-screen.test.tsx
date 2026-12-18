@@ -786,8 +786,8 @@ describe('HardwareKeyAddScreen', () => {
     });
   });
 
-  // The API's approval switch: the app has none of its own and follows the status (approvalRequired) and the refusal
-  // HardwareKeyApprovalPending of the WebAuthn registration.
+  // The API's approval switch: the app has none of its own and follows the status (approvalRequired) and the WebAuthn
+  // registration answered with the stored key and without a token.
   describe('approval of the new YubiKey by an admin', () => {
     const WAITS =
       'The new YubiKey is a key of your account now. It waits for approval by an admin and counts only after a DFX administrator approved it.';
@@ -858,21 +858,9 @@ describe('HardwareKeyAddScreen', () => {
       expect(mockSetToken).not.toHaveBeenCalled();
     });
 
-    it('without the helper: a registration refused as waiting for approval is added, without a sign-in', async () => {
-      withoutHelper();
-      mockApi.registerWebAuthn.mockRejectedValueOnce(apiError(403, 'HardwareKeyApprovalPending', 'waits'));
-      renderPage();
-
-      await click('Add this YubiKey');
-      expect(await heading('Your YubiKey is added')).toBeInTheDocument();
-      expect(screen.getByText(WAITS)).toBeVisible();
-      expect(mockSetToken).not.toHaveBeenCalled();
-      expect(screen.queryByText('waits')).not.toBeInTheDocument();
-    });
-
     it('without the helper: keeps the hint of an outdated helper off the result', async () => {
       mockHelper.getHelperStatus.mockResolvedValue(OUTDATED_HELPER);
-      mockApi.registerWebAuthn.mockRejectedValueOnce(apiError(403, 'HardwareKeyApprovalPending'));
+      mockApi.registerWebAuthn.mockResolvedValueOnce({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
       renderPage();
 
       await click('Add this YubiKey');

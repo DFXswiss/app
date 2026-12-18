@@ -114,14 +114,18 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   29: 'Support',
   30: 'RealUnit',
   31: 'Marketing',
-  // 9400 to 9418: the approval by an admin (describe 'approval by an admin'): the waiting key of another account that an
+  // 9400 to 9424: the approval by an admin (describe 'approval by an admin'): the waiting key of another account that an
   // admin approves on the admin page (9400, admin 9401), an admin's own key (9402), the wait on the helper path (9403)
   // and after a WebAuthn registration (9405), both approved by the admin 9404, the wait after a helper registration
   // (9406), a key without approval while the switch is off (9407), /hardware-key/add through the helper (9408) and in
   // the browser (9409), the mixed keys: an approved WebAuthn key next to a waiting helper key (9410) and an approved
   // helper key next to a new browser credential (9411), the admin page: a key that the admin 9404 approved meanwhile
   // (9412, admin 9413), a waiting browser key (9414, admin 9415) and a refusal without its own text (9416, admin 9417),
-  // and the registration of an account whose only key is revoked, without the helper (9418)
+  // the registration of an account whose only key is revoked, without the helper (9418), /hardware-key/add through the
+  // helper whose status read fails (9419), the end of the wait after a signed sign-in of the new YubiKey by the
+  // approval (9420) and by the revocation (9421) of the admin 9404, a YubiKey that is no key of an account with an
+  // approved WebAuthn key and a waiting helper key (9422), and the admin page whose admin's proof no longer counts at
+  // the decision (9423, admin 9424)
   9400: 'Compliance',
   9401: 'Admin',
   9402: 'Admin',
@@ -141,6 +145,12 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   9416: 'Compliance',
   9417: 'Admin',
   9418: 'Compliance',
+  9419: 'Compliance',
+  9420: 'Compliance',
+  9421: 'Compliance',
+  9422: 'Compliance',
+  9423: 'Compliance',
+  9424: 'Admin',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;

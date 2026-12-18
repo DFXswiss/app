@@ -2745,7 +2745,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   No case of the spec skips. Outside describe 'approval by an admin' the API switch `hardwareKeyAdminApproval` is off
   (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), so no registration there waits for an approval;
   every planted key carries an approval as its starting state. Describe 'approval by an admin' covers the switch, on
-  `api-approval` (the one process with the switch on) unless named otherwise:
+  `api-approval` (the one process with the switch on) unless named otherwise. `useApprovalApi`
+  (`specs/fixtures/hardware-key-approval.ts`) sends the page's API requests (`http://localhost:3000`, except
+  `/v1/wallet`) there instead of front-api. A green run therefore does not prove the approval routes (the status with
+  `approvalRequired`, the refusal `HardwareKeyApprovalPending`, the registration answered without a token) behind
+  front-api, nor the switch as an environment file of the API would set it (`api-approval` turns it on in `loc` only):
   - the admin page (on `api`; the approval is stored in both positions) approves the waiting active key of another
     account: `approvedAt`, `approvedBy` = the admin's account, one `Approved` row in `hardware_key_event`, the row
     names "by #<account>" and offers no Approve any more; for a key of the admin's own account it shows the refusal
@@ -2757,6 +2761,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   - the admin page (on `api`) with a waiting key whose rows are removed meanwhile: Approve is refused with no code the
     page names, the page shows its general text ("The change could not be saved. …"), the reloaded lists no longer show
     the key and stay usable;
+  - the admin page (on `api`) whose admin's own proving key no longer counts at the decision: the harness sets that key
+    `Revoked` with SQL inside the page's route of `PUT hardwareKey/:id/approve`, right before the request goes on, so
+    the API's re-read of the proof in the decision (`assertProven`) refuses it with `HardwareKeyProofRequired` while its
+    allowlist (refreshed every 30 seconds) still names the key. Should a refresh fall into that gap, the API refuses the
+    token before the decision; the harness then sets the key `Active` again, waits past the API's lookup interval and
+    sends the approval again, at most three times, and the page only receives the last answer. The page shows its text
+    to confirm the sign-in again, and nothing is approved (no `approvedAt`, no `Approved` event);
   - the admin page (on `api`) approves a waiting browser (WebAuthn) key: the dialog asks for the confirmation of the
     registration in the browser (no ssh-keygen code), `approvedBy` = the admin's account, the row names "by #<account>";
   - without the helper, an account whose only key is revoked (status `nextStep: Register`, `paths: []`): the
@@ -2774,8 +2785,18 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     without approval; the staff sign-in after it waits for that key after one signed sign-in, and its re-check reads
     the keys of the account (`GET auth/hardwareKey`) and signs nothing more; in the browser: 201 without a token, the same text,
     the session stays the pending one;
+  - the end of that wait without a click: once another admin approved the new YubiKey, the re-check finds it approved
+    and signs in with it (a second login signature, its login row, the role token names the key); once another admin
+    revoked it (`PUT hardwareKey/:id/revoke` with that admin's proven session), the re-check signs again and the refusal
+    `HardwareKeyRevoked` shows the wrong-key screen without the link to `/hardware-key/add`, no login row;
+  - `/hardware-key/add` through the helper whose status read after the registration gets no answer: the registration
+    reaches `api-approval` (`route.fetch()`) and its answer the page, the status read after it is aborted on the way
+    (`route.abort('connectionreset')`); "added" with the neutral text, neither "counts at once" nor the wait, the key
+    stored without approval and without a login row;
   - mixed keys: a waiting helper key next to an approved WebAuthn key (status `paths: ['WebAuthn']`) waits instead of the
-    wrong-key screen, without a signature; a new browser credential next to an approved helper key is registered once,
+    wrong-key screen, without a signature; with the same keys, a helper YubiKey that is no key of the account (the login
+    challenge still answers `HardwareKeyApprovalPending`) gets the wrong-key screen with the link to
+    `/hardware-key/add`, without the wait and without a signature; a new browser credential next to an approved helper key is registered once,
     then the page waits, also after its own re-check, and never offers that registration again;
   - on `api` (switch off): a key without approval signs in at once.
 
@@ -2904,6 +2925,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   - which refusal a real API sends for a key that disappears: the case for the general refusal text of the admin page
     deletes the key's `hardware_key_event` and `hardware_key` rows with SQL while the page lists it, and the product
     never deletes a key;
+  - that a revocation through the product reaches a decision of the revoked admin in the same way: the case for the
+    text of `HardwareKeyProofRequired` sets the admin's own key `Revoked` (and, after a refused token, `Active` again)
+    with SQL, without a `Revoked` event, the allowlist update of a revocation or the role of another admin;
   - the browser's own WebAuthn: the stand-in replaces `navigator.credentials`, so the browser's prompt, its handling
     of `allowCredentials` and `excludeCredentials` and its client data are not exercised;
   - that a real YubiKey's attestation chains to a Yubico root, or a FIDO attestation of a real YubiKey;

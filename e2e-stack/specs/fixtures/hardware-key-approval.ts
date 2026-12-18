@@ -19,8 +19,14 @@ export async function useApprovalApi(page: Page): Promise<void> {
   await page.route(`${PAGE_API_ORIGIN}/**`, async (route: Route) => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith('/v1/wallet')) return route.continue();
-    return route.continue({ url: `${APPROVAL_API_URL}${url.pathname}${url.search}` });
+    return route.continue({ url: approvalApiUrl(url.toString()) });
   });
+}
+
+/** The address of a request of the page at the API process with the approval switch on (for route.fetch). */
+export function approvalApiUrl(pageUrl: string): string {
+  const url = new URL(pageUrl);
+  return `${APPROVAL_API_URL}${url.pathname}${url.search}`;
 }
 
 export interface ApprovalStatus {
@@ -46,7 +52,20 @@ export async function approvalStatus(jwt: string): Promise<ApprovalStatus> {
  * status code and the refusal code, if any.
  */
 export async function approveAtApi(adminJwt: string, id: number): Promise<{ status: number; code?: string }> {
-  const response = await fetch(`${APPROVAL_API_URL}/v1/hardwareKey/${id}/approve`, {
+  return decideAtApi(adminJwt, id, 'approve');
+}
+
+/** PUT hardwareKey/:id/revoke there likewise: the revocation another admin gives while the staff member waits. */
+export async function revokeAtApi(adminJwt: string, id: number): Promise<{ status: number; code?: string }> {
+  return decideAtApi(adminJwt, id, 'revoke');
+}
+
+async function decideAtApi(
+  adminJwt: string,
+  id: number,
+  action: 'approve' | 'revoke',
+): Promise<{ status: number; code?: string }> {
+  const response = await fetch(`${APPROVAL_API_URL}/v1/hardwareKey/${id}/${action}`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${adminJwt}` },
   });

@@ -605,6 +605,14 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         webAuthnUnavailable.current = false;
         update({ mode: 'helper', helperOutdated: false });
         if (!helper.keyPresent) return update({ step: 'key-missing' });
+        // the keys of the account list the YubiKey with this fingerprint as active and not approved by an admin yet
+        const keyWaits = async (fingerprint: string): Promise<boolean> => {
+          const keys = await guard(api.getOwnKeys());
+          return keys.some(
+            (key) =>
+              key.fingerprint === fingerprint && key.status === HardwareKeyState.ACTIVE && key.approved === false,
+          );
+        };
         // a re-check of a refused YubiKey signs again only when the helper names another one
         if (
           quiet &&
@@ -620,13 +628,10 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           status.approvalRequired &&
           stepRef.current === 'approval-pending' &&
           helper.fingerprint &&
-          helper.fingerprint === waitingFingerprint.current
-        ) {
-          const keys = await guard(api.getOwnKeys());
-          const waiting = (key: (typeof keys)[number]): boolean =>
-            key.fingerprint === helper.fingerprint && key.status === HardwareKeyState.ACTIVE && key.approved === false;
-          if (keys.some(waiting)) return;
-        }
+          helper.fingerprint === waitingFingerprint.current &&
+          (await keyWaits(helper.fingerprint))
+        )
+          return;
 
         try {
           if (nextStep === HardwareKeyNextStep.REGISTER) {
@@ -648,12 +653,15 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           // the account has keys, none on the helper path (WebAuthn credentials only): the helper's YubiKey cannot sign
           // in, and the sign-in adds no further key (owner decision 2026-12-12); /hardware-key/add adds it, also with the
           // first factor. While the API's approval switch is on, the status leaves out a helper path whose keys all wait
-          // for an admin (for example next to an approved WebAuthn key): the login challenge of that path tells, and such
-          // a YubiKey waits instead of the wrong-key screen
+          // for an admin (for example next to an approved WebAuthn key): the login challenge of that path tells. It names
+          // the path, not the YubiKey in the helper: only a YubiKey the keys of the account list as waiting waits; any
+          // other one (no key of the account) gets the wrong-key screen with the page for a further key. A helper that
+          // names no fingerprint waits.
           if (!paths.includes(HardwareKeyPath.PIV)) {
             const onPath = status.approvalRequired ? await pathState(guard, () => api.createLoginChallenge()) : 'none';
-            if (onPath === 'waits') return update({ step: 'approval-pending' });
-            if (onPath === 'none') return otherKey(helper, true);
+            if (onPath === 'waits' && (!helper.fingerprint || (await keyWaits(helper.fingerprint))))
+              return update({ step: 'approval-pending' });
+            if (onPath !== 'counts') return otherKey(helper, true);
           }
 
           // from here on the sign-in runs: a quiet re-check shows it, which also ends the automatic re-checks

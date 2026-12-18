@@ -59,7 +59,7 @@ interface AddState {
   // helper again
   helperOutdated?: boolean;
   // 'added' while the API's approval switch is on: the new YubiKey counts only after an admin approved it (the app has
-  // no switch of its own; the WebAuthn registration answers HardwareKeyApprovalPending, the status approvalRequired)
+  // no switch of its own; the WebAuthn registration answers the stored key without a token, the status approvalRequired)
   approvalPending?: boolean;
   // 'added' through the helper while the status read after the registration got no answer: the page cannot tell whether
   // the new YubiKey counts at once or waits for an admin, so it says neither
@@ -75,8 +75,6 @@ export interface HardwareKeyAdd extends AddState {
 }
 
 const STALE = Symbol('stale');
-
-const codeOf = (error: unknown): string | undefined => (error as { code?: string } | undefined)?.code;
 
 // The step of a refusal. Every refusal is shown with its own screen: the page never fails silently.
 export function addErrorState(error: unknown): AddState {
@@ -290,9 +288,6 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
       setAuthTokenRef.current(accessToken);
       webAuthnStep('added');
     } catch (e) {
-      // an API that answers the stored registration with the refusal HardwareKeyApprovalPending instead: the same
-      // (a STALE answer has no code)
-      if (codeOf(e) === HardwareKeyErrorCode.APPROVAL_PENDING) return webAuthnStep('added', true);
       fail(e);
     }
   }, [fail, startAttempt]);
