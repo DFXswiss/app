@@ -83,6 +83,8 @@ test.describe('one login intent is one record', () => {
       await expectSignedIn(page);
       await settle(page, 3000 + Math.max(0, ...Object.values(delays)));
 
+      // a login that sends no record at all is a broken metrics feature, not this finding: it fails without the F3 id
+      expect(api.metrics.length, 'the login sent at least one metrics record').toBeGreaterThan(0);
       expect(
         api.metrics.map(({ record }) => `${record.outcome}@${record.phase}`),
         `#2225-F3: one login sent ${summary(api)}; the login screen is unmounted while the user loads ` +

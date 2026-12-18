@@ -67,6 +67,8 @@ test.describe('one wallet is listed once', () => {
     await openBrowserWalletLogin(page);
 
     const picker = await decided(page, wallets);
+    // two wallets always show the picker; its absence is a regression, not this finding, and fails without its id
+    expect(picker, 'two wallets show the wallet picker').toBeDefined();
     expect(
       picker,
       `#2225-F1b: the picker of two wallets is ${JSON.stringify(picker)}, with a further entry for the legacy Rabby object`,
