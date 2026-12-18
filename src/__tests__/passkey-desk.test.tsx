@@ -2339,6 +2339,16 @@ describe('PasskeyDesk', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
+    it('signs in no second time over the wallet own session while walletTradePages is off', async () => {
+      FeatureFlags.walletTradePages = false;
+      mockOwnSession = true;
+      open();
+      await renderDesk({ referral: referralSlot }, '/wallet/referral');
+      expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
+      expect(mockConnect).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
     it('sets the wallet font on the referral page, its content and its sign-in states, and only there', async () => {
       let finish: () => void = () => undefined;
       mockConnect.mockImplementationOnce(
