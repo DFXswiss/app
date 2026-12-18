@@ -427,6 +427,10 @@
     "title": "Abbruch im Wallet",
     "description": "Bricht der Benutzer im Wallet ab (EIP-1193-Code 4001), endet der Vorgang ohne Fehlermeldung und ohne Fehlerbericht: beim Verbinden wieder bei der Wallet-Auswahl, beim Verkauf im Formular, wo ein neuer Versuch möglich ist. Varianten: abgebrochene Verbindung zurück bei der Wallet-Auswahl; eine vom Wallet fehlgeschlagene Verbindung, die weiterhin \"Connection failed!\" mit der Meldung des Wallets zeigt; eine Verbindung, die das Wallet noch verarbeitet (\"Already processing … Please wait.\"), mit dem Hinweis, die offene Anfrage im Wallet zu bestätigen oder zu schliessen; eine im Wallet abgebrochene Verkaufstransaktion, nach der das Formular ohne Fehler stehen bleibt; eine vom Wallet fehlgeschlagene Verkaufstransaktion, die weiterhin \"Transaction failed\" zeigt."
   },
+  "wallet-login-timeout": {
+    "title": "Wallet antwortet nicht rechtzeitig",
+    "description": "Lässt das Wallet eine Anfrage der Anmeldung länger als die Frist ihres Schritts offen (#2225), endet der Versuch mit einem Text, der diese Anfrage nennt, und bietet einen neuen Versuch an. Varianten: ein Browser-Wallet (MetaMask) mit offener Signaturanfrage; ein Browser-Wallet mit offenem Netzwerkwechsel; ein Wallet des gemeinsamen Anmeldewegs (Phantom) mit offener Signaturanfrage."
+  },
   "partner-onboarding-fee-login-return": {
     "title": "Partner-Onboarding-Gebühr: Anmeldung über den Link",
     "description": "Wer /partner/onboarding-fee abgemeldet öffnet, landet direkt auf /login mit allen Anmeldearten (Krypto-Wallet, E-Mail, Passkey); die Abfrage des Links bleibt zurück. Nach jeder Anmeldung öffnet sich direkt wieder /partner/onboarding-fee, nie /, /buy, /account oder /wallet, auch nach einem Neuladen von /login und über den Link der Anmelde-Mail in einem neuen Tab. «Passkey» fragt dafür sofort nach dem Passkey, ohne Umweg über die Anmeldekarte der Wallet. Das Ziel gilt nur für diesen Tab und höchstens 30 Minuten; Zurück auf /login verwirft es, und wem die API die Seite nicht erlaubt, landet ohne Schleife auf seinem Konto."

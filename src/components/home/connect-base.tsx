@@ -100,7 +100,7 @@ export function ConnectBase({
   // session any more and still replaces it, until a sign-in succeeds
   const replacedSession = useRef(false);
   // walletLoginResilience: the attempt on screen; a new connect, a cancel or the closing screen ends it
-  const attemptRef = useRef<WalletLoginAttempt>();
+  const attemptRef = useRef<WalletLoginAttempt | undefined>(undefined);
 
   const deadlines = useMemo(() => {
     const configured = walletLoginDeadlines(process.env.REACT_APP_WALLET_LOGIN_DEADLINES);
