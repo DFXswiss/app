@@ -91,9 +91,9 @@ binds in this repository; a change of the rule comes into this section through a
 - The release pull requests `develop` -> `staging` and `staging` -> `main` come only from the release automation of
   this repository. No person and no agent opens one by hand (no `gh pr create`, no `github.create_pull_request`, no
   pull request opened on the GitHub page).
-- An agent develops and tests locally, merges into `develop` and tests the feature on Develop, then merges the release
-  pull request `develop` -> `staging` and tests on Staging that the feature is really off and that the existing
-  functions still work. It goes to the next stage only after successful tests and then reports to a person that the
+- An agent develops and tests locally; once its pull request is merged into `develop` (see [Who merges](#who-merges))
+  it tests the feature on Develop, and once a person merged the release pull request `develop` -> `staging` it tests on
+  Staging that the feature is really off and that the existing functions still work. It goes to the next stage only after successful tests and then reports to a person that the
   change is ready for Production. Only a person merges into `main`, and Production is rolled out only after the two
   approvals.
 - Switching an existing feature on or off is a pull request of its own that changes exactly the line of that switch in
@@ -111,29 +111,32 @@ binds in this repository; a change of the rule comes into this section through a
 
 ### Who merges
 
-The Hub of agent.dfx.swiss merges a pull request into `develop`, and the release pull request `develop` -> `staging`,
-once every condition of this repository is met on the final head of that pull request; no agent session merges.
-`develop` reaches `staging` only through that release pull request, which only the release automation opens; no agent
-opens it itself, and a direct push or a local merge into `staging` is not allowed. The conditions are:
+No agent session merges. The Hub of agent.dfx.swiss merges a pull request into `develop` only where its own
+conditions hold on the final head of that pull request (DFXswiss/agent ADR-695 auto-merge, ADR-1276 merge classes, and
+ADR-1433 a person's merge order), together with every condition of this repository below. A person merges everything
+else: a pull request into `develop` the Hub does not merge (for example a change of a workflow file), and every release
+pull request, `develop` -> `staging` and `staging` -> `main`. `develop` reaches `staging` only through that release pull
+request, which only the release automation opens; no agent opens it itself, and a direct push or a local merge into
+`staging` is not allowed. The conditions of this repository for every merge are:
 
 - every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green, and a
   skipped check is no green evidence (see the [CI start rule](#ci-start-rule)). GitHub counts a skipped check as
   passing. The light checks of the final head must have run and ended with `success`: the Hub starts them after the
   Review 1 comment for that head (on a draft with the label `ci`), or a person starts them by hand;
 - for a pull request into `develop`: the first and the second review comment (see [A38](#a38)) name exactly that head
-  and report no defect, and the Hub's check run `agent/approval` on that head is green; the Hub's merge needs both
-  reviews, also for an author in `one_review_authors`, for whom the Hub sets Ready after one. The release pull request
+  and report no defect, and the Hub's check run `agent/approval` on that head is green; a merge needs both reviews,
+  also for an author in `one_review_authors`, who may mark the pull request Ready after one. The release pull request
   into `staging` carries only commits that passed this in their own pull requests into `develop`; A38 does not apply to
   it (`.github/pr-guard.json` excludes `staging`), and it is merged with a merge commit only after the changes it
   carries passed their tests on Develop;
 - the A38 report is posted where this file requires one;
-- where A38 applies to the target branch, the pull request has left draft through the Hub, never by a hand that sets
-  it ready;
+- the pull request is Ready, not a draft: Draft and Ready are the author's, so its author marks it Ready once the
+  review rule of [A38](#a38) is met; the Hub never moves a pull request between draft and Ready;
 - GitHub reports no conflict.
 
 The Hub merges with one explicit merge at exactly that head, never with the auto-merge switch, and then checks that the
 merge commit is on the target branch. If a condition cannot be met for a reason outside its reach, for example an
-approval only a person can give, it does not merge and reports what is missing. An agent never merges into `main`:
+approval only a person can give, it does not merge and reports what is missing. No agent merges into `main`:
 `main` is the branch of Production here, and only a person merges into it, including the release pull request `staging` -> `main`
 (see [Releases into main](#releases-into-main)).
 
@@ -997,8 +1000,8 @@ job included, fails before any checkout ("the branch moved after the gate's chec
 It does not end skipped, because a skipped required check counts as passed. The accepted cost of that race is a runner
 for seconds; the new commit needs its own Review 1 comment.
 
-The Hub also judges A38 with its check run `agent/approval`, moves a pull request from draft to Ready and merges it
-(see [Who merges](#who-merges) and [A38](#a38)). The former workflows `a38-guard.yml` (`dfx pr guard`),
+The Hub also judges A38 with its check run `agent/approval` and merges a pull request into `develop` where its
+conditions hold; Draft and Ready stay the author's (see [Who merges](#who-merges) and [A38](#a38)). The former workflows `a38-guard.yml` (`dfx pr guard`),
 `a38-pr-event.yml` (`a38 pr event`) and `ci-after-review-1.yml` (`ci after review 1`) are removed: the CI start rule
 test fails when one comes back, when a workflow carries one of their names and when a `workflow_run` lists one.
 
@@ -1304,10 +1307,10 @@ whitelisted keys (see [Production rollout](#production-rollout)).
 The `staging` branch deploys to [stg-app.dfx.swiss](https://stg-app.dfx.swiss).
 Feature pull requests target `develop`, never `staging`. Under the
 [Development and release workflow](#development-and-release-workflow), `staging`
-receives `develop`: once the change passed its tests on Develop, an agent merges
+receives `develop`: once the change passed its tests on Develop, a person merges
 the release pull request `develop` -> `staging` that the release automation
 opened, when the conditions of [Who merges](#who-merges) are met on its head, and
-then tests on Staging. Nobody opens that pull request by hand. Do not merge other
+the agent then tests on Staging. Nobody opens that pull request by hand. Do not merge other
 branches into `staging`, and do not rebase or force-push it: Staging shows the
 state of `develop` that is being tested for Production. The check
 `Release source branch` runs only for the release pull request from this
@@ -2348,11 +2351,13 @@ This repository requires A38 according to the canonical A38 standard in
 [DFXswiss/agent](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38.md)
 at commit `4893350b5f6317a3f04a7a2607b44e03187acc10`. The gate of the Hub of agent.dfx.swiss judges A38: its check
 run `agent/approval` (the platform's GitHub App) on the head of a pull request replaces the status
-`A38 / report (develop)` of the former guard, and the Hub moves a pull request between draft and Ready and merges it.
-The guard's workflows `a38-guard.yml` (`dfx pr guard`) and `a38-pr-event.yml` (`a38 pr event`) are removed, so no
-workflow of this repository runs on an A38 comment (see [CI start rule](#ci-start-rule)). Repo job selection:
-`.github/a38.json`. Target-branch applicability, the lifecycle and fork workflow approval: `.github/pr-guard.json`;
-its `workflow_approval` and `held_run_drain` stay as they are.
+`A38 / report (develop)` of the former guard. The Hub never moves a pull request between draft and Ready: Draft and
+Ready are the author's. The guard's workflows `a38-guard.yml` (`dfx pr guard`) and `a38-pr-event.yml`
+(`a38 pr event`) are removed, so no workflow of this repository runs on an A38 comment (see
+[CI start rule](#ci-start-rule)). Repo job selection: `.github/a38.json`. Target-branch applicability and the
+lifecycle: `.github/pr-guard.json`, whose lifecycle sets no automatic Ready (`auto_ready` false) and whose
+`workflow_approval` and `held_run_drain` are off (`enabled` false), because nothing approves or drains held fork runs
+any more since the guard is gone; `workflow_approval.workflows` keeps its list.
 
 This is a **public** repository. GitHub-hosted runners execute PR CI (Jest,
 `build:dev`, `widget:dev`) and, on demand only, the heavy suites (handbook
@@ -2360,7 +2365,7 @@ smoke, full-stack E2E, visual regression and CodeQL).
 A38 does not replace those GitHub checks. The trusted `.github/pr-guard.json`
 sets `"public_ci_on_github": true`, so a pull request needs no author local-CI
 report: the gate records the reason `public repository`, and the required
-GitHub checks of `lifecycle.required_checks` are the Ready gate. The reviews,
+GitHub checks of `lifecycle.required_checks` must be green. The reviews,
 the required checks and a pull request without conflict stay required. An
 author report that is posted anyway only covers the light local jobs in
 `.github/a38.json` (`npm run lint` and `npm run format:md:check`). Do not run
@@ -2369,13 +2374,13 @@ locally for A38.
 
 A pull request runs PR CI only after the Review 1 comment for its current head
 (see [CI start rule](#ci-start-rule)); a draft also needs the label `ci` when
-that comment is posted. The Hub sets Ready when the review rule below is met,
-required GitHub jobs and `agent/approval` are green, and the PR is mergeable.
-On a draft, add the label `ci` before posting Review 1, so the required checks
-run before the Hub sets Ready. A fork pull request gets its CI from a person (see
-[CI start rule](#ci-start-rule)).
-A draft that a person sets stays draft until a person marks the pull request
-Ready or a first-run review comment posted after that draft names the current head.
+that comment is posted. The Hub starts those light checks after the Review 1
+comment of the head. Draft and Ready are the author's: the author marks the
+pull request Ready when the review rule below is met, the required GitHub jobs
+and `agent/approval` are green, and the pull request is mergeable; the Hub
+moves no pull request between draft and Ready. On a draft, add the label `ci`
+before posting Review 1, so the required checks run on the draft. A fork pull
+request gets its CI from a person (see [CI start rule](#ci-start-rule)).
 
 Two reviews are required before Ready. One review is enough only when the
 pull request opener is listed in one_review_authors in the trusted
@@ -2383,12 +2388,17 @@ pull request opener is listed in one_review_authors in the trusted
 or an empty list keeps two reviews required. An entry that exists only on
 the pull request head does not count.
 
-The newest well-formed second review comment that covers the current head returns a Ready
-pull request to draft when its `blocks_merge` is true and it counts at least
-one defect; a newer well-formed second review with `blocks_merge` false clears
-that. The merger
-does not click Approve and run workflows. Do not ask a maintainer to approve
-workflow runs.
+Nothing returns a Ready pull request to draft automatically. A well-formed
+second review comment that covers the current head with `blocks_merge` true
+and at least one defect blocks the merge instead, until a newer well-formed
+second review with `blocks_merge` false clears that.
+
+Held fork runs: GitHub holds the `pull_request` runs of a fork pull request
+until someone approves them. Until the Hub releases held runs itself
+(`release_held_runs`, DFXswiss/agent ADR-871 phase 2), a maintainer with write
+access approves them with Approve and run workflows, and only after the review
+comments for the current head exist and confirm that the fork changes no
+workflow, script or `.github/` file unreviewed.
 
 ### Test and review protocol
 
@@ -2602,8 +2612,9 @@ request was made, then settle it and assert the result.
 
 PR CI runs under the [CI start rule](#ci-start-rule): only after the Review 1
 comment for the current head (a draft also needs the label `ci`), started by
-the Hub of agent.dfx.swiss, or by a person by hand. Do not ask a maintainer to
-approve workflow runs. When the job runs for a pull request into `develop` (the
+the Hub of agent.dfx.swiss, or by a person by hand. Held fork runs are approved
+only as [A38](#a38) says: by a maintainer with write access after the review
+comments exist, until the Hub releases them itself. When the job runs for a pull request into `develop` (the
 Hub passes the input `base`), Jest runs `--findRelatedTests` on changed files under `src/`
 and `functions/`. A PR with no such files and no full-run trigger records
 `mode=none` and skips the suite without failing. The whole Jest suite runs for

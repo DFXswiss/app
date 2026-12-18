@@ -8,10 +8,10 @@
   },
   "one_review_authors": ["davidleomay", "TaprootFreak", "TaprootFreakAI", "Danswar", "davidleomayAI", "Daniel-DFX"],
   "held_run_drain": {
-    "enabled": true
+    "enabled": false
   },
   "workflow_approval": {
-    "enabled": true,
+    "enabled": false,
     "workflows": [
       ".github/workflows/pr.yml",
       ".github/workflows/pr-review-bot.yml",
@@ -21,7 +21,7 @@
   },
   "lifecycle": {
     "enabled": true,
-    "auto_ready": true,
+    "auto_ready": false,
     "required_workflows": [".github/workflows/pr.yml"],
     "ignored_workflows": [
       ".github/workflows/light-cancel-pr-ci.yml",

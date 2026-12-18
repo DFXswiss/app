@@ -99,7 +99,7 @@ export const RELEASE_GATE_NOT_REQUIRED = {
 export const RELEASE_ONLY_CONTROL = ['release-source-branch.yml'];
 
 // The workflows the Hub of agent.dfx.swiss replaced (ADR-871 section 7 phase 3 of DFXswiss/agent): the A38 guard and
-// its pull request signal (the check run agent/approval judges A38, the Hub moves Draft/Ready and merges) and the gate
+// its pull request signal (the check run agent/approval judges A38, Draft/Ready are the author's) and the gate
 // of the CI start rule (the Hub dispatches the light checks after Review 1). No file of these names may come back, no
 // workflow may carry one of their names, and no workflow_run may list one: it would never start, or start on a copy.
 export const RETIRED_WORKFLOWS = {
