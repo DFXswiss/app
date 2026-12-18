@@ -439,11 +439,14 @@ describe('ConnectPasskey', () => {
       ['signed-out', 'Log in'],
       ['idle', 'Unlock'],
       ['other-tab', 'Unlock'],
-    ] as const)('offers no new wallet on the card of a lock (%s), whose wallet this browser used', async (reason, label) => {
-      setWalletLockReason(reason);
-      await renderReady();
-      expect(buttonNames()).toEqual([label]);
-    });
+    ] as const)(
+      'offers no new wallet on the card of a lock (%s), whose wallet this browser used',
+      async (reason, label) => {
+        setWalletLockReason(reason);
+        await renderReady();
+        expect(buttonNames()).toEqual([label]);
+      },
+    );
   });
 
   // The visitor chose Passkey on /login for a page that asked for a sign-in (LOGIN_RETURN_PATHS): the prompt opens at

@@ -255,13 +255,10 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
       mockKnownPasskey = false;
       await renderReady();
       // The way back of the wallet page at the top left has only its label.
-      const names = screen.getAllByRole('button').map((button) => button.textContent || button.getAttribute('aria-label'));
-      expect(names).toEqual([
-        'Back to DFX',
-        'Log in',
-        'Create a new wallet',
-        'Use e-mail and password',
-      ]);
+      const names = screen
+        .getAllByRole('button')
+        .map((button) => button.textContent || button.getAttribute('aria-label'));
+      expect(names).toEqual(['Back to DFX', 'Log in', 'Create a new wallet', 'Use e-mail and password']);
       expect(mockLogin).not.toHaveBeenCalled();
     });
 

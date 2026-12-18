@@ -39,10 +39,10 @@ dem Passkey an, dann sind sie wieder da.
 ![Anmeldung mit Wallet-Vorschau und den Schaltflächen Log in und Create a new wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-available-chromium-linux.png)
 
 Beim ersten Besuch kannst du neben **Log in** auch **Create a new wallet** wählen. So kannst du eine Wallet
-erstellen, ohne vorher eine Passkey-Anfrage des Browsers zu öffnen (#2225). Hat dein Browser für diese Seite
-einen Passkey mit PRF-Unterstützung im Wallet-Speicher hinterlegt, siehst du auch nach dem Sperren oder Abmelden
-nur **Log in**. Eine Passwort- oder E-Mail-Wallet allein hinterlegt dort keinen solchen Eintrag. Dann bleiben beide
-Optionen sichtbar. **Log in** öffnet sofort die Passkey-Anfrage.
+erstellen, ohne vorher eine Passkey-Anfrage des Browsers zu öffnen (#2225). Nach dem Sperren oder Abmelden
+siehst du bei jedem Wallet-Typ nur **Unlock** oder **Log in**. Hat der Browser für diese Seite einen Passkey
+mit PRF-Unterstützung gespeichert, siehst du auch beim nächsten Besuch nur **Log in**. Eine Passwort- oder
+E-Mail-Wallet allein hinterlegt keinen solchen Eintrag. **Log in** öffnet sofort die Passkey-Anfrage.
 
 Lehnst du die Passkey-Anfrage ab, zeigt die Auswahl oben dieselbe Wallet-Karte ohne Namen und fragt **Do you already
 have a DFX wallet?**. Mit **Log in with existing wallet** meldest du dich mit dem Passkey einer bestehenden Wallet an.
