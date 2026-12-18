@@ -142,6 +142,19 @@ function styledInput(page: Page, fieldLabel: string): Locator {
     .first();
 }
 
+/**
+ * The row of one bank transaction on /compliance/bank-tx/unassigned, found by its Id column (the first cell) only. A
+ * cell named by the id alone also matches another column of another row: the Buy candidate column shows a bare buy id,
+ * and on a fresh stack bank transaction and buy ids are small and alike, while other workers add credits to the same
+ * list (release run 50355202890, shard 4: for the credit 2, a cell named "2" stayed on the page for 20 s after the
+ * assignment). The database checks after the list prove the assignment itself.
+ */
+function unassignedBankTxRow(page: Page, bankTxId: number): Locator {
+  return page
+    .locator('tbody > tr')
+    .filter({ has: page.locator(':scope > td:first-child', { hasText: new RegExp(`^${bankTxId}$`) }) });
+}
+
 // ---------------------------------------------------------------------------
 // Suite
 // ---------------------------------------------------------------------------
@@ -422,7 +435,7 @@ test.describe('Compliance area (cases)', () => {
 
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
 
-    const bankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
+    const bankTxRow = unassignedBankTxRow(page, btx.bankTxId);
     await expect(bankTxRow).toBeVisible({ timeout: 15000 });
     await expect(bankTxRow.getByText('E2E Bank Sender', { exact: true })).toBeVisible();
     await expect(bankTxRow.getByRole('button', { name: 'Assign', exact: true })).toBeVisible();
@@ -431,7 +444,7 @@ test.describe('Compliance area (cases)', () => {
     await ensureStaffReady(complianceUserId);
     await openScreen(page, '/compliance/bank-tx/unassigned', complianceJwt);
 
-    const complianceBankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
+    const complianceBankTxRow = unassignedBankTxRow(page, btx.bankTxId);
     await expect(complianceBankTxRow).toBeVisible({ timeout: 15000 });
     await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(
       testSwitch('complianceBankTxStaffAssign') ? 1 : 0,
@@ -468,7 +481,7 @@ test.describe('Compliance area (cases)', () => {
 
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
 
-    const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
+    const row = unassignedBankTxRow(page, btx.bankTxId);
     await expect(row).toBeVisible({ timeout: 15000 });
     await expect(row.getByText('Sender IBAN', { exact: true })).toBeVisible();
     await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toBeVisible();
@@ -478,9 +491,7 @@ test.describe('Compliance area (cases)', () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
 
     // the assigned credit leaves the list, and the API stored the assignment with its clerk
-    await expect(page.getByRole('cell', { name: String(btx.bankTxId), exact: true })).toHaveCount(0, {
-      timeout: 20000,
-    });
+    await expect(row).toHaveCount(0, { timeout: 20000 });
     const assigned = await waitForRow<{ type: string }>(
       `SELECT type FROM bank_tx WHERE id = $1 AND type = 'BuyCrypto'`,
       [btx.bankTxId],
