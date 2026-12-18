@@ -6,9 +6,15 @@ const mockUseWalletFeature = jest.fn();
 const mockRun = jest.fn();
 const mockAvailable = jest.fn();
 const mockApiAvailable = jest.fn();
+const mockDemoAvailable = jest.fn();
+const mockDemoAssumptions = jest.fn();
+const mockRunDemo = jest.fn();
 
 jest.mock('../contexts/settings.context', () => ({
-  useSettingsContext: () => ({ translate: (_namespace: string, text: string) => text }),
+  useSettingsContext: () => ({
+    translate: (_namespace: string, text: string, params?: Record<string, string>) =>
+      text.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => params?.[name] ?? ''),
+  }),
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('@dfx.swiss/react', () => ({ useWalletApi: (token?: string) => mockUseWalletApi(token) }));
@@ -21,16 +27,61 @@ jest.mock('../util/waystone-experiment', () => ({
   waystoneExperimentAvailable: () => mockAvailable(),
   waystoneApiAvailable: (api: unknown) => mockApiAvailable(api),
   runWaystoneExperiment: (api: unknown) => mockRun(api),
+  WAYSTONE_DEMO_KEY_TYPES: ['secp521r1', 'secp256k1+secp521r1'],
+  waystoneDemoAvailable: () => mockDemoAvailable(),
+  waystoneDemoAssumptions: () => mockDemoAssumptions(),
+  runWaystoneDemo: (keyType: string) => mockRunDemo(keyType),
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeyWaystonePage, {
+  WAYSTONE_DEMO_ERROR_TEXT,
+  WAYSTONE_DEMO_TITLE,
+  WAYSTONE_DEMO_WARNING,
   WAYSTONE_ERROR_TEXT,
   WAYSTONE_LIMITS,
   WAYSTONE_TITLE,
 } from '../components/home/wallet/passkey-waystone-page';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
-import type { WaystoneErrorCode, WaystoneOutcome, WaystoneRegtestReport } from '../util/waystone-experiment';
+import type {
+  WaystoneDemoErrorCode,
+  WaystoneDemoKeyType,
+  WaystoneDemoReport,
+  WaystoneErrorCode,
+  WaystoneOutcome,
+  WaystoneRegtestReport,
+} from '../util/waystone-experiment';
+
+const ASSUMPTIONS = ['Assumed leaf version 0xc2 for the demo leaf.', 'Assumed signature encoding: raw r||s.'];
+
+function demoReport(keyType: WaystoneDemoKeyType, patch: Partial<WaystoneDemoReport> = {}): WaystoneDemoReport {
+  const hybrid = keyType === 'secp256k1+secp521r1';
+  return {
+    label: 'experimental-offline-demo',
+    interoperable: false,
+    consensus: false,
+    broadcast: false,
+    network: 'regtest',
+    keyType,
+    flag: 1,
+    leafVersion: 0xc2,
+    publicKeyBytes: hybrid ? 100 : 67,
+    signatureBytes: hybrid ? 196 : 132,
+    address: `bcrt1zdemo${hybrid ? 'hybrid' : 'p521'}`,
+    merkleRoot: 'cd'.repeat(32),
+    sigHash: 'ee'.repeat(32),
+    witness: ['sig', 'script', 'control'],
+    check: { valid: true },
+    negatives: [
+      { name: 'flipped signature bit', valid: false, error: 'invalid' },
+      { name: 'other message', valid: false, error: 'invalid' },
+    ],
+    assumptions: ASSUMPTIONS,
+    ...patch,
+  };
+}
+
+const demoSection = () => screen.getByRole('region', { name: WAYSTONE_DEMO_TITLE });
 
 const PRF_SESSION: OpenPasskey = { token: 'prf-token', credentialId: 'cred-1', bitcoinNetwork: 'regtest' };
 // A password account: its wallet is a PasswordWallet, it has no PRF key ring. The experiment needs no key at all.
@@ -86,6 +137,8 @@ beforeEach(() => {
   mockUseWalletFeature.mockReturnValue(true);
   mockAvailable.mockReturnValue(true);
   mockApiAvailable.mockReturnValue(true);
+  mockDemoAvailable.mockReturnValue(true);
+  mockDemoAssumptions.mockReturnValue(ASSUMPTIONS);
   act(() => setOpenPasskey(PRF_SESSION));
 });
 
@@ -123,23 +176,40 @@ describe('PasskeyWaystonePage', () => {
   it.each([
     ['this app version lacks the experiment', () => mockAvailable.mockReturnValue(false)],
     ["the wallet-api client lacks the experiment's calls", () => mockApiAvailable.mockReturnValue(false)],
-  ])('shows only that it is not available when %s, and sends nothing', (_case, arrange) => {
+  ])('shows only that it is not available when %s and the demo is missing, and runs nothing', (_case, arrange) => {
     arrange();
+    mockDemoAvailable.mockReturnValue(false);
     render(<PasskeyWaystonePage />);
 
     expect(screen.getByRole('status')).toHaveTextContent(WAYSTONE_ERROR_TEXT['unavailable-in-app']);
     expect(screen.queryByText(WAYSTONE_LIMITS[0])).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Run the experiment' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: WAYSTONE_DEMO_TITLE })).not.toBeInTheDocument();
+    expect(mockRun).not.toHaveBeenCalled();
+    expect(mockRunDemo).not.toHaveBeenCalled();
+  });
+
+  it('offers the demo alone where this app version lacks the experiment', () => {
+    mockAvailable.mockReturnValue(false);
+    mockRunDemo.mockReturnValue({ kind: 'report', report: demoReport('secp521r1') });
+    render(<PasskeyWaystonePage />);
+
+    expect(screen.getAllByRole('status')[0]).toHaveTextContent(WAYSTONE_ERROR_TEXT['unavailable-in-app']);
+    expect(screen.queryByRole('button', { name: 'Run the experiment' })).not.toBeInTheDocument();
+    fireEvent.click(within(demoSection()).getByRole('button', { name: 'Run the offline demo' }));
+    expect(mockRunDemo).toHaveBeenCalledWith('secp521r1');
     expect(mockRun).not.toHaveBeenCalled();
   });
 
-  it('shows only that the experiment is switched off while wallet-api reads it off, and sends nothing', () => {
+  it('shows only that the experiment is switched off while wallet-api reads it off, and runs nothing', () => {
     mockUseWalletFeature.mockReturnValue(false);
     render(<PasskeyWaystonePage />);
 
     expect(screen.getByRole('status')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-feature-disabled']);
     expect(screen.queryByText(WAYSTONE_LIMITS[0])).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Run the experiment' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: WAYSTONE_DEMO_TITLE })).not.toBeInTheDocument();
+    expect(mockRunDemo).not.toHaveBeenCalled();
     const api = mockUseWalletApi.mock.results[0].value as ReturnType<typeof apiOf>;
     expect(api.waystoneRegtestPrepare).not.toHaveBeenCalled();
     expect(api.waystoneRegtestVerify).not.toHaveBeenCalled();
@@ -268,5 +338,113 @@ describe('PasskeyWaystonePage', () => {
 
     await act(async () => answer.resolve({ kind: 'error', code: 'failed' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('PasskeyWaystonePage: experimental offline demo', () => {
+  const runDemo = () => fireEvent.click(within(demoSection()).getByRole('button', { name: 'Run the offline demo' }));
+
+  it('sets the demo apart with its warning, the key types and the assumptions before any run', () => {
+    render(<PasskeyWaystonePage />);
+
+    const section = demoSection();
+    expect(within(section).getByRole('heading', { level: 2, name: WAYSTONE_DEMO_TITLE })).toBeInTheDocument();
+    expect(within(section).getByRole('note')).toHaveTextContent(WAYSTONE_DEMO_WARNING);
+    const keyTypes = within(section).getByRole('group', { name: 'Key type' });
+    expect(within(keyTypes).getByRole('radio', { name: 'secp521r1 only' })).toBeChecked();
+    expect(within(keyTypes).getByRole('radio', { name: 'Hybrid: secp256k1 and secp521r1' })).not.toBeChecked();
+    // The package's assumptions, English technical facts, in a block that says so.
+    const assumptions = within(section).getByRole('region', {
+      name: 'Assumptions of the demo (technical, in English)',
+    });
+    expect(within(assumptions).getByRole('list')).toHaveAttribute('lang', 'en');
+    for (const assumption of ASSUMPTIONS) expect(within(assumptions).getByText(assumption)).toBeInTheDocument();
+    expect(mockRunDemo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['secp521r1', 'secp521r1 only', '67 bytes', '132 bytes'],
+    ['secp256k1+secp521r1', 'Hybrid: secp256k1 and secp521r1', '100 bytes', '196 bytes'],
+  ] as const)('runs the demo with the key type %s and shows its result', (keyType, label, publicKey, signature) => {
+    mockRunDemo.mockImplementation((type: WaystoneDemoKeyType) => ({ kind: 'report', report: demoReport(type) }));
+    render(<PasskeyWaystonePage />);
+
+    fireEvent.click(within(demoSection()).getByRole('radio', { name: label }));
+    runDemo();
+
+    expect(mockRunDemo).toHaveBeenCalledWith(keyType);
+    expect(mockRun).not.toHaveBeenCalled();
+    const result = within(demoSection()).getByRole('region', { name: 'Result of the demo' });
+    expect(within(result).getAllByText(label)).toHaveLength(1);
+    expect(within(result).getByText(demoReport(keyType).address)).toBeInTheDocument();
+    expect(within(result).getByText(publicKey)).toBeInTheDocument();
+    expect(within(result).getByText(signature)).toBeInTheDocument();
+    expect(within(result).getByText('The demo verified its own signature.')).toHaveClass('text-dfxGreen-300');
+    expect(within(result).getByText('Refused: flipped signature bit')).toHaveClass('text-dfxGreen-300');
+    expect(within(result).getByText('Refused: other message')).toHaveClass('text-dfxGreen-300');
+    expect(within(result).getByText('Nothing was broadcast.')).toBeInTheDocument();
+  });
+
+  it('marks a failed own check and an accepted negative in red, and shows the assumptions of the run', () => {
+    mockDemoAssumptions.mockReturnValue([]);
+    mockRunDemo.mockReturnValue({
+      kind: 'report',
+      report: demoReport('secp521r1', {
+        check: { valid: false, error: 'bad' },
+        negatives: [{ name: 'other message', valid: true }],
+        assumptions: ['Assumption of this run.'],
+      }),
+    });
+    render(<PasskeyWaystonePage />);
+    expect(
+      within(demoSection()).queryByRole('region', { name: 'Assumptions of the demo (technical, in English)' }),
+    ).not.toBeInTheDocument();
+
+    runDemo();
+
+    expect(screen.getByText('The demo could not verify its own signature.')).toHaveClass('text-dfxRedBlue-400');
+    expect(screen.getByText('Accepted, which is wrong: other message')).toHaveClass('text-dfxRedBlue-400');
+    expect(screen.getByText('Assumption of this run.')).toBeInTheDocument();
+  });
+
+  it.each(Object.keys(WAYSTONE_DEMO_ERROR_TEXT) as WaystoneDemoErrorCode[])(
+    'shows its own sentence for the demo error %s',
+    (code) => {
+      mockRunDemo.mockReturnValue({ kind: 'error', code });
+      render(<PasskeyWaystonePage />);
+
+      runDemo();
+
+      expect(within(demoSection()).getByRole('alert')).toHaveTextContent(WAYSTONE_DEMO_ERROR_TEXT[code]);
+      expect(within(demoSection()).queryByRole('region', { name: 'Result of the demo' })).not.toBeInTheDocument();
+    },
+  );
+
+  it('gives every demo error a sentence of its own', () => {
+    const sentences = Object.values(WAYSTONE_DEMO_ERROR_TEXT);
+    expect(new Set(sentences).size).toBe(sentences.length);
+  });
+
+  it('says that the demo is not available where this app version lacks it, with its warning, and runs nothing', () => {
+    mockDemoAvailable.mockReturnValue(false);
+    render(<PasskeyWaystonePage />);
+
+    const section = demoSection();
+    expect(within(section).getByRole('note')).toHaveTextContent(WAYSTONE_DEMO_WARNING);
+    expect(within(section).getByRole('status')).toHaveTextContent(WAYSTONE_DEMO_ERROR_TEXT['unavailable-in-app']);
+    expect(within(section).queryByRole('button', { name: 'Run the offline demo' })).not.toBeInTheDocument();
+    expect(runButton()).toBeEnabled();
+    expect(mockRunDemo).not.toHaveBeenCalled();
+  });
+
+  it('runs the demo also before the wallet is open, since it needs neither key nor request', () => {
+    act(() => setOpenPasskey(undefined));
+    mockRunDemo.mockReturnValue({ kind: 'report', report: demoReport('secp521r1') });
+    render(<PasskeyWaystonePage />);
+
+    runDemo();
+
+    expect(within(demoSection()).getByRole('region', { name: 'Result of the demo' })).toBeInTheDocument();
+    expect(mockRun).not.toHaveBeenCalled();
   });
 });

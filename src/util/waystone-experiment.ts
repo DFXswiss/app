@@ -17,8 +17,13 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 // switch of its own for it. A production build and a page of the production wallet never offer it, like the package,
 // which refuses production itself.
 //
+// The same package also exports an experimental offline signing demo (`runWaystoneOfflineDemo`, with
+// `WAYSTONE_DEMO_ASSUMPTIONS`): synthetic keys and assumed values where Waystone has no rules yet, synchronous and
+// without any request. It is no Waystone, agrees only with itself and claims no interoperability and no consensus. This
+// module reads it the same way, by name at run time.
+//
 // The wallet files may import the names of this module (CONTRIBUTING.md, "Wallet client rule"). It calls no service
-// itself: the experiment gets only the two wallet-api calls of the session the screen hands over.
+// itself: the experiment gets only the two wallet-api calls of the session the screen hands over, the demo none.
 
 /** wallet-api's switch of the experiment, in `features` of `GET /v1/wallet/config`. */
 export const WAYSTONE_FEATURE = 'waystoneRegtest';
@@ -126,9 +131,10 @@ export function waystoneApiAvailable(api: unknown): boolean {
   return waystoneCalls(api) !== undefined;
 }
 
-function errorCode(error: unknown): WaystoneErrorCode {
+// The code of a package error when it is one of `known`, otherwise `failed`.
+function errorCode<T extends string>(error: unknown, known: readonly T[]): T | 'failed' {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
-  return (WAYSTONE_ERROR_CODES as readonly unknown[]).includes(code) ? (code as WaystoneErrorCode) : 'failed';
+  return (known as readonly unknown[]).includes(code) ? (code as T) : 'failed';
 }
 
 /**
@@ -143,17 +149,99 @@ export async function runWaystoneExperiment(api: unknown): Promise<WaystoneOutco
   try {
     return { kind: 'report', report: await new Experiment({ api: calls, env }).run() };
   } catch (error) {
-    return { kind: 'error', code: errorCode(error) };
+    return { kind: 'error', code: errorCode(error, WAYSTONE_ERROR_CODES) };
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// The experimental offline signing demo (assumptions, not Waystone).
+
+const DEMO_EXPORT = 'runWaystoneOfflineDemo';
+const DEMO_ASSUMPTIONS_EXPORT = 'WAYSTONE_DEMO_ASSUMPTIONS';
+
+/** The key types of the demo, as the package names them (`WAYSTONE_DEMO_KEY_TYPES`). */
+export const WAYSTONE_DEMO_KEY_TYPES = ['secp521r1', 'secp256k1+secp521r1'] as const;
+
+export type WaystoneDemoKeyType = (typeof WAYSTONE_DEMO_KEY_TYPES)[number];
+
+/** One negative test of the demo: a changed input that its own check must refuse (`valid` false). */
+export interface WaystoneDemoNegative {
+  name: string;
+  valid: boolean;
+  error?: string;
+}
+
+/** The report of one demo run, as `runWaystoneOfflineDemo` answers it. */
+export interface WaystoneDemoReport {
+  label: 'experimental-offline-demo';
+  interoperable: false;
+  consensus: false;
+  broadcast: false;
+  network: 'regtest';
+  keyType: WaystoneDemoKeyType;
+  flag: number;
+  leafVersion: number;
+  publicKeyBytes: number;
+  signatureBytes: number;
+  address: string;
+  merkleRoot: string;
+  sigHash: string;
+  witness: string[];
+  check: WaystoneCheck;
+  negatives: WaystoneDemoNegative[];
+  assumptions: readonly string[];
+}
+
+/** The error codes of the demo in the package. */
+export const WAYSTONE_DEMO_ERROR_CODES = ['waystone-regtest-unavailable', 'waystone-demo-invalid-key-type'] as const;
+
+export type WaystoneDemoErrorCode = (typeof WAYSTONE_DEMO_ERROR_CODES)[number] | 'unavailable-in-app' | 'failed';
+
+export type WaystoneDemoOutcome =
+  { kind: 'report'; report: WaystoneDemoReport } | { kind: 'error'; code: WaystoneDemoErrorCode };
+
+type WaystoneDemoRunner = (options: { env: string; keyType: string }) => WaystoneDemoReport;
+
+function demoRunner(): WaystoneDemoRunner | undefined {
+  const value = namedExport(walletPackage, DEMO_EXPORT);
+  return typeof value === 'function' ? (value as WaystoneDemoRunner) : undefined;
+}
+
+/** Whether this app version can offer the offline demo: the package has it and neither build nor page is PRD. */
+export function waystoneDemoAvailable(): boolean {
+  return !production(pageEnv()) && demoRunner() !== undefined;
+}
+
+/** The assumptions of the demo as the package states them (English, technical); empty without them. */
+export function waystoneDemoAssumptions(): readonly string[] {
+  const value = namedExport(walletPackage, DEMO_ASSUMPTIONS_EXPORT);
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+/** Runs the offline demo once on this device: synthetic keys, no request, nothing sent. Never throws. */
+export function runWaystoneDemo(keyType: string): WaystoneDemoOutcome {
+  const env = pageEnv();
+  const run = demoRunner();
+  if (!run || production(env)) return { kind: 'error', code: 'unavailable-in-app' };
+  try {
+    return { kind: 'report', report: run({ env, keyType }) };
+  } catch (error) {
+    return { kind: 'error', code: errorCode(error, WAYSTONE_DEMO_ERROR_CODES) };
+  }
+}
+
+/** Whether this app version offers anything of the page: the experiment or the offline demo. */
+export function waystoneAvailable(): boolean {
+  return waystoneExperimentAvailable() || waystoneDemoAvailable();
+}
+
 /**
- * The loader of /wallet/waystone: the route exists only while this app version can offer the experiment and
+ * The loader of /wallet/waystone: the route exists only while this app version can offer the experiment or the demo and
  * wallet-api's config names its switch as on. Otherwise, and when the config cannot be loaded, it answers 404 like an
- * unknown path; without the experiment in this version it does not even load the config.
+ * unknown path; without either in this version it does not even load the config.
  */
 export async function waystoneRoute(): Promise<null> {
-  if (waystoneExperimentAvailable()) {
+  if (waystoneAvailable()) {
     await loadWalletFeatures();
     if (isLoadedWalletFeatureEnabled(WAYSTONE_FEATURE)) return null;
   }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import { WAYSTONE_FEATURE, waystoneExperimentAvailable } from '../../../util/waystone-experiment';
+import { WAYSTONE_FEATURE, waystoneAvailable } from '../../../util/waystone-experiment';
 import type { BusinessHistoryClient } from './passkey-business';
 import { PasskeyCoinTrackingExport } from './passkey-business-history';
 import { passkeySupportUrl } from './passkey-help-links';
@@ -62,7 +62,7 @@ const icons = {
 };
 
 // The Waystone experiment (wallet-api's switch waystoneRegtest, util/waystone-experiment.ts): its group shows only while
-// the switch reads on, and the switch is read only where this app version can offer the experiment at all.
+// the switch reads on, and the switch is read only where this app version can offer the experiment or its offline demo.
 function WaystoneGroup({ children }: { children: ReactNode }): JSX.Element | null {
   return useWalletFeature(WAYSTONE_FEATURE) ? <>{children}</> : null;
 }
@@ -347,7 +347,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
         </SettingsGroup>
       )}
       {/* The experiment needs no key of the wallet, so every account (passkey, password, e-mail) gets the entry alike. */}
-      {waystoneExperimentAvailable() && (
+      {waystoneAvailable() && (
         <WaystoneGroup>
           <h3 className={group}>{t('Experiments')}</h3>
           <div className={card}>

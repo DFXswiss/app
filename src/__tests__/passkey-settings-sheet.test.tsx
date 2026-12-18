@@ -30,7 +30,7 @@ jest.mock('../components/home/wallet/passkey-business', () => ({
 const mockWaystoneAvailable = jest.fn();
 jest.mock('../util/waystone-experiment', () => ({
   WAYSTONE_FEATURE: 'waystoneRegtest',
-  waystoneExperimentAvailable: () => mockWaystoneAvailable(),
+  waystoneAvailable: () => mockWaystoneAvailable(),
 }));
 const mockWalletConfig = jest.fn();
 jest.mock('../components/home/wallet/wallet-client', () => ({

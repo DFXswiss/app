@@ -178,14 +178,20 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // ReadableStream, because EventSource cannot send the session token in a header. It takes no URL, reaches only that
   // route and hands the wallet only event names and data; until WalletApi of @dfx.swiss/core offers the stream.
   'util/wallet-event-stream': new Set(['openWalletEventStream', 'WalletStreamRefused']),
-  // The adapter of the Waystone regtest experiment (wallet-api switch waystoneRegtest): it reads the experiment class of
-  // @dfx.swiss/wallet by name at run time, because the pinned version lacks it, and hands it only the two wallet-api calls
-  // of the session the screen passes. It calls no service itself (checked below); it goes away with the pin bump.
+  // The adapter of the Waystone regtest experiment (wallet-api switch waystoneRegtest): it reads the experiment class and
+  // the offline demo of @dfx.swiss/wallet by name at run time, because the pinned version lacks them, and hands the
+  // experiment only the two wallet-api calls of the session the screen passes; the demo makes no request. It calls no
+  // service itself (checked below); it goes away with the pin bump.
   'util/waystone-experiment': new Set([
     'WAYSTONE_FEATURE',
+    'WAYSTONE_DEMO_KEY_TYPES',
+    'waystoneAvailable',
     'waystoneExperimentAvailable',
     'waystoneApiAvailable',
     'runWaystoneExperiment',
+    'waystoneDemoAvailable',
+    'waystoneDemoAssumptions',
+    'runWaystoneDemo',
   ]),
   // The device transport of the hardware wallets (src/hardware/, checked below by HARDWARE_PACKAGES): its signers open
   // the browser's connection to a Ledger, Trezor or BitBox02 and read no wallet data. Only these names, and only the

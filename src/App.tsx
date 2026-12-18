@@ -251,8 +251,8 @@ export const Routes = [
       },
       {
         // The Waystone experiment on Bitcoin regtest (wallet-api's switch waystoneRegtest, no switch of this app). While
-        // the switch is off, wallet-api's config is not loaded, this app version lacks the experiment or the page is
-        // production, it answers like an unknown path (util/waystone-experiment.ts).
+        // the switch is off, wallet-api's config is not loaded, this app version lacks both the experiment and its offline
+        // demo, or the page is production, it answers like an unknown path (util/waystone-experiment.ts).
         path: 'wallet/waystone',
         loader: () => waystoneRoute(),
         hydrateFallbackElement: <SuspenseFallback />,

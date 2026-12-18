@@ -1565,7 +1565,7 @@ test.describe('Auth area e2e', () => {
   });
 
   // /wallet/waystone (the Waystone regtest experiment, wallet-api's switch waystoneRegtest, no switch of this app). The
-  // pinned @dfx.swiss/wallet has no WaystoneRegtestExperiment yet, and the harness's wallet-api has the switch off, so
+  // pinned @dfx.swiss/wallet has neither WaystoneRegtestExperiment nor its offline demo yet, and the harness's wallet-api has the switch off, so
   // the route answers like an unknown path: the wallet's error page, nothing of the experiment.
   test('/wallet/waystone answers like an unknown path while the experiment is not available', async ({ page }) => {
     await page.goto('/wallet/waystone?lang=en');
