@@ -63,7 +63,8 @@
  * (fixtures/hardware-key-proof.ts). describe 'approval by an admin' covers the switch: an admin approves the waiting key
  * of another account on the admin page and is refused for a key of the own account; the admin page names a key another
  * admin approved meanwhile (HardwareKeyStatusConflict), shows its general text for a refusal without its own text, asks
- * to confirm the sign-in again when the admin's own key no longer counts at the decision (HardwareKeyProofRequired), and
+ * to sign out and in again with a YubiKey that counts when the admin's own key no longer counts at the decision
+ * (HardwareKeyProofRequired), and
  * approves a waiting browser (WebAuthn) key after the confirmation of its registration; against api-approval, the one
  * process without the override LOC_HARDWARE_KEY_ADMIN_APPROVAL=off, so it runs the switch as backend
  * src/config/environments/loc.ts sets it (compose.yml, fixtures/hardware-key-approval.ts), a key without approval waits on the helper path and
@@ -2063,7 +2064,7 @@ test.describe('Staff hardware-key login', () => {
     // proven true: its lookup re-admits the key), and then revokes
     // the key and sends the approval again, at most three times. The page only ever sees the last answer, which must be
     // the refusal of the decision; every earlier one must have been a 401.
-    test('the admin page asks to confirm the sign-in again when the proof of the admin no longer counts at the decision', async ({
+    test('the admin page asks to sign in again with a YubiKey that counts when the proof of the admin no longer counts at the decision', async ({
       page,
     }) => {
       test.setTimeout(120000);
@@ -2109,7 +2110,7 @@ test.describe('Staff hardware-key login', () => {
         .click();
 
       await expect(page.getByRole('alert')).toHaveText(
-        'This change needs a sign-in confirmed with your YubiKey. Reload the page, confirm with your YubiKey and try again.',
+        'Your sign-in no longer counts for this change: your YubiKey no longer opens the staff area. Sign out, sign in again with a YubiKey that counts and try again.',
         { timeout: 30000 },
       );
       expect(answers[answers.length - 1]).toEqual({ status: 403, code: 'HardwareKeyProofRequired' });

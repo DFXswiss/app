@@ -45,15 +45,16 @@ function pathOf(key: StaffHardwareKey, t: (key: string) => string): string {
   }
 }
 
-// The refusal of a change in words: an admin cannot approve a key of their own account, the session needs a fresh proof,
-// or the key changed meanwhile; every other refusal gets the general text.
+// The refusal of a change in words: an admin cannot approve a key of their own account, the key that proved the session
+// no longer counts (a reload keeps the proven token and confirms nothing again, so only a new sign-in with a key that
+// counts helps), or the key changed meanwhile; every other refusal gets the general text.
 function actionErrorText(error: unknown, t: (key: string) => string): string {
   switch ((error as { code?: string } | undefined)?.code) {
     case HardwareKeyErrorCode.SELF_APPROVAL:
       return t('You cannot approve a YubiKey of your own account. Another administrator has to approve it.');
     case HardwareKeyErrorCode.PROOF_REQUIRED:
       return t(
-        'This change needs a sign-in confirmed with your YubiKey. Reload the page, confirm with your YubiKey and try again.',
+        'Your sign-in no longer counts for this change: your YubiKey no longer opens the staff area. Sign out, sign in again with a YubiKey that counts and try again.',
       );
     case HardwareKeyErrorCode.STATUS_CONFLICT:
       return t(

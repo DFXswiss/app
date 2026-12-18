@@ -316,6 +316,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   stepRef.current = state.step;
   const modeRef = useRef<HardwareKeyGateMode | undefined>(state.mode);
   modeRef.current = state.mode;
+  const helperOutdatedRef = useRef(state.helperOutdated);
+  helperOutdatedRef.current = state.helperOutdated;
   // the fingerprint of the helper's YubiKey that the API refused: a re-check signs again only for another one
   const refusedFingerprint = useRef<string | undefined>(undefined);
   // the fingerprint of the helper's YubiKey whose signed sign-in the API refused as waiting for the approval of an admin:
@@ -567,7 +569,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   // login options list only the credentials that count, so the touch of a waiting one ends like a cancelled prompt, and
   // confirm() then adds a conditional hint to the cancelled screen when the keys of the account list such a credential.
   const toWebAuthn = useCallback(
-    async (guard: Guard, status: Pick<HardwareKeyStatus, 'paths' | 'approvalRequired'>, helperOutdated = false) => {
+    async (guard: Guard, status: Pick<HardwareKeyStatus, 'paths' | 'approvalRequired'>, helperOutdated: boolean) => {
       const { paths } = status;
       const accountHasKey = paths.length > 0;
       const patch = {
@@ -617,9 +619,14 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     async (quiet: boolean) => {
       const guard = startAttempt();
       if (!quiet) update({ step: 'working' });
+      // A re-check by itself of the wait that an outdated helper's step reached: it looks again without the helper
+      // path, as the browser's wait does, and keeps the hint. The helper path would sign in again, ask for another
+      // registration challenge that the helper refuses and fall back again on every look; only "Check again" (not
+      // quiet) asks the helper again.
+      const withoutHelper = quiet && stepRef.current === 'approval-pending' && helperOutdatedRef.current === true;
 
       try {
-        const [helper, status] = await guard(Promise.all([probeHelper(), api.getStatus()]));
+        const [helper, status] = await guard(Promise.all([withoutHelper ? undefined : probeHelper(), api.getStatus()]));
         const { paths, nextStep } = status;
         update({ fingerprint: status.fingerprint });
         approvalRequired.current = status.approvalRequired === true;
@@ -634,7 +641,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         const approval = nextStep === HardwareKeyNextStep.APPROVAL;
         if (approval && !helper) return update({ step: 'approval-pending', mode: 'webauthn' });
 
-        if (!helper) return await toWebAuthn(guard, status);
+        if (!helper) return await toWebAuthn(guard, status, withoutHelper);
 
         // the helper answers and takes over; a WebAuthn refusal of before no longer matters
         webAuthnUnavailable.current = false;
@@ -851,7 +858,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const waitsForTouch = state.step === 'wrong-key' && state.mode === 'webauthn';
   // an outdated helper stays outdated until it is set up again: a re-check by itself would only ask the API for another
   // registration challenge, so every screen of that step, its connection error included, waits for the click on its
-  // button ("Check again", "Try again"). The wait for an approval registers nothing, so it looks again in every case
+  // button ("Check again", "Try again"). The wait for an approval looks again in every case: with an outdated helper its
+  // re-check by itself leaves the helper path out (see run), so it signs nothing and asks for no challenge of the helper
   const waitsForApproval = state.step === 'approval-pending';
   const interval =
     !waitsForApproval && ((isError && state.errorKind !== 'network') || waitsForTouch || state.helperOutdated)

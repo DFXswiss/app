@@ -444,7 +444,7 @@ describe('AdminHardwareKeysScreen', () => {
       [
         'HardwareKeyProofRequired',
         403,
-        'This change needs a sign-in confirmed with your YubiKey. Reload the page, confirm with your YubiKey and try again.',
+        'Your sign-in no longer counts for this change: your YubiKey no longer opens the staff area. Sign out, sign in again with a YubiKey that counts and try again.',
       ],
       [
         'HardwareKeyStatusConflict',

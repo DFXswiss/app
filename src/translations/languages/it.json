@@ -2367,7 +2367,7 @@
     "The hardware keys could not be loaded.": "Non è stato possibile caricare le chiavi hardware.",
     "The change could not be saved. The lists show the current state; please try again.": "Non è stato possibile salvare la modifica. Gli elenchi mostrano lo stato attuale; riprova.",
     "You cannot approve a YubiKey of your own account. Another administrator has to approve it.": "Non puoi approvare una YubiKey del tuo account. Deve approvarla un altro amministratore.",
-    "This change needs a sign-in confirmed with your YubiKey. Reload the page, confirm with your YubiKey and try again.": "Questa modifica richiede un accesso confermato con la tua YubiKey. Ricarica la pagina, conferma con la tua YubiKey e riprova.",
+    "Your sign-in no longer counts for this change: your YubiKey no longer opens the staff area. Sign out, sign in again with a YubiKey that counts and try again.": "Il tuo accesso non vale più per questa modifica: la tua YubiKey non apre più l'area del personale. Esci, accedi di nuovo con una YubiKey valida e riprova.",
     "The YubiKey is no longer in a state for this change, for example another administrator approved or revoked it meanwhile. The lists show the current state.": "La YubiKey non è più in uno stato che permette questa modifica, ad esempio un altro amministratore l'ha approvata o revocata nel frattempo. Gli elenchi mostrano lo stato attuale.",
     "Approval": "Approvazione",
     "Approved": "Approvata",

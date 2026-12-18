@@ -1013,11 +1013,15 @@ test.describe('Admin page of the staff YubiKeys', () => {
     await shot(page, 'hardware-keys-admin-12-self-approval.png');
   });
 
-  test('13 the approval needs a sign-in confirmed with the YubiKey', async ({ page }) => {
+  // the YubiKey that proved the session no longer counts: a reload keeps the proven token, so only a new sign-in helps
+  test('13 the approval needs a new sign-in with a YubiKey that counts', async ({ page }) => {
     await openAdmin(page, WITH_WAITING, { approve: 403, approveCode: 'HardwareKeyProofRequired' });
     await approveWaiting(page);
     await page.getByRole('dialog').getByRole('button', { name: 'Freigeben', exact: true }).click();
-    await expect(page.getByRole('alert')).toContainText('Diese Änderung braucht eine mit deinem YubiKey bestätigte');
+    await expect(page.getByRole('alert')).toContainText(
+      'Deine Anmeldung gilt für diese Änderung nicht mehr: Dein YubiKey öffnet den Mitarbeiterbereich nicht mehr. Melde dich ab, melde dich mit einem gültigen YubiKey erneut an und versuche es noch einmal.',
+    );
+    await expect(page.getByRole('alert')).not.toContainText('Lade die Seite neu');
     await shot(page, 'hardware-keys-admin-13-proof-required.png');
   });
 

@@ -2527,8 +2527,10 @@ describe('HardwareKeyGate', () => {
     });
 
     it('the first YubiKey added through the helper waits for the approval instead of a failure', async () => {
-      mockApi.getStatus.mockResolvedValue(noKey);
-      mockApi.verifyLogin.mockRejectedValue(approvalPending());
+      // the API's real order: the approval is required, the registration stores the key without approval, and the login
+      // challenge of the account whose only active key waits is refused before any login signature
+      mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
+      mockApi.createLoginChallenge.mockRejectedValue(approvalPending());
       renderGate();
 
       expect(await heading(WAITS)).toBeInTheDocument();
@@ -3091,8 +3093,6 @@ describe('HardwareKeyGate', () => {
     it('keeps looking by itself after a browser registration of an outdated helper', async () => {
       jest.useFakeTimers();
       withOutdatedHelper();
-      // the keys of the account list the helper's YubiKey as active and waiting: its re-checks keep the wait
-      mockApi.getOwnKeys.mockResolvedValue([waitingHelperKey]);
       mockApi.getStatus.mockResolvedValue(noKey);
       // the API's real answer while the approval is required: the stored key, without a token
       mockApi.registerWebAuthn.mockImplementationOnce(() => {
@@ -3113,7 +3113,7 @@ describe('HardwareKeyGate', () => {
       expect(screen.getByRole('heading', { name: WAITS })).toBeInTheDocument();
     });
 
-    it('after a browser registration of an outdated helper, a re-check names a helper YubiKey that is no key of the account', async () => {
+    it('after a browser registration of an outdated helper, the re-checks wait without the helper; "Check again" judges its YubiKey', async () => {
       jest.useFakeTimers();
       withOutdatedHelper();
       mockApi.getStatus.mockResolvedValue(noKey);
@@ -3129,12 +3129,72 @@ describe('HardwareKeyGate', () => {
 
       await click('Add this YubiKey');
       expect(await heading(WAITS)).toBeInTheDocument();
+      const probes = mockHelper.getHelperStatus.mock.calls.length;
+      const reads = mockApi.getStatus.mock.calls.length;
 
+      // the re-checks by themselves leave the helper out: the wait stays, nothing of the helper is asked
       await poll();
+      await waitFor(() => expect(mockApi.getStatus).toHaveBeenCalledTimes(reads + 1));
+      await poll();
+      await waitFor(() => expect(mockApi.getStatus).toHaveBeenCalledTimes(reads + 2));
+      expect(screen.getByRole('heading', { name: WAITS })).toBeInTheDocument();
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(probes);
+      expect(mockApi.getOwnKeys).not.toHaveBeenCalled();
+
+      // "Check again" asks the helper: its YubiKey is no key of the account
+      await click('Check again');
       expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
       expect(screen.getByTestId('hardware-key-further-key')).toBeInTheDocument();
       expect(mockHelper.signWithHelper).not.toHaveBeenCalled();
       expect(mockApi.createLoginChallenge).not.toHaveBeenCalled();
+    });
+
+    // An approved PIV key of the account counts, the outdated helper holds the account's own Pending key, and a browser
+    // credential of the account waits: the helper's sign-in answers HardwareKeyPending, the helper cannot register the
+    // key, and the browser's login options answer that its credentials wait. The re-checks of that wait by themselves
+    // sign nothing and ask for no login or registration challenge; they read the status and the login options, as the
+    // browser's wait does.
+    it('the wait an outdated helper step reached re-checks without signing or asking the helper path again', async () => {
+      jest.useFakeTimers();
+      withOutdatedHelper();
+      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['Piv'] }));
+      mockApi.verifyLogin.mockRejectedValue(apiError(403, 'HardwareKeyPending'));
+      mockApi.createWebAuthnLoginOptions.mockRejectedValue(approvalPending());
+      renderGate();
+
+      expect(await heading(WAITS)).toBeInTheDocument();
+      expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(1);
+      expect(mockApi.createLoginChallenge).toHaveBeenCalledTimes(1);
+      expect(mockApi.createEnrollmentChallenge).toHaveBeenCalledTimes(1);
+      expect(mockHelper.getHelperAttestation).toHaveBeenCalledTimes(1);
+      expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1);
+      const probes = mockHelper.getHelperStatus.mock.calls.length;
+
+      const steps: string[] = [];
+      const observer = new MutationObserver(() => {
+        const section = document.querySelector('section[data-testid^="hardware-key-gate-"]');
+        if (section) steps.push(section.getAttribute('data-testid') as string);
+      });
+      observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+      for (let look = 1; look <= 3; look++) {
+        await poll();
+        await waitFor(() => expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1 + look));
+      }
+      observer.disconnect();
+
+      expect(screen.getByRole('heading', { name: WAITS })).toBeInTheDocument();
+      expect(steps).not.toContain('hardware-key-gate-working');
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(probes);
+      expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(1);
+      expect(mockApi.createLoginChallenge).toHaveBeenCalledTimes(1);
+      expect(mockApi.createEnrollmentChallenge).toHaveBeenCalledTimes(1);
+      expect(mockHelper.getHelperAttestation).toHaveBeenCalledTimes(1);
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+
+      // "Check again" runs the helper path once more, on the person's click
+      await click('Check again');
+      await waitFor(() => expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2));
+      expect(await heading(WAITS)).toBeInTheDocument();
     });
 
     it('with the API switch off, the sign-in runs as before', async () => {
