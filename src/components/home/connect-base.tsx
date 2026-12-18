@@ -15,7 +15,8 @@ import { WalletBlockchains, WalletType, supportsBlockchain, useWalletContext } f
 import { AbortError } from '../../util/abort-error';
 import { WalletLoginAttempt } from '../../util/wallet-login/wallet-login-attempt';
 import { WalletLoginError, WalletLoginErrorKind } from '../../util/wallet-login/wallet-login-error';
-import { WALLET_PHASES, WalletLoginPhase, walletLoginDeadlines } from '../../util/wallet-login/wallet-login-phase';
+import { WalletLoginPhase, walletLoginDeadlines } from '../../util/wallet-login/wallet-login-phase';
+import { genericWalletTimeoutText } from '../../util/wallet-login/wallet-login-timeout-text';
 import { Account, ConnectContentProps, ConnectProps } from './connect-shared';
 import { InstallHint } from './install-hint';
 import { SignHint } from './sign-hint';
@@ -59,9 +60,7 @@ interface Props extends ConnectProps {
 export function boundedErrorText(error: WalletLoginError): string | undefined {
   switch (error.kind) {
     case WalletLoginErrorKind.TIMEOUT:
-      return WALLET_PHASES.includes(error.phase)
-        ? 'Your wallet did not answer in time. Check your wallet and try again.'
-        : 'DFX did not answer in time. Please try again.';
+      return genericWalletTimeoutText(error.phase);
     case WalletLoginErrorKind.OFFLINE:
       return 'You are offline. Check your internet connection and try again.';
     case WalletLoginErrorKind.EXPIRED:
@@ -191,6 +190,8 @@ export function ConnectBase({
         setIsConnecting(false);
 
         if (text) {
+          // The signing deadline can expire while the extension still holds its promise.
+          setShowSignHint(false);
           setConnectError(text);
         } else if (e instanceof AbortError) {
           onCancel();
@@ -256,10 +257,11 @@ export function ConnectBase({
     index?: number,
     addressType?: BitcoinAddressType,
   ): Promise<string> {
+    const signingAttempt = attemptRef.current;
     if (isMounted.current) setShowSignHint(true);
 
     return signMessage(message, address, blockchain, accountIndex, index, addressType).finally(() => {
-      if (isMounted.current) setShowSignHint(false);
+      if (isMounted.current && attemptRef.current === signingAttempt) setShowSignHint(false);
     });
   }
 

@@ -713,7 +713,9 @@ describe('ConnectBase with walletLoginResilience', () => {
       // the signature on the device keeps its own deadline
       await advance(120_000);
       expect(
-        screen.getByText('error: Your wallet did not answer in time. Check your wallet and try again.'),
+        screen.getByText(
+          'error: Your wallet did not answer in time. Confirm or reject the signature request in your wallet, then try again.',
+        ),
       ).toBeInTheDocument();
     },
   );
@@ -762,11 +764,43 @@ describe('ConnectBase with walletLoginResilience', () => {
     await advance(120_000);
     await advance(600_000);
 
+    // #2225: the text asks for an answer to the signature request that ran out of time
     expect(
-      screen.getByText('error: Your wallet did not answer in time. Check your wallet and try again.'),
+      screen.getByText(
+        'error: Your wallet did not answer in time. Confirm or reject the signature request in your wallet, then try again.',
+      ),
     ).toBeInTheDocument();
     expect(mockSignMessage).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText('sign hint')).toBeInTheDocument();
+    expect(screen.queryByText('sign hint')).not.toBeInTheDocument();
+    expect(screen.getByText(/^error:/).closest('.hidden')).toBeNull();
+  });
+
+  it('keeps the new signing hint when a timed-out signature arrives during a retry', async () => {
+    jest.useFakeTimers();
+    const first = deferred<string>();
+    const retry = deferred<string>();
+    mockSignMessage.mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
+    await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+    await advance(0);
+    await advance(120_000);
+    expect(screen.queryByText('sign hint')).not.toBeInTheDocument();
+
+    act(() => {
+      content().connect();
+    });
+    await advance(0);
+    expect(mockSignMessage).toHaveBeenCalledTimes(2);
+    await act(async () => first.resolve('late'));
+    expect(screen.getByText('sign hint')).toBeInTheDocument();
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    await act(async () => retry.resolve('current'));
+    await advance(0);
+    expect(screen.queryByText('sign hint')).not.toBeInTheDocument();
+    expect(mockOnLogin).toHaveBeenCalledTimes(1);
   });
 
   it('cancels a waiting signature with Cancel: back to the selection, the late signature signs nothing in', async () => {
@@ -931,6 +965,10 @@ describe('boundedErrorText', () => {
 
   it('explains a deadline by the side that did not answer, the loss of the network and an expiry, nothing else', () => {
     expect(text(WalletLoginErrorKind.TIMEOUT, WalletLoginPhase.SIGNING)).toContain('Your wallet did not answer');
+    expect(text(WalletLoginErrorKind.TIMEOUT, WalletLoginPhase.SIGNING)).toContain('signature request');
+    expect(text(WalletLoginErrorKind.TIMEOUT, WalletLoginPhase.PERMISSION)).toBe(
+      'Your wallet did not answer in time. Check your wallet and try again.',
+    );
     expect(text(WalletLoginErrorKind.TIMEOUT, WalletLoginPhase.AUTH)).toContain('DFX did not answer');
     expect(text(WalletLoginErrorKind.OFFLINE, WalletLoginPhase.AUTH)).toContain('offline');
     expect(text(WalletLoginErrorKind.EXPIRED, WalletLoginPhase.AUTH)).toContain('expired');
