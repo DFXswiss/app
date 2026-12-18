@@ -1,0 +1,653 @@
+// The Waystone network of the main wallet (passkey-waystone.tsx) with the adapter's wallet replaced by a controllable
+// one: the section's states, Receive and Send with the review and the confirmation. The adapter is tested in
+// waystone-wallet.test.ts.
+const mockOpen = jest.fn();
+const mockAllowed = jest.fn();
+const mockUseWalletFeature = jest.fn();
+const mockLoadedConfig = jest.fn();
+const mockGate = jest.fn();
+const mockWaystoneConfirmation = jest.fn();
+const mockCopy = jest.fn();
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    translate: (_namespace: string, text: string, params?: Record<string, string>) =>
+      text.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => params?.[name] ?? ''),
+  }),
+}));
+jest.mock('../util/waystone-wallet', () => ({
+  ...jest.requireActual('../util/waystone-wallet'),
+  waystoneEnvironmentAllowed: () => mockAllowed(),
+  openWaystoneWallet: (options: unknown) => mockOpen(options),
+}));
+jest.mock('../components/home/wallet/passkey-wallet-features', () => ({
+  useWalletFeature: (name: string) => mockUseWalletFeature(name),
+  loadedWalletConfig: () => mockLoadedConfig(),
+}));
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  createWalletClient: () => ({
+    waystoneConfirmation: (session: unknown) => {
+      mockWaystoneConfirmation(session);
+      return (payment: unknown) => mockGate(payment);
+    },
+  }),
+}));
+jest.mock('../components/payment/qr-code', () => ({
+  QrBasic: ({ data }: { data: string }) => <div data-testid="qr">{data}</div>,
+}));
+jest.mock('../components/home/wallet/passkey-copy', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-copy'),
+  useCopyFeedback: () => ({ copy: mockCopy, feedback: undefined, reset: jest.fn() }),
+}));
+// The recipient field of the wallet has its own tests; here it hands on what the test types, after the section's check.
+jest.mock('../components/home/wallet/passkey-transfer', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-transfer'),
+  PasskeyRecipientCapture: ({
+    onSelect,
+    check,
+    texts,
+  }: {
+    onSelect: (value: string) => void;
+    check: (value: string) => string | undefined;
+    texts: { manualLabel: string; hint: string };
+  }) => (
+    <div data-testid="recipient">
+      <p>{texts.hint}</p>
+      <input
+        aria-label={texts.manualLabel}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          const value = (event.target as HTMLInputElement).value;
+          const reason = check(value);
+          if (reason) (event.target as HTMLInputElement).setAttribute('data-refused', reason);
+          else onSelect(value);
+        }}
+      />
+    </div>
+  ),
+}));
+
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import PasskeyWaystone, {
+  GRANT_STATUS_TEXT,
+  WAYSTONE_ERROR_TEXT,
+  WAYSTONE_NETWORK_NAME,
+  WAYSTONE_NOTES,
+  WAYSTONE_POLL_MS,
+  WAYSTONE_RECIPIENT_TEXTS,
+  WAYSTONE_REVIEW_CANCELLED,
+  WAYSTONE_VALUE_LABEL,
+} from '../components/home/wallet/passkey-waystone';
+import type { OpenPasskey } from '../components/home/wallet/passkey-session';
+import type {
+  WaystoneAccount,
+  WaystoneConfirm,
+  WaystoneConfirmable,
+  WaystoneErrorCode,
+  WaystoneResult,
+  WaystoneWallet,
+} from '../util/waystone-wallet';
+
+const KEYS = { wiped: false } as unknown as NonNullable<OpenPasskey['keys']>;
+const SESSION: OpenPasskey = { token: 'token-1', credentialId: 'cred', bitcoinNetwork: 'regtest', keys: KEYS };
+const CONFIG = { families: {}, features: { waystoneRegtest: true } };
+const API = { client: 'useWalletApi' };
+const OWN = 'bcrt1zqpzry9x8gf2tvdw0s3jn54khce6mua7l';
+const DEST = 'bcrt1zqp2mrdestination0qpzry9x8gf2tvdw0s';
+const TX_A = 'aa'.repeat(32);
+const TX_B = 'bb'.repeat(32);
+const TX_C = 'cc'.repeat(32);
+const TX_PAY = 'dd'.repeat(32);
+
+function account(patch: Record<string, unknown> = {}): WaystoneAccount {
+  return {
+    address: OWN,
+    keyType: 'secp521r1',
+    // wallet-api's own sum, never shown: the balance comes from the coins.
+    balanceSats: 999_999,
+    utxos: [
+      { txid: TX_A, vout: 0, amountSats: 10_000, height: 101, confirmations: 3 },
+      { txid: TX_B, vout: 1, amountSats: 2_500, height: 0, confirmations: 0 },
+    ],
+    faucet: { remaining: 0, nextAt: null, requests: [] },
+    payments: [
+      {
+        id: 'p1',
+        txid: TX_PAY,
+        status: 'confirmed',
+        blockHash: 'ee'.repeat(32),
+        height: 105,
+        reason: null,
+        createdAt: '',
+      },
+      {
+        id: 'p2',
+        txid: 'not-a-hash',
+        status: 'rejected',
+        blockHash: null,
+        height: null,
+        reason: 'bad-txns',
+        createdAt: '',
+      },
+      { id: 'p3', txid: TX_C, status: 'queued', blockHash: null, height: null, reason: null, createdAt: '' },
+    ],
+    node: { status: 'ok', height: 105 },
+    explorerUrl: 'https://waystone.info/',
+    mode: 'shared',
+    welcomeGrant: null,
+    ...patch,
+  } as unknown as WaystoneAccount;
+}
+
+const ok = <T,>(value: T): WaystoneResult<T> => ({ kind: 'ok', value });
+const refused = (code: WaystoneErrorCode, retryAfter?: number) =>
+  ({ kind: 'error', code, ...(retryAfter === undefined ? {} : { retryAfter }) }) as const;
+
+type MockWallet = { [K in keyof Omit<WaystoneWallet, 'ownAddress'>]: jest.Mock } & { ownAddress: string };
+
+let wallet: MockWallet;
+let confirm: WaystoneConfirm;
+
+const PAYMENT: WaystoneConfirmable = {
+  version: 'waystone-shared/v1',
+  prepareId: 'prep-1',
+  txid: TX_C,
+  from: OWN,
+  destination: DEST,
+  amountSats: 2_000,
+  feeSats: 1_000,
+  changeSats: 7_000,
+};
+
+// The package's send: it asks the section's confirm for the checked payment, then answers the submission or its refusal.
+function sendThroughConfirm(answer = ok({ paymentId: 'p9', txid: TX_C, status: 'queued', confirmedTxid: TX_C })) {
+  return jest.fn(async () => {
+    try {
+      await confirm(PAYMENT);
+    } catch {
+      return refused('waystone-shared-confirmation-refused');
+    }
+    return answer;
+  });
+}
+
+function makeWallet(): MockWallet {
+  return {
+    ownAddress: OWN,
+    address: jest
+      .fn()
+      .mockResolvedValue(ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp521r1', welcomeGrant: null })),
+    account: jest.fn().mockResolvedValue(ok(account())),
+    send: sendThroughConfirm(),
+    dispose: jest.fn(),
+  };
+}
+
+async function flush(): Promise<void> {
+  await act(async () => {
+    for (let step = 0; step < 10; step += 1) await Promise.resolve();
+  });
+}
+
+async function renderSection(open: OpenPasskey = SESSION) {
+  const view = render(<PasskeyWaystone open={open} walletApi={API} />);
+  await flush();
+  return view;
+}
+
+let visibility: DocumentVisibilityState;
+beforeAll(() => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+});
+
+beforeEach(() => {
+  jest.useRealTimers();
+  visibility = 'visible';
+  mockAllowed.mockReturnValue(true);
+  mockUseWalletFeature.mockReturnValue(true);
+  mockLoadedConfig.mockReturnValue(CONFIG);
+  mockGate.mockReset();
+  mockGate.mockResolvedValue({ signature: 'confirmation' });
+  wallet = makeWallet();
+  mockOpen.mockReset();
+  mockOpen.mockImplementation((options: { confirm: WaystoneConfirm }) => {
+    confirm = options.confirm;
+    return { kind: 'open', wallet };
+  });
+});
+
+const section = () => screen.getByRole('region', { name: 'Waystone' });
+
+describe('where the section shows', () => {
+  it('renders and reads nothing outside DEV', async () => {
+    mockAllowed.mockReturnValue(false);
+    const { container } = await renderSection();
+    expect(container).toBeEmptyDOMElement();
+    expect(mockUseWalletFeature).not.toHaveBeenCalled();
+    expect(mockOpen).not.toHaveBeenCalled();
+  });
+
+  it('renders nothing and opens nothing while the switch is off', async () => {
+    mockUseWalletFeature.mockReturnValue(false);
+    const { container } = await renderSection();
+    expect(mockUseWalletFeature).toHaveBeenCalledWith('waystoneRegtest');
+    expect(container).toBeEmptyDOMElement();
+    expect(mockOpen).not.toHaveBeenCalled();
+  });
+
+  it.each(['package', 'locked', 'client', 'switch-off', 'environment'])(
+    'renders nothing where the adapter answers %s, with no fallback',
+    async (reason) => {
+      mockOpen.mockReturnValue({ kind: 'unavailable', reason });
+      const { container } = await renderSection();
+      expect(container).toBeEmptyDOMElement();
+    },
+  );
+
+  it("opens the wallet with the session's client, the loaded config and the session's key ring", async () => {
+    await renderSection();
+    expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ api: API, config: CONFIG, keys: KEYS }));
+  });
+
+  it('shows the neutral Waystone without a network name while the account is read', async () => {
+    wallet.account.mockReturnValue(new Promise(() => undefined));
+    await renderSection();
+    expect(within(section()).getByRole('heading', { level: 2, name: 'Waystone' })).toBeInTheDocument();
+    expect(screen.getByTestId('waystone-loading')).toHaveTextContent('Loading Waystone …');
+    expect(screen.queryByTestId('waystone-network-name')).not.toBeInTheDocument();
+    expect(screen.getByTestId('waystone-value-label')).toHaveTextContent(WAYSTONE_VALUE_LABEL);
+    expect(wallet.address).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['isolated', 'isolated'],
+    ['an unknown mode', 'public'],
+    ['no mode', undefined],
+  ])('hides itself for %s, before anything is registered', async (_case, mode) => {
+    wallet.account.mockResolvedValue(ok(account({ mode })));
+    const { container } = await renderSection();
+    expect(container).toBeEmptyDOMElement();
+    expect(wallet.address).not.toHaveBeenCalled();
+    expect(wallet.dispose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(WAYSTONE_NETWORK_NAME)).not.toBeInTheDocument();
+  });
+});
+
+describe('the shared mode', () => {
+  it('reads the account, registers the stable address, then names the official public test network', async () => {
+    await renderSection();
+    expect(wallet.account.mock.invocationCallOrder[0]).toBeLessThan(wallet.address.mock.invocationCallOrder[0]);
+    expect(wallet.account).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('waystone-network-name')).toHaveTextContent(
+      'Official public test network of waystone.info',
+    );
+    for (const line of WAYSTONE_NOTES) expect(screen.getByText(line)).toBeInTheDocument();
+    expect(screen.getByText(/There is no public faucet/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /faucet/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/regtest/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/offline demo/i)).not.toBeInTheDocument();
+  });
+
+  it("shows the balance of the coins only, confirmed and not yet confirmed apart, never wallet-api's sum", async () => {
+    await renderSection();
+    expect(screen.getByTestId('waystone-balance')).toHaveTextContent('10000 sats');
+    expect(screen.getByTestId('waystone-balance-unconfirmed')).toHaveTextContent('plus 2500 sats not confirmed yet');
+    expect(screen.queryByText(/999999/)).not.toBeInTheDocument();
+    const coins = screen.getAllByTestId('waystone-coin');
+    expect(coins[0]).toHaveTextContent('3 confirmations');
+    expect(coins[1]).toHaveTextContent('Not confirmed yet');
+  });
+
+  it('shows no unconfirmed line without unconfirmed coins, and no coins or payments yet', async () => {
+    wallet.account.mockResolvedValue(ok(account({ utxos: [], payments: [] })));
+    await renderSection();
+    expect(screen.getByTestId('waystone-balance')).toHaveTextContent('0 sats');
+    expect(screen.queryByTestId('waystone-balance-unconfirmed')).not.toBeInTheDocument();
+    expect(screen.getByText('No coins yet.')).toBeInTheDocument();
+    expect(screen.getByText('No payments yet.')).toBeInTheDocument();
+  });
+
+  it('shows each payment with its status and links only a valid txid to waystone.info', async () => {
+    await renderSection();
+    const [confirmed, rejected, queued] = screen.getAllByTestId('waystone-payment');
+    expect(confirmed).toHaveTextContent('Confirmed in block 105');
+    expect(within(confirmed).getByRole('link')).toHaveAttribute('href', `https://waystone.info/tx/${TX_PAY}`);
+    expect(within(confirmed).getByRole('link')).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(rejected).toHaveTextContent('Rejected');
+    expect(rejected).toHaveTextContent('bad-txns');
+    expect(within(rejected).queryByRole('link')).not.toBeInTheDocument();
+    expect(queued).toHaveTextContent('Pending');
+    expect(screen.getAllByTestId('waystone-coin-link')[0]).toHaveAttribute('href', `https://waystone.info/tx/${TX_A}`);
+  });
+
+  it('links nothing where wallet-api names another explorer', async () => {
+    wallet.account.mockResolvedValue(ok(account({ explorerUrl: 'http://127.0.0.1:3002/' })));
+    await renderSection();
+    expect(within(section()).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('shows a confirmed payment without a height by its status', async () => {
+    wallet.account.mockResolvedValue(
+      ok(
+        account({
+          payments: [
+            { id: 'p', txid: TX_PAY, status: 'confirmed', blockHash: null, height: null, reason: null, createdAt: '' },
+          ],
+        }),
+      ),
+    );
+    await renderSection();
+    expect(screen.getByTestId('waystone-payment')).toHaveTextContent('Confirmed');
+  });
+
+  it.each([
+    ['pending', '10000 sats are being prepared for this wallet.'],
+    ['queued', '10000 sats were sent and wait for a block.'],
+    ['confirmed', '10000 sats confirmed in block 104.'],
+    ['failed', GRANT_STATUS_TEXT.failed],
+  ] as const)('shows the welcome grant %s as its state only, never as balance', async (status, text) => {
+    const grant = {
+      status,
+      amountSats: 10_000,
+      address: OWN,
+      txid: status === 'pending' ? null : TX_A,
+      height: status === 'confirmed' ? 104 : null,
+      confirmations: null,
+      reason: status === 'failed' ? 'reserve empty' : null,
+    };
+    wallet.account.mockResolvedValue(ok(account({ welcomeGrant: grant, utxos: [] })));
+    await renderSection();
+    const row = screen.getByTestId('waystone-grant');
+    expect(row).toHaveAttribute('data-status', status);
+    expect(row).toHaveTextContent(text);
+    if (status === 'failed') expect(row).toHaveTextContent('reserve empty');
+    expect(screen.getByTestId('waystone-balance')).toHaveTextContent('0 sats');
+    expect(within(row).queryByRole('link') !== null).toBe(status !== 'pending');
+  });
+
+  it("shows the registration's grant until the account names one", async () => {
+    const grant = {
+      status: 'pending',
+      amountSats: 10_000,
+      address: OWN,
+      txid: null,
+      height: null,
+      confirmations: null,
+      reason: null,
+    };
+    wallet.address.mockResolvedValue(
+      ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp521r1', welcomeGrant: grant }),
+    );
+    await renderSection();
+    expect(screen.getByTestId('waystone-grant')).toHaveAttribute('data-status', 'pending');
+  });
+
+  it('reads the account every few seconds while visible, and not while hidden', async () => {
+    jest.useFakeTimers();
+    await renderSection();
+    const reads = wallet.account.mock.calls.length;
+    await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
+    expect(wallet.account.mock.calls.length).toBe(reads + 1);
+    visibility = 'hidden';
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS * 3));
+    expect(wallet.account.mock.calls.length).toBe(reads + 1);
+  });
+
+  it('ends the use of the wallet when the wallet is left, and opens anew for another session', async () => {
+    const view = await renderSection();
+    view.rerender(<PasskeyWaystone open={{ ...SESSION, token: 'token-2' }} walletApi={API} />);
+    await flush();
+    expect(wallet.dispose).toHaveBeenCalledTimes(1);
+    expect(mockOpen).toHaveBeenCalledTimes(2);
+    view.unmount();
+    expect(wallet.dispose).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('refusals', () => {
+  it('shows a refused read with Try again, which reads again', async () => {
+    wallet.account.mockResolvedValueOnce(refused('waystone-request-failed'));
+    await renderSection();
+    expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-request-failed']);
+    expect(screen.queryByTestId('waystone-loading')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('waystone-retry'));
+    await flush();
+    expect(screen.getByTestId('waystone-network-name')).toBeInTheDocument();
+  });
+
+  it("shows a refused registration with wallet-api's wait and tries the registration again", async () => {
+    wallet.address.mockResolvedValueOnce(refused('waystone-request-failed', 30));
+    await renderSection();
+    expect(screen.getByRole('alert')).toHaveTextContent('Please try again in 30 seconds.');
+    fireEvent.click(screen.getByTestId('waystone-retry'));
+    await flush();
+    expect(wallet.address).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+  });
+
+  it('shows that the network cannot be reached, keeps Send closed and offers Try again', async () => {
+    wallet.account.mockResolvedValue(ok(account({ node: { status: 'unavailable', height: null } })));
+    await renderSection();
+    expect(screen.getByTestId('waystone-node-unavailable')).toHaveTextContent(
+      WAYSTONE_ERROR_TEXT['waystone-node-unavailable'],
+    );
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    wallet.account.mockResolvedValue(ok(account()));
+    fireEvent.click(screen.getByTestId('waystone-retry'));
+    await flush();
+    expect(screen.queryByTestId('waystone-node-unavailable')).not.toBeInTheDocument();
+  });
+
+  it("shows wallet-api's 503 of the network the same way", async () => {
+    wallet.account.mockResolvedValueOnce(refused('waystone-node-unavailable'));
+    await renderSection();
+    expect(screen.getByTestId('waystone-node-unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('waystone-error')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    'waystone-feature-disabled',
+    'waystone-regtest-unavailable',
+    'waystone-live-address-mismatch',
+    'waystone-shared-unavailable',
+    'waystone-shared-locked',
+  ] as const)('stops for %s: no retry, the wallet ends its use', async (code) => {
+    wallet.address.mockResolvedValue(refused(code));
+    await renderSection();
+    expect(screen.getByTestId('waystone-stopped')).toHaveTextContent(WAYSTONE_ERROR_TEXT[code]);
+    expect(screen.queryByTestId('waystone-retry')).not.toBeInTheDocument();
+    expect(wallet.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives every code a sentence', () => {
+    for (const text of Object.values(WAYSTONE_ERROR_TEXT)) expect(text).not.toMatch(/regtest/i);
+  });
+});
+
+describe('Receive', () => {
+  it('shows the stable address with its QR code, copy and share', async () => {
+    const share = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+    await renderSection();
+    fireEvent.click(screen.getByRole('button', { name: 'Receive' }));
+    const sheet = screen.getByRole('dialog', { name: 'Receive on Waystone' });
+    expect(within(sheet).getByTestId('qr')).toHaveTextContent(OWN);
+    expect(within(sheet).getByTestId('waystone-receive-address')).toHaveTextContent(OWN);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Copy' }));
+    expect(mockCopy).toHaveBeenCalledWith(OWN, 'Address copied');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Share' }));
+    expect(share).toHaveBeenCalledWith({ text: OWN });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    Reflect.deleteProperty(navigator, 'share');
+  });
+});
+
+describe('Send', () => {
+  async function toAmount(): Promise<HTMLElement> {
+    await renderSection();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const sheet = screen.getByRole('dialog', { name: 'Send on Waystone' });
+    expect(within(sheet).getByText(WAYSTONE_RECIPIENT_TEXTS.hint)).toBeInTheDocument();
+    const field = within(sheet).getByLabelText('Waystone address');
+    (field as HTMLInputElement).value = DEST;
+    fireEvent.keyDown(field, { key: 'Enter' });
+    return sheet;
+  }
+
+  function amount(sheet: HTMLElement, value: string): void {
+    fireEvent.change(within(sheet).getByLabelText('Amount in sats (at least 1000)'), { target: { value } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Continue' }));
+  }
+
+  it('refuses another address at the recipient field', async () => {
+    await renderSection();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const field = screen.getByLabelText('Waystone address') as HTMLInputElement;
+    field.value = 'bc1qnotwaystone';
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(field).toHaveAttribute('data-refused', WAYSTONE_ERROR_TEXT['waystone-live-destination-invalid']);
+    expect(screen.queryByLabelText('Amount in sats (at least 1000)')).not.toBeInTheDocument();
+  });
+
+  it('refuses an amount below 1000 sats before anything is sent', async () => {
+    const sheet = await toAmount();
+    expect(within(sheet).getByTestId('waystone-send-destination')).toHaveTextContent(DEST);
+    expect(within(sheet).getByText('Confirmed balance: 10000 sats')).toBeInTheDocument();
+    amount(sheet, '999');
+    expect(within(sheet).getByLabelText('Amount in sats (at least 1000)')).toHaveAttribute('aria-invalid', 'true');
+    expect(within(sheet).getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-live-amount-invalid']);
+    expect(wallet.send).not.toHaveBeenCalled();
+  });
+
+  it('shows the checked payment with its fee, confirms it with the wallet gate and shows it pending', async () => {
+    const sheet = await toAmount();
+    amount(sheet, ' 2000 ');
+    await flush();
+    expect(wallet.send).toHaveBeenCalledWith({ destination: DEST, amountSats: 2000 });
+
+    const review = within(sheet).getByTestId('waystone-review');
+    expect(review).toHaveTextContent(DEST);
+    expect(review).toHaveTextContent('2000 sats');
+    expect(within(sheet).getByTestId('waystone-review-fee')).toHaveTextContent('1000 sats');
+    expect(review).toHaveTextContent('3000 sats');
+    expect(review).toHaveTextContent('7000 sats');
+    expect(review).toHaveTextContent(TX_C);
+    expect(mockGate).not.toHaveBeenCalled();
+
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    expect(mockWaystoneConfirmation).toHaveBeenCalledWith(SESSION);
+    expect(mockGate).toHaveBeenCalledWith(PAYMENT);
+    expect(within(sheet).getByRole('heading', { name: 'The payment is pending.' })).toBeInTheDocument();
+    expect(within(sheet).getByTestId('waystone-sent-txid')).toHaveTextContent(TX_C);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Copy' }));
+    expect(mockCopy).toHaveBeenCalledWith(TX_C, 'Transaction ID copied');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('hands the gate answer to the package unchanged', async () => {
+    const confirmation = { signature: 'exact' };
+    mockGate.mockResolvedValue(confirmation);
+    let answered: unknown;
+    wallet.send = jest.fn(async () => {
+      answered = await confirm(PAYMENT);
+      return ok({ paymentId: 'p', txid: TX_C, status: 'queued', confirmedTxid: TX_C });
+    });
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    expect(answered).toBe(confirmation);
+  });
+
+  it('signs nothing when the review is cancelled', async () => {
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    await flush();
+    expect(mockGate).not.toHaveBeenCalled();
+    expect(within(sheet).getByRole('alert')).toHaveTextContent(WAYSTONE_REVIEW_CANCELLED);
+  });
+
+  it('cancels an open review when the sheet closes', async () => {
+    let outcome: unknown;
+    wallet.send = jest.fn(async () => {
+      try {
+        await confirm(PAYMENT);
+        outcome = 'confirmed';
+      } catch {
+        outcome = 'cancelled';
+      }
+      return refused('waystone-shared-confirmation-refused');
+    });
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    expect(within(sheet).getByTestId('waystone-review')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await flush();
+    expect(outcome).toBe('cancelled');
+    expect(mockGate).not.toHaveBeenCalled();
+  });
+
+  it("shows the gate's own text when the confirmation fails", async () => {
+    mockGate.mockRejectedValue(new Error('Not confirmed with your passkey. Nothing was sent.'));
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    expect(within(sheet).getByRole('alert')).toHaveTextContent('Not confirmed with your passkey. Nothing was sent.');
+  });
+
+  it('refuses a confirmation without an open review', async () => {
+    await renderSection();
+    await expect(confirm(PAYMENT)).rejects.toThrow(WAYSTONE_REVIEW_CANCELLED);
+    expect(mockGate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['waystone-live-insufficient-funds', 'amount'],
+    ['waystone-live-amount-invalid', 'amount'],
+    ['waystone-live-destination-invalid', 'recipient'],
+    ['waystone-shared-txid-mismatch', 'amount'],
+    ['waystone-live-submit-refused', 'amount'],
+  ] as const)('shows the refusal %s and goes back to the %s', async (code, step) => {
+    wallet.send.mockResolvedValue(refused(code));
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    expect(within(sheet).getByTestId('waystone-send')).toHaveAttribute('data-stage', step);
+    expect(within(sheet).getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT[code]);
+  });
+
+  it('stops Waystone for a refusal no retry changes', async () => {
+    wallet.send.mockResolvedValue(refused('waystone-shared-locked'));
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    expect(sheet).not.toBeInTheDocument();
+    expect(screen.getByTestId('waystone-stopped')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-shared-locked']);
+  });
+
+  it('ignores an answer that comes after the sheet closed', async () => {
+    let finish!: (value: WaystoneResult<never>) => void;
+    wallet.send.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await act(async () => finish(refused('waystone-live-submit-refused')));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});

@@ -136,11 +136,9 @@ describe('PasskeySettingsSheet', () => {
       renderSheet();
       fireEvent.click(screen.getByRole('button', { name: 'Export' }));
       const group = document.getElementById('passkey-settings-export') as HTMLElement;
-      expect(
-        within(group)
-          .getAllByRole('button')
-          .map((button) => button.textContent),
-      ).toEqual(['Export recovery phrase']);
+      expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual([
+        'Export recovery phrase',
+      ]);
       expect(screen.queryByText('Open your wallet outside DFX')).not.toBeInTheDocument();
       expect(screen.queryByText(EXPORT_SCOPE_HINT)).not.toBeInTheDocument();
     });

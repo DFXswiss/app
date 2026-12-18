@@ -557,9 +557,7 @@ describe('the way back of every route', () => {
 
   it('finds every route of the app (the scan itself works)', () => {
     expect(paths.length).toBeGreaterThan(100);
-    expect(paths).toEqual(
-      expect.arrayContaining(['/buy/info', '/compliance/user/p1/kyc-step/p1', '/realunit/quotes/p1']),
-    );
+    expect(paths).toEqual(expect.arrayContaining(['/buy/info', '/compliance/user/p1/kyc-step/p1', '/realunit/quotes/p1']));
   });
 
   it.each(paths)('opened directly, %s leads back to a parent page of the app', async (path) => {

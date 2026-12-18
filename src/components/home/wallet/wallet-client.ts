@@ -687,6 +687,20 @@ export function createWalletClient() {
     bitcoinNetwork,
     // GET /v1/wallet/config (public): the families and `features` wallet-api offers (passkey-wallet-features.ts).
     walletConfig: () => api.config(),
+    // The confirmation of a Waystone payment on the shared DEV network (passkey-waystone.tsx, util/waystone-wallet.ts):
+    // the same gate as every Bitcoin payment (transactionGate: the session's passkey, an e-mail session's password, on
+    // wallet-api's feature transactionPasskeyConfirmation), for the confirmation target BitcoinRegtest, the chain
+    // underneath, with the prepareId and the txid the package computed from the transaction it checked. wallet-api's
+    // begin recognises an authenticated stable Waystone prepare of the account there (DFXswiss/wallet-api#224). It answers
+    // the confirmation wallet-api checks at the Waystone submit, `undefined` while the feature is off.
+    waystoneConfirmation:
+      (session: OpenPasskey) =>
+      (payment: { prepareId: string; txid: string }): Promise<WalletSubmitConfirmation | undefined> =>
+        transactionGate(session).confirmTransaction({
+          blockchain: 'BitcoinRegtest',
+          prepareId: payment.prepareId,
+          txid: payment.txid,
+        }),
     // The device store where a reload finds the open session (passkey-reload.ts).
     reloadStore: passwordDeviceStore,
     // The key ring of the words a reload kept, derived as WalletApiAuth derives the ring of a PRF login.

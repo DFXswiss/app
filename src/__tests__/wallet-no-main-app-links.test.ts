@@ -32,11 +32,8 @@ export const ALLOWED_EXITS: Record<string, string> = {
   // welcome grant on the explorer of waystone.info: another site in a new tab, not the main app. waystoneExplorerLink
   // (util/waystone-wallet.ts) builds the link only in the shared mode, only where wallet-api names exactly
   // https://waystone.info/, and only for a txid of 64 hexadecimal characters, so it never names a path of the app.
-  'passkey-waystone.tsx href={txLink}': 'https://waystone.info/ explorer of the official public test network',
-  "passkey-waystone.tsx href={waystoneExplorerLink(account, 'tx', utxo.txid)}":
-    'https://waystone.info/ explorer of the official public test network',
-  "passkey-waystone.tsx href={waystoneExplorerLink(account, 'tx', grant.txid)}":
-    'https://waystone.info/ explorer of the official public test network',
+  // ExplorerLink renders the href it is given; every caller passes waystoneExplorerLink(account, 'tx', …).
+  'passkey-waystone.tsx href={href}': 'https://waystone.info/ explorer of the official public test network',
   // The exit guide of "Open your wallet outside DFX" opens on docs.dfx.swiss in a new tab: another site, not the main
   // app (passkeyExitGuideUrl in passkey-help-links.ts builds only https://docs.dfx.swiss/<language>/wallet-exit.html).
   'passkey-exit-sheet.tsx href={guideUrl}': 'external guide on docs.dfx.swiss',
@@ -192,7 +189,12 @@ describe('the passkey wallet has no way into the main app', () => {
       "if (waystoneMode(account) !== 'shared' || account?.explorerUrl !== WAYSTONE_EXPLORER_URL) return undefined; if (!hash || !HASH.test(hash)) return undefined; return `${WAYSTONE_EXPLORER_URL}${kind}/${hash}`;",
     );
     const waystone = readFileSync(join(WALLET_DIR, 'passkey-waystone.tsx'), 'utf8').replace(/\s+/g, ' ');
-    expect(waystone).toContain("const txLink = waystoneExplorerLink(account, 'tx', payment.txid);");
+    const links = [...waystone.matchAll(/<ExplorerLink href=\{([^}]+)\}/g)].map((match) => match[1]);
+    expect(links).toEqual([
+      "waystoneExplorerLink(account, 'tx', payment.txid)",
+      "waystoneExplorerLink(account, 'tx', grant.txid)",
+      "waystoneExplorerLink(account, 'tx', utxo.txid)",
+    ]);
   });
 
   // Mutation proof: each form of a way out that the check must catch, in a file of its own.
