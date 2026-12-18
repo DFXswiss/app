@@ -527,6 +527,37 @@ describe('HomeScreen', () => {
     expect(screen.queryByText('loading')).not.toBeInTheDocument();
   });
 
+  it('keeps the chosen wallet sign-in mounted while the user of its new session loads, before it calls onLogin', () => {
+    const { container } = setup('/connect');
+    clickImage(container, 'mm.jpg');
+    const wrapper = screen.getByText('wallet:MetaMask');
+    expect(mockWrapperMounts).toBe(1);
+
+    // the sign-in created the session; the user record loads before the sign-in has ended its attempt
+    mockState.isUserLoading = true;
+    redraw();
+
+    expect(screen.getByText('wallet:MetaMask')).toBe(wrapper);
+    expect(mockWrapperMounts).toBe(1);
+    expect(screen.queryByText('loading')).not.toBeInTheDocument();
+
+    mockState.isUserLoading = false;
+    redraw();
+    expect(screen.getByText('wallet:MetaMask')).toBe(wrapper);
+    expect(mockWrapperMounts).toBe(1);
+  });
+
+  it('still shows the spinner while the user loads for a sign-in the route opened, not the visitor', () => {
+    setup('/login/mail');
+    expect(screen.getByText('wallet:Mail')).toBeInTheDocument();
+
+    mockState.isUserLoading = true;
+    redraw();
+
+    expect(screen.getByText('loading')).toBeInTheDocument();
+    expect(screen.queryByText('wallet:Mail')).not.toBeInTheDocument();
+  });
+
   it('shows the spinner and leaves the way back to the header when no page is selected', () => {
     mockState.appParams.mode = undefined;
     setup('/buy');

@@ -390,6 +390,11 @@ function HomeScreenContent(): JSX.Element {
     currentPage?.id === 'login' && connectTo == null ? 'Choose how to continue' : 'Choose a wallet to continue',
   );
 
+  // The sign-in of a wallet the visitor chose here stays mounted while the user of the session it just created loads:
+  // it ends its own attempt (one wallet login metrics record, see connect-injected.tsx) and calls onLogin itself. Replaced
+  // by the loading spinner, it would count its attempt as cancelled and start a second one with the wallet on remount.
+  const chosenWalletOpen = connectTo != null && connectTo === connectToRef.current;
+
   const connectContent = connectTo ? (
     <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
       <ConnectWrapper
@@ -420,7 +425,10 @@ function HomeScreenContent(): JSX.Element {
 
   return (
     <>
-      {!isInitialized || (isUserLoading && !loginSuccessful) || !currentPage || waitingForSession ? (
+      {!isInitialized ||
+      (isUserLoading && !loginSuccessful && !chosenWalletOpen) ||
+      !currentPage ||
+      waitingForSession ? (
         <div className="mt-4">
           <StyledLoadingSpinner size={SpinnerSize.LG} />
         </div>
