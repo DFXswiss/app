@@ -98,8 +98,8 @@ function createHeadingRenderer() {
       seen.set(slug, n + 1);
       candidate = slug + '-' + n;
     }
+    // The loop only runs while slug is already in seen, so slug is always registered here.
     seen.set(candidate, 1);
-    if (!seen.has(slug)) seen.set(slug, 1);
     slug = candidate;
     return (
       '<h' +
@@ -1028,6 +1028,7 @@ function main() {
   let sectionsHtml = '';
   let sectionNum = 0;
 
+  // Every caller passes a count label and an intro; a screenshot group may have an empty key.
   function pushSection(id, numLabel, title, fileHint, countLabel, intro, bodyHtml) {
     sectionNum += 1;
     const n = String(sectionNum).padStart(2, '0');
@@ -1040,10 +1041,10 @@ function main() {
               <h2><span class="num">${escapeHtml(numLabel || n)}</span>${escapeHtml(title)}</h2>
               ${fileHint ? `<div class="file">${escapeHtml(fileHint)}</div>` : ''}
             </div>
-            <div class="rhs">${countLabel ? `<b>${escapeHtml(countLabel)}</b>` : ''}</div>
+            <div class="rhs"><b>${escapeHtml(countLabel)}</b></div>
           </div>
         </summary>
-        ${intro ? `<p class="spec-intro">${intro}</p>` : ''}
+        <p class="spec-intro">${intro}</p>
         ${bodyHtml}
       </details>`;
   }
@@ -1270,4 +1271,9 @@ function main() {
   );
 }
 
-main();
+// Run as a script; required by build.node-test.cjs, which calls main itself.
+if (require.main === module) {
+  main();
+}
+
+module.exports = { main };

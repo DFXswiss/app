@@ -2619,7 +2619,8 @@ measured numbers for the current state, and points at the canonical
 cross-repository description in `DFXswiss/backend`. Read it before adding a test
 layer, moving a test between layers, or extending the full-stack harness. (The
 handbook build points a link to another markdown document of the handbook to its
-rendered page; a link to a document that is not there still fails its integrity check.)
+rendered page. A link to a missing document under `docs/` still fails its integrity
+check; other spellings of a link are not checked yet, see #2256.)
 
 Two obligations bind every pull request. They are rules of this file. They do
 not follow from `docs/test-architecture.md`, and the reality-declaration

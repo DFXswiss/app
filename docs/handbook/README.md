@@ -42,7 +42,8 @@ Guards (Build bricht ab bei Verletzung):
   wird dafür nicht erneut geparst — ihre Artefakte deckt die Manifest-Prüfung ab. Ein Link auf
   ein anderes Markdown-Dokument des Handbooks zeigt auf dessen gerenderte Seite
   (`scripts/handbook/doc-links.js`), relativ zur Seite bzw. zur `index.html`; jeder andere Link
-  bleibt, wie er geschrieben ist, und wird weiter geprüft
+  bleibt, wie er geschrieben ist. Geprüft werden weiterhin nur Links, die mit `docs/`, `assets/`
+  oder `screenshots/` beginnen; andere Schreibweisen prüft der Build noch nicht (#2256)
 
 Überschreitung der Mindestzahl ist **kein** Fehler — neue Baselines landen automatisch.
 

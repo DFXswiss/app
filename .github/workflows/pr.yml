@@ -207,12 +207,12 @@ jobs:
       - name: Handbook deep-link unit tests
         run: node --test scripts/handbook/deep-link.node-test.cjs
 
-      # The handbook build end to end on a fixture repository (links between rendered documents, integrity
-      # check), with marked installed in isolation as in Dockerfile.handbook.
+      # The handbook build on fixture repositories (links between rendered documents, guards, integrity
+      # checks), with marked installed in isolation as in Dockerfile.handbook; build.js fully covered.
       - name: Handbook build test
         run: |
           npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7
-          NODE_PATH=./_handbook-deps/node_modules node --test scripts/handbook/build.node-test.cjs
+          NODE_PATH=./_handbook-deps/node_modules node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/handbook/build.js' scripts/handbook/build.node-test.cjs
 
       # The CI start rule (CONTRIBUTING.md, "CI start rule"): every workflow under .github/workflows
       # is parsed and checked, so a run on a pull request before Review 1 or a heavy suite on an
