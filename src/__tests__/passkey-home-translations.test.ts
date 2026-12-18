@@ -113,12 +113,6 @@ const addedHomeKeys = [
   'Support',
   'Support for your questions',
   'FAQ on docs.dfx.swiss, opens in a new tab',
-  // The source code links of the login card and the settings (switch walletSourceLinks).
-  'Open source',
-  'Source code of the wallet app',
-  'github.com/DFXswiss/app, opens in a new tab',
-  'Source code of the wallet API',
-  'github.com/DFXswiss/wallet-api, opens in a new tab',
   'Danger zone',
   'Block passkey',
   'This passkey will no longer open the wallet. This cannot be undone.',

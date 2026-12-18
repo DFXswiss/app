@@ -6,7 +6,6 @@ import { ErrorHint } from 'src/components/error-hint';
 import { InfoPanel, InfoRow, SupportMessageList } from 'src/components/support/info-panel';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { RealUnitCheckEvidenceDto, RealUnitCustomerDetailDto } from 'src/dto/realunit-compliance.dto';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useRealunitCompliance } from 'src/hooks/realunit-compliance.hook';
 import { formatDate, statusBadge } from 'src/util/compliance-helpers';
@@ -68,8 +67,6 @@ function CollectionTable<T>({
 }
 
 export default function RealunitComplianceUserScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { id } = useParams();
   const { translate } = useSettingsContext();
   const { getCustomer, downloadFile, downloadDossier, setInsider } = useRealunitCompliance();
@@ -247,10 +244,7 @@ export default function RealunitComplianceUserScreen(): JSX.Element {
           <InfoRow label="First Name" value={customer.firstname ?? '-'} />
           <InfoRow label="Surname" value={customer.surname ?? '-'} />
           <InfoRow label="Verified Name" value={customer.verifiedName ?? '-'} />
-          <InfoRow
-            label="Address"
-            value={[customer.street, customer.houseNumber].filter(Boolean).join(' ') || '-'}
-          />
+          <InfoRow label="Address" value={[customer.street, customer.houseNumber].filter(Boolean).join(' ') || '-'} />
           <InfoRow label="ZIP / City" value={[customer.zip, customer.location].filter(Boolean).join(' ') || '-'} />
           <InfoRow label="Country" value={customer.country?.name ?? '-'} />
           <InfoRow label="Nationality" value={customer.nationality?.name ?? '-'} />
@@ -522,10 +516,7 @@ export default function RealunitComplianceUserScreen(): JSX.Element {
 
       <ConfirmDialog
         isOpen={pendingInsider != null}
-        title={translate(
-          'screens/compliance',
-          pendingInsider ? 'Mark as insider' : 'Remove insider mark',
-        )}
+        title={translate('screens/compliance', pendingInsider ? 'Mark as insider' : 'Remove insider mark')}
         message={translate(
           'screens/compliance',
           pendingInsider

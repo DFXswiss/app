@@ -17,7 +17,6 @@ import {
 } from './passkey-offline';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import PasskeyBusinessDetail from './passkey-business-detail';
-import PasskeySourceLinks from './passkey-source-links';
 import PasskeyEmailStep, {
   lastEmailAccountOfTab,
   passkeyEmailErrorText,
@@ -1582,7 +1581,6 @@ export default function ConnectPasskey(
       ) : null}
       <h2 className={FLOW_TITLE}>{translate('screens/home', PASSKEY_LOGIN_HEADING)}</h2>
       {notice ? <p className={FLOW_COPY}>{translate('screens/home', notice)}</p> : null}
-      {FeatureFlags.walletSourceLinks ? <PasskeySourceLinks /> : null}
     </PasskeyFlowFrame>
   );
 }
