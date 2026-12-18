@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # agent-resources: cpus=8 memory=16GiB
-# (the app's dev server alone peaks above 5 GiB of resident memory, next to Chromium; on 8 GiB it was killed by the OOM
-# killer, see docs/wallet-login-regression.md)
+# (the app's dev server alone peaks above 5 GiB of resident memory, next to Chromium: more than 8 GiB hold; see
+# docs/wallet-login-regression.md)
 #
 # The wallet login regression suite of #2225 (docs/wallet-login-regression.md).
 #

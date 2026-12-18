@@ -2,8 +2,9 @@
 
 The browser wallet login of `walletLoginResilience` and `walletLoginMetrics` (#2188, #2218) was tested by hand with
 real Rabby and MetaMask in #2225. Four findings of that test were not caught by any automated test. This suite repeats
-them, and the behaviour around them, on every run, so a review of a fix can show it works and later changes cannot
-bring the findings back unnoticed.
+them, and the behaviour around them, on every run, as a regression signal: it shows whether the app still behaves as
+#2225 found, and keeps a finding from coming back unnoticed. It does not prove a fix; that is the real test of the fixed
+function in the full-stack harness.
 
 It is a regression suite with doubles, not the real test of the login. The real test of a website function is the
 full-stack harness (`e2e-stack/`, CONTRIBUTING.md "Real tests"); the limits of this suite are in the reality
@@ -85,12 +86,10 @@ On a fresh Ubuntu 24.04 work VM of agent.dfx.swiss (arm64). `run.sh` declares it
 bash repos/dfxswiss/app/scripts/wallet-login-regression/run.sh
 ```
 
-The size matters: the app's dev server alone reaches about 5 GiB of resident memory while it compiles, next to
-Chromium. While this suite was written, a first work VM of 4 cores and 8 GiB was explicitly requested (`cpus` 4 of the
-command, no declaration in a script); it was neither the platform's default (one core without a size) nor what the
-script declares. On it the kernel's OOM killer ended the dev server (`Out of memory: Killed process … (node-MainThread)
-… anon-rss:5452500kB`, a global OOM). On the declared 8 cores and 16 GiB the guest kept at least 10 GiB available
-through whole runs, with no OOM kill (`oom_kill 0` in the cgroup's `memory.events`).
+The size matters: the app's dev server alone reaches about 5.5 GiB of resident memory while it compiles, next to
+Chromium, which is more than a VM of 8 GiB holds; on 8 cores and 16 GiB the guest keeps at least 10 GiB available
+through a whole run. A command that names a smaller size itself (`cpus` of the work VM call) gets that smaller VM, so
+run the script directly as above, without `cpus`.
 
 ```sh
 npm ci
@@ -165,8 +164,10 @@ The summary prints titles and the first line of each failure, never a request bo
 
 ## In a review
 
-A pull request that fixes one of the findings runs `run.sh` on its head and names the result: the strict case of the
-finding passes, and every control still passes. A pull request that changes the browser wallet login, the discovery,
+A pull request that fixes one of the findings needs its own real test of the fixed function in the full-stack harness
+(CONTRIBUTING.md, "Real tests"); this suite replaces the DFX API and is no proof of the fix. Next to that real test, the
+pull request runs `run.sh` on its head as a regression signal and names the result: the strict case of the finding no
+longer fails, and every control still passes. A pull request that changes the browser wallet login, the discovery,
 the metrics or the home screen's loading states runs `run.sh controls` and, where the real extensions matter,
 `run.sh extensions`. Once a strict case passes on develop it stays as a regression case; once all pass, the projects
 `controls` and `strict` may be merged into one.

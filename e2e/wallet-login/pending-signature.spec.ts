@@ -15,10 +15,32 @@ test.describe('a signature request still open after a reload', () => {
     await openBrowserWalletLogin(page);
     await expect.poll(() => wallets.open('personal_sign').length, { timeout: 30_000 }).toBe(1);
 
+    const [first] = wallets.open('personal_sign');
     await page.reload();
     await openBrowserWalletLogin(page);
-    // the restarted login reaches the signature step again within the wallet's answer times
-    await settle(page, 8000);
+    // The restarted login of the reloaded page must reach a defined state: it asked the wallet for its accounts again,
+    // and then either sent its own signature request or tells the visitor about the request still open. A login that
+    // stalls or breaks before that fails here, without the F2 diagnostic, so it never counts as the finding or as fixed.
+    const restarted = () => wallets.calls.filter((c) => c.load > first.load);
+    await expect
+      .poll(() => restarted().some((c) => c.method === 'eth_requestAccounts'), {
+        timeout: 30_000,
+        message: 'the restarted login asked the wallet for its accounts',
+      })
+      .toBe(true);
+    await expect
+      .poll(
+        async () =>
+          restarted().some((c) => c.method === 'personal_sign') ||
+          /pending|still open|already/i.test(
+            [
+              ...(await page.getByRole('alert').allInnerTexts()),
+              ...(await page.getByRole('status').allInnerTexts()),
+            ].join(' '),
+          ),
+        { timeout: 30_000, message: 'the restarted login reached the signature step or a hint on the open request' },
+      )
+      .toBe(true);
 
     const open = wallets.open('personal_sign');
     expect(
