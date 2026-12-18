@@ -996,8 +996,7 @@ gh workflow run pr.yml --repo DFXswiss/app --ref <head branch> -f pr=<number> -f
 ```
 
 The Hub dispatches exactly the workflows that `lifecycle.light_workflows` of `.github/pr-guard.json` lists, `.github/workflows/pr.yml` and no other, and passes exactly the inputs each declares among `pr`, `head` and `base`.
-A person with write access may still start them by hand with `gh workflow run` (see
-[How to start CI on a pull request](#how-to-start-ci-on-a-pull-request)).
+A person with write access may still start them by hand with the `gh workflow run` command above.
 
 A light job on a dispatch fails closed when the branch moved: when a newer commit reached the branch between the
 gate's check and its dispatch (`inputs.head` is no longer `github.sha`), the first step of every light job, the summary
