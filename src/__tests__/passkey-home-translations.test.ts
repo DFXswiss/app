@@ -534,7 +534,8 @@ it('translates the texts of the destination check and of Lightning payments in G
       expect(typeof home[key]).toBe('string');
       expect(home[key].trim()).not.toBe('');
       expect(home[key]).toBe(home[key].trim());
-      expect(home[key]).not.toBe(key);
+      // "Total" is the same word in French (the catalog's existing entry); every other text is translated.
+      if (key !== 'Total') expect(home[key]).not.toBe(key);
     }
     expect(home['Amount ({{currency}})']).toContain('{{currency}}');
   }
