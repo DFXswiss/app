@@ -46,9 +46,12 @@ import { createWalletClient } from './wallet-client';
 // It shows only on the home page of an open, unlocked wallet, never offline, and only where util/waystone-wallet.ts opens
 // the wallet's stable Waystone wallet (DEV, switch waystoneRegtest, the package's WaystoneSharedWallet). It reads the
 // account first and goes on only when the answer names the shared mode, the official public test network of
-// waystone.info: only then does it register the wallet's address (wallet-api pays the welcome grant of a new wallet
-// once, as a real payment on the chain) and name the network. Before that answer it is the neutral "Waystone"; any other
-// mode shows nothing. There is no faucet, no key choice and nothing a user claims.
+// waystone.info: then it registers the wallet's address (wallet-api pays the welcome grant of a new wallet once, as a
+// real payment on the chain). An account that still holds an earlier disposable address is the one exception: its
+// answer names no mode the package lets through, so the stable address is registered first (wallet-api honours it only
+// in the shared mode) and the account is read again. Only an answer in the shared mode names the network; before it the
+// section is the neutral "Waystone"; any other mode shows nothing. There is no faucet, no key choice and nothing a user
+// claims.
 
 type Translate = (key: string, params?: Record<string, string>) => string;
 
@@ -508,7 +511,8 @@ function SendSheet({
         )}
         {stage.step === 'done' && (
           <section aria-labelledby="waystone-sent-title">
-            <h3 id="waystone-sent-title" ref={doneHeading} tabIndex={-1} role="status" className="text-base font-bold">
+            {/* A heading (no role of its own): it takes the focus when it appears, which announces it. */}
+            <h3 id="waystone-sent-title" ref={doneHeading} tabIndex={-1} className="text-base font-bold">
               {t('The payment is pending.')}
             </h3>
             <p className={`mt-2 ${small}`}>
