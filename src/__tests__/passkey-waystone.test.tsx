@@ -927,6 +927,44 @@ describe('Send', () => {
     expect(screen.queryByTestId('waystone-balance')).not.toBeInTheDocument();
   });
 
+  it('never makes the open of a new key ring of the same session quiet (locked and opened again)', async () => {
+    mockGate.mockResolvedValue(undefined);
+    wallet.send = jest.fn(async () => {
+      await confirm(PAYMENT);
+      return refused('waystone-shared-confirmation-refused');
+    });
+    let answer!: () => void;
+    mockRefreshFeatures.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          answer = () => {
+            mockLoadedConfig.mockReturnValue({ ...CONFIG });
+            resolve();
+          };
+        }),
+    );
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    // The same session with a new key ring opens while the config is read again, and becomes ready.
+    const unlocked = makeWallet();
+    mockOpen.mockReturnValue({ kind: 'open', wallet: unlocked });
+    reopenWith({ ...SESSION, keys: { wiped: false } as unknown as NonNullable<OpenPasskey['keys']> });
+    await flush();
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+    // The open the answer asks for is no quiet one for the new key ring: it loads.
+    const pending = makeWallet();
+    pending.account.mockReturnValue(new Promise(() => undefined));
+    mockOpen.mockReturnValue({ kind: 'open', wallet: pending });
+    await act(async () => answer());
+    await flush();
+    expect(mockOpen).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('waystone-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('waystone-balance')).not.toBeInTheDocument();
+  });
+
   it('opens a later wallet as usual after the quiet reopen', async () => {
     mockGate.mockResolvedValue(undefined);
     wallet.send = jest.fn(async () => {
