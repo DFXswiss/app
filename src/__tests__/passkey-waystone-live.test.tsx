@@ -42,7 +42,8 @@ const PASSWORD_SESSION = { token: 'password-token', bitcoinNetwork: 'regtest', p
 const CONFIG = { families: {}, features: { waystoneRegtest: true } };
 const API = { client: 'useWalletApi' };
 const ADDRESS = { address: 'bcrt1zqp2mrtestaddress0', scriptPubKey: '5220ab', keyType: 'secp521r1' };
-const DESTINATION = 'bcrt1zqdestinationaddress';
+// Only characters of the bech32 alphabet after the prefix.
+const DESTINATION = 'bcrt1zqpzry9x8gf2tvdw0s3jn54khce6mua7l';
 const EXPLORER = 'http://127.0.0.1:3002/';
 
 function account(patch: Partial<WaystoneLiveAccount> = {}): WaystoneLiveAccount {
@@ -141,8 +142,8 @@ async function flush(): Promise<void> {
   });
 }
 
-async function renderLive(open: OpenPasskey | undefined = PRF_SESSION) {
-  const view = render(<PasskeyWaystoneLive open={open} walletApi={API} t={t} />);
+async function renderLive(open: OpenPasskey | null = PRF_SESSION) {
+  const view = render(<PasskeyWaystoneLive open={open ?? undefined} walletApi={API} t={t} />);
   await flush();
   return view;
 }
@@ -170,7 +171,7 @@ beforeEach(() => {
 
 describe('PasskeyWaystoneLive', () => {
   it('asks for the open wallet first and makes no test wallet before', async () => {
-    await renderLive(undefined);
+    await renderLive(null);
 
     expect(within(section()).getByRole('status')).toHaveTextContent(
       'Open your wallet first to use the live regtest wallet.',
@@ -611,8 +612,18 @@ describe('PasskeyWaystoneLive', () => {
     });
 
     it.each([
-      ['an address of another network', 'bc1zqdestinationaddress', '2500', 'waystone-live-destination-invalid'],
-      ['an address that is no P2MR', 'bcrt1qdestinationaddress', '2500', 'waystone-live-destination-invalid'],
+      [
+        'an address of another network',
+        'bc1zqpzry9x8gf2tvdw0s3jn54khce6mua7l',
+        '2500',
+        'waystone-live-destination-invalid',
+      ],
+      [
+        'an address that is no P2MR',
+        'bcrt1qqpzry9x8gf2tvdw0s3jn54khce6mua7l',
+        '2500',
+        'waystone-live-destination-invalid',
+      ],
       ['an empty destination', '', '2500', 'waystone-live-destination-invalid'],
       ['an amount below the minimum', DESTINATION, String(WAYSTONE_LIVE_MIN_SATS - 1), 'waystone-live-amount-invalid'],
       ['an amount that is no whole number', DESTINATION, '1000.5', 'waystone-live-amount-invalid'],
