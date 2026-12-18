@@ -9,7 +9,7 @@
  * The browser drives the real frontend through the real front-api, API and database; the injected wallets stand in for
  * the wallet extensions, external providers (fixtures/injected-wallet.ts).
  *
- * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600013 to wallet-login.spec.ts.
+ * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600014 to wallet-login.spec.ts.
  */
 
 import type { Page } from '@playwright/test';
@@ -244,6 +244,48 @@ test.describe('a wallet that does not answer in time', () => {
     expect(await userOf(rabby.address)).toBeUndefined();
 
     answersSwitch = true;
+    await page.getByRole('button', { name: 'Try again' }).click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [rabby.address]);
+  });
+
+  test('a network to add left open shows the network text, and Try again signs in', async ({ page }) => {
+    test.setTimeout(90000);
+
+    // The wallet does not know the network (4902 on the switch) and leaves the request to add it open.
+    const rabby = testWallet(8600014);
+    let chainId = '0x89';
+    let answersAdd = false;
+    const calls = await injectAnnouncedWallets(page, [
+      signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby, {
+        eth_chainId: () => ({ result: chainId }),
+        wallet_switchEthereumChain: () =>
+          chainId === '0x1' ? { result: null } : { error: { code: 4902, message: 'Unrecognized chain ID.' } },
+        wallet_addEthereumChain: () => {
+          if (!answersAdd) return neverAnswered();
+          chainId = '0x1';
+          return { result: null };
+        },
+      }),
+    ]);
+    await page.clock.install();
+
+    await openBrowserWallet(page);
+    await expect.poll(() => calls.rb.includes('wallet_addEthereumChain'), { timeout: 20000 }).toBe(true);
+    await expect(page.getByText(/Please confirm adding .+ in Rabby Wallet\./)).toBeVisible({ timeout: 20000 });
+    await page.clock.fastForward(121_000);
+
+    await expect(
+      page.getByText(
+        'Rabby Wallet did not answer in time. Open Rabby Wallet and confirm or reject the network change, then try again.',
+      ),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(/check that it is unlocked/)).toHaveCount(0);
+    expect(calls.rb).not.toContain('personal_sign');
+    expect(await userOf(rabby.address)).toBeUndefined();
+
+    answersAdd = true;
     await page.getByRole('button', { name: 'Try again' }).click();
 
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
