@@ -57,7 +57,9 @@ const provenAdminToken = (seconds: number) => jwt({ role: 'Admin', hardwareKey: 
 // staff KYC clearance, so the API grants them all four; a pending (Account) or customer (User) session gets none.
 function realUnitCapabilities(authorization: string | undefined): Record<string, unknown> {
   const payload = authorization?.replace(/^Bearer /, '').split('.')[1];
-  const role = payload ? (JSON.parse(Buffer.from(payload, 'base64url').toString()) as { role?: string }).role : undefined;
+  const role = payload
+    ? (JSON.parse(Buffer.from(payload, 'base64url').toString()) as { role?: string }).role
+    : undefined;
   const granted = role === 'Admin' || role === 'Compliance';
   return {
     realUnitStaffDashboard: { available: granted },
