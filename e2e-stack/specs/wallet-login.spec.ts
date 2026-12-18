@@ -393,6 +393,9 @@ test.describe('the bounded common connect path', () => {
   test.beforeEach(async ({ page }) => {
     // The first signature can arrive late. Subsequent requests stay open.
     await page.addInitScript((key) => {
+      const bytes = new Uint8Array(32);
+      bytes[31] = 1;
+      const publicKey = { toBase58: () => key, toBytes: () => bytes, toString: () => key };
       let requests = 0;
       (window as unknown as { phantom: unknown }).phantom = {
         solana: {
@@ -400,9 +403,6 @@ test.describe('the bounded common connect path', () => {
           isConnected: false,
           publicKey: null,
           connect() {
-            const bytes = new Uint8Array(32);
-            bytes[31] = 1;
-            const publicKey = { toBase58: () => key, toBytes: () => bytes, toString: () => key };
             (this as { publicKey: unknown; isConnected: boolean }).publicKey = publicKey;
             (this as { isConnected: boolean }).isConnected = true;
             return Promise.resolve({ publicKey });
@@ -411,7 +411,11 @@ test.describe('the bounded common connect path', () => {
             new Promise((resolve) => {
               document.documentElement.dataset.phantomRequests = String(++requests);
               if (requests === 1)
-                window.addEventListener('release-first-signature', () => resolve(new Uint8Array(64)), { once: true });
+                window.addEventListener(
+                  'release-first-signature',
+                  () => resolve({ publicKey, signature: new Uint8Array(64) }),
+                  { once: true },
+                );
             }),
           disconnect: () => Promise.resolve(),
           on: () => undefined,
@@ -445,7 +449,8 @@ test.describe('the bounded common connect path', () => {
     await page.locator('[data-dfx-tile="phantom-sol"]').click();
     await expect(page.locator('html')).toHaveAttribute('data-phantom-requests', '2', { timeout: 20000 });
     await page.evaluate(() => window.dispatchEvent(new Event('release-first-signature')));
-    await page.clock.runFor(200);
+    // Back remounted the connector. Allow real time for any accidental auth request from the old instance.
+    await page.waitForTimeout(2000);
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
     expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
     expect(await userOf(address)).toBeUndefined();
