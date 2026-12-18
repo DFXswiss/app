@@ -11,6 +11,7 @@ const mockDemoAssumptions = jest.fn();
 const mockRunDemo = jest.fn();
 const mockDemoKeyTypes = jest.fn();
 const mockLoadedConfig = jest.fn();
+const mockLiveAvailable = jest.fn();
 // wallet-api's config this tab loaded, which the demo checks itself.
 const CONFIG_ON = { families: {}, features: { waystoneRegtest: true } };
 
@@ -36,6 +37,15 @@ jest.mock('../util/waystone-experiment', () => ({
   waystoneDemoAvailable: () => mockDemoAvailable(),
   waystoneDemoAssumptions: () => mockDemoAssumptions(),
   runWaystoneDemo: (keyType: string, config: unknown) => mockRunDemo(keyType, config),
+  waystoneLiveAvailable: () => mockLiveAvailable(),
+}));
+// The live regtest wallet section has its own test (passkey-waystone-live.test.tsx); here only where the page puts it.
+jest.mock('../components/home/wallet/passkey-waystone-live', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-waystone-live'),
+  __esModule: true,
+  default: ({ open, walletApi }: { open?: { token: string }; walletApi: { token?: string } }) => (
+    <div data-testid="live-section">{`${open?.token ?? 'none'} ${walletApi.token ?? 'none'}`}</div>
+  ),
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
@@ -146,6 +156,8 @@ beforeEach(() => {
   mockDemoAssumptions.mockReturnValue(ASSUMPTIONS);
   mockDemoKeyTypes.mockReturnValue(['secp521r1', 'secp256k1+secp521r1']);
   mockLoadedConfig.mockReturnValue(CONFIG_ON);
+  // The live wallet is set by its own cases below.
+  mockLiveAvailable.mockReturnValue(false);
   act(() => setOpenPasskey(PRF_SESSION));
 });
 
@@ -345,6 +357,39 @@ describe('PasskeyWaystonePage', () => {
 
     await act(async () => answer.resolve({ kind: 'error', code: 'failed' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('PasskeyWaystonePage: live regtest wallet', () => {
+  it('puts the live section below the others with the open session and its client where this version has it', () => {
+    mockLiveAvailable.mockReturnValue(true);
+    render(<PasskeyWaystonePage />);
+
+    expect(screen.getByTestId('live-section')).toHaveTextContent('prf-token prf-token');
+    expect(demoSection().compareDocumentPosition(screen.getByTestId('live-section'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it('offers the page with the live section alone where this version has neither experiment nor demo', () => {
+    mockLiveAvailable.mockReturnValue(true);
+    mockAvailable.mockReturnValue(false);
+    mockDemoAvailable.mockReturnValue(false);
+    render(<PasskeyWaystonePage />);
+
+    expect(screen.getByTestId('live-section')).toBeInTheDocument();
+    expect(screen.getByText(WAYSTONE_LIMITS[0])).toBeInTheDocument();
+  });
+
+  it('shows no live section where this version lacks it, or while the switch is off', () => {
+    const { unmount } = render(<PasskeyWaystonePage />);
+    expect(screen.queryByTestId('live-section')).not.toBeInTheDocument();
+    unmount();
+
+    mockLiveAvailable.mockReturnValue(true);
+    mockUseWalletFeature.mockReturnValue(false);
+    render(<PasskeyWaystonePage />);
+    expect(screen.queryByTestId('live-section')).not.toBeInTheDocument();
   });
 });
 

@@ -1806,7 +1806,11 @@ package, the page's environment, wallet-api's switches and the name of the build
 and hands the experiment only the two wallet-api calls of the session (the same test checks it). It goes away once the
 pins name a beta with DFXswiss/packages#376: the screen then imports the class, the demo and the calls by name. The app
 takes all of it from `@dfx.swiss/wallet` only: the P2MR logic lives in `@dfx.swiss/waystone`, which the wallet package
-depends on; the app never imports that package and does not list it in its `package.json`.
+depends on; the app never imports that package and does not list it in its `package.json`. The live regtest wallet of
+the same page (`WaystoneLiveWallet`, keys made by the package and kept in the tab's memory until the page is left) is read
+the same way and reaches wallet-api only through its five calls `waystoneLiveAddress`, `waystoneLiveFaucet`,
+`waystoneLiveAccount`, `waystoneLivePrepare` and `waystoneLiveSubmit`; wallet-api hands its payments to its regtest
+node. The page links a block explorer only where wallet-api names one on `http://127.0.0.1:<port>/`.
 
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its

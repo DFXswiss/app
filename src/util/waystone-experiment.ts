@@ -26,8 +26,12 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 // @dfx.swiss/waystone, which the wallet package depends on and re-exports; the app never imports it and does not list it
 // in its package.json (it comes with the wallet version that contains it).
 //
+// Contract v2 adds the live regtest wallet (`WaystoneLiveWallet`) with five wallet-api calls (`waystoneLive*`); this
+// module reads it the same way.
+//
 // The wallet files may import the names of this module (CONTRIBUTING.md, "Wallet client rule"). It calls no service
-// itself: the experiment gets only the two wallet-api calls of the session the screen hands over, the demo none.
+// itself: the experiment gets only the two wallet-api calls of the session the screen hands over, the live wallet only
+// its five, the demo none.
 
 /** wallet-api's switch of the experiment, in `features` of `GET /v1/wallet/config`. */
 export const WAYSTONE_FEATURE = 'waystoneRegtest';
@@ -256,9 +260,219 @@ export function runWaystoneDemo(keyType: string, config: unknown): WaystoneDemoO
   }
 }
 
-/** Whether this app version offers anything of the page: the experiment or the offline demo. */
+// ---------------------------------------------------------------------------------------------------------------------
+// The live regtest wallet (contract v2): a P2MR test wallet whose keys the package makes and keeps in memory on this
+// device, funded by wallet-api's regtest faucet and sending through wallet-api, which hands the payment to its regtest
+// node. Regtest only: no real coins.
+
+const LIVE_EXPORT = 'WaystoneLiveWallet';
+
+/** The five wallet-api calls of the live wallet, bound to the session of the screen. */
+export interface WaystoneLiveApi {
+  waystoneLiveAddress: (request: { keyType: string; publicKey: string; address: string }) => Promise<unknown>;
+  waystoneLiveFaucet: () => Promise<unknown>;
+  waystoneLiveAccount: () => Promise<unknown>;
+  waystoneLivePrepare: (request: { destination: string; amountSats: number }) => Promise<unknown>;
+  waystoneLiveSubmit: (request: { prepareId: string; signedTx: string }) => Promise<unknown>;
+}
+
+const LIVE_CALLS: readonly (keyof WaystoneLiveApi)[] = [
+  'waystoneLiveAddress',
+  'waystoneLiveFaucet',
+  'waystoneLiveAccount',
+  'waystoneLivePrepare',
+  'waystoneLiveSubmit',
+];
+
+export interface WaystoneLiveAddress {
+  address: string;
+  scriptPubKey: string;
+  keyType: string;
+}
+
+export interface WaystoneLiveFaucetRequest {
+  id: string;
+  status: 'queued' | 'paid' | 'failed';
+  txid: string | null;
+  blockHash: string | null;
+  height: number | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface WaystoneLivePayment {
+  id: string;
+  txid: string;
+  status: 'queued' | 'confirmed' | 'rejected';
+  blockHash: string | null;
+  height: number | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface WaystoneLiveUtxo {
+  txid: string;
+  vout: number;
+  amountSats: number;
+  height: number;
+  confirmations: number;
+}
+
+/** wallet-api's answer of the live account, amounts in sats. */
+export interface WaystoneLiveAccount {
+  address: string | null;
+  keyType: string | null;
+  balanceSats: number;
+  utxos: WaystoneLiveUtxo[];
+  faucet: { remaining: number; nextAt: string | null; requests: WaystoneLiveFaucetRequest[] };
+  payments: WaystoneLivePayment[];
+  node: { status: 'ok' | 'unavailable'; height: number | null };
+  explorerUrl: string | null;
+}
+
+export interface WaystoneLiveSent {
+  paymentId: string;
+  txid: string;
+  status: 'queued';
+}
+
+interface WaystoneLiveWalletLike {
+  address(): Promise<WaystoneLiveAddress>;
+  faucet(): Promise<{ requestId: string; status: 'queued' }>;
+  account(): Promise<WaystoneLiveAccount>;
+  send(request: { destination: string; amountSats: number }): Promise<WaystoneLiveSent>;
+  dispose(): void;
+}
+
+type WaystoneLiveWalletClass = new (options: {
+  api: WaystoneLiveApi;
+  env: string;
+  config: unknown;
+  keyType: string;
+}) => WaystoneLiveWalletLike;
+
+/** The error codes of the live wallet in the package (contract v2). */
+export const WAYSTONE_LIVE_ERROR_CODES = [
+  'waystone-feature-disabled',
+  'waystone-regtest-unavailable',
+  'waystone-node-unavailable',
+  'waystone-faucet-limited',
+  'waystone-live-address-mismatch',
+  'waystone-live-no-address',
+  'waystone-live-destination-invalid',
+  'waystone-live-amount-invalid',
+  'waystone-live-insufficient-funds',
+  'waystone-live-utxo-locked',
+  'waystone-live-prepare-expired',
+  'waystone-live-prepare-used',
+  'waystone-live-submit-refused',
+  'waystone-live-prepare-mismatch',
+  'waystone-live-disposed',
+  'waystone-request-failed',
+] as const;
+
+export type WaystoneLiveErrorCode = (typeof WAYSTONE_LIVE_ERROR_CODES)[number] | 'failed';
+
+/** One call of the live wallet: its answer, or the code of its refusal (with wallet-api's `retryAfter` in seconds). */
+export type WaystoneLiveResult<T> =
+  { kind: 'ok'; value: T } | { kind: 'error'; code: WaystoneLiveErrorCode; retryAfter?: number };
+
+/** The live wallet of one session and key type. No call throws; `dispose` wipes its keys. */
+export interface WaystoneLiveSession {
+  address(): Promise<WaystoneLiveResult<WaystoneLiveAddress>>;
+  faucet(): Promise<WaystoneLiveResult<{ requestId: string; status: 'queued' }>>;
+  account(): Promise<WaystoneLiveResult<WaystoneLiveAccount>>;
+  send(request: { destination: string; amountSats: number }): Promise<WaystoneLiveResult<WaystoneLiveSent>>;
+  dispose(): void;
+}
+
+function liveClass(): WaystoneLiveWalletClass | undefined {
+  const value = namedExport(walletPackage, LIVE_EXPORT);
+  return typeof value === 'function' ? (value as WaystoneLiveWalletClass) : undefined;
+}
+
+/** Whether this app version can offer the live wallet: the package has it and neither build nor page is PRD. */
+export function waystoneLiveAvailable(): boolean {
+  return !production(pageEnv()) && liveClass() !== undefined;
+}
+
+/** The five calls of a `useWalletApi` answer (or a `WalletApi`), or undefined when this version lacks one. */
+function liveCalls(api: unknown): WaystoneLiveApi | undefined {
+  if (typeof api !== 'object' || api === null) return undefined;
+  const record = api as Record<string, unknown>;
+  if (LIVE_CALLS.some((name) => typeof record[name] !== 'function')) return undefined;
+  // Only these five calls reach the live wallet, each called on its own object.
+  const call =
+    (name: keyof WaystoneLiveApi) =>
+    (...args: unknown[]) =>
+      (record[name] as (...given: unknown[]) => Promise<unknown>).apply(api, args);
+  return Object.fromEntries(LIVE_CALLS.map((name) => [name, call(name)])) as unknown as WaystoneLiveApi;
+}
+
+/** Whether the wallet-api client of the screen has all five calls of the live wallet. */
+export function waystoneLiveApiAvailable(api: unknown): boolean {
+  return liveCalls(api) !== undefined;
+}
+
+// wallet-api's `retryAfter` (seconds) of a refusal, which the package keeps as the error's `cause`.
+function retryAfterOf(error: unknown): number | undefined {
+  const cause = typeof error === 'object' && error !== null ? (error as { cause?: unknown }).cause : undefined;
+  const value =
+    typeof cause === 'object' && cause !== null ? (cause as { retryAfter?: unknown }).retryAfter : undefined;
+  return typeof value === 'number' ? value : undefined;
+}
+
+async function liveCall<T>(run: () => Promise<T>): Promise<WaystoneLiveResult<T>> {
+  try {
+    return { kind: 'ok', value: await run() };
+  } catch (error) {
+    const retryAfter = retryAfterOf(error);
+    const code = errorCode(error, WAYSTONE_LIVE_ERROR_CODES);
+    return retryAfter === undefined ? { kind: 'error', code } : { kind: 'error', code, retryAfter };
+  }
+}
+
+/**
+ * Opens the live wallet of the package for one session and key type, with wallet-api's config the screen loaded (the
+ * package checks the switch in it). Undefined where this app version or the client lacks it, or in production.
+ */
+export function openWaystoneLiveWallet(
+  api: unknown,
+  keyType: string,
+  config: unknown,
+): WaystoneLiveSession | undefined {
+  const env = pageEnv();
+  const Live = liveClass();
+  const calls = liveCalls(api);
+  if (!Live || !calls || production(env)) return undefined;
+  let wallet: WaystoneLiveWalletLike;
+  try {
+    wallet = new Live({ api: calls, env, config, keyType });
+  } catch (error) {
+    // A wallet the package refuses to make (for example the switch off in the config) answers every call with that
+    // refusal and holds no key.
+    const refused = async () => ({ kind: 'error' as const, code: errorCode(error, WAYSTONE_LIVE_ERROR_CODES) });
+    return { address: refused, faucet: refused, account: refused, send: refused, dispose: () => undefined };
+  }
+  return {
+    address: () => liveCall(() => wallet.address()),
+    faucet: () => liveCall(() => wallet.faucet()),
+    account: () => liveCall(() => wallet.account()),
+    send: (request) => liveCall(() => wallet.send(request)),
+    dispose: () => {
+      // Wiping the keys never breaks the page that leaves.
+      try {
+        wallet.dispose();
+      } catch {
+        // nothing left to wipe
+      }
+    },
+  };
+}
+
+/** Whether this app version offers anything of the page: the experiment, the offline demo or the live wallet. */
 export function waystoneAvailable(): boolean {
-  return waystoneExperimentAvailable() || waystoneDemoAvailable();
+  return waystoneExperimentAvailable() || waystoneDemoAvailable() || waystoneLiveAvailable();
 }
 
 /**

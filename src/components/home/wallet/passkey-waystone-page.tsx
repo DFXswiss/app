@@ -11,15 +11,16 @@ import {
   waystoneDemoAvailable,
   waystoneDemoKeyTypes,
   waystoneExperimentAvailable,
+  waystoneLiveAvailable,
   type WaystoneCheck,
   type WaystoneDemoErrorCode,
-  type WaystoneDemoKeyType,
   type WaystoneDemoOutcome,
   type WaystoneErrorCode,
   type WaystoneOutcome,
   type WaystoneRegtestReport,
 } from '../../../util/waystone-experiment';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
+import PasskeyWaystoneLive, { keyTypeLabel, type Translate } from './passkey-waystone-live';
 import { loadedWalletConfig, useWalletFeature } from './passkey-wallet-features';
 import PasskeyWalletPage from './passkey-wallet-page';
 
@@ -67,11 +68,6 @@ export const WAYSTONE_DEMO_TITLE = 'Experimental offline demo (assumptions, not 
 export const WAYSTONE_DEMO_WARNING =
   'This is an experimental demo with assumed values. It agrees only with itself: it is not Waystone, it works with nothing else, no Bitcoin network accepts it, and nothing is sent.';
 
-export const WAYSTONE_DEMO_KEY_TYPE_TEXT: Record<WaystoneDemoKeyType, string> = {
-  secp521r1: 'secp521r1 only',
-  'secp256k1+secp521r1': 'Hybrid: secp256k1 and secp521r1',
-};
-
 export const WAYSTONE_DEMO_ERROR_TEXT: Record<WaystoneDemoErrorCode, string> = {
   'waystone-feature-disabled': 'The experiment is switched off. Nothing was run.',
   'waystone-regtest-unavailable': 'This environment has no Bitcoin regtest network, so the demo cannot run here.',
@@ -84,15 +80,6 @@ export const WAYSTONE_DEMO_ERROR_TEXT: Record<WaystoneDemoErrorCode, string> = {
 const button =
   'min-h-[52px] rounded-[12px] px-4 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
 const note = 'mt-4 rounded-[16px] bg-dfxGray-300 p-4 text-sm leading-[1.43]';
-
-type Translate = (key: string, params?: Record<string, string>) => string;
-
-// The label of a key type: translated for the two the contract names, the package's name for any other.
-function keyTypeLabel(keyType: string, t: Translate): string {
-  return Object.hasOwn(WAYSTONE_DEMO_KEY_TYPE_TEXT, keyType)
-    ? t(WAYSTONE_DEMO_KEY_TYPE_TEXT[keyType as WaystoneDemoKeyType])
-    : keyType;
-}
 
 type RunState = { step: 'idle' } | { step: 'running' } | { step: 'done'; outcome: WaystoneOutcome };
 
@@ -309,10 +296,11 @@ export default function PasskeyWaystonePage(): JSX.Element {
   const running = run.step === 'running';
   const experimentAvailable = waystoneExperimentAvailable() && waystoneApiAvailable(walletApi);
   const demoAvailable = waystoneDemoAvailable();
+  const liveAvailable = waystoneLiveAvailable();
 
   return (
     <PasskeyWalletPage title={t(WAYSTONE_TITLE)} busy={running} onBack={() => navigate('/wallet')}>
-      {!experimentAvailable && !demoAvailable ? (
+      {!experimentAvailable && !demoAvailable && !liveAvailable ? (
         <p role="status" className={note}>
           {t(WAYSTONE_ERROR_TEXT['unavailable-in-app'])}
         </p>
@@ -365,6 +353,7 @@ export default function PasskeyWaystonePage(): JSX.Element {
             </>
           )}
           <DemoSection available={demoAvailable} t={t} />
+          {liveAvailable && <PasskeyWaystoneLive open={open} walletApi={walletApi} t={t} />}
         </>
       )}
     </PasskeyWalletPage>

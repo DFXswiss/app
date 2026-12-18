@@ -192,6 +192,10 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'waystoneDemoAvailable',
     'waystoneDemoAssumptions',
     'runWaystoneDemo',
+    // The live regtest wallet (contract v2): only its five wallet-api calls reach it.
+    'waystoneLiveAvailable',
+    'waystoneLiveApiAvailable',
+    'openWaystoneLiveWallet',
   ]),
   // The device transport of the hardware wallets (src/hardware/, checked below by HARDWARE_PACKAGES): its signers open
   // the browser's connection to a Ledger, Trezor or BitBox02 and read no wallet data. Only these names, and only the

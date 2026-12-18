@@ -30,8 +30,14 @@ import {
   waystoneDemoAvailable,
   waystoneDemoKeyTypes,
   waystoneExperimentAvailable,
+  waystoneLiveApiAvailable,
+  waystoneLiveAvailable,
+  openWaystoneLiveWallet,
+  WAYSTONE_LIVE_ERROR_CODES,
   waystoneRoute,
   type WaystoneApi,
+  type WaystoneLiveApi,
+  type WaystoneLiveSession,
 } from '../util/waystone-experiment';
 
 const mockWallet = jest.requireMock('@dfx.swiss/wallet') as Record<string, unknown>;
@@ -76,6 +82,8 @@ beforeEach(() => {
   mockWallet.runWaystoneOfflineDemo = mockDemo;
   mockWallet.WAYSTONE_DEMO_ASSUMPTIONS = ASSUMPTIONS;
   delete mockWallet.WAYSTONE_DEMO_KEY_TYPES;
+  // The live wallet is set by its own cases; the pinned package has none.
+  delete mockWallet.WaystoneLiveWallet;
   mockDemo.mockImplementation(({ keyType }: { keyType: string }) => ({ label: 'experimental-offline-demo', keyType }));
   mockEnv.page = 'loc';
   mockEnv.build = 'loc';
@@ -341,5 +349,201 @@ describe('experimental offline demo', () => {
 
     expect(runWaystoneDemo('secp521r1', CONFIG)).toEqual({ kind: 'error', code: 'unavailable-in-app' });
     expect(mockDemo).not.toHaveBeenCalled();
+  });
+});
+
+describe('live regtest wallet (contract v2)', () => {
+  // A stand-in for the package's WaystoneLiveWallet: it records how it was made and answers per method.
+  const made: { api: WaystoneLiveApi; env: string; config: unknown; keyType: string }[] = [];
+  const methods = {
+    address: jest.fn(),
+    faucet: jest.fn(),
+    account: jest.fn(),
+    send: jest.fn(),
+    dispose: jest.fn(),
+  };
+  let refuseToMake: unknown;
+  class FakeLiveWallet {
+    constructor(options: { api: WaystoneLiveApi; env: string; config: unknown; keyType: string }) {
+      if (refuseToMake !== undefined) throw refuseToMake;
+      made.push(options);
+      Object.assign(this, methods);
+    }
+  }
+
+  function liveApi() {
+    const answer = jest.fn(function (this: unknown, ...args: unknown[]) {
+      return Promise.resolve({ self: this, args });
+    });
+    return {
+      waystoneLiveAddress: answer,
+      waystoneLiveFaucet: answer,
+      waystoneLiveAccount: answer,
+      waystoneLivePrepare: answer,
+      waystoneLiveSubmit: answer,
+      getConfig: jest.fn(),
+    };
+  }
+
+  // The wallet the adapter opens; every case below has the package's class and all five calls.
+  function opened(api: unknown, config: unknown): WaystoneLiveSession {
+    const live = openWaystoneLiveWallet(api, 'secp521r1', config);
+    if (!live) throw new Error('the adapter opened no live wallet');
+    return live;
+  }
+
+  beforeEach(() => {
+    made.length = 0;
+    refuseToMake = undefined;
+    mockWallet.WaystoneLiveWallet = FakeLiveWallet;
+    Object.values(methods).forEach((method) => method.mockReset());
+  });
+
+  it('is available where the package exports it and neither page nor build is production', () => {
+    expect(waystoneLiveAvailable()).toBe(true);
+    mockEnv.page = 'prd';
+    expect(waystoneLiveAvailable()).toBe(false);
+    mockEnv.page = 'loc';
+    mockEnv.build = 'prd';
+    expect(waystoneLiveAvailable()).toBe(false);
+    mockEnv.build = 'loc';
+    mockWallet.WaystoneLiveWallet = 'WaystoneLiveWallet';
+    expect(waystoneLiveAvailable()).toBe(false);
+  });
+
+  it('offers the page and its route with the live wallet alone', async () => {
+    delete mockWallet.WaystoneRegtestExperiment;
+    delete mockWallet.runWaystoneOfflineDemo;
+    expect(waystoneAvailable()).toBe(true);
+    await expect(waystoneRoute()).resolves.toBeNull();
+  });
+
+  it('needs all five calls on the client', () => {
+    expect(waystoneLiveApiAvailable(liveApi())).toBe(true);
+    expect(waystoneLiveApiAvailable({ ...liveApi(), waystoneLiveSubmit: undefined })).toBe(false);
+    expect(waystoneLiveApiAvailable({ ...liveApi(), waystoneLiveAccount: 'account' })).toBe(false);
+    expect(waystoneLiveApiAvailable(walletApi())).toBe(false);
+    expect(waystoneLiveApiAvailable(null)).toBe(false);
+    expect(waystoneLiveApiAvailable('api')).toBe(false);
+  });
+
+  it.each([
+    ['the package lacks it', () => delete mockWallet.WaystoneLiveWallet, liveApi()],
+    ['the client lacks a call', () => undefined, walletApi()],
+    ['the page is production', () => (mockEnv.page = 'prd'), liveApi()],
+    ['the build is production', () => (mockEnv.build = 'prd'), liveApi()],
+  ])('opens nothing and calls nothing when %s', (_case, arrange, api) => {
+    arrange();
+
+    expect(openWaystoneLiveWallet(api, 'secp521r1', CONFIG)).toBeUndefined();
+    expect(made).toHaveLength(0);
+  });
+
+  it("makes the package's wallet with only the five calls of the session, the page's environment, the config and the key type", async () => {
+    const api = liveApi();
+    expect(openWaystoneLiveWallet(api, 'secp256k1+secp521r1', CONFIG)).toBeDefined();
+
+    expect(made).toHaveLength(1);
+    const { api: calls, env, config, keyType } = made[0];
+    expect([env, config, keyType]).toEqual(['loc', CONFIG, 'secp256k1+secp521r1']);
+    expect(Object.keys(calls).sort()).toEqual([
+      'waystoneLiveAccount',
+      'waystoneLiveAddress',
+      'waystoneLiveFaucet',
+      'waystoneLivePrepare',
+      'waystoneLiveSubmit',
+    ]);
+    // Each call reaches the session's client, on that client, with its arguments.
+    const request = { keyType: 'secp521r1', publicKey: '02ab', address: 'bcrt1zabc' };
+    await expect(calls.waystoneLiveAddress(request)).resolves.toEqual({ self: api, args: [request] });
+    await expect(calls.waystoneLiveFaucet()).resolves.toEqual({ self: api, args: [] });
+    await expect(calls.waystoneLiveAccount()).resolves.toEqual({ self: api, args: [] });
+    const prepare = { destination: 'bcrt1zdef', amountSats: 1000 };
+    await expect(calls.waystoneLivePrepare(prepare)).resolves.toEqual({ self: api, args: [prepare] });
+    const submit = { prepareId: 'p1', signedTx: '02000000' };
+    await expect(calls.waystoneLiveSubmit(submit)).resolves.toEqual({ self: api, args: [submit] });
+    expect(api.getConfig).not.toHaveBeenCalled();
+  });
+
+  it('answers every method with its value', async () => {
+    const values = {
+      address: { address: 'bcrt1zabc', scriptPubKey: '5220ab', keyType: 'secp521r1' },
+      faucet: { requestId: 'f1', status: 'queued' },
+      account: { balanceSats: 5000 },
+      send: { paymentId: 'p1', txid: 't1', status: 'queued' },
+    };
+    methods.address.mockResolvedValue(values.address);
+    methods.faucet.mockResolvedValue(values.faucet);
+    methods.account.mockResolvedValue(values.account);
+    methods.send.mockResolvedValue(values.send);
+    const live = opened(liveApi(), CONFIG);
+
+    await expect(live.address()).resolves.toEqual({ kind: 'ok', value: values.address });
+    await expect(live.faucet()).resolves.toEqual({ kind: 'ok', value: values.faucet });
+    await expect(live.account()).resolves.toEqual({ kind: 'ok', value: values.account });
+    const request = { destination: 'bcrt1zdef', amountSats: 2000 };
+    await expect(live.send(request)).resolves.toEqual({ kind: 'ok', value: values.send });
+    expect(methods.send).toHaveBeenCalledWith(request);
+  });
+
+  it.each(WAYSTONE_LIVE_ERROR_CODES)('answers the package error %s with its code', async (code) => {
+    methods.send.mockRejectedValue(Object.assign(new Error(code), { code }));
+    const live = opened(liveApi(), CONFIG);
+
+    await expect(live.send({ destination: 'bcrt1zdef', amountSats: 2000 })).resolves.toEqual({ kind: 'error', code });
+  });
+
+  it("keeps wallet-api's retryAfter of a refusal, which the package hands on as its cause", async () => {
+    methods.faucet.mockRejectedValue(
+      Object.assign(new Error('limited'), { code: 'waystone-faucet-limited', cause: { status: 429, retryAfter: 120 } }),
+    );
+    const live = opened(liveApi(), CONFIG);
+
+    await expect(live.faucet()).resolves.toEqual({ kind: 'error', code: 'waystone-faucet-limited', retryAfter: 120 });
+  });
+
+  it.each([
+    ['a cause without retryAfter', { status: 429 }],
+    ['a retryAfter that is no number', { retryAfter: '120' }],
+    ['a cause that is no object', 'limited'],
+  ])('answers no retryAfter for %s', async (_case, cause) => {
+    methods.faucet.mockRejectedValue(Object.assign(new Error('limited'), { code: 'waystone-faucet-limited', cause }));
+    const live = opened(liveApi(), CONFIG);
+
+    await expect(live.faucet()).resolves.toEqual({ kind: 'error', code: 'waystone-faucet-limited' });
+  });
+
+  it.each([
+    ['an error with another code', Object.assign(new Error('x'), { code: 'waystone-demo-failed' })],
+    ['a thrown null', null],
+  ])('answers %s as failed', async (_case, error) => {
+    methods.account.mockRejectedValue(error);
+    const live = opened(liveApi(), CONFIG);
+
+    await expect(live.account()).resolves.toEqual({ kind: 'error', code: 'failed' });
+  });
+
+  it('wipes the keys with dispose, also when the package fails at it', () => {
+    const live = opened(liveApi(), CONFIG);
+    live.dispose();
+    expect(methods.dispose).toHaveBeenCalledTimes(1);
+
+    methods.dispose.mockImplementation(() => {
+      throw new Error('already disposed');
+    });
+    expect(() => live.dispose()).not.toThrow();
+  });
+
+  it('answers every call with the refusal of a wallet the package does not make, and holds no key', async () => {
+    refuseToMake = Object.assign(new Error('off'), { code: 'waystone-feature-disabled' });
+    const live = opened(liveApi(), { features: {} });
+    const refusal = { kind: 'error', code: 'waystone-feature-disabled' };
+
+    await expect(live.address()).resolves.toEqual(refusal);
+    await expect(live.faucet()).resolves.toEqual(refusal);
+    await expect(live.account()).resolves.toEqual(refusal);
+    await expect(live.send({ destination: 'bcrt1zdef', amountSats: 2000 })).resolves.toEqual(refusal);
+    expect(() => live.dispose()).not.toThrow();
+    expect(made).toHaveLength(0);
   });
 });
