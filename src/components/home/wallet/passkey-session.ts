@@ -55,6 +55,7 @@ declare global {
   interface Window {
     __dfxSetOpenPasskey?: (next: OpenPasskey | undefined) => void;
     __dfxGetOpenPasskey?: () => OpenPasskey | undefined;
+    __dfxReserveDeskSend?: (session: OpenPasskey, operation: Promise<unknown>, progress: unknown) => boolean;
   }
 }
 
@@ -244,13 +245,16 @@ export async function withDeskRevocation(action: () => Promise<void>): Promise<b
 }
 
 // The wallet-entry handbook shot sets an unlocked session through this hook; the imports shot of a restored session
-// reads the open session and sets it again without what a reload does not keep (e2e/passkey-imports.spec.ts).
+// reads the open session and sets it again without what a reload does not keep (e2e/passkey-imports.spec.ts). The
+// /wallet/new shot of a payment that is still being sent reserves the desk's slot as a confirmed payment does
+// (e2e/passkey-new-entry.spec.ts; the desk's handbook send callback does not reserve it).
 export function installHandbookSessionHook(target: Window | undefined, env: string | undefined): void {
   if (env === 'production' || target === undefined) return;
   // NODE_ENV is inlined. A production bundle drops the assignment and the property name.
   if (process.env.NODE_ENV === 'production') return;
   target.__dfxSetOpenPasskey = setOpenPasskey;
   target.__dfxGetOpenPasskey = getOpenPasskey;
+  target.__dfxReserveDeskSend = reserveDeskSend;
 }
 
 installHandbookSessionHook(window, process.env.NODE_ENV);

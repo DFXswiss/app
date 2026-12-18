@@ -62,7 +62,8 @@
     "Authenticate": "Autenticare",
     "Confirm": "Confermare",
     "Reject": "Rifiutare",
-    "Change": "Modificare"
+    "Change": "Modificare",
+    "Try again": "Riprova"
   },
   "general/errors": {
     "Mandatory field": "Campo obbligatorio",
@@ -83,7 +84,8 @@
     "Your login has expired. Please sign in again.": "Il tuo accesso è scaduto. Effettua di nuovo l'accesso.",
     "invoice": "DFX non riconosce un destinatario con il nome <strong>{{recipient}}</strong>. Questo servizio può essere utilizzato solo per i destinatari che hanno un account attivo con DFX e sono attivati per il servizio di fatturazione. Se desideri registrarti come destinatario presso DFX, contatta l’assistenza all’indirizzo <link>{{supportLink}}</link>.",
     "iban": "Questo è un IBAN multi-account e non può essere aggiunto come conto personale. Aprire un ticket di supporto a <1></1> e allegare la conferma della transazione bancaria come PDF.",
-    "ibanKycOnly": "È possibile aggiungere un conto bancario solo dopo aver collegato un portafoglio a questo account. <1></1>"
+    "ibanKycOnly": "È possibile aggiungere un conto bancario solo dopo aver collegato un portafoglio a questo account. <1></1>",
+    "Several wallets in this browser could belong to this session. Sign in again and choose your wallet.": "Più wallet di questo browser potrebbero appartenere a questa sessione. Accedi di nuovo e scegli il tuo wallet."
   },
   "screens/kyc": {
     "Identification required": "Identificazione necessaria",
@@ -1483,6 +1485,14 @@
     "Keep the wallet unlocked on this device for {{days}} days.": "Mantieni il wallet sbloccato su questo dispositivo per {{days}} giorni.",
     "Enter the password of your e-mail wallet.": "Inserisci la password del tuo wallet e-mail.",
     "Use e-mail and password instead": "Usa invece e-mail e password",
+    "Your wallet is open on this device": "Il tuo wallet è aperto su questo dispositivo",
+    "There is already a wallet on this device": "Su questo dispositivo c’è già un wallet",
+    "You can open this wallet, or create a new wallet instead.": "Puoi aprire questo wallet oppure creare invece un nuovo wallet.",
+    "Open my wallet": "Apri il mio wallet",
+    "Sign out of this wallet first": "Prima esci da questo wallet",
+    "To create a new wallet, the wallet on this device is signed out first. It is not deleted: you open it again with its passkey or password, and its 12 recovery words stay under Settings → Export.": "Per creare un nuovo wallet, il wallet su questo dispositivo viene prima disconnesso. Non viene eliminato: lo riapri con la sua passkey o password, e le sue 12 parole di recupero restano in Impostazioni → Esportazione.",
+    "Sign out and create a new wallet": "Esci e crea un nuovo wallet",
+    "A payment of this wallet is still being sent. Wait until it is done, then try again.": "Un pagamento di questo wallet è ancora in fase di invio. Attendi che sia completato, poi riprova.",
     "E-mail and password": "E-mail e password",
     "Locks the wallet. Your e-mail address and password open it again.": "Blocca il wallet. Il tuo indirizzo e-mail e la tua password lo riaprono.",
     "Confirm the payment": "Conferma il pagamento",
@@ -1511,7 +1521,31 @@
     "This sale was confirmed before its cancellation. It was not cancelled.": "Questa vendita è stata confermata prima del suo annullamento. Non è stata annullata.",
     "The Bitcoin network refused the cancellation. The sale is still waiting for confirmation.": "La rete Bitcoin ha rifiutato l’annullamento. La vendita attende ancora la conferma.",
     "This cancellation has expired. Nothing was sent. Cancel sale prepares a new one.": "Questo annullamento è scaduto. Non è stato inviato nulla. Annulla vendita ne prepara uno nuovo.",
-    "The cancellation was not sent. The sale is still waiting for confirmation.": "L’annullamento non è stato inviato. La vendita attende ancora la conferma."
+    "The cancellation was not sent. The sale is still waiting for confirmation.": "L’annullamento non è stato inviato. La vendita attende ancora la conferma.",
+    "Looking for wallets in your browser …": "Ricerca dei wallet nel tuo browser …",
+    "Please confirm the connection in {{wallet}}.": "Conferma la connessione in {{wallet}}.",
+    "Checking the network in {{wallet}} …": "Verifica della rete in {{wallet}} …",
+    "Please confirm the switch to {{network}} in {{wallet}}.": "Conferma il passaggio a {{network}} in {{wallet}}.",
+    "Please confirm adding {{network}} in {{wallet}}.": "Conferma l'aggiunta di {{network}} in {{wallet}}.",
+    "Ending the previous session …": "Chiusura della sessione precedente …",
+    "Preparing the sign-in …": "Preparazione dell'accesso …",
+    "Please sign the message in {{wallet}}.": "Firma il messaggio in {{wallet}}.",
+    "Signing in to DFX …": "Accesso a DFX …",
+    "Loading your account …": "Caricamento del tuo conto …",
+    "No wallet answered. Check that your wallet extension is on.": "Nessun wallet ha risposto. Verifica che l'estensione del wallet sia attiva.",
+    "{{wallet}} did not answer in time. Open {{wallet}}, check that it is unlocked, then try again.": "{{wallet}} non ha risposto in tempo. Apri {{wallet}}, verifica che sia sbloccato, poi riprova.",
+    "DFX did not answer in time. Please try again.": "DFX non ha risposto in tempo. Riprova.",
+    "Your wallet did not answer in time. Check your wallet and try again.": "Il tuo wallet non ha risposto in tempo. Controlla il wallet e riprova.",
+    "You are offline. Check your internet connection and try again.": "Sei offline. Verifica la connessione internet e riprova.",
+    "The sign-in request has expired. Please try again.": "La richiesta di accesso è scaduta. Riprova.",
+    "The account in {{wallet}} changed during the sign-in. Please try again with the account you want to use.": "L'account in {{wallet}} è cambiato durante l'accesso. Riprova con l'account che vuoi usare.",
+    "The network in {{wallet}} is not {{network}}. Please try again.": "La rete in {{wallet}} non è {{network}}. Riprova.",
+    "{{wallet}} shared no account. Unlock {{wallet}} and try again.": "{{wallet}} non ha condiviso alcun account. Sblocca {{wallet}} e riprova.",
+    "your wallet": "il tuo wallet",
+    "Change wallet": "Cambia wallet",
+    "Choose your wallet": "Scegli il tuo wallet",
+    "Several wallets are installed in this browser. Choose the one to sign in with.": "In questo browser sono installati più wallet. Scegli quello con cui accedere.",
+    "No window opened? Click the {{wallet}} icon in the toolbar of your browser and check that {{wallet}} is unlocked.": "Nessuna finestra aperta? Fai clic sull'icona di {{wallet}} nella barra degli strumenti del browser e verifica che {{wallet}} sia sbloccato."
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'acquisto in questo wallet non è ancora disponibile.",
@@ -2352,7 +2386,12 @@
     "Remove by address": "Rimuovi per indirizzo",
     "Dismiss": "Nascondi",
     "Manage by wallet address": "Gestisci per indirizzo wallet",
-    "Assign the onboarding fee to a customer wallet, or remove it again. You need the wallet address of the customer.": "Assegna la commissione di onboarding al wallet di un cliente o rimuovila. Ti serve l'indirizzo wallet del cliente."
+    "Assign the onboarding fee to a customer wallet, or remove it again. You need the wallet address of the customer.": "Assegna la commissione di onboarding al wallet di un cliente o rimuovila. Ti serve l'indirizzo wallet del cliente.",
+    "Charged {{count}} times": "Addebitata {{count}} volte",
+    "Managed via ref": "Gestita tramite codice di referenza",
+    "Copy address": "Copia indirizzo",
+    "Address copied": "Indirizzo copiato",
+    "Wallet address": "Indirizzo wallet"
   },
   "components/service-notice": {
     "All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026.": "Tutte le funzionalità principali di DFX sono di nuovo disponibili. Non inviare token crypto agli indirizzi di deposito ricevuti da DFX prima del 18 novembre 2026.",

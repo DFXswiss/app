@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { passkeyExitGuideUrl } from './passkey-help-links';
+import { PASSKEY_EXISTING } from './passkey-host';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyMiniCard } from './passkey-login-frame';
 import { normalizePasskeyWalletName, PASSKEY_WALLET_NAME_MAX, passkeyWalletNameError } from './passkey-wallet-name';
 
@@ -32,6 +33,9 @@ interface PasskeyWelcomeProps {
   nameError?: string;
   // Only while wallet-api offers the e-mail account (feature emailPasswordLogin): creates the wallet with an e-mail address and a password instead.
   onEmail?: () => void;
+  // Only on the direct entry /wallet/new (switch walletNewEntry): the visible switch to the login of an existing
+  // wallet, for a customer who came through a new-wallet link but already has one. It opens no passkey prompt itself.
+  onExisting?: () => void;
 }
 
 export const PASSKEY_WELCOME_EMAIL = 'Use e-mail and password instead';
@@ -43,6 +47,7 @@ export default function PasskeyWelcome({
   onBack,
   nameError,
   onEmail,
+  onExisting,
 }: PasskeyWelcomeProps): JSX.Element {
   const { translate, language } = useSettingsContext();
   const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
@@ -81,6 +86,7 @@ export default function PasskeyWelcome({
           <PasskeyFlowButton tone="primary" icon label={t(PASSKEY_CREATE_WALLET)} onClick={submit} />
           {/* Only while wallet-api offers the e-mail account: an alternative path, not a way back. */}
           {onEmail ? <PasskeyFlowButton tone="secondary" label={t(PASSKEY_WELCOME_EMAIL)} onClick={onEmail} /> : null}
+          {onExisting ? <PasskeyFlowButton tone="secondary" label={t(PASSKEY_EXISTING)} onClick={onExisting} /> : null}
         </>
       }
     >

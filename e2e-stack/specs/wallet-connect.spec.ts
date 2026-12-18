@@ -41,7 +41,7 @@ import {
 } from './fixtures/wallet-connect';
 
 // File-local wallet indices (see sell-swap.spec.ts, 8000000+; sell-wallet-aml.spec.ts, 8100000+; sepa-misc.spec.ts,
-// 8500000+): every test signs in with an address of its own.
+// 8500000+; wallet-login.spec.ts, 8600000+): every test signs in with an address of its own.
 let walletSeq = 0;
 function nextWalletIndex(): number {
   walletSeq += 1;
