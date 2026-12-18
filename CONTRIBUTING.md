@@ -884,8 +884,9 @@ in `.github/pr-guard.json` and `.github/a38.json` (the CI start rule test fails 
 records no required check on `staging` or `main` (see the open point at the end of this section; the branch protection
 itself can only be read by an admin). If an admin makes it a required check there, the owner decides on a narrow
 exception first: the job runs, fail-closed and for a few seconds, for every pull request into `staging` or `main`.
-Release pull requests are merged with a merge commit. An AI agent may merge into `develop` and, under the conditions of
-this file, the release pull request `develop` -> `staging`; only a person merges `staging` -> `main`.
+Release pull requests are merged with a merge commit. No agent session merges (ADR-1433): the Hub merges a finished pull
+request into `develop` under the conditions of [Who merges](#who-merges), and a person merges every release pull
+request, `develop` -> `staging` as well as `staging` -> `main`.
 
 In this repository each push to `develop` or `staging` deploys automatically today, with no manual step and no
 approval between the merge and the rollout (planned: a two-key gate for all environments, see
