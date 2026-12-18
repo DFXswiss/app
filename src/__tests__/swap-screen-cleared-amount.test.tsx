@@ -362,7 +362,6 @@ jest.mock('../hooks/tx-helper.hook', () => ({
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
 import SwapScreen from 'src/screens/swap.screen';
-import { WALLET_CHOICE_REQUIRED, WalletChoiceRequiredError } from 'src/hooks/wallets/injected-provider';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -1099,22 +1098,6 @@ describe('SwapScreen', () => {
     await flushQuote();
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
-  });
-
-  it('asks for the wallet choice, not the manual transfer, when several browser wallets could belong to the session', async () => {
-    mockCanSendTransaction.mockReturnValue(true);
-    mockActiveWallet = 'mm';
-    mockSendTransaction.mockRejectedValue(new WalletChoiceRequiredError());
-    render(<SwapScreen />);
-    await flushQuote();
-    await act(async () => {
-      screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
-      await Promise.resolve();
-    });
-    expect(screen.getByTestId('error-hint')).toHaveTextContent(WALLET_CHOICE_REQUIRED);
-    expect(screen.queryByText(/Click Retry to see the deposit address for manual transfer/)).not.toBeInTheDocument();
-    expect(screen.queryByTestId('swap-completion')).not.toBeInTheDocument();
-    expect(mockSendTransaction).toHaveBeenCalledTimes(1);
   });
 
   it('marks a manual transfer complete without sending', async () => {

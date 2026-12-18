@@ -19,8 +19,8 @@ export const WALLET_CHOICE_REQUIRED =
 
 /**
  * The refusal of every request while only the user's choice can settle the session's wallet. A screen that turns a
- * failed wallet request into a fallback of its own (the manual transfer of /sell and /swap) shows this text instead:
- * nothing was asked of any wallet, and only signing in again with the chosen wallet helps.
+ * failed wallet request into a fallback of its own (the manual transfer of /sell) shows this text instead: nothing was
+ * asked of any wallet, and only signing in again with the chosen wallet helps.
  */
 export class WalletChoiceRequiredError extends TranslatedError {
   constructor() {

@@ -63,7 +63,6 @@ import { useAddressGuard } from '../hooks/guard.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { usePendingHardwareKeySession } from '../hooks/pending-hardware-key-session.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
-import { isWalletChoiceRequiredError, WALLET_CHOICE_REQUIRED } from '../hooks/wallets/injected-provider';
 
 enum Side {
   SPEND = 'SPEND',
@@ -686,12 +685,6 @@ export default function SwapScreen(): JSX.Element {
       setTxDone(true);
     } catch (error: any) {
       if (error.code === 4001) return;
-      // Several browser wallets could belong to this session after a reload: no wallet was asked, and the manual
-      // transfer does not settle it, only signing in again with the chosen wallet does.
-      if (isWalletChoiceRequiredError(error)) {
-        setErrorMessage(translate('general/errors', WALLET_CHOICE_REQUIRED));
-        return;
-      }
       setErrorMessage(
         translate(
           'screens/swap',
