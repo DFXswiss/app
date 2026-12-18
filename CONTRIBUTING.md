@@ -2342,10 +2342,10 @@ Rule of the owner, verbatim: "die 100 ms regel will ich auch für app.dfx.swiss"
 ausreden, ich will eine top performante api". The decision record is `docs/100-ms-rule.md` (a path, not a link, for
 the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
 
-- **Every API call within 100 ms.** No request this app sends to `api.dfx.swiss` takes longer than 100 ms at the
-  server that answers it, for every single request: from the request line and headers received to the last byte of
-  the answer handed to the transport, every wait inside the server included. One request over 100 ms breaks the rule;
-  a percentile is never the bound.
+- **Every API call within 100 ms.** No request this app sends to `api.dfx.swiss` takes longer than 100 ms, for every
+  single request, measured end to end at front-api, the server that receives it: from the request line and headers
+  received to the last byte of the answer handed to the transport, every wait included, also the forwarding to the
+  DFX backend or wallet-api and their work. One request over 100 ms breaks the rule; a percentile is never the bound.
 - **Every page within 100 ms.** A signed-in visitor who opens a page inside the app sees its content within 100 ms of
   the navigation, measured in the full-stack harness. Every request a page waits for answers within 50 ms at its
   server, the requests a page waits for run side by side, and the code a page needs is requested beside its data.
