@@ -67,9 +67,7 @@ function section(page: Page): Locator {
 
 /** A primary action of the desk itself (Receive, Send), not the button of the same name in the Waystone section. */
 function deskAction(page: Page, name: 'Receive' | 'Send'): Locator {
-  return page
-    .getByRole('button', { name, exact: true })
-    .and(page.locator('xpath=self::*[not(ancestor::*[@data-testid="waystone"])]'));
+  return page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name, exact: true });
 }
 
 /** Back from a page of the desk to /wallet: the page was opened from the desk, so history leads back to it. */
