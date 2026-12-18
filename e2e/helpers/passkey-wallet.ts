@@ -1,5 +1,6 @@
 import { expect, type Page, type Route } from '@playwright/test';
-import { KeyRing, mnemonicFromPrfV1, signBitcoinPsbt } from '@dfx.swiss/wallet';
+// No import of @dfx.swiss/wallet here: Playwright loads this helper in Node, which cannot resolve the extensionless
+// relative imports of the package's ESM build, so every spec that imports this helper would fail to load.
 import { HDKey } from '@scure/bip32';
 import { entropyToMnemonic, mnemonicToSeedSync } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
@@ -406,14 +407,19 @@ export function preparedPayment(raw: string | null): Record<string, unknown> {
 const CANCEL_FEE = 392;
 const CANCEL_FEE_RATE = 3.6;
 
-// The key of `address` in the desk's wallet: the seed the device derives from the desk passkey's PRF output
-// (DESK_PRF_BYTES; derivation v1 of @dfx.swiss/wallet: HKDF-SHA-256 → 16 bytes of BIP-39 entropy → 12 words, empty
-// passphrase), BIP-84 regtest account m/84'/1'/0', searched on the receive chain. Test code only, never in the app.
-function deskKey(address: string): HDKey {
+// The desk's wallet: the seed the device derives from the desk passkey's PRF output (DESK_PRF_BYTES; derivation v1 of
+// @dfx.swiss/wallet: HKDF-SHA-256 → 16 bytes of BIP-39 entropy → 12 words, empty passphrase), BIP-84 regtest account
+// m/84'/1'/0'. Test code only, never in the app.
+function deskWalletAccount(): HDKey {
   const entropy = new Uint8Array(
     hkdfSync('sha256', Uint8Array.from(DESK_PRF_BYTES), 'dfx.swiss/passkey-seed/hkdf/v1', 'bip39-entropy-128', 16),
   );
-  const account = HDKey.fromMasterSeed(mnemonicToSeedSync(entropyToMnemonic(entropy, wordlist))).derive("m/84'/1'/0'");
+  return HDKey.fromMasterSeed(mnemonicToSeedSync(entropyToMnemonic(entropy, wordlist))).derive("m/84'/1'/0'");
+}
+
+// The key of `address` in the desk's wallet, searched on the receive chain of its account.
+function deskKey(address: string): HDKey {
+  const account = deskWalletAccount();
   for (let index = 0; index < 20; index++) {
     const key = account.deriveChild(0).deriveChild(index);
     if (bitcoin.payments.p2wpkh({ pubkey: key.publicKey as Uint8Array, network: REGTEST }).address === address) {
@@ -515,28 +521,18 @@ function rateOfFee(fee: number, vsize: number): number {
   return Math.ceil((fee * 10) / vsize) / 10;
 }
 
-// The key ring of the desk wallet: the PRF output of the visual authenticator (DESK_PRF_BYTES) through derivation v1,
-// as the app derives it. The device of DFXswiss/packages#350 accepts a speed-up only of a version this wallet signed.
-function deskKeys(): KeyRing {
-  return KeyRing.fromMnemonic(mnemonicFromPrfV1(new Uint8Array(DESK_PRF_BYTES)), {
-    bitcoinNetwork: 'regtest',
-    env: 'loc',
-  });
-}
-
 // The desk wallet's first receive address (BIP-84 receive index 0), which the app posts first.
 export function deskReceiveAddress(): string {
-  const keys = deskKeys();
-  try {
-    return keys.bitcoinAddress(0, 0).address;
-  } finally {
-    keys.wipe();
-  }
+  const key = deskWalletAccount().deriveChild(0).deriveChild(0);
+  const { address } = bitcoin.payments.p2wpkh({ pubkey: key.publicKey as Uint8Array, network: REGTEST });
+  if (address === undefined) throw new Error('the desk wallet has no first receive address');
+  return address;
 }
 
 // The payment the speed-up replaces as wallet-api stores it (`originalTransactionHex`, the one element of
 // `versionTransactionsHex` of a first speed-up): the account's balance on `own` pays SEND_AMOUNT to SEND_DESTINATION at
-// 2 sat/vB, the change back to `own`, signed by the desk wallet (the device proves recipient and amount from it).
+// 2 sat/vB, the change back to `own`, signed by the desk wallet (the device proves recipient and amount from it, and
+// accepts a speed-up only of a version this wallet signed): SIGHASH_ALL, a deterministic low-S signature.
 function speedUpOriginal(own: string): bitcoin.Transaction {
   const funding = fundingTransaction(own);
   const psbt = new bitcoin.Psbt({ network: REGTEST });
@@ -549,12 +545,13 @@ function speedUpOriginal(own: string): bitcoin.Transaction {
   });
   psbt.addOutput({ address: SEND_DESTINATION, value: BigInt(SEND_AMOUNT) });
   psbt.addOutput({ address: own, value: BigInt(DESK_BALANCE_SATS - SEND_AMOUNT - SEND_FEE) });
-  const keys = deskKeys();
-  try {
-    return bitcoin.Transaction.fromHex(signBitcoinPsbt(keys, psbt.toBase64()).hex);
-  } finally {
-    keys.wipe();
-  }
+  const key = deskKey(own);
+  psbt.signInput(0, {
+    publicKey: key.publicKey as Uint8Array,
+    sign: (hash: Uint8Array) => key.sign(hash),
+  });
+  psbt.finalizeAllInputs();
+  return psbt.extractTransaction();
 }
 
 // The txid of the payment a first speed-up of the desk wallet replaces: the account answer of the speed-up states names
