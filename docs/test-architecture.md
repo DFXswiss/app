@@ -813,10 +813,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   partner, and it attributes 20 further customers to the partner's ref by SQL for the second page. A green
   run does not prove that the buy processing, the fee booking or the reward jobs write these rows; it proves
   what the overview shows for them. The account-wide case (`lists the customers and commissions of every ref of the
-partner account …`) moves a new wallet with a `ref` of its own and a second wallet of one customer account into the
-  partner account by SQL (both moved back afterwards), points customers' `usedRef` at either ref by SQL, and writes
-  101 `Complete` `ref_reward` rows of the moved wallet by SQL, one per source transaction: the customer's paid-out
-  buy (`createTransaction`) and 100 bare `transaction` rows of that customer (type `BuyCrypto`, `amlCheck` `Pass`,
+partner account …`) moves a new wallet with a `ref` of its own into the partner account and a second wallet into the
+  account of the legacy ref's customer by SQL (both moved back afterwards), points customers' `usedRef` at either ref
+  by SQL, and writes 101 `Complete` `ref_reward` rows of the new wallet by SQL, one per source transaction: the legacy
+  ref's customer's paid-out buy (`createTransaction`) and 100 bare `transaction` rows of that customer (type `BuyCrypto`, `amlCheck` `Pass`,
   without `bank_tx` or `buy_crypto`, a state the buy processing never leaves). A green run does not prove that the
   buy processing or the reward jobs write these rows; it proves how the overview and the customer's history page
   through 101 commissions. The stack's API grants every caller of these cases the customer overview, so
