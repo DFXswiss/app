@@ -94,9 +94,10 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-live-destination-invalid': 'This is no Waystone address (bcrt1z…).',
   'waystone-live-amount-invalid': 'The amount must be a whole number of at least 1000 sats.',
   'waystone-live-insufficient-funds': 'The balance is too low for this amount and the fee.',
-  // The coins a prepared payment needs stay reserved until the prepare expires (600 s, DFXswiss/wallet-api#224).
+  // wallet-api#224 holds a coin while a prepared payment needs it (until the prepare expires, 600 s) and while a sent
+  // payment spends it (until its block is synced): the text names both.
   'waystone-live-utxo-locked':
-    'Coins of this wallet are reserved for a prepared payment for up to 10 minutes. Nothing was sent. Please try again later.',
+    'Coins of this wallet are held by a payment that is prepared (for up to 10 minutes) or waiting for its block. Nothing was sent. Please try again later.',
   'waystone-live-prepare-expired': 'The prepared payment expired. Nothing was sent. Please check it again.',
   'waystone-live-prepare-used': 'This payment was already sent once. Nothing was sent again.',
   'waystone-live-submit-refused': 'The DFX server refused the signed payment. Nothing was sent.',
@@ -502,7 +503,9 @@ function SendSheet({
                   </div>
                   <div className={rowClass}>
                     <dt>{t('Change back to this wallet')}</dt>
-                    <dd>{t('{{sats}} sats', { sats: String(payment.changeSats) })}</dd>
+                    <dd data-testid="waystone-review-change">
+                      {t('{{sats}} sats', { sats: String(payment.changeSats) })}
+                    </dd>
                   </div>
                   <div className={rowClass}>
                     <dt>{t('Transaction ID')}</dt>

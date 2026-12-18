@@ -354,17 +354,29 @@ Because it reaches a public service, it belongs to no default run and to no CI j
 What the run does:
 
 1. It creates two fresh passkey wallets, each in its own browser context with its own virtual authenticator.
-2. It waits for each wallet's welcome grant of 10,000 sats on the chain, then reloads both and checks that the address,
-   the balance and the single grant are unchanged.
-3. It checks Receive: the QR code and Copy.
-4. It sends 3000 sats from A to B and 2000 sats from B to A, each with a fee of 1000 sats and confirmed with the
-   wallet's passkey. The confirmed balances end at 8000 and 10000 sats, and the run checks the payments, the received
-   transfers and the explorer links.
+2. It waits for each wallet's welcome grant of 10,000 sats on the chain, then reloads both (waiting for the desk or the
+   login, whichever comes) and checks that the address, the balance and the single grant are unchanged.
+3. It checks Receive with the QR code and Copy, in the Waystone section of `/wallet` and through the Network choice of
+   `/wallet/receive`.
+4. It sends 3000 sats from A to B from the Waystone section and 2000 sats from B to A through the Network choice of
+   `/wallet/send`, each with a fee of 1000 sats and confirmed with the wallet's passkey. The confirmed balances end at
+   8000 and 10000 sats, and the run checks the payments, the received transfers and the explorer links.
 5. It checks the refusal of an address of another network and of an amount above the balance.
-6. It cancels a review and checks that the coins stay reserved for up to 10 minutes.
+6. It cancels a review and checks that the wallet says the coins stay reserved for up to 10 minutes and that a retry at
+   once finds them held.
 
-It stores nothing: no session, key, recovery word or address goes to a file or a log, and both browser contexts are
-closed at the end. The target is fixed to the DEV host, so no variable can point it at STG or PRD.
+Each wallet's page is brought to the front before it is checked, because the wallet reads its account only while its
+page is visible.
+
+What it leaves: the result and the four public transaction IDs of the two welcome grants and the two payments, each
+only once it is confirmed, in the test's annotations and printed once, for an independent check on the explorer. The
+project records no trace, video or screenshot, uses real certificates only, writes no HTML report and copies no failure
+prompt. Its output directory, where Playwright may still write the page snapshot of a failure, is a fresh temporary
+directory that the teardown project `waystone-dev-cleanup` removes. No session, key, recovery word or token is read into
+the test or logged, and both browser contexts are closed at the end.
+
+The target is the constant DEV origin; no variable can point it at STG or PRD. The run checks the host after the first
+load and on every page it checks, and the shared mode right after each registration, before any payment.
 
 Until the deployment it is unexecuted. Only a green run counts as the acceptance; a skipped or absent run proves
 nothing.

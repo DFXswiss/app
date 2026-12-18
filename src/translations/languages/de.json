@@ -1578,7 +1578,7 @@
     "The DFX server registered another address than this wallet. Waystone stopped.": "Der DFX-Server hat eine andere Adresse registriert als diese Wallet. Waystone wurde gestoppt.",
     "The Waystone address is not registered yet. Please wait a moment and try again.": "Die Waystone-Adresse ist noch nicht registriert. Bitte warte einen Moment und versuche es erneut.",
     "This is no Waystone address (bcrt1z…).": "Das ist keine Waystone-Adresse (bcrt1z…).",
-    "Coins of this wallet are reserved for a prepared payment for up to 10 minutes. Nothing was sent. Please try again later.": "Coins dieser Wallet sind bis zu 10 Minuten für eine vorbereitete Zahlung reserviert. Es wurde nichts gesendet. Bitte versuche es später noch einmal.",
+    "Coins of this wallet are held by a payment that is prepared (for up to 10 minutes) or waiting for its block. Nothing was sent. Please try again later.": "Coins dieser Wallet sind durch eine Zahlung belegt, die vorbereitet ist (bis zu 10 Minuten) oder auf ihren Block wartet. Es wurde nichts gesendet. Bitte versuche es später noch einmal.",
     "The payment was not confirmed. Nothing was sent. Its coins stay reserved for up to 10 minutes.": "Die Zahlung wurde nicht bestätigt. Es wurde nichts gesendet. Ihre Coins bleiben bis zu 10 Minuten reserviert.",
     "The prepared payment expired. Nothing was sent. Please check it again.": "Die vorbereitete Zahlung ist abgelaufen. Es wurde nichts gesendet. Bitte prüfe sie erneut.",
     "The prepared payment did not match your input, so nothing was signed.": "Die vorbereitete Zahlung passte nicht zu Deiner Eingabe, deshalb wurde nichts signiert.",

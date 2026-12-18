@@ -1,4 +1,19 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+
+/**
+ * The opt-in Waystone acceptance on the live DEV service (specs/waystone-dev-acceptance.spec.ts): set only by hand,
+ * never in a default run or CI. With it, Playwright copies no failure prompt (PLAYWRIGHT_NO_COPY_PROMPT) and writes its
+ * output to a fresh temporary directory outside the repository, which the teardown project `waystone-dev-cleanup`
+ * removes when the run ends.
+ */
+const WAYSTONE_DEV_ACCEPTANCE = process.env.E2E_WAYSTONE_DEV_ACCEPTANCE === '1';
+if (WAYSTONE_DEV_ACCEPTANCE) process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
+const WAYSTONE_DEV_OUTPUT_DIR = WAYSTONE_DEV_ACCEPTANCE
+  ? (process.env.E2E_WAYSTONE_DEV_OUTPUT_DIR ??= mkdtempSync(join(tmpdir(), 'waystone-dev-')))
+  : './test-results';
 
 /**
  * Full-stack E2E harness config. The Docker stack (compose.yml) is already running;
@@ -43,7 +58,11 @@ export default defineConfig({
   forbidOnly: true,
   timeout: 60000,
   expect: { timeout: 15000 },
-  reporter: [['list'], ['html', { open: 'never', outputFolder: './playwright-report' }]],
+  // The opt-in Waystone acceptance on the live DEV service writes no HTML report (it would keep the failure details of
+  // authenticated pages); the list reporter prints only the results and the public transaction IDs the spec names.
+  reporter: WAYSTONE_DEV_ACCEPTANCE
+    ? [['list']]
+    : [['list'], ['html', { open: 'never', outputFolder: './playwright-report' }]],
   use: {
     baseURL: process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test',
     trace: 'retain-on-failure',
@@ -68,15 +87,32 @@ export default defineConfig({
     // The Waystone acceptance with two real wallets on DEV (specs/waystone-dev-acceptance.spec.ts): it reaches the
     // public DEV service, so it exists only on explicit opt-in and never in a default run or a CI job:
     //   E2E_WAYSTONE_DEV_ACCEPTANCE=1 npx playwright test --project waystone-dev
-    ...(process.env.E2E_WAYSTONE_DEV_ACCEPTANCE === '1'
+    ...(WAYSTONE_DEV_ACCEPTANCE
       ? [
           {
             name: 'waystone-dev',
             testMatch: /waystone-dev-acceptance\.spec\.ts/,
-            use: { ...devices['Desktop Chrome'], baseURL: 'https://dev-app.dfx.swiss' },
+            // Authenticated pages of the live DEV service: no trace, video or screenshot of them, real certificates
+            // only, and the output (where Playwright also writes the page snapshot of a failure, error-context.md,
+            // which it cannot be told to skip) goes to a fresh directory outside the repository; the teardown removes it.
+            use: {
+              ...devices['Desktop Chrome'],
+              baseURL: 'https://dev-app.dfx.swiss',
+              trace: 'off',
+              video: 'off',
+              screenshot: 'off',
+              ignoreHTTPSErrors: false,
+            },
+            outputDir: WAYSTONE_DEV_OUTPUT_DIR,
             // One run of two wallets on the public chain: no retry, no parallel worker, generous waits for blocks.
             retries: 0,
             timeout: 30 * 60_000,
+            // Removes the output directory once every test of the project ended, failures included.
+            teardown: 'waystone-dev-cleanup',
+          },
+          {
+            name: 'waystone-dev-cleanup',
+            testMatch: /waystone-dev-cleanup\.teardown\.ts/,
           },
         ]
       : []),
