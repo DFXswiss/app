@@ -72,11 +72,14 @@ function deskAction(page: Page, name: 'Receive' | 'Send'): Locator {
   return page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name, exact: true });
 }
 
-/** Back from a page of the desk to /wallet: the page was opened from the desk, so history leads back to it. */
+/**
+ * Back from a page of the desk to /wallet: the page was opened from the desk, so history leads back to it. The Waystone
+ * section opens anew there; this waits until it names the shared mode again.
+ */
 async function backToDesk(page: Page): Promise<void> {
   await page.goBack();
   await expectDesk(page);
-  onDev(page);
+  await expectShared(page);
 }
 
 /**
@@ -303,6 +306,10 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
       await confirmedBalance(wallet, GRANT_SATS);
       expect(await receiveAddress(wallet)).toBe(address);
       expect(await receiveAddressFromPage(wallet)).toBe(address);
+      // Back on /wallet the section opens anew (three calls to DEV): wait for the shared mode and the confirmed balance
+      // before the history is counted.
+      await expectShared(page);
+      await confirmedBalance(wallet, GRANT_SATS);
       await expect(
         section(page).locator('[data-testid="waystone-incoming-row"][data-kind="welcomeGrant"]'),
       ).toHaveCount(1);

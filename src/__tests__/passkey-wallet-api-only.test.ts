@@ -1070,11 +1070,13 @@ describe('wallet client rule: the device transport module of the hardware wallet
 
 /**
  * The modules the Waystone adapter (`src/util/waystone-wallet.ts`) may load: the wallet package, the wallet file that
- * names the page's environment, and the name of the build's environment. Nothing that reaches a service.
+ * names the page's environment, the wallet's one reader of wallet-api's switches (a module without imports), and the
+ * name of the build's environment. Nothing that reaches a service.
  */
 const WAYSTONE_ADAPTER_MODULES = new Set([
   '@dfx.swiss/wallet',
   '../components/home/wallet/passkey-host',
+  '../components/home/wallet/passkey-wallet-feature-switch',
   '../config/feature-flags',
 ]);
 

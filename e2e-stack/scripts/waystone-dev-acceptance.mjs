@@ -6,10 +6,17 @@
 // It takes no arguments, so no CLI flag can change the target, the project or where Playwright writes. For each run it
 // makes a fresh directory of its own below the system's temporary directory (mkdtemp, mode 0700) with a random run token
 // in a marker file, starts Playwright once in a subprocess with an environment it sets itself (the opt-in, that directory,
-// that token; every caller-supplied E2E_WAYSTONE_* and PLAYWRIGHT_* variable dropped except PLAYWRIGHT_BROWSERS_PATH),
-// and removes that directory, and only it, when Playwright ended, failed or was interrupted. playwright.config.ts accepts
-// the opt-in only for a directory that this script made for this run (its marker holds the token), and puts Playwright's
-// output into a subdirectory of it, so Playwright clears nothing else.
+// that token; every caller-supplied E2E_WAYSTONE_* variable and every PLAYWRIGHT_* variable dropped, except
+// PLAYWRIGHT_BROWSERS_PATH, which only says where the installed browsers are), and removes that directory, and only it,
+// when Playwright ended, failed, did not start or was interrupted. playwright.config.ts accepts the opt-in only for a
+// directory that this script made for this run (specs/fixtures/waystone-dev-run.ts: its marker holds the token), and
+// puts Playwright's output into a subdirectory of it, so Playwright clears nothing else.
+//
+// Signals: Playwright runs in a process group of its own, so an interrupt of the terminal reaches only this script,
+// which passes SIGINT, SIGTERM and SIGHUP on to Playwright once, waits until it ended and then cleans up. Only a SIGKILL
+// of this script can leave its directory (mode 0700) behind in the temporary directory.
+//
+// Tested without a stack, with a stand-in for npx, in specs/waystone-dev-run.unit.spec.ts.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -41,18 +48,20 @@ Object.assign(env, {
   PLAYWRIGHT_NO_COPY_PROMPT: '1',
 });
 
-// An interrupt reaches Playwright (same process group) and ends it; this process waits for that and cleans up.
-const ignore = () => undefined;
-process.on('SIGINT', ignore);
-process.on('SIGTERM', ignore);
+let child;
+const forward = (signal) => {
+  if (child && child.exitCode === null && child.signalCode === null) child.kill(signal);
+};
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => forward(signal));
 
 let code = 1;
 try {
   code = await new Promise((resolve) => {
-    const child = spawn('npx', ['--no-install', 'playwright', 'test', '--project', 'waystone-dev'], {
+    child = spawn('npx', ['--no-install', 'playwright', 'test', '--project', 'waystone-dev'], {
       cwd: stackDir,
       env,
       stdio: 'inherit',
+      detached: true,
     });
     child.on('error', (error) => {
       console.error(`Playwright did not start: ${error.message}`);

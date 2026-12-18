@@ -1,36 +1,17 @@
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import { waystoneDevOutputDir } from './specs/fixtures/waystone-dev-run';
 
 /**
  * The opt-in Waystone acceptance on the live DEV service (specs/waystone-dev.acceptance.ts), never in a default run
  * or CI. Its only entry is scripts/waystone-dev-acceptance.mjs, which makes a fresh directory for the run, sets the
- * variables below and removes the directory when Playwright ends. The opt-in holds only for a directory that script made
- * for this run: directly below the system's temporary directory, named waystone-dev-XXXXXX, no link, with the run's token
- * in its marker. Playwright's output goes to its subdirectory `output`, so Playwright clears nothing a caller named.
+ * variables the guard reads and removes the directory when Playwright ends. The opt-in holds only for a directory that
+ * script made for this run (the guard, specs/fixtures/waystone-dev-run.ts, tested in waystone-dev-run.unit.spec.ts).
+ * Playwright's output goes to its subdirectory `output`, so Playwright clears nothing a caller named.
  */
 const WAYSTONE_DEV_ACCEPTANCE = process.env.E2E_WAYSTONE_DEV_ACCEPTANCE === '1';
 
-function waystoneDevOutputDir(): string {
-  const runDir = process.env.E2E_WAYSTONE_DEV_RUN_DIR ?? '';
-  const token = process.env.E2E_WAYSTONE_DEV_RUN_TOKEN ?? '';
-  const refuse = (): never => {
-    throw new Error('The Waystone DEV acceptance runs only through scripts/waystone-dev-acceptance.mjs.');
-  };
-  if (!/^[0-9a-f]{64}$/.test(token)) refuse();
-  if (dirname(runDir) !== realpathSync(tmpdir()) || !/^waystone-dev-[A-Za-z0-9]{6}$/.test(basename(runDir))) refuse();
-  const stat = lstatSync(runDir, { throwIfNoEntry: false });
-  if (!stat?.isDirectory() || stat.isSymbolicLink() || realpathSync(runDir) !== runDir) refuse();
-  if (readFileSync(join(runDir, '.waystone-dev-run'), 'utf8') !== token) refuse();
-  const output = join(runDir, 'output');
-  const outputStat = lstatSync(output, { throwIfNoEntry: false });
-  if (!outputStat?.isDirectory() || outputStat.isSymbolicLink()) refuse();
-  return output;
-}
-
 if (WAYSTONE_DEV_ACCEPTANCE) process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
-const WAYSTONE_DEV_OUTPUT_DIR = WAYSTONE_DEV_ACCEPTANCE ? waystoneDevOutputDir() : './test-results';
+const WAYSTONE_DEV_OUTPUT_DIR = WAYSTONE_DEV_ACCEPTANCE ? waystoneDevOutputDir(process.env) : './test-results';
 
 /**
  * Full-stack E2E harness config. The Docker stack (compose.yml) is already running;

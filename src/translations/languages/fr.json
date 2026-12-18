@@ -1611,7 +1611,8 @@
     "Change of a payment": "Monnaie d’un paiement",
     "Nothing received yet.": "Rien reçu pour l’instant.",
     "The DFX server did not accept the confirmation of this payment. Nothing was sent. Please send it again.": "Le serveur DFX n’a pas accepté la confirmation de ce paiement. Rien n’a été envoyé. Merci de l’envoyer à nouveau.",
-    "The confirmation of payments was switched on in the meantime. Nothing was sent. Please send the payment again.": "La confirmation des paiements a été activée entre-temps. Rien n’a été envoyé. Merci d’envoyer à nouveau le paiement."
+    "The setting for confirming payments changed in the meantime. Nothing was sent. The wallet read it again; please send the payment again.": "Le réglage de confirmation des paiements a changé entre-temps. Rien n’a été envoyé. Le wallet l’a relu ; merci d’envoyer à nouveau le paiement.",
+    "The DFX server keeps another stable Waystone address for this wallet and does not replace it. Waystone stopped.": "Le serveur DFX conserve une autre adresse Waystone fixe pour ce wallet et ne la remplace pas. Waystone s’est arrêté."
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'achat dans ce wallet n'est pas encore disponible.",

@@ -117,6 +117,8 @@ describe('where Waystone runs', () => {
     ['without features', { families: {} }, false],
     ['with features null', { features: null }, false],
     ['not loaded', undefined, false],
+    // The wallet's one switch reader counts only a switch wallet-api names itself.
+    ['only inherited', { features: Object.create({ waystoneRegtest: true }) }, false],
   ])('reads the switch %s', (_case, config, on) => {
     expect(waystoneSwitchOn(config)).toBe(on);
   });
@@ -246,6 +248,31 @@ describe('openWaystoneWallet', () => {
       value: { paymentId: 'p', txid: 't', status: 'queued', confirmedTxid: 't' },
     });
     expect(send).toHaveBeenCalledWith(request);
+
+    // wallet-api's 409 of a locked stable address: the package answers waystone-request-failed with wallet-api's error
+    // as the cause; the adapter names it by its own code. Another cause code stays the package's code.
+    const address = jest
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error('x'), {
+          code: 'waystone-request-failed',
+          cause: { code: 'WaystoneStableAddressLocked', statusCode: 409 },
+        }),
+      )
+      .mockRejectedValueOnce(
+        Object.assign(new Error('x'), { code: 'waystone-request-failed', cause: { code: 'SomethingElse' } }),
+      );
+    const locked = openWaystoneWallet({
+      api: apiWith(),
+      config: CONFIG,
+      keys: KEYS,
+      confirm,
+      pkg: packageWith({ address }).pkg,
+    });
+    if (locked.kind !== 'open') throw new Error('not open');
+    await expect(locked.wallet.address()).resolves.toEqual({ kind: 'error', code: 'waystone-stable-address-locked' });
+    await expect(locked.wallet.address()).resolves.toEqual({ kind: 'error', code: 'waystone-request-failed' });
+
     // Leaving never throws.
     expect(() => wallet.dispose()).not.toThrow();
     expect(dispose).toHaveBeenCalled();

@@ -8,6 +8,7 @@ import type {
 } from '@dfx.swiss/wallet';
 import * as walletPackage from '@dfx.swiss/wallet';
 import { walletEnvForHost } from '../components/home/wallet/passkey-host';
+import { isWalletFeatureEnabled } from '../components/home/wallet/passkey-wallet-feature-switch';
 import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 
 // The one module of the Waystone network of the passkey wallet (owner decision of 2026-12-18): Waystone is a network of
@@ -106,6 +107,8 @@ export type WaystoneErrorCode =
   | 'waystone-shared-confirmation-refused'
   | 'waystone-shared-confirmation-rejected'
   | 'waystone-shared-txid-mismatch'
+  // The app's own code for wallet-api's 409 WaystoneStableAddressLocked, which the package does not map (errorCode).
+  | 'waystone-stable-address-locked'
   | 'failed';
 
 export const WAYSTONE_ERROR_CODES: readonly WaystoneErrorCode[] = [
@@ -201,15 +204,9 @@ export function waystoneEnvironmentAllowed(): boolean {
   return (build === 'dev' || build === 'test') && walletEnvForHost(window.location.hostname, '') === 'dev';
 }
 
-/** Whether the switch reads exactly `true` in wallet-api's config the wallet loaded. */
+/** Whether the switch reads exactly `true` in wallet-api's config the wallet loaded, by the wallet's one switch reader. */
 export function waystoneSwitchOn(config: unknown): boolean {
-  const features =
-    typeof config === 'object' && config !== null ? (config as { features?: unknown }).features : undefined;
-  return (
-    typeof features === 'object' &&
-    features !== null &&
-    (features as Record<string, unknown>)[WAYSTONE_FEATURE] === true
-  );
+  return isWalletFeatureEnabled(config, WAYSTONE_FEATURE);
 }
 
 const SHARED_CALLS: readonly (keyof SharedApi)[] = [
@@ -232,9 +229,18 @@ function sharedCalls(api: unknown): SharedApi | undefined {
   return Object.fromEntries(SHARED_CALLS.map((name) => [name, call(name)])) as unknown as SharedApi;
 }
 
-// The code of a package error when it is one of WAYSTONE_ERROR_CODES, otherwise `failed`.
+// wallet-api's refusal of the registration where the account already has another stable address (409, DFXswiss/wallet-api
+// #224). The package (DFXswiss/packages#387) has no code of its own for it: it answers `waystone-request-failed` with
+// wallet-api's error as the `cause`, whose code names it.
+const STABLE_ADDRESS_LOCKED = 'WaystoneStableAddressLocked';
+
+// The code of a package error when it is one of WAYSTONE_ERROR_CODES, `waystone-stable-address-locked` for wallet-api's
+// locked stable address, otherwise `failed`.
 function errorCode(error: unknown): WaystoneErrorCode {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+  const cause = typeof error === 'object' && error !== null ? (error as { cause?: unknown }).cause : undefined;
+  const causeCode = typeof cause === 'object' && cause !== null ? (cause as { code?: unknown }).code : undefined;
+  if (causeCode === STABLE_ADDRESS_LOCKED) return 'waystone-stable-address-locked';
   return (WAYSTONE_ERROR_CODES as readonly unknown[]).includes(code) ? (code as WaystoneErrorCode) : 'failed';
 }
 

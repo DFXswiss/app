@@ -354,11 +354,17 @@ Because it reaches a public service, it belongs to no default run and to no CI j
   ```
 
   The script takes no arguments. It makes a fresh directory of its own below the system's temporary directory with a
-  random run token, starts Playwright once with an environment it sets itself (caller-supplied `E2E_WAYSTONE_*` and
-  `PLAYWRIGHT_*` variables are dropped), and removes that directory when Playwright ends, also on a failure or an
-  interrupt. The config accepts the opt-in only for such a directory (below the temporary directory, no link, its marker
-  holding the run's token) and writes Playwright's output into its subdirectory, so no caller-supplied path is ever
-  cleared.
+  random run token, and starts Playwright once with an environment it sets itself. Every caller-supplied
+  `E2E_WAYSTONE_*` variable and every `PLAYWRIGHT_*` variable is dropped, except `PLAYWRIGHT_BROWSERS_PATH`, which only
+  says where the installed browsers are. It removes that directory, and only it, when Playwright ends, fails, does not
+  start or is interrupted. Playwright runs in its own process group: an interrupt of the terminal reaches only the
+  script, which passes SIGINT, SIGTERM and SIGHUP on to Playwright once, waits for it to end and then cleans up. Only a
+  SIGKILL of the script can leave its directory (mode 0700) behind. The config accepts the opt-in only for such a
+  directory (`specs/fixtures/waystone-dev-run.ts`: directly below the temporary directory, no link, its marker holding
+  the run's token) and writes Playwright's output into its subdirectory, so no caller-supplied path is ever cleared.
+- `specs/waystone-dev-run.unit.spec.ts` tests the script and that guard without a stack, a browser or the network: the
+  script runs with a stand-in for `npx` and a temporary directory of the test. It runs with the light checks in the
+  project `coverage-gate`.
 
 What the run does:
 
@@ -387,8 +393,9 @@ the test or logged, and both browser contexts are closed at the end.
 The target is the constant DEV origin; no variable can point it at STG or PRD. The run checks the host after the first
 load and on every page it checks, and the shared mode right after each registration, before any payment.
 
-Until the deployment it is unexecuted. Only a green run counts as the acceptance; a skipped or absent run proves
-nothing.
+Until the package of DFXswiss/packages#387 is published and pinned, and the app with it is deployed to DEV, it is
+unexecuted: before that the wallet shows no Waystone network on DEV at all. Only a green run counts as the acceptance;
+a skipped or absent run proves nothing.
 
 ## Frontend widget service
 

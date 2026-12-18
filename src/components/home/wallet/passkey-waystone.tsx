@@ -34,7 +34,7 @@ import {
   SEND_RECIPIENT_TEXTS,
   type RecipientCaptureTexts,
 } from './passkey-transfer';
-import { loadedWalletConfig, useWalletFeature } from './passkey-wallet-features';
+import { loadedWalletConfig, refreshWalletFeatures, useWalletFeature } from './passkey-wallet-features';
 import { setWaystoneReady, useWaystoneReady, type WaystoneSheet } from './passkey-waystone-entry';
 import { createWalletClient } from './wallet-client';
 
@@ -79,11 +79,16 @@ export const WAYSTONE_REVIEW_CANCELLED =
   'The payment was not confirmed. Nothing was sent. Its coins stay reserved for up to 10 minutes.';
 
 /**
- * The wallet's gate read the payment confirmation as off, but the Waystone wallet needed one: the setting changed since
- * this tab read it. The kept state is forgotten, so the next payment confirms.
+ * The wallet's gate read the payment confirmation as off, but the Waystone wallet, opened with the config this tab
+ * loaded, needed one: the setting changed since one of them read it (switched on, or switched off after the page
+ * loaded). The gate's kept state is forgotten and wallet-api's config read again, and the Waystone wallet opens anew with
+ * it, so the next payment the user sends agrees with the gate. Nothing is sent again by itself.
  */
 export const WAYSTONE_CONFIRMATION_STATE_CHANGED =
-  'The confirmation of payments was switched on in the meantime. Nothing was sent. Please send the payment again.';
+  'The setting for confirming payments changed in the meantime. Nothing was sent. The wallet read it again; please send the payment again.';
+
+/** How long the check of a page opened directly waits before it tries again, after each failed try (at most three). */
+export const WAYSTONE_PROBE_RETRY_MS: readonly number[] = [5_000, 15_000, 45_000];
 
 export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-feature-disabled': 'Waystone is switched off. Nothing was sent.',
@@ -111,6 +116,8 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
     'The DFX server did not accept the confirmation of this payment. Nothing was sent. Please send it again.',
   'waystone-shared-txid-mismatch':
     'The DFX server answered another transaction than the one you confirmed. Check the payments before you send again.',
+  'waystone-stable-address-locked':
+    'The DFX server keeps another stable Waystone address for this wallet and does not replace it. Waystone stopped.',
   failed: 'Waystone failed. Nothing was sent.',
 };
 
@@ -121,6 +128,8 @@ export const WAYSTONE_STOPPING_CODES: ReadonlySet<WaystoneErrorCode> = new Set<W
   'waystone-live-address-mismatch',
   'waystone-shared-unavailable',
   'waystone-shared-locked',
+  // wallet-api keeps another stable address for the account (409 WaystoneStableAddressLocked) and never replaces it.
+  'waystone-stable-address-locked',
 ]);
 
 const PAYMENT_STATUS_TEXT: Record<WaystonePayment['status'], string> = {
@@ -627,8 +636,23 @@ export function PasskeyWaystoneChoice({
 
 // The check of a Receive or Send page opened before the home section ran: the session's Waystone wallet, opened and
 // verified as the section does it (it marks the session ready in the shared mode), with nothing to show.
+// A refusal that does not stop Waystone (the server or the network did not answer) is tried again after a wait, at most
+// WAYSTONE_PROBE_RETRY_MS.length times per session; a new session starts its own count, and leaving the page ends the wait.
 function WaystoneProbe({ open, walletApi }: { open: OpenPasskey; walletApi: unknown }): null {
-  useWaystone(open, walletApi);
+  // Each refusal is a new notice (the network down is one as well); Try again clears it before it reads.
+  const { notice, retry } = useWaystone(open, walletApi);
+  const tries = useRef({ token: open.token, count: 0 });
+  if (tries.current.token !== open.token) tries.current = { token: open.token, count: 0 };
+  useEffect(() => {
+    if (!notice) return;
+    const count = tries.current.count;
+    if (count >= WAYSTONE_PROBE_RETRY_MS.length) return;
+    const timer = setTimeout(() => {
+      tries.current.count = count + 1;
+      retry();
+    }, WAYSTONE_PROBE_RETRY_MS[count]);
+    return () => clearTimeout(timer);
+  }, [notice, open.token]);
   return null;
 }
 
@@ -720,6 +744,10 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
   const [notice, setNotice] = useState<Notice>();
   const [nodeDown, setNodeDown] = useState(false);
   const [visible, setVisible] = useState(document.visibilityState !== 'hidden');
+  // Raised once wallet-api's config was read again after a confirmation the package and the gate disagreed on: the
+  // wallet opens anew with it, in place (`reopenQuietly`: the state shown so far stays until the new wallet answers).
+  const [configRead, setConfigRead] = useState(0);
+  const reopenQuietly = useRef(false);
   // The wallet of the current session; an answer for another one is dropped.
   const live = useRef<WaystoneWallet | undefined>(undefined);
   const reading = useRef<WaystoneWallet | undefined>(undefined);
@@ -742,7 +770,8 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
   }
 
   function refused(target: WaystoneWallet, result: { code: WaystoneErrorCode; retryAfter?: number }): void {
-    if (result.code === 'waystone-node-unavailable') setNodeDown(true);
+    // The newest refusal says whether the network is down: another refusal ends an earlier node-down view.
+    setNodeDown(result.code === 'waystone-node-unavailable');
     if (WAYSTONE_STOPPING_CODES.has(result.code)) return stop(target, result.code);
     setNotice({ text: WAYSTONE_ERROR_TEXT[result.code], retryAfter: result.retryAfter });
   }
@@ -821,6 +850,11 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
   // One Waystone wallet per session and key ring while the switch is on; another session, a lock, the switch going off
   // or leaving the wallet ends its use.
   useEffect(() => {
+    // A quiet reopen keeps what is shown (an open sheet with its text stays); the new wallet registers the same stable
+    // address again (no new grant: wallet-api pays it once per account) and reads the account. Only the open that the
+    // fresh config asked for is quiet.
+    const quiet = reopenQuietly.current;
+    reopenQuietly.current = false;
     if (!switchedOn) {
       setPhase({ step: 'hidden' });
       setWaystoneReady(undefined);
@@ -835,11 +869,13 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
     const target = opened.wallet;
     live.current = target;
     setWallet(target);
-    setPhase({ step: 'loading' });
-    setAccount(undefined);
-    setAddress(undefined);
-    setNotice(undefined);
-    setNodeDown(false);
+    if (!quiet) {
+      setPhase({ step: 'loading' });
+      setAccount(undefined);
+      setAddress(undefined);
+      setNotice(undefined);
+      setNodeDown(false);
+    }
     void start(target);
     return () => {
       if (live.current === target) {
@@ -848,7 +884,7 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
       }
       setWallet(undefined);
     };
-  }, [token, keys, switchedOn]);
+  }, [token, keys, switchedOn, configRead]);
 
   useEffect(() => {
     const onVisibility = () => setVisible(document.visibilityState !== 'hidden');
@@ -864,11 +900,13 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
   }, [wallet, phase.step, visible]);
 
   // Try again shows only with a refusal or the network down, which only an opened wallet answers: the wallet is set
-  // together with the phase that leaves `hidden` and stays set until the effect ends.
+  // together with the phase that leaves `hidden` and stays set until the effect ends. Until Waystone is ready it runs the
+  // whole start again (read, registration, read: the registration of the same address changes nothing at wallet-api),
+  // so a failed read after the registration also ends in ready; once ready it only reads.
   const retry = () => {
     const target = wallet as WaystoneWallet;
     setNotice(undefined);
-    void (address ? read(target) : start(target));
+    void (phase.step === 'ready' ? read(target) : start(target));
   };
 
   return {
@@ -886,11 +924,16 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
     },
     gateText: () => gateFailure.current,
     confirmationRejected: () => createWalletClient().waystoneConfirmationRejected(session.current),
-    // The package refused a payment that the gate let through without a confirmation: the kept state was stale.
+    // The package refused a payment that the gate let through without a confirmation: the gate's kept state or the
+    // config the wallet was opened with is stale. Both are read again, and the wallet opens anew with the fresh config,
+    // in place; nothing is sent again by itself.
     confirmationRefused: () => {
-      if (gateFailure.current === WAYSTONE_CONFIRMATION_STATE_CHANGED) {
-        createWalletClient().waystoneConfirmationRejected(session.current);
-      }
+      if (gateFailure.current !== WAYSTONE_CONFIRMATION_STATE_CHANGED) return;
+      createWalletClient().waystoneConfirmationRejected(session.current);
+      void refreshWalletFeatures().then(() => {
+        reopenQuietly.current = true;
+        setConfigRead((count) => count + 1);
+      });
     },
   };
 }
