@@ -3738,21 +3738,16 @@ real HTTP between them, driven by Playwright in Chromium.
 Pull request CI runs only the light checks (lint, Markdown format, unit tests,
 the app and widget builds), each job with a limit of 9 minutes or less (see
 [CI start rule](#ci-start-rule)). The heavy suites run only when started by
-hand (`workflow_dispatch`): never on a pull request, a push, a label, ready for
-review, `workflow_run` or a schedule, and they create no required check on a
-pull request, no commit status and no deployment. Start them on the branch you
+hand (`workflow_dispatch`). They never start on a pull request, a push, a label,
+ready for review, `workflow_run` or a schedule. They create no required check on
+a pull request, no commit status and no deployment. Start them on the branch you
 want to test (GitHub: Actions -> the workflow -> Run workflow, or
 `gh workflow run`).
 
-A person starts them. An agent starts by hand, without asking again, every
-heavy suite the work of its authorized task needs, `visual.yml` and
-`visual-update.yml` included; it needs no separate order of a person for that.
-The authorization is the task, not the suite: an agent starts a suite only for
-the branch and the change of its task, never for unrelated work, and never sets
-up a trigger that starts one by itself. Everything else stays as it is: the
-Review 1 and draft rules of the [CI start rule](#ci-start-rule), the merge and
-release rules, the deploys and their approvals, the secrets and the feature
-switches.
+A person or an agent may start a heavy suite by hand. An agent may run the
+suites needed for its authorized task on that task's branch without asking
+again. This includes `visual.yml` and `visual-update.yml`. The Review 1, draft,
+release, deployment, merge, secrets and feature switch rules still apply.
 
 | Suite                    | Workflow                                                                         | Start it                                                                                                              |
 | ------------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
