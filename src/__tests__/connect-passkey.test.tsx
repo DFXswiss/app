@@ -361,6 +361,11 @@ describe('ConnectPasskey', () => {
   describe('the login card with the switch walletLoginCreate', () => {
     const walletLoginCreateDefault = FeatureFlags.walletLoginCreate;
 
+    // The cases set the switch they need themselves (on here, off in the cases of the off position).
+    beforeEach(() => {
+      FeatureFlags.walletLoginCreate = true;
+    });
+
     afterEach(() => {
       FeatureFlags.walletLoginCreate = walletLoginCreateDefault;
     });
