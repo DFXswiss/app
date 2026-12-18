@@ -8,7 +8,9 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts), which checks
  * that each of them opens the unlock form. This file covers what happens after the unlock.
  *
- * Covered: registration and login with the passkey, no way into the main app before and after the unlock, a payment
+ * Covered: registration and login with the passkey (a first visit creates the wallet from the login card without a
+ * passkey prompt before Create wallet, and the returning browser keeps the single Log in), no way into the main app
+ * before and after the unlock, a payment
  * shown live through wallet-api's event stream without a page reload while the app switch walletLiveUpdates and
  * wallet-api's feature liveUpdates are on (no stream while one is off), Receive (unconfirmed and confirmed in the
  * history and on the transaction page; while wallet-api's feature `portfolioHistory` is on the total and the chart of
@@ -2192,6 +2194,46 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByText('This passkey does not belong to a DFX wallet')).toBeVisible({ timeout: 30_000 });
     // The card offers the new wallet in the M-14 wording.
     await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
+  });
+
+  // #2225: the login card of a first visit offers a new wallet before any passkey prompt opens; Back of the welcome step
+  // returns to the card, and the passkey is created only by Create wallet. The browser then knows the PRF passkey of
+  // this page (the wallet package's credential cache), so after Use another passkey and a reload the card of the
+  // returning browser offers only Log in, which opens the wallet in one step.
+  test('a first visit creates a wallet from the login card, and the returning browser keeps the single Log in', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const device = await installPrfAuthenticator(page);
+    const requests = recordWalletRequests(page);
+    const ceremonies = () => requests.filter((request) => /\/v1\/wallet\/(register|authenticate)\//.test(request));
+    await openWallet(page);
+
+    await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await page.getByLabel('Wallet name').fill('E2E first visit wallet');
+    expect(ceremonies()).toEqual([]);
+    expect(await device.passkeys()).toHaveLength(0);
+
+    await page.getByRole('button', { name: 'Create wallet' }).click();
+    await expectDesk(page);
+    expect(await device.passkeys()).toHaveLength(1);
+    expect(ceremonies().some((request) => request.includes('/v1/wallet/register/'))).toBe(true);
+
+    await signOutWallet(page);
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toHaveCount(0);
+    const signIns = countPasskeySignIns(page);
+    await loginWallet(page);
+    expect(signIns()).toBe(1);
+    expect(await device.passkeys()).toHaveLength(1);
   });
 });
 
