@@ -2269,6 +2269,17 @@ describe('HardwareKeyGate', () => {
         expect(await heading(WAITS)).toBeInTheDocument();
       });
 
+      it('signs again when an admin revoked the waiting YubiKey meanwhile', async () => {
+        await signedOnceAndWaiting();
+        mockApi.getOwnKeys.mockResolvedValue([{ ...ownKey(false), status: 'Revoked' }]);
+        mockApi.verifyLogin.mockReset();
+        mockApi.verifyLogin.mockRejectedValue(apiError(403, 'HardwareKeyRevoked'));
+
+        await poll();
+        await waitFor(() => expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(2));
+        expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+      });
+
       it('a helper that names no fingerprint is asked to sign on every re-check, without the keys of the account', async () => {
         jest.useFakeTimers();
         mockHelper.getHelperStatus.mockResolvedValue({ version: '1', keyPresent: true });

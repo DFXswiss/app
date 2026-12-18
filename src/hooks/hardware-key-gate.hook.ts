@@ -26,6 +26,7 @@ import {
   HardwareKeyErrorCode,
   HardwareKeyNextStep,
   HardwareKeyPath,
+  HardwareKeyState,
   HardwareKeyStatus,
   useHardwareKeyAuth,
 } from './hardware-key.hook';
@@ -612,7 +613,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         )
           return;
         // a re-check of the waiting screen for the YubiKey whose signed sign-in waits for an admin: no new challenge
-        // and no signature while the API's approval switch is on and lists that key of the account as not approved yet
+        // and no signature while the API's approval switch is on and lists that key of the account as active and not
+        // approved yet; a key revoked meanwhile signs again, so the refusal names the revocation
         if (
           quiet &&
           status.approvalRequired &&
@@ -621,7 +623,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           helper.fingerprint === waitingFingerprint.current
         ) {
           const keys = await guard(api.getOwnKeys());
-          if (keys.some((key) => key.fingerprint === helper.fingerprint && key.approved === false)) return;
+          const waiting = (key: (typeof keys)[number]): boolean =>
+            key.fingerprint === helper.fingerprint && key.status === HardwareKeyState.ACTIVE && key.approved === false;
+          if (keys.some(waiting)) return;
         }
 
         try {
