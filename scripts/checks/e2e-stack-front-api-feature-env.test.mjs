@@ -1,0 +1,144 @@
+// The full-stack harness starts front-api with the FEATURE_ENV its image knows (e2e-stack/scripts/front-api-feature-env.sh):
+// `test` when the image ships config/features/test.json, `loc` for a front-api from before that set existed. Release
+// #2236 (run 50311770200) failed its stack start because front-api `staging` refused `test` at boot.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const root = new URL('../../', import.meta.url);
+const read = (file) => fs.readFileSync(new URL(file, root), 'utf8');
+const SCRIPT = new URL('e2e-stack/scripts/front-api-feature-env.sh', root).pathname;
+
+// A stand-in `docker` that records its arguments and plays the probe's answer: it runs the probe's shell command in a
+// fake image root holding the given config/features files, so the script's real `ls` and end marker run.
+const FAKE_DOCKER = [
+  '#!/bin/bash',
+  'printf "%s\\n" "$@" > "$FAKE_DIR/args"',
+  'if [ -n "${FAKE_DOCKER_FAIL:-}" ]; then echo "Unable to find image" >&2; exit 125; fi',
+  'cd "$FAKE_DIR/image" && sh -c "${@: -1}"',
+  '',
+].join('\n');
+
+// files: the names under config/features of the fake image, or null for an image without that directory. docker: the
+// text of the stand-in docker. Returns the exit status, both outputs and the arguments docker got ('' when not called).
+function probe(args, { files = null, docker = FAKE_DOCKER, env = {} } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'front-api-feature-env-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'bin'));
+    fs.mkdirSync(path.join(dir, 'image'));
+    fs.writeFileSync(path.join(dir, 'bin', 'docker'), docker, { mode: 0o755 });
+    if (files !== null) {
+      fs.mkdirSync(path.join(dir, 'image', 'config', 'features'), { recursive: true });
+      for (const file of files) fs.writeFileSync(path.join(dir, 'image', 'config', 'features', file), '{}\n');
+    }
+    let status = 0;
+    let stdout = '';
+    let stderr = '';
+    try {
+      stdout = execFileSync('bash', [SCRIPT, ...args], {
+        env: { PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`, HOME: dir, FAKE_DIR: dir, ...env },
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (error) {
+      ({ status, stdout, stderr } = error);
+    }
+    const argsFile = path.join(dir, 'args');
+    const dockerArgs = fs.existsSync(argsFile) ? fs.readFileSync(argsFile, 'utf8') : '';
+    return { status, stdout, stderr, dockerArgs };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('selects test for a front-api that ships its test switch set (its develop)', () => {
+  const result = probe(['dfx-front-api:e2e'], { files: ['dev.json', 'loc.json', 'prd.json', 'stg.json', 'test.json'] });
+
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, 'test\n');
+});
+
+test('selects loc for a front-api from before the test switch set (its staging and main in release #2236)', () => {
+  const result = probe(['dfx-front-api:e2e'], { files: ['dev.json', 'loc.json', 'prd.json', 'stg.json'] });
+
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, 'loc\n');
+});
+
+test('probes the named image itself, in a throwaway container', () => {
+  const result = probe(['dfx-front-api:custom'], { files: ['loc.json', 'test.json'] });
+
+  const args = result.dockerArgs.split('\n');
+  assert.deepEqual(args.slice(0, 6), ['run', '--rm', '--entrypoint', 'sh', 'dfx-front-api:custom', '-c']);
+});
+
+for (const [name, files] of [
+  ['no config/features directory', null],
+  ['neither test.json nor loc.json', ['dev.json', 'prd.json', 'stg.json']],
+]) {
+  test(`stops for an image with ${name} and never names a deployment environment`, () => {
+    const result = probe(['dfx-front-api:e2e'], { files });
+
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /ships neither config\/features\/test\.json nor config\/features\/loc\.json/);
+  });
+}
+
+test('stops when Docker cannot run the image', () => {
+  const result = probe(['dfx-front-api:missing'], { env: { FAKE_DOCKER_FAIL: '1' } });
+
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /front-api image 'dfx-front-api:missing' could not be probed/);
+  assert.match(result.stderr, /Unable to find image/);
+});
+
+test('stops when the probe answers without its end marker', () => {
+  const result = probe(['dfx-front-api:e2e'], { docker: '#!/bin/bash\necho test.json\n' });
+
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /answered the probe of config\/features unexpectedly/);
+});
+
+test('refuses a call without an image and runs no container', () => {
+  const result = probe([]);
+
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /usage: front-api-feature-env\.sh <front-api image>/);
+  assert.equal(result.dockerArgs, '');
+});
+
+test('every front-api service starts with the selected FEATURE_ENV, not a fixed value', () => {
+  const compose = read('e2e-stack/compose.yml');
+  const featureEnvs = (compose.match(/^\s+FEATURE_ENV: .*$/gm) ?? []).map((line) => line.trim());
+
+  // front-api and front-api-stg set it; front-api-dev takes front-api-stg's environment through its YAML anchor.
+  assert.deepEqual(featureEnvs, [
+    'FEATURE_ENV: ${E2E_FRONT_API_FEATURE_ENV:-test}',
+    'FEATURE_ENV: ${E2E_FRONT_API_FEATURE_ENV:-test}',
+  ]);
+  assert.match(compose, /\n {2}front-api-stg:\n(?:.*\n){0,4} {4}environment: &front-api-hosted-env\n/);
+  assert.match(compose, /\n {2}front-api-dev:\n(?:.*\n){0,4} {4}environment:\n {6}<<: \*front-api-hosted-env\n/);
+});
+
+test('up.sh chooses the set from the front-api image once it is known and records it for every compose call', () => {
+  const up = read('e2e-stack/scripts/up.sh');
+  const imageKnown = up.lastIndexOf('export E2E_FRONT_API_IMAGE=');
+  const selected = up.indexOf('scripts/front-api-feature-env.sh" "$E2E_FRONT_API_IMAGE"');
+  const exported = up.indexOf('export E2E_FRONT_API_FEATURE_ENV\n');
+  const recorded = up.indexOf(
+    `printf 'E2E_FRONT_API_FEATURE_ENV=%s\\n' "$E2E_FRONT_API_FEATURE_ENV" >> "$generated_env"`,
+  );
+  const started = up.indexOf('compose up -d --no-recreate front-api proxy');
+
+  assert.ok(imageKnown > -1, 'up.sh exports the front-api image');
+  assert.ok(selected > imageKnown, 'the set is chosen after the image is known');
+  assert.ok(exported > selected, 'the chosen set is exported');
+  assert.ok(recorded > exported, 'the chosen set is written to .env.generated');
+  assert.ok(started > recorded, 'front-api starts after that');
+});

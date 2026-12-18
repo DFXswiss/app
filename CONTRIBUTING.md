@@ -3864,7 +3864,8 @@ example its `staging` and `main` until its release carries it) refuses `test` at
 its set of local runs, `loc`, which there selects the same empty configuration, as no feature existed yet.
 `e2e-stack/scripts/up.sh` reads which of the two the image holds (`e2e-stack/scripts/front-api-feature-env.sh`) and
 stops when it holds neither; it never starts front-api with the file of a deployment (`dev`, `stg`, `prd`) or without
-`FEATURE_ENV`.
+`FEATURE_ENV`. `scripts/checks/e2e-stack-front-api-feature-env.test.mjs` (a step of `Lint and Markdown format`) checks
+that choice and its wiring.
 
 A paused answer is not a run of the function. When the harness switches a
 product off, every case of that product ends at HTTP 503 `TRANSACTIONS_PAUSED`
