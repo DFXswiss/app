@@ -388,24 +388,34 @@ test.describe('Cross-cutting', () => {
 
     // The German, French and Italian catalogs are chunks of their own that load on demand (#1181). A German browser
     // gets the loader until its catalog is there, never an English first paint, and a failed catalog chunk is
-    // reported and recovered by one reload of the standalone app (client-error.ts). The home title is a catalog text
-    // (`screens/home.title`): "Access DFX with this easy toolbox" without the catalog, "Eine einfache Toolbox für DFX"
-    // with it.
+    // reported and recovered by one reload of the standalone app (client-error.ts). The bare `/` shows the login page
+    // with rootLoginRedirect (root-route.tsx) and the home screen without it, so the title checked is that screen's
+    // catalog text: the heading of the login card ("Log in to DFX" without the catalog, "Bei DFX anmelden" with it)
+    // or the home title `screens/home.title` ("Access DFX with this easy toolbox", "Eine einfache Toolbox für DFX").
     test.describe('first load in a translated language', () => {
       test.use({ locale: 'de-DE' });
 
       const germanCatalog = /\/lang-de\.[^/]*\.js(\?|$)/;
-      const englishTitle = (page: Page) => page.getByText(/with this easy/i);
-      const germanTitle = (page: Page) => page.getByText(/Eine einfache/i);
+      const firstScreen = ROOT_LOGIN_REDIRECT
+        ? { path: '/login', english: 'Log in to DFX', german: 'Bei DFX anmelden' }
+        : { path: '/', english: 'with this easy', german: 'Eine einfache' };
+      const englishTitle = (page: Page) => page.getByText(firstScreen.english);
+      const germanTitle = (page: Page) => page.getByText(firstScreen.german);
 
-      // Records in the page whether the English home title was ever painted, from the first paint on.
+      // The German title of the first screen shows on the path the switch leads `/` to.
+      async function expectGermanFirstScreen(page: Page, timeout: number): Promise<void> {
+        await expect(germanTitle(page).first()).toBeVisible({ timeout });
+        expect(normPath(new URL(page.url()).pathname), 'the screen a bare / leads to').toBe(firstScreen.path);
+      }
+
+      // Records in the page whether the English title of the first screen was ever painted, from the first paint on.
       async function watchEnglishTitle(page: Page): Promise<void> {
-        await page.addInitScript(() => {
+        await page.addInitScript((english: string) => {
           const w = window as unknown as { englishTitleSeen?: boolean };
           new MutationObserver(() => {
-            if (/with this easy/i.test(document.getElementById('root')?.textContent ?? '')) w.englishTitleSeen = true;
+            if ((document.getElementById('root')?.textContent ?? '').includes(english)) w.englishTitleSeen = true;
           }).observe(document, { subtree: true, childList: true, characterData: true });
-        });
+        }, firstScreen.english);
       }
 
       test('shows the loader until the German catalog is there, then German without an English first paint', async ({
@@ -439,11 +449,11 @@ test.describe('Cross-cutting', () => {
         await expect(page.locator('#root svg').first(), 'the loader shows while the catalog loads').toBeVisible();
 
         release();
-        await expect(germanTitle(page).first()).toBeVisible({ timeout: 20000 });
+        await expectGermanFirstScreen(page, 20000);
         await expect(englishTitle(page)).toHaveCount(0);
         expect(
           await page.evaluate(() => (window as unknown as { englishTitleSeen?: boolean }).englishTitleSeen ?? false),
-          'the English home title was never painted',
+          'the English title of the first screen was never painted',
         ).toBe(false);
       });
 
@@ -473,7 +483,7 @@ test.describe('Cross-cutting', () => {
           .toBe(true);
         // the reload follows the repair fetch of the chunk, so it is awaited rather than read once
         await expect.poll(() => documentLoads, { message: 'the first load and one reload', timeout: 15000 }).toBe(2);
-        await expect(germanTitle(page).first()).toBeVisible({ timeout: 30000 });
+        await expectGermanFirstScreen(page, 30000);
         expect(documentLoads, 'exactly one reload').toBe(2);
       });
     });
