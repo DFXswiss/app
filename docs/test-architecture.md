@@ -3228,6 +3228,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `navigator.clipboard.writeText` with a function that keeps the copied text, in a second browser context that stands
   for the messenger's in-app browser. A green run proves that the copied link carries the invitation to a browser with
   its own storage, not how a real messenger detects or opens the page.
+- **The wallet login regression suite answers the DFX API and the browser wallets itself.** `e2e/wallet-login/`
+  (`docs/wallet-login-regression.md`, #2225) answers every `/v1/` and `/v2/` request with `ApiDouble` (a single-use
+  challenge, a sign-in that accepts the fake signature over it, an unsigned test token, a fixed user) and every wallet
+  request with `WalletDouble` (fake signatures, no key), shaped like Rabby 0.94.20 and MetaMask 13.61.0. A green run
+  proves what the app's screens, router, session handling and metrics do with those answers, not that the DFX API
+  issues them, verifies a signature or stores a session, nor that another wallet or version injects the same shapes;
+  the opt-in project `extensions` checks the shapes against the pinned real extensions only.
 
 ## Known gaps
 
