@@ -667,7 +667,7 @@ test.describe('Cancel in the wallet', () => {
       ),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+    await expect(page.getByText('Back', { exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot('wallet-cancel-11-signature-still-open.png', {
       fullPage: true,
     });

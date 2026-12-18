@@ -97,7 +97,8 @@ test.describe('a signature request still open after a reload', () => {
     await page.reload();
     await openBrowserWalletLogin(page);
     await expect(page.getByRole('alert')).toContainText(STALE_NOTICE, { timeout: 30_000 });
-    await page.getByRole('button', { name: 'Back' }).click();
+    // the Back of the notice (by its text), not the header's Back icon, which carries the same accessible name
+    await page.getByText('Back', { exact: true }).click();
     await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 30_000 });
     await settle(page, 1000);
     expect(wallets.open('personal_sign')).toHaveLength(1);
