@@ -333,7 +333,7 @@ the harness" in `docs/test-architecture.md`).
 
 ### The Waystone acceptance on DEV (opt-in only)
 
-`specs/waystone-dev-acceptance.spec.ts` accepts the Waystone network of the passkey wallet with two real wallets on the
+`specs/waystone-dev.acceptance.ts` accepts the Waystone network of the passkey wallet with two real wallets on the
 official public test network of waystone.info.
 
 It runs against the deployed app on `https://dev-app.dfx.swiss`, with wallet-api of DEV in the shared mode
@@ -343,8 +343,9 @@ operator reserve for the welcome grant.
 
 Because it reaches a public service, it belongs to no default run and to no CI job:
 
-- `playwright.config.ts` adds its project `waystone-dev` only for a run of `scripts/waystone-dev-acceptance.mjs`, and
-  the `chromium` project ignores the file.
+- It is no spec of the harness: its name ends in `.acceptance.ts`, not `.spec.ts`, so neither the `chromium` project
+  nor the route-coverage listing of every harness spec takes it. `playwright.config.ts` adds the one project that
+  matches it, `waystone-dev`, only for a run of `scripts/waystone-dev-acceptance.mjs`.
 - Start it by hand, from a machine with internet access and the stack's dependencies installed (`npm ci` in
   `e2e-stack`), once the app with the change is deployed to DEV, from the repository root:
 

@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * The opt-in Waystone acceptance on the live DEV service (specs/waystone-dev-acceptance.spec.ts), never in a default run
+ * The opt-in Waystone acceptance on the live DEV service (specs/waystone-dev.acceptance.ts), never in a default run
  * or CI. Its only entry is scripts/waystone-dev-acceptance.mjs, which makes a fresh directory for the run, sets the
  * variables below and removes the directory when Playwright ends. The opt-in holds only for a directory that script made
  * for this run: directly below the system's temporary directory, named waystone-dev-XXXXXX, no link, with the run's token
@@ -97,18 +97,19 @@ export default defineConfig({
       dependencies: ['setup'],
       // route-coverage.spec.ts and the unit tests of the harness's own fixtures (*.unit.spec.ts)
       // belong to the project below, not to chromium, so the default run (which selects every
-      // project) does not attempt them twice. waystone-dev-acceptance.spec.ts runs against the
-      // public DEV service and belongs to no default run (the opt-in project below).
-      testIgnore: /route-coverage\.spec\.ts|\.unit\.spec\.ts|waystone-dev-acceptance\.spec\.ts/,
+      // project) does not attempt them twice.
+      testIgnore: /route-coverage\.spec\.ts|\.unit\.spec\.ts/,
     },
-    // The Waystone acceptance with two real wallets on DEV (specs/waystone-dev-acceptance.spec.ts): it reaches the
-    // public DEV service, so it exists only on explicit opt-in and never in a default run or a CI job, started only by
-    // scripts/waystone-dev-acceptance.mjs (`npm run e2e:waystone-dev` from the repository root).
+    // The Waystone acceptance with two real wallets on DEV (specs/waystone-dev.acceptance.ts): it runs outside the
+    // harness against the public DEV service, so it is no spec of the harness (*.spec.ts, which every project and the
+    // route-coverage listing take) and only this project, which exists only on explicit opt-in and never in a default
+    // run or a CI job, matches its name. It is started only by scripts/waystone-dev-acceptance.mjs
+    // (`npm run e2e:waystone-dev` from the repository root).
     ...(WAYSTONE_DEV_ACCEPTANCE
       ? [
           {
             name: 'waystone-dev',
-            testMatch: /waystone-dev-acceptance\.spec\.ts/,
+            testMatch: /waystone-dev\.acceptance\.ts$/,
             // Authenticated pages of the live DEV service: no trace, video or screenshot of them, real certificates
             // only, and the output (where Playwright also writes the page snapshot of a failure, error-context.md,
             // which it cannot be told to skip) goes to the run's own directory, which the script removes afterwards.

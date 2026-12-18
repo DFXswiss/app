@@ -14,8 +14,10 @@ import { expectDesk, installPrfAuthenticator, loginWallet, registerWallet } from
  * harness's own Bitcoin regtest chain, which is no Waystone node and has no operator reserve; the shared mode, the
  * welcome grant and a P2MR payment need the Waystone network itself. No fully isolated Waystone node path exists yet.
  *
- * Opt-in only. This file runs in no default run and in no CI job: playwright.config.ts adds its project `waystone-dev`
- * only for a run of scripts/waystone-dev-acceptance.mjs, and the `chromium` project ignores it. Run it by hand, from a
+ * Opt-in only. This file runs in no default run and in no CI job: it is no spec of the harness (its name ends in
+ * `.acceptance.ts`, which neither the `chromium` project nor the route-coverage listing of harness specs takes), and
+ * playwright.config.ts adds the one project that matches it, `waystone-dev`, only for a run of
+ * scripts/waystone-dev-acceptance.mjs. Run it by hand, from a
  * machine that reaches the internet, after the app with this change is deployed to DEV, from the repository root:
  *
  *   npm run e2e:waystone-dev

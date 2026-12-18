@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The only entry of the opt-in Waystone acceptance on the live DEV service (specs/waystone-dev-acceptance.spec.ts):
+// The only entry of the opt-in Waystone acceptance on the live DEV service (specs/waystone-dev.acceptance.ts):
 //
 //   npm run e2e:waystone-dev        (from the repository root)
 //
