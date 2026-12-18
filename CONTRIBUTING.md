@@ -3858,6 +3858,14 @@ wallet-api, front-api and the API run at the current head of the chosen branch, 
 branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). A change that needs
 both an app and a backend pull request is tested together by naming both as overrides in one run.
 
+front-api runs with its own switch set for test harnesses, `FEATURE_ENV=test` (its `config/features/test.json`, every
+feature on), whenever the front-api commit under test ships it. A front-api commit from before that set existed (for
+example its `staging` and `main` until its release carries it) refuses `test` at boot; the harness then starts it with
+its set of local runs, `loc`, which there selects the same empty configuration, as no feature existed yet.
+`e2e-stack/scripts/up.sh` reads which of the two the image holds (`e2e-stack/scripts/front-api-feature-env.sh`) and
+stops when it holds neither; it never starts front-api with the file of a deployment (`dev`, `stg`, `prd`) or without
+`FEATURE_ENV`.
+
 A paused answer is not a run of the function. When the harness switches a
 product off, every case of that product ends at HTTP 503 `TRANSACTIONS_PAUSED`
 and proves only the paused state; switch the product on in `DISABLED_PROCESSES`
