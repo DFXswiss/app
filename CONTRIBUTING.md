@@ -761,6 +761,13 @@ with the switch off has it.
   of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
   it is off, the rows show as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
+- `walletSourceLinks` (the public source code of the passkey wallet): when it is on, the login card of `/wallet` shows
+  the links "Source code of the wallet app" (https://github.com/DFXswiss/app) and "Source code of the wallet API"
+  (https://github.com/DFXswiss/wallet-api) below its heading (`passkey-source-links.tsx`), so a visitor finds them
+  without a wallet, and the settings of an open wallet show the same two links in a group Open source below Support;
+  each opens on github.com in a new tab, another site, since the wallet links nothing of the main app. When it is off,
+  neither shows. It has no route, menu entry or backend request of its own; `src/__tests__/connect-passkey.test.tsx`
+  and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions.
 - `walletReferral` (the referral link and the invitations of the account page in the passkey wallet): when it is on, the
   passkey wallet settings show the row Recommendations right below the passkey tile, for every kind of account, and it
   opens `/wallet/referral`, which signs in to the DFX API the way the trade pages do and shows the referral and
@@ -827,7 +834,11 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
   which `@dfx.swiss/wallet` runs after the customer confirmed the final review and before it signs: a send from the desk
   or from an imported wallet, a sale to DFX and the replacement that cancels a payment. These are all the transactions
   the passkey wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
-  and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. A new screen that signs value
+  and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. Named exception: the
+  experimental Waystone regtest live wallet of `/wallet/waystone` (wallet-api's switch `waystoneRegtest`,
+  `WaystoneLiveWallet` of `@dfx.swiss/wallet`) signs only with disposable regtest keys the package makes and keeps in
+  the tab's memory, never with a key of the wallet; it moves no value (regtest coins of wallet-api's faucet) and never
+  runs in production. It therefore has no `BitcoinSend` and no `confirmTransactionWithPasskey`. A new screen that signs value
   signs through a `BitcoinSend` of `wallet-client.ts`, or, on another rail, calls `confirmTransactionWithPasskey` before
   it signs and sends the confirmation to a wallet-api route that checks it. An e-mail account has no passkey: its
   sends carry the password gate instead (`emailTransactionGate`, see
@@ -1804,6 +1815,23 @@ the wallet session token in the `Authorization` header (never in the URL) and ha
 of the events. The wallet files may import only `openWalletEventStream` and `WalletStreamRefused` from it (the test's
 allowlist names them). It goes away once `WalletApi` offers the stream.
 
+The Waystone regtest experiment (wallet-api's switch `waystoneRegtest`, DFXswiss/wallet-api#210 and
+DFXswiss/packages#376) is no exception: it talks to wallet-api only, and its experimental offline signing demo
+(`runWaystoneOfflineDemo`, synthetic keys and assumed values, no Waystone) makes no request at all. Its class
+`WaystoneRegtestExperiment` and the demo of `@dfx.swiss/wallet` and the calls `waystoneRegtestPrepare` and
+`waystoneRegtestVerify` are not in the versions this app pins yet, so the one adapter `src/util/waystone-experiment.ts`
+reads them by name at run time and answers "not available in this app version" while one is missing. The wallet files
+may import only the names of the adapter that the test's allowlist names; the adapter loads nothing but the wallet
+package, the page's environment, wallet-api's switches and the name of the build's environment, uses no network global,
+and hands the experiment only the two wallet-api calls of the session (the same test checks it). It goes away once the
+pins name a beta with DFXswiss/packages#376: the screen then imports the class, the demo and the calls by name. The app
+takes all of it from `@dfx.swiss/wallet` only: the P2MR logic lives in `@dfx.swiss/waystone`, which the wallet package
+depends on; the app never imports that package and does not list it in its `package.json`. The live regtest wallet of
+the same page (`WaystoneLiveWallet`, keys made by the package and kept in the tab's memory until the page is left) is read
+the same way and reaches wallet-api only through its five calls `waystoneLiveAddress`, `waystoneLiveFaucet`,
+`waystoneLiveAccount`, `waystoneLivePrepare` and `waystoneLiveSubmit`; wallet-api hands its payments to its regtest
+node. The page links a block explorer only where wallet-api names one on `http://127.0.0.1:<port>/`.
+
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
 sync service instead of from the device to Spark operators and Breez; only then is it switched on. Until then Spark is
@@ -2055,8 +2083,9 @@ place (see [Navigation: the way back](#navigation-the-way-back)), and the logo o
 leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: the Buy and Sell hand-off to `/buy`
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
 `/wallet/buy` and `/wallet/sell`), and other sites the check cannot read from a variable: the block explorer, the
-exit guide on docs.dfx.swiss of "Open your wallet outside DFX" and the DFX FAQ on docs.dfx.swiss of the settings'
-Support row; and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
+exit guide on docs.dfx.swiss of "Open your wallet outside DFX", the DFX FAQ on docs.dfx.swiss of the settings'
+Support row and the regtest block explorer that wallet-api names on `http://127.0.0.1:<port>/` for the live regtest
+wallet of the Waystone experiment (switch `waystoneRegtest`, never in production); and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
 have no way out of `/wallet` at all (the platform check, a browser without passkey support, an in-app browser, an
 operating system too old, a host that is not the passkey host, and the login card with its notices: signed out,
 revoked, locked), which opens the root of the main app, which follows `rootLoginRedirect` (no page the customer

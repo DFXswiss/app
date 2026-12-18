@@ -2,8 +2,12 @@ import { Urls } from 'src/config/urls';
 import { url } from 'src/util/utils';
 
 // The links of the DFX referral and recommendation system on the passkey wallet's referral page (/wallet/referral).
-// They are the links the account page (/account) builds with its own code, which stays untouched;
-// recommendation-list.hook.test.ts pins that both give the same links.
+// The account page (/account) builds the same two links today with its own code, which does not use this file:
+// src/screens/account.screen.tsx as `url({ base: Urls.referral, params: new URLSearchParams({ code }) })` for "Referral
+// link", src/components/account/recommendations-section.tsx as `url({ path: 'login', params: new URLSearchParams({
+// 'recommendation-code': recommendation.code }) })` for the "Link" of an invitation. Nothing ties the two together: a
+// change on /account does not change these links. recommendation-list.hook.test.ts pins the links of this file to fixed
+// URLs.
 
 // The referral link of a ref code: the copy button of "Referral link".
 export function referralLink(code: string): string {

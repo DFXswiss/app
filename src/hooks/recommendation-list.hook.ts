@@ -68,20 +68,27 @@ export function useRecommendationList(): RecommendationList {
   const [processingId, setProcessingId] = useState<number>();
   // Set synchronously, so a second tap before the next render is turned away as well.
   const acting = useRef(false);
+  // The same for a create: a double Enter or a double submit within one render sends one invitation.
+  const creatingNow = useRef(false);
+  // The number of the newest load: only its answer may set the list or loadFailed.
+  const loadSeq = useRef(0);
   const [confirming, setConfirming] = useState(false);
   const [creating, setCreating] = useState(false);
 
   const [pendingRequests, invitations] = useMemo(() => splitRecommendations(recommendations), [recommendations]);
 
   async function load(): Promise<boolean> {
+    const seq = ++loadSeq.current;
     return getRecommendations()
       .then((r) => {
-        setRecommendations([...r].sort((a, b) => b.id - a.id));
-        setLoadFailed(false);
+        if (seq === loadSeq.current) {
+          setRecommendations([...r].sort((a, b) => b.id - a.id));
+          setLoadFailed(false);
+        }
         return true;
       })
       .catch(() => {
-        setLoadFailed(true);
+        if (seq === loadSeq.current) setLoadFailed(true);
         return false;
       });
   }
@@ -98,6 +105,8 @@ export function useRecommendationList(): RecommendationList {
   }
 
   async function create(data: CreateRecommendation, onCreated: () => void): Promise<void> {
+    if (creatingNow.current) return;
+    creatingNow.current = true;
     setCreating(true);
     clearError();
 
@@ -107,7 +116,10 @@ export function useRecommendationList(): RecommendationList {
         await load();
       })
       .catch((caught: unknown) => setCreateError(errorText(caught)))
-      .finally(() => setCreating(false));
+      .finally(() => {
+        creatingNow.current = false;
+        setCreating(false);
+      });
   }
 
   async function act(recommendation: Recommendation, confirm: boolean): Promise<void> {

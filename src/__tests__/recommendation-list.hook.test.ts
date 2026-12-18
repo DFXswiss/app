@@ -1,5 +1,5 @@
 // The list logic and the links of the passkey wallet's referral page (/wallet/referral). The account page (/account)
-// keeps its own code, untouched; the links here must stay the ones it builds.
+// keeps its own code; the links here are pinned to fixed URLs.
 // Invented people, e-mail addresses under example.com and the default code 000-000 only.
 process.env.REACT_APP_PUBLIC_URL = 'https://app.example';
 
@@ -19,11 +19,9 @@ jest.mock('../hooks/recommendation.hook', () => ({
 }));
 
 import { act, renderHook } from '@testing-library/react';
-import { Urls } from '../config/urls';
 import { RecommendationMethod, RecommendationStatus, RecommendationType } from '../dto/recommendation.dto';
 import { useRecommendationList } from '../hooks/recommendation-list.hook';
 import { invitationLink, referralLink } from '../util/referral-link';
-import { url } from '../util/utils';
 
 const REQUEST = {
   id: 9,
@@ -43,15 +41,11 @@ beforeEach(() => {
 });
 
 describe('referral-link', () => {
-  // The expressions are those of the account page on develop (account.screen.tsx, the copy of "Referral link";
-  // recommendations-section.tsx, the "Link" of an invitation).
-  it('builds the same referral and invitation links as the account page', () => {
-    expect(referralLink('000-000')).toBe(
-      url({ base: Urls.referral, params: new URLSearchParams({ code: '000-000' }) }),
-    );
-    expect(invitationLink('000-000')).toBe(
-      url({ path: 'login', params: new URLSearchParams({ 'recommendation-code': '000-000' }) }),
-    );
+  // Fixed URLs, not the expressions again: a change of either link turns this red. The account page builds the same
+  // links with its own code (see the comment of referral-link.ts); this test does not read that code.
+  it('builds the referral link and the invitation link of the code 000-000', () => {
+    expect(referralLink('000-000')).toBe('https://dfx.swiss/app/services/?code=000-000');
+    expect(invitationLink('000-000')).toBe('https://app.example/login?recommendation-code=000-000');
   });
 });
 
@@ -88,5 +82,60 @@ describe('useRecommendationList', () => {
     await act(async () => result.current.create({ recommendedAlias: 'Erika Example' }, () => undefined));
     expect(result.current.createError).toBe('Unknown error');
     expect(result.current.error).toBeUndefined();
+  });
+
+  it('creates one invitation for a second create within the same render', async () => {
+    const { result } = renderHook(() => useRecommendationList());
+    let finish: () => void = () => undefined;
+    mockCreateRecommendation.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    const onCreated = jest.fn();
+    let first: Promise<void> = Promise.resolve();
+    await act(async () => {
+      // Both calls see the same render, as a double Enter does before the button is disabled.
+      const { create } = result.current;
+      first = create({ recommendedAlias: 'Erika Example' }, onCreated);
+      await create({ recommendedAlias: 'Erika Example' }, onCreated);
+    });
+    expect(mockCreateRecommendation).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish();
+      await first;
+    });
+    expect(onCreated).toHaveBeenCalledTimes(1);
+    expect(result.current.creating).toBe(false);
+
+    // Once the first answered, a new create goes out again.
+    mockCreateRecommendation.mockResolvedValueOnce(undefined);
+    await act(async () => result.current.create({ recommendedAlias: 'Lea Example' }, onCreated));
+    expect(mockCreateRecommendation).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['a list', true],
+    ['a failure', false],
+  ])('ignores %s of an older load that comes after a newer one', async (_kind, succeeds) => {
+    const { result } = renderHook(() => useRecommendationList());
+    const NEWER = { ...REQUEST, id: 10, name: 'Lea Example' };
+    let answerOlder: () => void = () => undefined;
+    mockGetRecommendations
+      .mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          answerOlder = () => (succeeds ? resolve([REQUEST]) : reject(new Error('late')));
+        }),
+      )
+      .mockResolvedValueOnce([NEWER]);
+    let older: Promise<boolean> = Promise.resolve(true);
+    await act(async () => {
+      older = result.current.load();
+      await result.current.load();
+    });
+    expect(result.current.recommendations).toEqual([NEWER]);
+
+    await act(async () => {
+      answerOlder();
+      await older;
+    });
+    expect(result.current.recommendations).toEqual([NEWER]);
+    expect(result.current.loadFailed).toBe(false);
   });
 });

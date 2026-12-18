@@ -28,6 +28,12 @@ export const ALLOWED_EXITS: Record<string, string> = {
   'passkey-tx-detail.tsx href={explorer}': 'external block explorer',
   // A chain transaction of a history entry opens on the same public block explorer (businessExplorerTxUrl).
   'passkey-business-detail.tsx href={explorer}': 'external block explorer',
+  // The live regtest wallet of the Waystone experiment (wallet-api switch waystoneRegtest, never in production) links a
+  // payment's transaction and block on the regtest block explorer that wallet-api names: another site in a new tab, not
+  // the main app. passkey-waystone-live.tsx builds the link only from an explorerUrl of exactly
+  // http://127.0.0.1:<port>/ and a txid or block hash of 64 hexadecimal characters, so it never names a path of the app.
+  'passkey-waystone-live.tsx href={txLink}': 'regtest block explorer of wallet-api on 127.0.0.1',
+  'passkey-waystone-live.tsx href={blockLink}': 'regtest block explorer of wallet-api on 127.0.0.1',
   // The exit guide of "Open your wallet outside DFX" opens on docs.dfx.swiss in a new tab: another site, not the main
   // app (passkeyExitGuideUrl in passkey-help-links.ts builds only https://docs.dfx.swiss/<language>/wallet-exit.html).
   'passkey-exit-sheet.tsx href={guideUrl}': 'external guide on docs.dfx.swiss',
@@ -174,6 +180,16 @@ describe('the passkey wallet has no way into the main app', () => {
     expect(desk).toContain(
       "if (!FeatureFlags.walletTradePages) { if (origin === 'tile') navigate(LEGACY_TRADE_PATHS[target]); else navigate(LEGACY_TRADE_PATHS[target], { replace: true }); return; }",
     );
+    // The regtest explorer links of the live Waystone wallet: only an explorer of exactly http://127.0.0.1:<port>/ and
+    // only a txid or block hash of 64 hexadecimal characters.
+    const live = readFileSync(join(WALLET_DIR, 'passkey-waystone-live.tsx'), 'utf8').replace(/\s+/g, ' ');
+    expect(live).toContain('const EXPLORER_URL = /^http:\\/\\/127\\.0\\.0\\.1:\\d{1,5}\\/$/;');
+    expect(live).toContain('const HASH = /^[0-9a-f]{64}$/i;');
+    expect(live).toContain(
+      'const explorer = account?.explorerUrl && EXPLORER_URL.test(account.explorerUrl) ? account.explorerUrl : undefined;',
+    );
+    expect(live).toContain('const txLink = explorer && row.txid && HASH.test(row.txid) ? `');
+    expect(live).toContain('const blockLink = explorer && row.blockHash && HASH.test(row.blockHash) ? `');
   });
 
   // Mutation proof: each form of a way out that the check must catch, in a file of its own.

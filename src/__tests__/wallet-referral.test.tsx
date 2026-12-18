@@ -401,6 +401,27 @@ describe('WalletReferral', () => {
     expect(mockGetRecommendations).not.toHaveBeenCalled();
   });
 
+  // GET /v2/user/ref of the DFX API answers a new, unverified account with status 200 and a body without code (the
+  // backend maps user.ref as it is and counts 0 users without a ref code); it does not refuse the request.
+  it('shows the hint for the answer the DFX API gives a new account without ref code, not that DFX could not be reached', async () => {
+    mockGetUser.mockResolvedValue(user(0));
+    mockGetRef.mockResolvedValue({
+      code: null,
+      commission: 0,
+      volume: 0,
+      credit: 0,
+      paidCredit: 0,
+      userCount: 0,
+      activeUserCount: 0,
+      payoutAsset: { id: 1, name: 'BTC', blockchain: 'Bitcoin' },
+    });
+    await renderPage();
+    expect(screen.getByTestId('wallet-referral-not-verified')).toHaveTextContent(`R:${NOT_VERIFIED}`);
+    expect(screen.queryByText(/DFX could not be reached/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Referral' })).not.toBeInTheDocument();
+    expect(mockGetRecommendations).not.toHaveBeenCalled();
+  });
+
   it('treats an account without user or ref answer as not verified', async () => {
     mockGetUser.mockResolvedValue(undefined);
     mockGetRef.mockResolvedValue(undefined);

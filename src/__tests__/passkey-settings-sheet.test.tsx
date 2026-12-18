@@ -25,8 +25,22 @@ jest.mock('../components/home/wallet/passkey-business', () => ({
   saveFile: (...args: unknown[]) => mockSaveFile(...args),
 }));
 
+// The Waystone experiment: whether this app version can offer it (the adapter; tested in waystone-experiment.test.ts)
+// and wallet-api's config, read by the one reader of wallet-api's switches.
+const mockWaystoneAvailable = jest.fn();
+jest.mock('../util/waystone-experiment', () => ({
+  WAYSTONE_FEATURE: 'waystoneRegtest',
+  waystoneAvailable: () => mockWaystoneAvailable(),
+}));
+const mockWalletConfig = jest.fn();
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  ...jest.requireActual('../components/home/wallet/wallet-client'),
+  createWalletClient: () => ({ walletConfig: () => mockWalletConfig() }),
+}));
+
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { EXPORT_SCOPE_HINT } from '../components/home/wallet/passkey-business-history';
+import { resetWalletFeatures } from '../components/home/wallet/passkey-wallet-features';
 import PasskeySettingsSheet from '../components/home/wallet/passkey-settings-sheet';
 import { FeatureFlags } from '../config/feature-flags';
 
@@ -38,7 +52,12 @@ beforeEach(() => {
   FeatureFlags.walletSettingsGroups = true;
   FeatureFlags.walletSeedImport = true;
   FeatureFlags.hardwareWallets = true;
+  // The Open source group has its own block below, which switches it on.
+  FeatureFlags.walletSourceLinks = false;
   mockNavigate.mockClear();
+  mockWaystoneAvailable.mockReturnValue(false);
+  mockWalletConfig.mockReset();
+  resetWalletFeatures();
 });
 afterAll(() => {
   Object.assign(FeatureFlags, configuredFlags);
@@ -378,6 +397,179 @@ describe('PasskeySettingsSheet', () => {
       expect(screen.getByRole('button', { name: /Open your wallet outside DFX/ })).toBeVisible();
       expect(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeVisible();
       expect(screen.getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'false');
+    });
+  });
+
+  describe('Open source (switch walletSourceLinks)', () => {
+    beforeEach(() => {
+      FeatureFlags.walletSourceLinks = true;
+    });
+
+    it.each([true, false])(
+      'links both repositories after Support and before Security (walletSettingsGroups %s)',
+      (grouped) => {
+        FeatureFlags.walletSettingsGroups = grouped;
+        renderSheet({ busy: true, onPassword: jest.fn() });
+        const heading = screen.getByRole('heading', { name: 'Open source' });
+        const app = screen.getByRole('link', { name: /Source code of the wallet app/ });
+        const api = screen.getByRole('link', { name: /Source code of the wallet API/ });
+        expect(app).toHaveTextContent('github.com/DFXswiss/app, opens in a new tab');
+        expect(api).toHaveTextContent('github.com/DFXswiss/wallet-api, opens in a new tab');
+        expect(app).toHaveAttribute('href', 'https://github.com/DFXswiss/app');
+        expect(api).toHaveAttribute('href', 'https://github.com/DFXswiss/wallet-api');
+        for (const link of [app, api]) {
+          // Visible at once, also while the wallet is busy: another site in a new tab.
+          expect(link).toBeVisible();
+          expect(link).toHaveAttribute('target', '_blank');
+          expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+        }
+        const headings = screen.getAllByRole('heading', { level: 3 }).map((item) => item.textContent);
+        const open = headings.indexOf('Open source');
+        expect(headings[open - 1]).toBe(grouped ? 'Support' : 'Display');
+        expect(headings[open + 1]).toBe('Security');
+        expect(follows(heading, app)).toBe(true);
+        expect(follows(app, api)).toBe(true);
+        fireEvent.click(app);
+        expect(mockNavigate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('shows no Open source group with the switch off', () => {
+      FeatureFlags.walletSourceLinks = false;
+      renderSheet();
+      expect(screen.queryByRole('heading', { name: 'Open source' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Source code/ })).not.toBeInTheDocument();
+    });
+  });
+
+  it('marks the current currency and changes it', () => {
+    const props = renderSheet();
+    const group = screen.getByRole('group', { name: 'Currency' });
+    const chf = within(group).getByRole('button', { name: 'CHF' });
+    expect(chf).toHaveAttribute('aria-pressed', 'true');
+    const other = within(group)
+      .getAllByRole('button')
+      .find((button) => button.textContent !== 'CHF') as HTMLElement;
+    expect(other).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(other);
+    expect(props.onCurrencyChange).toHaveBeenCalledWith(other.textContent);
+  });
+
+  it('opens the hardware wallets page from Security', () => {
+    renderSheet();
+    fireEvent.click(screen.getByRole('button', { name: 'Security' }));
+    fireEvent.click(screen.getByRole('button', { name: /Hardware wallets/ }));
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet/hardware');
+  });
+
+  describe('the note of the last action', () => {
+    const scrollIntoView = jest.fn();
+    beforeAll(() => {
+      Element.prototype.scrollIntoView = scrollIntoView;
+    });
+    afterAll(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+    beforeEach(() => scrollIntoView.mockClear());
+
+    it('shows a failed action at the top and scrolls it into view', () => {
+      renderSheet({ note: 'Reloading failed.', noteKind: 'message' });
+      expect(screen.getByRole('alert')).toHaveTextContent('Reloading failed.');
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    });
+
+    it('shows a note without a kind as an alert too', () => {
+      renderSheet({ note: 'Something went wrong.' });
+      expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong.');
+    });
+
+    it.each([
+      ['refresh', 'Reload data', 'Data reloaded.'],
+      ['status', 'Check passkey status', 'Your passkey is active.'],
+      ['diagnostics', 'Record a diagnostic', 'Diagnostic recorded.'],
+    ] as const)('shows the result of %s in its own row, not as an alert', (noteKind, row, text) => {
+      renderSheet({ note: text, noteKind });
+      fireEvent.click(screen.getByRole('button', { name: 'Help' }));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(within(screen.getByRole('button', { name: row })).getByRole('status')).toHaveTextContent(text);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+  });
+
+  // wallet-api's switch waystoneRegtest (no switch of this app): the entry shows only while this app version can offer
+  // the experiment and wallet-api's config names the switch as on.
+  describe('Waystone experiment (wallet-api switch waystoneRegtest)', () => {
+    const ENTRY = /Waystone experiment \(regtest\)/;
+
+    it('opens the experiment from its own group while the switch is on', async () => {
+      mockWaystoneAvailable.mockReturnValue(true);
+      mockWalletConfig.mockResolvedValue({ families: {}, features: { waystoneRegtest: true } });
+      renderSheet();
+
+      const entry = await screen.findByRole('button', { name: ENTRY });
+      expect(entry).toHaveTextContent('P2MR test with a disposable key, no real coins');
+      expect(screen.getByRole('heading', { level: 3, name: 'Experiments' })).toBeInTheDocument();
+      // Below Security, above Export.
+      const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+      expect(headings.indexOf('Experiments')).toBe(headings.indexOf('Security') + 1);
+      expect(headings.indexOf('Export')).toBe(headings.indexOf('Experiments') + 1);
+
+      fireEvent.click(entry);
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/waystone');
+      expect(mockWalletConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['an e-mail account', { emailAccount: true }],
+      ['a password account', { onPassword: jest.fn() }],
+    ])('shows the entry alike for %s, which needs no key for it', async (_case, overrides) => {
+      mockWaystoneAvailable.mockReturnValue(true);
+      mockWalletConfig.mockResolvedValue({ features: { waystoneRegtest: true } });
+      renderSheet(overrides);
+
+      expect(await screen.findByRole('button', { name: ENTRY })).toBeEnabled();
+    });
+
+    it('keeps the entry disabled while the sheet is busy', async () => {
+      mockWaystoneAvailable.mockReturnValue(true);
+      mockWalletConfig.mockResolvedValue({ features: { waystoneRegtest: true } });
+      renderSheet({ busy: true });
+
+      expect(await screen.findByRole('button', { name: ENTRY })).toBeDisabled();
+    });
+
+    it.each([
+      ['off', { features: { waystoneRegtest: false } }],
+      ['absent', { families: {}, features: { liveUpdates: true } }],
+      ['absent from an older wallet-api without features', { families: {} }],
+    ])('shows no entry while the switch is %s', async (_case, config) => {
+      mockWaystoneAvailable.mockReturnValue(true);
+      mockWalletConfig.mockResolvedValue(config);
+      renderSheet();
+
+      await act(async () => undefined);
+      expect(mockWalletConfig).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('button', { name: ENTRY })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Experiments' })).not.toBeInTheDocument();
+    });
+
+    it('shows no entry while the config cannot be loaded', async () => {
+      mockWaystoneAvailable.mockReturnValue(true);
+      mockWalletConfig.mockRejectedValue(new Error('offline'));
+      const { view } = renderSheet();
+
+      await act(async () => undefined);
+      expect(screen.queryByRole('button', { name: ENTRY })).not.toBeInTheDocument();
+      view.unmount();
+    });
+
+    it('neither shows the entry nor reads the config where this app version cannot offer the experiment', async () => {
+      mockWalletConfig.mockResolvedValue({ features: { waystoneRegtest: true } });
+      renderSheet();
+
+      await act(async () => undefined);
+      expect(screen.queryByRole('button', { name: ENTRY })).not.toBeInTheDocument();
+      expect(mockWalletConfig).not.toHaveBeenCalled();
     });
   });
 
