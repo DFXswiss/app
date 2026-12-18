@@ -146,15 +146,18 @@ export const SLOW_CONFIRM_MS = 25000;
 export interface SuiteDesktop {
   /**
    * `answer`: Suite answers every call; `close`: the user closes the Suite dialog of the next call; `slow`: the user
-   * leaves the Suite dialog of the next call open for good and confirms each later call after SLOW_CONFIRM_MS.
+   * leaves the Suite dialog of the next call open for good and confirms each later call after SLOW_CONFIRM_MS; `hold`:
+   * Suite answers every call but keeps each signature open until the test confirms it with `confirmSignature`.
    */
-  mode: 'answer' | 'close' | 'slow';
+  mode: 'answer' | 'close' | 'slow' | 'hold';
   /** The Connect methods Suite was asked for, in order, with the path or the number of bundled paths. */
   calls: string[];
   /** The types of the messages Connect sent besides calls (handshakes, pings, cancels), in order. */
   notices: string[];
   /** Whether Connect closed the socket. */
   closed: boolean;
+  /** In `hold` mode: confirms the signature Suite was asked for as the `index`-th (from 0), whenever the test says. */
+  confirmSignature: (index: number) => Promise<void>;
 }
 
 /**
@@ -162,7 +165,19 @@ export interface SuiteDesktop {
  * never answers a cancel (`core-call-cancel`): Suite desktop only passes a cancel on to its window.
  */
 export async function serveSuiteDesktop(page: Page, mode: SuiteDesktop['mode'] = 'answer'): Promise<SuiteDesktop> {
-  const suite: SuiteDesktop = { mode, calls: [], notices: [], closed: false };
+  // the signatures `hold` keeps open, in the order Suite was asked for them
+  const heldSignatures: (() => Promise<void>)[] = [];
+  const suite: SuiteDesktop = {
+    mode,
+    calls: [],
+    notices: [],
+    closed: false,
+    confirmSignature: async (index) => {
+      const confirm = heldSignatures[index];
+      if (!confirm) throw new Error(`Suite holds no signature ${index}`);
+      await confirm();
+    },
+  };
   let held = false;
 
   await page.routeWebSocket(SUITE_DESKTOP, (ws: WebSocketRoute) => {
@@ -184,6 +199,10 @@ export async function serveSuiteDesktop(page: Page, mode: SuiteDesktop['mode'] =
       if (suite.mode === 'close') {
         suite.mode = 'answer';
         reply(CLOSED);
+        return;
+      }
+      if (suite.mode === 'hold' && (params.method === 'signMessage' || params.method === 'ethereumSignMessage')) {
+        heldSignatures.push(async () => reply(await answerCall(params)));
         return;
       }
       if (suite.mode === 'slow') {

@@ -5,6 +5,8 @@
  *
  * The browser drives the real frontend through the real front-api and the real API; the injected wallet stands in for
  * the wallet extension, an external provider (fixtures/injected-wallet.ts).
+ *
+ * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600014 to wallet-login.spec.ts.
  */
 
 import type { Page, Request } from '@playwright/test';
@@ -32,7 +34,7 @@ test.describe('wallet login metrics', () => {
     test.setTimeout(90000);
 
     // Dedicated index: a fresh address, so the address can be looked for in the record.
-    const wallet = testWallet(61);
+    const wallet = testWallet(8600004);
     await injectWallet(
       page,
       walletAnswers(wallet, { connected: () => true, requestAccounts: () => ({ result: [wallet.address] }) }),
@@ -78,7 +80,7 @@ test.describe('wallet login metrics', () => {
   test('a cancelled browser wallet login is counted as rejected and still answered locally', async ({ page }) => {
     test.setTimeout(90000);
 
-    const wallet = testWallet(62);
+    const wallet = testWallet(8600005);
     await injectWallet(
       page,
       walletAnswers(wallet, {

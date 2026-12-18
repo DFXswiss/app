@@ -266,16 +266,22 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   the quotes list, stores `deactivatedAt` on the row and writes the `requested` and `accepted` support log rows with
   the clerk's verified name, while the deactivation by Marketing and a plain User answers `403` and
   leaves the row and the support log unchanged. The payment confirmation, the manual prize and the payout retry
-  answer the RealUnit role with `403` and change nothing. The harness builds the app with the test switch set
-  `test.json`, where the app switch `realUnitStaffRoleAccess` is on: there the RealUnit role stays on every RealUnit
-  route, sees the menu entry, deactivates a quote without seeing `Confirm Payment Received` and approves a pending
-  relation without seeing `Award manual prize`, which Compliance sees, and the staff sign-in opens `/realunit` for it.
-  The cases of the position off switch the app switch off themselves with the runtime override
-  `window.__dfxRealUnitStaffRoleAccessOff`: the RealUnit role is sent away from every RealUnit route, from a quote
-  detail and from a relation detail, the menu has no RealUnit entry for it, and the staff sign-in sends it through the
-  root (`/account` while `rootLoginRedirect` is on, else `/`). The override switches the app alone; the e2e API keeps its service switch `realUnitStaffRoleAccess` on, so a
-  green run does not prove the API's answers to the RealUnit role with that switch off (its `403` on every RealUnit
-  staff route), which DFXswiss/backend's own tests cover. `/realunit/compliance` loads the
+  answer the RealUnit role with `403` and change nothing. The app renders the RealUnit staff access from the
+  capabilities of `GET /v2/user` alone (CONTRIBUTING.md, "RealUnit staff access comes from the API"), and the e2e API
+  grants the RealUnit role its areas: there the RealUnit role stays on every RealUnit route, sees the menu entry,
+  deactivates a quote without seeing `Confirm Payment Received` and approves a pending relation without seeing
+  `Award manual prize`, which Compliance sees, and the staff sign-in opens `/realunit` for it. The denial runs against
+  the real answers too: a plain User is sent through the root from every RealUnit route and has no RealUnit menu
+  entry, Support is sent away from the routes outside the quotes and Marketing from the quotes. A Compliance account
+  outside the seeded clearance list, whose dashboard the API holds back only for the staff KYC clearance
+  (`missingPrerequisite: StaffKyc`), keeps the menu entry and is led from `/realunit` to `/staff-kyc-required`. The service switch `realUnitStaffRoleAccess` is a deploy-time
+  setting of the API and stays on in the e2e API, and no case replaces its answers, so a green run does not prove how
+  the app treats the RealUnit role when the API does not grant it its areas (sent away from every RealUnit route, no
+  menu entry, the staff sign-in through the root), nor the API's answers to that role with the switch off (its `403` on
+  every RealUnit staff route and the capabilities it returns then). DFXswiss/backend's own tests cover the API
+  (`realunit-staff-capabilities.spec.ts` compares the capabilities with the guards of the real routes), and the unit
+  tests of this app cover the screens on every capability answer (`src/__tests__/realunit-access.test.tsx`,
+  `realunit-section-nav.test.tsx`, `navigation.test.tsx`, `hardware-key-screen.test.tsx`). `/realunit/compliance` loads the
   `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
   confirming a payment works, and not that the compliance search, list or screening works.
 - **The RealUnit customer export has full-stack cases with data.** The download case
@@ -807,11 +813,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   and drops it afterwards. A green run proves how the API and the form behave when the database refuses the
   write, not which real database failure would cause that in production.
 - **The partner onboarding-fee full-stack cases write the role, the ref and the starting status
-  themselves.** `e2e-stack/specs/partner.spec.ts` elevates the Partner wallet's role by SQL (via
-  `loginAs`), writes the partner's `ref` by SQL and restores it afterwards, sets the customer's status
-  to `NA` by SQL, and for the conflict case and the customer-overview case writes a customer's `usedRef`
-  to another ref by SQL. A green run does not prove how an account becomes a Partner, how a partner gets
-  its ref, or how a customer becomes attributed to another referrer. The customer-overview case with a
+  themselves.** `e2e-stack/specs/partner.spec.ts` elevates the VipPartner wallet's role (and, for the refusal
+  case, the legacy `Partner` wallet's role) by SQL (via `loginAs`), writes the VipPartner's `ref` by SQL and restores
+  it afterwards, sets the customer's status to `NA` by SQL, for the conflict case and the customer-overview case
+  writes a customer's `usedRef` to another ref by SQL, and for the names cases writes the customers' `firstname`,
+  `surname` and `organizationName` and, for the staff names cases, a `ref` of the Admin and SuperAdmin wallets
+  (restored afterwards) by SQL. A green run does not prove how an account becomes a VipPartner, how a
+  VipPartner gets its ref, how a customer becomes attributed to another referrer, or how a customer's names are
+  recorded; it proves which names the API sends to a VipPartner and how the overview shows them. The customer-overview case with a
   charged fee writes its starting state by SQL after the fee was assigned through the screen: a paid-out
   buy (`createTransaction`), the buy's referral columns (`usedRef`, `refFactor`, `refProvision`,
   `amountInEur`), a used `fee_claim` of the onboarding fee and a `Complete` bonus `ref_reward` of the
@@ -821,9 +830,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   the page without it (the dialogs by wallet address alone) runs here only for no caller; it is pinned by the
   visual spec below and the unit tests.
 - **The partner customer-overview visual answers every API call itself.** `e2e/partner-customer-overview.spec.ts`
-  builds a JWT with role `Partner`, answers `GET /v1/partner/customers`,
-  `GET /v1/partner/commission` and `GET /v1/partner/customer` with synthetic customers, buys and commissions
-  (fake addresses, ids 92101 and up), answers `PUT` and `DELETE /v1/partner/onboardingFee` with an empty 200 or,
+  builds a JWT with role `VipPartner` (`Admin` in the case without attribution), answers `GET /v1/partner/customers`,
+  `GET /v1/partner/commission` and `GET /v1/partner/customer` with synthetic customers (some with synthetic first
+  names, surnames and organization names), buys and commissions (fake addresses, ids 92101 and up), answers `PUT` and `DELETE /v1/partner/onboardingFee` with an empty 200 or,
   in the refusal case, a 409, only to bring the page to its notice or its error; it answers the bootstrap GETs,
   `/v2/user` (with `canManagePartnerOnboardingFee` granted, `canViewPartnerCustomerOverview` granted in every case
   but the one of the page without the overview, and `partnerOnboardingFeeAttributesToCaller` denied in the Admin
@@ -834,8 +843,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   five-digit one, inside its cell with its digits on one line, Commission and Bonus right-aligned from row to row in the
   table, actions inside their cell, no row wider than itself) in German at 320, 390, 768, 1024 and 1280 px, not which
   requests its dialogs send,
-  that the API reports these states for any customer, that it stores or removes a fee, nor that it grants the
-  capabilities to a Partner.
+  that the API reports these states for any customer, that it stores or removes a fee, which names the API sends to
+  which role (the full-stack `e2e-stack/specs/partner.spec.ts` covers that), nor that it grants the capabilities to a
+  VipPartner.
 - **The settings verification-call visual spec answers GET /v2/user itself.**
   `e2e/settings-verification-call.spec.ts` fulfils `/v2/user` with three synthetic kyc payloads
   (`phoneCallAccepted` unset / true / false) and fulfils the Settings bootstrap GETs
@@ -2503,7 +2513,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   app rejects with exactly those shapes, codes and messages, including the `Already processing … Please wait.` text,
   or answers an unknown chain with 4902 before the add-chain request, that a transaction reaches a chain, a signature
   or transaction cancel in the Solana and Tron wallets, or the swap screen; WalletConnect has its own suite
-  (`e2e-stack/specs/wallet-connect.spec.ts`, next entry).
+  (`e2e-stack/specs/wallet-connect.spec.ts`).
+- **Browser wallet login uses simulated extensions and advances the browser clock.**
+  `e2e-stack/specs/wallet-login.spec.ts` supplies EIP-6963 providers for MetaMask and Rabby and injects a Phantom
+  provider for Solana. The timeout cases advance the browser clock by 121 seconds past a 120-second deadline.
+  The API clock stays unchanged. A passing run does not prove how real extensions keep pending requests open,
+  how long a real wait lasts or when the API expires a request.
+  `e2e-stack/specs/wallet-login-metrics.spec.ts` also injects its wallet and cannot verify a real extension.
 - **The WalletConnect full-stack cases replace the relay, the wallet app and the chain node.**
   `e2e-stack/specs/fixtures/wallet-connect.ts` answers every WebSocket the page opens to
   `wss://relay.walletconnect.org` with `page.routeWebSocket`, a relay in the test process that keeps the
@@ -2546,7 +2562,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   signatures for Bitcoin and as `personal_sign` signatures without `0x` for EVM; in one case it answers the first call
   like a closed Suite dialog (`Method_Interrupted`, "Popup closed"), in another it leaves the first call open and
   answers each later call only after 25 seconds, longer than the 20 seconds Connect waits for the answer to a message
-  without a deadline of its own before it closes the socket. Without Suite desktop it
+  without a deadline of its own before it closes the socket, and in a third it keeps each signature open until the case
+  confirms it, while the case advances the browser clock by 121 seconds past the 120-second deadline of the signature
+  (the API's clock stays where it is). Without Suite desktop it
   answers `https://suite.trezor.io` (the Suite Web popup and its hidden bootstrap frame) with a page that refuses the
   handshake of the bootstrap frame (`storage-access-denied`). `e2e-stack/specs/trezor-suite.spec.ts` uses it, and so
   does `e2e-stack/specs/hardware-wallet.spec.ts` (see "The hardware wallet full-stack cases replace Trezor Suite and
@@ -2555,7 +2573,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   Postgres, that a Trezor signs in on Bitcoin with an address chosen from the loaded address list and on an EVM chain
   (Arbitrum), that a closed Suite dialog returns to the wallet selection with no error, no `POST /v1/log/clientError`,
   no `POST /v1/auth` and no user row, that a retry behind a call Suite leaves open signs in on the same socket although
-  Suite confirms it only after 25 seconds, and that a refused Suite Web handshake is shown and reported. It does not prove
+  Suite confirms it only after 25 seconds, that a signature left open past its deadline shows the timeout text instead of
+  the signing hint, that a retry in the same screen signs in once while Suite's late answer to the timed-out call signs
+  nothing in, and that a
+  refused Suite Web handshake is shown and reported. It does not prove how long a real wait lasts, when the API expires a
+  request, and
   that real Trezor Suite (desktop or Suite Web) or a Trezor device answers with exactly these shapes and codes, the
   Suite permission prompt, device choice and passphrase in Suite, Chrome's local network access prompt, quitting
   Suite desktop during a request, a popup the browser blocks, or a successful call through the Suite Web popup.
@@ -2626,9 +2648,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   with the wallet's message, one report) and the one the wallet is still processing (the hint to confirm or close
   the pending request instead of the wallet's text, one report), and how the sell form renders a cancelled
   transaction (form kept, no
-  error, no report) and a failed one ("Transaction failed"). It does not prove that a real wallet rejects that
-  way, production auth, that the API returns real bootstrap data or that quote, or that the real client-error
-  endpoint receives the report.
+  error, no report) and a failed one ("Transaction failed"). For the timeouts of #2225 a MetaMask leaves the
+  network change or the signature open, and a Phantom leaves the signature open, for good; `GET /v1/auth/signMessage`
+  is answered with a synthetic message, and the case advances the browser clock by 121 seconds past the 120-second
+  deadline. A green run proves which text each of these timeouts shows. It does not prove that a real wallet rejects
+  that way or how long it keeps a request open, production auth, that the API returns real bootstrap data or that
+  quote, or that the real client-error endpoint receives the report.
 - **The partner wallet-selection visual spec answers the bootstrap and the client-error report itself.**
   `e2e/partner-wallet-selection.spec.ts` fulfils the bootstrap GETs `GET /v1/language` (German and
   English), `GET /v1/fiat` (CHF), `GET /v1/asset` (one ETH coin), `GET /v1/bankAccount` and

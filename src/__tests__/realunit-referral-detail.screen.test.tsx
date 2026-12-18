@@ -13,16 +13,19 @@ jest.mock('react-router-dom', () => ({
   useLocation: () => ({ pathname: mockPathname }),
 }));
 
-// The session role decides the manual prize (REALUNIT_PRIVILEGED_ROLES); Admin unless a case sets another one.
-let mockRole: string | undefined = 'Admin';
-jest.mock('@dfx.swiss/react', () => ({
-  UserRole: {
-    ADMIN: 'Admin',
-    COMPLIANCE: 'Compliance',
-    SUPPORT: 'Support',
-    REALUNIT: 'RealUnit',
-  },
-  useAuthContext: () => ({ session: mockRole ? { role: mockRole } : undefined }),
+// The API decides the manual prize (capability canGrantRealUnitManualPrize of GET /v2/user); granted unless a case
+// withholds it.
+let mockCanGrantManualPrize = true;
+jest.mock('src/hooks/realunit-access.hook', () => ({
+  useRealunitAccess: () => ({
+    state: 'ready',
+    capabilities: {
+      dashboard: { available: true },
+      quotes: { available: true },
+      canConfirmPayment: false,
+      canGrantManualPrize: mockCanGrantManualPrize,
+    },
+  }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -59,7 +62,6 @@ jest.mock('src/components/overlay/confirmation-overlay', () => ({
     </div>
   ),
 }));
-jest.mock('src/hooks/guard.hook', () => ({ useRealunitGuard: () => undefined }));
 jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
 }));
@@ -134,27 +136,23 @@ describe('RealunitReferralDetailScreen', () => {
     jest.clearAllMocks();
     mockId = '1';
     mockPathname = '/realunit/referral/1';
-    mockRole = 'Admin';
+    mockCanGrantManualPrize = true;
   });
 
-  // The API refuses POST realunit/referral/admin/relations/:id/manual-prize to every role but Admin and Compliance
-  // (SuperAdmin is Admin in this app), so only those see the action; the review actions stay with every dashboard role.
-  it.each(['Admin', 'Compliance'])(
-    'shows Award manual prize to %s for an approved, uncredited relation',
-    async (role) => {
-      mockRole = role;
-      mockId = '2';
-      mockGetRelation.mockResolvedValue(APPROVED);
-      render(<RealunitReferralDetailScreen />);
+  // Only a session the API grants POST realunit/referral/admin/relations/:id/manual-prize sees the action (DFX internal
+  // staff today); the review actions stay with every session that opens the dashboard.
+  it('shows Award manual prize with the capability for an approved, uncredited relation', async () => {
+    mockId = '2';
+    mockGetRelation.mockResolvedValue(APPROVED);
+    render(<RealunitReferralDetailScreen />);
 
-      await waitFor(() => expect(screen.getByText('Award manual prize')).toBeInTheDocument());
-    },
-  );
+    await waitFor(() => expect(screen.getByText('Award manual prize')).toBeInTheDocument());
+  });
 
-  it.each([['RealUnit'], ['Support'], [undefined]])(
-    'hides Award manual prize from the role %p for an approved, uncredited relation',
-    async (role) => {
-      mockRole = role;
+  it.each([['the RealUnit role'], ['Support'], ['a missing capability']])(
+    'hides Award manual prize from %s (no capability) for an approved, uncredited relation',
+    async () => {
+      mockCanGrantManualPrize = false;
       mockId = '2';
       mockGetRelation.mockResolvedValue(APPROVED);
       render(<RealunitReferralDetailScreen />);
@@ -165,8 +163,8 @@ describe('RealunitReferralDetailScreen', () => {
     },
   );
 
-  it('shows Approve and Reject to the RealUnit role and approves with its reason', async () => {
-    mockRole = 'RealUnit';
+  it('shows Approve and Reject without the manual-prize capability and approves with its reason', async () => {
+    mockCanGrantManualPrize = false;
     mockGetRelation.mockResolvedValue(PENDING);
     mockApprove.mockResolvedValue({ ...PENDING, reviewStatus: RealUnitManualReviewStatus.APPROVED });
     render(<RealunitReferralDetailScreen />);
@@ -178,7 +176,7 @@ describe('RealunitReferralDetailScreen', () => {
     fireEvent.click(screen.getByText('confirm:Approve'));
 
     await waitFor(() => expect(mockApprove).toHaveBeenCalledWith(1, 'checked'));
-    // Approved and uncredited now, but the manual prize stays hidden from the RealUnit role.
+    // Approved and uncredited now, but the manual prize stays hidden without the capability.
     await waitFor(() => expect(screen.queryByText('Approve')).not.toBeInTheDocument());
     expect(screen.queryByText('Award manual prize')).not.toBeInTheDocument();
   });
