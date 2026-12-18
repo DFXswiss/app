@@ -85,8 +85,23 @@ const IN_BLOCK_TEXT: Record<string, string> = {
   paid: 'Paid in block {{height}}',
 };
 
+// Refusals no retry can change: the switch is off, there is no regtest, the wallet was wiped, or wallet-api holds
+// another address than the keys of this tab. The test wallet stops: its keys are wiped once, nothing is read or sent.
+export const WAYSTONE_LIVE_STOPPING_CODES: ReadonlySet<WaystoneLiveErrorCode> = new Set<WaystoneLiveErrorCode>([
+  'waystone-feature-disabled',
+  'waystone-regtest-unavailable',
+  'waystone-live-disposed',
+  'waystone-live-address-mismatch',
+]);
+const STOPPING_CODES = WAYSTONE_LIVE_STOPPING_CODES;
+
+// A txid or block hash as an explorer path takes it: 64 hexadecimal characters, nothing else.
+const HASH = /^[0-9a-f]{64}$/i;
+
 type Notice =
-  { kind: 'status'; text: string } | { kind: 'error'; code: WaystoneLiveErrorCode; retryAfter?: number } | undefined;
+  | { kind: 'status'; text: string }
+  | { kind: 'error'; code: WaystoneLiveErrorCode; retryAfter?: number; source: 'read' | 'action' }
+  | undefined;
 
 interface LiveRow {
   id: string;
@@ -125,6 +140,10 @@ function Row({
   t: Translate;
 }): JSX.Element {
   const bad = row.status === 'rejected' || row.status === 'failed';
+  // Only a well-formed hash becomes part of a link; any other text is shown, never linked.
+  const txLink = explorer && row.txid && HASH.test(row.txid) ? `${explorer}tx/${row.txid}` : undefined;
+  const blockLink =
+    explorer && row.blockHash && HASH.test(row.blockHash) ? `${explorer}block/${row.blockHash}` : undefined;
   return (
     <li data-testid={testId} data-id={row.id} data-status={row.status} className="mt-2 rounded-[12px] bg-white p-3">
       <p
@@ -155,24 +174,24 @@ function Row({
           </span>
         </p>
       )}
-      {explorer && (row.txid || row.blockHash) && (
+      {(txLink || blockLink) && (
         <p className="mt-1 flex flex-wrap gap-x-4 text-sm">
-          {row.txid && (
+          {txLink && (
             <a
               data-testid={`${testId}-tx-link`}
               className="text-dfxBlue-800 underline"
-              href={`${explorer}tx/${row.txid}`}
+              href={txLink}
               target="_blank"
               rel="noopener noreferrer"
             >
               {t('Transaction in the explorer')}
             </a>
           )}
-          {row.blockHash && (
+          {blockLink && (
             <a
               data-testid={`${testId}-block-link`}
               className="text-dfxBlue-800 underline"
-              href={`${explorer}block/${row.blockHash}`}
+              href={blockLink}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -213,30 +232,59 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
   // The client changes with every render; the wallet is made from the one of its session.
   const api = useRef(walletApi);
   api.current = walletApi;
-  const polling = useRef(false);
+  // The wallet whose account read is under way, so no second read of the same wallet starts; another wallet (after a
+  // key type or session change) reads on its own.
+  const reading = useRef<WaystoneLiveSession | undefined>(undefined);
+  // The wallets whose keys were wiped already: dispose runs once per wallet.
+  const disposed = useRef(new WeakSet<WaystoneLiveSession>());
+  // Set by a refusal no retry can change: the wallet is wiped, nothing is read or sent any more.
+  const [stopped, setStopped] = useState(false);
+  // The field a refused input belongs to, for aria-invalid.
+  const [invalidField, setInvalidField] = useState<'destination' | 'amount'>();
   const token = open?.token;
   const apiAvailable = waystoneLiveApiAvailable(walletApi);
 
-  function showError(result: { code: WaystoneLiveErrorCode; retryAfter?: number }): void {
+  function disposeOnce(wallet: WaystoneLiveSession): void {
+    if (disposed.current.has(wallet)) return;
+    disposed.current.add(wallet);
+    wallet.dispose();
+  }
+
+  // `source` read: the notice of a read, which the next successful read clears; action: of a faucet request or a send,
+  // which stays until the next action.
+  function showError(
+    wallet: WaystoneLiveSession,
+    result: { code: WaystoneLiveErrorCode; retryAfter?: number },
+    source: 'read' | 'action',
+  ): void {
     if (result.code === 'waystone-node-unavailable') setNodeDown(true);
-    setNotice({ kind: 'error', code: result.code, retryAfter: result.retryAfter });
+    if (STOPPING_CODES.has(result.code)) {
+      setStopped(true);
+      disposeOnce(wallet);
+    }
+    setNotice({ kind: 'error', code: result.code, retryAfter: result.retryAfter, source });
   }
 
   async function refresh(wallet: WaystoneLiveSession): Promise<void> {
-    if (polling.current) return;
-    polling.current = true;
-    const result = await wallet.account();
-    polling.current = false;
+    if (reading.current === wallet) return;
+    reading.current = wallet;
+    let result: Awaited<ReturnType<WaystoneLiveSession['account']>>;
+    try {
+      result = await wallet.account();
+    } finally {
+      if (reading.current === wallet) reading.current = undefined;
+    }
     if (live.current !== wallet) return;
-    if (result.kind === 'error') return showError(result);
+    if (result.kind === 'error') return showError(wallet, result, 'read');
     setAccount(result.value);
     setNodeDown(result.value.node.status === 'unavailable');
+    setNotice((current) => (current?.kind === 'error' && current.source === 'read' ? undefined : current));
   }
 
   async function loadAddress(wallet: WaystoneLiveSession): Promise<void> {
     const result = await wallet.address();
     if (live.current !== wallet) return;
-    if (result.kind === 'error') return showError(result);
+    if (result.kind === 'error') return showError(wallet, result, 'read');
     setAddress(result.value);
   }
 
@@ -247,17 +295,18 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
     setUnavailable(!wallet);
     if (!wallet) return;
     live.current = wallet;
-    polling.current = false;
     setSession(wallet);
     setAddress(undefined);
     setAccount(undefined);
     setNodeDown(false);
     setNotice(undefined);
+    setStopped(false);
+    setInvalidField(undefined);
     void loadAddress(wallet);
     return () => {
       live.current = undefined;
       setSession(undefined);
-      wallet.dispose();
+      disposeOnce(wallet);
     };
   }, [token, keyType, apiAvailable]);
 
@@ -268,12 +317,13 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
+  // Not after a refusal that stopped the wallet: its keys are wiped, and nothing is read any more.
   useEffect(() => {
-    if (!session || !address || !visible) return;
+    if (!session || !address || !visible || stopped) return;
     void refresh(session);
     const timer = setInterval(() => void refresh(session), WAYSTONE_LIVE_POLL_MS);
     return () => clearInterval(timer);
-  }, [session, address, visible]);
+  }, [session, address, visible, stopped]);
 
   async function retry(wallet: WaystoneLiveSession): Promise<void> {
     setNotice(undefined);
@@ -287,24 +337,37 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
     const result = await wallet.faucet();
     setBusy(false);
     if (live.current !== wallet) return;
-    if (result.kind === 'error') return showError(result);
+    if (result.kind === 'error') return showError(wallet, result, 'action');
     setNotice({ kind: 'status', text: 'The faucet payment is queued.' });
     await refresh(wallet);
   }
 
+  function refuseInput(field: 'destination' | 'amount'): void {
+    setInvalidField(field);
+    setNotice({
+      kind: 'error',
+      code: field === 'destination' ? 'waystone-live-destination-invalid' : 'waystone-live-amount-invalid',
+      source: 'action',
+    });
+  }
+
   async function send(wallet: WaystoneLiveSession): Promise<void> {
     const target = destination.trim();
-    if (!DESTINATION.test(target)) return setNotice({ kind: 'error', code: 'waystone-live-destination-invalid' });
+    if (!DESTINATION.test(target)) return refuseInput('destination');
     const sats = Number(amount.trim());
-    if (!/^\d+$/.test(amount.trim()) || sats < WAYSTONE_LIVE_MIN_SATS) {
-      return setNotice({ kind: 'error', code: 'waystone-live-amount-invalid' });
-    }
+    if (!/^\d+$/.test(amount.trim()) || sats < WAYSTONE_LIVE_MIN_SATS) return refuseInput('amount');
     setBusy(true);
     setNotice(undefined);
+    setInvalidField(undefined);
     const result = await wallet.send({ destination: target, amountSats: sats });
     setBusy(false);
     if (live.current !== wallet) return;
-    if (result.kind === 'error') return showError(result);
+    if (result.kind === 'error') {
+      // The package refuses the same inputs the form checks; the field is marked alike.
+      if (result.code === 'waystone-live-destination-invalid') setInvalidField('destination');
+      if (result.code === 'waystone-live-amount-invalid') setInvalidField('amount');
+      return showError(wallet, result, 'action');
+    }
     setNotice({ kind: 'status', text: 'The payment is queued.' });
     setDestination('');
     setAmount('');
@@ -312,7 +375,7 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
   }
 
   const explorer = account?.explorerUrl && EXPLORER_URL.test(account.explorerUrl) ? account.explorerUrl : undefined;
-  const disabled = busy || !address;
+  const disabled = busy || !address || stopped;
 
   return (
     <section
@@ -338,7 +401,7 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
         </p>
       ) : !session ? null : (
         <>
-          <fieldset data-testid="waystone-live-key-type" className="mt-4" disabled={busy}>
+          <fieldset data-testid="waystone-live-key-type" className="mt-4" disabled={busy || stopped}>
             <legend className="text-sm font-semibold leading-[1.43]">{t('Key type of the test wallet')}</legend>
             {keyTypes.map((type) => (
               <label key={type} className="mt-2 flex min-h-11 items-center gap-3 text-base">
@@ -356,13 +419,15 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
           {nodeDown && (
             <div data-testid="waystone-live-node-unavailable" className={`${note} text-dfxRedBlue-400`}>
               <p>{t(WAYSTONE_LIVE_ERROR_TEXT['waystone-node-unavailable'])}</p>
-              <button
-                data-testid="waystone-live-retry"
-                className={`${secondary} mt-3`}
-                onClick={() => void retry(session)}
-              >
-                {t('Try again')}
-              </button>
+              {!stopped && (
+                <button
+                  data-testid="waystone-live-retry"
+                  className={`${secondary} mt-3`}
+                  onClick={() => void retry(session)}
+                >
+                  {t('Try again')}
+                </button>
+              )}
             </div>
           )}
           <dl>
@@ -391,6 +456,7 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
           </div>
           {notice?.kind === 'error' && notice.code !== 'waystone-node-unavailable' && (
             <p
+              id="waystone-live-error"
               role="alert"
               data-testid="waystone-live-error"
               className="mt-3 text-sm leading-[1.43] text-dfxRedBlue-400"
@@ -401,7 +467,7 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
                   {t('Please try again in {{seconds}} seconds.', { seconds: String(notice.retryAfter) })}
                 </span>
               )}
-              {!address && (
+              {!address && !stopped && (
                 <button
                   data-testid="waystone-live-retry"
                   className={`${secondary} mt-3 block`}
@@ -471,8 +537,13 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
               className={`${field} font-mono`}
               autoComplete="off"
               spellCheck={false}
+              aria-invalid={invalidField === 'destination'}
+              aria-describedby={invalidField === 'destination' ? 'waystone-live-error' : undefined}
               value={destination}
-              onChange={(event) => setDestination(event.target.value)}
+              onChange={(event) => {
+                setDestination(event.target.value);
+                setInvalidField((current) => (current === 'destination' ? undefined : current));
+              }}
             />
             <label htmlFor="waystone-live-amount" className={label}>
               {t('Amount in sats (at least 1000)')}
@@ -483,8 +554,13 @@ export default function PasskeyWaystoneLive({ open, walletApi, t }: PasskeyWayst
               className={field}
               inputMode="numeric"
               autoComplete="off"
+              aria-invalid={invalidField === 'amount'}
+              aria-describedby={invalidField === 'amount' ? 'waystone-live-error' : undefined}
               value={amount}
-              onChange={(event) => setAmount(event.target.value)}
+              onChange={(event) => {
+                setAmount(event.target.value);
+                setInvalidField((current) => (current === 'amount' ? undefined : current));
+              }}
             />
             <button
               data-testid="waystone-live-send"

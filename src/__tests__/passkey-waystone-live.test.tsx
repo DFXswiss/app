@@ -455,6 +455,132 @@ describe('PasskeyWaystoneLive', () => {
       expect(wallet.account).toHaveBeenCalledTimes(2);
     });
 
+    it('keeps the read of the new wallet single when the read of the old one ends after a key type change', async () => {
+      const oldAnswer = deferred<WaystoneLiveResult<WaystoneLiveAccount>>();
+      const newAnswer = deferred<WaystoneLiveResult<WaystoneLiveAccount>>();
+      mockOpenLive
+        .mockImplementationOnce(() => {
+          const session = liveSession();
+          session.account.mockReturnValue(oldAnswer.promise);
+          sessions.push(session);
+          return session;
+        })
+        .mockImplementationOnce(() => {
+          const session = liveSession();
+          session.account.mockReturnValueOnce(newAnswer.promise).mockResolvedValue(ok(account()));
+          sessions.push(session);
+          return session;
+        });
+      await renderLive();
+      fireEvent.click(screen.getByRole('radio', { name: 'Hybrid: secp256k1 and secp521r1' }));
+      await flush();
+      const second = current();
+      expect(second.account).toHaveBeenCalledTimes(1);
+
+      // The old read ends while the new one is still under way: the next tick starts no second read of the new wallet.
+      await act(async () => oldAnswer.resolve(ok(account({ balanceSats: 999 }))));
+      await tick();
+      expect(second.account).toHaveBeenCalledTimes(1);
+
+      await act(async () => newAnswer.resolve(ok(account({ balanceSats: 5 }))));
+      expect(screen.getByTestId('waystone-live-balance')).toHaveTextContent('5 sats');
+      await tick();
+      expect(second.account).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      'waystone-feature-disabled',
+      'waystone-regtest-unavailable',
+      'waystone-live-disposed',
+      'waystone-live-address-mismatch',
+    ] as const)(
+      'stops the test wallet for the read refusal %s: keys wiped once, no more reads, nothing to use',
+      async (code) => {
+        mockOpenLive.mockImplementation(() => {
+          const session = liveSession();
+          session.account.mockResolvedValue(refused(code));
+          sessions.push(session);
+          return session;
+        });
+        const view = await renderLive();
+        const wallet = current();
+
+        expect(wallet.dispose).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_LIVE_ERROR_TEXT[code]);
+        expect(screen.queryByTestId('waystone-live-retry')).not.toBeInTheDocument();
+        expect(screen.getByTestId('waystone-live-faucet')).toBeDisabled();
+        expect(screen.getByTestId('waystone-live-send')).toBeDisabled();
+        expect(screen.getByTestId('waystone-live-key-type')).toBeDisabled();
+        await tick();
+        await tick();
+        expect(wallet.account).toHaveBeenCalledTimes(1);
+        // The message stays; leaving the page wipes nothing twice.
+        expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_LIVE_ERROR_TEXT[code]);
+        view.unmount();
+        expect(wallet.dispose).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('stops for a refusal of the address registration without a way to try again', async () => {
+      mockOpenLive.mockImplementation(() => {
+        const session = liveSession();
+        session.address.mockResolvedValue(refused('waystone-live-address-mismatch'));
+        sessions.push(session);
+        return session;
+      });
+      await renderLive();
+
+      expect(current().dispose).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_LIVE_ERROR_TEXT['waystone-live-address-mismatch']);
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    });
+
+    it('offers no retry while the node is down and the wallet is stopped', async () => {
+      mockOpenLive.mockImplementation(() => {
+        const session = liveSession();
+        session.account
+          .mockResolvedValueOnce(ok(account({ node: { status: 'unavailable', height: null } })))
+          .mockResolvedValue(refused('waystone-live-disposed'));
+        sessions.push(session);
+        return session;
+      });
+      await renderLive();
+      expect(screen.getByTestId('waystone-live-retry')).toBeInTheDocument();
+
+      await tick();
+      expect(screen.getByTestId('waystone-live-node-unavailable')).toBeInTheDocument();
+      expect(screen.queryByTestId('waystone-live-retry')).not.toBeInTheDocument();
+    });
+
+    it('clears the message of a failed read with the next successful read', async () => {
+      mockOpenLive.mockImplementation(() => {
+        const session = liveSession();
+        session.account.mockResolvedValueOnce(refused('waystone-request-failed')).mockResolvedValue(ok(account()));
+        sessions.push(session);
+        return session;
+      });
+      await renderLive();
+      expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_LIVE_ERROR_TEXT['waystone-request-failed']);
+
+      await tick();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('keeps the message of a send and of a faucet request across the next reads', async () => {
+      await renderLive();
+      current().faucet.mockResolvedValue(refused('waystone-faucet-limited', 30));
+      fireEvent.click(screen.getByTestId('waystone-live-faucet'));
+      await flush();
+      await tick();
+      expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_LIVE_ERROR_TEXT['waystone-faucet-limited']);
+
+      current().faucet.mockResolvedValue(ok({ requestId: 'f3', status: 'queued' }));
+      fireEvent.click(screen.getByTestId('waystone-live-faucet'));
+      await flush();
+      await tick();
+      expect(within(section()).getByText('The faucet payment is queued.')).toBeInTheDocument();
+    });
+
     it('drops an answer that comes after another key type was chosen', async () => {
       const answer = deferred<WaystoneLiveResult<WaystoneLiveAccount>>();
       mockOpenLive.mockImplementationOnce(() => {
@@ -532,13 +658,13 @@ describe('PasskeyWaystoneLive', () => {
   it('shows why the address could not be registered, with a way to try again', async () => {
     mockOpenLive.mockImplementation(() => {
       const session = liveSession();
-      session.address.mockResolvedValueOnce(refused('waystone-live-address-mismatch')).mockResolvedValue(ok(ADDRESS));
+      session.address.mockResolvedValueOnce(refused('waystone-request-failed')).mockResolvedValue(ok(ADDRESS));
       sessions.push(session);
       return session;
     });
     await renderLive();
 
-    expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_LIVE_ERROR_TEXT['waystone-live-address-mismatch']);
+    expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_LIVE_ERROR_TEXT['waystone-request-failed']);
     fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }));
     await flush();
 
@@ -693,6 +819,117 @@ describe('PasskeyWaystoneLive', () => {
       expect(wallet.account).toHaveBeenCalledTimes(1);
       // The new session's wallet is not blocked by the request of the old one.
       expect(screen.getByTestId('waystone-live-faucet')).toBeEnabled();
+    });
+  });
+
+  it('links only a txid and a block hash of 64 hexadecimal characters, and shows any other text unlinked', async () => {
+    mockOpenLive.mockImplementation(() => {
+      const session = liveSession();
+      session.account.mockResolvedValue(
+        ok(
+          account({
+            payments: [
+              {
+                id: 'p1',
+                txid: '../../evil',
+                status: 'confirmed',
+                blockHash: 'dd'.repeat(31),
+                height: 9,
+                reason: null,
+                createdAt: '',
+              },
+              {
+                id: 'p2',
+                txid: 'AB'.repeat(32),
+                status: 'confirmed',
+                blockHash: '?x=1',
+                height: 9,
+                reason: null,
+                createdAt: '',
+              },
+            ],
+          }),
+        ),
+      );
+      sessions.push(session);
+      return session;
+    });
+    await renderLive();
+
+    const [bad, upper] = screen.getAllByTestId('waystone-live-payment');
+    expect(within(bad).getByTestId('waystone-live-payment-txid')).toHaveTextContent('../../evil');
+    expect(within(bad).getByTestId('waystone-live-payment-block-hash')).toHaveTextContent('dd'.repeat(31));
+    expect(within(bad).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(upper).getByTestId('waystone-live-payment-tx-link')).toHaveAttribute(
+      'href',
+      `${EXPLORER}tx/${'AB'.repeat(32)}`,
+    );
+    expect(within(upper).queryByTestId('waystone-live-payment-block-link')).not.toBeInTheDocument();
+  });
+
+  describe('the fields of a refused input', () => {
+    function fill(destination: string, amount: string): void {
+      fireEvent.change(screen.getByTestId('waystone-live-destination'), { target: { value: destination } });
+      fireEvent.change(screen.getByTestId('waystone-live-amount'), { target: { value: amount } });
+    }
+
+    it.each([
+      ['destination', 'bcrt1q', '2500'],
+      ['amount', DESTINATION, '5'],
+    ] as const)(
+      'marks the %s invalid, describes it by the message and unmarks it on the next input',
+      async (field, destination, amount) => {
+        await renderLive();
+        fill(destination, amount);
+        fireEvent.click(screen.getByTestId('waystone-live-send'));
+        await flush();
+
+        const input = screen.getByTestId(`waystone-live-${field}`);
+        const other = screen.getByTestId(`waystone-live-${field === 'destination' ? 'amount' : 'destination'}`);
+        expect(input).toHaveAttribute('aria-invalid', 'true');
+        expect(input).toHaveAttribute('aria-describedby', 'waystone-live-error');
+        expect(screen.getByRole('alert')).toHaveAttribute('id', 'waystone-live-error');
+        expect(other).toHaveAttribute('aria-invalid', 'false');
+        expect(other).not.toHaveAttribute('aria-describedby');
+
+        // Typing into the other field keeps the mark; typing into this one removes it.
+        fireEvent.change(other, { target: { value: `${(other as HTMLInputElement).value} ` } });
+        expect(input).toHaveAttribute('aria-invalid', 'true');
+        fireEvent.change(input, { target: { value: `${(input as HTMLInputElement).value}0` } });
+        expect(input).toHaveAttribute('aria-invalid', 'false');
+        expect(input).not.toHaveAttribute('aria-describedby');
+      },
+    );
+
+    it.each([
+      ['waystone-live-destination-invalid', 'destination'],
+      ['waystone-live-amount-invalid', 'amount'],
+    ] as const)('marks the field the package refused with %s', async (code, field) => {
+      await renderLive();
+      current().send.mockResolvedValue(refused(code));
+      fill(DESTINATION, '2500');
+      fireEvent.click(screen.getByTestId('waystone-live-send'));
+      await flush();
+
+      expect(screen.getByTestId(`waystone-live-${field}`)).toHaveAttribute('aria-invalid', 'true');
+      // A later send that goes through clears every mark.
+      current().send.mockResolvedValue(ok({ paymentId: 'p9', txid: '99'.repeat(32), status: 'queued' }));
+      fireEvent.click(screen.getByTestId('waystone-live-send'));
+      await flush();
+      expect(screen.getByTestId(`waystone-live-${field}`)).toHaveAttribute('aria-invalid', 'false');
+    });
+
+    it('stops the test wallet for a stopping refusal of a send', async () => {
+      await renderLive();
+      const wallet = current();
+      wallet.send.mockResolvedValue(refused('waystone-live-disposed'));
+      fill(DESTINATION, '2500');
+      fireEvent.click(screen.getByTestId('waystone-live-send'));
+      await flush();
+
+      expect(wallet.dispose).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('waystone-live-send')).toBeDisabled();
+      expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_LIVE_ERROR_TEXT['waystone-live-disposed']);
     });
   });
 

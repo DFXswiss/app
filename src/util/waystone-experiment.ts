@@ -476,9 +476,9 @@ export function waystoneAvailable(): boolean {
 }
 
 /**
- * The loader of /wallet/waystone: the route exists only while this app version can offer the experiment or the demo and
- * wallet-api's config names its switch as on. Otherwise, and when the config cannot be loaded, it answers 404 like an
- * unknown path; without either in this version it does not even load the config.
+ * The loader of /wallet/waystone: the route exists only while this app version can offer the experiment, the demo or the
+ * live wallet and wallet-api's config names its switch as on. Otherwise, and when the config cannot be loaded, it answers
+ * 404 like an unknown path; without any of the three in this version it does not even load the config.
  */
 export async function waystoneRoute(): Promise<null> {
   if (waystoneAvailable()) {

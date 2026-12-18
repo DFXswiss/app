@@ -818,7 +818,11 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
   which `@dfx.swiss/wallet` runs after the customer confirmed the final review and before it signs: a send from the desk
   or from an imported wallet, a sale to DFX and the replacement that cancels a payment. These are all the transactions
   the passkey wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
-  and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. A new screen that signs value
+  and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. Named exception: the
+  experimental Waystone regtest live wallet of `/wallet/waystone` (wallet-api's switch `waystoneRegtest`,
+  `WaystoneLiveWallet` of `@dfx.swiss/wallet`) signs only with disposable regtest keys the package makes and keeps in
+  the tab's memory, never with a key of the wallet; it moves no value (regtest coins of wallet-api's faucet) and never
+  runs in production. It therefore has no `BitcoinSend` and no `confirmTransactionWithPasskey`. A new screen that signs value
   signs through a `BitcoinSend` of `wallet-client.ts`, or, on another rail, calls `confirmTransactionWithPasskey` before
   it signs and sends the confirmation to a wallet-api route that checks it. An e-mail account has no passkey: its
   sends carry the password gate instead (`emailTransactionGate`, see

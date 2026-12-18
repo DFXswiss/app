@@ -62,7 +62,8 @@ const icons = {
 };
 
 // The Waystone experiment (wallet-api's switch waystoneRegtest, util/waystone-experiment.ts): its group shows only while
-// the switch reads on, and the switch is read only where this app version can offer the experiment or its offline demo.
+// the switch reads on, and the switch is read only where this app version can offer the experiment, its offline demo or
+// the live wallet.
 function WaystoneGroup({ children }: { children: ReactNode }): JSX.Element | null {
   return useWalletFeature(WAYSTONE_FEATURE) ? <>{children}</> : null;
 }

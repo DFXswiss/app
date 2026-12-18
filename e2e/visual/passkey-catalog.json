@@ -3058,7 +3058,7 @@
       "id": "waystone-switched-off",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
       "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
-      "description": "/wallet/waystone after wallet-api switched the experiment off while the page was open"
+      "description": "/wallet/waystone rendered while the loaded config reads the switch waystoneRegtest off: only the switched-off sentence"
     },
     {
       "id": "waystone-demo-idle",
@@ -3179,6 +3179,18 @@
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
       "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
       "description": "/wallet/waystone live section while the regtest node cannot be reached, with Try again"
+    },
+    {
+      "id": "waystone-live-stopped",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section stopped by a refusal no retry changes (switch off, no regtest, wallet closed, address mismatch): keys wiped, faucet, send and key type disabled, the message kept"
+    },
+    {
+      "id": "waystone-live-send-invalid-field",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section with a refused destination or amount: the field marked invalid and described by the message"
     },
     {
       "id": "waystone-live-address-error",
