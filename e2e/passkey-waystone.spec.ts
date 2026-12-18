@@ -342,7 +342,14 @@ test.describe('Waystone live regtest wallet', () => {
     await page.getByTestId('waystone-live-faucet').click();
     await expect(page.getByTestId('waystone-live-error')).toBeVisible();
     await expect(page.getByTestId('waystone-live-send')).toBeDisabled();
-    await expect(page.getByTestId('waystone-live-key-type')).toBeDisabled();
+    // The key types are a fieldset, which Playwright does not judge itself: the fieldset is disabled, and so is each of
+    // its radio buttons.
+    const keyTypes = page.getByTestId('waystone-live-key-type');
+    await expect(keyTypes).toHaveAttribute('disabled', '');
+    await expect(keyTypes.getByRole('radio')).toHaveCount(2);
+    for (const radio of await keyTypes.getByRole('radio').all()) {
+      await expect(radio).toBeDisabled();
+    }
     await liveShot(page, 'waystone-live-stopped.png');
   });
 
