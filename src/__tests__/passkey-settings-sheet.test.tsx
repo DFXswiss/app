@@ -38,6 +38,8 @@ beforeEach(() => {
   FeatureFlags.walletSettingsGroups = true;
   FeatureFlags.walletSeedImport = true;
   FeatureFlags.hardwareWallets = true;
+  // The Open source group has its own block below, which switches it on.
+  FeatureFlags.walletSourceLinks = false;
   mockNavigate.mockClear();
 });
 afterAll(() => {
@@ -344,6 +346,48 @@ describe('PasskeySettingsSheet', () => {
       expect(screen.getByRole('button', { name: /Open your wallet outside DFX/ })).toBeVisible();
       expect(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeVisible();
       expect(screen.getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'false');
+    });
+  });
+
+  describe('Open source (switch walletSourceLinks)', () => {
+    beforeEach(() => {
+      FeatureFlags.walletSourceLinks = true;
+    });
+
+    it.each([true, false])(
+      'links both repositories after Support and before Security (walletSettingsGroups %s)',
+      (grouped) => {
+        FeatureFlags.walletSettingsGroups = grouped;
+        renderSheet({ busy: true, onPassword: jest.fn() });
+        const heading = screen.getByRole('heading', { name: 'Open source' });
+        const app = screen.getByRole('link', { name: /Source code of the wallet app/ });
+        const api = screen.getByRole('link', { name: /Source code of the wallet API/ });
+        expect(app).toHaveTextContent('github.com/DFXswiss/app, opens in a new tab');
+        expect(api).toHaveTextContent('github.com/DFXswiss/wallet-api, opens in a new tab');
+        expect(app).toHaveAttribute('href', 'https://github.com/DFXswiss/app');
+        expect(api).toHaveAttribute('href', 'https://github.com/DFXswiss/wallet-api');
+        for (const link of [app, api]) {
+          // Visible at once, also while the wallet is busy: another site in a new tab.
+          expect(link).toBeVisible();
+          expect(link).toHaveAttribute('target', '_blank');
+          expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+        }
+        const headings = screen.getAllByRole('heading', { level: 3 }).map((item) => item.textContent);
+        const open = headings.indexOf('Open source');
+        expect(headings[open - 1]).toBe(grouped ? 'Support' : 'Display');
+        expect(headings[open + 1]).toBe('Security');
+        expect(follows(heading, app)).toBe(true);
+        expect(follows(app, api)).toBe(true);
+        fireEvent.click(app);
+        expect(mockNavigate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('shows no Open source group with the switch off', () => {
+      FeatureFlags.walletSourceLinks = false;
+      renderSheet();
+      expect(screen.queryByRole('heading', { name: 'Open source' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Source code/ })).not.toBeInTheDocument();
     });
   });
 
