@@ -648,6 +648,31 @@ test.describe('Cancel in the wallet', () => {
     });
   });
 
+  // #2225: a signature request this page stopped waiting for (Cancel) is still open in the wallet; choosing the wallet
+  // again names it before a second one is sent.
+  test('a signature request left open by Cancel is named before a new one is sent', async ({ page }) => {
+    await installRoutes(page, []);
+    await injectWalletLeavingOpen(page, 'personal_sign', '0x1');
+
+    await openMetaMask(page);
+    await expect(page.getByText('Please sign the message in MetaMask.')).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.locator('[data-dfx-tile="metamask"]').click({ timeout: 15_000 });
+    await restPointer(page);
+
+    await expect(page.getByText('Signature request still open')).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.getByText(
+        'A signature request sent to MetaMask earlier was not answered yet. It may still be open there. Close it in MetaMask, then continue here.',
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+    await expect(page).toHaveScreenshot('wallet-cancel-11-signature-still-open.png', {
+      fullPage: true,
+    });
+  });
+
   test('a cancelled transaction on the sell form keeps the form without an error', async ({ page }) => {
     const reports: string[] = [];
     await installSellRoutes(page, reports);

@@ -101,7 +101,14 @@ jest.mock('../hooks/web3.hook', () => ({
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
-import ConnectInjected, { WALLET_HINT_DELAY, errorText } from '../components/home/wallet/connect-injected';
+import ConnectInjected, {
+  OPEN_SIGNATURE_TEXT,
+  WALLET_HINT_DELAY,
+  errorText,
+} from '../components/home/wallet/connect-injected';
+import de from '../translations/languages/de.json';
+import fr from '../translations/languages/fr.json';
+import itLang from '../translations/languages/it.json';
 import { FeatureFlags } from '../config/feature-flags';
 import { WalletType } from '../contexts/wallet.context';
 import type { LoginSteps } from '../contexts/wallet.context';
@@ -263,6 +270,8 @@ beforeEach(() => {
   mockCall.mockResolvedValue(undefined);
   loginRunsSteps();
   delete win.ethereum;
+  // every test is a fresh tab: no signature request of another test is still open
+  sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -964,11 +973,27 @@ describe('a signature request of the page before a reload', () => {
   const STALE_TEXT =
     'Before the page was reloaded, a signature request was sent to Rabby Wallet. It may still be open there. Close it in Rabby Wallet, then continue here.';
 
-  function earlierRequest(wallet = 'io.rabby', at = Date.now() - 5_000): void {
-    sessionStorage.setItem(NOTE, JSON.stringify({ [wallet]: { load: 'an-earlier-page-load', at } }));
+  const FAMILIES: Record<string, string> = {
+    'io.rabby': 'rabby',
+    rabby: 'rabby',
+    'io.metamask': 'metamask',
+    metamask: 'metamask',
+  };
+  const RELOAD_TEXT = (wallet: string) =>
+    `Before the page was reloaded, a signature request was sent to ${wallet}. It may still be open there. Close it in ${wallet}, then continue here.`;
+  const THIS_LOAD_TEXT = (wallet: string) =>
+    `A signature request sent to ${wallet} earlier was not answered yet. It may still be open there. Close it in ${wallet}, then continue here.`;
+
+  // notes a request of an earlier page load for each wallet, as the page before the reload left them; each call is a
+  // page load of its own, so a note decided on in one test is never the note of another one
+  let earlierLoads = 0;
+  function earlierRequest(wallet = 'io.rabby', at = Date.now() - 5_000, ...more: string[]): void {
+    const load = `an-earlier-page-load-${++earlierLoads}`;
+    const all = Object.fromEntries([wallet, ...more].map((w) => [w, { load, at, family: FAMILIES[w] }]));
+    sessionStorage.setItem(NOTE, JSON.stringify(all));
   }
 
-  function notes(): Record<string, { load: string; at: number }> {
+  function notes(): Record<string, { load: string; at: number; family: string }> {
     return JSON.parse(sessionStorage.getItem(NOTE) ?? '{}');
   }
 
@@ -1104,7 +1129,9 @@ describe('a signature request of the page before a reload', () => {
 
     renderScreen();
     await screen.findByText('Please sign the message in Rabby Wallet.');
-    expect(notes()).toEqual({ 'io.rabby': { load: expect.stringMatching(/^[0-9a-f]{16}$/), at: expect.any(Number) } });
+    expect(notes()).toEqual({
+      'io.rabby': { load: expect.stringMatching(/^[0-9a-f]{16}$/), at: expect.any(Number), family: 'rabby' },
+    });
     expect(sessionStorage.getItem(NOTE)).not.toMatch(/0x|sign this/i);
 
     signature.reject({ code: 4001, message: 'User rejected the request.' });
@@ -1139,6 +1166,163 @@ describe('a signature request of the page before a reload', () => {
     await advance(0);
     expect(mockOnLogin).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(STALE_TEXT)).not.toBeInTheDocument();
+  });
+
+  function twoWallets() {
+    const metaMask = simulatedWallet();
+    const rabby = simulatedWallet();
+    announce(
+      { uuid: 'mm', name: 'MetaMask', rdns: 'io.metamask', provider: metaMask },
+      { uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: rabby },
+    );
+    return { metaMask, rabby };
+  }
+
+  const signs = (wallet: Wallet) => wallet.methods().filter((m) => m === 'personal_sign').length;
+
+  it('decides per wallet: Continue for one wallet never skips the request still open in another one', async () => {
+    earlierRequest('io.rabby', Date.now() - 5_000, 'io.metamask');
+    const { metaMask, rabby } = twoWallets();
+    // the sign-in with Rabby fails after its signature, so the visitor changes the wallet
+    loginRunsSteps(() => Promise.reject({ statusCode: 500, message: 'Server error' }));
+
+    renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: /Rabby Wallet/ }));
+    await screen.findByText(RELOAD_TEXT('Rabby Wallet'));
+    fireEvent.click(screen.getByText('Continue'));
+    await screen.findByText('Server error');
+    expect(signs(rabby)).toBe(1);
+    expect(Object.keys(notes())).toEqual(['io.metamask']);
+
+    loginRunsSteps();
+    fireEvent.click(screen.getByText('Change wallet'));
+    fireEvent.click(await screen.findByRole('button', { name: /MetaMask/ }));
+
+    // MetaMask's own request of the earlier page is still named, and nothing is sent to it yet
+    expect(await screen.findByText(RELOAD_TEXT('MetaMask'))).toBeInTheDocument();
+    expect(signs(metaMask)).toBe(0);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText('Continue'));
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(signs(metaMask)).toBe(1);
+    expect(signs(rabby)).toBe(1);
+    expect(sessionStorage.getItem(NOTE)).toBeNull();
+    expect(metrics().map((m) => [m.outcome, m.walletFamily])).toEqual([
+      [K.PENDING, 'rabby'],
+      [K.API, 'rabby'],
+      [K.PENDING, 'metamask'],
+      ['success', 'metamask'],
+    ]);
+  });
+
+  it('goes on after Continue with exactly the wallet it named, never the pinned or another one', async () => {
+    earlierRequest('io.rabby', Date.now() - 5_000, 'io.metamask');
+    const { metaMask, rabby } = twoWallets();
+
+    renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: /Rabby Wallet/ }));
+    await screen.findByText(RELOAD_TEXT('Rabby Wallet'));
+    // another wallet is pinned meanwhile (another screen of the page): the decision still holds for Rabby alone
+    act(() =>
+      pinInjectedWallet({
+        key: 'mm',
+        name: 'MetaMask',
+        rdns: 'io.metamask',
+        family: WalletFamily.METAMASK,
+        source: WalletSource.EIP6963,
+        provider: metaMask as never,
+      }),
+    );
+    fireEvent.click(screen.getByText('Continue'));
+
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(metaMask.request).not.toHaveBeenCalled();
+    expect(signs(rabby)).toBe(1);
+    expect(pinnedInjectedWallet()?.provider).toBe(rabby);
+    // MetaMask's note stays for its own decision
+    expect(Object.keys(notes())).toEqual(['io.metamask']);
+  });
+
+  it('names the request when the reload finds the wallet the legacy way instead of by its announcement', async () => {
+    earlierRequest('io.rabby');
+    const rabby = simulatedWallet('0x1', { isRabby: true });
+    win.ethereum = rabby;
+
+    renderScreen();
+
+    expect(await screen.findByText(RELOAD_TEXT('Rabby'))).toBeInTheDocument();
+    expect(signs(rabby)).toBe(0);
+    fireEvent.click(screen.getByText('Continue'));
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(signs(rabby)).toBe(1);
+    expect(sessionStorage.getItem(NOTE)).toBeNull();
+  });
+
+  it('names the request when the reload finds the wallet by its announcement instead of the legacy way', async () => {
+    earlierRequest('rabby');
+    const rabby = simulatedWallet('0x1', { isRabby: true });
+    announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: rabby });
+
+    renderScreen();
+
+    expect(await screen.findByText(RELOAD_TEXT('Rabby Wallet'))).toBeInTheDocument();
+    expect(signs(rabby)).toBe(0);
+  });
+
+  it('names a request of this page that is still open after Cancel, before a second one goes to the wallet', async () => {
+    const rabby = simulatedWallet();
+    rabby.answer('personal_sign', () => new Promise(() => undefined));
+    announce({ uuid: 'rb', name: 'Rabby Wallet', rdns: 'io.rabby', provider: rabby });
+
+    const first = renderScreen();
+    await screen.findByText('Please sign the message in Rabby Wallet.');
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    renderScreen();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Signature request still open');
+    expect(screen.getByText(THIS_LOAD_TEXT('Rabby Wallet'))).toBeInTheDocument();
+    expect(signs(rabby)).toBe(1);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+
+    rabby.answer('personal_sign', () => '0xsignature');
+    fireEvent.click(screen.getByText('Continue'));
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(signs(rabby)).toBe(2);
+  });
+
+  it('names a request of this page still open after a change of wallet back to the same wallet', async () => {
+    const { metaMask, rabby } = twoWallets();
+    rabby.answer('personal_sign', () => new Promise(() => undefined));
+
+    renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: /Rabby Wallet/ }));
+    await screen.findByText('Please sign the message in Rabby Wallet.');
+    fireEvent.click(screen.getByText('Change wallet'));
+    fireEvent.click(await screen.findByRole('button', { name: /Rabby Wallet/ }));
+
+    expect(await screen.findByText(THIS_LOAD_TEXT('Rabby Wallet'))).toBeInTheDocument();
+    expect(signs(rabby)).toBe(1);
+
+    // the other wallet holds nothing and signs at once
+    fireEvent.click(screen.getByText('Change wallet'));
+    fireEvent.click(await screen.findByRole('button', { name: /MetaMask/ }));
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(signs(metaMask)).toBe(1);
+    expect(signs(rabby)).toBe(1);
+    expect(Object.keys(notes())).toEqual(['io.rabby']);
+  });
+
+  it('has its texts in every catalog', () => {
+    for (const catalog of [de, fr, itLang]) {
+      const home = (catalog as Record<string, Record<string, string>>)['screens/home'];
+      for (const text of [...Object.values(OPEN_SIGNATURE_TEXT), 'Signature request still open']) {
+        expect(home[text]).toBeTruthy();
+        expect(home[text].match(/{{\w+}}/g)?.sort()).toEqual(text.match(/{{\w+}}/g)?.sort());
+      }
+    }
   });
 });
 

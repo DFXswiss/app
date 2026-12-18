@@ -1543,6 +1543,7 @@
     "DFX cannot be reached right now. Please try again in a moment.": "DFX ist gerade nicht erreichbar. Bitte versuche es in einem Moment erneut.",
     "Signature request still open": "Signaturanfrage noch offen",
     "Before the page was reloaded, a signature request was sent to {{wallet}}. It may still be open there. Close it in {{wallet}}, then continue here.": "Vor dem Neuladen der Seite wurde eine Signaturanfrage an {{wallet}} gesendet. Sie ist dort möglicherweise noch offen. Schliesse sie in {{wallet}} und fahre dann hier fort.",
+    "A signature request sent to {{wallet}} earlier was not answered yet. It may still be open there. Close it in {{wallet}}, then continue here.": "Eine frühere Signaturanfrage an {{wallet}} wurde noch nicht beantwortet. Sie ist dort möglicherweise noch offen. Schliesse sie in {{wallet}} und fahre dann hier fort.",
     "The sign-in request has expired. Please try again.": "Die Anmeldeanfrage ist abgelaufen. Bitte versuche es erneut.",
     "The account in {{wallet}} changed during the sign-in. Please try again with the account you want to use.": "Das Konto in {{wallet}} hat sich während der Anmeldung geändert. Bitte versuche es mit dem gewünschten Konto erneut.",
     "The network in {{wallet}} is not {{network}}. Please try again.": "Das Netzwerk in {{wallet}} ist nicht {{network}}. Bitte versuche es erneut.",

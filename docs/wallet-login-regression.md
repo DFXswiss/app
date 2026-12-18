@@ -60,6 +60,13 @@ counted the running attempt as cancelled; the screen mounted again, found the se
 attempt as the success. F2 cannot be fixed inside the wallet (a signature request of a page that was reloaded is not
 visible to the new page, and a wallet queues a second one next to it); the reloaded page therefore asks first.
 
+The F2 fix decides per wallet: Continue forgets only the notes of the wallet it names and goes on with exactly that
+wallet, so another wallet's open request is still named after a change of wallet. A note matches its wallet also when
+the reload finds it the other way (by its EIP-6963 rdns before, the legacy way after, or the reverse) within the same
+known wallet family; two rdns and wallets of no known family stay apart. The same notice, with its own text, names a
+request of this page load that the screen stopped waiting for (Cancel, Change wallet, a closed screen). Try again after
+a signature timeout counts as the visitor's word that the request was confirmed or rejected, as that timeout text asks.
+
 ## Controls
 
 Each control passes on develop. A failing control is a regression of the login or a fault of the harness, never a
@@ -70,6 +77,10 @@ known finding:
   two; no wallet is asked before the choice, and only the chosen one afterwards;
 - signature after reload: the answer to the request of the earlier page load signs nothing in, and a new login names
   the earlier request and signs in once after Continue; Back on that notice sends nothing, and the notice comes again;
+  with requests of the earlier page load open in two wallets, Continue for one sends nothing to the other, and after a
+  change of wallet the other one's request is still named;
+- signature this page stopped waiting for: after Cancel during the signature, choosing the wallet again names the open
+  request and sends nothing until Continue, then signs in once;
 - account request still open (`-32002`): the second connect shows the pending-request hint, the wallet holds one
   request, Try again signs in;
 - metrics: a rejected signature is one `rejected` record at `signing`; Cancel during the signature is one `cancelled`
