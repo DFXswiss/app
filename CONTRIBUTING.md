@@ -1808,18 +1808,18 @@ allowlist names them). It goes away once `WalletApi` offers the stream.
 
 The Waystone regtest experiment (wallet-api's switch `waystoneRegtest`, DFXswiss/wallet-api#210 and
 DFXswiss/packages#376) is no exception: it talks to wallet-api only, and its experimental offline signing demo
-(`runWaystoneOfflineDemo`, synthetic keys and assumed values, no Waystone) makes no request at all. Its class
-`WaystoneRegtestExperiment` and the demo of `@dfx.swiss/wallet` and the calls `waystoneRegtestPrepare` and
-`waystoneRegtestVerify` are not in the versions this app pins yet, so the one adapter `src/util/waystone-experiment.ts`
-reads them by name at run time and answers "not available in this app version" while one is missing. The wallet files
-may import only the names of the adapter that the test's allowlist names; the adapter loads nothing but the wallet
-package, the page's environment, wallet-api's switches and the name of the build's environment, uses no network global,
-and hands the experiment only the two wallet-api calls of the session (the same test checks it). It goes away once the
-pins name a beta with DFXswiss/packages#376: the screen then imports the class, the demo and the calls by name. The app
-takes all of it from `@dfx.swiss/wallet` only: the P2MR logic lives in `@dfx.swiss/waystone`, which the wallet package
-depends on; the app never imports that package and does not list it in its `package.json`. The live regtest wallet of
-the same page (`WaystoneLiveWallet`, keys made by the package and kept in the tab's memory until the page is left) is read
-the same way and reaches wallet-api only through its five calls `waystoneLiveAddress`, `waystoneLiveFaucet`,
+(`runWaystoneOfflineDemo`, synthetic keys and assumed values, no Waystone) makes no request at all. The pins
+(`@dfx.swiss/wallet` 1.2.0-beta.1, `@dfx.swiss/core` 1.2.0-beta.2, `@dfx.swiss/react` 1.14.0-beta.3) contain
+DFXswiss/packages#376, so the one module `src/util/waystone-experiment.ts` imports the class `WaystoneRegtestExperiment`,
+the demo and their types from `@dfx.swiss/wallet` by name. It keeps the page out of production (build and page) and
+answers "not available in this app version" only where the session's client lacks the calls `waystoneRegtestPrepare`
+and `waystoneRegtestVerify`. The wallet files may import only the names of that module that the test's allowlist names;
+the module loads nothing but the wallet package, the page's environment, wallet-api's switches and the name of the
+build's environment, uses no network global, and hands the experiment only the two wallet-api calls of the session (the
+same test checks it). The app takes all of it from `@dfx.swiss/wallet` only: the P2MR logic lives in
+`@dfx.swiss/waystone`, which the wallet package depends on; the app never imports that package and does not list it in
+its `package.json`. The live regtest wallet of the same page (`WaystoneLiveWallet`, keys made by the package and kept in
+the tab's memory until the page is left) is imported the same way and reaches wallet-api only through its five calls `waystoneLiveAddress`, `waystoneLiveFaucet`,
 `waystoneLiveAccount`, `waystoneLivePrepare` and `waystoneLiveSubmit`; wallet-api hands its payments to its regtest
 node. The page links a block explorer only where wallet-api names one on `http://127.0.0.1:<port>/`.
 

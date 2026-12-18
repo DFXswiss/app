@@ -178,10 +178,10 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // ReadableStream, because EventSource cannot send the session token in a header. It takes no URL, reaches only that
   // route and hands the wallet only event names and data; until WalletApi of @dfx.swiss/core offers the stream.
   'util/wallet-event-stream': new Set(['openWalletEventStream', 'WalletStreamRefused']),
-  // The adapter of the Waystone regtest experiment (wallet-api switch waystoneRegtest): it reads the experiment class and
-  // the offline demo of @dfx.swiss/wallet by name at run time, because the pinned version lacks them, and hands the
-  // experiment only the two wallet-api calls of the session the screen passes; the demo makes no request. It calls no
-  // service itself (checked below); it goes away with the pin bump.
+  // The module of the Waystone regtest experiment (wallet-api switch waystoneRegtest): it imports the experiment class,
+  // the offline demo and the live wallet of @dfx.swiss/wallet by name, keeps them out of production and hands the
+  // experiment only the two wallet-api calls of the session the screen passes, the live wallet only its five; the demo
+  // makes no request. It calls no service itself (checked below).
   'util/waystone-experiment': new Set([
     'WAYSTONE_FEATURE',
     'waystoneDemoKeyTypes',
@@ -1072,8 +1072,8 @@ describe('wallet client rule: the device transport module of the hardware wallet
 });
 
 /**
- * The modules the Waystone adapter (`src/util/waystone-experiment.ts`) may load: the wallet package, whose experiment
- * class it reads by name, the wallet files that name the page's environment and read wallet-api's switches, and the
+ * The modules the Waystone adapter (`src/util/waystone-experiment.ts`) may load: the wallet package, whose experiment,
+ * demo and live wallet it imports by name, the wallet files that name the page's environment and read wallet-api's switches, and the
  * name of the build's environment. Nothing that reaches a service.
  */
 const WAYSTONE_ADAPTER_MODULES = new Set([
