@@ -67,14 +67,17 @@ export function judge(c) {
   if (c.status !== 'failed') return { kind: 'unexpected', reason: `status ${c.status}` };
   if (!c.strict) return { kind: 'unexpected', reason: 'failed' };
   if (!c.finding) return { kind: 'unexpected', reason: '@strict case without a #2225-F… id in its title' };
-  const diagnostic = c.errors.find((message) => message.includes(`${c.finding}:`));
+  // Only the first line of a message is the assertion's own text ("Error: #2225-F…: …" of its expect message). Playwright
+  // appends the code frame of the failing line to the messages of its JSON report, two lines above and three below, so
+  // a failed guard just above the finding's assertion would carry that assertion's source text further down.
+  const diagnostic = c.errors.map(firstLine).find((line) => line.includes(`${c.finding}:`));
   if (!diagnostic) {
     return {
       kind: 'unexpected',
       reason: `failed without its ${c.finding} diagnostic: ${firstLine(c.errors[0] ?? '')}`,
     };
   }
-  return { kind: 'known', reason: firstLine(diagnostic.slice(diagnostic.indexOf(`${c.finding}:`))) };
+  return { kind: 'known', reason: diagnostic.slice(diagnostic.indexOf(`${c.finding}:`)) };
 }
 
 /** The verdict of a report given as its text (or undefined when the file is missing). */

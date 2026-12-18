@@ -132,7 +132,8 @@ Exit codes of `run.sh`:
 
 - `0`: every selected case passed, the run had no error, and Playwright ended with `0`.
 - `2`: the known findings and nothing else. Every failed case is tagged `@strict #2225-F…`, failed (not timed out,
-  interrupted or skipped) and carries the diagnostic `#2225-F…:` of the id its own title names; the run had no other
+  interrupted or skipped) and carries the diagnostic `#2225-F…:` of the id its own title names on the first line of its
+  error (the line of the failed assertion's own message; Playwright appends the code frame below it); the run had no other
   error; and Playwright ended with `1`, its code for failed cases.
 - `1`: everything else, also when it looks like a finding: a failed control or extension fact; a skipped, timed out,
   interrupted or flaky case; a strict case that failed with another message (for example `ERR_CONNECTION_REFUSED` after

@@ -59,6 +59,51 @@ test('a strict case that failed with another message (the server went away): 1',
   assert.ok(lines.some((l) => l.includes('without its #2225-F3 diagnostic: Error: page.goto')));
 });
 
+test('a failed guard whose code frame shows the finding further down is no known finding: 1', () => {
+  // the shape of Playwright 1.57's JSON report: the message ends with the code frame of the failing line
+  const guard = spec('@strict #2225-F1b each wallet once', {
+    project: 'strict',
+    outcome: 'unexpected',
+    results: [
+      result(
+        'failed',
+        [
+          'Error: two wallets show the wallet picker',
+          '',
+          'expect(received).toBeDefined()',
+          '',
+          'Received: undefined',
+          '',
+          '  70 |     const picker = await decided(page, wallets);',
+          "> 71 |     expect(picker, 'two wallets show the wallet picker').toBeDefined();",
+          '     |                                                         ^',
+          '  72 |     expect(',
+          '  73 |       picker,',
+          '  74 |       `#2225-F1b: the picker of two wallets is ${JSON.stringify(picker)}`,',
+        ].join('\n'),
+      ),
+    ],
+  });
+  const { code, lines } = verdict(report([guard]));
+  assert.equal(code, UNEXPECTED);
+  assert.ok(
+    lines.some((l) => l.includes('without its #2225-F1b diagnostic: Error: two wallets show the wallet picker')),
+  );
+
+  // the same finding with its own first line and a code frame below still counts as known
+  const own = spec('@strict #2225-F1b each wallet once', {
+    project: 'strict',
+    outcome: 'unexpected',
+    results: [
+      result(
+        'failed',
+        'Error: #2225-F1b: the picker is ["Rabby Wallet","MetaMask","Rabby"]\n\n> 74 |   `#2225-F1b: …`',
+      ),
+    ],
+  });
+  assert.equal(verdict(report([own])).code, KNOWN);
+});
+
 test('a strict case with the diagnostic of another finding: 1', () => {
   const wrong = spec('@strict #2225-F2 no second request', {
     project: 'strict',
