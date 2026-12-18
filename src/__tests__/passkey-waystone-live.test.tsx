@@ -248,7 +248,15 @@ describe('PasskeyWaystoneLive', () => {
           account({
             utxos: [],
             payments: [
-              { id: 'p1', txid: 't1', status: 'confirmed', blockHash: null, height: null, reason: null, createdAt: '' },
+              {
+                id: 'p1',
+                txid: '1a'.repeat(32),
+                status: 'confirmed',
+                blockHash: null,
+                height: null,
+                reason: null,
+                createdAt: '',
+              },
               {
                 id: 'p2',
                 txid: 't2',
@@ -287,7 +295,7 @@ describe('PasskeyWaystoneLive', () => {
     expect(within(confirmed).getByTestId('waystone-live-payment-status')).toHaveTextContent(/^Confirmed$/);
     expect(within(confirmed).queryByTestId('waystone-live-payment-tx-link')).toHaveAttribute(
       'href',
-      `${EXPLORER}tx/t1`,
+      `${EXPLORER}tx/${'1a'.repeat(32)}`,
     );
     expect(within(unknown).getByTestId('waystone-live-payment-status')).toHaveTextContent(/^replaced$/);
     const [paid, failed] = screen.getAllByTestId('waystone-live-faucet-request');
