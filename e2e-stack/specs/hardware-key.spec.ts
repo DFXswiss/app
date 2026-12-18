@@ -73,7 +73,11 @@
  * signed sign-in of that new YubiKey ends by itself with its approval (sign-in) and with its revocation (wrong-key
  * screen), and with mixed keys the path in use decides: a waiting helper key next to an approved WebAuthn key waits
  * instead of the wrong-key screen while a YubiKey that is no key of that account gets the wrong-key screen with the
- * page for a further key and a revoked helper key of that account gets it without that page, and a new
+ * page for a further key and a revoked helper key of that account gets it without that page, the own Pending helper
+ * key of that account gets it with that page, which activates it, a helper key of the account that another admin
+ * approves between the refused challenge and the keys signs in with one signature, a revoked helper key of an account
+ * without an active helper key gets the wrong-key screen without that page, the touch of a waiting WebAuthn credential
+ * next to an approved one (which the browser ends like a cancelled prompt) waits without that page, and a new
  * browser credential next to an approved helper key waits and is not offered for a second registration; without the
  * helper, an account whose only key is revoked is offered the registration at once (no connection problem) and its new
  * YubiKey waits; with the switch off, a key without approval signs in at once. No case skips. See
@@ -2535,6 +2539,193 @@ test.describe('Staff hardware-key login', () => {
       expect(await keyStatus(revokedId)).toBe('Revoked');
       expect(await loginCount(revokedId)).toBe(0);
       expect(await loginCount(waitingId)).toBe(0);
+      expect(await accountLoginCount(staff.account)).toBe(0);
+    });
+
+    // the same account keys, but the helper holds the account's own Pending key: the login challenge still answers
+    // HardwareKeyApprovalPending (for the waiting key), and the keys of the account list the plugged-in YubiKey as
+    // pending. The sign-in registers no key while no key of the account counts on the helper path; the wrong-key screen
+    // names /hardware-key/add, which activates the Pending key, as the API does for an own Pending key
+    test('with the switch on, the own Pending helper key gets the wrong-key screen with the page for a further key, which activates it, also while a helper key of the account waits', async ({
+      page,
+    }) => {
+      const staff = await loginStaff(9426);
+      await plantWebAuthnKey(staff.account, new FakeYubiKey());
+      const waitingId = await plantHardwareKey(staff.account, createFakeHardwareKey(), 'Active', false);
+      const pending = createFakeHardwareKey();
+      const pendingId = await plantHardwareKey(staff.account, pending, 'Pending');
+      const helper: FakeHelperState = {
+        key: pending,
+        mode: 'ok',
+        attestation: testChainAttestation(pending, 37000000 + staff.account),
+      };
+      const signed = await serveFakeHelper(page, helper);
+      await useApprovalApi(page);
+      expect(await approvalStatus(staff.jwt)).toEqual(
+        expect.objectContaining({ approvalRequired: true, nextStep: 'Login', paths: ['WebAuthn'] }),
+      );
+      const challenge = page.waitForResponse(
+        (r) => new URL(r.url()).pathname.endsWith('/auth/hardwareKey/challenge') && r.request().method() === 'POST',
+      );
+
+      await gotoWithSession(page, '/hardware-key', staff.jwt);
+
+      const answer = await challenge;
+      expect(answer.status()).toBe(403);
+      expect(((await answer.json()) as { code?: string }).code).toBe('HardwareKeyApprovalPending');
+      await expect(page.getByRole('heading', { name: WRONG_KEY_HEADING })).toBeVisible({ timeout: 15000 });
+      const link = page.getByRole('link', { name: 'Add a further YubiKey' });
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute('href', '/hardware-key/add');
+      await expect(page.getByRole('heading', { name: WAITS })).toHaveCount(0);
+      expect(signed).toEqual([]);
+      expect(await keyStatus(pendingId)).toBe('Pending');
+
+      // the page for a further key registers the helper's YubiKey: the API activates the own Pending key (no new row)
+      await link.click();
+      await waitForPath(page, '/hardware-key/add', 'the link opens the page for a further YubiKey');
+      await expect(page.getByTestId('hardware-key-add-start')).toBeVisible({ timeout: 15000 });
+      const registration = nextRegistration(page);
+      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+
+      expect((await registration).ok()).toBe(true);
+      await expect(page.getByRole('heading', { name: 'Your YubiKey is added' })).toBeVisible();
+      await expect(page.getByText(ADDED_WAITS)).toBeVisible();
+      expect(signed).toEqual(['enrollment@api.dfx.swiss']);
+      expect(await keyStatus(pendingId)).toBe('Active');
+      expect(await registeredEvents(pendingId)).toEqual([{ previousStatus: 'Pending', nextStatus: 'Active' }]);
+      expect(await rowsOfKey(pending.fingerprint)).toEqual([
+        expect.objectContaining({ id: pendingId, userDataId: staff.account, status: 'Active' }),
+      ]);
+      expect((await approvalOf(pendingId))?.approvedAt).toBeNull();
+      expect(await loginCount(waitingId)).toBe(0);
+      expect(await accountLoginCount(staff.account)).toBe(0);
+    });
+
+    // the helper holds the account's own key, active and not approved yet, next to an approved WebAuthn key: the login
+    // challenge of the helper path answers HardwareKeyApprovalPending; another admin approves the key before the page
+    // reads the keys of the account, which then list it approved, so the page signs in with it
+    test('with the switch on, a helper key of the account approved between the refused challenge and the keys signs in', async ({
+      page,
+    }) => {
+      test.setTimeout(150000);
+      const staff = await loginStaff(9427);
+      await plantWebAuthnKey(staff.account, new FakeYubiKey());
+      const key = createFakeHardwareKey();
+      const keyId = await plantHardwareKey(staff.account, key, 'Active', false);
+      const signed = await serveFakeHelper(page, key);
+      await useApprovalApi(page);
+      expect(await approvalStatus(staff.jwt)).toEqual(
+        expect.objectContaining({ approvalRequired: true, nextStep: 'Login', paths: ['WebAuthn'] }),
+      );
+      // the first login challenge of the page: the real refusal of api-approval, then the approval, then the answer
+      let refused: { status: number; code?: string } | undefined;
+      await page.route(
+        '**/v1/auth/hardwareKey/challenge',
+        async (route) => {
+          const answer = await route.fetch({ url: approvalApiUrl(route.request().url()) });
+          const { code } = (await answer.json().catch(() => ({}))) as { code?: string };
+          refused = { status: answer.status(), code };
+          try {
+            await approveAsOtherAdmin(keyId);
+          } finally {
+            await route.fulfill({ response: answer });
+          }
+        },
+        { times: 1 },
+      );
+
+      await gotoWithSession(page, '/hardware-key', staff.jwt);
+
+      await expectComplianceDashboard(page);
+      expect(refused).toEqual({ status: 403, code: 'HardwareKeyApprovalPending' });
+      expect((await approvalOf(keyId))?.approvedAt).not.toBeNull();
+      expect(signed).toEqual(['login@api.dfx.swiss']);
+      await expect.poll(() => loginCount(keyId)).toBe(1);
+      expect(await accountLoginCount(staff.account)).toBe(1);
+      expect(tokenClaims((await authToken(page)) as string)).toEqual(
+        expect.objectContaining({ role: 'Compliance', hardwareKey: keyId }),
+      );
+    });
+
+    // without the helper: an approved WebAuthn credential counts and the account added a further one that waits. The
+    // login options list only the approved credential, so the browser ends the touch of the waiting one like a
+    // cancelled prompt (NotAllowedError), never with an assertion; the keys of the account tell the page that it waits
+    test('with the switch on and without the helper, the touch of a waiting WebAuthn credential next to an approved one shows the wait', async ({
+      page,
+    }) => {
+      const staff = await loginStaff(9428);
+      const approved = new FakeYubiKey();
+      const approvedId = await plantWebAuthnKey(staff.account, approved);
+      const waiting = new FakeYubiKey();
+      const waitingId = await plantWebAuthnKey(staff.account, waiting, false);
+      await serveFakeHelper(page, { key: createFakeHardwareKey(), mode: 'down' });
+      // the browser holds the waiting credential and, as a browser does, offers no credential the options do not name
+      const webAuthn = await serveFakeWebAuthn(page, waiting);
+      webAuthn.honorAllowList = true;
+      await useApprovalApi(page);
+      await ensurePasskeyPage();
+      expect(await approvalStatus(staff.jwt)).toEqual(
+        expect.objectContaining({ approvalRequired: true, nextStep: 'Login', paths: ['WebAuthn'] }),
+      );
+      const ownKeyReads: string[] = [];
+      page.on('request', (r) => {
+        if (new URL(r.url()).pathname.endsWith('/auth/hardwareKey') && r.method() === 'GET') ownKeyReads.push(r.url());
+      });
+
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
+      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+
+      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('heading', { name: 'The confirmation was cancelled' })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Add a further YubiKey' })).toHaveCount(0);
+      // the options named the approved credential only, and the browser gave no assertion
+      expect(webAuthn.requests.map((r) => r.credentialIds)).toEqual([[approved.id]]);
+      expect(webAuthn.asserted).toEqual([]);
+      expect(ownKeyReads).toHaveLength(1);
+
+      // the page looks again by itself (every 15 seconds) and keeps waiting while the credential waits
+      await page.waitForTimeout(17000);
+      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible();
+      expect(ownKeyReads.length).toBeGreaterThanOrEqual(2);
+      expect(webAuthn.requests).toHaveLength(1);
+      expect(await loginCount(approvedId)).toBe(0);
+      expect(await loginCount(waitingId)).toBe(0);
+      expect(await accountLoginCount(staff.account)).toBe(0);
+      expect(tokenClaims((await authToken(page)) as string).hardwareKeyUser).toBe(staff.account);
+    });
+
+    // no active key of the account on the helper path at all, next to an approved WebAuthn key: the login challenge
+    // answers HardwareKeyNotRegistered, and the keys of the account list the plugged-in YubiKey as revoked.
+    // /hardware-key/add would refuse it as registered, so the wrong-key screen names no link to it
+    test('with the switch on, a revoked helper key of an account without an active helper key gets the wrong-key screen without the page for a further key', async ({
+      page,
+    }) => {
+      const staff = await loginStaff(9429);
+      await plantWebAuthnKey(staff.account, new FakeYubiKey());
+      const revoked = createFakeHardwareKey();
+      const revokedId = await plantHardwareKey(staff.account, revoked, 'Revoked');
+      const signed = await serveFakeHelper(page, revoked);
+      await useApprovalApi(page);
+      expect(await approvalStatus(staff.jwt)).toEqual(
+        expect.objectContaining({ approvalRequired: true, nextStep: 'Login', paths: ['WebAuthn'] }),
+      );
+      const challenge = page.waitForResponse(
+        (r) => new URL(r.url()).pathname.endsWith('/auth/hardwareKey/challenge') && r.request().method() === 'POST',
+      );
+
+      await gotoWithSession(page, '/hardware-key', staff.jwt);
+
+      const answer = await challenge;
+      expect(answer.status()).toBe(403);
+      expect(((await answer.json()) as { code?: string }).code).toBe('HardwareKeyNotRegistered');
+      await expect(page.getByRole('heading', { name: WRONG_KEY_HEADING })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText(WRONG_KEY_HELPER_TEXT)).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Add a further YubiKey' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: WAITS })).toHaveCount(0);
+      expect(signed).toEqual([]);
+      expect(await keyStatus(revokedId)).toBe('Revoked');
       expect(await accountLoginCount(staff.account)).toBe(0);
     });
 

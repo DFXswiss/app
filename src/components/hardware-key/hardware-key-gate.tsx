@@ -132,7 +132,9 @@ function useStepContent(gate: Gate): StepContent | undefined {
         text: t('The YubiKey was not touched in time, or the window of the browser was closed. Try again.'),
         // the browser answers a YubiKey without a credential of the account like a cancelled prompt: after a sign-in
         // touch the screen names the page for a further YubiKey; after a cancelled first registration "Try again" adds
-        // the YubiKey already
+        // the YubiKey already. While the API's approval switch is on, a touch of a credential of the account that waits
+        // for an admin ends the same way (the login options list only the credentials that count): the gate then shows
+        // the waiting screen instead, without that page, which would refuse the credential as registered
         details: gate.cancelledRegistration ? undefined : furtherKey,
         primary: { label: t('Try again'), onClick: gate.retryTouch },
       };
@@ -154,8 +156,8 @@ function useStepContent(gate: Gate): StepContent | undefined {
               'The YubiKey plugged in is not the one registered for your account. Plug in your registered YubiKey. The sign-in continues by itself.',
             ),
             // a YubiKey that is no key of the account is not added here (owner decision 2026-12-12); as above, the page
-            // is named for a YubiKey that is no key of this account (gate.addable), not for a revoked, rejected or
-            // registered-already one
+            // is named for a YubiKey that is no key of this account and for the account's own Pending YubiKey, which that
+            // page activates (gate.addable), not for a revoked, rejected or registered-already one
             details: gate.addable ? furtherKey : undefined,
             primary: { label: t('Try again'), onClick: gate.retry },
           };

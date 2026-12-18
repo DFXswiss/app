@@ -85,8 +85,9 @@ interface GateState {
   cancelledRegistration?: boolean;
   // 'wrong-key': the screen names /hardware-key/add. True for a YubiKey that is no key of this account (the API answers
   // HardwareKeyNotRegistered; it answers a key of another account the same way, so the link shows for it too and
-  // /hardware-key/add then says it is registered already) and for the helper YubiKey of an account with WebAuthn keys
-  // only. False for a revoked or rejected YubiKey and for one refused as registered already, which that page would
+  // /hardware-key/add then says it is registered already) and for the account's own Pending YubiKey in the helper, which
+  // that page activates (no key of the account counts on the helper path, so the sign-in does not register it). False
+  // for a revoked or rejected YubiKey of the account and for one refused as registered already, which that page would
   // refuse as well
   addable?: boolean;
   // the helper answers but cannot register its YubiKey (it does not sign in the namespace of the registration
@@ -127,6 +128,12 @@ const REGISTRATION_REFUSAL_CODES: string[] = [
 ];
 
 const codeOf = (error: unknown): string | undefined => (error as { code?: string } | undefined)?.code;
+
+// The keys of the account list a WebAuthn credential that is active and not approved by an admin yet.
+const credentialWaits = (keys: HardwareKey[]): boolean =>
+  keys.some(
+    (key) => key.path === HardwareKeyPath.WEBAUTHN && key.status === HardwareKeyState.ACTIVE && key.approved === false,
+  );
 
 // The answer of an attempt that a newer attempt replaced, or that ended with the gate.
 const STALE = Symbol('stale');
@@ -308,6 +315,11 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   // the API (HardwareKeyWebAuthnUnavailable) or the browser (NotSupportedError) refused WebAuthn: until the helper
   // answers or the session changes, the gate stays on the unsupported screen instead of offering the touch again
   const webAuthnUnavailable = useRef(false);
+  // the API's approval switch, as the last status read answered it
+  const approvalRequired = useRef(false);
+  // the waiting screen shows because a WebAuthn touch ended without an answer while the keys of the account listed a
+  // credential that waits for an admin: a re-check by itself keeps it while they still do (see confirm)
+  const waitingCredential = useRef(false);
 
   // a patch that changes nothing keeps the state object, so it causes no render
   const update = useCallback(
@@ -331,6 +343,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       if (error instanceof HardwareKeyWebAuthnError) {
         switch (error.kind) {
           case 'cancelled':
+            // a sign-in touch reaches this point only after confirm() found no credential of the account that waits for
+            // an admin, or while the API's approval switch is off
             return update({ step: 'cancelled', cancelledRegistration: action === 'register' });
           case 'unsupported':
             // "Check again" asks the helper first (the screen tells the person to start it), never the touch by itself
@@ -471,11 +485,12 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     [api],
   );
 
-  // The YubiKey in the helper cannot prove for this account (no key of the account, or revoked, rejected, or a key of
-  // another account): another YubiKey has to be plugged in. The helper answers, so this stays on the helper path
-  // (WebAuthn only when the helper does not answer); the wrong-key screen re-checks by itself. addable: the screen names
-  // /hardware-key/add (see GateState.addable): for a YubiKey that is no key of this account, not for a revoked, rejected
-  // or registered-already one.
+  // The YubiKey in the helper cannot prove for this account (no key of the account, its own Pending key while no key of
+  // the account counts on the helper path, or revoked, rejected, or a key of another account): another YubiKey has to
+  // be plugged in. The helper answers, so this stays on the helper path (WebAuthn only when the helper does not answer);
+  // the wrong-key screen re-checks by itself. addable: the screen names /hardware-key/add (see GateState.addable): for a
+  // YubiKey that is no key of this account and for the account's own Pending key (that page activates it), not for a
+  // revoked, rejected or registered-already one.
   const otherKey = useCallback(
     (helper: HardwareKeyHelperStatus, addable: boolean) => {
       refusedFingerprint.current = helper.fingerprint;
@@ -541,6 +556,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   // that counts (nextStep Login): an account without any key that counts (nextStep Register) has nothing that could wait
   // next to it, and the API refuses its login options with the state of its newest key (Revoked, Rejected, its own
   // Pending), not with HardwareKeyNotRegistered - such an account goes straight to the registration.
+  // A status with the WebAuthn path shows the touch even when the account also has WebAuthn credentials that wait: the
+  // login options list only the credentials that count, so the touch of a waiting one ends like a cancelled prompt, and
+  // confirm() then tells it apart through the keys of the account.
   const toWebAuthn = useCallback(
     async (guard: Guard, status: Pick<HardwareKeyStatus, 'paths' | 'approvalRequired'>, helperOutdated = false) => {
       const { paths } = status;
@@ -592,6 +610,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         const [helper, status] = await guard(Promise.all([probeHelper(), api.getStatus()]));
         const { paths, nextStep } = status;
         update({ fingerprint: status.fingerprint });
+        approvalRequired.current = status.approvalRequired === true;
         // a retry starts over from here, whatever an attempt before left behind: a refused helper registration must not
         // open the WebAuthn registration later, and a WebAuthn attempt must not keep a helper retry from the helper path
         retryAction.current = 'run';
@@ -601,7 +620,21 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         if (nextStep === HardwareKeyNextStep.APPROVAL)
           return update({ step: 'approval-pending', mode: helper ? 'helper' : 'webauthn' });
 
-        if (!helper) return await toWebAuthn(guard, status);
+        if (!helper) {
+          // a re-check by itself of the wait after a touch of a credential that waits (see confirm): the status still
+          // names the WebAuthn path of the approved credentials, so only the keys of the account tell whether the wait
+          // goes on; "Check again" offers the touch again
+          if (
+            quiet &&
+            waitingCredential.current &&
+            status.approvalRequired &&
+            stepRef.current === 'approval-pending' &&
+            credentialWaits(await guard(api.getOwnKeys()))
+          )
+            return;
+          waitingCredential.current = false;
+          return await toWebAuthn(guard, status);
+        }
 
         // the helper answers and takes over; a WebAuthn refusal of before no longer matters
         webAuthnUnavailable.current = false;
@@ -660,19 +693,20 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           // signs in. Any other one gets the wrong-key screen: with the page for a further key when it is no key of the
           // account or only its pending key (that page activates it); a key of the account an admin revoked or rejected
           // gets no link, as on its refusal (that page would refuse it as registered). A helper that names no
-          // fingerprint waits.
+          // fingerprint waits. No active key of the account on the helper path at all: the wrong-key screen, with the
+          // link on the same terms (a helper that names no fingerprint gets it).
           if (!paths.includes(HardwareKeyPath.PIV)) {
             const onPath = status.approvalRequired ? await pathState(guard, () => api.createLoginChallenge()) : 'none';
+            const addable = (own: HardwareKey[]): boolean =>
+              own.every((key) => key.status === HardwareKeyState.PENDING);
             if (onPath === 'waits') {
               if (!helper.fingerprint) return update({ step: 'approval-pending' });
               const own = await ownKeysOf(helper.fingerprint);
               if (waits(own)) return update({ step: 'approval-pending' });
               if (!own.some((key) => key.status === HardwareKeyState.ACTIVE && key.approved !== false))
-                return otherKey(
-                  helper,
-                  own.every((key) => key.status === HardwareKeyState.PENDING),
-                );
-            } else if (onPath !== 'counts') return otherKey(helper, true);
+                return otherKey(helper, addable(own));
+            } else if (onPath !== 'counts')
+              return otherKey(helper, addable(helper.fingerprint ? await ownKeysOf(helper.fingerprint) : []));
           }
 
           // from here on the sign-in runs: a quiet re-check shows it, which also ends the automatic re-checks
@@ -710,6 +744,27 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       if (!optionsReceived && KEY_STATE_CODES.includes(codeOf(e) as string)) {
         retryAction.current = 'run';
         return void run(false);
+      }
+      // The login options list only the credentials that count. While the API's approval switch is on, a credential of
+      // the account that waits for an admin is not among them, and the browser answers its touch like a cancelled
+      // prompt (or refuses it), never with an assertion the API could refuse as waiting. So only after such an end of
+      // the prompt - never before it: the YubiKey in use may be an approved one - the keys of the account tell whether a
+      // credential waits: then the waiting screen, without the page for a further YubiKey (that page refuses a
+      // registered credential). Keys that cannot be read leave the screen of the prompt's end.
+      try {
+        if (
+          approvalRequired.current &&
+          e instanceof HardwareKeyWebAuthnError &&
+          (e.kind === 'cancelled' || e.kind === 'failed') &&
+          credentialWaits(await guard(api.getOwnKeys().catch((): HardwareKey[] => [])))
+        ) {
+          retryAction.current = 'run';
+          waitingCredential.current = true;
+          return update({ step: 'approval-pending' });
+        }
+      } catch (stale) {
+        // only a newer attempt or the end of the gate reaches this point (STALE), which fail() ignores
+        return fail(stale, 'confirm');
       }
       fail(e, 'confirm');
     }

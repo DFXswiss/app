@@ -10,7 +10,8 @@
  *
  * Unlike a browser, the stand-in answers get() with the credential it holds even when allowCredentials does not name
  * it: the API then receives the answer of a credential that is not the account's, which is what the wrong-key case
- * checks. create() refuses a credential in excludeCredentials with InvalidStateError, as a YubiKey does. In mode
+ * checks; a case sets honorAllowList for the browser's own behaviour, which ends such a prompt with NotAllowedError.
+ * create() refuses a credential in excludeCredentials with InvalidStateError, as a YubiKey does. In mode
  * 'cancel' both answer NotAllowedError, as the browser does for a cancelled or timed-out prompt.
  */
 import type { Page, Route } from '@playwright/test';
@@ -196,6 +197,9 @@ export interface FakeWebAuthnState {
   key: FakeYubiKey;
   // touch: the YubiKey answers; cancel: the prompt is cancelled or runs out, so the browser answers NotAllowedError
   mode: 'touch' | 'cancel';
+  // true: get() answers as a browser does - a credential that allowCredentials does not name is never offered, and the
+  // prompt ends with NotAllowedError (see the header for the default)
+  honorAllowList?: boolean;
   created: string[]; // credential ids of the answered create() calls
   asserted: string[]; // credential ids of the answered get() calls
   requests: CeremonyRequest[];
@@ -225,6 +229,7 @@ export async function serveFakeWebAuthn(page: Page, key: FakeYubiKey = new FakeY
       state.created.push(state.key.id);
       return state.key.create(request, attestation);
     }
+    if (state.honorAllowList && !request.credentialIds.includes(state.key.id)) return { error: 'NotAllowedError' };
     state.asserted.push(state.key.id);
     return state.key.get(request);
   });

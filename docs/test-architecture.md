@@ -2804,7 +2804,19 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     challenge still answers `HardwareKeyApprovalPending`) gets the wrong-key screen with the link to
     `/hardware-key/add`, without the wait and without a signature; with the same keys, a revoked helper key of the
     account (the login challenge still answers `HardwareKeyApprovalPending`) gets the wrong-key screen without that
-    link, without the wait and without a signature, and stays `Revoked`; a new browser credential next to an approved helper key is registered once,
+    link, without the wait and without a signature, and stays `Revoked`; with the same keys, the account's own `Pending`
+    helper key (the login challenge still answers `HardwareKeyApprovalPending`) gets the wrong-key screen with the link,
+    without the wait and without a signature, and the link opens `/hardware-key/add`, whose helper registration
+    activates that key (`Pending` to `Active`, the same row, without approval) and says it waits; the account's own
+    helper key, active without approval next to an approved WebAuthn key, whose refused login challenge
+    (`HardwareKeyApprovalPending`, read with `route.fetch()`) reaches the page only after another admin approved the key,
+    signs in with exactly one login signature and one login row; a revoked helper key of an account with an approved
+    WebAuthn key and no active helper key (the login challenge answers `HardwareKeyNotRegistered`) gets the wrong-key
+    screen without the link; without the helper, an approved and a waiting WebAuthn credential of the account, the
+    browser holding the waiting one and offering, as a browser does, no credential the login options do not name: the
+    options name the approved credential only, the touch ends like a cancelled prompt without an assertion, the page
+    reads the keys of the account and shows the wait without the link and without "The confirmation was cancelled", its
+    own re-check keeps the wait, no login row; a new browser credential next to an approved helper key is registered once,
     then the page waits, also after its own re-check, and never offers that registration again;
   - on `api` (switch off): a key without approval signs in at once.
 

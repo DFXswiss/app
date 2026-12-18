@@ -2325,15 +2325,172 @@ describe('HardwareKeyGate', () => {
       expect(screen.queryByRole('heading', { name: 'Connection problem' })).not.toBeInTheDocument();
     });
 
-    it('a WebAuthn sign-in refused as waiting for approval after the touch shows the wait, not the wrong-key screen', async () => {
-      withoutHelper();
-      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
-      mockApi.verifyWebAuthnLogin.mockRejectedValueOnce(approvalPending());
-      renderGate();
+    // An approved WebAuthn credential counts (status Login, path WebAuthn), and the account added a further credential
+    // that waits. The API's login options list only the approved one, so the browser answers the touch of the waiting
+    // one like a cancelled prompt (NotAllowedError), never with an assertion; the keys of the account tell the gate.
+    describe('the touch of a WebAuthn credential that waits for the approval', () => {
+      const approvedCredential = {
+        id: 8,
+        status: 'Active',
+        path: 'WebAuthn',
+        fingerprint: 'SHA256:approved',
+        approved: true,
+      };
+      const waitingCredential = { ...approvedCredential, id: 9, fingerprint: 'SHA256:waiting', approved: false };
+      const promptEnded = (kind: 'cancelled' | 'failed' = 'cancelled') =>
+        new HardwareKeyWebAuthnError(kind, 'The YubiKey prompt was cancelled or timed out');
 
-      await click('Confirm with YubiKey');
-      expect(await heading(WAITS)).toBeInTheDocument();
-      expect(screen.queryByTestId('hardware-key-further-key')).not.toBeInTheDocument();
+      async function touchedTheWaitingCredential(kind: 'cancelled' | 'failed' = 'cancelled'): Promise<void> {
+        withoutHelper();
+        mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
+        mockApi.getOwnKeys.mockResolvedValue([approvedCredential, waitingCredential]);
+        mockWebAuthn.get.mockRejectedValue(promptEnded(kind));
+        renderGate();
+
+        await click('Confirm with YubiKey');
+      }
+
+      it.each(['cancelled', 'failed'] as const)(
+        'a prompt that ends %s shows the wait without the page for a further YubiKey',
+        async (kind) => {
+          await touchedTheWaitingCredential(kind);
+
+          expect(await heading(WAITS)).toBeInTheDocument();
+          expect(screen.getByText(WAITS_TEXT)).toBeInTheDocument();
+          expect(screen.queryByTestId('hardware-key-further-key')).not.toBeInTheDocument();
+          expect(screen.queryByRole('heading', { name: 'The confirmation was cancelled' })).not.toBeInTheDocument();
+          // the real order: login options, the prompt, then the keys of the account; no verification
+          expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1);
+          expect(mockWebAuthn.get).toHaveBeenCalledTimes(1);
+          expect(mockApi.getOwnKeys).toHaveBeenCalledTimes(1);
+          expect(mockApi.verifyWebAuthnLogin).not.toHaveBeenCalled();
+        },
+      );
+
+      it('re-checks by itself keep the wait while the credential waits, and show the touch once it is approved', async () => {
+        jest.useFakeTimers();
+        await touchedTheWaitingCredential();
+        expect(await heading(WAITS)).toBeInTheDocument();
+
+        await poll();
+        await waitFor(() => expect(mockApi.getOwnKeys).toHaveBeenCalledTimes(2));
+        expect(screen.getByRole('heading', { name: WAITS })).toBeInTheDocument();
+        expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1);
+
+        mockApi.getOwnKeys.mockResolvedValue([approvedCredential, { ...waitingCredential, approved: true }]);
+        await poll();
+        expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+        expect(mockWebAuthn.get).toHaveBeenCalledTimes(1);
+      });
+
+      it('a re-check by itself shows the touch once the API no longer requires the approval', async () => {
+        jest.useFakeTimers();
+        await touchedTheWaitingCredential();
+        expect(await heading(WAITS)).toBeInTheDocument();
+        const looks = mockApi.getOwnKeys.mock.calls.length;
+
+        mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+        await poll();
+        expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+        expect(mockApi.getOwnKeys).toHaveBeenCalledTimes(looks);
+      });
+
+      it('"Check again" offers the touch again', async () => {
+        await touchedTheWaitingCredential();
+        expect(await heading(WAITS)).toBeInTheDocument();
+
+        await click('Check again');
+        expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+        expect(mockApi.getOwnKeys).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        ['the keys of the account list no credential that waits', () => [approvedCredential]],
+        [
+          'only a PIV key or a revoked credential is not approved',
+          () => [
+            approvedCredential,
+            { ...waitingCredential, path: 'Piv' },
+            { ...waitingCredential, id: 10, status: 'Revoked' },
+          ],
+        ],
+      ])('a cancelled prompt keeps its screen with the page for a further YubiKey when %s', async (_case, keys) => {
+        withoutHelper();
+        mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
+        mockApi.getOwnKeys.mockResolvedValue(keys());
+        mockWebAuthn.get.mockRejectedValue(promptEnded());
+        renderGate();
+
+        await click('Confirm with YubiKey');
+        expect(await heading('The confirmation was cancelled')).toBeInTheDocument();
+        expect(screen.getByTestId('hardware-key-further-key')).toBeInTheDocument();
+        expect(mockApi.getOwnKeys).toHaveBeenCalledTimes(1);
+      });
+
+      it('keys of the account that cannot be read leave the screen of the cancelled prompt', async () => {
+        withoutHelper();
+        mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
+        mockApi.getOwnKeys.mockRejectedValue(apiError(500));
+        mockWebAuthn.get.mockRejectedValue(promptEnded());
+        renderGate();
+
+        await click('Confirm with YubiKey');
+        expect(await heading('The confirmation was cancelled')).toBeInTheDocument();
+        expect(screen.getByTestId('hardware-key-further-key')).toBeInTheDocument();
+      });
+
+      it('while the API does not require the approval, a cancelled prompt does not read the keys of the account', async () => {
+        withoutHelper();
+        mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+        mockApi.getOwnKeys.mockResolvedValue([approvedCredential, waitingCredential]);
+        mockWebAuthn.get.mockRejectedValue(promptEnded());
+        renderGate();
+
+        await click('Confirm with YubiKey');
+        expect(await heading('The confirmation was cancelled')).toBeInTheDocument();
+        expect(mockApi.getOwnKeys).not.toHaveBeenCalled();
+      });
+
+      it('another refusal of the browser does not read the keys of the account', async () => {
+        withoutHelper();
+        mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
+        mockApi.getOwnKeys.mockResolvedValue([approvedCredential, waitingCredential]);
+        mockWebAuthn.get.mockRejectedValue(new HardwareKeyWebAuthnError('unsupported', 'no WebAuthn'));
+        renderGate();
+
+        await click('Confirm with YubiKey');
+        expect(await heading('This browser cannot use your YubiKey')).toBeInTheDocument();
+        expect(mockApi.getOwnKeys).not.toHaveBeenCalled();
+      });
+
+      it('an answer of the keys after the gate went away changes nothing', async () => {
+        let answer: (keys: unknown[]) => void = () => undefined;
+        withoutHelper();
+        mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
+        mockApi.getOwnKeys.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+        mockWebAuthn.get.mockRejectedValue(promptEnded());
+        const { unmount } = renderGate();
+
+        await click('Confirm with YubiKey');
+        await waitFor(() => expect(mockApi.getOwnKeys).toHaveBeenCalledTimes(1));
+        unmount();
+        await act(async () => answer([approvedCredential, waitingCredential]));
+        expect(screen.queryByRole('heading', { name: WAITS })).not.toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'The confirmation was cancelled' })).not.toBeInTheDocument();
+      });
+
+      it('a re-check by itself of another wait does not read the keys of the account', async () => {
+        jest.useFakeTimers();
+        withoutHelper();
+        mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['Piv'] }));
+        mockApi.createWebAuthnLoginOptions.mockRejectedValue(approvalPending());
+        renderGate();
+        expect(await heading(WAITS)).toBeInTheDocument();
+
+        await poll();
+        await waitFor(() => expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(2));
+        expect(mockApi.getOwnKeys).not.toHaveBeenCalled();
+      });
     });
 
     it('WebAuthn login options refused as waiting for approval show the wait without a touch', async () => {
@@ -2509,7 +2666,48 @@ describe('HardwareKeyGate', () => {
         renderGate();
 
         expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+        expect(screen.getByTestId('hardware-key-further-key')).toBeInTheDocument();
         expect(mockApi.createLoginChallenge).not.toHaveBeenCalled();
+        expect(mockApi.getOwnKeys).toHaveBeenCalledTimes(1);
+      });
+
+      // No active key of the account on the helper path (HardwareKeyNotRegistered there, or the switch off): the keys of
+      // the account decide the page for a further key as on the refusal of a sign-in. A revoked or rejected key of the
+      // account would be refused there as registered; its own Pending key is activated there.
+      it.each([
+        ['Revoked', webAuthnOnly, false],
+        ['Rejected', webAuthnOnly, false],
+        ['Pending', webAuthnOnly, true],
+        ['Revoked', webAuthnApproved, false],
+        ['Pending', webAuthnApproved, true],
+      ])(
+        'helper: an own %s YubiKey of an account without an active key on the helper path (%#) gets the wrong-key screen with the page only when it is pending',
+        async (state, accountStatus, link) => {
+          mockApi.getStatus.mockResolvedValue(accountStatus);
+          mockApi.createLoginChallenge.mockRejectedValue(apiError(403, 'HardwareKeyNotRegistered'));
+          mockApi.getOwnKeys.mockResolvedValue([
+            webAuthnKey,
+            { id: 10, status: state, path: 'Piv', fingerprint: FINGERPRINT, approved: false },
+            { id: 11, status: 'Revoked', path: 'Piv', fingerprint: OTHER_FINGERPRINT, approved: true },
+          ]);
+          renderGate();
+
+          expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+          expect(screen.queryAllByTestId('hardware-key-further-key')).toHaveLength(link ? 1 : 0);
+          expect(mockApi.getOwnKeys).toHaveBeenCalledTimes(1);
+          expect(mockHelper.signWithHelper).not.toHaveBeenCalled();
+          expect(mockApi.enroll).not.toHaveBeenCalled();
+        },
+      );
+
+      it('helper: a helper that names no fingerprint gets the page for a further key without the keys of the account', async () => {
+        mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+        mockHelper.getHelperStatus.mockResolvedValue(helperWith(FINGERPRINT, { fingerprint: undefined }));
+        renderGate();
+
+        expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+        expect(screen.getByTestId('hardware-key-further-key')).toBeInTheDocument();
+        expect(mockApi.getOwnKeys).not.toHaveBeenCalled();
       });
 
       it('browser: credentials that wait for the approval show the wait, never the registration', async () => {
