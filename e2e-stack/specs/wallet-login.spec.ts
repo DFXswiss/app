@@ -10,7 +10,8 @@
  * The browser drives the real frontend through the real front-api, API and database; the injected wallets stand in for
  * the wallet extensions, external providers (fixtures/injected-wallet.ts).
  *
- * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600018 to wallet-login.spec.ts.
+ * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600014 and 8600016–8600019 to
+ * wallet-login.spec.ts; 8600015 is kept for the swap case of #2261.
  */
 
 import type { Page } from '@playwright/test';
@@ -173,7 +174,7 @@ test.describe('the remaining findings of #2225', () => {
   }) => {
     test.setTimeout(90000);
 
-    const rabby = testWallet(8600015);
+    const rabby = testWallet(8600016);
     const calls = await injectAnnouncedWallets(page, [
       { ...signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby), legacyFlags: { isRabby: true, isMetaMask: true } },
     ]);
@@ -198,7 +199,7 @@ test.describe('the remaining findings of #2225', () => {
     }) => {
       test.setTimeout(90000);
 
-      const rabby = testWallet(step.startsWith('before') ? 8600016 : 8600017);
+      const rabby = testWallet(step.startsWith('before') ? 8600017 : 8600018);
       await injectAnnouncedWallets(page, [signingWallet('rb', 'Rabby Wallet', 'io.rabby', rabby)]);
       // the request fails at the network level while the browser stays online, as with an outage or a blocked host
       await page.route(blocked, (route) => route.abort('connectionfailed'));
@@ -224,7 +225,7 @@ test.describe('the remaining findings of #2225', () => {
   }) => {
     test.setTimeout(120000);
 
-    const rabby = testWallet(8600018);
+    const rabby = testWallet(8600019);
     let answersSignature = false;
     const answers = walletAnswers(rabby, {
       connected: () => true,
