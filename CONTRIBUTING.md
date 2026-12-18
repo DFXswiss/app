@@ -3744,10 +3744,10 @@ a pull request, no commit status and no deployment. Start them on the branch you
 want to test (GitHub: Actions -> the workflow -> Run workflow, or
 `gh workflow run`).
 
-A person or an agent may start a heavy suite by hand. An agent may run the
-suites needed for its authorized task on that task's branch without asking
-again. This includes `visual.yml` and `visual-update.yml`. The Review 1, draft,
-release, deployment, merge, secrets and feature switch rules still apply.
+A person may start a heavy suite by hand. An agent may start by hand the suites
+its authorized task needs without asking again. This includes `visual.yml` and
+`visual-update.yml`. The Review 1, draft, release, deployment, merge, secrets
+and feature switch rules still apply.
 
 | Suite                    | Workflow                                                                         | Start it                                                                                                              |
 | ------------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
