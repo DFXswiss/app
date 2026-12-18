@@ -2,11 +2,13 @@ import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
+import { WAYSTONE_FEATURE, waystoneAvailable } from '../../../util/waystone-experiment';
 import type { BusinessHistoryClient } from './passkey-business';
 import { PasskeyCoinTrackingExport } from './passkey-business-history';
 import { passkeySupportUrl } from './passkey-help-links';
 import { WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 import PasskeySheet from './passkey-sheet';
+import { useWalletFeature } from './passkey-wallet-features';
 
 interface PasskeySettingsSheetProps {
   busy: boolean;
@@ -36,6 +38,9 @@ interface PasskeySettingsSheetProps {
   // The way back: the X at the top left, Escape and a click beside the sheet (CONTRIBUTING.md, "Navigation: the way
   // back"); the sheet has no Close at its bottom.
   onClose: () => void;
+  // An account of an e-mail address and a password (wallet-api feature emailPasswordLogin): it has no passkey, so the sheet names its
+  // factor and offers no passkey status, no "Use another passkey" and no Block passkey; Change password and Sign out stay.
+  emailAccount?: boolean;
 }
 
 const icons = {
@@ -53,7 +58,16 @@ const icons = {
   ultra: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
   hardware: 'M7 3h10v18H7zM10 7h4M12 17h.01',
   support: 'M12 3a9 9 0 110 18 9 9 0 010-18zM9.5 9.5a2.5 2.5 0 114 2c-1 .6-1.5 1.2-1.5 2.5M12 17h.01',
+  source: 'M8 8l-4 4 4 4M16 8l4 4-4 4M14 5l-4 14',
+  experiment: 'M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3M7.5 15h9',
 };
+
+// The Waystone experiment (wallet-api's switch waystoneRegtest, util/waystone-experiment.ts): its group shows only while
+// the switch reads on, and the switch is read only where this app version can offer the experiment, its offline demo or
+// the live wallet.
+function WaystoneGroup({ children }: { children: ReactNode }): JSX.Element | null {
+  return useWalletFeature(WAYSTONE_FEATURE) ? <>{children}</> : null;
+}
 
 function Icon({ path, danger = false }: { path: string; danger?: boolean }): JSX.Element {
   return (
@@ -126,7 +140,8 @@ interface SettingsGroupProps {
   // leaves and comes back with its entry, and every group is closed again when the sheet opens anew.
   // Undefined: a plain heading over the open group.
   toggle?: { open: boolean; onToggle: () => void };
-  // The class of the element that holds the entries (the card); without it the entries bring their own.
+  // The class of the element that holds the entries (the card); without it the entries bring their own. Every plain
+  // group (no toggle) passes one.
   className?: string;
   children: ReactNode;
 }
@@ -136,7 +151,7 @@ function SettingsGroup({ id, title, toggle, className, children }: SettingsGroup
     return (
       <>
         <h3 className={groupHeading}>{title}</h3>
-        {className ? <div className={className}>{children}</div> : children}
+        <div className={className}>{children}</div>
       </>
     );
   }
@@ -206,7 +221,9 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
       <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-dfxBlue-100 p-4">
         <Icon path={icons.key} />
         <div>
-          <b className="block text-base font-semibold">{t('Passkey on this device')}</b>
+          <b className="block text-base font-semibold">
+            {t(props.emailAccount ? 'E-mail and password' : 'Passkey on this device')}
+          </b>
           <span className="mt-1 inline-flex rounded-[6px] bg-dfxGreen-50 px-2 py-1 text-xs font-semibold leading-[1.33] text-dfxGreen-300">
             {t('Unlocked')}
           </span>
@@ -283,6 +300,37 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </div>
         </>
       )}
+      {/* Switch walletSourceLinks: the public source code of the wallet, next to its support, in both positions of
+          walletSettingsGroups. Each repository opens on github.com in a new tab, another site, not the main app; the
+          targets are literals so that wallet-no-main-app-links.test.ts reads them. */}
+      {FeatureFlags.walletSourceLinks && (
+        <>
+          <h3 className={group}>{t('Open source')}</h3>
+          <div className={card}>
+            <a className={row} href="https://github.com/DFXswiss/app" target="_blank" rel="noopener noreferrer">
+              <Icon path={icons.source} />
+              <span className={text}>
+                {t('Source code of the wallet app')}
+                <small className={sub}>{t('github.com/DFXswiss/app, opens in a new tab')}</small>
+              </span>
+              <Chevron />
+            </a>
+            <a
+              className={`${row} border-t`}
+              href="https://github.com/DFXswiss/wallet-api"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Icon path={icons.source} />
+              <span className={text}>
+                {t('Source code of the wallet API')}
+                <small className={sub}>{t('github.com/DFXswiss/wallet-api, opens in a new tab')}</small>
+              </span>
+              <Chevron />
+            </a>
+          </div>
+        </>
+      )}
       {/* Security exists only while it holds an entry: each of them depends on the wallet or on a switch. */}
       {hasSecurityEntry && (
         <SettingsGroup
@@ -332,6 +380,22 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           )}
         </SettingsGroup>
       )}
+      {/* The experiment needs no key of the wallet, so every account (passkey, password, e-mail) gets the entry alike. */}
+      {waystoneAvailable() && (
+        <WaystoneGroup>
+          <h3 className={group}>{t('Experiments')}</h3>
+          <div className={card}>
+            <button className={row} disabled={props.busy} onClick={() => navigate('/wallet/waystone')}>
+              <Icon path={icons.experiment} />
+              <span className={text}>
+                {t('Waystone experiment (regtest)')}
+                <small className={sub}>{t('P2MR test with a disposable key, no real coins')}</small>
+              </span>
+              <Chevron />
+            </button>
+          </div>
+        </WaystoneGroup>
+      )}
       {/* Owner order of 2026-12-15: everything that takes the wallet's data out sits under Export, which starts closed
           each time the sheet opens, in both positions of walletSettingsGroups: the recovery phrase, the way out of DFX
           (switch walletExit) and the CoinTracking exports (merged history, switch walletBusinessHistory). */}
@@ -377,18 +441,20 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </span>
           <Chevron />
         </button>
-        <button className={row} aria-label={t('Check passkey status')} disabled={props.busy} onClick={props.onStatus}>
-          <Icon path={icons.status} />
-          <span className={text}>
-            {t('Check passkey status')}
-            {statusResult && (
-              <small role="status" className="mt-1 block text-sm font-semibold leading-[1.43] text-dfxGreen-300">
-                {props.note}
-              </small>
-            )}
-          </span>
-          <Chevron />
-        </button>
+        {!props.emailAccount && (
+          <button className={row} aria-label={t('Check passkey status')} disabled={props.busy} onClick={props.onStatus}>
+            <Icon path={icons.status} />
+            <span className={text}>
+              {t('Check passkey status')}
+              {statusResult && (
+                <small role="status" className="mt-1 block text-sm font-semibold leading-[1.43] text-dfxGreen-300">
+                  {props.note}
+                </small>
+              )}
+            </span>
+            <Chevron />
+          </button>
+        )}
         <button
           className={row}
           aria-label={t('Record a diagnostic')}
@@ -406,35 +472,51 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </span>
           <Chevron />
         </button>
-        <button
-          className={row}
-          aria-label={t('Use another passkey')}
-          disabled={props.busy}
-          onClick={props.onAnotherPasskey}
+        {!props.emailAccount && (
+          <button
+            className={row}
+            aria-label={t('Use another passkey')}
+            disabled={props.busy}
+            onClick={props.onAnotherPasskey}
+          >
+            <Icon path={icons.another} />
+            <span className={text}>
+              {t('Use another passkey')}
+              <small className={sub}>{t('You will sign in again')}</small>
+            </span>
+            <Chevron />
+          </button>
+        )}
+      </SettingsGroup>
+      {/* The danger zone stays the last group and is closed each time the sheet opens: blocking needs a second step.
+          An e-mail account has no passkey to block, and the group then holds no entry and is not shown. */}
+      {!props.emailAccount && (
+        <SettingsGroup
+          id="passkey-settings-danger"
+          title={t('Danger zone')}
+          toggle={toggleOf('danger')}
+          className={card}
         >
-          <Icon path={icons.another} />
-          <span className={text}>
-            {t('Use another passkey')}
-            <small className={sub}>{t('You will sign in again')}</small>
-          </span>
-          <Chevron />
-        </button>
-      </SettingsGroup>
-      {/* The danger zone stays the last group and is closed each time the sheet opens: blocking needs a second step. */}
-      <SettingsGroup id="passkey-settings-danger" title={t('Danger zone')} toggle={toggleOf('danger')} className={card}>
-        <button className={`${row} text-dfxRedBlue-400`} disabled={props.busy} onClick={props.onRevoke}>
-          <Icon path={icons.revoke} danger />
-          <span className={text}>{t('Block passkey')}</span>
-          <Chevron />
-        </button>
-      </SettingsGroup>
+          <button className={`${row} text-dfxRedBlue-400`} disabled={props.busy} onClick={props.onRevoke}>
+            <Icon path={icons.revoke} danger />
+            <span className={text}>{t('Block passkey')}</span>
+            <Chevron />
+          </button>
+        </SettingsGroup>
+      )}
       {/* Owner order of 2026-12-15: Sign out is a tile of its own at the very bottom, outside every group. */}
       <div className={`${card} mt-6`}>
         <button className={row} aria-label={t('Sign out')} disabled={props.busy} onClick={props.onSignOut}>
           <Icon path={icons.signOut} />
           <span className={text}>
             {t('Sign out')}
-            <small className={sub}>{t('Locks the wallet. Your passkey opens it again.')}</small>
+            <small className={sub}>
+              {t(
+                props.emailAccount
+                  ? 'Locks the wallet. Your e-mail address and password open it again.'
+                  : 'Locks the wallet. Your passkey opens it again.',
+              )}
+            </small>
           </span>
           <Chevron />
         </button>

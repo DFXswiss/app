@@ -23,8 +23,7 @@ import { useReportDisplayedError } from 'src/hooks/report-displayed-error.hook';
 import { KnownRejectionType } from 'src/util/known-rejections';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { sortAddressesByBlockchain } from 'src/util/utils';
-
-export const CustodyAssets = ['ZCHF', 'FPS', 'DEPSPresale'];
+import { CustodyAssets } from './custody-assets';
 
 // The API rejected the switch for this session, so another attempt cannot succeed.
 const SwitchRejectionStatusCodes = [400, 401, 403, 404];

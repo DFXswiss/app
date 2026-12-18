@@ -300,13 +300,17 @@ function deskAccountAnswer(raw: string | null): Record<string, unknown> {
 
 // Every wallet-api route the desk calls, matched by path suffix so the spec does not pin the
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
-async function installDeskRoutes(page: Page): Promise<void> {
+// `features`: the wallet features wallet-api names as on in its config (for example `emailPasswordLogin`); none by
+// default, as in wallet-api's answer without them.
+async function installDeskRoutes(page: Page, features?: Record<string, boolean>): Promise<void> {
   await page.route('**/v1/wallet/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
-    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, BITCOIN_ONLY);
+    if (method === 'GET' && path.endsWith('/wallet/config')) {
+      return fulfillJson(route, features ? { ...BITCOIN_ONLY, features } : BITCOIN_ONLY);
+    }
     const portfolio = portfolioRoute(url, method);
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
     if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);
@@ -393,14 +397,14 @@ export async function openDesk(
   page: Page,
   mode: 'unlocked' | 'locked',
   dismissFirstGet = false,
-  options: { borderless?: boolean; languages?: DeskLanguage[] } = {},
+  options: { borderless?: boolean; languages?: DeskLanguage[]; features?: Record<string, boolean> } = {},
 ): Promise<void> {
   await installDeskAuthenticator(page, mode !== 'locked', dismissFirstGet);
   await installLoginRoutes(page, options.languages);
-  await installDeskRoutes(page);
+  await installDeskRoutes(page, options.features);
   await page.goto(`/login?feature=Passkey&lang=en${options.borderless ? '&borderless=1' : ''}`);
   await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
-  await page.locator('img[src$="login-passkey.jpg"]').click();
+  await page.locator('[data-dfx-tile="login-with-passkey"]').click();
   await waitForPlatform(page);
 }
 

@@ -4,10 +4,13 @@ import type { DataRouter as Router } from 'react-router-dom';
 import { ComponentType, Suspense, lazy, useRef, type JSX } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
+import PasskeyConfirmHost from './components/home/wallet/passkey-confirm-host';
 import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
+import { LanguageGate } from './components/language-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
 import { RealunitWorkspace } from './components/realunit/workspace';
+import RootRoute from './components/root-route';
 import { AppHandlingContextProvider, AppParams, CloseMessageData } from './contexts/app-handling.context';
 import { BalanceContextProvider } from './contexts/balance.context';
 import { OrderUIContextProvider } from './contexts/order-ui.context';
@@ -18,10 +21,10 @@ import { SessionUserProvider } from './contexts/session-user.context';
 import { SettingsContextProvider } from './contexts/settings.context';
 import { WalletContextProvider } from './contexts/wallet.context';
 import { WindowContextProvider } from './contexts/window.context';
-import ComplianceUserScreen from './screens/compliance-user.screen';
 import ErrorScreen from './screens/error.screen';
 import HomeScreen from './screens/home.screen';
 import { setupLanguages } from './translations';
+import { waystoneRoute } from './util/waystone-experiment';
 
 type ScreenImport = () => Promise<{ default: ComponentType }>;
 
@@ -70,6 +73,7 @@ const BlockchainTransactionScreen = lazyScreen(() => import('./screens/blockchai
 const EditMailScreen = lazyScreen(() => import('./screens/edit-mail.screen'));
 const SafeScreen = lazyScreen(() => import('./screens/safe.screen'));
 const ComplianceScreen = lazyScreen(() => import('./screens/compliance.screen'));
+const ComplianceUserScreen = lazyScreen(() => import('./screens/compliance-user.screen'));
 const ComplianceBankTxScreen = lazyScreen(() => import('./screens/compliance-bank-tx.screen'));
 const ComplianceBankTxUnassignedScreen = lazyScreen(() => import('./screens/compliance-bank-tx-unassigned.screen'));
 const ComplianceBankTxRecallScreen = lazyScreen(() => import('./screens/compliance-bank-tx-recall.screen'));
@@ -146,6 +150,7 @@ const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen
 const HardwareKeyAddScreen = lazyScreen(() => import('./screens/hardware-key-add.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
 const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
+const WaystoneExperimentScreen = lazyScreen(() => import('./screens/waystone-experiment.screen'));
 
 setupLanguages();
 
@@ -165,7 +170,7 @@ export const Routes = [
     children: [
       {
         index: true,
-        element: <HomeScreen />,
+        element: <RootRoute />,
       },
       {
         path: 'account',
@@ -227,6 +232,13 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // The direct entry for a new wallet (with or without ?invite=): the welcome step at once, no passkey prompt
+        // before Create wallet. With the switch `walletNewEntry` off it answers like an unknown path.
+        path: 'wallet/new',
+        loader: () => featureRoute('walletNewEntry'),
+        element: <HomeScreen />,
+      },
+      {
         // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
         path: 'wallet/tx/:txid',
         element: <HomeScreen />,
@@ -236,6 +248,15 @@ export const Routes = [
         path: 'wallet/hardware',
         loader: () => featureRoute('hardwareWallets'),
         element: withSuspense(<HardwareWalletScreen />),
+      },
+      {
+        // The Waystone experiment on Bitcoin regtest (wallet-api's switch waystoneRegtest, no switch of this app). While
+        // the switch is off, wallet-api's config is not loaded, this app version lacks both the experiment and its offline
+        // demo, or the page is production, it answers like an unknown path (util/waystone-experiment.ts).
+        path: 'wallet/waystone',
+        loader: () => waystoneRoute(),
+        hydrateFallbackElement: <SuspenseFallback />,
+        element: withSuspense(<WaystoneExperimentScreen />),
       },
       {
         // Orders of the EUR and CHF balances of the passkey wallet (WALLET_FIAT_BALANCE), a wallet page with its own
@@ -824,7 +845,8 @@ function App({ routerFactory, params }: AppProps) {
   }
 
   return (
-    <WindowContextProvider>
+    <LanguageGate fallback={<SuspenseFallback />}>
+      <WindowContextProvider>
       <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
         <SessionUserProvider>
           <BalanceContextProvider>
@@ -844,6 +866,9 @@ function App({ routerFactory, params }: AppProps) {
                         false keeps the behaviour of version 6. */}
                       <RouterProvider router={router} useTransitions={false} />
                     </DeletedAddressGate>
+                    {/* The password prompt of an e-mail wallet's payment confirmation, once for every screen that pays
+                      with the open wallet (the wallet and /sell); it shows only while the gate asks. */}
+                    <PasskeyConfirmHost />
                   </WalletContextProvider>
                 </SettingsContextProvider>
               </AppHandlingContextProvider>
@@ -851,7 +876,8 @@ function App({ routerFactory, params }: AppProps) {
           </BalanceContextProvider>
         </SessionUserProvider>
       </DfxContextProvider>
-    </WindowContextProvider>
+      </WindowContextProvider>
+    </LanguageGate>
   );
 }
 

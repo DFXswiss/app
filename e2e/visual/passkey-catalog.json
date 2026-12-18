@@ -7,7 +7,9 @@
     "passkey-offline.spec.ts",
     "passkey-pull-refresh.spec.ts",
     "wallet-entry.spec.ts",
-    "passkey-imports.spec.ts"
+    "passkey-imports.spec.ts",
+    "passkey-email.spec.ts",
+    "passkey-new-entry.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -18,14 +20,93 @@
     "/wallet/send/address": "send-camera",
     "/wallet/sell": "trade-sell-dfx-error",
     "/wallet/ultra": "ultra-intro",
+    "/wallet/new": "new-entry-welcome",
     "/wallet/tx/:txid": "tx-received"
   },
   "states": [
     {
+      "id": "new-entry-welcome",
+      "source": "src/components/home/wallet/passkey-welcome.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-welcome",
+      "description": "/wallet/new: the welcome step of a new wallet at once, with Log in with existing wallet"
+    },
+    {
+      "id": "new-entry-welcome-phone",
+      "source": "src/components/home/wallet/passkey-welcome.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-welcome-phone",
+      "description": "/wallet/new: the welcome step of a new wallet at once, with Log in with existing wallet (phone)"
+    },
+    {
+      "id": "new-entry-open",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-open",
+      "description": "/wallet/new while a wallet is open on this device: Open my wallet or Create a new wallet"
+    },
+    {
+      "id": "new-entry-open-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-open-phone",
+      "description": "/wallet/new while a wallet is open on this device: Open my wallet or Create a new wallet (phone)"
+    },
+    {
+      "id": "new-entry-confirm",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-confirm",
+      "description": "/wallet/new: the confirmation that signs the wallet of this device out before a new wallet"
+    },
+    {
+      "id": "new-entry-confirm-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-confirm-phone",
+      "description": "/wallet/new: the confirmation that signs the wallet of this device out before a new wallet (phone)"
+    },
+    {
+      "id": "new-entry-kept",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-kept",
+      "description": "/wallet/new with a kept wallet of this device (offline view or a reload's password step): There is already a wallet on this device"
+    },
+    {
+      "id": "new-entry-kept-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-kept-phone",
+      "description": "/wallet/new with a kept wallet of this device (offline view or a reload's password step): There is already a wallet on this device (phone)"
+    },
+    {
+      "id": "new-entry-payment-running",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-payment-running",
+      "description": "/wallet/new: the confirmation refuses to sign out while a payment of the wallet is still being sent"
+    },
+    {
+      "id": "new-entry-payment-running-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-payment-running-phone",
+      "description": "/wallet/new: the confirmation refuses to sign out while a payment of the wallet is still being sent (phone)"
+    },
+    {
       "id": "entry-tile",
-      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-tiles",
       "description": "The passkey tile on /login"
+    },
+    {
+      "id": "entry-tile-phone",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-tiles-phone",
+      "description": "The passkey tile on /login (phone)"
+    },
+    {
+      "id": "entry-tile-fr",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-tiles-fr",
+      "description": "The passkey tile on /login in French"
+    },
+    {
+      "id": "entry-tile-fr-phone",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-tiles-fr-phone",
+      "description": "The passkey tile on /login in French (phone)"
     },
     {
       "id": "entry-loading",
@@ -61,31 +142,37 @@
       "id": "entry-blocked-wallet",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "wallet-entry.spec.ts-wallet-entry-blocked",
-      "description": "/wallet in a browser without passkeys"
+      "description": "/wallet in a browser without passkeys, with Back to DFX at the top left"
     },
     {
       "id": "login-available",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-available",
-      "description": "Login form ready"
+      "description": "Login form ready, with Back to DFX at the top left"
     },
     {
       "id": "login-blocked",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-blocked",
-      "description": "No passkey support in this browser"
+      "description": "No passkey support in this browser, opened from the /login tile on /wallet, with Back to DFX"
     },
     {
       "id": "login-preparing",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-preparing",
-      "description": "Preparing: the platform check or a ceremony runs (one view for both)"
+      "description": "Preparing while the platform check runs, with Back to DFX at the top left"
+    },
+    {
+      "id": "login-preparing-ceremony",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-preparing-ceremony",
+      "description": "Preparing while the passkey ceremony runs, with Cancel and without Back to DFX"
     },
     {
       "id": "login-inapp",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-inapp",
-      "description": "In-app browser card"
+      "description": "In-app browser card, with Back to DFX"
     },
     {
       "id": "login-inapp-ios",
@@ -109,7 +196,7 @@
       "id": "login-os",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-os",
-      "description": "Operating system too old, with its version"
+      "description": "Operating system too old, with its version and Back to DFX"
     },
     {
       "id": "login-os-no-version",
@@ -121,25 +208,25 @@
       "id": "login-wrong-host",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-entry-wrong-host",
-      "description": "The page host is not the passkey host"
+      "description": "The page host is not the passkey host, with Back to DFX"
     },
     {
       "id": "login-choice",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-choice",
-      "description": "Wallet choice after a dismissed login"
+      "description": "Wallet choice after a dismissed login, with Back to the login card at the top left"
     },
     {
       "id": "login-unknown",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-unknown",
-      "description": "This passkey does not belong to a DFX wallet"
+      "description": "This passkey does not belong to a DFX wallet, with Back to the login card at the top left"
     },
     {
       "id": "login-error",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-error",
-      "description": "General ceremony error (your bitcoin is safe) with Try again"
+      "description": "General ceremony error (your bitcoin is safe) with Try again and Back to the login card at the top left"
     },
     {
       "id": "login-unreachable",
@@ -379,7 +466,7 @@
       "id": "login-elsewhere",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-elsewhere",
-      "description": "The wallet is open in another tab: Use here or Close"
+      "description": "The wallet is open in another tab: Use here, or Back to the login card at the top left"
     },
     {
       "id": "welcome",
@@ -1186,6 +1273,48 @@
       "description": "Unconfirmed transaction"
     },
     {
+      "id": "home-sale",
+      "source": "src/components/home/wallet/passkey-outgoing.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-sale",
+      "description": "A sale the wallet paid, as its history row: Sold with the BTC and the quoted proceeds, waiting as a sale"
+    },
+    {
+      "id": "tx-sale",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale",
+      "description": "The page of an unconfirmed sale: sold, fee, total, proceeds about, payout account, no recipient, Cancel sale with its hint"
+    },
+    {
+      "id": "tx-sale-confirmed",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale-confirmed",
+      "description": "The page of a sale in a block that DFX has not processed yet, without Cancel sale"
+    },
+    {
+      "id": "tx-sale-cancelling",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale-cancelling",
+      "description": "A sale whose cancellation waits for a block: the note and the original card in the words of a sale"
+    },
+    {
+      "id": "tx-sale-cancel-review",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale-cancel-review",
+      "description": "The review of the cancellation of a sale: Cancel this sale?, Cancel sale and Keep sale"
+    },
+    {
+      "id": "tx-sale-cancel-refused",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale-cancel-refused",
+      "description": "wallet-api refused the signed cancellation of a sale: the sale still waits for confirmation"
+    },
+    {
+      "id": "business-detail-sale-open",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-sale-open",
+      "description": "A sale DFX has not processed yet in the merged history: proceeds about and the payout account"
+    },
+    {
       "id": "tx-copied",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-copied",
@@ -1328,6 +1457,12 @@
       "source": "src/components/home/wallet/passkey-login-frame.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-available",
       "description": "Sign-in column of the passkey login and welcome steps"
+    },
+    {
+      "id": "login-source-links",
+      "source": "src/components/home/wallet/passkey-source-links.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-available",
+      "description": "Source code links of the login card (switch walletSourceLinks)"
     },
     {
       "id": "frame-note",
@@ -1948,6 +2083,12 @@
       "description": "Fiat balances before a DFX account is linked"
     },
     {
+      "id": "fiat-after-link",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-after-link",
+      "description": "Fiat balances read once more without a reload after the DFX link at the wallet's DFX sign-in, for an account wallet-api already reports as synced (a new link usually answers notSynced first)"
+    },
+    {
       "id": "fiat-not-synced",
       "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-not-synced",
@@ -2119,7 +2260,19 @@
       "id": "tx-cancel-review",
       "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-review",
-      "description": "The review of a cancellation: what comes back, the new network fee and the fee paid so far"
+      "description": "The review of a cancellation: what comes back and the new network fee; no fee paid so far while wallet-api sends no signed payment to prove it"
+    },
+    {
+      "id": "tx-cancel-review-proven",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-review-proven",
+      "description": "The review of a cancellation whose payment the wallet package proved on the device from its signed transaction (SEC-276): refund, new network fee and Network fee paid so far"
+    },
+    {
+      "id": "tx-cancel-unproven",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-unproven",
+      "description": "The signed payment wallet-api sent with the cancellation carries no valid signature of this wallet: refused on the device, nothing was signed (SEC-276)"
     },
     {
       "id": "home-outgoing-cancelling",
@@ -2750,6 +2903,450 @@
       "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-revoke-unknown",
       "description": "Block passkey when the imports could not be checked"
+    },
+    {
+      "id": "email-login",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-login",
+      "description": "The login step of an e-mail account: address and password, no passkey"
+    },
+    {
+      "id": "email-login-invalid",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-login-invalid",
+      "description": "The login step refuses an address of the wrong shape and an empty password"
+    },
+    {
+      "id": "email-login-failed",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-login-failed",
+      "description": "wallet-api refused the address or the password (401 EmailLoginFailed)"
+    },
+    {
+      "id": "email-login-rate-limited",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-login-rate-limited",
+      "description": "Too many attempts, with the retry time wallet-api names (429 EmailLoginRateLimited)"
+    },
+    {
+      "id": "email-login-feature-off",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-login-feature-off",
+      "description": "wallet-api has the e-mail login switched off (403 WalletFeatureDisabled)"
+    },
+    {
+      "id": "email-signed-out",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-signed-out",
+      "description": "After Sign out of an e-mail account: the login step with its address and the reason"
+    },
+    {
+      "id": "email-create",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-create",
+      "description": "The create step: address, password, repeat and wallet name"
+    },
+    {
+      "id": "email-create-invalid",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-create-invalid",
+      "description": "The create step refuses a short password and an address of the wrong shape"
+    },
+    {
+      "id": "email-create-taken",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-create-taken",
+      "description": "The address has a wallet already (409 EmailTaken)"
+    },
+    {
+      "id": "email-create-busy",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-create-busy",
+      "description": "The create step while the device secures the wallet (Argon2id)"
+    },
+    {
+      "id": "email-settings",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-settings",
+      "description": "Settings of an e-mail account: Change password and Sign out, no passkey entry"
+    },
+    {
+      "id": "settings-waystone-entry",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "Settings with the Experiments group and its Waystone experiment entry (wallet-api switch waystoneRegtest on)"
+    },
+    {
+      "id": "email-password-change",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-password-change",
+      "description": "The password change of an e-mail account, confirmed by the current password"
+    },
+    {
+      "id": "email-reload-unlock",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-reload-unlock",
+      "description": "A reload of an e-mail account without the device unlock: enter the password"
+    },
+    {
+      "id": "email-confirm-password",
+      "source": "src/components/home/wallet/passkey-confirm-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-confirm-password",
+      "description": "The password prompt of an e-mail account's payment confirmation"
+    },
+    {
+      "id": "email-confirm-host",
+      "source": "src/components/home/wallet/passkey-confirm-host.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-confirm-password",
+      "description": "The app-level host that shows the password prompt of an e-mail account's payment confirmation for every wallet-paid send; it renders nothing of its own, so its state is the prompt it mounts"
+    },
+    {
+      "id": "email-confirm-password-refused",
+      "source": "src/components/home/wallet/passkey-confirm-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-confirm-password-refused",
+      "description": "The password prompt of a payment after a wrong password (slot-auth-failed)"
+    },
+    {
+      "id": "email-confirm-password-address",
+      "source": "src/components/home/wallet/passkey-confirm-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-confirm-password-address",
+      "description": "The password prompt of a payment with the address field: a reopened account signs in again after 409 ConfirmationKeyMissing"
+    },
+    {
+      "id": "email-start",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-start",
+      "description": "The /wallet start screen with Use e-mail and password while wallet-api offers it"
+    },
+    {
+      "id": "email-welcome",
+      "source": "src/components/home/wallet/passkey-welcome.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-welcome",
+      "description": "The welcome step with Use e-mail and password instead"
+    },
+    {
+      "id": "email-password-change-address",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-password-change-address",
+      "description": "The password change of a reopened e-mail account, which asks for its address"
+    },
+    {
+      "id": "waystone-limits",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone with the open wallet: the limits of the experiment and Run the experiment"
+    },
+    {
+      "id": "waystone-closed",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone before the wallet is open: the limits and the way to open the wallet"
+    },
+    {
+      "id": "waystone-running",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone while the experiment runs"
+    },
+    {
+      "id": "waystone-report",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after a run: P2MR address, Merkle root, both checks, the tampered signature rejected by both and the parts not implemented"
+    },
+    {
+      "id": "waystone-report-failed-checks",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after a run whose checks failed or accepted the tampered signature (red lines)"
+    },
+    {
+      "id": "waystone-error-regtest-unavailable",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after the refusal waystone-regtest-unavailable"
+    },
+    {
+      "id": "waystone-error-feature-disabled",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after the refusal waystone-feature-disabled"
+    },
+    {
+      "id": "waystone-error-prepare-mismatch",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after the error waystone-prepare-mismatch"
+    },
+    {
+      "id": "waystone-error-request-failed",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after the error waystone-request-failed"
+    },
+    {
+      "id": "waystone-error-unavailable-in-app",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after a run this app version cannot start"
+    },
+    {
+      "id": "waystone-error-failed",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after any other error of the run"
+    },
+    {
+      "id": "waystone-unavailable",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone in an app version without the experiment or its wallet-api calls"
+    },
+    {
+      "id": "waystone-switched-off",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone rendered while the loaded config reads the switch waystoneRegtest off: only the switched-off sentence"
+    },
+    {
+      "id": "waystone-demo-idle",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone: the separate offline demo section with its warning, the key type choice, Run the offline demo and the assumptions block"
+    },
+    {
+      "id": "waystone-demo-report-secp521r1",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after an offline demo run with secp521r1: address, sizes, own check and each negative refused"
+    },
+    {
+      "id": "waystone-demo-report-hybrid",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after an offline demo run with secp256k1+secp521r1: address, sizes, own check and each negative refused"
+    },
+    {
+      "id": "waystone-demo-report-failed",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after an offline demo run whose own check failed or which accepted a negative (red lines)"
+    },
+    {
+      "id": "waystone-demo-error-regtest-unavailable",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after the demo error waystone-regtest-unavailable"
+    },
+    {
+      "id": "waystone-demo-error-invalid-key-type",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after the demo error waystone-demo-invalid-key-type"
+    },
+    {
+      "id": "waystone-demo-error-demo-failed",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after the demo error waystone-demo-failed"
+    },
+    {
+      "id": "waystone-demo-error-feature-disabled",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after the demo refused for the loaded config (waystone-feature-disabled)"
+    },
+    {
+      "id": "waystone-demo-error-unavailable-in-app",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after a demo run this app version cannot start"
+    },
+    {
+      "id": "waystone-demo-error-failed",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone after any other error of the demo"
+    },
+    {
+      "id": "waystone-demo-unavailable",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone in an app version with the experiment but without the offline demo"
+    },
+    {
+      "id": "waystone-experiment-unavailable-demo-only",
+      "source": "src/components/home/wallet/passkey-waystone-page.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376.",
+      "description": "/wallet/waystone in an app version with the offline demo but without the experiment or its wallet-api calls"
+    },
+    {
+      "id": "waystone-live-closed",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section before the wallet is open"
+    },
+    {
+      "id": "waystone-live-unavailable",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section in an app version whose client or package lacks the live wallet"
+    },
+    {
+      "id": "waystone-live-registering",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section while the test address is registered (copy, faucet and send disabled)"
+    },
+    {
+      "id": "waystone-live-account",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section with address, copy, balance, coins, faucet payments and payments confirmed, rejected (reason) and queued with explorer links"
+    },
+    {
+      "id": "waystone-live-account-no-explorer",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section whose account names no explorer of this machine: no links"
+    },
+    {
+      "id": "waystone-live-faucet-queued",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after a faucet request: queued"
+    },
+    {
+      "id": "waystone-live-faucet-exhausted",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section with no faucet payment left and the time of the next"
+    },
+    {
+      "id": "waystone-live-node-unavailable",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section while the regtest node cannot be reached, with Try again"
+    },
+    {
+      "id": "waystone-live-stopped",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section stopped by a refusal no retry changes (switch off, no regtest, wallet closed, address mismatch): keys wiped, faucet, send and key type disabled, the message kept"
+    },
+    {
+      "id": "waystone-live-send-invalid-field",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section with a refused destination or amount: the field marked invalid and described by the message"
+    },
+    {
+      "id": "waystone-live-address-error",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the address could not be registered, with Try again"
+    },
+    {
+      "id": "waystone-live-send-queued",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after a payment was sent: queued, form cleared"
+    },
+    {
+      "id": "waystone-live-error-waystone-feature-disabled",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal waystone-feature-disabled"
+    },
+    {
+      "id": "waystone-live-error-waystone-regtest-unavailable",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal waystone-regtest-unavailable"
+    },
+    {
+      "id": "waystone-live-error-waystone-faucet-limited",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal waystone-faucet-limited"
+    },
+    {
+      "id": "waystone-live-error-waystone-live-address-mismatch",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal waystone-live-address-mismatch"
+    },
+    {
+      "id": "waystone-live-error-waystone-live-no-address",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal waystone-live-no-address"
+    },
+    {
+      "id": "waystone-live-error-waystone-live-destination-invalid",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal waystone-live-destination-invalid"
+    },
+    {
+      "id": "waystone-live-error-waystone-live-amount-invalid",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal waystone-live-amount-invalid"
+    },
+    {
+      "id": "waystone-live-error-waystone-live-insufficient-funds",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal waystone-live-insufficient-funds"
+    },
+    {
+      "id": "waystone-live-error-waystone-live-utxo-locked",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal waystone-live-utxo-locked"
+    },
+    {
+      "id": "waystone-live-error-waystone-live-prepare-expired",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal waystone-live-prepare-expired"
+    },
+    {
+      "id": "waystone-live-error-waystone-live-prepare-used",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal waystone-live-prepare-used"
+    },
+    {
+      "id": "waystone-live-error-waystone-live-submit-refused",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal waystone-live-submit-refused"
+    },
+    {
+      "id": "waystone-live-error-waystone-live-prepare-mismatch",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal waystone-live-prepare-mismatch"
+    },
+    {
+      "id": "waystone-live-error-waystone-live-disposed",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal waystone-live-disposed"
+    },
+    {
+      "id": "waystone-live-error-waystone-request-failed",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal waystone-request-failed"
+    },
+    {
+      "id": "waystone-live-error-failed",
+      "source": "src/components/home/wallet/passkey-waystone-live.tsx",
+      "unreachable": "The pinned @dfx.swiss/wallet (1.1.0-beta.2) has neither WaystoneRegtestExperiment, runWaystoneOfflineDemo nor WaystoneLiveWallet, so /wallet/waystone answers 404 and the settings show no Waystone entry (src/util/waystone-experiment.ts). The baseline comes with the pin bump to a beta with DFXswiss/packages#376. The live states also need wallet-api with a regtest node and faucet; packages#376's live harness drives them.",
+      "description": "/wallet/waystone live section after the refusal failed"
     }
   ]
 }

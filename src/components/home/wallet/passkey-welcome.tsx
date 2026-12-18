@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { passkeyExitGuideUrl } from './passkey-help-links';
+import { PASSKEY_EXISTING } from './passkey-host';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyMiniCard } from './passkey-login-frame';
 import { normalizePasskeyWalletName, PASSKEY_WALLET_NAME_MAX, passkeyWalletNameError } from './passkey-wallet-name';
 
@@ -30,7 +31,14 @@ interface PasskeyWelcomeProps {
   onBack: () => void;
   // Translation key of a rejection of this name by the wallet package; the parent clears it on a name change.
   nameError?: string;
+  // Only while wallet-api offers the e-mail account (feature emailPasswordLogin): creates the wallet with an e-mail address and a password instead.
+  onEmail?: () => void;
+  // Only on the direct entry /wallet/new (switch walletNewEntry): the visible switch to the login of an existing
+  // wallet, for a customer who came through a new-wallet link but already has one. It opens no passkey prompt itself.
+  onExisting?: () => void;
 }
+
+export const PASSKEY_WELCOME_EMAIL = 'Use e-mail and password instead';
 
 export default function PasskeyWelcome({
   name,
@@ -38,6 +46,8 @@ export default function PasskeyWelcome({
   onCreate,
   onBack,
   nameError,
+  onEmail,
+  onExisting,
 }: PasskeyWelcomeProps): JSX.Element {
   const { translate, language } = useSettingsContext();
   const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
@@ -71,7 +81,14 @@ export default function PasskeyWelcome({
     <PasskeyFlowFrame
       variant="signup"
       back={{ label: t('Back'), onClick: onBack }}
-      actions={<PasskeyFlowButton tone="primary" icon label={t(PASSKEY_CREATE_WALLET)} onClick={submit} />}
+      actions={
+        <>
+          <PasskeyFlowButton tone="primary" icon label={t(PASSKEY_CREATE_WALLET)} onClick={submit} />
+          {/* Only while wallet-api offers the e-mail account: an alternative path, not a way back. */}
+          {onEmail ? <PasskeyFlowButton tone="secondary" label={t(PASSKEY_WELCOME_EMAIL)} onClick={onEmail} /> : null}
+          {onExisting ? <PasskeyFlowButton tone="secondary" label={t(PASSKEY_EXISTING)} onClick={onExisting} /> : null}
+        </>
+      }
     >
       <PasskeyMiniCard testId="passkey-welcome-card" idPrefix="dfxwelcome" walletLabel={t('Wallet')} name={preview} />
 
@@ -169,9 +186,9 @@ export function PasskeyCreating({ name, onCancel }: { name: string; onCancel: ()
         {translate('screens/home', PASSKEY_CREATING_HEADING)}
       </h2>
       <div className="grid w-full justify-items-center gap-4 text-center">
-        <picture className="block h-14 w-14" data-testid="passkey-dfx-spinner">
+        <picture className="block w-40" data-testid="passkey-dfx-spinner">
           <source media="(prefers-reduced-motion: reduce)" srcSet="/images/passkey-loader-still.svg" />
-          <img className="h-14 w-14" src="/images/passkey-loader.svg" alt="" />
+          <img className="block h-auto w-40" src="/images/passkey-loader.svg" alt="" />
         </picture>
         <p role="status" className="text-center text-base leading-[1.5] text-dfxGray-800">
           {translate('screens/home', PASSKEY_CREATING_STATUS)}

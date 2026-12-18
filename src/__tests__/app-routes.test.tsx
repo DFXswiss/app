@@ -67,6 +67,11 @@ jest.mock('../components/hardware-key/hardware-key-gate', () => ({
 jest.mock('../components/realunit/workspace', () => ({
   RealunitWorkspace: ({ children }: PropsWithChildren) => children,
 }));
+// The loader of /wallet/waystone; its own decision (wallet-api's switch, the package, production) is tested in
+// waystone-experiment.test.ts.
+const mockWaystoneRoute = jest.fn();
+jest.mock('../util/waystone-experiment', () => ({ waystoneRoute: () => mockWaystoneRoute() }));
+jest.mock('../components/root-route', () => ({ __esModule: true, default: () => <div>root route</div> }));
 jest.mock('../screens/home.screen', () => ({ __esModule: true, default: () => null }));
 jest.mock('../screens/error.screen', () => ({ __esModule: true, default: () => null }));
 jest.mock('../screens/compliance-user.screen', () => ({ __esModule: true, default: () => null }));
@@ -123,6 +128,15 @@ async function load(path: string, url: string): Promise<Response> {
 }
 
 describe('App routes', () => {
+  it('renders the root route at the index', () => {
+    const root = (Routes as RouteObject[])[0].children?.find((route) => route.index);
+
+    expect(root).toBeDefined();
+    const { unmount } = render(<>{root?.element}</>);
+    expect(screen.getByText('root route')).toBeInTheDocument();
+    unmount();
+  });
+
   it('loads the intended export for every lazily loaded screen', async () => {
     expect(lazyScreenLoads.length).toBeGreaterThan(0);
     expect(lazyScreenImports).toHaveLength(lazyScreenLoads.length);
@@ -176,9 +190,11 @@ describe('App routes', () => {
   });
 
   it('declares exactly the passkey wallet routes that getMode treats as the wallet', () => {
-    // /wallet/hardware is a screen of its own behind the switch hardwareWallets (tested below), not a desk page.
+    // /wallet/hardware is a screen of its own behind the switch hardwareWallets, /wallet/waystone one behind wallet-api's
+    // switch waystoneRegtest (both tested below), not desk pages.
     const declared = collectPaths(Routes as RouteObject[]).filter(
-      (path) => (path === 'wallet' || path.startsWith('wallet/')) && path !== 'wallet/hardware',
+      (path) =>
+        (path === 'wallet' || path.startsWith('wallet/')) && path !== 'wallet/hardware' && path !== 'wallet/waystone',
     );
     const wallet = findRoute(Routes as RouteObject[], 'wallet');
 
@@ -243,6 +259,78 @@ describe('App routes', () => {
       } finally {
         FeatureFlags.serviceNotice = serviceNotice;
       }
+    });
+  });
+
+  // /wallet/waystone: the Waystone experiment, behind wallet-api's switch waystoneRegtest (no switch of this app).
+  describe('Waystone experiment route (wallet-api switch waystoneRegtest)', () => {
+    function loadWaystone(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/waystone').loader as () => unknown;
+      return loader();
+    }
+
+    beforeEach(() => mockWaystoneRoute.mockReset());
+
+    it('opens the Waystone screen, not the wallet desk, with a loading view while its loader runs', () => {
+      const waystone = findRoute(Routes as RouteObject[], 'wallet/waystone');
+      const wallet = findRoute(Routes as RouteObject[], 'wallet');
+
+      expect((waystone.element as JSX.Element).type).not.toBe((wallet.element as JSX.Element).type);
+      expect(lazyScreenLoads.map(({ path }) => path)).toContain('screens/waystone-experiment.screen');
+      render(<>{waystone.hydrateFallbackElement}</>);
+      expect(screen.getByText('loading')).toBeInTheDocument();
+    });
+
+    it('lets the route through when the adapter does', async () => {
+      mockWaystoneRoute.mockResolvedValue(null);
+
+      await expect(loadWaystone()).resolves.toBeNull();
+      expect(mockWaystoneRoute).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers 404 like an unknown path when the adapter refuses', async () => {
+      const notFound = new Response('Not Found', { status: 404 });
+      mockWaystoneRoute.mockRejectedValue(notFound);
+
+      await expect(loadWaystone()).rejects.toBe(notFound);
+    });
+  });
+
+  // /wallet/new (switch walletNewEntry): the direct entry for a new wallet, on the same home screen as /wallet.
+  describe('new-wallet entry route (switch walletNewEntry)', () => {
+    const original = FeatureFlags.walletNewEntry;
+
+    afterEach(() => {
+      FeatureFlags.walletNewEntry = original;
+    });
+
+    function loadNewEntry(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/new').loader as () => unknown;
+      return loader();
+    }
+
+    it('opens on the same home screen as /wallet while the switch is on', () => {
+      FeatureFlags.walletNewEntry = true;
+      const entry = findRoute(Routes as RouteObject[], 'wallet/new');
+      const wallet = findRoute(Routes as RouteObject[], 'wallet');
+
+      expect(loadNewEntry()).toBeNull();
+      expect((entry.element as JSX.Element).type).toBe((wallet.element as JSX.Element).type);
+      // /wallet itself stays without a loader of the app: it opens whatever the switch says
+      expect(wallet.loader).toBeUndefined();
+    });
+
+    it('answers 404 like an unknown path while the switch is off', () => {
+      FeatureFlags.walletNewEntry = false;
+
+      let thrown: unknown;
+      try {
+        loadNewEntry();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
     });
   });
 

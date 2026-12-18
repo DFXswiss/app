@@ -1,9 +1,6 @@
 import { useAuthContext } from '@dfx.swiss/react';
 import { NavLink } from 'react-router-dom';
-import {
-  REALUNIT_DASHBOARD_ROLES as WIDE_ROLES,
-  REALUNIT_QUOTES_ROLES as QUOTES_ROLES,
-} from 'src/config/realunit-dashboard-roles';
+import { realunitDashboardRoles, realunitQuotesRoles } from 'src/config/realunit-dashboard-roles';
 import { useSettingsContext } from 'src/contexts/settings.context';
 
 function navClass({ isActive }: { isActive: boolean }): string {
@@ -18,8 +15,8 @@ export function RealunitSectionNav(): JSX.Element {
   const { translate } = useSettingsContext();
   const { session } = useAuthContext();
   const role = session?.role;
-  const wide = role != null && WIDE_ROLES.includes(role);
-  const quotes = role != null && QUOTES_ROLES.includes(role);
+  const wide = role != null && realunitDashboardRoles().includes(role);
+  const quotes = role != null && realunitQuotesRoles().includes(role);
 
   return (
     <nav className="flex gap-1 overflow-x-auto border-b border-dfxGray-400">

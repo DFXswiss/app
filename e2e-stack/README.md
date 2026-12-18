@@ -15,8 +15,11 @@ This harness runs the full product in one pass: the frontend, the real DFX API w
 - The API
 - The frontend
 - front-api ([DFXswiss/front-api](https://github.com/DFXswiss/front-api)), the one HTTP entry of the browser:
-  it answers its own routes (version, the public GET cache, country and language from the API's database),
-  forwards `/v1/wallet/*` to wallet-api and every other request to the API
+  it answers its own routes (version, the public GET cache, and `/v1/country` and `/v1/language` from the API's
+  database, listed in `FRONT_API_DB_ROUTES` and read with the login `front_api_e2e`, which has `SELECT` on those
+  two tables only and is created by `scripts/up.sh`; pending DFXswiss/front-api#86: until it is merged, front-api's
+  develop forwards these requests to the API, and the kyc case that checks them is `test.fixme`), forwards
+  `/v1/wallet/*` to wallet-api and every other request to the API
 - wallet-api, the passkey wallet's backend, with its own Postgres (the real migration chain runs there) and
   its sync service (see [wallet-api](#wallet-api) below)
 - A Bitcoin regtest chain (Bitcoin Core and electrs) as the chain the wallet-api sync service reads and
@@ -160,6 +163,19 @@ honours the variable in `loc` only and refuses any value other than `off`). It t
 `api`. The switch-off cases of `specs/hardware-key.spec.ts` log in there and send their page's API requests there
 (`specs/fixtures/hardware-key-switch-off.ts`).
 
+## api-dev-login
+
+The DEV build's passkey wallet signs its DFX login with `LoginAutoSigner` of `@dfx.swiss/wallet`, which signs only the
+login text of the build's environment, `[dev]_...`, and refuses the `[loc]_...` text of the `api` service before
+`POST /v1/auth` (DFXswiss/app#2091). `api-dev-login` is a fourth process of the same image on the same database
+(`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`), with the `loc` environment and the hooks of `api`, and with
+`LOC_LOGIN_MESSAGE_ENVIRONMENT=dev`, which makes it hand out and verify the `dev` login text (the API honours the
+variable in `loc` only, accepts only `dev` and `stg`, and ignores it in `dev`, `stg` and `prd`; DFXswiss/backend#6964).
+`front-api-dev` forwards to it, so the DEV build and `wallet-sync-dev` reach this process; the STG build keeps the
+`loc` text of `api` through `front-api-stg`. An API image without that setting hands out the `loc` text here too.
+Its container log is readable locally (`docker compose logs api-dev-login`) and never published: like the other
+processes of the API image it is not in `public-log-services.txt`.
+
 ## wallet-api
 
 The passkey wallet talks to [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) below
@@ -200,16 +216,19 @@ rates there.
 `localhost` for a STG or DEV build served from `localhost` (README, "Developing against STG"); wallet-api in
 STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. The harness runs both inside the
 `sandbox` network (`specs/passkey-wallet-hosted.spec.ts`; the DEV build and wallet-api in DEV also for
-`specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-wallets.spec.ts`,
+`specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-open.spec.ts`, `specs/passkey-open-bfcache.spec.ts`, `specs/passkey-wallets.spec.ts`,
 `specs/passkey-wallets-scan.spec.ts`, `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
 `specs/passkey-password-manager.spec.ts`, `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`,
 `specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
 `specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
 `specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
+`specs/passkey-load-reload-pages.spec.ts`,
 `specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`,
-`specs/offline-start.spec.ts` and `specs/passkey-transaction-confirmation.spec.ts`, which also runs the STG build and
-reads its wallet-api through `E2E_WALLET_API_STG_URL`; the password wallet's helpers are in
-`specs/fixtures/password-wallet.ts`):
+`specs/passkey-offline-kept.spec.ts`, `specs/passkey-offline-password.spec.ts`, the link case of
+`specs/passkey-fiat-balances.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts` and
+`specs/passkey-transaction-confirmation.spec.ts`, which also runs the STG build and reads its wallet-api through
+`E2E_WALLET_API_STG_URL`, and the password wallet cases of `specs/passkey-last-passkey.spec.ts` and
+`specs/passkey-exit.spec.ts`; the password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -220,6 +239,14 @@ reads its wallet-api through `E2E_WALLET_API_STG_URL`; the password wallet's hel
 | `wallet-link-dev`                    | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)  |
 | `frontend-stg`, `frontend-dev`       | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the test switch set `src/config/features/test.json` |
 | `tls-edge`                           | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                       |
+
+**The e-mail login** (`specs/passkey-email.spec.ts` and the e-mail cases of `specs/passkey-open.spec.ts`) runs on the
+DEV pair. wallet-api reports its feature `emailPasswordLogin` as its effective state and serves the e-mail routes only
+while its two keys are set as well; without them it answers them with 503 `EmailLoginNotConfigured`. `compose.yml`
+gives `wallet-api-dev` and `wallet-api-dev-unlinked`, which share its database, the same two throwaway values
+(`WALLET_EMAIL_LOOKUP_SECRET`, `WALLET_EMAIL_VERIFIER_SECRET`, at least 32 characters each and different from each
+other and from `WALLET_SESSION_SECRET`, as wallet-api requires). The e-mail login needs nothing else: no mail is sent
+and no code is confirmed.
 
 **The merged business history and the DFX link** (`specs/passkey-business-history.spec.ts`,
 `specs/passkey-business-history-cases.spec.ts`, helpers in `specs/fixtures/business-history.ts`) run on the DEV pair.
@@ -234,13 +261,14 @@ harness: the app switches in `src/config/features/test.json` (the set of the har
 DFXswiss/wallet-api `src/config/environments/<env>.ts`, read by the cases from `GET /v1/wallet/config`; and the DFX
 API's switch `walletHistoryGrant` of the history-grant
 routes (`POST /v1/historyGrant`, `DELETE /v1/historyGrant/:id`, `GET /v1/historyGrant/transactions`) in DFXswiss/backend
-`src/config/environments/<env>.ts`, of the environment the `api` service runs. The cases that make the link need
+`src/config/environments/<env>.ts`, of the environment the `api` service and `api-dev-login` run. The DFX login of
+the DEV build goes to `api-dev-login`, the API process with the `dev` login text its wallet signs (above). The cases that make the link need
 `walletHistoryGrant` on and do not follow it: the harness can neither read its position nor run an API process with it
 off, so such a case fails at `POST /v1/historyGrant` against an API with the switch off (DFXswiss/app#2107).
 `scripts/up.sh` makes an X25519 test key pair per run (in
 `.env.generated`, never committed): `wallet-api-dev` seals the DFX history credentials to its public key
 (`WALLET_DFX_CREDENTIAL_PUBLIC_KEY`), and `wallet-sync-dev` opens them with its private key (`SYNC_DFX_CREDENTIAL_KEY`)
-and reads the linked DFX account from the harness's DFX API through `front-api-dev` (`SYNC_DFX_API_URL`). One more
+and reads the linked DFX account from the harness's DFX API (`api-dev-login`) through `front-api-dev` (`SYNC_DFX_API_URL`). One more
 service belongs to it:
 
 | Service                   | What it is                                                                                                                                                                                      |
@@ -309,7 +337,7 @@ The harness also builds a separate `frontend-widget` image: an isolated build of
 
 `frontend-widget` is declared only in `compose.tests.yml`, as a dependency of the `tests` service — it is not part of `compose.yml`. That means `npm run e2e:stack:up` (which brings up only `compose.yml`) does **not** start it; only a full `npm run e2e:stack` / `docker compose ... run --rm tests` invocation does. If you are following "Manual exploration" above and expect to find `frontend-widget` running, you will not — bring up the `tests` service (or extend your manual `compose up` with `-f compose.tests.yml frontend-widget`) if you need it standalone.
 
-Because the widget uses a closed shadow root (`shadow: 'closed'`), inspection from tests is limited to the outside view — custom element registration, element presence/size, and absence of uncaught exceptions. Shadow DOM internals are not reachable from outside the component by design.
+The widget uses a closed shadow root (`shadow: 'closed'`), so as shipped, tests only see the outside view — custom element registration, element presence/size, and absence of uncaught exceptions. To reach the inside, a test calls `forceOpenShadowRoots(page)` (from `specs/fixtures/shadow-root.ts`) before navigating to the widget host; it attaches every shadow root open in the test browser only and leaves the product code unchanged. `specs/widget.spec.ts` uses it for the embedded mail login by code. That test stops at the code step, because the API neither stores nor logs the code it mails.
 
 ## frontend-pages: the app as production serves it, with a deploy
 

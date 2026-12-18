@@ -52,7 +52,8 @@ if [[ -z "${E2E_ELECTRS_IMAGE:-}" ]]; then
 fi
 
 if [[ -z "${E2E_FRONT_API_IMAGE:-}" ]]; then
-  front_api_repo="$(resolve_repo "${E2E_FRONT_API_REPO:-../front-api}" server.js 'front-api' E2E_FRONT_API_REPO)"
+  # Dockerfile, as for the other two: front-api's entry file moved from server.js into its NestJS build.
+  front_api_repo="$(resolve_repo "${E2E_FRONT_API_REPO:-../front-api}" Dockerfile 'front-api' E2E_FRONT_API_REPO)"
   log_info "Building front-api image dfx-front-api:${E2E_PROJECT} from ${front_api_repo} ..."
   docker build -t "dfx-front-api:${E2E_PROJECT}" "$front_api_repo"
   export E2E_FRONT_API_IMAGE="dfx-front-api:${E2E_PROJECT}"
@@ -197,9 +198,12 @@ compose build wallet-link wallet-link-dev price-mock wallet-db proxy
 # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
 # specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-tx-links.spec.ts,
 # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
-# specs/passkey-reload-pages.spec.ts, specs/passkey-business-history.spec.ts,
-# specs/passkey-business-history-cases.spec.ts, specs/offline-start.spec.ts and
-# specs/passkey-transaction-confirmation.spec.ts): the app
+# specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts,
+# specs/passkey-business-history.spec.ts, specs/passkey-business-history-cases.spec.ts,
+# specs/passkey-offline-kept.spec.ts, specs/passkey-offline-password.spec.ts,
+# the link case of specs/passkey-fiat-balances.spec.ts, specs/offline-start.spec.ts, specs/passkey-email.spec.ts and
+# specs/passkey-transaction-confirmation.spec.ts, and the password wallet cases of specs/passkey-last-passkey.spec.ts
+# and specs/passkey-exit.spec.ts): the app
 # built
 # for STG and DEV,
 # their databases, and tls-edge (their front-api uses the front-api image). The two app builds always run here,
@@ -333,32 +337,43 @@ if ! wait_for_healthy api 540; then
   exit 1
 fi
 
-# The second API process, with the WebAuthn origin of the staff YubiKey fallback (compose.yml, api-webauthn): only now,
-# on the schema and the seeded rows of the api service, which it neither creates nor changes. Same healthcheck budget.
-log_info "Starting api-webauthn (the API process with the WebAuthn origin http://localhost:3001)..."
-if ! compose up -d --no-deps api-webauthn; then
-  log_error "api-webauthn did not start. Recent logs:"
-  service_logs --tail=200 api-webauthn || true
-  exit 1
-fi
-if ! wait_for_healthy api-webauthn 540; then
-  log_error "api-webauthn failed to become healthy. Recent logs:"
-  service_logs --tail=200 api-webauthn || true
-  exit 1
-fi
+# front-api's login for its database routes (compose.yml, front-api): SELECT on country and language and nothing
+# else, so a query of any other table fails instead of passing as the schema owner. The tables exist only now that
+# the API has built the schema, and front-api starts below; on a database kept from an earlier up the role is
+# already there and the grants are repeated.
+log_info "Creating front-api's read-only database login..."
+compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'front_api_e2e') THEN
+    CREATE ROLE front_api_e2e LOGIN PASSWORD 'front_api_e2e';
+  END IF;
+END
+$$;
+GRANT CONNECT ON DATABASE dfx TO front_api_e2e;
+GRANT USAGE ON SCHEMA public TO front_api_e2e;
+GRANT SELECT ON country, language TO front_api_e2e;
+SQL
 
-# The third API process, with the switch hardwareKeyLogin off (compose.yml, api-switch-off): the same reasons and budget.
-log_info "Starting api-switch-off (the API process with the switch hardwareKeyLogin off)..."
-if ! compose up -d --no-deps api-switch-off; then
-  log_error "api-switch-off did not start. Recent logs:"
-  service_logs --tail=200 api-switch-off || true
+# The further API processes (compose.yml): api-webauthn with the WebAuthn origin of the staff YubiKey fallback,
+# api-switch-off with the switch hardwareKeyLogin off, and api-dev-login, the DFX API of the DEV pair with the dev
+# login text, which front-api-dev reaches (so before the hosted names below). Only now, on the schema and the seeded rows
+# of the api service, which they neither create nor change; none needs another, so they start together and each gets
+# the api service's healthcheck budget.
+extra_apis=(api-webauthn api-switch-off api-dev-login)
+log_info "Starting ${extra_apis[*]} (the further API processes)..."
+if ! compose up -d --no-deps "${extra_apis[@]}"; then
+  log_error "The further API processes did not start. Recent logs:"
+  service_logs --tail=200 "${extra_apis[@]}" || true
   exit 1
 fi
-if ! wait_for_healthy api-switch-off 540; then
-  log_error "api-switch-off failed to become healthy. Recent logs:"
-  service_logs --tail=200 api-switch-off || true
-  exit 1
-fi
+for service in "${extra_apis[@]}"; do
+  if ! wait_for_healthy "$service" 540; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    service_logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
 
 # wallet-sync healthcheck budget (compose.yml): start_period 20s + retries 60 * (interval 5s + timeout 5s) =
 # 620s. Healthy means /health `ok`: no job is overdue and electrs's index is within 2 blocks of bitcoind's tip.

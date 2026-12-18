@@ -21,7 +21,7 @@ import {
 } from 'react';
 import { useLocation } from 'react-router-dom';
 import { REACT_APP_BUILD_ID } from 'src/version';
-import { REALUNIT_DASHBOARD_ROLES } from '../config/realunit-dashboard-roles';
+import { realunitDashboardRoles } from '../config/realunit-dashboard-roles';
 import { Urls } from '../config/urls';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { useLayoutContext } from '../contexts/layout.context';
@@ -211,7 +211,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
   const { session, getAuthToken } = useAuthContext();
   const { rootRef } = useLayoutContext();
   const { isEnabled } = useFeatureFlags();
-  const { isEmbedded } = useAppHandlingContext();
+  const { isEmbedded, canClose } = useAppHandlingContext();
   const menuRef = useRef<HTMLDivElement>(null);
   const webComponent = isWebComponent();
 
@@ -265,8 +265,9 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                 onClose={() => setIsNavigationOpen(false)}
               />
               {/* Same gate as the home Wallet tile (feature-tree.ts): with the switch walletEntryPoints, otherwise
-                  with ?feature=Passkey, never embedded */}
-              {isEnabled(PASSKEY_FLAG) && !isEmbedded && (
+                  with ?feature=Passkey, never embedded and never with an integrator's return (redirect-uri), since the
+                  wallet never returns there */}
+              {isEnabled(PASSKEY_FLAG) && !isEmbedded && !canClose && (
                 <NavigationLink
                   icon={IconVariant.WALLET}
                   label={translate('screens/home', 'Wallet')}
@@ -332,7 +333,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {session?.role && REALUNIT_DASHBOARD_ROLES.includes(session.role) && (
+              {session?.role && realunitDashboardRoles().includes(session.role) && (
                 <NavigationLink
                   icon={IconVariant.WALLET}
                   label={translate('screens/realunit', 'RealUnit')}

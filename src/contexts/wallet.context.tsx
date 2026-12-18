@@ -9,6 +9,8 @@ import { SignInfo, signsStaticMessage, useSignInChallenge } from '../hooks/sign-
 import { UrlLoginGate } from '../components/url-login-gate';
 import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
+import { useInjectedWalletRestore } from '../hooks/wallets/injected-wallet-restore.hook';
+import { WalletLoginPhase } from '../util/wallet-login/wallet-login-phase';
 import { walletParam } from '../util/app-param-names';
 import { markInviteDelivered } from '../util/invite-delivery';
 import { isPendingInviteOn } from '../util/invite-switches';
@@ -176,6 +178,16 @@ const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
   [WalletType.PASSKEY]: undefined,
 };
 
+/**
+ * How the browser wallet screen bounds and guards the steps of its login (switch walletLoginResilience): each step runs
+ * through `run`, which ends it by its phase's deadline or when the attempt ends, and `isCurrent` tells whether the
+ * attempt is still the one on screen. A step of an attempt that ended writes no session and logs nothing out.
+ */
+export interface LoginSteps {
+  run: <T>(phase: WalletLoginPhase, task: () => Promise<T>) => Promise<T>;
+  isCurrent: () => boolean;
+}
+
 interface WalletInterface {
   isInitialized: boolean;
   blockchain?: Blockchain;
@@ -189,6 +201,7 @@ interface WalletInterface {
     signInfo?: SignInfo,
     /** The sign-in replaces a session in one flow: it sends only this page load's own invitation (SEC-275). */
     replacesSession?: boolean,
+    steps?: LoginSteps,
   ) => Promise<void>;
   setSession: (session: string, wallet?: WalletType, blockchain?: Blockchain) => Promise<void>;
   setWallet: (wallet?: WalletType) => void;
@@ -247,6 +260,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
   const wasLoggedIn = useRef(false);
   const restoreSession = useRef(restoreReplacedSession);
   restoreSession.current = restoreReplacedSession;
+
+  // After a reload of a browser wallet session, the wallet that shares the session's address is chosen again.
+  useInjectedWalletRestore(isLoggedIn && activeWallet === WalletType.META_MASK);
 
   // The launch signature is never replayed (SEC-084); only a link session of the same account stays on trial.
   useEffect(() => {
@@ -374,20 +390,29 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     key?: string,
     signInfo?: SignInfo,
     replacesSession?: boolean,
+    steps?: LoginSteps,
   ): Promise<void> {
     const previousSession = wallet === WalletType.PASSKEY ? storageGet('localStorage', SESSION_KEY) : undefined;
+    const step = <T,>(phase: WalletLoginPhase, task: () => Promise<T>): Promise<T> =>
+      steps ? steps.run(phase, task) : task();
     try {
       // A signature made before the login (the command line) comes with the sign info it was made for.
-      const info = signInfo ?? (await getSignInfo(address));
+      const info = signInfo ?? (await step(WalletLoginPhase.CHALLENGE, () => getSignInfo(address)));
       // An API that issues a single-use challenge verifies the signature over it, so the challenge is signed and sent
       // back unchanged; without one, the static message is signed. The passkey wallet's LoginAutoSigner
       // (@dfx.swiss/wallet) signs only the static login text, so it keeps that text until the wallet package accepts
       // the challenge. A custodial Lightning address is checked against its stored signature over the static message,
       // so it signs that message and sends no challenge either.
       const challenge = wallet === WalletType.PASSKEY || signsStaticMessage(address) ? undefined : info.challenge;
-      const signature = await onSignMessage(address, challenge ?? info.message);
-      await createSession(address, signature, key, wallet, challenge, replacesSession);
+      const signature = await step(WalletLoginPhase.SIGNING, () => onSignMessage(address, challenge ?? info.message));
+      await step(WalletLoginPhase.AUTH, () =>
+        createSession(address, signature, key, wallet, challenge, replacesSession, steps),
+      );
     } catch (e) {
+      // An attempt that already ended (a cancel, a retry, a deadline) leaves the session as it is now: a logout here
+      // could end the session of the attempt that replaced it.
+      if (steps && !steps.isCurrent()) throw e;
+
       // A failed sign-in of the passkey wallet (the Bank purchase or To bank tile, or the wallet's own /wallet/buy or
       // /wallet/sell page) keeps the session that existed: a logout here would lock the open wallet, and
       // the page shows "DFX could not be reached" instead.
@@ -402,6 +427,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
 
       throw e;
     }
+
+    if (steps && !steps.isCurrent()) return;
 
     setWallet(wallet);
     setActiveBlockchain(blockchain);
@@ -423,6 +450,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     wallet?: WalletType,
     challenge?: string,
     replacesSession?: boolean,
+    steps?: LoginSteps,
   ): Promise<string> {
     let authWallet = wallet && WalletTypeMap[wallet];
 
@@ -459,8 +487,10 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
 
     // The API adds a special code sent with the login to the account, also to an existing one: the special code of
     // a link waits for the customer's confirmation after the login instead (special-code-confirmation.tsx, SEC-082).
+    // A guarded login (`steps`) takes the app's own call, which writes no session itself, so the session of an attempt
+    // that ended before the API answered is never written.
     let session: string;
-    if (!challenge && !sentInviteKey) {
+    if (!challenge && !sentInviteKey && !steps) {
       session = await api.authenticate(
         address,
         signature,
@@ -486,7 +516,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         challenge,
         sentInviteKey,
       );
-      updateSession(session);
+      if (!steps || steps.isCurrent()) updateSession(session);
     }
     // The first sign-in with the key has redeemed the invite on the DFX API: the device deletes the key.
     if (sentInviteKey) inviteRedeemed(sentInviteKey);

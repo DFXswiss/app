@@ -77,6 +77,17 @@ function override(config, env) {
     use: [{ loader: require.resolve('wasm-loader'), options: {} }],
   });
 
+  // @dfx.swiss/react-components, @dfx.swiss/react and @dfx.swiss/core declare no `sideEffects` (@dfx.swiss/wallet
+  // does), so webpack keeps every module their index re-exports, whether the app uses it or not: react-dom/server
+  // (StyledCoinListItem) and the phone number metadata of libphonenumber-js (the validations) among them. Their modules
+  // only define components, contexts, hooks, enums, clients and helpers, with no import for its effect and no global
+  // they set, so marking them free of side effects lets webpack drop what nothing imports and move what only lazy
+  // screens import into their chunks (#1181).
+  config.module.rules.push({
+    test: /[\\/]node_modules[\\/]@dfx\.swiss[\\/](react-components|react|core)[\\/]dist[\\/]/,
+    sideEffects: false,
+  });
+
   // MapLibre's worker URL stays a plain `new URL(e, "<file url>")` (scripts/maplibre-url.js)
   applyMapLibreUrlRule(config);
 

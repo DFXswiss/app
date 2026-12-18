@@ -132,9 +132,7 @@ test.describe('Passkey wallet entry points', () => {
         });
       }
 
-      test('the passkey login tile of /login opens the passkey sign-in and a wallet is created there', async ({
-        page,
-      }) => {
+      test('the passkey login tile of /login opens /wallet and a wallet is created there', async ({ page }) => {
         test.setTimeout(120000);
         await setPosition(page, position);
         const device = await installPrfAuthenticator(page);
@@ -143,9 +141,37 @@ test.describe('Passkey wallet entry points', () => {
         await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20000 });
         const tile = page.locator('[data-dfx-tile="login-with-passkey"]');
         await expect(tile).toBeVisible();
+        // The name the visitor reads on the tile.
+        await expect(tile.locator('.dfx-wallet-auth-choice-label strong')).toHaveText(/^Passkey$/);
+        await expect(tile).toHaveAccessibleName(/^Passkey$/);
         await tile.click();
 
+        // A link like the other entries: the wallet opens on its own page, never as a sign-in in place on /login.
+        await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+        expect(new URL(page.url()).searchParams.get('feature')).toBe(position.on ? null : 'Passkey');
+        await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
         await createWalletHere(page, device);
+      });
+
+      test('an integrator visit with a redirect-uri offers no entry into the passkey wallet', async ({ page }) => {
+        await setPosition(page, position);
+        // A return target the app accepts (a local page; an https target must be a known partner page).
+        const redirect = encodeURIComponent('http://localhost:4000/return');
+
+        await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}&redirect-uri=${redirect}`);
+        await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible({ timeout: 20000 });
+        await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
+        // The wallet never returns to the integrator, so no entry of the visit leads into it.
+        await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
+        await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+        await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
+        await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
+
+        await page.goto(`${PASSKEY_PAGE_ORIGIN}/${entryQuery(position)}&redirect-uri=${redirect}`);
+        await expect(page.locator('[data-dfx-tile="buy"]')).toBeVisible({ timeout: 20000 });
+        await expect(page.getByAltText('Wallet', { exact: true })).toHaveCount(0);
+        const menu = await openMenu(page);
+        await expect(menu.getByText('Wallet', { exact: true })).toHaveCount(0);
       });
 
       test('the DFX Wallet tile of the wallet selection opens /wallet and a wallet is created there', async ({

@@ -1,4 +1,4 @@
-import type { ApiException, WalletApiRefusal, WalletTransactionConfirmation } from '@dfx.swiss/core';
+import type { ApiException, WalletApiRefusal, WalletSubmitConfirmation } from '@dfx.swiss/core';
 import { PASSKEY_ERROR_NOT_SENT, passkeyErrorText } from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
 import type { BitcoinSubmitFailure } from './wallet-client';
@@ -82,7 +82,7 @@ export interface KeptPaymentSender<P, S> {
   submit(
     prepared: P,
     signed: S,
-    options: { outcomeUnknown?: boolean; confirmation?: WalletTransactionConfirmation },
+    options: { outcomeUnknown?: boolean; confirmation?: WalletSubmitConfirmation },
   ): Promise<{ txid: string; alreadySubmitted?: boolean }>;
   outcome(prepareId: string): Promise<{ txid: string }>;
 }
@@ -93,7 +93,8 @@ export interface KeptSubmitFailure<P, S> {
   prepared: P;
   signed: S;
   refusal?: unknown;
-  confirmation?: WalletTransactionConfirmation;
+  // The confirmation the payment was signed after: a passkey session's assertion or an e-mail session's signature.
+  confirmation?: WalletSubmitConfirmation;
 }
 
 // wallet-api's answers of `outcome(prepareId)` that nothing was ever queued (DFXswiss/wallet-api#176, BitcoinSendService

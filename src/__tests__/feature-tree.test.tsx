@@ -396,6 +396,21 @@ describe('FeatureTree', () => {
     );
   });
 
+  it('makes the login-with-passkey tile a link to /wallet like the other entries of the passkey wallet', () => {
+    const login = FeatureTree.find((page) => page.id === 'login');
+    const passkey = login?.tiles.find((tile) => tile.id === 'login-with-passkey');
+    expect(passkey).toEqual({
+      id: 'login-with-passkey',
+      img: '/images/login-passkey.jpg',
+      feature: 'passkey',
+      link: '/wallet',
+      walletType: WalletType.PASSKEY,
+      blockchains: [Blockchain.BITCOIN],
+    });
+    // No wallet of its own: the tile opens no sign-in in place on /login.
+    expect(passkey && 'wallet' in passkey).toBe(false);
+  });
+
   it('ends the home toolbox with a passkey-gated Wallet tile that links to /wallet', () => {
     const home = FeatureTree.find((page) => page.id === 'home');
     expect(home?.tiles.map((tile) => tile.id)).toEqual(['buy', 'sell', 'swap', 'wallet']);

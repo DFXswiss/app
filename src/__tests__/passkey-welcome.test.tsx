@@ -63,6 +63,27 @@ describe('PasskeyWelcome', () => {
     expect(onCreate).toHaveBeenCalledWith('DFX Wallet 2026-11-28 09:05');
   });
 
+  // Only on /wallet/new: the visible switch to the login of an existing wallet, after Create wallet; it creates nothing.
+  it('offers the login of an existing wallet only when asked to, without creating anything', () => {
+    const onExisting = jest.fn();
+    render(
+      <PasskeyWelcome
+        name="DFX Wallet"
+        onNameChange={jest.fn()}
+        onCreate={onCreate}
+        onBack={onBack}
+        onExisting={onExisting}
+      />,
+    );
+    expect(
+      screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent),
+    ).toEqual(['Back', 'Create wallet', 'Log in with existing wallet']);
+    fireEvent.click(screen.getByRole('button', { name: 'Log in with existing wallet' }));
+    expect(onExisting).toHaveBeenCalledTimes(1);
+    expect(onCreate).not.toHaveBeenCalled();
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
   it('opens the help page in the language of the app', () => {
     mockLanguage = { symbol: 'DE' };
     render(<Harness initial="DFX Wallet" />);
@@ -193,9 +214,12 @@ describe('PasskeyCreating', () => {
     expect(card).toHaveTextContent('DFX Wallet 2026-11-28 09:05');
     expect(card.querySelector('#dfxcreating_p0')).not.toBeNull();
     const spinner = screen.getByTestId('passkey-dfx-spinner');
+    expect(spinner).toHaveClass('w-40');
     expect(spinner.querySelector('source')).toHaveAttribute('media', '(prefers-reduced-motion: reduce)');
     expect(spinner.querySelector('source')).toHaveAttribute('srcset', '/images/passkey-loader-still.svg');
-    expect(spinner.querySelector('img')).toHaveAttribute('src', '/images/passkey-loader.svg');
+    const img = spinner.querySelector('img');
+    expect(img).toHaveAttribute('src', '/images/passkey-loader.svg');
+    expect(img).toHaveClass('h-auto', 'w-40');
     const status = screen.getByRole('status');
     expect(status).toHaveTextContent(
       'Your browser now asks you to save the passkey. Confirm it with your fingerprint, face or device PIN.',
