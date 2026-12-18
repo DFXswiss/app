@@ -4,7 +4,8 @@
 # repository has passed, started by hand, and a release review and a Cloudflare security review are recorded as passed.
 # This workflow judges that and sets commit statuses on the head of the release pull request, one per item and one
 # overall, so a person sees each suite's own state there, and no name of the gate (its workflow, jobs and statuses)
-# carries the protocol's code name:
+# carries the protocol's code name (the workflow `a38 pr event` still shows on the release pull request, outside this
+# gate; renaming it changes the pinned guard and needs a decision of its own):
 # - `release gate / <suite>` for each heavy suite (its workflow name: Full-stack E2E, Visual regression, CodeQL
 #   Advanced, PR Review Bot, Handbook Build Check), linked to the run that decides it: `pending` "not started - start by
 #   hand: gh workflow run <file> --ref staging ..." while no counted run exists, `pending` "running (attempt N)" while a
@@ -35,7 +36,8 @@
 #   gate fails, when the pull request is closed, not into main or no release pull request (compared case-sensitively),
 #   and when its head moved since the event; a run that stops on an error fails as well. Its jobs take at most 9
 #   minutes one after another (resolve 2, evaluate 7), the limit of every run a pull request or a comment starts.
-# - No other workflow file on develop may write commit statuses (scripts/checks/ci-start-rule.test.mjs).
+# - No other workflow file on develop but the pinned guard (its own status) may write commit statuses
+#   (scripts/checks/ci-start-rule.test.mjs).
 #
 # Forged statuses, stated plainly: any account that can push a branch to this repository can add a workflow on that
 # branch (for example with a pull_request or push trigger) that posts the status `release gate` = success with the

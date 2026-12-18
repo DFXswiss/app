@@ -12,7 +12,6 @@ import {
   DYNAMIC,
   HEADER,
   MEASUREMENTS,
-  RETIRED,
   WORKFLOWS,
   checkEntry,
   checkTable,
@@ -23,7 +22,6 @@ import {
   isManualOnly,
   parseCell,
   parseTable,
-  retiredProblems,
 } from './ci-workflows.mjs';
 
 const root = new URL('../../', import.meta.url);
@@ -47,16 +45,6 @@ test('docs/ci-workflows.md matches every workflow file of the repository', () =>
   for (const [file, { digest }] of Object.entries(WORKFLOWS)) assert.match(digest, /^[0-9a-f]{16}$/, file);
   assert.deepEqual(BRANCHES, ['main', 'staging', 'develop']);
   assert.equal(DEFAULT_BRANCH, 'develop');
-});
-
-test('the retired workflows stay gone, and every workflow the Hub starts after Review 1 takes the input head', () => {
-  const files = repoFiles();
-  assert.deepEqual(retiredProblems(files), []);
-  for (const file of Object.keys(RETIRED)) assert.ok(!(file in WORKFLOWS) && !(file in MEASUREMENTS), file);
-  assert.ok(
-    Object.values(WORKFLOWS).some((cells) => cells.develop.includes('PR after Review 1')),
-    'a light workflow starts after Review 1',
-  );
 });
 
 test('the real manual-only, disabled and skip-only workflows start nowhere automatically', () => {
@@ -305,20 +293,4 @@ test('parseTable returns the rows of the table', () => {
   assert.deepEqual(errors, []);
   assert.equal(rows.length, 6);
   assert.equal(rows[0].cells[4], '01:00');
-});
-
-test('a retired file, name or workflow_run source, or a light workflow without the input head, fails', () => {
-  const light = { on: { workflow_dispatch: { inputs: { head: { required: true } } } }, jobs: {} };
-  const workflows = { 'pr.yml': { ...NO, develop: 'PR after Review 1' } };
-  assert.deepEqual(retiredProblems({ 'pr.yml': light }, workflows), []);
-  has(retiredProblems({ 'a38-guard.yml': { name: 'x' } }, workflows), 'a38-guard.yml is retired');
-  has(retiredProblems({ 'x.yml': { name: 'A38 PR Event' } }, workflows), 'retired workflow name a38 pr event');
-  const chained = { name: 'y', on: { workflow_run: { workflows: ['PR CI', 'dfx pr guard'] } } };
-  has(retiredProblems({ 'y.yml': chained }, workflows), 'workflow_run lists the retired dfx pr guard');
-  const comment = { name: 'z', on: { workflow_run: { workflows: 'ci after review 1' } } };
-  has(retiredProblems({ 'z.yml': comment }, workflows), 'workflow_run lists the retired ci after review 1');
-  const noHead = { on: { workflow_dispatch: { inputs: { pr: { type: 'string' } } } }, jobs: {} };
-  has(retiredProblems({ 'pr.yml': noHead }, workflows), 'pr.yml: the Hub starts it after Review 1');
-  has(retiredProblems({ 'pr.yml': { on: { push: null } } }, workflows), 'keeps workflow_dispatch with the input head');
-  has(retiredProblems({ 'pr.yml': { on: { workflow_dispatch: null } } }, workflows), 'with the input head');
 });

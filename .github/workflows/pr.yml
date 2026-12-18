@@ -3,13 +3,14 @@
 #
 # CI start rule (CONTRIBUTING.md, "CI start rule"): no CI before Review 1.
 # - An ordinary pull request starts nothing here: there is no pull_request trigger for it. Its
-#   light checks start only when the gate of the Hub of agent.dfx.swiss finds a Review 1 comment for
-#   its current head and dispatches this workflow on the head branch with the inputs pr, head and base;
+#   light checks start only when ci-after-review-1.yml (the gate) finds a Review 1 comment for its
+#   current head and dispatches this workflow on the head branch with the inputs pr, head and base;
 #   a draft also needs the label `ci` for that. A person can dispatch it the same way by hand.
 # - Every job fails a dispatch in its first step, before any checkout, when `inputs.head` is no longer
 #   `github.sha` (fail closed; a skipped required check would count as passed), that is when a newer
 #   commit reached the branch between the gate's check and the dispatch. The accepted cost of that
-#   race is a runner for seconds; the new head needs its own Review 1 comment. The same step fails a
+#   race is a runner for seconds and one dfx pr guard job that the failed run starts for the
+#   unreviewed head; the new head needs its own Review 1 comment. The same step fails a
 #   pull_request run whose head and base are no release pull request when compared
 #   case-sensitively (a branch `Develop` into staging passes the case-insensitive job condition).
 # - The release pull requests develop -> staging and staging -> main (opened by
@@ -31,8 +32,8 @@
 # `Build and test` is the summary job after them: it passes only when all four
 # succeeded.
 #
-# In Unit tests, a dispatch with the input base (the Hub's gate passes the base of
-# the pull request) and a release pull request into staging run only Jest
+# In Unit tests, a dispatch with the input base (the gate passes the base of the
+# pull request) and a release pull request into staging run only Jest
 # `--findRelatedTests` on changed files under `src/**` and `functions/**`. The
 # whole Jest suite (Unit tests 4m31s in run 48532946977, Jest 2m33s of it, and
 # 4m29s in run 48525661446) runs for pushes, PRs into main, a dispatch without
@@ -52,7 +53,7 @@ name: PR CI
 
 on:
   # Only the release pull requests (job gate below); every other pull request gets its light checks
-  # from the Hub's gate after Review 1. No `labeled` and no `ready_for_review`: neither starts CI.
+  # from the gate after Review 1. No `labeled` and no `ready_for_review`: neither starts CI.
   pull_request:
     branches: [staging, main]
     types: [opened, synchronize, reopened]

@@ -7,8 +7,8 @@
 // - `push`: a push to that branch;
 // - `PR`: a pull request into that branch (the target branch); `release PR`: only the release pull request into it
 //   (develop → staging, staging → main), as its job conditions require;
-// - `PR after Review 1`: a pull request into develop once its Review 1 comment exists (the Hub of agent.dfx.swiss
-//   dispatches a light workflow, one with workflow_dispatch and the input head, by itself, so it counts as automatic);
+// - `PR after Review 1`: a pull request into develop once its Review 1 comment exists (the gate ci-after-review-1.yml
+//   starts on the comment and dispatches pr.yml by itself, so both count as automatic);
 // - `schedule`, `comment`, `CI run`: schedule, issue_comment and workflow_run, which GitHub takes from the default
 //   branch's file only, so they belong to the develop cell.
 // Every cell of a workflow that starts only by hand (workflow_dispatch), of a workflow disabled on GitHub and of a
@@ -51,7 +51,10 @@ export const DISABLED = new Set(['handbook-deploy.yaml', 'prd.yml']);
 // run rarely (n below 20), runner speed varies between runs, and a run's work depends on its change (for example the
 // Jest scope of pr.yml), so the mean is no limit and no estimate of one run.
 export const MEASUREMENTS = {
+  'a38-guard.yml': { mean: 31.2, n: 20 },
+  'a38-pr-event.yml': { mean: 3.6, n: 20 },
   'auto-release-pr.yaml': { mean: 23.6, n: 20 },
+  'ci-after-review-1.yml': { mean: 6.6, n: 20 },
   'codeql.yml': { mean: 123.8, n: 5 },
   'dev.yml': { mean: 299.2, n: 20 },
   'dynamic/github-code-quality/codeql': { mean: 121.8, n: 20 },
@@ -81,7 +84,10 @@ export const DYNAMIC = {
 
 // The canonical branch cells and the digest (digestOf) of every workflow file.
 export const WORKFLOWS = {
+  'a38-guard.yml': { ...cells(NONE, NONE, 'schedule + comment + CI run'), digest: '43166e4db5577b37' },
+  'a38-pr-event.yml': { ...RELEASE, digest: 'bf8423f37e8d705b' },
   'auto-release-pr.yaml': { ...cells(NONE, 'push', 'push'), digest: '1752b9f8c6e0f52b' },
+  'ci-after-review-1.yml': { ...cells(NONE, NONE, 'PR after Review 1'), digest: 'e83e7c840736bf48' },
   'codeql.yml': { ...OFF, digest: 'ff6b21ca1ecafe83' },
   'dev.yml': { ...cells(NONE, NONE, 'push'), digest: '163a2f0290b60338' },
   'full-stack-e2e.yml': { ...OFF, digest: '9b77f3811ef2c106' },
@@ -105,16 +111,6 @@ export const WORKFLOWS = {
   'stg.yml': { ...cells(NONE, 'push', NONE), digest: '7bcdcf9ad0b56ba2' },
   'visual-update.yml': { ...OFF, digest: 'f2139db40aa0b782' },
   'visual.yml': { ...OFF, digest: '1555e158341f9d73' },
-};
-
-// The workflows the Hub of agent.dfx.swiss replaced, by file and name: the A38 guard and its pull request signal, and
-// the gate that dispatched the light checks after Review 1. retiredProblems() fails when a file comes back, a workflow
-// carries one of the names or a workflow_run lists one, and when a workflow the Hub starts after Review 1 (a
-// `PR after Review 1` cell) lacks workflow_dispatch with the input head.
-export const RETIRED = {
-  'a38-guard.yml': 'dfx pr guard',
-  'a38-pr-event.yml': 'a38 pr event',
-  'ci-after-review-1.yml': 'ci after review 1',
 };
 
 export const HEADER = ['Workflow', ...BRANCHES, 'Ø mm:ss'];
@@ -256,27 +252,6 @@ function filesOf(cell, dynamic) {
   const bad = links.find((l) => !/^\.\.\/\.github\/workflows\/[^/]+\.ya?ml$/.test(l));
   if (bad) return { error: `link ${bad} is not ../.github/workflows/<file>.yml or .yaml` };
   return { files: links.map((l) => l.slice('../.github/workflows/'.length)) };
-}
-
-// The errors of the retired workflows (RETIRED) in files: { '<file name>': <parsed YAML> }.
-export function retiredProblems(files, workflows = WORKFLOWS) {
-  const errors = [];
-  const names = Object.values(RETIRED);
-  for (const [file, doc] of Object.entries(files)) {
-    const on = eventsOf(doc.on);
-    if (file in RETIRED) errors.push(`${file} is retired; the Hub of agent.dfx.swiss does its work`);
-    const name = String(doc.name).toLowerCase();
-    if (names.includes(name)) errors.push(`${file} carries the retired workflow name ${name}`);
-    for (const listed of [on.workflow_run?.workflows ?? []].flat()) {
-      if (names.includes(String(listed).toLowerCase()))
-        errors.push(`${file}: workflow_run lists the retired ${listed}`);
-    }
-    const afterReview1 = workflows[file]?.develop.split(' + ').includes('PR after Review 1');
-    if (afterReview1 && !on.workflow_dispatch?.inputs?.head) {
-      errors.push(`${file}: the Hub starts it after Review 1, so it keeps workflow_dispatch with the input head`);
-    }
-  }
-  return errors;
 }
 
 // files: { '<file name>': <parsed YAML> } of every *.yml and *.yaml under .github/workflows.
