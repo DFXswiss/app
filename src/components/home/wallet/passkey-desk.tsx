@@ -1827,12 +1827,11 @@ export default function PasskeyDesk({
 
   // Waystone next to Bitcoin on the primary Receive and Send pages (DEV, shared mode, passkey-waystone.tsx): online only,
   // like the section, and its sheet opens on the page itself. Nothing shows for every other wallet, page or environment.
-  function waystoneChoice(sheet: WaystoneSheet): JSX.Element | null {
-    if (!open || !online) return null;
-    return (
+  // An arrow function after the early return of a desk without an open wallet, so `open` is the open session here.
+  const waystoneChoice = (sheet: WaystoneSheet): JSX.Element | null =>
+    online ? (
       <PasskeyWaystoneChoice open={open} walletApi={walletApi} sheet={sheet} bitcoinLabel={t(bitcoinLabel(network))} />
-    );
-  }
+    ) : null;
 
   function subpage(current: WalletSubpage): JSX.Element {
     if (current === 'ultra') return <PasskeyUltra />;

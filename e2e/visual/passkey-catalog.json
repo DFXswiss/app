@@ -3082,7 +3082,37 @@
       "id": "waystone-choice",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state; the baselines follow with the pin of the package.",
-      "description": "/wallet/receive and /wallet/send in the shared mode: Waystone next to the Bitcoin of the wallet, opening the Waystone sheet"
+      "description": "/wallet/receive and /wallet/send in the shared mode: Waystone next to the Bitcoin of the wallet, Bitcoin pressed, before Waystone is chosen"
+    },
+    {
+      "id": "waystone-choice-pressed",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state; the baselines follow with the pin of the package.",
+      "description": "/wallet/receive and /wallet/send with Waystone pressed: its Receive or Send sheet open on the page itself"
+    },
+    {
+      "id": "waystone-page-sheet-loading",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state; the baselines follow with the pin of the package.",
+      "description": "The Waystone sheet of a Receive or Send page while the wallet loads: Loading Waystone …"
+    },
+    {
+      "id": "waystone-page-sheet-error",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state; the baselines follow with the pin of the package.",
+      "description": "The Waystone sheet of a Receive or Send page after a refused read: the sentence of its code and Try again"
+    },
+    {
+      "id": "waystone-page-sheet-stopped",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state; the baselines follow with the pin of the package.",
+      "description": "The Waystone sheet of a Receive or Send page after Waystone stopped while it was open: the reason"
+    },
+    {
+      "id": "waystone-page-sheet-not-offered",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state; the baselines follow with the pin of the package.",
+      "description": "The Waystone sheet of a Receive or Send page where Waystone is no longer offered (another mode, switch off, lock): Waystone is not available in this environment."
     },
     {
       "id": "waystone-incoming",
