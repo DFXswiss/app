@@ -951,8 +951,8 @@ Review 1 comment:
    [What still runs before Review 1](#what-runs-where), without a checkout and without code of the pull request.
 2. Draft or not, no CI until the Review 1 comment for the head; then only the light checks start automatically. A draft
    additionally needs the label `ci` at that moment.
-3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), or by an agent on a
-   person's explicit order. No suite is deleted.
+3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an
+   agent for the work of its authorized task. No suite is deleted.
 4. A newer commit cancels everything of the older one at once. The limits of this (skip instructions in a commit
    message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request
    that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all
@@ -2862,7 +2862,9 @@ commit in your pull request:
 
 - Run `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>`
   (the branch must be in this repository). It is a heavy suite and starts only
-  by hand: no label, no ready for review and no comment starts it.
+  by hand: no label, no ready for review and no comment starts it. A person or
+  the agent of the task that changes the UI starts it (see
+  [Tests on demand](#tests-on-demand)).
 - `.github/workflows/visual-update.yml` renders every gate screenshot of the
   branch in the pinned image and commits the changed and new baselines, removes
   the ones no test takes any more, and removes the macOS baselines of every gate
@@ -3764,12 +3766,17 @@ real HTTP between them, driven by Playwright in Chromium.
 
 Pull request CI runs only the light checks (lint, Markdown format, unit tests,
 the app and widget builds), each job with a limit of 9 minutes or less (see
-[CI start rule](#ci-start-rule)). The heavy suites run only when a person
-starts them, or an agent on a person's explicit order: never on a pull request,
-a push, a label, ready for review, `workflow_run` or a schedule, and they create
-no required check on a pull request, no commit status and no deployment. Start
-them on the branch you want to test (GitHub: Actions -> the workflow -> Run
-workflow, or `gh workflow run`).
+[CI start rule](#ci-start-rule)). The heavy suites run only when started by
+hand (`workflow_dispatch`). They never start on a pull request, a push, a label,
+ready for review, `workflow_run` or a schedule. They create no required check on
+a pull request, no commit status and no deployment. Start them on the branch you
+want to test (GitHub: Actions -> the workflow -> Run workflow, or
+`gh workflow run`).
+
+A person may start a heavy suite by hand. An agent may start by hand the suites
+its authorized task needs without asking again. This includes `visual.yml` and
+`visual-update.yml`. The Review 1, draft, release, deployment, merge, secrets
+and feature switch rules still apply.
 
 | Suite                    | Workflow                                                                         | Start it                                                                                                              |
 | ------------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |

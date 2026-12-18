@@ -1725,7 +1725,7 @@ export const RULE_ITEM_SENTENCES = [
   'A new commit voids it until a Review 1 comment names the new head.',
   'Draft or not, no CI until the Review 1 comment for the head; then only the light checks start automatically.',
   'A draft additionally needs the label `ci` at that moment.',
-  "Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), or by an agent on a person's explicit order.",
+  'Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an agent for the work of its authorized task.',
   'A newer commit cancels everything of the older one at once.',
   'The limits of this (skip instructions in a commit message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all listed under [The gate](#the-gate) and [What runs where](#what-runs-where).',
   'The deploy workflows keep their serialization.',
