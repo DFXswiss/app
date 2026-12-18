@@ -25,18 +25,21 @@ The calls are every request this app sends to `api.dfx.swiss` (front-api, and be
 route and wallet-api for `/v1/wallet/*`), and every database statement behind such a call: a statement that alone
 needs longer than 100 ms breaks the rule, also when the call answers in time by chance.
 
-The measure starts when the server that answers the call has received the request line and the headers, and ends
-when it has handed the last byte of the answer to the transport; every wait inside the server (for a worker, a
-database connection, a lock, a call to another service) counts. A call front-api answers itself holds the bound at
-front-api (its README); a call it forwards holds the bound at the backend or wallet-api that answers it, and front-api
-does not cut a forwarded request (its CONTRIBUTING.md, "This process").
+The measure starts when front-api, the server at `api.dfx.swiss` that receives the call, has received the request line
+and the headers, and ends when it has handed the last byte of the answer to the transport; when the client leaves
+first, it ends when the servers stop working on the request. Every wait counts: for a worker, a database connection,
+a lock, the forwarding to the DFX backend or wallet-api and their whole work, and a call to another service. A call
+front-api forwards is held to the bound end to end at front-api, not only at the server behind it. This is a measure,
+not a deadline: front-api does not cut a forwarded request (its CONTRIBUTING.md, "This process"). Only the network
+before the request reaches front-api and after it handed the last byte does not count.
 
 ### 2. Every page within 100 ms
 
 A signed-in visitor who opens a page inside the app (a link, back or forward) sees its content within 100 ms of the
-navigation: measured in the full-stack harness (`e2e-stack/`, the real backends and databases, network time zero),
-on the desktop profile, from the navigation to the first moment at which no API request the visit started is open
-and no loading indicator is shown. The page reads what it shows at every visit, so the 100 ms bind the servers' time
+navigation: measured in the full-stack harness (`e2e-stack/`, the real backends and databases, network time zero)
+with data of a volume like production's, on the desktop profile, from the navigation to the frame in which a CSS
+selector of the page's content is visible (its data shown, its charts drawn as far as they are in view). The page
+reads what it shows at every visit, so the 100 ms bind the servers' time
 and the browser's work together. Every request a page waits for answers within 50 ms at its server, the requests a
 page waits for run side by side, and the code a page needs is requested beside its data, not after it.
 
@@ -54,9 +57,14 @@ Not allowed: raising the bound for a route, a client or an environment; a list o
 the owner fills; measuring something narrower than section 1 (only the handler, only the time to the first byte, a
 percentile); dropping data or cutting an answer below what the visitor needs.
 
-A wait endpoint (front-api README, "Wait-endpoint exception"; in the DFX API a route with the path segment `wait`)
-holds its request on purpose; its opening and its answer once the awaited event is there hold
-the bound, the time it waits does not count. No other call is exempt, and only the owner adds one.
+This decision grants no exemption. Some calls the app makes cannot answer within 100 ms by their nature: a held
+request that waits on purpose for another actor (a route with the path segment `wait` in the DFX API, which the API's
+own rules require for such waits), a call that waits for a chain confirmation it started (the confirm routes of sell
+and swap), a live channel that stays open (the event stream of wallet-api) and a whole file in one answer (the file
+downloads). Only the owner decides an exemption for such a call. Until then each one is open and listed in
+[docs/100-ms-inventory.md](100-ms-inventory.md), section "Open calls", with a proposal: the opening and the answer
+within 100 ms and the wait itself not counted for a held request or a channel, accept and return for a call that
+waits for work it started, and a bound in bytes for a file.
 
 ### 4. A violation is a product defect
 
@@ -64,9 +72,21 @@ A call, a statement or a page over the bound is a product defect. It is repaired
 the figures before and after, measured as above. It is never explained with the noise of a test machine and never
 answered with a higher bound: the calls are made fast enough to stay far under 100 ms on the machines the CI runs on.
 
-### 5. Enforcement
+A pull request that adds or changes a page or a call shows that it holds the bound at a volume like production's (the
+rows of the tables it reads, as production has them); a measurement on an empty or small database is no proof.
 
-- The timing tests run in the normal CI of each repository, on every pull request with its light checks: a test fails
-  when a single request of a call, or a page visit, takes longer than 100 ms.
-- [docs/100-ms-inventory.md](100-ms-inventory.md) lists every call and page of the app with its measured figures and
-  every known violation, until it lists none.
+### 5. What the rule requires of its enforcement
+
+The rule requires the following; this decision states them as requirements, not as things that exist:
+
+- A timing test in the normal CI, on the machines the CI runs on, that fails when a single request of a call, a
+  statement behind it, or a page visit takes longer than 100 ms, measured as above, at a volume like production's. The
+  pages need a browser and the real backends, which the light checks of this repository do not run today, so the test
+  needs a CI job of its own that the CI start rule admits.
+- The servers record the duration of every request, per route, as section 1 measures it, and of every statement,
+  without bodies, parameters or secrets; a metric of these durations and an alarm for every single request and
+  statement over the bound; a view of the routes and statements that broke it recently.
+- A statement timeout and pool settings that fit the rule, a bound on every wait for a lock inside a request, and a
+  bound on identical work that runs at the same time.
+- [docs/100-ms-inventory.md](100-ms-inventory.md) lists every call and page of the app with its measured figures,
+  every known violation with the pull request that repairs it, and the open calls, until it lists none.

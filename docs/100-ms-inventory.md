@@ -5,12 +5,24 @@ A violation stays listed until its repair is merged.
 
 ## Known violations and calls at the bound
 
-| What                                              | Figures                                                                             | Cause                                                                   |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `GET /v1/sell/address-check`                      | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms | calls the screening provider inside the request (deadline 15 s)         |
-| Page `/dashboard/financial/history` (staff)       | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                | the browser's work after its data is there; its requests take 2 to 9 ms |
-| `GET /v1/transaction/detail`, waited for by `/tx` | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)             | over the 50 ms of a request a page waits for                            |
-| Page `/account`                                   | median 63.1 to 66.8 ms, slowest 97.2 ms                                             | 3 ms under the bound at its slowest visit                               |
+| What                                              | Figures                                                                             | Cause                                                                                                      | Repair                                       |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `GET /v1/sell/address-check`                      | 5,019 ms and 5,023 ms, 2 of 20 requests (backend's own time); the others 8 to 14 ms | calls the screening provider inside the request (deadline 15 s)                                            | DFXswiss/backend#7043, DFXswiss/packages#373 |
+| Page `/dashboard/financial/history` (staff)       | median 81.1 to 82.3 ms, slowest 109.7 ms (1 visit of 10 over 100 ms)                | the browser's work after its data is there; its requests take 2 to 9 ms                                    | DFXswiss/app#2207                            |
+| `GET /v1/transaction/detail`, waited for by `/tx` | median 46.1 ms, slowest 72.0 ms at the backend (77.5 ms in the browser)             | over the 50 ms of a request a page waits for; reads every transaction of the account in one unpaged answer | none yet                                     |
+| Page `/account`                                   | median 63.1 to 66.8 ms, slowest 97.2 ms                                             | 3 ms under the bound at its slowest visit; waits for its requests one after another                        | none yet                                     |
+
+## Open calls
+
+Calls the app makes that cannot answer within 100 ms by their nature. This list grants nothing: only the owner decides
+an exemption for each, and until then each one is open ([100-ms-rule.md](100-ms-rule.md), section 3).
+
+| Call                                                                                                                                | Why it does not answer within 100 ms                                                                   | Proposal                                                                                                                              |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUT /v1/sell/paymentInfos/:id/confirm`, `PUT /v1/swap/paymentInfos/:id/confirm` (`confirmSell`, `confirmSwap`)                     | in their EIP-7702 branch they broadcast a transaction and wait for its confirmation inside the request | accept and return: answer once the transaction is broadcast, and the app follows its status with calls that each answer within 100 ms |
+| `GET /v1/paymentLink/payment/wait` (point of sale), `GET /v1/lnurlp/wait/:id` (payment link)                                        | wait on purpose until the payment resolves, at most 60 s                                               | the opening and the answer once the payment resolved within 100 ms; the wait itself not counted                                       |
+| The event stream of wallet-api (switch `walletLiveUpdates`)                                                                         | a live channel that stays open                                                                         | the opening and the preparation of every event within 100 ms; the time it stays open not counted                                      |
+| The file downloads (the transaction and IP-log PDFs of the compliance screens, invoice PDFs, the CoinTracking export of wallet-api) | a whole file in one answer, its size set by the file                                                   | files small enough to hold the bound, or a bound in bytes for the owner to decide                                                     |
 
 ## How it was measured
 
@@ -22,7 +34,9 @@ include runs 1 and 2.
 - **Pages:** a signed-in customer (role User) and a staff member (role Admin, session proven with a hardware key and
   staff KYC clearance) open each page by an in-app navigation (the router's history), five times after one warm-up
   visit. A visit lasts from the navigation to the first moment at which no API request the visit started is open and
-  no loading spinner is shown, stable for 150 ms. "Landed on" names the page the app redirected to.
+  no loading spinner is shown, stable for 150 ms. "Landed on" names the page the app redirected to. This end point is
+  narrower than the rule's (the frame in which the page's content is visible, at a volume like production's), so these
+  page figures are a lower bound; the timing test of the rule measures them again with the rule's end point.
 - **API calls, backend:** the access line of the DFX API, which ends when the headers are written, so
   it is a lower bound of the rule's measure.
 - **API calls, browser:** the browser's Resource Timing duration of each request to `api.dfx.swiss` (here front-api on
@@ -100,7 +114,7 @@ Every other page measured stayed at or below 19.0 ms: `/`, `/2fa` (User), `/buy`
 ## API calls
 
 The backend's own time (access line) and the browser's time through front-api of every call the visits made, slowest
-first. Every call not listed stayed at or below 6 ms at the backend and 8 ms in the browser.
+first. Every call not listed stayed at or below 5.8 ms at the backend and 12.1 ms in the browser.
 
 | Call                                   | Requests | Backend median ms | Backend max ms | Browser median ms | Browser max ms |
 | -------------------------------------- | -------: | ----------------: | -------------: | ----------------: | -------------: |
@@ -125,7 +139,9 @@ first. Every call not listed stayed at or below 6 ms at the backend and 8 ms in 
 | `GET /v1/support/kycFileStats`         |        5 |               9.4 |           10.7 |              12.5 |           15.7 |
 | `GET /v1/realunit/admin/transactions`  |        5 |               3.6 |           10.1 |               9.2 |           16.6 |
 | `GET /v1/realunit/admin/quotes`        |        5 |               5.9 |            8.7 |              12.8 |           16.0 |
+| `GET /v1/bankAccount`                  |        2 |               6.6 |            6.6 |              13.0 |           13.0 |
 | `GET /v1/hardwareKey`                  |       10 |               4.9 |            6.5 |               9.1 |           22.1 |
+| `GET /v1/mros`                         |        5 |               5.8 |            6.1 |               8.3 |           10.9 |
 | `GET /v1/balance/pdf/blockchains`      |       22 |               0.4 |            0.9 |              11.2 |           20.3 |
 | `GET /v2/user`                         |        4 |               3.9 |            6.0 |              13.1 |           17.9 |
 

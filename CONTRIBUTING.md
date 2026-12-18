@@ -2354,7 +2354,10 @@ the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
   rebuilt (an index, a figure kept up to date, a result prepared in the background, accept and return, a call to
   another system moved into a job); only the owner exempts a call.
 - **Every review checks it.** A pull request that adds or changes a page or an API call the app makes shows that it
-  holds the rule.
+  holds the rule at a volume like production's (the rows of the tables it reads, as production has them); a
+  measurement on an empty or small database is no proof.
+- **No exemption without the owner.** A call that cannot answer within 100 ms by its nature (a held wait, a live
+  channel, a whole file) is open until the owner decides on it; `docs/100-ms-inventory.md` lists it.
 
 ## Testing
 
