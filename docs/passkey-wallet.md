@@ -860,6 +860,49 @@ Während die eigene Anfrage dieses Tabs für eine bestätigte Zahlung läuft, bl
 die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Ein Swap wird mit der
 Passkey-Wallet nicht bezahlt.
 
+## Waystone (nur DEV)
+
+Waystone ist ein Netzwerk der Wallet selbst, nur auf DEV (dev-app.dfx.swiss mit einem DEV-Build), nie lokal, auf STG
+oder in Produktion, und nur, solange der Schalter `waystoneRegtest` von wallet-api an ist. So hat es der Owner am
+2026-12-18 entschieden: kein eigenes Experiment und keine Offline-Demo mehr, sondern das gemeinsame Netz von
+waystone.info als normales Netzwerk der Wallet. Die frühere Seite /wallet/waystone mit dem Eintrag **Experiments** in den
+Einstellungen, ihrem P2MR-Experiment, der Live-Wallet mit Wegwerf-Schlüsseln und der Offline-Demo gibt es nicht mehr;
+die Adresse antwortet wie jede unbekannte Seite.
+
+Auf der Startseite steht unter den Guthaben ein Abschnitt **Waystone**. Er liest zuerst das Konto bei wallet-api. Erst
+wenn die Antwort den gemeinsamen Modus nennt (`mode: 'shared'`), registriert er die feste Waystone-Adresse der Wallet und
+zeigt den Namen **Official public test network of waystone.info** (deutsch **Offizielles öffentliches Testnetz von
+waystone.info**). Vorher heisst er nur **Waystone**; in jedem anderen Modus, ohne Modus und ohne Internet zeigt die
+Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
+
+- **Schlüssel:** Die Adresse kommt aus dem Schlüsselbund der entsperrten Wallet (`WaystoneSharedWallet` von
+  `@dfx.swiss/wallet`, DFXswiss/packages#387). Sie bleibt nach Navigation, Neuladen und Wiederherstellung gleich. Die
+  App sieht keinen Schlüssel, und es gibt keinen Rückfall auf Wegwerf-Schlüssel und keine Schlüsselwahl.
+- **Registrierung:** bei jeder Registrierung, Anmeldung, Entsperrung und jedem Neuladen. Ein neues Konto bekommt von
+  wallet-api einmal 10'000 Test-Sats als echte Zahlung auf der Kette (DFXswiss/wallet-api#224). Die Wallet zeigt nur
+  ihren Zustand (**Starting test coins**) und zählt sie erst, wenn sie als Coin des Kontos dasteht. Hält das Konto noch
+  eine frühere Wegwerf-Adresse, wird zuerst die feste Adresse registriert; eine feste Adresse ersetzt wallet-api nie.
+- **Guthaben und Verlauf:** Das Guthaben ist die Summe der Coins (bestätigt, darunter der noch nicht bestätigte Teil).
+  Dazu kommen die Coins, die empfangenen Beträge (**Received**, auch nach dem Ausgeben) und die eigenen Zahlungen mit
+  ihrem Status. Links gehen nur zum Explorer https://waystone.info/.
+- **Empfangen und Senden:** **Receive** zeigt QR-Code, Adresse, **Copy** und **Share**. **Send** nimmt den Empfänger
+  getippt, eingefügt oder gescannt, dann den Betrag. Das Paket prüft die vorbereitete Zahlung, die Wallet zeigt sie
+  mit Betrag, Netzwerkgebühr, Summe, Wechselgeld und Transaktions-ID, und **Confirm and send** bestätigt sie mit der
+  gewohnten Zahlungsbestätigung (Passkey, beim E-Mail-Konto das Passwort) für `BitcoinRegtest`, bevor etwas signiert
+  wird. Die Ausnahme für Wegwerf-Schlüssel gilt hier nicht.
+- **Von den normalen Seiten aus:** Auf **Receive** und **Send** der Wallet steht neben Bitcoin **Waystone**, sobald die
+  Startseite Waystone für diese Sitzung im gemeinsamen Modus geprüft hat, und nur mit Internet. Es öffnet dasselbe
+  Waystone-Fenster auf der Seite selbst; Schliessen führt auf die Seite zurück.
+- **Kein Faucet:** Test-Coins gibt es nur vom Betreiber des Netzes; sie haben keinen Wert.
+
+Bis das Paket mit `WaystoneSharedWallet` veröffentlicht und gepinnt ist, zeigt die Wallet auch auf DEV nichts davon.
+
+CONTRIBUTING.md beschreibt an drei Stellen noch die alte Seite: die Ausnahme der Zahlungsbestätigung für die
+Live-Wallet mit Wegwerf-Schlüsseln, den Absatz zu Waystone in der Wallet-Client-Regel (Seite, Demo, fünf Aufrufe mit
+Faucet, isolierter Modus) und den Explorer auf 127.0.0.1 bei den Wegen aus der Wallet. Der Owner hat untersagt,
+CONTRIBUTING.md in dieser Änderung anzupassen; massgeblich für Waystone ist der Stand hier und im Code
+(`src/util/waystone-wallet.ts`, `src/components/home/wallet/passkey-waystone.tsx`).
+
 ## Kaufen und Verkaufen in der Wallet
 
 Diese Seiten stehen hinter dem Schalter `walletTradePages` (sein Wert je Umgebung steht in `src/config/features/`).

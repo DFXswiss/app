@@ -70,12 +70,7 @@ jest.mock('../components/home/wallet/passkey-transfer', () => ({
 }));
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import {
-  requestWaystoneSheet,
-  resetWaystoneEntry,
-  setWaystoneReady,
-  takeWaystoneSheet,
-} from '../components/home/wallet/passkey-waystone-entry';
+import { setWaystoneReady } from '../components/home/wallet/passkey-waystone-entry';
 import PasskeyWaystone, {
   PasskeyWaystoneChoice,
   GRANT_STATUS_TEXT,
@@ -205,6 +200,11 @@ async function renderSection(open: OpenPasskey = SESSION) {
   return view;
 }
 
+// The network choice of a Receive or Send page for the open session.
+function renderChoice(sheet: 'receive' | 'send', bitcoinLabel = 'Bitcoin') {
+  return render(<PasskeyWaystoneChoice open={SESSION} walletApi={API} sheet={sheet} bitcoinLabel={bitcoinLabel} />);
+}
+
 let visibility: DocumentVisibilityState;
 beforeAll(() => {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
@@ -212,7 +212,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   jest.useRealTimers();
-  resetWaystoneEntry();
+  act(() => setWaystoneReady(undefined));
   visibility = 'visible';
   mockAllowed.mockReturnValue(true);
   mockUseWalletFeature.mockReturnValue(true);
@@ -769,7 +769,7 @@ describe('registration, reload and an earlier disposable address', () => {
     view.rerender(<PasskeyWaystone open={{ ...SESSION, keys: undefined }} walletApi={API} />);
     await flush();
     expect(screen.queryByRole('region', { name: 'Waystone' })).not.toBeInTheDocument();
-    render(<PasskeyWaystoneChoice token={SESSION.token} sheet="send" bitcoinLabel="Bitcoin" onOpen={jest.fn()} />);
+    renderChoice('send');
     expect(screen.queryByTestId('waystone-choice')).not.toBeInTheDocument();
   });
 
@@ -845,48 +845,106 @@ describe('received transfers', () => {
 });
 
 describe('Waystone next to Bitcoin on the Receive and Send pages', () => {
+  // The page's network choice for a session (the section of the home page marked it ready, or not).
+  function readyFor(token: string | undefined): void {
+    act(() => setWaystoneReady(token));
+  }
+
+  async function chooseWaystone(): Promise<void> {
+    fireEvent.click(within(screen.getByRole('group', { name: 'Network' })).getByRole('button', { name: 'Waystone' }));
+    await flush();
+  }
+
   it('offers nothing before the section verified Waystone for this session', () => {
-    render(<PasskeyWaystoneChoice token={SESSION.token} sheet="receive" bitcoinLabel="Bitcoin" onOpen={jest.fn()} />);
+    renderChoice('receive');
     expect(screen.queryByTestId('waystone-choice')).not.toBeInTheDocument();
   });
 
-  it('offers Waystone next to Bitcoin once the section is ready, only for that session and on DEV', async () => {
+  it('marks the session ready once the home section is ready in the shared mode', async () => {
     await renderSection();
-    const onOpen = jest.fn();
-    const { unmount } = render(
-      <PasskeyWaystoneChoice token={SESSION.token} sheet="send" bitcoinLabel="Bitcoin Regtest" onOpen={onOpen} />,
-    );
+    renderChoice('send', 'Bitcoin Regtest');
     const group = screen.getByRole('group', { name: 'Network' });
     expect(within(group).getByRole('button', { name: 'Bitcoin Regtest' })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(within(group).getByRole('button', { name: 'Waystone' }));
-    expect(onOpen).toHaveBeenCalledWith('send');
-    unmount();
+    expect(within(group).getByRole('button', { name: 'Waystone' })).toHaveAttribute('aria-pressed', 'false');
+  });
 
-    render(<PasskeyWaystoneChoice token="other-token" sheet="send" bitcoinLabel="Bitcoin" onOpen={onOpen} />);
+  it('offers it only for the session the section verified, and only on DEV', () => {
+    readyFor('other-token');
+    renderChoice('send');
     expect(screen.queryByRole('group', { name: 'Network' })).not.toBeInTheDocument();
+    cleanup();
+    readyFor(SESSION.token);
     mockAllowed.mockReturnValue(false);
-    render(<PasskeyWaystoneChoice token={SESSION.token} sheet="send" bitcoinLabel="Bitcoin" onOpen={onOpen} />);
+    renderChoice('send');
     expect(screen.queryByRole('group', { name: 'Network' })).not.toBeInTheDocument();
   });
 
   it.each([
     ['receive', 'Receive on Waystone'],
     ['send', 'Send on Waystone'],
-  ] as const)('opens the %s sheet the page asked for once the section is ready', async (sheet, title) => {
-    requestWaystoneSheet(SESSION.token, sheet);
-    await renderSection();
-    expect(screen.getByRole('dialog', { name: title })).toBeInTheDocument();
-    expect(takeWaystoneSheet(SESSION.token)).toBeUndefined();
-  });
-
-  it('opens no sheet asked for another session, and forgets it when another session is ready', async () => {
-    requestWaystoneSheet('other-token', 'send');
-    await renderSection();
+  ] as const)('opens the %s sheet on the page itself, and closing it returns to the page', async (sheet, title) => {
+    readyFor(SESSION.token);
+    renderChoice(sheet);
+    await chooseWaystone();
+    const dialog = screen.getByRole('dialog', { name: title });
+    expect(dialog).toBeInTheDocument();
+    if (sheet === 'receive') expect(within(dialog).getByTestId('waystone-receive-address')).toHaveTextContent(OWN);
+    else expect(within(dialog).getByLabelText('Waystone address')).toBeInTheDocument();
+    // The page's Waystone wallet registers the same stable address again, as every open does.
+    expect(wallet.address).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(takeWaystoneSheet('other-token')).toBeUndefined();
+    expect(screen.getByRole('group', { name: 'Network' })).toBeInTheDocument();
+    expect(wallet.dispose).toHaveBeenCalledTimes(1);
   });
 
-  it('offers it no more once Waystone stopped', async () => {
+  it('says it is loading until the wallet answers', async () => {
+    readyFor(SESSION.token);
+    wallet.account.mockReturnValue(new Promise(() => undefined));
+    renderChoice('receive');
+    await chooseWaystone();
+    expect(within(screen.getByRole('dialog', { name: 'Receive on Waystone' })).getByRole('status')).toHaveTextContent(
+      'Loading Waystone …',
+    );
+  });
+
+  it('shows a refused read in the sheet with Try again', async () => {
+    readyFor(SESSION.token);
+    wallet.account.mockResolvedValueOnce(refused('waystone-request-failed'));
+    renderChoice('send');
+    await chooseWaystone();
+    const dialog = screen.getByRole('dialog', { name: 'Send on Waystone' });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-request-failed']);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    await flush();
+    expect(screen.getByRole('dialog', { name: 'Send on Waystone' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Waystone address')).toBeInTheDocument();
+  });
+
+  it('says why when Waystone stopped while the sheet was open', async () => {
+    readyFor(SESSION.token);
+    wallet.address.mockResolvedValue(refused('waystone-shared-locked'));
+    renderChoice('send');
+    await chooseWaystone();
+    expect(within(screen.getByRole('dialog', { name: 'Send on Waystone' })).getByRole('alert')).toHaveTextContent(
+      WAYSTONE_ERROR_TEXT['waystone-shared-locked'],
+    );
+    fireEvent.keyDown(document, { key: 'Escape' });
+    // Stopped: the page offers it no more.
+    expect(screen.queryByRole('group', { name: 'Network' })).not.toBeInTheDocument();
+  });
+
+  it('says Waystone is not offered where the account names another mode', async () => {
+    readyFor(SESSION.token);
+    wallet.account.mockResolvedValue(ok(account({ mode: 'isolated' })));
+    renderChoice('receive');
+    await chooseWaystone();
+    expect(within(screen.getByRole('dialog', { name: 'Receive on Waystone' })).getByRole('alert')).toHaveTextContent(
+      WAYSTONE_ERROR_TEXT['waystone-shared-unavailable'],
+    );
+  });
+
+  it('offers it no more once Waystone stopped on the home page', async () => {
     wallet.account
       .mockResolvedValueOnce(ok(account()))
       .mockResolvedValueOnce(ok(account()))
@@ -894,16 +952,52 @@ describe('Waystone next to Bitcoin on the Receive and Send pages', () => {
     jest.useFakeTimers();
     await renderSection();
     await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
-    render(<PasskeyWaystoneChoice token={SESSION.token} sheet="send" bitcoinLabel="Bitcoin" onOpen={jest.fn()} />);
+    renderChoice('send');
     expect(screen.queryByTestId('waystone-choice')).not.toBeInTheDocument();
   });
 
-  it('keeps the entry store free of a stale session', () => {
-    setWaystoneReady('a');
-    requestWaystoneSheet('a', 'receive');
-    setWaystoneReady('b');
-    expect(takeWaystoneSheet('a')).toBeUndefined();
-    setWaystoneReady('b');
-    resetWaystoneEntry();
+  it('keeps one mark and tells the pages of a change only', () => {
+    readyFor('a');
+    readyFor('a');
+    renderChoice('send');
+    expect(screen.queryByTestId('waystone-choice')).not.toBeInTheDocument();
+    readyFor(SESSION.token);
+    expect(screen.getByTestId('waystone-choice')).toBeInTheDocument();
+  });
+});
+
+describe('more of what the section shows', () => {
+  it("shows a payment status the page does not know by wallet-api's name", async () => {
+    wallet.account.mockResolvedValue(
+      ok(
+        account({
+          payments: [
+            { id: 'p', txid: TX_PAY, status: 'replaced', blockHash: null, height: null, reason: null, createdAt: '' },
+          ],
+        }),
+      ),
+    );
+    await renderSection();
+    expect(screen.getByTestId('waystone-payment')).toHaveTextContent('replaced');
+  });
+
+  it('offers no Share where the browser has none, and stays quiet when sharing is refused', async () => {
+    await renderSection();
+    fireEvent.click(screen.getByRole('button', { name: 'Receive' }));
+    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Share' })).not.toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    const share = jest.fn().mockRejectedValue(new Error('AbortError'));
+    Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Receive' }));
+      await act(async () => {
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Share' }));
+      });
+      expect(share).toHaveBeenCalledWith({ text: OWN });
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    } finally {
+      Reflect.deleteProperty(navigator, 'share');
+    }
   });
 });

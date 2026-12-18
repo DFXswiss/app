@@ -19,10 +19,10 @@ import {
   waystoneBalance,
   waystoneEnvironmentAllowed,
   waystoneExplorerLink,
+  waystoneIncoming,
   waystoneMode,
   waystoneSwitchOn,
   waystoneWelcomeGrant,
-  WAYSTONE_CONFIRMATION_BLOCKCHAIN,
   WAYSTONE_DESTINATION,
   type WaystoneAccount,
   type WaystoneConfirmable,
@@ -210,6 +210,8 @@ describe('openWaystoneWallet', () => {
       .mockRejectedValueOnce(refusal('waystone-live-utxo-locked', 30))
       .mockRejectedValueOnce(refusal('waystone-shared-confirmation-refused'))
       .mockRejectedValueOnce(new Error('unknown'))
+      .mockRejectedValueOnce('not an object')
+      .mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'waystone-live-utxo-locked', cause: 'text' }))
       .mockResolvedValue({ paymentId: 'p', txid: 't', status: 'queued', confirmedTxid: 't' });
     const dispose = jest.fn(() => {
       throw new Error('gone');
@@ -236,6 +238,9 @@ describe('openWaystoneWallet', () => {
       code: 'waystone-shared-confirmation-refused',
     });
     await expect(wallet.send(request)).resolves.toEqual({ kind: 'error', code: 'failed' });
+    // A thrown value that is no object, and a cause without retryAfter.
+    await expect(wallet.send(request)).resolves.toEqual({ kind: 'error', code: 'failed' });
+    await expect(wallet.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-live-utxo-locked' });
     await expect(wallet.send(request)).resolves.toEqual({
       kind: 'ok',
       value: { paymentId: 'p', txid: 't', status: 'queued', confirmedTxid: 't' },
@@ -244,10 +249,6 @@ describe('openWaystoneWallet', () => {
     // Leaving never throws.
     expect(() => wallet.dispose()).not.toThrow();
     expect(dispose).toHaveBeenCalled();
-  });
-
-  it('names BitcoinRegtest as the confirmation target, the chain underneath', () => {
-    expect(WAYSTONE_CONFIRMATION_BLOCKCHAIN).toBe('BitcoinRegtest');
   });
 });
 
@@ -291,6 +292,30 @@ describe("reading wallet-api's answers", () => {
     });
     expect(waystoneBalance(answer)).toEqual({ confirmedSats: 10_000, unconfirmedSats: 2_500 });
     expect(waystoneBalance(account({ utxos: [] }))).toEqual({ confirmedSats: 0, unconfirmedSats: 0 });
+  });
+
+  it('reads the incoming outputs only in their known shape, and none from a wallet-api without them', () => {
+    const row = { txid: 'aa'.repeat(32), vout: 0, amountSats: 5_000, height: 110, confirmations: 2, kind: 'received' };
+    expect(
+      waystoneIncoming(
+        account({
+          incoming: [
+            row,
+            null,
+            'row',
+            { ...row, kind: 'faucet' },
+            { ...row, amountSats: '5000' },
+            { ...row, vout: undefined },
+            { ...row, height: null },
+            { ...row, confirmations: '2' },
+            { ...row, txid: 1 },
+          ],
+        }),
+      ),
+    ).toEqual([row]);
+    expect(waystoneIncoming(account())).toEqual([]);
+    expect(waystoneIncoming(account({ incoming: 'none' }))).toEqual([]);
+    expect(waystoneIncoming(undefined)).toEqual([]);
   });
 
   it('reads a welcome grant only in its known shape', () => {

@@ -39,9 +39,6 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 /** wallet-api's switch of the Waystone network, in `features` of `GET /v1/wallet/config`. */
 export const WAYSTONE_FEATURE = 'waystoneRegtest';
 
-/** The confirmation target of a Waystone payment: the chain underneath, as the existing gate names it. */
-export const WAYSTONE_CONFIRMATION_BLOCKCHAIN = 'BitcoinRegtest';
-
 export type WaystonePayment = PackageWaystoneLivePayment;
 export type WaystoneUtxo = PackageWaystoneLiveUtxo;
 

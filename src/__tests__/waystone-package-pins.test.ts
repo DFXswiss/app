@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-// The Waystone screen runs the published package bytes of @dfx.swiss/wallet 1.2.0-beta.1 (with its dependency
+// The Waystone network of the wallet (passkey-waystone.tsx, src/util/waystone-wallet.ts) runs the published package bytes of @dfx.swiss/wallet 1.2.0-beta.1 (with its dependency
 // @dfx.swiss/waystone 0.2.0-beta.0), @dfx.swiss/core 1.2.0-beta.2 and @dfx.swiss/react 1.14.0-beta.3. The lock file
 // pins each to its registry tarball by its SHA-512 (npm ci refuses a tarball with other bytes). The values below are
 // the registry's `dist.integrity` of these versions, which equal the SHA-512 of the tarballs downloaded on 2026-12-18;
@@ -52,7 +52,7 @@ function lockEntries(name: string): [string, LockEntry][] {
   );
 }
 
-describe('the pinned package bytes of the Waystone screen', () => {
+describe('the pinned package bytes of the Waystone network', () => {
   it.each(PINS)(
     'pins $name $version to its registry tarball and its SHA-512',
     ({ name, version, direct, integrity }) => {

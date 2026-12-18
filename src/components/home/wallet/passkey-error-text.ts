@@ -375,9 +375,10 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   PaymentSpentOnward: null,
   SpeedUpNotPossible: null,
   SpeedUpSendsEverything: null,
-  // The Waystone regtest routes (wallet-api switch waystoneRegtest, @dfx.swiss/core 1.2.0-beta.2): only the experiment
-  // page /wallet/waystone calls them, and it reads the package's own codes (src/util/waystone-experiment.ts) and shows its
-  // own sentences. Should one reach the general text, the general sentence shows and the code goes to the diagnostic.
+  // The Waystone routes (wallet-api switch waystoneRegtest, @dfx.swiss/core 1.2.0-beta.2): only the Waystone network of
+  // the wallet (passkey-waystone.tsx) calls them, through the package, and it reads the package's own codes
+  // (src/util/waystone-wallet.ts) and shows its own sentences. Should one reach the general text, the general sentence
+  // shows and the code goes to the diagnostic.
   WaystoneAddressMismatch: null,
   WaystoneAddressMissing: null,
   WaystoneAmountInvalid: null,
@@ -589,8 +590,8 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'wallet-name-not-supported': null,
   'invalid-addresses': null,
   'speed-up-mismatch': null,
-  // Added in @dfx.swiss/wallet 1.2.0-beta.1 (DFXswiss/packages#376): the Waystone regtest experiment, which only the page
-  // /wallet/waystone runs; it maps these codes to its own sentences (src/util/waystone-experiment.ts).
+  // Added in @dfx.swiss/wallet 1.2.0-beta.1 (DFXswiss/packages#376): codes of the package's Waystone classes; the Waystone
+  // network of the wallet maps them to its own sentences (passkey-waystone.tsx, src/util/waystone-wallet.ts).
   'waystone-feature-disabled': null,
   'waystone-prepare-mismatch': null,
   'waystone-regtest-unavailable': null,
