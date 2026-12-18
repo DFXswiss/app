@@ -148,7 +148,7 @@
       "id": "login-available",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-available",
-      "description": "Login form ready, with Back to DFX at the top left"
+      "description": "Login form ready: Log in and Create a new wallet, with Back to DFX at the top left"
     },
     {
       "id": "login-blocked",
@@ -436,13 +436,13 @@
       "id": "login-revoked",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-revoked",
-      "description": "Login form after the passkey was blocked"
+      "description": "Login form after the passkey was blocked, with Create a new wallet"
     },
     {
       "id": "login-another",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-another",
-      "description": "Login form after Use another passkey"
+      "description": "Login form after Use another passkey, with Create a new wallet"
     },
     {
       "id": "login-locked-idle",
@@ -2992,7 +2992,7 @@
       "id": "email-start",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-start",
-      "description": "The /wallet start screen with Use e-mail and password while wallet-api offers it"
+      "description": "The /wallet start screen with Create a new wallet and Use e-mail and password while wallet-api offers it"
     },
     {
       "id": "email-welcome",

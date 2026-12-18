@@ -4,8 +4,7 @@
 # repository has passed, started by hand, and a release review and a Cloudflare security review are recorded as passed.
 # This workflow judges that and sets commit statuses on the head of the release pull request, one per item and one
 # overall, so a person sees each suite's own state there, and no name of the gate (its workflow, jobs and statuses)
-# carries the protocol's code name (the workflow `a38 pr event` still shows on the release pull request, outside this
-# gate; renaming it changes the pinned guard and needs a decision of its own):
+# carries the protocol's code name:
 # - `release gate / <suite>` for each heavy suite (its workflow name: Full-stack E2E, Visual regression, CodeQL
 #   Advanced, PR Review Bot, Handbook Build Check), linked to the run that decides it: `pending` "not started - start by
 #   hand: gh workflow run <file> --ref staging ..." while no counted run exists, `pending` "running (attempt N)" while a
@@ -16,9 +15,9 @@
 #   `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry;
 # - `release gate`, the required one: `success` only when every item is `success`, `failure` when any item is `failure`,
 #   `pending` otherwise, and `error` when a run stops on an error while it judges;
-# - `Release gate (main)`, the status this gate set before: while main still requires it (until an admin requires
-#   `release gate` instead), a success of it on the judged head would let the merge through whatever the gate judges
-#   now, so any state of it but `error` is set once to `error` "replaced by release gate".
+# - `Release gate (main)`, the status this gate set before: no rule may require it any more, but a `success` of it left
+#   on the judged head could still read as a pass, so only a `success` of it is set once to `error` "replaced by
+#   release gate". Any other state of it is left as it is: a pending or failed legacy status is never turned red here.
 # A status is posted only when its state, its (140-character) text or its own link (the run that decides a heavy suite)
 # differs from the newest one of its context; a link to the gate's own run is not compared, as it changes every run. It starts no heavy suite itself, checks out nothing and runs no code of the pull request.
 #
@@ -28,33 +27,28 @@
 #   request is never judged and so never gets this status, and stays unmergeable. No job of any workflow is named like
 #   one of the statuses above, so no job is named `release gate` (scripts/checks/ci-start-rule.test.mjs).
 # - A new head of the release pull request has no status until a run judges it, and a run that stops on an error
-#   sets `error`: neither lets the merge through. On a pull_request event the judging job never ends green without a
-#   passing judgement: it fails when the gate fails, when the pull request is closed, not into main or no release pull
-#   request (compared case-sensitively), and when its head moved since the event; while the gate is pending it cancels
-#   its own run (the run ends `cancelled`, which a ruleset "Require workflows to pass" does not accept), and fails if the
-#   cancellation does not take effect within 300 s or judging took more than 60 s. A person re-runs that run once every
-#   item is in. Its jobs take at most 9 minutes one after another (resolve 2, evaluate 7), the limit of every run a pull
-#   request or a comment starts.
-# - No other workflow file on develop but the pinned guard (its own status) may write commit statuses
-#   (scripts/checks/ci-start-rule.test.mjs).
+#   sets `error`: neither lets the merge through. The verdict is the status `release gate` alone, never the result of a
+#   run of this workflow: a run that ends green says only that it judged without a failure or an error, not that the
+#   gate passed. While the gate is pending a run publishes the pending statuses (the overall one and one per item) and
+#   ends normally, on every event: it does not cancel itself, wait or fail, so a pending gate shows no red check on the
+#   release pull request, and the pending status keeps the merge out. On a pull_request event the run fails when the
+#   gate fails, when the pull request is closed, not into main or no release pull request (compared case-sensitively),
+#   and when its head moved since the event; a run that stops on an error fails as well. Its jobs take at most 9
+#   minutes one after another (resolve 2, evaluate 7), the limit of every run a pull request or a comment starts.
+# - No other workflow file on develop may write commit statuses (scripts/checks/ci-start-rule.test.mjs).
 #
 # Forged statuses, stated plainly: any account that can push a branch to this repository can add a workflow on that
 # branch (for example with a pull_request or push trigger) that posts the status `release gate` = success with the
 # token of GitHub Actions, so with the same source as this gate. The test above sees only the files of the branch it
-# runs on. Against that the admin settings of CONTRIBUTING.md ("Test and review protocol") require, besides the status
-# with source GitHub Actions, a ruleset "Require workflows to pass" pinned to this file on the default branch: its run on
-# the release pull request's own pull_request event into main judges from the reviewed file and its job fails, or
-# cancels itself, while stage 3 does not hold, so that run, not the status, carries the verdict. Where that ruleset is
-# not available, the gate does not hold against a forged status. Gap: on a pull request into main that is no release
-# pull request every job here is skipped (no runner before Review 1), which a required workflow counts as passed; only
-# the rule that a person merges into main holds such a pull request with a forged status, until the owner allows a
-# fail-closed run for every pull request into main. The one exception is a same-repository branch named like staging in
-# another case (`Staging`): the job conditions compare case-insensitively, so its jobs run, and the job evaluate, which
-# compares case-sensitively, fails that run instead of ending green. Second gap: the required run judges at its
-# pull_request event. A change after that run passed (a fail record, an edited record of a recorder, a deleted record)
-# turns the head red only through the status, which is forgeable as above; this gate does not re-run that required run
-# (it starts no workflow). Before merging, the person who merges re-runs the required run of the head, or judges the
-# head's records and statuses themselves.
+# runs on. A run of this workflow is no defence against it: it ends green while the gate is pending, so a ruleset
+# "Require workflows to pass" with this file passes a pending head and never carries the verdict; nothing may rely on
+# the success of a run of this workflow for a release. The required check of main is the status `release gate` with
+# the source GitHub Actions (CONTRIBUTING.md, "Test and review protocol", admin settings of main), next to
+# `Release source branch`. Against a forged status only the rule that a person merges into main holds: before merging,
+# that person opens the link of the `release gate` status on the head, checks that it is a run of this file in this
+# repository, and judges the head's item statuses, heavy runs and records themselves. A same-repository branch named like
+# staging in another case (`Staging`) runs the jobs (the job conditions compare case-insensitively), and the job
+# evaluate, which compares case-sensitively, fails that run and sets no status.
 #
 # What passes, for the head SHA of the release pull request (head branch staging of this repository, base main):
 # - every heavy suite of this repository's row of the protocol has a successful run started by hand (workflow_dispatch)
@@ -182,10 +176,8 @@ jobs:
     concurrency:
       group: ${{ matrix.number && format('release-gate-main-pr-{0}', matrix.number) || format('release-gate-main-none-{0}', github.run_id) }}
       cancel-in-progress: false
-    # actions: write only so that the release pull request's own pull_request run can cancel itself while the gate is
-    # pending (the script starts, re-runs and cancels no other run).
+    # Reads, and writes commit statuses only: the script starts, re-runs and cancels no run, its own included.
     permissions:
-      actions: write
       contents: read
       issues: read
       pull-requests: read
@@ -203,7 +195,6 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          started="$(date +%s)"
           context='release gate'
           # The heavy suites of this repository's row of the test and review protocol, by workflow file.
           heavy='full-stack-e2e.yml visual.yml codeql.yml pr-review-bot.yml handbook-check.yaml'
@@ -322,13 +313,13 @@ jobs:
           fi
           judging="$head"
 
-          # 0. The old required status `Release gate (main)`: until an admin requires `release gate` instead, main still
-          #    requires the old one, and a success of it set on this head before would let the merge through whatever
-          #    this gate judges now. Any state of it but error is set once to error.
+          # 0. The old status `Release gate (main)`: no rule may require it any more, but a success of it set on this head
+          #    before could still read as a pass whatever this gate judges now, so only a success of it is set once to
+          #    error. Any other state of it stays as it is: a pending or failed legacy status is never turned red.
           old_context='Release gate (main)'
           old_state="$(gh api "repos/${REPO}/commits/${head}/status?per_page=100" |
             jq -r --arg context "$old_context" '(.statuses // []) | map(select(.context == $context)) | .[0].state // "none"')"
-          if [ "$old_state" != 'none' ] && [ "$old_state" != 'error' ]; then
+          if [ "$old_state" = 'success' ]; then
             post "$head" "$old_context" error 'replaced by release gate' "$RUN_URL"
           fi
 
@@ -495,26 +486,13 @@ jobs:
           judging=''
           echo "#${NUMBER} ${head}: the release gate is ${overall}${failed:+ (failed: ${failed})}${waiting:+ (waiting for: ${waiting})}."
 
-          # The release pull request's own pull_request run (the one a ruleset may require) ends success only on overall
-          # success and failure only on a real failure. While the gate is pending it cancels itself, so its check shows
-          # cancelled, never success; a person re-runs it once every item is in. If the cancellation does not take
-          # effect, the run fails instead. The job has 7 minutes (with resolve's 2 the 9 a run of a pull request may take):
-          # judging may take at most 60 s, so it, the runner's start and the 300 s wait fit; a slower judgement fails
-          # the run instead of waiting.
-          if [ "$EVENT" = 'pull_request' ]; then
-            case "$overall" in
-              success) ;;
-              failure) exit 1 ;;
-              *)
-                if [ "$(($(date +%s) - started))" -gt 60 ]; then
-                  echo "::error::#${NUMBER}: judging took more than 60 s; this run fails instead of waiting for its cancellation."
-                  exit 1
-                fi
-                echo "::notice::#${NUMBER}: the release gate is pending; this run cancels itself (re-run it once every item is in)."
-                gh api -X POST "repos/${REPO}/actions/runs/${RUN_ID}/cancel" > /dev/null
-                sleep 300
-                echo "::error::#${NUMBER}: the run was not cancelled in time; it fails instead of ending green."
-                exit 1
-                ;;
-            esac
+          # The release pull request's own pull_request run fails on a real failure of the gate. Pending and success end
+          # the run normally: the statuses above carry the verdict, and the required status `release gate` keeps a
+          # pending head out of main. No run cancels itself or waits.
+          if [ "$EVENT" = 'pull_request' ] && [ "$overall" = 'failure' ]; then
+            echo "::error::#${NUMBER}: the release gate failed on ${head} (failed: ${failed}); this run fails."
+            exit 1
+          fi
+          if [ "$overall" = 'pending' ]; then
+            echo "::notice::#${NUMBER}: the release gate is pending on ${head}; its statuses name what it waits for, and it judges again on the next record, heavy run or sweep."
           fi

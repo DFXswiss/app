@@ -3,14 +3,13 @@
 #
 # CI start rule (CONTRIBUTING.md, "CI start rule"): no CI before Review 1.
 # - An ordinary pull request starts nothing here: there is no pull_request trigger for it. Its
-#   light checks start only when ci-after-review-1.yml (the gate) finds a Review 1 comment for its
-#   current head and dispatches this workflow on the head branch with the inputs pr, head and base;
+#   light checks start only when the gate of the Hub of agent.dfx.swiss finds a Review 1 comment for
+#   its current head and dispatches this workflow on the head branch with the inputs pr, head and base;
 #   a draft also needs the label `ci` for that. A person can dispatch it the same way by hand.
 # - Every job fails a dispatch in its first step, before any checkout, when `inputs.head` is no longer
 #   `github.sha` (fail closed; a skipped required check would count as passed), that is when a newer
 #   commit reached the branch between the gate's check and the dispatch. The accepted cost of that
-#   race is a runner for seconds and one dfx pr guard job that the failed run starts for the
-#   unreviewed head; the new head needs its own Review 1 comment. The same step fails a
+#   race is a runner for seconds; the new head needs its own Review 1 comment. The same step fails a
 #   pull_request run whose head and base are no release pull request when compared
 #   case-sensitively (a branch `Develop` into staging passes the case-insensitive job condition).
 # - The release pull requests develop -> staging and staging -> main (opened by
@@ -32,8 +31,8 @@
 # `Build and test` is the summary job after them: it passes only when all four
 # succeeded.
 #
-# In Unit tests, a dispatch with the input base (the gate passes the base of the
-# pull request) and a release pull request into staging run only Jest
+# In Unit tests, a dispatch with the input base (the Hub's gate passes the base of
+# the pull request) and a release pull request into staging run only Jest
 # `--findRelatedTests` on changed files under `src/**` and `functions/**`. The
 # whole Jest suite (Unit tests 4m31s in run 48532946977, Jest 2m33s of it, and
 # 4m29s in run 48525661446) runs for pushes, PRs into main, a dispatch without
@@ -53,7 +52,7 @@ name: PR CI
 
 on:
   # Only the release pull requests (job gate below); every other pull request gets its light checks
-  # from the gate after Review 1. No `labeled` and no `ready_for_review`: neither starts CI.
+  # from the Hub's gate after Review 1. No `labeled` and no `ready_for_review`: neither starts CI.
   pull_request:
     branches: [staging, main]
     types: [opened, synchronize, reopened]
@@ -179,10 +178,11 @@ jobs:
 
       # Every handbook screenshot group and screenshot spec has its metadata.json entry, and no
       # entry is orphaned. Here and not in handbook-check.yaml: that workflow does not run for a
-      # pull request that only adds a spec under e2e/.
+      # pull request that only adds a spec under e2e/. The links between rendered markdown documents
+      # (doc-links.js) are tested here for the same reason.
       - name: Check handbook metadata
         run: |
-          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/handbook/groups.js' --test-coverage-include='scripts/handbook/metadata-check.js' scripts/handbook/groups.node-test.cjs scripts/handbook/metadata-check.node-test.cjs
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/handbook/groups.js' --test-coverage-include='scripts/handbook/metadata-check.js' --test-coverage-include='scripts/handbook/doc-links.js' scripts/handbook/groups.node-test.cjs scripts/handbook/metadata-check.node-test.cjs scripts/handbook/doc-links.node-test.cjs
           node scripts/handbook/metadata-check.js
 
       - name: Check Markdown formatting
@@ -206,6 +206,13 @@ jobs:
       - name: Handbook deep-link unit tests
         run: node --test scripts/handbook/deep-link.node-test.cjs
 
+      # The handbook build on fixture repositories (links between rendered documents, guards, integrity
+      # checks), with marked installed in isolation as in Dockerfile.handbook; build.js fully covered.
+      - name: Handbook build test
+        run: |
+          npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7
+          NODE_PATH=./_handbook-deps/node_modules node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/handbook/build.js' scripts/handbook/build.node-test.cjs
+
       # The CI start rule (CONTRIBUTING.md, "CI start rule"): every workflow under .github/workflows
       # is parsed and checked, so a run on a pull request before Review 1 or a heavy suite on an
       # automatic trigger fails here.
@@ -216,6 +223,11 @@ jobs:
       # scope step of the job test runs on real git histories.
       - name: Check the Jest test scope
         run: node --test scripts/checks/jest-scope.test.mjs
+
+      # The full-stack harness starts front-api with the switch set its image knows (e2e-stack/scripts/
+      # front-api-feature-env.sh); a stand-in docker plays each image, so no container runs here.
+      - name: Check the front-api switch set of the full-stack harness
+        run: node --test scripts/checks/e2e-stack-front-api-feature-env.test.mjs
 
       # The CI workflow table (docs/ci-workflows.md) names every workflow file once, when it starts automatically and
       # its measured mean runtime; a changed trigger or job condition fails until reviewed (scripts/checks/ci-workflows.mjs).
