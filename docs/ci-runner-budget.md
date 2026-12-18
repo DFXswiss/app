@@ -64,11 +64,14 @@ with its base, so the same head alone does not guarantee identical inputs.
   PR CI into `develop` on a clean Review 1 for the current head. A draft also needs the `ci` label. The Hub's
   automatic dispatch counts even though the event is `workflow_dispatch`.
   Include any automatic Code Quality jobs GitHub runs for the change.
-- `PR after Review 1` shows the configured gate, not proof that a run started. The Hub dispatches the workflows in
+- `PR after Review 1` shows the configured gate, not proof that a run started. The Hub reads
   `lifecycle.light_workflows` of `.github/pr-guard.json` ([#2267](https://github.com/DFXswiss/app/pull/2267)) only
-  where the deployed controller supports that key ([DFXswiss/agent#1683](https://github.com/DFXswiss/agent/pull/1683)).
-  Count a run as automatic only when it exists for that PR's branch and head and its triggering actor is the Hub.
-  Count a person's manual dispatch separately. A missing run or an unreadable guard configuration is a blocker.
+  with a controller version that supports the key ([DFXswiss/agent#1683](https://github.com/DFXswiss/agent/pull/1683),
+  which #2267 requires to be deployed first). Check the actual `workflow_dispatch` run for that PR's branch and head.
+  Its `triggering_actor` shows who started it: count it as automatic only when that is the account the Hub dispatches
+  with, and count dispatches by a person or another session separately. When a head that meets the conditions of
+  [The gate](../CONTRIBUTING.md#the-gate) has no such run, or the platform reports the guard configuration as
+  unreadable, report it as a blocker of that head's light checks. A missing run adds no runner time.
 - PR CI runs on pushes to `develop`, `staging` and `main`, and on `opened`, `synchronize` and `reopened` for the two
   release pairs. [Release source branch](../.github/workflows/release-source-branch.yml) also checks edits, label
   changes and readiness. A `staging` push starts [STG CI/CD](../.github/workflows/stg.yml) and Auto Release PR
