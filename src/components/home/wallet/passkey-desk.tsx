@@ -768,16 +768,26 @@ export default function PasskeyDesk({
   // says whether wallet-api offers them; a live refresh and the retry while wallet-api syncs do not.
   // A foreground load whose config answer never came shows the balances as failed: a reload keeps the section of a
   // session whose wallet-api offered them, and it must not wait for a load that never starts.
-  async function loadWallet(session: OpenPasskey, attempt = 0, withFiat = false): Promise<void> {
+  // `background`: the load of a live event (liveRefresh) and the retries it starts while wallet-api syncs show no
+  // failure (CONTRIBUTING.md, `walletLiveUpdates`): a failed one leaves `unreachable` as it is, so wallet-api going away
+  // never swaps the desk, or a sheet the visitor opened on it, for the offline view by itself; a load the visitor asked
+  // for (the first load, Reload data, Try again, the reload after a send or back online) decides it. A successful one
+  // still ends the offline view.
+  async function loadWallet(
+    session: OpenPasskey,
+    attempt: number,
+    withFiat: boolean,
+    background: boolean,
+  ): Promise<void> {
     clearAccountTimer();
     const load = ++accountLoad.current;
     const newest = () => load === accountLoad.current;
     const fiat = { pending: withFiat };
     try {
-      await loadAccount(session, attempt, newest, fiat);
+      await loadAccount(session, attempt, newest, fiat, background);
     } catch (caught) {
       if (!newest()) return;
-      if (isLive(session)) {
+      if (isLive(session) && !background) {
         setUnreachable(unreachableError(caught));
         if (fiat.pending) {
           fiatGeneration.current += 1;
@@ -798,6 +808,7 @@ export default function PasskeyDesk({
     attempt: number,
     newest: () => boolean,
     fiat: { pending: boolean },
+    background: boolean,
   ): Promise<void> {
     const api = walletApiRef.current;
     const config = await api.getConfig();
@@ -834,7 +845,7 @@ export default function PasskeyDesk({
     if (answer.complete === false && attempt < ACCOUNT_RETRIES) {
       accountTimer.current = setTimeout(() => {
         accountTimer.current = undefined;
-        if (isLive(session)) loadWallet(session, attempt + 1).catch(() => undefined);
+        if (isLive(session)) loadWallet(session, attempt + 1, false, background).catch(() => undefined);
       }, ACCOUNT_RETRY_MS);
     }
   }
@@ -888,7 +899,7 @@ export default function PasskeyDesk({
       return;
     }
     setPortfolioReload((round) => round + 1);
-    loadWallet(session).catch(() => undefined);
+    loadWallet(session, 0, false, true).catch(() => undefined);
   }
 
   // A wallet that could not load has no balance history: the chart says so instead of loading forever.
@@ -918,7 +929,7 @@ export default function PasskeyDesk({
     setHistoryReload((count) => count + 1);
     await foregroundLoad(async () => {
       try {
-        await loadWallet(session, 0, true);
+        await loadWallet(session, 0, true, false);
       } catch (caught) {
         markChartFailed(session);
         throw caught;
@@ -1043,7 +1054,7 @@ export default function PasskeyDesk({
     // Another session never sees the balances of the one before; its config answer says again whether they are offered.
     setFiatOffered(false);
     resetFiat();
-    foregroundLoad(() => loadWallet(session, 0, true)).catch((caught) => {
+    foregroundLoad(() => loadWallet(session, 0, true, false)).catch((caught) => {
       if (markChartFailed(session)) displayToast(translate('screens/home', walletAnswerText(caught)));
     });
     if (session.keys && !addressSyncStarted.has(session.keys)) {

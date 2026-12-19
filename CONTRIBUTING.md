@@ -711,7 +711,9 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   and loads on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
   (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
   [Wallet client rule](#wallet-client-rule)). A background load keeps what the screens show until its answer is in and
-  shows no failure. While the browser is offline none of this runs, so the offline view sends nothing: the stream
+  shows no failure: one that cannot reach wallet-api does not start the offline view of `walletOfflineView` either,
+  so a sheet open on the desk stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends
+  it. While the browser is offline none of this runs, so the offline view sends nothing: the stream
   closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
