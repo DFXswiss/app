@@ -233,6 +233,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `user_data.verifiedName` by SQL before the search, because no identification runs in the stack. A green
   run proves that the search lists the stored name next to the transaction, not that an identification
   sets it.
+- **The template transaction-choice test writes the customer's two transactions itself.**
+  `e2e-stack/specs/support-dashboard.spec.ts` (`/support/dashboard/issue/:id fills a transaction template with the
+transaction the clerk chooses`) creates its customer at KYC level 30 with complete personal data and writes two
+  completed buy transactions through `createTransaction` (state `completed_buy`), all by SQL, because no processing
+  creates a transaction in the stack. A green run proves that the screen offers both transactions, sends the chosen one
+  to `POST /v1/support/template/resolve` and inserts the value the API fills from it, not that normal processing creates
+  those transactions. The template cases of that spec hold a request to `POST /v1/support/template/resolve` or
+  `POST /v1/support/template/placeholders` until the screen's waiting state is checked and then pass it on unchanged
+  to the real API; they answer nothing themselves.
 - **The CSV export test writes the KYC file, the verified name, the AML list dates and a completed transaction
   itself.** `e2e-stack/specs/compliance.spec.ts`
   (`compliance CSV exports write a formula-like customer name as text`) sets `user_data.kycFileId`,

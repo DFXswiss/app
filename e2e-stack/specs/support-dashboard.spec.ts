@@ -26,7 +26,13 @@ import {
   test,
   waitForRow,
 } from './fixtures';
-import { cleanupCreatedData, createLimitRequest, createSupportIssue, createUser } from './fixtures/factories';
+import {
+  cleanupCreatedData,
+  createLimitRequest,
+  createSupportIssue,
+  createTransaction,
+  createUser,
+} from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
 
 const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
@@ -70,6 +76,37 @@ async function messageFileBase64(response: Response): Promise<string> {
 
 async function waitForPath(page: Page, expected: string, message: string, timeout = 15000): Promise<void> {
   await expect.poll(() => normPath(new URL(page.url()).pathname), { message, timeout }).toBe(normPath(expected));
+}
+
+interface HeldRequest {
+  isHeld: () => boolean;
+  release: () => Promise<void>;
+}
+
+/**
+ * Holds the next browser request to an API path ending in `path` until `release`, then lets it reach the real API
+ * unchanged; every later request to that path passes at once. Nothing is answered for the API: the hold only makes
+ * the screen's waiting state observable.
+ */
+async function holdNextRequest(page: Page, path: string): Promise<HeldRequest> {
+  const pattern = `**/${path}`;
+  let pass: (() => Promise<void>) | undefined;
+  await page.route(pattern, async (route) => {
+    if (pass !== undefined) return route.fallback();
+    pass = () => route.fallback();
+  });
+  return {
+    isHeld: () => pass !== undefined,
+    release: async () => {
+      await expect.poll(() => pass !== undefined, { message: `${path} must be requested`, timeout: 15000 }).toBe(true);
+      await pass?.();
+      await page.unroute(pattern);
+    },
+  };
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -600,6 +637,175 @@ test.describe('Support dashboard (staff)', () => {
     }
   });
 
+  test('/support/dashboard/issue/:id holds Send while a template is filled, while the API checks the text and while placeholders remain', async ({
+    page,
+  }) => {
+    const { jwt } = await loginAs('Support');
+    const customer = await createUser({ tag: 'supdash-tmpl-check-cust', language: 'EN' });
+    const seeded = await createSupportIssue(customer.jwt, {
+      tag: 'supdash-tmpl-check-seed',
+      type: 'GenericIssue',
+      name: 'Template check seed',
+      message: 'Customer message for the placeholder check test',
+    });
+    const issueId = seeded.supportIssueId;
+    const templateName = `E2E open placeholder template ${Date.now()}`;
+    // The issue has no transaction, so the API cannot fill $transaction:issue.uid and leaves it in the text.
+    const template = await apiPost<{ id: number }>(
+      'support/template',
+      { name: templateName, contents: { de: 'Ticket $issue.uid, Zahlung $transaction:issue.uid' } },
+      { jwt },
+    );
+
+    try {
+      await openScreen(page, `/support/dashboard/issue/${issueId}`, jwt);
+
+      const msgBox = page.getByPlaceholder('Type a message... (Enter = neue Zeile, Cmd/Ctrl+Enter = senden)');
+      const sendButton = page.getByRole('button', { name: 'Send', exact: true });
+      const pickerTitle = page.getByText('Vorlage auswählen', { exact: true });
+      await expect(msgBox).toBeVisible({ timeout: 15000 });
+
+      // A text without placeholders can be sent at once.
+      await msgBox.fill('Hallo');
+      await expect(sendButton).toBeEnabled({ timeout: 15000 });
+
+      await page.getByTitle('Vorlage einfügen', { exact: true }).click();
+      await expect(pickerTitle).toBeVisible({ timeout: 15000 });
+      await page.getByPlaceholder('Vorlage suchen...').fill(templateName);
+      await page.getByRole('button').filter({ hasText: templateName }).click();
+      // The preview is filled by the API; the open placeholder is named before the insert.
+      await expect(page.getByText(`Ticket ${seeded.uid}, Zahlung $transaction:issue.uid`, { exact: true })).toBeVisible(
+        {
+          timeout: 15000,
+        },
+      );
+      await expect(page.getByText('Es fehlen Werte für:', { exact: true })).toBeVisible();
+
+      // While the API fills the inserted template, neither Send nor the shortcut sends the text.
+      const insert = await holdNextRequest(page, 'support/template/resolve');
+      await page.getByRole('button', { name: 'Einfügen', exact: true }).click();
+      await expect(pickerTitle).toHaveCount(0);
+      await expect.poll(insert.isHeld, { message: 'the insert must ask the API', timeout: 15000 }).toBe(true);
+      await expect(sendButton).toBeDisabled();
+      await msgBox.press('Meta+Enter');
+      await insert.release();
+
+      const filled = `Hallo\nTicket ${seeded.uid}, Zahlung $transaction:issue.uid`;
+      await expect(msgBox).toHaveValue(filled);
+
+      // The API finds the placeholder in the composer text: Send stays blocked and the placeholder is named.
+      await expect(page.getByText('Der Text enthält noch Platzhalter:')).toBeVisible({ timeout: 15000 });
+      await expect(sendButton).toBeDisabled();
+      await expect(sendButton).toHaveAttribute(
+        'title',
+        'Text enthält noch Platzhalter: $transaction:issue.uid – bitte manuell korrigieren.',
+      );
+
+      // Send while the composer check of the corrected text is still out: the send checks that text itself and sends it.
+      const corrected = `Hallo\nTicket ${seeded.uid}, Zahlung folgt`;
+      const check = await holdNextRequest(page, 'support/template/placeholders');
+      await msgBox.fill(corrected);
+      await expect.poll(check.isHeld, { message: 'the corrected text must be checked', timeout: 15000 }).toBe(true);
+      await expect(sendButton).toBeEnabled();
+      const sendCheck = page.waitForRequest(
+        (request) =>
+          request.method() === 'POST' &&
+          request.url().endsWith('/support/template/placeholders') &&
+          (request.postDataJSON() as { content?: string }).content === corrected,
+      );
+      await sendButton.click();
+      await sendCheck;
+
+      const row = await waitForRow<{ message: string }>(
+        `SELECT message FROM support_message WHERE "issueId" = $1 AND message = $2 LIMIT 1`,
+        [issueId, corrected],
+        20000,
+      );
+      expect(row.message).toBe(corrected);
+      await check.release();
+      // Neither the shortcut during the insert nor the blocked text sent anything else.
+      const staffMessages = await queryOne<{ count: string }>(
+        `SELECT COUNT(*) AS count FROM support_message WHERE "issueId" = $1 AND message LIKE 'Hallo%'`,
+        [issueId],
+      );
+      expect(Number(staffMessages?.count)).toBe(1);
+    } finally {
+      await apiDelete(`support/template/${template.id}`, { jwt });
+    }
+  });
+
+  test('/support/dashboard/issue/:id fills a transaction template with the transaction the clerk chooses', async ({
+    page,
+  }) => {
+    const { jwt } = await loginAs('Support');
+    const customer = await createUser({
+      tag: 'supdash-tmpl-tx-cust',
+      language: 'EN',
+      kycLevel: 30,
+      completePersonalData: true,
+    });
+    const transactions: Awaited<ReturnType<typeof createTransaction>>[] = [];
+    for (const amount of [111, 222]) {
+      transactions.push(
+        await createTransaction({
+          state: 'completed_buy',
+          tag: 'supdash-tmpl-tx',
+          userId: customer.userId,
+          userDataId: customer.userDataId,
+          jwt: customer.jwt,
+          amount,
+          inputAsset: 'CHF',
+        }),
+      );
+    }
+    const [chosen, other] = transactions;
+    const seeded = await createSupportIssue(customer.jwt, {
+      tag: 'supdash-tmpl-tx-seed',
+      type: 'GenericIssue',
+      name: 'Template transaction seed',
+      message: 'Customer message for the transaction choice test',
+    });
+    const templateName = `E2E transaction template ${Date.now()}`;
+    const template = await apiPost<{ id: number }>(
+      'support/template',
+      { name: templateName, contents: { de: 'Zahlung $transaction.uid' } },
+      { jwt },
+    );
+
+    try {
+      await openScreen(page, `/support/dashboard/issue/${seeded.supportIssueId}`, jwt);
+
+      const msgBox = page.getByPlaceholder('Type a message... (Enter = neue Zeile, Cmd/Ctrl+Enter = senden)');
+      await expect(msgBox).toBeVisible({ timeout: 15000 });
+
+      await page.getByTitle('Vorlage einfügen', { exact: true }).click();
+      await expect(page.getByText('Vorlage auswählen', { exact: true })).toBeVisible({ timeout: 15000 });
+      await page.getByPlaceholder('Vorlage suchen...').fill(templateName);
+      await page.getByRole('button').filter({ hasText: templateName }).click();
+      // The customer has two transactions, so the API asks for a choice instead of picking one.
+      const fill = page.getByRole('button', { name: 'Ausfüllen', exact: true });
+      await expect(fill).toBeVisible({ timeout: 15000 });
+      await fill.click();
+
+      const choice = page.getByRole('heading', { name: 'Transaktion auswählen', exact: true });
+      await expect(choice).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('row').filter({ hasText: other.uid })).toBeVisible();
+      const chosenRequest = page.waitForRequest(
+        (request) =>
+          request.method() === 'POST' &&
+          request.url().endsWith('/support/template/resolve') &&
+          (request.postDataJSON() as { transactionId?: number }).transactionId === chosen.transactionId,
+      );
+      await page.getByRole('row').filter({ hasText: chosen.uid }).click();
+      await chosenRequest;
+
+      await expect(choice).toHaveCount(0);
+      await expect(msgBox).toHaveValue(`Zahlung ${chosen.uid}`);
+    } finally {
+      await apiDelete(`support/template/${template.id}`, { jwt });
+    }
+  });
+
   test('/support/dashboard/issue/:id attaches, removes, re-attaches and sends the same file', async ({ page }) => {
     const { jwt } = await loginAs('Support');
     const customer = await createUser({ tag: 'supdash-file-cust', language: 'EN' });
@@ -754,5 +960,98 @@ test.describe('Support dashboard (staff)', () => {
     );
     expect(tmpl.name).toBe(name);
     expect(tmpl.contentDe).toBe(contentDe);
+  });
+
+  test('/templates shows the placeholders of GET support/template/tokens and inserts one into a new template', async ({
+    page,
+  }) => {
+    const { jwt } = await loginAs('Support');
+    const name = `E2E Vorlage Platzhalter ${Date.now()}`;
+
+    await openScreen(page, '/templates', jwt);
+    await page.getByRole('button', { name: '+ Neue Vorlage' }).click();
+    const contentDe = page.getByPlaceholder('Inhalt auf Deutsch – Platzhalter wie $userData.firstname einfügen');
+    await contentDe.fill('Ihre Zahlung ');
+
+    const tokensResponse = page.waitForResponse(
+      (res) => res.request().method() === 'GET' && res.url().endsWith('/support/template/tokens'),
+    );
+    await page.getByRole('button', { name: '+ Platzhalter einfügen', exact: true }).click();
+    const response = await tokensResponse;
+    expect(response.status()).toBe(200);
+    const catalogue = (await response.json()) as { tokens: { key: string }[] }[];
+    const keys = catalogue.flatMap((group) => group.tokens.map((token) => token.key));
+    expect(keys).toEqual(
+      expect.arrayContaining(['userData.mail', 'transaction.uid', 'transaction:last.uid', 'issue.uid']),
+    );
+
+    // Every token of the API is offered once, a transaction token without selector marked for the choice.
+    for (const key of keys) {
+      await expect(
+        page.getByRole('button', { name: new RegExp(`^\\$${escapeRegExp(key)}(\\s*\\[ \\])?$`) }),
+      ).toHaveCount(1);
+    }
+    await expect(page.getByRole('button', { name: /^\$transaction\.uid\s*\[ \]$/ })).toHaveCount(1);
+
+    await page.getByRole('button', { name: '$transaction:last.uid', exact: true }).click();
+    await expect(contentDe).toHaveValue('Ihre Zahlung $transaction:last.uid');
+
+    await page.getByPlaceholder('Name der Vorlage').fill(name);
+    await page.getByRole('button', { name: 'Vorlage speichern' }).click();
+    const tmpl = await waitForRow<{ id: number; contentDe: string }>(
+      `SELECT id, "contentDe" AS "contentDe" FROM support_issue_template WHERE name = $1 ORDER BY id DESC LIMIT 1`,
+      [name],
+      15000,
+    );
+    expect(tmpl.contentDe).toBe('Ihre Zahlung $transaction:last.uid');
+    await apiDelete(`support/template/${tmpl.id}`, { jwt });
+  });
+
+  test('/support/dashboard/all customer search fills a template for the account and copies it', async ({ page }) => {
+    const { jwt } = await loginAs('Support');
+    const customer = await createUser({ tag: 'supdash-copy-cust', language: 'EN' });
+    const customerMail = required(customer.mail, 'created customer must have a mail address');
+    const templateName = `E2E copy template ${Date.now()}`;
+    const content = 'Konto $userData.id, Mail $userData.mail';
+    const template = await apiPost<{ id: number }>(
+      'support/template',
+      { name: templateName, contents: { de: content } },
+      { jwt },
+    );
+
+    try {
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      await openScreen(page, '/support/dashboard/all', jwt);
+
+      await page.getByRole('button', { name: /Customer Search/ }).click();
+      const searchField = page.getByPlaceholder(/Search by ID, email, phone/);
+      await searchField.fill(customerMail);
+      await searchField.press('Enter');
+      const customerRow = page.getByRole('row').filter({ hasText: customerMail });
+      await expect(customerRow).toBeVisible({ timeout: 15000 });
+      await customerRow.getByRole('button', { name: 'Template', exact: true }).click();
+
+      await expect(page.getByText('Vorlage auswählen', { exact: true })).toBeVisible({ timeout: 15000 });
+      // The API fills the template for the account (no issue) that the search found.
+      const resolveRequest = page.waitForRequest((request) => {
+        if (request.method() !== 'POST' || !request.url().endsWith('/support/template/resolve')) return false;
+        const body = request.postDataJSON() as { content?: string; userDataId?: number; issueId?: number };
+        return body.content === content && body.userDataId === customer.userDataId && body.issueId === undefined;
+      });
+      await page.getByPlaceholder('Vorlage suchen...').fill(templateName);
+      await page.getByRole('button').filter({ hasText: templateName }).click();
+      await resolveRequest;
+
+      const filled = `Konto ${customer.userDataId}, Mail ${customerMail}`;
+      await expect(page.getByText(filled, { exact: true })).toBeVisible({ timeout: 15000 });
+      const copyButton = page.getByRole('button', { name: 'Kopieren', exact: true });
+      await expect(copyButton).toBeEnabled({ timeout: 15000 });
+      await copyButton.click();
+
+      await expect(page.getByText('Vorlage auswählen', { exact: true })).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(filled);
+    } finally {
+      await apiDelete(`support/template/${template.id}`, { jwt });
+    }
   });
 });

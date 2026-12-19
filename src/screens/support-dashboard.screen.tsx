@@ -193,9 +193,8 @@ export default function SupportDashboardScreen(): JSX.Element {
       else loadPaged(activeTab, 0, searchQuery, false);
     }, 300);
 
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
+    // the effect has always just set the timer, so the cleanup clears it without a check
+    return () => clearTimeout(debounceRef.current);
   }, [searchQuery, activeTab, loadPaged, loadOpenIssues, loadLimitIssues]);
 
   useEffect(() => {
@@ -529,7 +528,11 @@ export default function SupportDashboardScreen(): JSX.Element {
 
       <TemplatePickerModal
         isOpen={templateUser != null}
-        context={{ userData: templateUserData, transactions: templateTransactions }}
+        context={{
+          target: templateUserData ? { userDataId: templateUserData.id } : undefined,
+          transactions: templateTransactions,
+          languageSymbol: templateUserData?.language?.symbol,
+        }}
         copyMode
         onClose={closeTemplatePicker}
         onInsert={handleTemplateInsert}
