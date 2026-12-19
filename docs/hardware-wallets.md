@@ -87,13 +87,13 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
 ## Dependencies
 
 - DFXswiss/packages#312 (merged): `@dfx.swiss/wallet/hardware`, released in `1.0.0-beta.9`; the app pins
-  `1.1.0-beta.2`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
+  `1.2.0-beta.7`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
   signers (`LedgerSigner`, `LedgerBleSigner`, `TrezorSigner`, `BitBox02Signer`) open the device themselves (`connect`,
   `showAddress`, `signPsbt(psbt, context)`, `disconnect`).
 - DFXswiss/packages#310 (merged): `getWallets` and `createXpubWallet` of `useWalletApi`, released in `@dfx.swiss/react`
   `1.12.0-beta.5`. DFXswiss/packages#322 (merged): `getWallets` sends the filter by `kind` and `blockchain`, released in
   `@dfx.swiss/react` `1.12.0-beta.10` with `@dfx.swiss/core` `1.0.0-beta.8`; the app pins later versions that keep
-  them (`@dfx.swiss/react` `1.13.0-beta.2`, `@dfx.swiss/core` `1.1.0-beta.2`); the page asks for the
+  them (`@dfx.swiss/react` `1.14.0-beta.5`, `@dfx.swiss/core` `1.2.0-beta.5`); the page asks for the
   `xpub` wallets of the open network and shows them as wallet-api answers. wallet-api answers them while its switch
   `walletManagement` is on; while it is off it refuses them with 403 `WalletFeatureDisabled` and the page says that the
   accounts could not be loaded.

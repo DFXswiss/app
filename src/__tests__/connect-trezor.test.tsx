@@ -155,6 +155,17 @@ import { createRef } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import ConnectTrezor from '../components/home/wallet/connect-trezor';
 import { WalletType } from '../contexts/wallet.context';
+import { FeatureFlags } from '../config/feature-flags';
+
+// These cases pin the login arguments of the earlier path; connect-base.test.tsx covers the bounded path of the switch
+// walletLoginResilience, which hands the login its steps as one more argument.
+const resilience = FeatureFlags.walletLoginResilience;
+beforeAll(() => {
+  FeatureFlags.walletLoginResilience = false;
+});
+afterAll(() => {
+  FeatureFlags.walletLoginResilience = resilience;
+});
 
 // The answer of Trezor Connect 10 when the user closes the Suite Web popup or Suite (connect-web popup/abstract.js).
 const popupClosed = { success: false, error: { message: 'Popup closed', code: 'Method_Interrupted' } };

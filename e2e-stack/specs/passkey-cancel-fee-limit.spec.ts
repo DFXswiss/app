@@ -128,7 +128,8 @@ async function walletWithUnconfirmedPayment(
     await page.getByRole('button', { name: 'Try again' }).click();
   }
   if (rate === 'highest-custom') {
-    // wallet-api's bounds of a Custom rate: 1 sat/vB to five times Fast, at least 10.
+    // wallet-api's narrow bound of a Custom rate: 0.1 sat/vB to five times Fast, at least 10; with its feature
+    // nextBlockFee on the bound is 1000, so this rate lies inside the bounds either way.
     const fastOption = review.getByRole('button', { name: /^Fast/ });
     const fastText = (await rateLine(fastOption).textContent()) ?? '';
     const fast = rateOf(fastText);

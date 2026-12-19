@@ -39,7 +39,7 @@ jest.mock('../components/home/connect-wrapper', () => ({
   ConnectWrapper: ({ wallet }: { wallet: string }) => <div data-testid="connect">{wallet}</div>,
 }));
 
-jest.mock('../components/home/wallet/connect-address', () => ({
+jest.mock('../components/home/wallet/custody-assets', () => ({
   CustodyAssets: [],
 }));
 

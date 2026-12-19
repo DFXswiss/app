@@ -91,9 +91,9 @@ binds in this repository; a change of the rule comes into this section through a
 - The release pull requests `develop` -> `staging` and `staging` -> `main` come only from the release automation of
   this repository. No person and no agent opens one by hand (no `gh pr create`, no `github.create_pull_request`, no
   pull request opened on the GitHub page).
-- An agent develops and tests locally, merges into `develop` and tests the feature on Develop, then merges the release
-  pull request `develop` -> `staging` and tests on Staging that the feature is really off and that the existing
-  functions still work. It goes to the next stage only after successful tests and then reports to a person that the
+- An agent develops and tests locally; once its pull request is merged into `develop` (see [Who merges](#who-merges))
+  it tests the feature on Develop, and once a person merged the release pull request `develop` -> `staging` it tests on
+  Staging that the feature is really off and that the existing functions still work. It goes to the next stage only after successful tests and then reports to a person that the
   change is ready for Production. Only a person merges into `main`, and Production is rolled out only after the two
   approvals.
 - Switching an existing feature on or off is a pull request of its own that changes exactly the line of that switch in
@@ -111,28 +111,32 @@ binds in this repository; a change of the rule comes into this section through a
 
 ### Who merges
 
-An agent merges a pull request into `develop`, and the release pull request `develop` -> `staging`, itself once every
-condition of this repository is met on the final head of that pull request. `develop` reaches `staging` only through
-that release pull request, which only the release automation opens; the agent never opens it itself, and a direct push
-or a local merge into `staging` is not allowed. The conditions are:
+No agent session merges. The Hub of agent.dfx.swiss merges a pull request into `develop` only where its own
+conditions hold on the final head of that pull request (DFXswiss/agent ADR-695 auto-merge, ADR-1276 merge classes, and
+ADR-1433 a person's merge order), together with every condition of this repository below. A person merges everything
+else: a pull request into `develop` the Hub does not merge (for example a change of a workflow file), and every release
+pull request, `develop` -> `staging` and `staging` -> `main`. `develop` reaches `staging` only through that release pull
+request, which only the release automation opens; no agent opens it itself, and a direct push or a local merge into
+`staging` is not allowed. The conditions of this repository for every merge are:
 
 - every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green, and a
   skipped check is no green evidence (see the [CI start rule](#ci-start-rule)). GitHub counts a skipped check as
-  passing. The light checks of the final head must have run and ended with `success`: they start after the Review 1
-  comment for that head (on a draft with the label `ci`), or by a person's hand;
+  passing. The light checks of the final head must have run and ended with `success`: the Hub starts them after the
+  Review 1 comment for that head (on a draft with the label `ci`), or a person starts them by hand;
 - for a pull request into `develop`: the first and the second review comment (see [A38](#a38)) name exactly that head
-  and report no defect; an agent's merge needs both, also for an author in `one_review_authors`, for whom the guard
-  sets Ready after one. The release pull request into `staging` carries only commits that passed this in their own pull
-  requests into `develop`; A38 does not apply to it (`.github/pr-guard.json` excludes `staging`), and the agent merges
-  it with a merge commit only after the changes it carries passed their tests on Develop;
+  and report no defect, and the Hub's check run `agent/approval` on that head is green; a merge needs both reviews,
+  also for an author in `one_review_authors`, who may mark the pull request Ready after one. The release pull request
+  into `staging` carries only commits that passed this in their own pull requests into `develop`; A38 does not apply to
+  it (`.github/pr-guard.json` excludes `staging`), and it is merged with a merge commit only after the changes it
+  carries passed their tests on Develop;
 - the A38 report is posted where this file requires one;
-- where the A38 guard applies to the target branch, the pull request has left draft through the guard, never by a
-  hand that sets it ready;
+- the pull request is Ready, not a draft: Draft and Ready are the author's, so its author marks it Ready once the
+  review rule of [A38](#a38) is met; the Hub never moves a pull request between draft and Ready;
 - GitHub reports no conflict.
 
-The agent merges with one explicit merge at exactly that head, never with the auto-merge switch, and then checks that
-the merge commit is on the target branch. If a condition cannot be met for a reason outside its reach, for example an
-approval only a person can give, it does not merge and reports what is missing. An agent never merges into `main`:
+The Hub merges with one explicit merge at exactly that head, never with the auto-merge switch, and then checks that the
+merge commit is on the target branch. If a condition cannot be met for a reason outside its reach, for example an
+approval only a person can give, it does not merge and reports what is missing. No agent merges into `main`:
 `main` is the branch of Production here, and only a person merges into it, including the release pull request `staging` -> `main`
 (see [Releases into main](#releases-into-main)).
 
@@ -194,10 +198,11 @@ be identical; a difference is a bug).
 - Enforced by the test "keeps the feature switches of Staging and Production identical" in
   `src/__tests__/feature-flags.test.ts`. It compares the whole key set and every value of the two files, names no
   switch (a new switch is compared without a change of the test) and fails with every differing switch and both values.
-  It runs in the job `Unit tests` of the light checks (`.github/workflows/pr.yml`): it is listed in
+  It runs in the job `Build and test` of the light checks (`.github/workflows/pr.yml`): it is listed in
   `scripts/checks/jest-fs-tests.txt`, so every reduced run of that job runs it, and every full run runs it with the
-  whole suite, also the push runs of PR CI on `develop`, `staging` and `main`. The whole suite runs as well in the job
-  `Lint and test` of the Develop and Staging deploy workflows (`dev.yml`, `stg.yml`) and in the deploy by hand (see
+  whole suite: the full run `PR CI full`, which the release gate requires on the head of every release into `main`. The
+  deploy workflows of Develop and Staging run no Jest ([Default CI budget](#default-ci-budget)); the whole suite runs
+  in the deploy by hand (see
   [When the PRD workflow cannot run](#when-the-prd-workflow-cannot-run)); `prd.yml` is disabled (see [Production
   rollout](#production-rollout)).
 
@@ -285,17 +290,14 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-five runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+four runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
 outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
 gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them; and
 `window.__dfxWalletPasskeyOnOpenOff` (`passkeyOnOpen` in `src/components/home/wallet/passkey-opening.ts`) switches
-`walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off;
-and `window.__dfxRealUnitStaffRoleAccessOff` (`realUnitStaffRoleAccessOn` in `src/config/realunit-dashboard-roles.ts`)
-switches `realUnitStaffRoleAccess` off under the same condition, so a full-stack case runs the RealUnit role as a build
-with the switch off has it.
+`walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
@@ -427,20 +429,33 @@ with the switch off has it.
   download with HTTP 503 `TRANSACTIONS_PAUSED`, whose message the panel shows (`e2e-stack/specs/realunit.spec.ts`
   pauses the process on purpose). The handbook and the visual gate switch the panel off with
   `window.__dfxHandbookCustomerExportOff`.
-- `realUnitStaffRoleAccess`: when it is off, the RealUnit dashboard admits DFX internal staff only: the RealUnit role
-  is sent away from every `/realunit` route, has no RealUnit menu entry and no section tabs, and the staff sign-in
-  sends it to the root (`/`), which follows `rootLoginRedirect`. When it is on, the RealUnit role is one of the dashboard roles
-  (`realunitDashboardRoles()` in `src/config/realunit-dashboard-roles.ts`, the one accessor every guard, menu entry,
-  tab and the staff sign-in read), but in either position the payment confirmation of a quote and the manual prize of
-  a relation stay with Admin and Compliance (`REALUNIT_PRIVILEGED_ROLES`). The API has its own service switch of the
-  same name, which admits the RealUnit role on its staff routes except confirm-payment, manual-prize and payout retry.
-  `src/__tests__/realunit-dashboard-roles.test.ts` (also the runtime override
-  `window.__dfxRealUnitStaffRoleAccessOff`), `support-staff-guard.test.tsx`, `realunit-section-nav.test.tsx`,
-  `navigation.test.tsx` and `hardware-key-screen.test.tsx` test both positions. `e2e-stack/specs/realunit.spec.ts`
-  and `e2e-stack/specs/hardware-key.spec.ts` run the position on as `test.json` holds it and switch the app off with
-  that override for the cases of the position off (routes, menu entry, detail screens and the staff sign-in); the API
-  of the harness keeps its own switch on in both, so its refusal of the RealUnit role with that switch off is covered
-  by the API's tests, not here.
+- The RealUnit staff dashboard has no switch, role list or prerequisite of its own in this app: the API decides (see
+  [RealUnit staff access comes from the API](#realunit-staff-access-comes-from-the-api)).
+- `walletLoginResilience`: when it is on, the MetaMask tile of the login opens the browser wallet screen of
+  `src/components/home/wallet/connect-injected.tsx`: the injected wallets are found by EIP-6963 (else
+  `window.ethereum.providers`, else `window.ethereum`), several of them are chosen explicitly, the chosen one is kept in
+  the memory of the tab for every later request of `useMetaMask` and chosen again after a reload only when it is the
+  one wallet that shares the session address (`src/hooks/wallets/injected-provider.ts`, `injected-wallet-restore.hook.ts`;
+  when several could be, every request is refused until the user chooses; while that restore runs, the wallet flags and
+  events are those of `window.ethereum` and move to the restored wallet afterwards), each phase ends by its deadline, and
+  the screen offers Cancel, Try again and Change wallet. The common connect path of every other wallet
+  (`src/components/home/connect-base.tsx`: Ledger, Trezor, BitBox, WalletConnect, DFX Taro, Phantom, the Tron wallets
+  and the command line) bounds its account step, logout and login steps by their deadlines (the account step of
+  WalletConnect and DFX Taro ten minutes; that of Ledger, Trezor and BitBox, which ends with the user's choice of an
+  address on DFX's own screen, has no deadline, as before), ends the attempt on Back, a new connect or the closing
+  screen so that no late answer signs in, and shows Cancel under the signing hint. When it is off, the earlier
+  MetaMask screen and the earlier
+  common path run unchanged, every request goes to `window.ethereum` and nothing searches for wallets after a reload.
+  Neither position has a backend request of its own. `src/__tests__/connect-metamask.test.tsx`,
+  `connect-base.test.tsx`, `metamask-calls.hook.test.ts` and `injected-wallet-restore.hook.test.tsx` test both
+  positions; `connect-wallet-rejection.test.tsx`, `connect-tron-wallets.test.tsx`, `connect-cli.test.tsx`,
+  `connect-trezor.test.tsx` and `connect-invite-switch.test.tsx` pin the position off, and
+  `e2e-stack/specs/wallet-login.spec.ts` runs the position on as `test.json` holds it.
+- `walletLoginMetrics`: when it is on together with `walletLoginResilience`, the browser wallet screen sends one
+  privacy-safe record per login attempt to `POST /v1/telemetry/wallet-login` (`src/util/wallet-login/wallet-login-metrics.ts`;
+  answered by DFXswiss/front-api while its own switch of the same name is on, and ignored in every other answer). When
+  it is off, or `walletLoginResilience` is off, no such request is sent. `src/__tests__/connect-injected.test.tsx` tests
+  both positions; `e2e-stack/specs/wallet-login-metrics.spec.ts` runs the position on.
 - `walletTradePages`: when it is off, the passkey wallet's Bank purchase and To bank tiles keep the earlier hand-off:
   after the DFX sign-in they push the app's `/buy` and `/sell`, and `/wallet/buy` and `/wallet/sell` replace
   themselves with them after their sign-in, so the wallet's own buy and sell pages show no form. Neither position has
@@ -449,6 +464,18 @@ with the switch off has it.
 - `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
+- `walletNewEntry`: when it is on, `/wallet/new` (with or without `?invite=`) opens the welcome step of a new passkey
+  wallet at once, without a login or a passkey prompt before Create wallet, and asks first about a wallet already on the
+  device. When it is off, `/wallet/new` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`), no screen
+  or request runs for it, and `/wallet` is the same in both positions. Neither position has a backend request of its
+  own; `src/__tests__/app-routes.test.tsx`, `src/__tests__/connect-passkey-new-entry.test.tsx` and
+  `src/__tests__/wallet-entry.test.tsx` test both positions.
+- `walletLoginCreate`: when it is on, the passkey login card shows "Create a new wallet" under Log in, which opens the
+  existing welcome step without a passkey prompt before Create wallet; a lock of the tab for inactivity or by another
+  tab and a sign-out of the wallet hide it, a lock without a reason leaves it. When it is off, the card has no "Create a
+  new wallet", as before. Neither position has a route or a backend request of its own;
+  `src/__tests__/connect-passkey.test.tsx` tests both positions, and `src/__tests__/connect-passkey-email.test.tsx` the
+  position on beside the e-mail sign-in.
 - `walletReload` (a reload keeps the open passkey wallet, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)):
   when it is off, nothing is kept, `/wallet` starts no restore and loads nothing of the wallet for it, no request goes
   to `POST /v1/wallet/session/reload-secret`, and an entry an earlier build kept is removed at the start of the app;
@@ -525,6 +552,16 @@ with the switch off has it.
   and keeps the wallet rows. `src/__tests__/passkey-desk.test.tsx` tests both positions. The handbook override above
   switches it off at runtime outside production builds, so the visual gate keeps the balance chart of a wallet-api with
   the feature off; a production build ignores it.
+- The wallet's own Lightning address on the Receive screen (Spark family, wallet-api
+  `GET /v1/wallet/spark/lightning-address`) has no switch in this app either, by the same owner rule. It follows
+  wallet-api's feature `lightningAddress`, read with `isWalletFeatureEnabled` from `features` of `GET /v1/wallet/config`:
+  while that answer has it on, the desk passes the Receive panel a reader of the address; while it has it off or names
+  no `features`, or before it arrives, the panel gets no reader. The reader (`wallet-client.ts`) asks
+  `WalletApi.sparkLightningAddress` only in an environment for which `LIGHTNING_ADDRESS_DOMAINS` of `@dfx.swiss/wallet`
+  pins an address domain, and shows a registered address only when it equals `lightningAddressOf` of the device's Spark
+  identity on that domain; without a pinned domain the address stays off, nothing of it shows and no request is sent.
+  `src/__tests__/passkey-desk.test.tsx` tests the feature on, off and not reported, `src/__tests__/wallet-client.test.ts`
+  an environment with and without a pinned domain.
 - `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
   other layers such as Lightning or Spark): when it is on, the passkey wallet shows a chain icon, named and titled
   "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the
@@ -674,7 +711,10 @@ with the switch off has it.
   and loads on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
   (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
   [Wallet client rule](#wallet-client-rule)). A background load keeps what the screens show until its answer is in and
-  shows no failure. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
+  shows no failure: one that cannot reach wallet-api does not start the offline view of `walletOfflineView` either,
+  so a sheet open on the desk stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends
+  it. While the browser is offline none of this runs, so the offline view sends nothing: the stream
+  closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
@@ -787,7 +827,11 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
   which `@dfx.swiss/wallet` runs after the customer confirmed the final review and before it signs: a send from the desk
   or from an imported wallet, a sale to DFX and the replacement that cancels a payment. These are all the transactions
   the passkey wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
-  and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. A new screen that signs value
+  and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. Named exception: the
+  experimental Waystone regtest live wallet of `/wallet/waystone` (wallet-api's switch `waystoneRegtest`,
+  `WaystoneLiveWallet` of `@dfx.swiss/wallet`) signs only with disposable regtest keys the package makes and keeps in
+  the tab's memory, never with a key of the wallet; it moves no value (regtest coins of wallet-api's faucet) and never
+  runs in production. It therefore has no `BitcoinSend` and no `confirmTransactionWithPasskey`. A new screen that signs value
   signs through a `BitcoinSend` of `wallet-client.ts`, or, on another rail, calls `confirmTransactionWithPasskey` before
   it signs and sends the confirmation to a wallet-api route that checks it. An e-mail account has no passkey: its
   sends carry the password gate instead (`emailTransactionGate`, see
@@ -854,8 +898,9 @@ in `.github/pr-guard.json` and `.github/a38.json` (the CI start rule test fails 
 records no required check on `staging` or `main` (see the open point at the end of this section; the branch protection
 itself can only be read by an admin). If an admin makes it a required check there, the owner decides on a narrow
 exception first: the job runs, fail-closed and for a few seconds, for every pull request into `staging` or `main`.
-Release pull requests are merged with a merge commit. An AI agent may merge into `develop` and, under the conditions of
-this file, the release pull request `develop` -> `staging`; only a person merges `staging` -> `main`.
+Release pull requests are merged with a merge commit. No agent session merges (ADR-1433): the Hub merges a finished pull
+request into `develop` under the conditions of [Who merges](#who-merges), and a person merges every release pull
+request, `develop` -> `staging` as well as `staging` -> `main`.
 
 In this repository each push to `develop` or `staging` deploys automatically today, with no manual step and no
 approval between the merge and the rollout (planned: a two-key gate for all environments, see
@@ -879,9 +924,9 @@ tests the script. A38 does not apply to the release pull requests (`.github/pr-g
 `staging` (today none) and the required check `Release source branch` on `staging` and `main` (today `main` requires
 no check), both without force pushes. Until then, nothing but this rule keeps other heads out of `staging` and
 `main`. A second open point for an admin, of the [Test and review protocol](#test-and-review-protocol): the required
-checks of `main` `Release gate (main)` (a commit status, never skipped, source GitHub Actions), `Lint and Markdown
-format` and `Build and test`, a ruleset "Require workflows to pass" with the release gate of the default branch, and
-the repository variable `A38_RELEASE_RECORDERS`.
+checks of `main` `release gate` (a commit status, never skipped, source GitHub Actions, beside `Release source
+branch`), `Lint and Markdown format` and `Build and test`, and the repository variable `A38_RELEASE_RECORDERS`; no
+ruleset "Require workflows to pass" with the release gate, whose run ends green while the gate is pending.
 
 ### Production rollout
 
@@ -909,15 +954,14 @@ A runner costs money and time, so a pull request starts nothing that takes a run
 Review 1 comment:
 
 1. On a pull request no run takes a runner before a Review 1 comment for its **current** head exists on it: no light
-   check, no control or signal workflow (`a38 pr event`, `dfx pr guard`, `Release source branch`, notices), no CodeQL,
-   no review bot, nothing of the platform's CI controller. The label `ci` does not lift this. A new commit voids it
-   until a Review 1 comment names the new head. The only exception belongs to the review process itself: `dfx pr guard`
-   and the gate run on A38 comments (review declarations, local CI reports, Review 1) of the authors named under
-   [What still runs before Review 1](#what-runs-where), without a checkout and without code of the pull request.
+   check, no control or signal workflow (`Release source branch`, notices), no CodeQL, no review bot, nothing of the
+   platform's CI controller. The label `ci` does not lift this. A new commit voids it until a Review 1 comment names the
+   new head. The Hub of agent.dfx.swiss reads the A38 comments without a runner of this repository: it judges A38 with
+   its check run `agent/approval` and starts the light checks (see [The gate](#the-gate)).
 2. Draft or not, no CI until the Review 1 comment for the head; then only the light checks start automatically. A draft
    additionally needs the label `ci` at that moment.
-3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), or by an agent on a
-   person's explicit order. No suite is deleted.
+3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an
+   agent for the work of its authorized task. No suite is deleted.
 4. A newer commit cancels everything of the older one at once. The limits of this (skip instructions in a commit
    message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request
    that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all
@@ -926,63 +970,91 @@ Review 1 comment:
 
 The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that
 `auto-release-pr.yaml` opens from this repository's own branches. By the rule of this repository they get no review
-comments, so they keep the light checks automatically (and `Release source branch`, `a38 pr event` and, for the
-release pull request into `main`, the release gate `Release gate (main)`), and nothing else. The release gate also runs
+comments, so they keep their checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else. The release gate also runs
 on a release record comment (see [Test and review protocol](#test-and-review-protocol)) on a pull request titled
 `Release: staging -> main`, for seconds and without a checkout, and its job checks through the API that the pull request
 is the release pull request before it sets anything.
 
 A **Review 1 comment for the head** is an issue comment on the pull request whose author has write, maintain or admin permission on this repository, or is the platform's GitHub App `dfx-agent[bot]` (user type `Bot`; it posts Review 1 for the pull requests it authors,
-and the A38 guard counts only the author's review comments; no other bot counts, whatever its association, and no former or unclaimed App login is
+and the Hub counts only the author's review comments; no other bot counts, whatever its association, and no former or unclaimed App login is
 listed, because such a name could later be registered by anyone), that holds `<!-- A38-REVIEW:v1 -->`, a visible
 title that starts with `First review with ` (or `Erster Review mit `) followed by any reviewer, and in its JSON
 `"head":"<sha>"` equal to the current head of the pull request and `"defects":0` (every `head` and `defects` value of
-the comment). Where its JSON names lanes, they are those of the first run (`conformity-a`, `logic-a`; the A38 guard
-reads `conformity-b` and `logic-b` as the second run). The gate accepts every Review 1 comment the guard counts: the
-platform titles it `First review with Review session <ID>`, a local review run names its own reviewer (see
-[A38](#a38)). The JSON of the Review 1 comment must be compact, as the review tools write it: `"defects":0`. A spaced
-form such as `"defects": 0` does not start the gate; a person then runs the gate by hand.
+the comment). Where its JSON names lanes, they are those of the first run (`conformity-a`, `logic-a`; the Hub reads
+`conformity-b` and `logic-b` as the second run). The platform titles it `First review with Review session <ID>`, a
+local review run names its own reviewer (see [A38](#a38)). A bot's association counts for nothing: no bot but
+`dfx-agent[bot]` posts a Review 1 comment that counts. The JSON of the Review 1 comment is compact, as the review tools
+write it: `"defects":0`.
+
+#### Default CI budget
+
+All automatic CI triggered by one push to a branch or one pull request update must use **at most 10 runner-minutes in
+total**. Sum the running time of all jobs across workflows, including parallel jobs and automatic follow-ups. Queue
+time does not count.
+
+Choose automatic checks by the risk of the change, the value of early feedback and the runner time they cost.
+Prioritize fast checks that catch consequential failures and avoid duplicate work. Move all work beyond the budget to
+manually triggered workflows. Required checks remain required even when run manually.
+
+How each automatic event stays within the budget (how to count: [docs/ci-runner-budget.md](docs/ci-runner-budget.md)):
+
+- **A pull request into `develop`** gets the light checks of PR CI from the Hub after Review 1: `Lint and Markdown
+format` (eslint and the checks that take seconds) and `Build and test` (the type check of the app build,
+  `scripts/checks/type-check.sh`, and Jest in its scope, the whole suite where the scope asks for it). It builds
+  nothing and runs neither the release gate tests nor the PRD deploy test.
+- **A push to `develop` or `staging`** runs its deploy workflow (`dev.yml`, `stg.yml`) and `auto-release-pr.yaml`, and
+  the release pull request whose head it moved runs `Release source branch`. PR CI does not run on it. The deploy
+  workflow lints and builds in one job `Lint and build` (one install without scripts) and deploys only when it passed.
+  Jest does not run there: the change passed Jest in its scope on its pull request's head.
+- **A release pull request** runs no PR CI: it shows the checks of the push run of its head. `Release source branch`
+  fails it when the merge GitHub would make has another tree than the head.
+- **The full run** of PR CI, started by hand without `base` (run name `PR CI full`), runs every light check, the whole
+  Jest suite, both builds, the release gate tests and the PRD deploy test:
+  `gh workflow run pr.yml --ref <branch> -f head=$(git rev-parse origin/<branch>)`. The release gate requires a
+  successful full run on exactly the head of the release pull request into `main`, like a heavy suite (see
+  [Test and review protocol](#test-and-review-protocol)); before that release the work it holds is required there. A
+  change of the CI tooling (`.github/`, `scripts/`) gets a full run on its branch by hand before its merge.
+- **A push to `main`** tests and builds nothing again: its `Build and test` passes only with evidence
+  (`scripts/checks/release-evidence.sh`): a release merge whose tree equals its second parent on `staging`, whose
+  newest `release gate` status by GitHub Actions is `success` or which has a successful `PR CI full` run, or a
+  successful `PR CI full` run on the pushed commit itself. Without it the job fails with the command of the full run
+  (`gh workflow run pr.yml --ref main -f head=<sha>`); once that run passed, a re-run of the failed job passes. Nothing
+  starts the full run automatically.
 
 #### The gate
 
-`.github/workflows/ci-after-review-1.yml` (`ci after review 1`) starts the light checks. It runs on every new comment,
-but its single job runs only when the comment is on a pull request, holds the marker, the text `First review with `
-or `Erster Review mit ` and the text `"defects":0`, and its author is either no bot (user type other than `Bot`) with the association `OWNER`, `MEMBER`, `COLLABORATOR` or `CONTRIBUTOR` (GitHub's `author_association`), or the platform App account `dfx-agent[bot]` with user type `Bot`; every other comment gives a run whose job is skipped, without a runner.
-A bot's association counts for nothing: an App account is no collaborator, and its association is `NONE` only until
-one of its commits is on the default branch, then `CONTRIBUTOR` (`github-actions[bot]` and `dfx-agent[bot]` comment
-here as `CONTRIBUTOR`). The association branch therefore counts only for a poster that is no bot, and no bot but
-`dfx-agent[bot]` starts the gate or the guard.
-An organization member with private membership appears as `CONTRIBUTOR`, so the association alone decides nothing: the
-job asks `GET /repos/{repo}/collaborators/{login}/permission` for the poster of each qualifying comment and goes on only
-for write, maintain or admin (the base permission `.permission`, so a custom repository role with write access counts),
-or for that App account without that check; every other bot is refused, and
-otherwise the job stops with a notice. The job checks out nothing and runs no code of the pull
-request. With the API it reads the pull request and its comments and checks that the pull request is open, its head
-branch is in this repository, its base is `develop`, its head branch is none of `develop`, `staging` or `main`, a draft
-carries `ci` (any case), and a Review 1 comment as above names the current head with no defect. Then it starts every
-light workflow on the head branch:
+The gate of the Hub of agent.dfx.swiss starts the light checks; no workflow of this repository does. It checks out
+nothing and runs no code of the pull request. With the API it reads the pull request and its comments and checks that
+the pull request is open, its head branch is in this repository, its base is `develop`, its head branch is none of
+`develop`, `staging` or `main`, a draft carries `ci` (any case), and a Review 1 comment as above names the current head
+with no defect. Then it starts every light workflow on the head branch with the inputs `pr`, `head` and `base`:
 
 ```sh
 gh workflow run pr.yml --repo DFXswiss/app --ref <head branch> -f pr=<number> -f head=<head sha> -f base=develop
 ```
 
+The Hub dispatches exactly the workflows that `lifecycle.light_workflows` of `.github/pr-guard.json` lists, `.github/workflows/pr.yml` and no other, and passes exactly the inputs each declares among `pr`, `head` and `base`.
+A person with write access may still start them by hand with the `gh workflow run` command above.
+
 A light job on a dispatch fails closed when the branch moved: when a newer commit reached the branch between the
 gate's check and its dispatch (`inputs.head` is no longer `github.sha`), the first step of every light job, the summary
 job included, fails before any checkout ("the branch moved after the gate's check; post Review 1 for the new head").
 It does not end skipped, because a skipped required check counts as passed. The accepted cost of that race is a runner
-for seconds, and the failed dispatched run then also starts one `dfx pr guard` job for the unreviewed head (its
-`workflow_run` conclusion is `failure`, not `cancelled`); the new commit needs its own Review 1 comment.
+for seconds; the new commit needs its own Review 1 comment.
 
-**Where the workflows run from.** The gate (`issue_comment`) and `dfx pr guard` (`issue_comment`, `schedule`,
-`workflow_run`) run from the default branch, so a change to them acts only after its merge; a run of the gate by hand
-uses the ref it names (`--ref develop`). The light runs the gate dispatches run from the head branch's files, and the
+The Hub also judges A38 with its check run `agent/approval` and merges a pull request into `develop` where its
+conditions hold; Draft and Ready stay the author's (see [Who merges](#who-merges) and [A38](#a38)). The former workflows `a38-guard.yml` (`dfx pr guard`),
+`a38-pr-event.yml` (`a38 pr event`) and `ci-after-review-1.yml` (`ci after review 1`) are removed: the CI start rule
+test fails when one comes back, when a workflow carries one of their names and when a `workflow_run` lists one.
+
+**Where the workflows run from.** The light runs the Hub dispatches run from the head branch's files, and the
 cancellers (`push`, and `pull_request` `closed`) run from the files of the event's commit (the pushed commit, or the
 closed pull request's last merge commit), not from the default branch; a branch from before this rule therefore has
 no cancellers of its own. Such a branch carries no cancellers and the group names from before this rule until
 `develop` is merged into it once; until then neither a newer commit nor the close of its pull request cancels a run
-that a person started there by hand, and the gate dispatches nothing for it.
+that a person started there by hand, and the Hub dispatches nothing for it.
 
-**Back-merges.** A pull request from `develop`, `staging` or `main` into `develop` gets no dispatch from the gate, in any
+**Back-merges.** A pull request from `develop`, `staging` or `main` into `develop` gets no dispatch from the Hub, in any
 case of the branch name: its run would join the push group of that branch and cancel its push run, and its close, keyed
 by the pull request number, would not cancel it. A person starts its CI by hand when it needs one.
 
@@ -995,89 +1067,77 @@ therefore need a person's review.
 
 **How to start CI on a pull request:**
 
-- Post the Review 1 comment for the head. That starts the light checks.
+- Post the Review 1 comment for the head. That starts the light checks: the Hub dispatches them.
 - On a draft, set the label `ci` first and post the Review 1 comment after it: this order is binding. The label alone
   starts nothing, and a Review 1 comment posted before the label starts nothing either. If the order was reversed, a
-  person runs the gate by hand
-  (`gh workflow run ci-after-review-1.yml --repo DFXswiss/app --ref develop -f pr=<number>`) or posts the Review 1
-  comment again. There is on purpose no other trigger: a `labeled` trigger would take a runner whenever the label comes
-  before Review 1, and a schedule would run all day.
-- A person (anyone with write access) can run the gate or a light workflow by hand:
+  person starts the light workflow by hand (below) or posts the Review 1 comment again. There is on purpose no
+  workflow trigger for it: a `labeled` trigger would take a runner whenever the label comes before Review 1, and a
+  schedule would run all day.
+- A person (anyone with write access) can run a light workflow by hand:
 
   ```sh
-  gh workflow run ci-after-review-1.yml --repo DFXswiss/app --ref develop -f pr=<number>
   gh workflow run pr.yml --repo DFXswiss/app --ref <head branch> -f pr=<number> -f head=$(git rev-parse origin/<head branch>) -f base=develop
   ```
 
-  The gate run by hand checks the same conditions as on a comment. A light workflow run by hand checks nothing but
-  that `head` is the tip of the branch; it is the way to start CI without Review 1, and only a person decides that.
-  Without `base` the unit tests run the whole Jest suite.
+  A light workflow run by hand checks nothing but that `head` is the tip of the branch; it is the way to start CI
+  without Review 1, and only a person decides that. Without `base` the unit tests run the whole Jest suite.
 
-**Branches from before this rule:** Before each dispatch the gate reads the light workflow file at the head commit and
-starts it only when that file declares the input `head`. It reads the file through the API as data (with `yq`);
-nothing of it runs in the gate, and it passes only the inputs `pr`, `head` and `base` the file declares. A branch
-created before this rule carries the old `pr.yml`, whose `workflow_dispatch` declares `pr_number` and `base_ref` but no
-`head`: the gate does not start it, because it would run without the head check, in a group no canceller reaches, with
-the whole Jest suite. The same holds for a file without inputs, without `workflow_dispatch`, or a missing one; each gets
-a notice with the remedy: take `develop` into the branch once, then post Review 1 for the new head. A file that
-declares `head` but requires an input the gate cannot fill is skipped with a notice. A failure to read the file or to
-dispatch fails the gate run. When the gate skips
-`pr.yml` on an old branch, no light run is dispatched for that head. Check runs belong to the commit, not to the pull
-request: a run of the same commit from elsewhere (a push of `develop`, another pull request) can show on it. For this
-rule only a run dispatched by the gate or started by a person for that head counts. The remedy, by the owner's order for such branches, is to merge
+**Branches from before this rule:** The Hub dispatches a light workflow only with the inputs `pr`, `head` and `base`.
+A branch created before this rule carries the old `pr.yml`, whose `workflow_dispatch` declares `pr_number` and
+`base_ref` but no `head`: no light run may start there, because it would run without the head check, in a group no
+canceller reaches, with the whole Jest suite. GitHub refuses a dispatch with an input the file does not declare, so no
+light run is dispatched for such a head. Check runs belong to the commit, not to the pull request: a run of the same
+commit from elsewhere (a push of `develop`, another pull request) can show on it. For this rule only a run dispatched
+by the Hub or started by a person for that head counts. The remedy, by the owner's order for such branches, is to merge
 `develop` into the branch once (an exception to "merge the base only on a conflict"); the branch then carries the new
 `pr.yml`, and its next Review 1 comment starts the light checks.
 
-**Fork pull requests:** GitHub cannot dispatch a workflow on a branch of another repository, so the gate starts nothing
-for them and says so in its log. Never push a fork's head to a branch of this repository and dispatch it: that would run
+**Fork pull requests:** GitHub cannot dispatch a workflow on a branch of another repository, so the Hub starts nothing
+for them. Never push a fork's head to a branch of this repository and dispatch it: that would run
 the fork's workflows and scripts with this repository's secrets. A person with write access takes the change into a
 branch of this repository by a new commit, and only after a review confirmed that no `.github/` change and no workflow
-or script change of the fork is taken over unreviewed. That pull request then gets its CI through the gate like any
+or script change of the fork is taken over unreviewed. That pull request then gets its CI through the Hub like any
 other.
 
 #### What runs where
 
-| Workflow                                                                                                          | Kind      | On a pull request                                                                                                                                                                                                                                                                                              |
-| ----------------------------------------------------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the gate after Review 1; `pull_request` only for the release pull requests                                                                                                                                                                                                                       |
-| `ci-after-review-1.yml` (`ci after review 1`)                                                                     | gate      | `issue_comment`; the job only for a Review 1 comment as above (no checkout, seconds)                                                                                                                                                                                                                           |
-| `light-cancel-pr-ci.yml` (`cancel light PR CI`)                                                                   | canceller | `push` of any other branch and a closed pull request; cancels the light run of that branch, its job is always skipped (no runner)                                                                                                                                                                              |
-| `heavy-cancel-*.yml` (one per heavy suite)                                                                        | canceller | `push` of any branch and a closed pull request; cancels the heavy run of that branch, its job is always skipped (no runner)                                                                                                                                                                                    |
-| `a38-pr-event.yml` (`a38 pr event`)                                                                               | control   | only the release pull requests                                                                                                                                                                                                                                                                                 |
-| `a38-guard.yml` (`dfx pr guard`)                                                                                  | control   | comments with `<!-- A38-REVIEW:v1 -->` or `<!-- DFX-LOCAL-CI:v1 -->` by a non-bot `OWNER`/`MEMBER`/`COLLABORATOR`/`CONTRIBUTOR` or the platform App `dfx-agent[bot]`; completed light runs (dispatched and not cancelled, or successful ones of a release pull request); successful `a38 pr event` runs; sweep |
-| `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                                                                                                                                                 |
-| `release-gate-main.yml` (`Release gate (main)`)                                                                   | control   | only the release pull request into `main`, a release record comment on a pull request titled `Release: staging -> main`, a heavy suite started by hand on `staging` that completed, a sweep every 15 minutes, and by hand; sets the commit status `Release gate (main)` (no checkout, seconds)                 |
-| `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                                                                                            |
-| `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                                                                                                       |
-| `dev.yml`, `stg.yml`, `handbook-deploy.yaml`                                                                      | deploy    | never; `push` of their branch                                                                                                                                                                                                                                                                                  |
-| `prd.yml`                                                                                                         | deploy    | never; disabled on GitHub, starts on no push (see [Production rollout](#production-rollout))                                                                                                                                                                                                                   |
+| Workflow                                                                                                          | Kind      | On a pull request                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the Hub after Review 1, or by a person; no `pull_request` trigger (a release pull request shows the checks of the push run of its head)                                                                                                                                                                 |
+| `light-cancel-pr-ci.yml` (`cancel light PR CI`)                                                                   | canceller | `push` of any other branch and a closed pull request; cancels the light run of that branch, its job is always skipped (no runner)                                                                                                                                                                                     |
+| `heavy-cancel-*.yml` (one per heavy suite)                                                                        | canceller | `push` of any branch but `develop`, `staging` and `main`, and a closed pull request; cancels the heavy run of that branch, its job is always skipped (no runner)                                                                                                                                                      |
+| `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                                                                                                                                                        |
+| `release-gate-main.yml` (`release gate`)                                                                          | control   | only the release pull request into `main`, a release record comment on a pull request titled `Release: staging -> main`, a heavy suite started by hand on `staging` that completed, a sweep every 15 minutes, and by hand; sets the commit statuses `release gate` and `release gate / <item>` (no checkout, seconds) |
+| `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                                                                                                   |
+| `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                                                                                                              |
+| `dev.yml`, `stg.yml`                                                                                              | deploy    | never; `push` of their branch (one job `Lint and build`, then the deploy); their checks are the checks of the release pull request of that head                                                                                                                                                                       |
+| `prd.yml`, `handbook-deploy.yaml`                                                                                 | deploy    | never; disabled on GitHub, start on no push (see [Production rollout](#production-rollout))                                                                                                                                                                                                                           |
 
 The former `ci-on-ready.yaml` (a notice on ready for review) is removed: it took a runner on a pull request and had
 nothing left to say.
 
+[docs/ci-workflows.md](docs/ci-workflows.md) lists every workflow file, what starts it automatically on `main`,
+`staging` and `develop`, and its measured mean runtime; the lint step `Check the CI workflow table` fails when a workflow file and the table differ.
+
 **Light checks** (`.github/workflows/pr.yml`, PR CI; each normally under 5 minutes, without service container,
 database, browser or Docker):
 
-| Job                        | What it runs                                                                                                                                                                                                                                  |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, PRD deploy by hand, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule (2m15s in run 48532946977, 2m8s in run 48525661446) |
-| `Unit tests`               | Jest, related tests or the whole suite (whole suite: 4m31s in run 48532946977 with npm ci 1m34s and Jest 2m33s, 4m29s in run 48525661446; close to the 5-minute line)                                                                         |
-| `Build app`                | `build:dev` (3m4s and 3m9s in the same runs)                                                                                                                                                                                                  |
-| `Build widget`             | `widget:dev` (2m18s and 2m12s in the same runs)                                                                                                                                                                                               |
-| `Release gate tests`       | `scripts/checks/release-gate.test.mjs`: the scripts of the release gate into `main` against a stub of the GitHub API, with the mutation proof (23s for the file, 3s of it the mutation proof, in a 4-CPU work VM)                             |
-| `Build and test`           | summary of the four parts above (the required check)                                                                                                                                                                                          |
+| Job                        | What it runs                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the CI budget scripts, the Jest test scope, the CI workflow table; in the full run also the PRD deploy by hand (up to 33 s) and the release gate tests (`scripts/checks/release-gate.test.mjs`, up to 83 s) |
+| `Build and test`           | the required check: the type check and Jest in its scope; in the full run the whole Jest suite (up to 222 s), `build:dev` (up to 129 s) and `widget:dev` (up to 115 s), one install (up to 87 s); on a push to `main` with release evidence nothing                                                                                                                                |
 
-They run on a dispatch for the tip of its branch, on the `opened`, `synchronize` and `reopened` of a release pull
-request, and on every push to `develop`, `staging` and `main`. `labeled` and `ready_for_review` start nothing. A
-`pull_request` run of any other pull request into `staging` or `main` has all jobs skipped (no runner); such a pull
-request is not allowed, and the gate starts nothing for it. GitHub's expressions compare strings case-insensitively, so
+They run on a dispatch for the tip of its branch and on every push to `main`; a push of `develop` or `staging` is
+checked by its deploy workflow, and a release pull request shows the checks of that push run (see
+[Default CI budget](#default-ci-budget)). `labeled` and `ready_for_review` start nothing. PR CI has no `pull_request`
+trigger; a pull request into `staging` or `main` that is no release pull request is not allowed, and the Hub starts
+nothing for it. GitHub's expressions compare strings case-insensitively, so
 a branch of this repository named `Develop` into `staging` (or `Staging` into `main`) passes the job condition. On every
 `pull_request` run the first step of every light job therefore compares head branch, base branch and head repository
 again in bash, case-sensitively (exactly `develop` into `staging` or `staging` into `main`, head in this repository),
 and fails before any checkout otherwise; that costs a runner for seconds, only for such a pull request. The first step
-of `Release source branch` compares the same way and fails such a pull request too, and so does the first step of the
-`a38 pr event` job, without a checkout. `dfx pr guard` follows only a successful run of a release pull request, so these
-failed runs start no guard job. A case-variant head therefore costs only the seconds of the failing first steps.
+of `Release source branch` compares the same way and fails such a pull request too. A case-variant head therefore costs
+only the seconds of the failing first steps.
 
 **Branch names.** No branch may be named like `develop`, `staging` or `main` in another case (`Develop`, `MAIN`, ...):
 GitHub would treat it as the release branch in every expression. No two branches may differ only in case (`fix/A` and
@@ -1092,21 +1152,24 @@ light runs share one concurrency group per
 head branch,
 `light-pr-ci-${{ github.event_name == 'pull_request' && format('pr:{0}', github.event.pull_request.number) || github.ref_name }}`
 (a release pull request run is keyed by its number, so it never cancels the push run of `develop` or `staging`). Every
-heavy suite has one concurrency group per branch and a canceller that takes no runner: a push of that branch or closing
-its pull request cancels the running heavy run of that branch. Its group is `heavy:<suite>:${{ github.ref_name }}`, for
-the full-stack E2E `heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}` (start it with the branch name as `app` so
-that a newer commit cancels it; a run for a pull request number, a tag or a SHA is not cancelled by a push).
+heavy suite has one concurrency group per branch and a canceller that takes no runner: a push of that branch (not of
+`develop`, `staging` or `main`) or closing its pull request cancels the running heavy run of that branch. A push of
+`develop`, `staging` or `main` cancels no heavy run: a heavy run of those branches only ever starts by hand, and a merge
+into them must not cancel it. A newer run by hand in the same group still cancels the older one. Its group is
+`heavy:<suite>:${{ github.ref_name }}`, for the full-stack E2E `heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}`
+(start it with the branch name as `app` so that a newer commit cancels it; a run for a pull request number, a tag or a
+SHA is not cancelled by a push).
 
 A canceller (`light-cancel-pr-ci.yml` for the light checks, `heavy-cancel-<suite>.yml` for each heavy suite) runs on a
-push (light: of every branch but `develop`, `staging` and `main`, whose push runs share the group) and on a closed pull
-request, in exactly the group its target has for that branch, with `cancel-in-progress: true`. Only a closed pull
-request into `develop` from another branch of this repository is keyed by its head branch (the gate dispatches only for
+push of every branch but `develop`, `staging` and `main` (light: their push runs share the group; heavy: a run of those
+branches starts only by hand) and on a closed pull request, in exactly the group its target has for that branch, with `cancel-in-progress: true`. Only a closed pull
+request into `develop` from another branch of this repository is keyed by its head branch (the Hub dispatches only for
 those). Every other closed pull request (into `staging` or `main`, a release pull request, a head `develop`, `staging`
 or `main`, a fork) is keyed by its number (`pr:<number>`): closing it cancels its own runs, which use that key (a
 release pull request's light run), and never a run of a branch of this repository, so never a push run of `develop`,
-`staging` or `main`. The two control runs of a release pull request (`a38 pr event`, `Release source branch`) take
-seconds and are not cancelled by its close; a newer event of the same pull request cancels them, unless the pull
-request is conflicted (below). The
+`staging` or `main`. The control run of a release pull request (`Release source branch`) takes seconds and is not
+cancelled by its close; a newer event of the same pull request cancels it, unless the pull request is conflicted
+(below). The
 canceller's only job is skipped by `if: github.event_name != 'push' && github.event_name != 'pull_request'` (false on
 both of its triggers) and takes no runner, and its name `cancel older run` is no required check name (a skipped
 required check counts as passing). The deploy workflows keep their own serialized groups. A commit message with
@@ -1118,7 +1181,7 @@ repository. Closing a pull request that has a merge conflict starts no `pull_req
 cancels nothing; a later push of the branch or a newer run by hand in the same group still cancels the older run.
 GitHub also starts no `pull_request` run while a pull request has a merge conflict: when a newer commit on `develop` or
 `staging` leaves a release pull request conflicted, no `synchronize` run joins its groups (PR CI
-`light-pr-ci-pr:<number>`, `a38 pr event`, `Release source branch`), so the older run goes on to its end and its check
+`light-pr-ci-pr:<number>`, `Release source branch`), so the older run goes on to its end and its check
 runs stay on the old head. No workflow cancels it: a push canceller on those groups would race the new `pull_request`
 run once the conflict is resolved.
 
@@ -1129,27 +1192,17 @@ is the full-stack E2E's (`inputs.app`, else `inputs.branch`): a run for a pull r
 group of a branch named `1872`. Group names compare case-insensitively, so branches that differ only in case share
 their groups; that is why such branch names are not allowed (**Branch names** above).
 
-**What still runs before Review 1:** no check, build, test or signal run of a pull request. Two runs belong to the
-review process itself and run only on A38 comments of the authors listed below (the gate then checks the poster's write permission, the guard judges the author itself), each without a checkout and without code of the pull
-request:
-
-- `dfx pr guard` runs for a comment by a poster that is no bot with the association `OWNER`, `MEMBER`, `COLLABORATOR`
-  or `CONTRIBUTOR` (a member with private membership appears as `CONTRIBUTOR`; the guard judges the author itself), or
-  by the platform App `dfx-agent[bot]` (user type `Bot`; no other bot, whatever its association), that holds `<!-- A38-REVIEW:v1 -->` (a
-  review declaration) or `<!-- DFX-LOCAL-CI:v1 -->` (a local CI report), never for its own comments (a pass takes under
-  2 minutes, limit 4);
-- `ci after review 1` runs for a Review 1 comment of such an author (marker, first-review title, `"defects":0`) and
-  starts the light checks after its checks, the poster's write permission among them (seconds, limit 3).
+**What still runs before Review 1:** no check, build, test or signal run of a pull request. No workflow of this
+repository runs on an A38 comment (review declarations, local CI reports, Review 1): the Hub of agent.dfx.swiss reads
+them without a runner of this repository.
 
 The runs that are no pull-request runs go on:
 
-- on a push to `develop`, `staging` or `main`: PR CI for that commit (Build and test within 9 minutes, Lint and
-  Markdown format about 2 minutes), the deploy of `develop` or `staging` (`dev.yml`, `stg.yml`: verify and the two
-  builds side by side with 6-minute limits, then a deploy with a 3-minute limit; `handbook-deploy.yaml` on handbook
-  changes of `develop`, about 1 to 2 minutes plus a smoke of at most 4 minutes) and, for `develop` and `staging`,
-  `auto-release-pr.yaml` (under 30 seconds); `prd.yml`, the deploy of `main`, is disabled on GitHub and starts on no
-  push (see [Production rollout](#production-rollout));
-- the sweep of `dfx pr guard` twice an hour (`17,47 * * * *`; under 2 minutes per open pull request, limit 45 minutes);
+- on a push to `develop` or `staging`: the deploy of that branch (`dev.yml`, `stg.yml`: one job `Lint and build`
+  with a 9-minute limit, then a deploy with a 3-minute limit) and `auto-release-pr.yaml` (under 30 seconds); on a push
+  to `main`: PR CI for that commit, which tests and builds nothing again and passes only with the evidence of a full run
+  ([Default CI budget](#default-ci-budget)); `prd.yml`, the deploy of `main`, and `handbook-deploy.yaml`, the
+  handbook deploy of `develop`, are disabled on GitHub and start on no push (see [Production rollout](#production-rollout));
 - the sweep of the release gate every 15 minutes (`4,19,34,49 * * * *`; seconds, it judges only the open release pull
   request `staging` -> `main`);
 - a push of a branch and a closed pull request start the cancellers, which take no runner.
@@ -1159,40 +1212,36 @@ visual regression (`visual.yml`), visual baselines update (`visual-update.yml`),
 (`pr-review-bot.yml`) and the handbook image build with its container smoke (`handbook-check.yaml`). None of them is a
 required check.
 
-**Control workflows** build and test nothing: `a38-pr-event.yml`, `a38-guard.yml` (serialized per head by design;
-the sweep has its own group), `release-source-branch.yml`, `auto-release-pr.yaml` (one run at a time with
+**Control workflows** build and test nothing: `release-source-branch.yml`, `auto-release-pr.yaml` (one run at a time with
 `cancel-in-progress: false`, so two pushes never open two release pull requests), `release-gate-main.yml` (one
 judgement at a time per pull request number in a job-level group with `cancel-in-progress: false` and no workflow-level
 group, so a skipped run of another comment never cancels or holds a judgement, and a run without a number gets a group
-of its own; see [Test and review protocol](#test-and-review-protocol))
-and the gate.
+of its own; see [Test and review protocol](#test-and-review-protocol)).
 
 **Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) are unchanged by this rule. Each keeps
 its own repository-wide group per environment, in which a newer push cancels the older run (newest push wins, so an
 older deploy never goes live after a newer one).
 
-**Merging.** A required check that is skipped is no green evidence: GitHub counts it as passing, the A38 guard does
-not. A pull request is merged only when its newest light checks on the final head ended with `success`, which needs a
+**Merging.** A required check that is skipped is no green evidence: GitHub counts it as passing, the Hub does not. A pull request is merged only when its newest light checks on the final head ended with `success`, which needs a
 Review 1 comment for that head (and `ci` on a draft) or a light run a person started by hand.
 
 `scripts/checks/ci-start-rule.test.mjs` enforces the rule in the lint job. It parses every workflow and fails when
 
 - a job can take a runner on a pull-request event (`pull_request`, `pull_request_target`, `pull_request_review`,
   `pull_request_review_comment`, `issue_comment`, or `workflow_run` of a workflow that runs on one of these) of an
-  ordinary pull request: every such job must carry exactly the gate condition of `ci after review 1`, exactly the
-  marker condition of `dfx pr guard`, exactly the release pull request condition (the light gate, or the release
-  condition alone for `a38 pr event` and `Release source branch`), or `if: false`;
-- a light workflow has another trigger than `pull_request` with `branches: [staging, main]` and `types: [opened,
-synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and `workflow_dispatch` with the inputs
-  `pr`, `head` and `base`, or a light job lacks exactly the light gate, has `continue-on-error`, or does not start with
+  ordinary pull request: every such job must carry exactly the release pull request condition (the light gate, or the
+  release condition alone for `Release source branch`), exactly the conditions of the release gate's jobs, exactly
+  the condition of a canceller, or `if: false`;
+- a light workflow has another trigger than `push` of exactly `main` and `workflow_dispatch` with the inputs `pr`,
+  `head` and `base` (no `pull_request`: see [Default CI budget](#default-ci-budget)), or a light job lacks exactly the light gate, has `continue-on-error`, or does not start with
   exactly the step that fails a dispatch whose branch moved and a `pull_request` run that is no release pull request
   when compared case-sensitively (exactly the keys `name`, `if`, `env` and `run`: no
   `continue-on-error`, `shell`, `timeout-minutes` or `working-directory` that could let it pass; its whole `run` text is
   pinned exactly, so an early `exit 0` on `GITHUB_ACTIONS` or `RUNNER_OS`, a conditional `exit 1` or a case-insensitive
   comparison fails; its behaviour is proven by running it with bash for `Develop`, `Staging`, a fork and the exact
   release pull requests, and the same for the first step of `Release source branch`), or a light
-  job runs on anything but exactly `ubuntu-latest`, or a light part job has `needs`, or the summary job needs anything
-  but exactly `test`, `build-app`, `build-widget` and `release-gate`, or when the light
+  job runs on anything but exactly `ubuntu-latest`, or a light job of a workflow without a summary job (PR CI has none: its two jobs `lint` and `build`
+  are both required checks) has `needs`, or when the light
   workflow or a light job has `defaults` (a `shell: 'true {0}'` there would neutralise that step), or the workflow `env`
   is not exactly `NODE_VERSION: '24.x'`, or a light job has an `env` of its own (an inherited `BASH_ENV`, `ENV`,
   `SHELLOPTS`, `BASHOPTS`, `BASH_FUNC_*` or `PATH` would change what bash runs), or has a later step
@@ -1207,21 +1256,10 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   `success()` (`success() && …`, also `success() && (…)`). Everything else is refused, for example `always() == 1`,
   `failure() == '1'`, `success() == 0`, `!success()`, `success() || true`, `always() && github.ref == '…'` and
   `cancelled()`. A cleanup step that needs a status function would be allowed only as an exactly pinned exception, and
-  there is none. The summary job `Build and test` carries exactly `!cancelled() && (light gate)` as its job condition;
-- the gate's run script differs in any way from its pinned text: the whole script is pinned exactly (each line without
-  trailing blanks), so a second assignment or an override of a checked value (`light_workflows`, `reviews`, `draft`,
-  `state`, `head_repo`, `base_ref`, `head_sha`), another way to start a workflow (`gh api` writes, `curl`, a quoted
-  `gh workflow "run"`) or an expression in the script fails; its behaviour is proven by running its dispatch loop with a
-  stub `gh` and the real `yq` and `jq` (today's `pr.yml` is started; the `pr.yml` from before this rule, a file without
-  inputs, the list form of `on`, no `workflow_dispatch`, a missing file and an unfillable required input are not; an
-  optional unknown input passes; an API or dispatch failure fails) and its permission check with a stub `gh` (write,
-  maintain, admin and a custom role with write go on, as does the platform App `dfx-agent[bot]` with user type `Bot`;
-  triage, read, an API error, its former login, another bot and a user named like the App do not); the gate also
-  starts on anything but a created comment and a dispatch by hand, its workflow grants more than `permissions: {}` or
-  its job other permissions than exactly `actions: write`, `contents: read`, `issues: read` and `pull-requests: read`,
-  or another job starts a workflow;
-- a stable control workflow differs from its pinned content: the gate, every canceller, `dfx pr guard`, `a38 pr event`
-  and `Release source branch` are pinned as whole files by the SHA-256 of their normalised text (LF line ends, no
+  there is none. PR CI has no summary job: `Build and test` is a job of its own with exactly the light gate;
+- an automatically started job starts a workflow (`gh workflow run`, the dispatch API or `gh run rerun`);
+- a stable control workflow differs from its pinned content: every canceller, `Release source branch` and the release
+  gate are pinned as whole files by the SHA-256 of their normalised text (LF line ends, no
   trailing blanks or trailing empty lines), so any change, one byte in a comment included, needs a visible update of
   the pin in the test; the light workflow `pr.yml` keeps its structural checks;
 - any job condition, or the condition of a light job's first step, contains `${{` without being exactly one `${{ … }}`
@@ -1232,13 +1270,13 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   cancels the older one, deploys keep their serialization), the release exception, the bot rule (a bot's association
   counts for nothing), the binding draft order (`ci` first, then Review 1, and the remedy), the sentences on branches
   from before this rule and their remedy, on fork pull requests, on the runs on A38 comments before Review 1, on the
-  compact Review 1 JSON, on the heavy groups and their cancellers, on the two exceptions (the review process and the
-  release pull requests), on where the workflows run from, on the cost of the dispatch race, on branch names that
+  compact Review 1 JSON, on the heavy groups and their cancellers, on the Hub and the release pull requests (the Hub reads
+  the review comments, the release pull requests keep their light checks), on the retired workflows, on where the
+  workflows run from, on the cost of the dispatch race, on branch names that
   differ only in case, on the keying of a closed pull request, on skip markers, on conflicted pull requests (their
-  close, and a release pull request that a newer commit leaves conflicted), on back-merges, on the pull request's own workflow changes, on the cost of a case-variant release head or
-  on which runs count for a head; or this section or the baseline update names a decision date; or this list omits
+  close, and a release pull request that a newer commit leaves conflicted), on back-merges, on the pull request's own workflow changes, on the cost of a case-variant release head,
+  on which runs count for a head or on the light workflows the Hub dispatches; or this section or the baseline update names a decision date; or this list omits
   one of these topics;
-- the gate workflow has a workflow-level concurrency group (a skipped run of another comment would enter it);
 - the release gate `release-gate-main.yml` leaves its rule: the condition of its job `resolve` is not exactly the
   release gate condition (the release pull request `staging` -> `main` of this repository, a comment that holds a
   release record or held one before an edit on a pull request titled `Release: staging -> main` by the authors the gate
@@ -1246,18 +1284,24 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   branch), its job `evaluate` runs without a pull request number from `resolve`, its `pull_request` is not filtered to
   `main`, it has a workflow-level concurrency group, `evaluate` has another group than one per pull request number (and
   one of its own for a run without a number) or `cancel-in-progress: true`, its permissions are not exactly
-  `permissions: {}`, on `resolve` `pull-requests: read` and on `evaluate` `actions`, `contents`, `issues` and
-  `pull-requests` read and `statuses: write`, it takes its recorders from anything but the repository variable
-  `A38_RELEASE_RECORDERS`, it does not set exactly the status `Release gate (main)`, or it does not require, and run
-  again on the completion of, every heavy suite but `visual-update.yml`; or another workflow than the gate and the pinned
-  `dfx pr guard` (which sets its own A38 status) can write commit statuses, a workflow sets no top-level permissions, or a job of any workflow is named `Release gate (main)`;
+  `permissions: {}`, on `resolve` `pull-requests: read` and on `evaluate` `contents`, `issues` and `pull-requests`
+  read and `statuses: write` (no right on runs, `actions`), it takes its recorders from
+  anything but the repository variable `A38_RELEASE_RECORDERS`, it does not read its run number, it is not named
+  `release gate` or a name of it or of its jobs or statuses holds the protocol's code name, it does not set exactly the
+  status `release gate`, or it does not require, and run again on the completion of, every heavy suite but
+  `visual-update.yml`; or another workflow than the release gate can write commit statuses, a workflow sets no top-level permissions, or a job of any workflow is named like a status of
+  the gate (`release gate`, or `release gate / <item>`, in any case);
+- in a workflow that a pull request or a comment starts (`pull_request`, `pull_request_target`, `issue_comment`), the
+  `timeout-minutes` of the jobs along a chain of `needs` sum to more than 9 (a job without them counts GitHub's 360);
 - a workflow's triggers are not exactly its allowlisted set (each event with its branches, branches-ignore, paths,
   types, workflows and cron; a new or widened trigger such as `push` of every branch fails), a workflow outside the list
   starts on anything but `workflow_dispatch` or `workflow_call`, or any workflow starts on `status`, `check_suite`,
-  `check_run` or `merge_group`;
+  `check_run` or `merge_group`; or a retired workflow comes back (`a38-guard.yml`, `a38-pr-event.yml` or
+  `ci-after-review-1.yml` as a file, `dfx pr guard`, `a38 pr event` or `ci after review 1` as a workflow name or in a
+  `workflow_run` list);
 - `.github/pr-guard.json` or `.github/a38.json` makes `Release source branch` a required check, or a canceller is
-  missing from `lifecycle.ignored_workflows` of `.github/pr-guard.json` or from the exclusions of `.github/a38.json`;
-- the gate's header lacks the sentence that it accepts every Review 1 comment the guard counts whose JSON is compact;
+  missing from `lifecycle.ignored_workflows` of `.github/pr-guard.json` or from the exclusions of `.github/a38.json`,
+  or `lifecycle.light_workflows` of `.github/pr-guard.json` is not exactly the light workflows (`.github/workflows/pr.yml`);
 - a heavy suite lacks exactly its group per branch with `cancel-in-progress: true` or its canceller, or a workflow by
   hand outside the heavy list builds or tests;
 - a canceller's group is not exactly the group of its target for a pushed branch and a closed pull request (checked by
@@ -1274,7 +1318,7 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   pinned group or `cancel-in-progress`; a control step runs npm, npx, node, yarn, pnpm, make or Docker or uses an action
   outside its pinned list.
 
-A new light, control, gate, canceller or deploy job goes into that allowlist and into this section in the same pull
+A new light, control, canceller or deploy job goes into that allowlist and into this section in the same pull
 request.
 
 ### Every pull request is self-contained
@@ -1302,22 +1346,20 @@ whitelisted keys (see [Production rollout](#production-rollout)).
 The `staging` branch deploys to [stg-app.dfx.swiss](https://stg-app.dfx.swiss).
 Feature pull requests target `develop`, never `staging`. Under the
 [Development and release workflow](#development-and-release-workflow), `staging`
-receives `develop`: once the change passed its tests on Develop, an agent merges
+receives `develop`: once the change passed its tests on Develop, a person merges
 the release pull request `develop` -> `staging` that the release automation
 opened, when the conditions of [Who merges](#who-merges) are met on its head, and
-then tests on Staging. Nobody opens that pull request by hand. Do not merge other
+the agent then tests on Staging. Nobody opens that pull request by hand. Do not merge other
 branches into `staging`, and do not rebase or force-push it: Staging shows the
 state of `develop` that is being tested for Production. The check
 `Release source branch` runs only for the release pull request from this
 repository's `develop`.
 
-The release pull request `develop` -> `staging` runs PR CI on its own
-`pull_request` run (the only pull requests that do without a Review 1 comment,
-see [CI start rule](#ci-start-rule)): Jest runs `--findRelatedTests` on the
-changed files under `src/` and `functions/` unless a full-run trigger applies,
-and lint, Markdown format, `build:dev` and `widget:dev` run in full. While
-GitHub holds that run for approval, its head carries the checks of the push run
-of PR CI on `develop`. The full-stack E2E of `staging` is
+The release pull request `develop` -> `staging` runs no PR CI: it shows the
+checks of the push run of its head (DEV CI/CD for `develop`, STG CI/CD for
+`staging`), and `Release source branch` fails it when the tree of the merge
+differs from the tree of its head (see [Default CI budget](#default-ci-budget)).
+The full-stack E2E of `staging` is
 started by hand with `-f branch=staging` (see [Tests on demand](#tests-on-demand)).
 
 The Pages project `dfx-app-stg` and its custom domain must exist before the first
@@ -1619,7 +1661,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      restored or duplicated tab in any other way the app can read, and only a reload of the same tab may open the kept
      entry without the passkey; it opens nothing by itself.
    - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
-     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.1.0-beta.2 writes them
+     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.2.0-beta.4 writes them
      today, unchanged since 1.0.0-beta.29 (the non-extractable data key of the seed with its version, the id of the
      stored seed, its creation, its end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
      key that left it would unlock the seed anywhere.
@@ -1743,6 +1785,31 @@ reads that route with `fetch` and a `ReadableStream`: it takes no URL, reaches o
 the wallet session token in the `Authorization` header (never in the URL) and hands the wallet only the names and data
 of the events. The wallet files may import only `openWalletEventStream` and `WalletStreamRefused` from it (the test's
 allowlist names them). It goes away once `WalletApi` offers the stream.
+
+The Waystone regtest experiment (wallet-api's switch `waystoneRegtest`, DFXswiss/wallet-api#210 and
+DFXswiss/packages#376) is no exception: it talks to wallet-api only, and its experimental offline signing demo
+(`runWaystoneOfflineDemo`, synthetic keys and assumed values, no Waystone) makes no request at all. The pins
+(`@dfx.swiss/wallet` 1.2.0-beta.4, `@dfx.swiss/core` 1.2.0-beta.3, `@dfx.swiss/react` 1.14.0-beta.3) contain
+DFXswiss/packages#376, so the one module `src/util/waystone-experiment.ts` imports the class `WaystoneRegtestExperiment`,
+the demo and their types from `@dfx.swiss/wallet` by name. It keeps the page out of production (build and page) and
+answers "not available in this app version" only where the session's client lacks the calls `waystoneRegtestPrepare`
+and `waystoneRegtestVerify`. The wallet files may import only the names of that module that the test's allowlist names;
+the module loads nothing but the wallet package, the page's environment, wallet-api's switches and the name of the
+build's environment, uses no network global, and hands the experiment only the two wallet-api calls of the session (the
+same test checks it). The app takes all of it from `@dfx.swiss/wallet` only: the P2MR logic lives in
+`@dfx.swiss/waystone`, which the wallet package depends on; the app never imports that package and does not list it in
+its `package.json`. The live regtest wallet of the same page (`WaystoneLiveWallet`, keys made by the package and kept in
+the tab's memory until the page is left) is imported the same way and reaches wallet-api only through its five calls `waystoneLiveAddress`, `waystoneLiveFaucet`,
+`waystoneLiveAccount`, `waystoneLivePrepare` and `waystoneLiveSubmit`; wallet-api hands its payments to its regtest
+node. The live account answer names the mode of the path (`mode`, DFXswiss/wallet-api#211): `isolated`, the regtest
+node of the environment with its faucet, or `shared`, the public experimental Waystone network on DEV without a faucet.
+The page links a block explorer only for a txid or block hash of 64 hexadecimal characters, and only where wallet-api
+names one that fits the mode: `http://127.0.0.1:<port>/` in the isolated mode, exactly `https://waystone.info/` (the
+explorer of the experimental Waystone network) in the shared mode, none without a known mode. It renders the faucet
+button only in the isolated mode and only where the answer's `faucet.available` is exactly `true` (anything else: no
+button and the general note); the shared mode shows the note that test coins on the shared Waystone network come
+only from the operator, and a missing or unknown mode shows no faucet and a general note. The section is labelled
+"EXPERIMENTAL – no value".
 
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
@@ -1995,8 +2062,11 @@ place (see [Navigation: the way back](#navigation-the-way-back)), and the logo o
 leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: the Buy and Sell hand-off to `/buy`
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
 `/wallet/buy` and `/wallet/sell`), and other sites the check cannot read from a variable: the block explorer, the
-exit guide on docs.dfx.swiss of "Open your wallet outside DFX" and the DFX FAQ on docs.dfx.swiss of the settings'
-Support row; and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
+exit guide on docs.dfx.swiss of "Open your wallet outside DFX", the DFX FAQ on docs.dfx.swiss of the settings'
+Support row, the regtest block explorer that wallet-api names on `http://127.0.0.1:<port>/` for the live regtest
+wallet of the Waystone experiment (switch `waystoneRegtest`, never in production) and the `https://waystone.info/`
+explorer of the experimental Waystone network, which wallet-api names in its shared mode on DEV for the same wallet;
+and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
 have no way out of `/wallet` at all (the platform check, a browser without passkey support, an in-app browser, an
 operating system too old, a host that is not the passkey host, and the login card with its notices: signed out,
 revoked, locked), which opens the root of the main app, which follows `rootLoginRedirect` (no page the customer
@@ -2011,10 +2081,11 @@ passkey tile of `/login`), since the wallet never returns there. A `/wallet` lin
 still opens the wallet, and its "Back to DFX" keeps the partner's return of that visit, so `/` then shows the way
 back to the partner. One exit follows a sign-in the main app asked for (owner order of 2026-12-17): when a page of
 `LOGIN_RETURN_PATHS` (`src/util/login-return.ts`, today only `/partner/onboarding-fee`) sent a signed-out visitor to
-`/login` and its Passkey tile opened the wallet there (`loginReturn` of `passkey-desk.tsx`), the open wallet signs in
-to DFX and the tab returns to that page; the target is a constant of that list, kept for this tab only and for at most
-30 minutes. The wallet opened on its own pages (`/wallet`) never takes this exit, also while a target waits. A new
-exit into the main app needs the owner's decision.
+`/login` and its Passkey tile opened the wallet there (`returnTo` of `passkey-desk.tsx`, handed down by the screen;
+the wallet imports nothing of the target), the open wallet signs in to DFX and the tab returns to that page; the
+target is a constant of that list, kept for this tab only and for at most 30 minutes. The wallet opened on its own
+pages (`/wallet`) never takes this exit, also while a target waits. A new exit into the main app needs the owner's
+decision.
 
 The buy and sell forms on `/wallet/buy` and `/wallet/sell` are the app's own forms (`src/screens/buy.screen.tsx`,
 `src/screens/sell.screen.tsx`, framed through `src/components/home/wallet-trade.tsx`), outside the wallet folder this
@@ -2245,6 +2316,38 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
   field parses back to the same value. A field shared by several screens is tested on each (#1692,
   #1697).
 
+### RealUnit staff access comes from the API
+
+Who opens the RealUnit staff dashboard (`/realunit`), which section tabs and menu entry a session sees, where the staff
+sign-in lands and who confirms a payment or awards a manual prize is decided by the API alone. The API returns it in
+the capabilities of every `GET /v2/user` answer (DFXswiss/backend `src/shared/auth/realunit-staff-capabilities.ts`,
+computed with the same predicates as the guards of its routes, including its switches `realUnitStaffDashboard` and
+`realUnitStaffRoleAccess` and the staff KYC clearance): `realUnitStaffDashboard` and `realUnitQuotes`
+(`{ available, missingPrerequisite? }`), `canConfirmRealUnitPayment` and `canGrantRealUnitManualPrize`. This app keeps
+no role list, switch or prerequisite of its own for it.
+
+- `src/util/realunit-capability.util.ts` reads the four fields; a missing or malformed value (an older API) grants
+  nothing. `src/hooks/realunit-access.hook.ts` adds the state of the load: `loading` until the user of this very
+  session has answered (`isSettled` of `SessionUserProvider`, so no answer of an earlier session decides), `loggedOut`,
+  `ready`; a failed load is `ready` with nothing granted.
+- Every `/realunit` route renders through `RealunitAccessGate` in its layout `RealunitWorkspace`
+  (`src/components/realunit/workspace.tsx`, area `dashboard`, or `quotes` for the pending transactions under
+  `/realunit/quotes`): a spinner while loading, the screen once granted, `/staff-kyc-required` when only the staff
+  KYC clearance is missing (`missingPrerequisite: StaffKyc`), else the root (`/`) without remembering the page. The
+  menu entry shows a granted dashboard and one held back only by that clearance; the tabs, the payment confirmation
+  and the manual prize show only what is granted. The staff sign-in (`/hardware-key`) keeps the staff areas of the DFX
+  roles (`STAFF_HOME`) and lands on `/realunit` only when the proven session's capabilities say so.
+- The API's routes stay the authority: a screen shown by mistake still meets the route's 403. Since the app renders
+  what the API grants, a session the API admits on these routes (also SuperAdmin) sees the dashboard.
+- Rollout: the API with the capabilities goes first; an app with this rule in front of an older API shows the
+  dashboard to nobody until the API is updated.
+- Tests: `src/__tests__/realunit-access.test.tsx` (reader, hook and gate: loading, missing, stale, denied, prerequisite,
+  granted), `session-user.context.test.tsx` (`isSettled`), `realunit-section-nav.test.tsx`, `navigation.test.tsx`,
+  `hardware-key-screen.test.tsx`, `realunit-quote-detail.screen.test.tsx` and
+  `realunit-referral-detail.screen.test.tsx`. The full-stack cases in `e2e-stack/specs/realunit.spec.ts` and
+  `e2e-stack/specs/hardware-key.spec.ts` run on the real answers of the e2e API, which grants the RealUnit role its
+  areas; what that leaves unproven is listed in `docs/test-architecture.md`.
+
 ## Testing
 
 ### Real tests
@@ -2293,39 +2396,23 @@ this service's database.
 
 This repository requires A38 according to the canonical A38 standard in
 [DFXswiss/agent](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38.md)
-at commit `4893350b5f6317a3f04a7a2607b44e03187acc10`. The guard takes its AI attribution patterns from the Actions
-variable `A38_ATTRIBUTION_PATTERNS` (input `attribution_patterns`); without it every assessed pull request fails
-([attribution patterns](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38-guard.md#attribution-patterns)). Repo job selection:
-`.github/a38.json`. Target-branch applicability and fork workflow approval:
-`.github/pr-guard.json`. Under the [CI start rule](#ci-start-rule) the guard
-runs on a pull request only for its A38 comments (review declaration, local CI
-report) by a poster that is no bot with the association `OWNER`, `MEMBER`, `COLLABORATOR` or `CONTRIBUTOR`, or by the
-platform App `dfx-agent[bot]` (no other bot; the guard judges the author itself), for a completed PR CI run that was dispatched (by the gate
-after Review 1, or by a person) and not cancelled (a newer commit or a close cancels such a run, while the new head has
-no Review 1 yet), and for the release pull requests, never
-through `pull_request_target`: for those the permission-less
-[`.github/workflows/a38-pr-event.yml`](.github/workflows/a38-pr-event.yml)
-(`a38 pr event`, one `echo`) runs on `pull_request`, and its completion starts
-the guard on `workflow_run`; the pinned guard resolves the pull request by its
-head branch and head commit. Everything else, for example a new commit, the
-guard's sweep at minutes 17 and 47 of each hour picks up. The pinned guard documentation describes this signal
-([installation without `pull_request_target`](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38-guard.md#installation-without-pull_request_target)). `workflow_approval.workflows` stays a required field
-there but no longer filters: after a fresh enforce pass the guard approves
-every initial held fork `pull_request` run. `dfx pr guard` is
-[wired in](https://github.com/DFXswiss/agent/blob/4893350b5f6317a3f04a7a2607b44e03187acc10/docs/a38-guard.md#how-fork-github-actions-are-meant-to-work).
-`.github/pr-guard.json` also turns on the held-run drain (`held_run_drain`): on the
-all-open reconcile (`schedule`, or `workflow_dispatch` without a pull request number)
-the guard deletes never-started held fork `pull_request` runs that no open pull request
-on the same fork and branch still needs, with the `actions: write` permission it already
-has. Protection rules and bounds are in the pinned guard documentation.
+at commit `4893350b5f6317a3f04a7a2607b44e03187acc10`. The gate of the Hub of agent.dfx.swiss judges A38: its check
+run `agent/approval` (the platform's GitHub App) on the head of a pull request replaces the status
+`A38 / report (develop)` of the former guard. The Hub never moves a pull request between draft and Ready: Draft and
+Ready are the author's. The guard's workflows `a38-guard.yml` (`dfx pr guard`) and `a38-pr-event.yml`
+(`a38 pr event`) are removed, so no workflow of this repository runs on an A38 comment (see
+[CI start rule](#ci-start-rule)). Repo job selection: `.github/a38.json`. Target-branch applicability and the
+lifecycle: `.github/pr-guard.json`, whose lifecycle sets no automatic Ready (`auto_ready` false) and whose
+`workflow_approval` and `held_run_drain` are off (`enabled` false), because nothing approves or drains held fork runs
+any more since the guard is gone; `workflow_approval.workflows` keeps its list.
 
-This is a **public** repository. GitHub-hosted runners execute PR CI (Jest,
-`build:dev`, `widget:dev`) and, on demand only, the heavy suites (handbook
+This is a **public** repository. GitHub-hosted runners execute PR CI (Jest; `build:dev`
+and `widget:dev` in the full run) and, on demand only, the heavy suites (handbook
 smoke, full-stack E2E, visual regression and CodeQL).
 A38 does not replace those GitHub checks. The trusted `.github/pr-guard.json`
 sets `"public_ci_on_github": true`, so a pull request needs no author local-CI
-report: the guard records the reason `public repository`, and the required
-GitHub checks of `lifecycle.required_checks` are the Ready gate. The reviews,
+report: the gate records the reason `public repository`, and the required
+GitHub checks of `lifecycle.required_checks` must be green. The reviews,
 the required checks and a pull request without conflict stay required. An
 author report that is posted anyway only covers the light local jobs in
 `.github/a38.json` (`npm run lint` and `npm run format:md:check`). Do not run
@@ -2334,13 +2421,13 @@ locally for A38.
 
 A pull request runs PR CI only after the Review 1 comment for its current head
 (see [CI start rule](#ci-start-rule)); a draft also needs the label `ci` when
-that comment is posted. `dfx pr guard` sets Ready when the review rule below is
-met, required GitHub jobs are green, and the PR is mergeable. On a draft, add
-the label `ci` before posting Review 1, so the required checks run before the
-guard sets Ready. A fork pull request gets its CI from a person (see
-[CI start rule](#ci-start-rule)).
-A draft that a person sets stays draft until a person marks the pull request
-Ready or a first-run review comment posted after that draft names the current head.
+that comment is posted. The Hub starts those light checks after the Review 1
+comment of the head. Draft and Ready are the author's: the author marks the
+pull request Ready when the review rule below is met, the required GitHub jobs
+and `agent/approval` are green, and the pull request is mergeable; the Hub
+moves no pull request between draft and Ready. On a draft, add the label `ci`
+before posting Review 1, so the required checks run on the draft. A fork pull
+request gets its CI from a person (see [CI start rule](#ci-start-rule)).
 
 Two reviews are required before Ready. One review is enough only when the
 pull request opener is listed in one_review_authors in the trusted
@@ -2348,12 +2435,17 @@ pull request opener is listed in one_review_authors in the trusted
 or an empty list keeps two reviews required. An entry that exists only on
 the pull request head does not count.
 
-The newest well-formed second review comment that covers the current head returns a Ready
-pull request to draft when its `blocks_merge` is true and it counts at least
-one defect; a newer well-formed second review with `blocks_merge` false clears
-that. The merger
-does not click Approve and run workflows. Do not ask a maintainer to approve
-workflow runs.
+Nothing returns a Ready pull request to draft automatically. A well-formed
+second review comment that covers the current head with `blocks_merge` true
+and at least one defect blocks the merge instead, until a newer well-formed
+second review with `blocks_merge` false clears that.
+
+Held fork runs: GitHub holds the `pull_request` runs of a fork pull request
+until someone approves them. Until the Hub releases held runs itself
+(`release_held_runs`, DFXswiss/agent ADR-871 phase 2), a maintainer with write
+access approves them with Approve and run workflows, and only after the review
+comments for the current head exist and confirm that the fork changes no
+workflow, script or `.github/` file unreviewed.
 
 ### Test and review protocol
 
@@ -2363,8 +2455,8 @@ This repository follows the A38 test and review protocol of the core repositorie
 Review 1, and heavy suites only by hand. This is this repository's row of it.
 
 - **Stage 1, feature pull request into `develop`.** After the Review 1 comment of the head the light checks of PR CI
-  run (`Lint and Markdown format`, and `Build and test` with `Unit tests`, `Build app`, `Build widget` and
-  `Release gate tests`). `Unit tests` runs every Jest test the change touches, selected fail-closed by the step "Determine test scope" of `pr.yml`: Jest
+  run (`Lint and Markdown format`, and `Build and test`: the type check and Jest; the builds and the release gate tests
+  run in the full run, see [Default CI budget](#default-ci-budget)). `Build and test` runs every Jest test the change touches, selected fail-closed by the step "Determine test scope" of `pr.yml`: Jest
   `--findRelatedTests` on the changed files under `src/` and `functions/`, together with every test of
   `scripts/checks/jest-fs-tests.txt` (the tests that read files through fs, for example source files below `src/`,
   which Jest's module graph does not see; a missing, empty or unsafe list fails the job, and a change of the list runs
@@ -2378,9 +2470,12 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   `functions/` uses fs and is no test on that list, or the list names a file that does not exist or uses no fs. A
   touched test that is heavy (full-stack
   E2E, visual) stays by hand.
-- **Stage 2, release pull request `develop` -> `staging`.** Only its PR CI run, as before.
-- **Stage 3, release pull request `staging` -> `main`.** Before every merge, on exactly its head: the light checks of
-  its PR CI run; every heavy suite, each started by hand by a person on `staging` while `staging` is at that head:
+- **Stage 2, release pull request `develop` -> `staging`.** Only the checks of the push run of its head (DEV CI/CD)
+  and `Release source branch` ([Default CI budget](#default-ci-budget)).
+- **Stage 3, release pull request `staging` -> `main`.** Before every merge, on exactly its head: the full PR CI run
+  (`PR CI full`: every light check, the whole Jest suite, both builds and the long CI tooling tests, which the automatic
+  runs leave out by the [Default CI budget](#default-ci-budget)) and every heavy suite, each started by hand by a person
+  on `staging` while `staging` is at that head:
 
   ```sh
   gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref staging -f branch=staging
@@ -2388,6 +2483,7 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   gh workflow run codeql.yml --repo DFXswiss/app --ref staging
   gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref staging -f pr_number=<release pull request> -f base_ref=main
   gh workflow run handbook-check.yaml --repo DFXswiss/app --ref staging
+  gh workflow run pr.yml --repo DFXswiss/app --ref staging -f head=$(git rev-parse origin/staging)
   ```
 
   the release review (one review run of the diff between `main` and the head, posted on the release pull request
@@ -2423,74 +2519,94 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   repository: a `pull_request` run at the same commit runs its base's workflow file and never counts. Of the counted
   runs of a suite at the head only the newest decides (by the start of its latest attempt, then by id): a failed or
   cancelled newest run fails the suite and no older success counts, and while any counted run, also a re-run, is
-  queued or running the suite fails until it ends. A new successful run, or a successful re-run, replaces a failed
-  one. Residuals: a
+  queued or running the suite is pending until it ends. A new successful run, or a successful re-run, replaces a
+  failed one. Residuals: a
   `fail` record deleted by its recorder or by an account with issues write leaves no trace in the API, so any `pass`
   then counts; and an edit within the same second as the comment's creation is invisible (`updated_at` has a
   resolution of one second); the gate cannot see either.
 
-- **Enforced by** the workflow `release-gate-main.yml`. It sets the commit status `Release gate (main)` on the head of
-  the release pull request: `success` only when, for exactly that head, every heavy suite of stage 3 has a successful
-  run started by hand in which every job succeeded (a skipped job is no evidence, and no heavy suite of this repository
-  has a skip it proves legitimate). The full-stack E2E counts only on branch `staging` without an override but
-  `app` = the head: its run name is `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or
-  `app <head>`), and its summary job `Full-stack E2E (branch staging, app <head>, api <sha>, wallet-api <sha>,
-front-api <sha>)` names every commit that ran. The review bot counts only for this pull request into `main`: its run
-  name is `PR Review Bot #<number> into main`. And a release review record and a Cloudflare security review record
-  count as passed. Otherwise it sets `failure` naming what is missing, and `error` when a run stops on an error while
-  it judges. Every description is cut to the 140 characters GitHub keeps, and a status is posted only when its state or
-  that text differs from the newest status of the context on the commit, so the sweep never re-posts the same verdict
-  (GitHub keeps at most 1000 statuses per commit). On a `pull_request` event the job never ends green without a passing
-  judgement: it fails when the gate fails, when the head moved since the event, and when the pull request is closed,
-  not into `main` or no release pull request by a case-sensitive comparison. It judges
+- **Enforced by** the workflow `release-gate-main.yml`, named `release gate`: each item shows its own state,
+  and no name of the gate (its workflow, its jobs and its statuses) carries the protocol's code name. It sets commit
+  statuses on the head of the release pull request:
+  - `release gate / <suite>` for each heavy suite of stage 3, by its workflow name (`Full-stack E2E`,
+    `Visual regression`, `CodeQL Advanced`, `PR Review Bot`, `Handbook Build Check`), linked to the run that decides it:
+    `pending` "not started - start by hand: gh workflow run <file> --ref staging ..." (with the inputs the suite
+    needs) while no counted run exists, `pending` "running (attempt N)" while a counted run is queued, waiting or in
+    progress, `success` when the newest counted run succeeded and every job of it succeeded (a skipped job is no
+    evidence, and no heavy suite of this repository has a skip it proves legitimate), and `failure` "failed:
+    <conclusion>; start a new run by hand" otherwise. The full-stack E2E counts only on branch `staging` without an
+    override but `app` = the head: its run name is
+    `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or `app <head>`), and its summary
+    job `Full-stack E2E (branch staging, app <head>, api <sha>, wallet-api <sha>, front-api <sha>)` names every commit
+    that ran. The review bot counts only for this pull request into `main`: its run name is
+    `PR Review Bot #<number> into main`.
+  - `release gate / release review` and `release gate / Cloudflare security review`: `pending` "not recorded yet",
+    `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry.
+  - `release gate`, the required status: `success` only when every item is `success` (the same conditions as
+    before), `failure` naming the failed items when one is `failure`, `pending` naming the items it waits for
+    otherwise, and `error` when a run stops on an error while it judges.
+  - `Release gate (main)`, the status the gate set before `release gate`: no setting may require it any more, but a
+    `success` of it left on the judged head could still read as a pass. So only when the judged head carries it as
+    `success` the gate sets it once to `error` "replaced by release gate"; any other state of it stays as it is, so a
+    pending or failed legacy status is never turned red.
+
+  Every description is fixed text or built from checked numbers, file names and GitHub's own conclusion words, cut to
+  the 140 characters GitHub keeps, and a status is posted only when its state, that text or its own link (the run that
+  decides a heavy suite; a link to the gate's own run changes with every run and is not compared) differs from the
+  newest status of its context on the commit, so the sweep never re-posts the same verdict (GitHub keeps at most 1000
+  statuses per commit) and a heavy suite's status never keeps the link of a run that no longer decides it. The verdict
+  is the status `release gate` alone, never the result of a run of the workflow: a green run says only that it judged
+  without a failure or an error. While the gate is pending a run publishes the pending statuses (the overall one and
+  one per item) and ends normally, on every event: it does not cancel itself, wait or fail, so a pending gate shows no
+  red check on the release pull request, and the pending required status keeps the merge out. The job has no right
+  on runs (`actions`). On a `pull_request` event the run fails when the gate fails, when the head moved since the
+  event, and when the pull request is closed, not into `main` or no release pull request by a case-sensitive
+  comparison; a run that stops on an error sets `error` and fails, on every event. The 7 minutes of `evaluate` with
+  the 2 of `resolve` keep the run within 9 minutes. It judges
   again when the release pull request gets a new head, when a comment that holds a record, or held one before an edit,
   is posted, edited or deleted, when a heavy suite started by hand on `staging` completes (its pull request, or else the
   open release pull request found through the API), every 15 minutes in a sweep that catches every other change, and by
   hand from the default branch (`gh workflow run release-gate-main.yml --repo DFXswiss/app --ref develop -f
 pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at a time per pull request number, for
   every trigger; a run that judges nothing gets a concurrency group of its own. It starts no heavy suite itself. The
-  required check of `main` is that status, never a job: a pull request into `main` that is no release pull request
-  never gets the status and stays unmergeable. `scripts/checks/release-gate.test.mjs` runs its scripts against a stub
-  of the GitHub API and proves each condition with a mutation. The light checks of stage 3 are the required checks
-  `Lint and Markdown format` and `Build and test` of `main` beside it; `Build and test` alone would not do, since it is
-  skipped, and so counts as passed, on a pull request into `main` that is no release pull request, while the missing
-  status keeps such a pull request out. Until an admin of the repository sets the settings below, the person who
+  required check of `main` is the status `release gate`, never a job (no job of any workflow is named like one of the
+  gate's statuses): a pull request into `main` that is no release pull request never gets the status and stays
+  unmergeable. `scripts/checks/release-gate.test.mjs` runs its scripts against a stub
+  of the GitHub API and proves each condition with a mutation. The light checks of stage 3 are the full PR CI run on the head (`PR CI full`), which the
+  gate requires as an item; PR CI runs on no pull request, so only the status `release gate` keeps a pull request into
+  `main` that is no release pull request out. Until an admin of the repository sets the settings below, the person who
   merges checks all of it on the head.
+
 - **Forged statuses.** Any account that can push a branch to this repository can add a workflow on that branch (with a
-  `pull_request` or `push` trigger) that posts the status `Release gate (main)` as `success` with the token of GitHub
+  `pull_request` or `push` trigger) that posts the status `release gate` as `success` with the token of GitHub
   Actions, so with the same source as the gate. `scripts/checks/ci-start-rule.test.mjs` fails every workflow but the
-  gate and the pinned `dfx pr guard` that can write commit statuses, but it sees only the files of the branch it runs on. Against a forged status the
-  admin settings below require, besides the status with the source GitHub Actions, a ruleset "Require workflows to pass"
-  pinned to `.github/workflows/release-gate-main.yml` on the default branch: on every `pull_request` event of the release
-  pull request into `main` (release pull requests keep their checks without Review 1) that run judges from the reviewed
-  file, and its job fails while stage 3 does not hold, so the verdict is carried by that run, not by a status anyone
-  could post. Where that ruleset is not available, the gate does not hold against a forged status. One gap stays: on a
-  pull request into `main` that is no release pull request the gate's jobs are skipped (the CI start rule allows no
-  runner there before Review 1), and a required workflow whose jobs are all skipped counts as passed, so such a pull
-  request with a forged status is held only by the rule that only a person merges into `main`. `Release source branch`
-  does not close it either: its job runs only for the release pull requests and is skipped, so counts as passed, on
-  every other pull request into `main` (see [Branches and environments](#branches-and-environments)). Closing it needs the
-  owner's narrow exception named under [Branches and environments](#branches-and-environments): a fail-closed run of
-  seconds for every pull request into `main`. The one exception is a branch of this repository named like `staging` in
-  another case (`Staging`): GitHub's job conditions compare case-insensitively, so the gate's jobs run for its pull
-  request into `main`, and the job `evaluate`, which compares case-sensitively, fails that run instead of ending green.
-  A second gap: the required run judges at its `pull_request` event (and
-  fails when the head moved since). A change after that run passed - a `fail` record, an edited record of a recorder,
-  a deleted record - turns the head red only through the status, which is forgeable as above; the gate starts no
-  workflow and so does not re-run the required run. Before merging, the person who merges re-runs the required run of
-  the head, or checks its records and status.
+  gate that can write commit statuses, but it sees only the files of the branch it runs on.
+  A run of the gate is no defence against a forged status: it ends green while the gate is pending, so a ruleset
+  "Require workflows to pass" with `.github/workflows/release-gate-main.yml` would pass a pending head and never
+  carries the verdict, and nothing may rely on the success of a run of the gate for a release. Against a forged status
+  only the rule that only a person merges into `main` holds: before merging, that person opens the link of the
+  `release gate` status on the head, checks that it is a run of `.github/workflows/release-gate-main.yml` in this
+  repository, and judges the head's item statuses, heavy runs and records themselves. `Release source branch` does not
+  close the gap either: its job runs only for the release pull requests and is skipped, so counts as passed, on every
+  other pull request into `main` (see [Branches and environments](#branches-and-environments)). A branch of this
+  repository named like `staging` in another case (`Staging`) runs the gate's jobs (GitHub's job conditions compare
+  case-insensitively), and the job `evaluate`, which compares case-sensitively, fails that run and sets no status.
 - **Admin settings of `main`** (an admin of the repository sets them; the A38 standard lists them per repository):
-  the required checks `Release gate (main)` (source GitHub Actions), `Lint and Markdown format` and `Build and test`;
-  a ruleset "Require workflows to pass" with `.github/workflows/release-gate-main.yml` of the default branch; a pull
+  the required checks `release gate` (the commit status, source GitHub Actions; it replaces `Release gate (main)`, which
+  no setting requires any more), `Release source branch`, `Lint and Markdown format` and `Build and test`; a pull
   request before every merge, without bypass and without force pushes; and the repository variable
-  `A38_RELEASE_RECORDERS` with the people who may record a release review or a Cloudflare security review. The
-  release automation opens the release pull request with `GITHUB_TOKEN`, and neither that nor a push made with
-  `GITHUB_TOKEN` starts a workflow: the first head of a release pull request, and every head the automation pushes, has
-  no `pull_request` run of the gate, neither its own nor the one the ruleset requires, and so nothing to re-run. A
-  person therefore first closes and reopens the release pull request (or pushes a new commit to `staging` as a
-  person), which starts that run: a workflow that a ruleset requires runs only on `opened`, `synchronize` and
-  `reopened`, so an edit of the title or the text does not start it. After the heavy runs and the records of the head
-  are in, the person re-runs that run. The status itself follows by the other triggers above (comments, heavy runs, the sweep).
+  `A38_RELEASE_RECORDERS` with the people who may record a release review or a Cloudflare security review. No ruleset
+  "Require workflows to pass" with the gate's workflow and no required check named after a job of it: a run of the gate
+  ends green while the gate is pending, so it carries no verdict.
+  **Prerequisite before rollout:** as reported for #2213 (the branch protection itself can only be read by an admin),
+  `main` requires only `Release source branch` today. Before this pending behaviour
+  reaches `main`'s releases, an admin requires the status `release gate` with the source GitHub Actions on `main`
+  beside `Release source branch` (and removes a ruleset "Require workflows to pass" with the gate's workflow, where one
+  exists). Until then nothing technical holds a pending or failed head, and the person who merges checks the status
+  `release gate` of the head and its items themselves; no one relies on a green run of the gate. The release
+  automation opens the release pull request with `GITHUB_TOKEN`, and neither that nor a push made with `GITHUB_TOKEN`
+  starts a workflow, so the first head of a release pull request has no `pull_request` run of the gate; its statuses
+  follow by the other triggers above (comments, heavy runs, the sweep every 15 minutes, and by hand).
 - **Limits.** CodeQL and the review bot end green even with findings: `codeql.yml` uploads its alerts to code
   scanning and does not fail on them, and `pr-review-bot.yml` runs its checks with `continue-on-error` and only posts
   them as a comment. A green run of either shows that it ran on the head, not that the head is clean, and the gate
@@ -2500,16 +2616,13 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
 
 ### Test architecture
 
-`docs/test-architecture.md` describes the test layers this repository owns, with
+[docs/test-architecture.md](docs/test-architecture.md) describes the test layers this repository owns, with
 measured numbers for the current state, and points at the canonical
 cross-repository description in `DFXswiss/backend`. Read it before adding a test
-layer, moving a test between layers, or extending the full-stack harness. (Given
-as a path rather than a link on purpose: the handbook build renders every markdown
-file to HTML, and its integrity check then requires every relative reference
-beginning with `docs/`, `assets/` or `screenshots/` to exist in that output — which
-a reference to a `.md` file never does, since only the rendered `.html` is there.
-References outside those three prefixes are unaffected, which is why the link to
-`e2e-stack/README.md` further down is fine.)
+layer, moving a test between layers, or extending the full-stack harness. (The
+handbook build points a link to another markdown document of the handbook to its
+rendered page. A link to a missing document under `docs/` still fails its integrity
+check; other spellings of a link are not checked yet, see #2256.)
 
 Two obligations bind every pull request. They are rules of this file. They do
 not follow from `docs/test-architecture.md`, and the reality-declaration
@@ -2549,48 +2662,41 @@ request was made, then settle it and assert the result.
 
 PR CI runs under the [CI start rule](#ci-start-rule): only after the Review 1
 comment for the current head (a draft also needs the label `ci`), started by
-the gate `ci after review 1`. Do not ask a maintainer to approve workflow runs.
-When the job runs for a pull request into `develop` (the gate passes the input
-`base`), Jest runs `--findRelatedTests` on changed files under `src/`
+the Hub of agent.dfx.swiss, or by a person by hand. Held fork runs are approved
+only as [A38](#a38) says: by a maintainer with write access after the review
+comments exist, until the Hub releases them itself. When the job runs for a pull request into `develop` (the
+Hub passes the input `base`), Jest runs `--findRelatedTests` on changed files under `src/`
 and `functions/`. A PR with no such files and no full-run trigger records
 `mode=none` and skips the suite without failing. The whole Jest suite runs for
-pushes, PRs into `main`, a `workflow_dispatch` without `base`, unsafe path
+the full run (a `workflow_dispatch` without `base`, `PR CI full`), unsafe path
 characters, test/build infrastructure, and deleting or renaming files under
-`src/` or `functions/`; no label changes the scope. Lint, Markdown formatting
-(`format:md:check`), `build:dev` and `widget:dev` always run in full when the
-job runs. A standard PR into `develop` must finish CI in under 10 minutes
+`src/` or `functions/`; no label changes the scope. A push of `main` runs no Jest
+and no build: it passes only with the evidence of a full run. Lint and Markdown formatting
+(`format:md:check`) always run in full when the job runs; `build:dev` and `widget:dev` run in the full run, and the
+light checks run the type check (`scripts/checks/type-check.sh`) instead. A standard PR into `develop` must finish CI in under 10 minutes
 wall-clock. In fact every run that a pull request or a pull-request comment
 starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
-9 or less, and jobs that run one after another share those 9 minutes. Build
-and test is four jobs that run side by side, each on its own runner: Unit
-tests, Build app and Build widget (7 each) and Release gate tests (8). The required check
-`Build and test` is the summary job after them (1); it passes only when all
-four succeeded, so a failed, cancelled or skipped part fails it. Its condition is
-`!cancelled()` together with the light gate of the CI start rule: it runs after a
-failed part (and fails), but when the run itself is cancelled, for example by a
-newer commit, it ends cancelled instead of leaving a red check (`always()` did
-that, run 48552670124); `scripts/checks/ci-start-rule.test.mjs` requires exactly
-this condition. The heavy
-suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploy workflows are
-built the same way: lint and test, the app build and the widget build run side
-by side (6 each), then the deploy job publishes both builds (3 for DEV, STG and
-PRD; on STG and PRD it also runs the smoke test, which waits at most 75
-seconds). The jobs of a DEV, STG or PRD run therefore take at most 9 minutes
-together; from the measured times such a run takes 3.5 to 7.5. `prd.yml` is disabled on GitHub and starts on no
-push (see [Production rollout](#production-rollout)). The limits are guards, not targets: in the PR CI
-runs 48532946977 and 48525661446 (whole Jest suite) Unit tests, the slowest part, took 4m31s (`npm ci` 1m34s, Jest
-2m33s) and 4m29s, Build app 3m4s and 3m9s, and Build widget 2m18s and 2m12s. Waiting counts too: the limits bound the jobs at 9 minutes and leave
+9 or less, and jobs that run one after another share those 9 minutes (the
+release gate: `resolve` 2 and `evaluate` 7; `scripts/checks/ci-start-rule.test.mjs`
+sums `timeout-minutes` along every chain of `needs` of a workflow a pull
+request or a comment starts). PR CI
+is two jobs, `Lint and Markdown format` and `Build and test` (9 each; `Build and test` 15 in the full run by hand,
+whose whole Jest suite and two builds run in sequence), each with one install; both are required
+checks, so there is no summary job. The heavy
+suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploy workflows of
+DEV and STG lint and build in one job `Lint and build` (9), then the deploy job publishes both builds (3; on STG it
+also runs the smoke test, which waits at most 75 seconds). `prd.yml` keeps lint and test, the app build and the widget
+build side by side (6 each), then its deploy (3). `prd.yml` is disabled on GitHub and starts on no
+push (see [Production rollout](#production-rollout)). The limits are guards, not targets: measured on GitHub-hosted runners (job pages of 25 PR CI and 10
+DEV CI/CD runs of 2026-12-18/19), `npm ci` took up to 87 s, the whole Jest suite up to 222 s, `build:dev` up to 129 s
+and `widget:dev` up to 115 s. Waiting counts too: the limits bound the jobs at 9 minutes and leave
 the tenth for the jobs to get their runners. A run never queues behind another run unless it
 must: light runs (per head branch, and per release pull request) and all deploys
 (DEV, STG, PRD and the handbook) cancel the older run of the same branch or pull
 request instead of waiting for it, so an older deploy never goes live after a
-newer one. Only `dfx pr guard` (one group per head commit for its event runs,
-comment runs per pull request), the release pull-request job and the gate
-`ci after review 1` (per pull request, seconds) keep one run at a time and wait
-for the run in progress; the first two have a limit of 4, so waiting plus
-running stays at 8 minutes or less. The guard's all-open sweep
-(schedule, or a manual run without `pr_number`) has its own repository-wide
-group and 45 minutes; it is neither a pull-request nor a push run.
+newer one. Only the release pull-request job keeps one run at a time and waits
+for the run in progress; it has a limit of 4, so waiting plus running stays at
+8 minutes or less.
 
 #### Coverage
 
@@ -2714,7 +2820,9 @@ commit in your pull request:
 
 - Run `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>`
   (the branch must be in this repository). It is a heavy suite and starts only
-  by hand: no label, no ready for review and no comment starts it.
+  by hand: no label, no ready for review and no comment starts it. A person or
+  the agent of the task that changes the UI starts it (see
+  [Tests on demand](#tests-on-demand)).
 - `.github/workflows/visual-update.yml` renders every gate screenshot of the
   branch in the pinned image and commits the changed and new baselines, removes
   the ones no test takes any more, and removes the macOS baselines of every gate
@@ -2880,7 +2988,8 @@ that holds the open wallet of the entry writes the time of that activity to the 
 `dfx.wallet.reload.active.v1` (at most every 30 seconds, `RELOAD_ACTIVE_STEP_MS`; only a time, no secret, shared by
 every tab); a sign-in writes it too, a restore does not. Every page with an open wallet session, with or without a
 kept entry and with `walletReload` on or off, sends wallet-api the activity signal (`POST wallet/session/activity`) once
-when a sign-in opens the wallet and then on activity, at most every 30 seconds; a restore sends none. It is the only
+when a sign-in opens the wallet and then on activity while the browser is online, at most every 30 seconds (the
+offline view sends nothing); a restore sends none. It is the only
 request besides the sign-in that wallet-api counts as use of the session. A
 hidden, closed, discarded, frozen or crashed tab writes and sends nothing, so an entry whose user was last active at T is
 idle at T + 15 minutes, whatever pages stayed open. A restore, the start of the app and the offline view treat an entry
@@ -3020,8 +3129,9 @@ opens an entry or its display copy keeps C (Review 2 on `dfa12e69`):
   and the entry is still idle; activity meanwhile or a new marker leaves it. No session ends there, so Invariant B is
   untouched. A page whose keep left another tab's entry in the store writes no time of activity for it on later
   activity; the sign-in itself writes the time once, before its keep knows whether it may write its entry.
-- Invariant B, whose session: this page's own session (the one it kept or restored, or the entry of its own reload
-  that its offline view holds) may end at once. Any other session ends only `REPLACED_SESSION_DELAY_MS` later
+- Invariant B, whose session: this page's own session (the one it kept or restored, the entry of its own reload that
+  its offline view holds, or the entry of its own reload whose restore, under the tab's Web Lock and Invariant C,
+  reached wallet-api and got its reload secret refused or one that does not open the entry) may end at once. Any other session ends only `REPLACED_SESSION_DELAY_MS` later
   (`endLater`), and not at all when that token is the stored entry once the delay is over (a tab keeps it and holds the
   wallet, maybe in a payment); a held sign-out is not sent again while its token is the stored entry either. The token
   waits in the page's memory only, so a page closed before the delay ends leaves that session live on wallet-api until
@@ -3241,6 +3351,67 @@ gate spec come from the update workflow, never from your machine. Whether every
 changed screen and every visual variant has a baseline is still checked in
 review: the check sees files, not screens.
 
+## Terminology: no bare "Partner"
+
+Owner requirement, effective immediately: the bare term "Partner" is prohibited, because it is too unspecific. Every
+new or changed term uses a precise, clearly defined name instead, in code (identifiers, types, files, test names), in
+documents, comments and pull request texts, and in UI texts and their translations. A reviewer treats a new or changed
+bare "Partner" as a defect.
+
+The two defined terms:
+
+- **VipPartner** is the privileged role of the onboarding-fee dashboard (`/partner/onboarding-fee`: the customer list,
+  the customer details, the commission, and assigning and removing an onboarding fee). The API issues it as the role
+  value `VipPartner`; the app names it `VIP_PARTNER_ROLE` in `src/util/vip-partner-role.util.ts`, because `UserRole`
+  of `@dfx.swiss/react` has no member for it yet. It is a role of its own, distinct from `VIP` and from the legacy role
+  `Partner`.
+- **WalletPartner** is a non-custodial wallet that collaborates with DFX (for example one that opens the app with its
+  `wallet` parameter, embeds it, or hands its customer over through a redirect).
+
+Do not conflate the two. A WalletPartner never gets the VipPartner dashboard or its operations, and no wallet
+integration, embedding or `wallet` parameter is ever a reason to show, open or request the dashboard. Access to the
+dashboard stays the API's decision, read from its capabilities (`canManagePartnerOnboardingFee`,
+`canViewPartnerCustomerOverview`); the app grants nothing by role. A role check in the app may only narrow what is shown
+(for example, customer names only for exactly `VipPartner`), never open a page or an operation.
+
+### Compatibility constraints
+
+Names that other systems or released clients read stay as they are until a pull request of their own, agreed with
+their owners, renames them; an unrelated bulk rename of an API contract is not allowed. A pull request that touches
+one of them keeps the name, uses a precise term around it, and says in its text that the name is legacy:
+
+- the API routes `partner/customers`, `partner/customer`, `partner/commission` and `partner/onboardingFee`, the
+  capabilities `canManagePartnerOnboardingFee`, `partnerOnboardingFeeAttributesToCaller` and
+  `canViewPartnerCustomerOverview`, and the role value `Partner` (`UserRole.PARTNER`) the API still issues;
+- the route `/partner/onboarding-fee`, which `LOGIN_RETURN_PATHS`, the navigation, the sitemap, bookmarks and the
+  sign-in return of the passkey wallet use;
+- the translation namespace `screens/partner`, whose keys the catalogs share;
+- existing files, types and functions such as `src/components/partner/`, `PartnerCustomer`,
+  `partner-onboarding-fee.screen.tsx` and `usePartnerOnboardingFeeGuard`, the handbook groups `partner-*` and their
+  baselines, and the line `Customers and partners notice` of the pull request template, which open pull requests
+  answer.
+
+### Legacy uses to replace when they are next changed
+
+The audit of 2026-12-17 found the bare term in about 30 source files under `src/`, in the end-to-end and full-stack
+specs and in their documents. Besides the names above it means different things there, which a change replaces with
+the precise term:
+
+- the dashboard's caller (the role value `Partner` in synthetic sessions and in the full-stack specs, "Partner-like
+  caller" in tests): VipPartner where the dashboard role is meant;
+- the site or wallet that embeds the app, passes `redirect-uri` or hides the receiving address (comments in
+  `buy-info.screen.tsx`, `sell-info.screen.tsx`, `login-redirect.ts`, `link.screen.tsx`, `store.hook.ts`,
+  `app-handling.context.tsx`, `receiving-address.tsx`, `installable-app.ts`, `connect-mail.tsx`,
+  `account-merge.screen.tsx`): WalletPartner where it is a non-custodial wallet, otherwise a precise term such as
+  "embedding site" or "integrator";
+- the KYC provider of the redirect in `kyc.screen.tsx`: "KYC provider".
+
+That makes three meanings, which is why the bare term is not allowed.
+
+The legal entity names "General partnership (OHG)", "Limited partnership (KG)" and "Organization with partners" of the
+KYC forms and the support issue type `PartnershipRequest` are other words with a fixed legal or API meaning; this rule
+does not touch them.
+
 ## Translations
 
 The catalogs in `src/translations/languages/` (German, French and Italian) carry
@@ -3256,6 +3427,13 @@ translation is empty or not a string, or when the placeholders of one text diffe
 languages or drop a placeholder of an English key. Run it locally before you
 push a catalog change. Whether each text is really translated, and not copied
 from another language, is still checked in review.
+
+Each catalog is a chunk of its own that loads on demand (`languageCatalogs` in
+`src/translations/index.ts`, #1181): app code loads catalogs only through
+`languageCatalogs`. A static import from a module the entry chunk reaches puts
+that catalog in the entry chunk again. English needs no catalog,
+its keys are the texts. `LanguageGate` in `App.tsx` shows the loader until the
+visitor's catalog is there, and a new language is added to `languageCatalogs`.
 
 ## Overlays
 
@@ -3545,14 +3723,20 @@ real HTTP between them, driven by Playwright in Chromium.
 
 ### Tests on demand
 
-Pull request CI runs only the light checks (lint, Markdown format, unit tests,
-the app and widget builds), each job with a limit of 9 minutes or less (see
-[CI start rule](#ci-start-rule)). The heavy suites run only when a person
-starts them, or an agent on a person's explicit order: never on a pull request,
-a push, a label, ready for review, `workflow_run` or a schedule, and they create
-no required check on a pull request, no commit status and no deployment. Start
-them on the branch you want to test (GitHub: Actions -> the workflow -> Run
-workflow, or `gh workflow run`).
+Pull request CI runs only the light checks (lint, Markdown format, the type check
+and Jest in its scope; the app and widget builds only in the full run `PR CI full`,
+see [Default CI budget](#default-ci-budget)), each job with a limit of 9 minutes or less
+(`Build and test` 15 in the full run started by hand; see [CI start rule](#ci-start-rule)). The heavy suites run only when started by
+hand (`workflow_dispatch`). They never start on a pull request, a push, a label,
+ready for review, `workflow_run` or a schedule. They create no required check on
+a pull request, no commit status and no deployment. Start them on the branch you
+want to test (GitHub: Actions -> the workflow -> Run workflow, or
+`gh workflow run`).
+
+A person may start a heavy suite by hand. An agent may start by hand the suites
+its authorized task needs without asking again. This includes `visual.yml` and
+`visual-update.yml`. The Review 1, draft, release, deployment, merge, secrets
+and feature switch rules still apply.
 
 | Suite                    | Workflow                                                                         | Start it                                                                                                              |
 | ------------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -3672,6 +3856,15 @@ password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.t
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
 branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). A change that needs
 both an app and a backend pull request is tested together by naming both as overrides in one run.
+
+front-api runs with its own switch set for test harnesses, `FEATURE_ENV=test` (its `config/features/test.json`, every
+feature on), whenever the front-api commit under test ships it. A front-api commit from before that set existed (for
+example its `staging` and `main` until its release carries it) refuses `test` at boot; the harness then starts it with
+its set of local runs, `loc`, which there selects the same empty configuration, as no feature existed yet.
+`e2e-stack/scripts/up.sh` reads which of the two the image holds (`e2e-stack/scripts/front-api-feature-env.sh`) and
+stops when it holds neither; it never starts front-api with the file of a deployment (`dev`, `stg`, `prd`) or without
+`FEATURE_ENV`. `scripts/checks/e2e-stack-front-api-feature-env.test.mjs` (a step of `Lint and Markdown format`) checks
+that choice and its wiring.
 
 A paused answer is not a run of the function. When the harness switches a
 product off, every case of that product ends at HTTP 503 `TRANSACTIONS_PAUSED`
