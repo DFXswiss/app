@@ -28,6 +28,12 @@ export const ALLOWED_EXITS: Record<string, string> = {
   'passkey-tx-detail.tsx href={explorer}': 'external block explorer',
   // A chain transaction of a history entry opens on the same public block explorer (businessExplorerTxUrl).
   'passkey-business-detail.tsx href={explorer}': 'external block explorer',
+  // The Waystone network of the main wallet (wallet-api switch waystoneRegtest, DEV only) links a payment, a coin and the
+  // welcome grant on the explorer of waystone.info: another site in a new tab, not the main app. waystoneExplorerLink
+  // (util/waystone-wallet.ts) builds the link only in the shared mode, only where wallet-api names exactly
+  // https://waystone.info/, and only for a txid of 64 hexadecimal characters, so it never names a path of the app.
+  // ExplorerLink renders the href it is given; every caller passes waystoneExplorerLink(account, 'tx', …).
+  'passkey-waystone.tsx href={url}': 'https://waystone.info/ explorer of the official public test network',
   // The exit guide of "Open your wallet outside DFX" opens on docs.dfx.swiss in a new tab: another site, not the main
   // app (passkeyExitGuideUrl in passkey-help-links.ts builds only https://docs.dfx.swiss/<language>/wallet-exit.html).
   'passkey-exit-sheet.tsx href={guideUrl}': 'external guide on docs.dfx.swiss',
@@ -46,6 +52,10 @@ export const ALLOWED_EXITS: Record<string, string> = {
   // 2026-12-15 under the owner's mandate, reversible by the owner: the navigation rule of the sign-in wins there), so
   // they add no exit. The open wallet has none.
   "connect-passkey.tsx navigate('/')": 'way back of the login card and the platform views of the wallet',
+  // The Passkey tile of /login opened the wallet for a sign-in a page of the main app asked for: after the wallet's DFX
+  // sign-in the tab returns to that page (owner order of 2026-12-17). The target is only ever a constant of
+  // LOGIN_RETURN_PATHS in src/util/login-return.ts (today /partner/onboarding-fee), never a value read from the URL.
+  'passkey-desk.tsx navigate(loginReturn, { replace: true })': 'return of a sign-in a main app page asked for',
 };
 
 function walletUiFiles(): string[] {
@@ -170,6 +180,22 @@ describe('the passkey wallet has no way into the main app', () => {
     expect(desk).toContain(
       "if (!FeatureFlags.walletTradePages) { if (origin === 'tile') navigate(LEGACY_TRADE_PATHS[target]); else navigate(LEGACY_TRADE_PATHS[target], { replace: true }); return; }",
     );
+    // The explorer links of the Waystone network: only in the shared mode, only exactly https://waystone.info/, and only
+    // a txid of 64 hexadecimal characters.
+    const adapter = readFileSync(join(WALLET_DIR, '../../../util/waystone-wallet.ts'), 'utf8').replace(/\s+/g, ' ');
+    expect(adapter).toContain("export const WAYSTONE_EXPLORER_URL = 'https://waystone.info/';");
+    expect(adapter).toContain('const HASH = /^[0-9a-f]{64}$/i;');
+    expect(adapter).toContain(
+      "if (waystoneMode(account) !== 'shared' || account?.explorerUrl !== WAYSTONE_EXPLORER_URL) return undefined; if (!hash || !HASH.test(hash)) return undefined; return `${WAYSTONE_EXPLORER_URL}${kind}/${hash}`;",
+    );
+    const waystone = readFileSync(join(WALLET_DIR, 'passkey-waystone.tsx'), 'utf8').replace(/\s+/g, ' ');
+    const links = [...waystone.matchAll(/<ExplorerLink url=\{([^}]+)\}/g)].map((match) => match[1]);
+    expect(links).toEqual([
+      "waystoneExplorerLink(account, 'tx', payment.txid)",
+      "waystoneExplorerLink(account, 'tx', grant.txid)",
+      "waystoneExplorerLink(account, 'tx', utxo.txid)",
+      "waystoneExplorerLink(account, 'tx', row.txid)",
+    ]);
   });
 
   // Mutation proof: each form of a way out that the check must catch, in a file of its own.

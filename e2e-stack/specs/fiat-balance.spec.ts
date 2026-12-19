@@ -14,8 +14,9 @@
 
 import type { Page } from '@playwright/test';
 import { randomInt } from 'node:crypto';
-import { apiGet, expect, gotoWithSession, normPath, queryRows, test } from './fixtures';
+import { apiGet, expect, gotoWithSession, normPath, queryRows, test, testWallet } from './fixtures';
 import { cleanupCreatedData, createBankAccount, createUser } from './fixtures/factories';
+import { injectWallet, walletAnswers } from './fixtures/injected-wallet';
 
 interface Deposit {
   iban: string;
@@ -171,5 +172,64 @@ test.describe('Fiat balance orders', () => {
 
     expect(sell.isValid).toBe(true);
     await expect(page.getByTestId('fiat-sell-details')).toContainText(sell.depositAddress);
+  });
+
+  // A customer signed in with an injected EVM wallet (MetaMask) pays the sale from the wallet, which rejects the transfer
+  // while an earlier request is still open in it, with English text only. The page shows the hint to confirm or close
+  // that request instead of the wallet's text and reports exactly the hint's key to the API.
+  test('shows and reports the pending-request hint when the wallet is still processing the payment of a sale', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const walletIndex = nextWalletIndex();
+    await createUser({
+      walletIndex,
+      tag: 'fiat-sell-pending',
+      kycLevel: 50,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    const wallet = testWallet(walletIndex);
+    const calls = await injectWallet(
+      page,
+      walletAnswers(wallet, {
+        connected: () => true,
+        requestAccounts: () => ({ result: [wallet.address] }),
+        sendTransaction: () => ({
+          error: { code: -32603, message: 'Already processing eth_sendTransaction. Please wait.' },
+        }),
+      }),
+    );
+
+    // the sign-in with the wallet makes it the session's wallet, which pays the sale
+    await page.goto('/login?blockchain=Ethereum');
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click({ timeout: 15000 });
+    await page.locator('[data-dfx-tile="metamask"]').click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await page.waitForLoadState('networkidle');
+
+    await page.goto('/wallet/fiat-balance?action=sell&currency=EUR');
+    await chooseAsset(page, ETH_ON_ETHEREUM);
+    await page.getByLabel('Amount of the asset').fill('0.1');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(page.getByTestId('fiat-sell-details')).toBeVisible({ timeout: 15000 });
+
+    const report = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/v1/log/clientError'),
+      { timeout: 20000 },
+    );
+    await page.getByRole('button', { name: 'Pay from wallet', exact: true }).click();
+
+    await expect.poll(() => calls.includes('eth_sendTransaction'), { timeout: 20000 }).toBe(true);
+    await expect(page.getByText('Please confirm or close the pending request in your wallet.')).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByText('Already processing eth_sendTransaction. Please wait.')).toHaveCount(0);
+    const response = await report;
+    expect(response.ok()).toBe(true);
+    expect(JSON.parse(response.request().postData() ?? '{}').message).toBe(
+      'Please confirm or close the pending request in your wallet.',
+    );
   });
 });

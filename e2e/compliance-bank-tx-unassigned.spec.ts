@@ -1,6 +1,18 @@
-// Visual variants: admin list, expanded admin assign form, and non-admin read-only list.
+// Visual variants: admin list, expanded admin assign form, and the list of a Support staff member.
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, Page, Route, test } from './visual/fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
+
+// The gate builds the app with this switch set. While complianceBankTxStaffAssign is on, Support and Compliance assign
+// a credit to a buy route as Admin does (CONTRIBUTING.md, feature switches); with it off only Admin assigns and Support
+// sees the list read-only.
+const FEATURE_SWITCH_FILE = path.join(__dirname, '../src/config/features/test.json');
+const featureSwitches = JSON.parse(fs.readFileSync(FEATURE_SWITCH_FILE, 'utf8')) as Record<string, unknown>;
+const STAFF_ASSIGN = featureSwitches.complianceBankTxStaffAssign;
+if (STAFF_ASSIGN !== true && STAFF_ASSIGN !== false) {
+  throw new Error(`Feature switch "complianceBankTxStaffAssign" in ${FEATURE_SWITCH_FILE} must be true or false`);
+}
 
 type UnassignedBankTxFixture = {
   id: number;
@@ -199,7 +211,12 @@ test.describe('Compliance: unassigned bank transactions', () => {
     expect(unexpectedRequests).toEqual([]);
   });
 
-  test('renders the list read-only for a non-admin staff member', async ({ page }) => {
+  // Support sees the list with Assign on every row while the switch is on, and read-only while it is off; the
+  // screenshot is named after what it shows. The read-only list of Support and Compliance with the switch off is also
+  // tested independently of test.json by src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx.
+  test(`renders the list for a Support staff member ${STAFF_ASSIGN ? 'with Assign' : 'read-only'}`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 2000, height: 1000 });
     const { unexpectedRequests } = await installSyntheticApi(page);
 
@@ -208,12 +225,17 @@ test.describe('Compliance: unassigned bank transactions', () => {
 
     await expect(page.getByText('Anna Gutschrift')).toBeVisible();
     await expect(page.getByRole('table')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Assign' })).toHaveCount(0);
+    // one Assign button per row (three rows) while Support assigns, none while the list is read-only
+    await expect(page.getByRole('button', { name: 'Assign' })).toHaveCount(STAFF_ASSIGN ? 3 : 0);
+    await expect(page.getByRole('columnheader', { name: 'Assign' })).toHaveCount(STAFF_ASSIGN ? 1 : 0);
     await resetHorizontalScroll(page);
 
-    await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-03-read-only.png', {
-      fullPage: true,
-    });
+    await expect(page).toHaveScreenshot(
+      STAFF_ASSIGN
+        ? 'compliance-bank-tx-unassigned-03-support-assign.png'
+        : 'compliance-bank-tx-unassigned-03-support-read-only.png',
+      { fullPage: true },
+    );
 
     expect(unexpectedRequests).toEqual([]);
   });

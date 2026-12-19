@@ -29,11 +29,17 @@
   "complianceOrganizationEdit": false,
   "walletSettingsGroups": false,
   "complianceCustomerBankData": true,
+  "complianceBankTxStaffAssign": true,
   "walletEntryPoints": true,
   "walletLiveUpdates": true,
   "kycTaxResidence": false,
   "buyPriceEstimate": false,
   "walletPullToRefresh": false,
   "walletAssetIcons": false,
-  "walletOnchainIcon": false
+  "walletOnchainIcon": false,
+  "rootLoginRedirect": true,
+  "walletLoginResilience": false,
+  "walletLoginMetrics": false,
+  "walletNewEntry": true,
+  "walletLoginCreate": false
 }

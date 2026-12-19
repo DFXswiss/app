@@ -480,6 +480,7 @@ import { FeatureFlags } from 'src/config/feature-flags';
 import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { PASSKEY_ERROR_FUNDS } from 'src/components/home/wallet/passkey-error-text';
 import { retryKeptPayment } from 'src/components/home/wallet/passkey-submit';
+import { WALLET_CHOICE_REQUIRED, WalletChoiceRequiredError } from 'src/hooks/wallets/injected-provider';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -1381,6 +1382,25 @@ describe('SellScreen', () => {
     await flushQuote();
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('asks for the wallet choice, not the manual transfer, when several browser wallets could belong to the session', async () => {
+    mockCanSendTransaction.mockReturnValue(true);
+    mockActiveWallet = 'mm';
+    mockSendTransaction.mockRejectedValue(new WalletChoiceRequiredError());
+    render(<SellScreen />);
+    await flushQuote();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent(WALLET_CHOICE_REQUIRED);
+    expect(
+      screen.queryByText('Transaction failed. Click Retry to see the deposit address for manual transfer.'),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('sell-completion')).not.toBeInTheDocument();
+    expect(mockSendTransaction).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a passkey payment that failed on submit also on the app page, also after a resubmit error', async () => {

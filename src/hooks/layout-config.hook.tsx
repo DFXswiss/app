@@ -1,4 +1,5 @@
-import { isEqual } from 'lodash';
+// The single function, not the package: lodash is CommonJS, so `from 'lodash'` puts all of it in the entry chunk.
+import isEqual from 'lodash/isEqual';
 import { useLayoutEffect, useRef } from 'react';
 import { LayoutConfig, useLayoutConfigContext } from '../contexts/layout-config.context';
 
