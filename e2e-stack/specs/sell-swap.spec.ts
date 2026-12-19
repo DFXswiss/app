@@ -570,7 +570,10 @@ const WALLET_REDIRECT_URI = 'https://app.coinsnap.io/return/';
 const WALLET_REDIRECT_QUERY = `&redirect-uri=${encodeURIComponent(WALLET_REDIRECT_URI)}`;
 const REDIRECT_URI_KEY = 'dfx.srv.redirectUri';
 
-/** The `/account-merge?otp=…` link in a decrypted notification, wherever the mail data carries it. */
+/**
+ * The review link `/account-merge?otp=…` in a decrypted notification, wherever the mail data carries it. The mail's
+ * rejection link (`&action=reject`) is left out.
+ */
 function accountMergeLink(data: string): URL | undefined {
   const links: URL[] = [];
   const visit = (value: unknown): void => {
@@ -586,7 +589,9 @@ function accountMergeLink(data: string): URL | undefined {
     }
   };
   visit(JSON.parse(data));
-  return links.find((link) => link.pathname === '/account-merge' && link.searchParams.get('otp'));
+  return links.find(
+    (link) => link.pathname === '/account-merge' && link.searchParams.get('otp') && !link.searchParams.has('action'),
+  );
 }
 
 /** Confirms the merge on the opened `/account-merge` page, which only previews the request until "Add wallet address". */
