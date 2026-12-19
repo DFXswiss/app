@@ -19,6 +19,7 @@ import { appOrigin } from '../../../util/app-origin';
 import { walletParam } from '../../../util/app-param-names';
 import { isPendingInviteOn } from '../../../util/invite-switches';
 import { loginCallbackPath, loginRedirectParams, loginTarget } from '../../../util/login-redirect';
+import { freshRedirectPath } from '../../../util/login-return';
 import { relativeUrl } from '../../../util/utils';
 import { ConnectError, ConnectProps } from '../connect-shared';
 import ConnectMailCode from './connect-mail-code';
@@ -70,7 +71,9 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
   // The origin is the app's own, not the embedding page's (the API only accepts the app's origins as login redirect).
   // Without a login target the callback goes to `/account` only when it has to carry the partner `redirect-uri`.
   const callbackParams = loginRedirectParams({ isWidget, widgetPersonalIban }, win.location.search);
-  const callbackPath = loginCallbackPath(loginTarget(redirectPath, pathname), callbackParams);
+  // A page of LOGIN_RETURN_PATHS is the callback only while its target is fresh (at most 30 minutes, also within one
+  // page load); after that the mail sign-in continues as a plain one.
+  const callbackPath = loginCallbackPath(loginTarget(freshRedirectPath(redirectPath), pathname), callbackParams);
   const redirectUri = callbackPath && `${appOrigin()}${relativeUrl({ path: callbackPath, params: callbackParams })}`;
 
   const {
