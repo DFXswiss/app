@@ -7,7 +7,7 @@ several runs and each run can have several jobs.
 
 ## A push to develop with an open release PR
 
-Pushing to `develop` starts two workflows: [DEV CI/CD](../.github/workflows/dev.yml) and
+Pushing to `develop` starts two workflows, [DEV CI/CD](../.github/workflows/dev.yml) and
 [Auto Release PR](../.github/workflows/auto-release-pr.yaml). [PR CI](../.github/workflows/pr.yml) does not run on
 it. The same push updates the head of an open `develop` → `staging` release PR. Its `pull_request` event
 (`synchronize`) starts one more run, [Release source branch](../.github/workflows/release-source-branch.yml). The
@@ -39,26 +39,30 @@ not guarantee that a later push stays within the budget.
 `Lint and build` installs the packages once, runs eslint and builds the app and the widget. `Deploy to DEV` starts
 only after it succeeded. This push ran no Jest test. All four jobs are first attempts and succeeded.
 
-The same SHA shows 17 more runs, all with their only job skipped and no runner: seven cancellation runs of a branch
-created at this commit, seven cancellation runs from closing #2289 (its merge into `staging`, a separate event) and
-three `release gate` runs from comments on #2298. The merge of #2289 also pushed `staging`, which is a separate event
-with its own budget and not part of this total. A check count can change as jobs start and cannot measure runner time.
+Only the runs this push and its release PR update started count. The Actions list of the same SHA keeps growing with
+runs of other events, and those do not belong to this total. Examples are the cancellation runs of a branch that
+someone creates at this commit, the cancellation runs from closing #2289 and the `release gate` runs from comments on
+#2298. Their only job is skipped and uses no runner. The merge of #2289 also pushed `staging`, which is a separate
+event with its own budget. A check count can change as jobs start and cannot measure runner time.
 
-## When Jest and the full run run
+## Jest and full PR checks
 
-- **Pull request into `develop`:** after its Review 1, the Hub dispatches the light checks of PR CI. Their job
-  `Build and test` runs the type check and Jest in its scope, the whole suite where the scope asks for it. They build
-  nothing.
-- **Push to `develop` or `staging`:** no Jest. The deploy workflow lints and builds, then deploys.
-- **Push to `main`:** no Jest and no build. `Build and test` passes only with the evidence of a full run on its tree
-  and otherwise fails with the command to start one by hand.
-- **Full run (`PR CI full`):** PR CI started by hand without `base`. It runs every light check, the whole Jest suite,
-  both builds, the release gate tests and the PRD deploy test. Nothing starts it automatically, so it counts against no
-  automatic budget. The release gate into `main` requires a successful full run on the head of the release PR.
+A pull request into `develop` gets the light checks of PR CI after its Review 1, when the Hub dispatches them. Their
+job `Build and test` runs the type check and Jest in its scope, with the whole suite where the scope asks for it, and
+builds nothing.
+
+A push to `develop` or `staging` runs no Jest. Its deploy workflow lints and builds, then deploys.
+
+A push to `main` runs no Jest and no build. Its `Build and test` passes only with the evidence of a full run on its
+tree and otherwise fails with the command that starts one by hand.
+
+The full run `PR CI full` is PR CI started by hand without `base`. It runs every light check, the whole Jest suite, both
+builds, the release gate tests and the PRD deploy test. Nothing starts it automatically, so it counts against no
+automatic budget. The release gate into `main` requires a successful full run on the head of the release PR.
 
 ## The former process (until #2298)
 
-Until #2298 was merged on 2026-12-19, a push to `develop` started three workflows: DEV CI/CD, PR CI and Auto Release
+Until #2298 was merged on 2026-12-19, a push to `develop` started three workflows, DEV CI/CD, PR CI and Auto Release
 PR. The release PR's `synchronize` started PR CI and Release source branch, so PR CI ran twice. For
 [commit 58d6f85](https://github.com/DFXswiss/app/commit/58d6f8540461544b8d871a8fd6e42bbfa1fd90ac) and
 [release PR #2265](https://github.com/DFXswiss/app/pull/2265) on 2026-12-18, the five runs used **38:28** of runner
@@ -127,7 +131,7 @@ widget, and DEV and PR CI on push ran the full Jest suite. #2298 replaced these 
   (up to 20 samples per workflow, cutoff 2026-12-17 19:39 UTC, before #2298). It counts overlapping successful job
   intervals once and omits gaps. Adding those means cannot establish budget compliance. Elapsed time includes waits
   for runners and differs from the runner time. The DEV run of 239daaf took 05:12 from creation to completion and
-  consumed 04:48 of runner time in two jobs one after the other; the former DEV run of 58d6f85 took 08:03 and consumed
+  consumed 04:48 of runner time in two jobs one after the other. The former DEV run of 58d6f85 took 08:03 and consumed
   09:52, because its jobs ran side by side.
 
 ## Reproduce the total
