@@ -3725,8 +3725,8 @@ real HTTP between them, driven by Playwright in Chromium.
 
 Pull request CI runs only the light checks (lint, Markdown format, the type check
 and Jest in its scope; the app and widget builds only in the full run `PR CI full`,
-see [Default CI budget](#default-ci-budget)), each job with a limit of 9 minutes or less (see
-[CI start rule](#ci-start-rule)). The heavy suites run only when started by
+see [Default CI budget](#default-ci-budget)), each job with a limit of 9 minutes or less
+(`Build and test` 15 in the full run started by hand; see [CI start rule](#ci-start-rule)). The heavy suites run only when started by
 hand (`workflow_dispatch`). They never start on a pull request, a push, a label,
 ready for review, `workflow_run` or a schedule. They create no required check on
 a pull request, no commit status and no deployment. Start them on the branch you
