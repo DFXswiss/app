@@ -13,11 +13,12 @@
  * returning customer (also with a dismissed prompt) create the wallet on /wallet opened directly first and then sign in
  * again through the passkey tile of /login. The case of a password account runs once, with the switch as the test
  * switch set holds it, on the build of the password pair with a passkey without PRF (fixtures/password-wallet.ts), and
- * follows the password wallet as that fixture does. The position off is switched off by each case itself with the
- * runtime override `window.__dfxWalletEntryPointsOff`, which only a development build and a build of the test switch
- * set read (src/hooks/feature-flag.hook.ts). The passkey tile cases follow the switch `walletPasskeyTilePrompt` as the
- * test switch set holds it, and one case switches it off with `window.__dfxWalletPasskeyTilePromptOff`
- * (src/components/home/wallet/passkey-login-start.ts) in the same way.
+ * follows the password wallet as that fixture does; that build is the DEV build, so the file sets the browser's
+ * resolver rules for the hosted names (HOSTED_RESOLVER_ARGS of fixtures/hosted-wallet.ts). The position off is
+ * switched off by each case itself with the runtime override `window.__dfxWalletEntryPointsOff`, which only a
+ * development build and a build of the test switch set read (src/hooks/feature-flag.hook.ts). The passkey tile cases
+ * follow the switch `walletPasskeyTilePrompt` as the test switch set holds it, and one case switches it off with
+ * `window.__dfxWalletPasskeyTilePromptOff` (src/components/home/wallet/passkey-login-start.ts) in the same way.
  *
  * Owns no route: /, /login, /login/wallet and /wallet are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -31,6 +32,7 @@
 import type { Page } from '@playwright/test';
 import { expect, normPath, test } from './fixtures';
 import { testSwitch } from './fixtures/feature-switches';
+import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
   countPasskeySignIns,
   expectDesk,
@@ -49,6 +51,10 @@ import {
 } from './fixtures/password-wallet';
 import { walletAccountOfCredential } from './fixtures/wallet-api';
 import { ensurePasskeyPage } from './passkey-virtual-authenticator';
+
+// The case of a password account runs on the DEV build, which calls dev.api.dfx.swiss; only this browser resolves it,
+// to tls-edge. At file level: inside a describe group the launch options broke every shard (CONTRIBUTING.md).
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const FRONTEND = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
 

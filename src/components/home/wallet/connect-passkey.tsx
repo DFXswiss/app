@@ -303,10 +303,12 @@ export default function ConnectPasskey(
   // The Passkey tile of /login asked for the passkey sign-in (passkey-login-start.ts, switch
   // walletPasskeyTilePrompt). Read once when this screen mounts, on /wallet only, and taken out of the history entry by
   // the effect of its first render, as the payment hand-off above. That render still waits for the platform check, so
-  // the request is gone before any prompt can start: a later reload, Back or Forward and every new start of this
-  // screen (Cancel) find none. Where the login card would show, the prompt opens instead (loginCardStart below). With
-  // an e-mail account of this tab there is no prompt: its e-mail step shows when wallet-api offers the e-mail sign-in
-  // (owner decision of 2026-12-15), otherwise the login card.
+  // the request is gone before any prompt can start. This order rests on `report` starting undefined (useState below)
+  // and being set only when the asynchronous checkPasskeyPlatform resolves (its effect below); a platform report that
+  // were known synchronously or cached at the first render would break it. A later reload, Back or Forward and every
+  // new start of this screen (Cancel) find none. Where the login card would show, the prompt opens instead
+  // (loginCardStart below). With an e-mail account of this tab there is no prompt: its e-mail step shows when
+  // wallet-api offers the e-mail sign-in (owner decision of 2026-12-15), otherwise the login card.
   // This screen has a second automatic start, `loginReturn` (autoLoginRef below, before the open wallet): the Passkey
   // tile of /login for a fresh target of a page that asked for a sign-in, on /login itself. The two stay apart because
   // they end differently: this request ends at the first settled view that is not the login card, while
