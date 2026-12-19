@@ -1,0 +1,136 @@
+/**
+ * The address sync of the passkey wallet against wallet-api with and without the spark family (DFXswiss/packages#388,
+ * full-stack run 50473785685, shards 20 to 24). wallet-api stores a Spark address only with the proof that the device
+ * holds its Spark identity key: a challenge of `POST /v1/wallet/spark/identity-challenge` (purpose `address`) and the
+ * identity key's signature of its message in `PUT /v1/wallet/addresses`; without it, 400 `SparkIdentityProofRequired`.
+ * Every case follows wallet-api's spark family as `GET /v1/wallet/config` reports it and never skips:
+ * - on: the challenge is asked once for the account's own identity, every address upsert answers 200, and wallet-api
+ *   holds the Spark address next to the Bitcoin one;
+ * - off: no challenge is asked and no Spark address is sent or stored.
+ * It runs on the DEV pair (wallet-api-dev, where the spark family is on) and the STG pair (wallet-api-stg), with a PRF
+ * passkey and with a password account (the password pair is DEV), the two paths that sync the addresses.
+ *
+ * Owns no route: the /wallet routes are claimed by auth.spec.ts.
+ *
+ * Not covered here: Spark sessions, receives and sends (no Spark wallet is funded in the harness), and the Spark
+ * backend of a deployed server, which runs the Breez SDK on mainnet; wallet-sync-dev runs wallet-api's test-only
+ * simulator (README, "Spark in DEV").
+ */
+
+import type { Page, Response } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt, type HostedEnv } from './fixtures/hosted-wallet';
+import { installPrfAuthenticator, registerWallet } from './fixtures/passkey-wallet';
+import { accountOfDevice, PASSWORD_ENV, passwordWalletOn, registerPasswordWallet } from './fixtures/password-wallet';
+import { registeredAddresses, setWalletApiReachable, walletApiGet, type WalletApiEnv } from './fixtures/wallet-api';
+
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+
+type AddressAnswer = { status: number; chain?: string; code?: string; proof: boolean };
+type ChallengeAnswer = { status: number; purpose?: string; identityPublicKey?: string };
+
+/** Records the page's address upserts and identity challenges with wallet-api's answers, in order. */
+function recordAddressSync(page: Page): { addresses: AddressAnswer[]; challenges: ChallengeAnswer[] } {
+  const addresses: AddressAnswer[] = [];
+  const challenges: ChallengeAnswer[] = [];
+  page.on('response', (response: Response) => {
+    const url = new URL(response.url());
+    const request = response.request();
+    if (url.pathname === '/v1/wallet/addresses' && request.method() === 'PUT') {
+      const sent = (request.postDataJSON() ?? {}) as { chain?: string; challenge?: unknown; signature?: unknown };
+      void response
+        .json()
+        .catch(() => undefined)
+        .then((body: { code?: string } | undefined) =>
+          addresses.push({
+            status: response.status(),
+            chain: sent.chain,
+            code: body?.code,
+            proof: typeof sent.challenge === 'string' && typeof sent.signature === 'string',
+          }),
+        );
+    }
+    if (url.pathname === '/v1/wallet/spark/identity-challenge') {
+      void response
+        .json()
+        .catch(() => undefined)
+        .then((body: { purpose?: string; identityPublicKey?: string } | undefined) =>
+          challenges.push({ status: response.status(), purpose: body?.purpose, identityPublicKey: body?.identityPublicKey }),
+        );
+    }
+  });
+  return { addresses, challenges };
+}
+
+/** Whether wallet-api of `env` has the spark family on, as the app reads it (`families` of GET /v1/wallet/config). */
+async function sparkFamilyOn(env: WalletApiEnv): Promise<boolean> {
+  const answer = await walletApiGet('/v1/wallet/config', env);
+  if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${answer.status}`);
+  return (answer.body as { families?: Record<string, unknown> } | null)?.families?.spark === true;
+}
+
+/** The address sync of `accountId` as wallet-api's spark family wants it, from the page and from wallet-api's store. */
+async function expectAddressSync(
+  sync: ReturnType<typeof recordAddressSync>,
+  accountId: string,
+  env: WalletApiEnv,
+): Promise<void> {
+  const spark = await sparkFamilyOn(env);
+  await expect.poll(() => registeredAddresses(accountId, env), { timeout: 30_000 }).toHaveProperty('bitcoin');
+  // No upsert was refused, least of all for want of a proof (the failure of run 50473785685).
+  await expect.poll(() => sync.addresses.length, { timeout: 30_000 }).toBeGreaterThan(0);
+  expect(sync.addresses.filter((answer) => answer.status !== 200)).toEqual([]);
+  expect(sync.addresses.map((answer) => answer.code)).not.toContain('SparkIdentityProofRequired');
+  // Only a Spark address carries a proof.
+  expect(sync.addresses.filter((answer) => answer.proof).map((answer) => answer.chain)).toEqual(spark ? ['spark'] : []);
+
+  if (spark) {
+    await expect.poll(() => registeredAddresses(accountId, env), { timeout: 30_000 }).toHaveProperty('spark');
+    const { spark: sparkAddress } = await registeredAddresses(accountId, env);
+    expect(sparkAddress).toMatch(/^spark1[02-9ac-hj-np-z]+$/);
+    expect(sync.challenges).toHaveLength(1);
+    expect(sync.challenges[0]).toMatchObject({ status: 201, purpose: 'address' });
+    expect(sync.challenges[0].identityPublicKey).toMatch(/^0[23][0-9a-f]{64}$/);
+  } else {
+    expect(await registeredAddresses(accountId, env)).not.toHaveProperty('spark');
+    expect(sync.challenges).toEqual([]);
+    expect(sync.addresses.map((answer) => answer.chain)).not.toContain('spark');
+  }
+}
+
+test.describe('Passkey wallet: the Spark address is stored with the proof of its identity', () => {
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, 'dev');
+  });
+
+  for (const env of ['dev', 'stg'] as const satisfies readonly HostedEnv[]) {
+    const { appHost } = HOSTED[env];
+
+    test(`${env.toUpperCase()}: a new PRF wallet registers its addresses as wallet-api's spark family wants them`, async ({
+      page,
+    }) => {
+      test.setTimeout(180_000);
+      await allowHostedNames(page);
+      const sync = recordAddressSync(page);
+      const device = await installPrfAuthenticator(page);
+
+      await openWalletAt(page, `https://${appHost}`);
+      await registerWallet(page, `E2E spark proof ${env}`);
+
+      await expectAddressSync(sync, await accountOfDevice(device, env), env);
+    });
+  }
+
+  test(`${PASSWORD_ENV.toUpperCase()}: a new password account registers its addresses as wallet-api's spark family wants them`, async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    // The password account follows its switches (passwordWallet of the app and of wallet-api); off, it is unreachable.
+    if (!(await passwordWalletOn(page))) return;
+    const sync = recordAddressSync(page);
+
+    const { accountId } = await registerPasswordWallet(page, 'E2E spark proof password');
+
+    await expectAddressSync(sync, accountId, PASSWORD_ENV);
+  });
+});
