@@ -1248,8 +1248,9 @@ test.describe('the Passkey tile of /login', () => {
     expect(await passkeyPromptsOfTab(page)).toBe(1);
   });
 
-  // The prompt the tile asked for is refused with NotAllowedError (a dismissal, or Safari without a user gesture): the
-  // login card with its own Log in shows, not the choice, and no second prompt opens by itself.
+  // The prompt the tile asked for is refused with NotAllowedError (a dismissal, or a prompt Safari blocks; the wallet
+  // package's 'user-activation-missing' ends the same way, unit tests): the login card with its own Log in shows, not
+  // the choice, and no second prompt opens by itself.
   test('a refused prompt ends on the login card; a reload, Back and Forward open no second prompt', async ({
     page,
   }) => {

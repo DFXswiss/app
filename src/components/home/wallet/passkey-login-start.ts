@@ -10,7 +10,8 @@ import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags
 // after that finds no request. One that comes earlier, while the wallet screen is still loading (its code, the
 // session), keeps the request in the history entry, and so does a Back before that and a later Forward: the prompt
 // then opens once on the next load of the screen, since none had opened before. That is intended (the request has not
-// been used); a browser that refuses this prompt without a gesture ends it on the login card with its own Log in
+// been used); a prompt refused for want of the click's user activation (the check of @dfx.swiss/wallet,
+// 'user-activation-missing', or the browser's NotAllowedError) ends on the login card with its own Log in
 // (ConnectPasskey), never in a loop. Read only while the switch is on, on both sides (passkeyTilePromptOn).
 export const PASSKEY_LOGIN_START = { passkeyLogin: true } as const;
 

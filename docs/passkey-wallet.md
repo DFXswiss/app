@@ -11,9 +11,10 @@ die Wallet offen. Keine Abfrage öffnet sich von selbst, wenn die Wallet in dies
 Laden von selbst öffnet, wenn sie nach dem Passwort fragt, offline ihren letzten Stand zeigt, in einem anderen Tab offen
 ist, dieser Browser oder dieses Gerät keinen Passkey kann, oder wenn dieser Tab zuletzt eine Wallet mit E-Mail und
 Passwort offen hatte (dann erscheint deren Anmeldeschritt, oder die Anmeldekarte, wenn die Anmeldung mit E-Mail gerade
-nicht angeboten wird). Lehnst du die Abfrage ab oder blockiert der Browser sie (Safari ohne direkten Klick), zeigt die
-Wallet ihre Anmeldekarte mit **Log in**, nicht die Auswahl **Do you already have a DFX wallet?**. Mit **Cancel** zeigt
-die Wallet ihre Anmeldekarte. Eine zweite Abfrage
+nicht angeboten wird). Lehnst du die Abfrage ab, oder kommt sie nicht zustande, weil dein Klick zu lange zurückliegt
+(die Wallet prüft das selbst in jedem Browser, der es meldet; Safari blockiert die Abfrage dann), zeigt die Wallet
+ihre Anmeldekarte mit **Log in**, nicht die Auswahl **Do you already have a DFX wallet?** und keine Fehlerkarte.
+Mit **Cancel** zeigt die Wallet ihre Anmeldekarte. Eine zweite Abfrage
 öffnet sich in keinem dieser Fälle von selbst, auch nicht nach dem Neuladen oder mit **Zurück** und **Vorwärts** im
 Browser, sobald die Wallet-Seite geladen war. Ohne den Schalter, und über `/wallet`, die Wallet-Kachel der Startseite
 oder den Menüpunkt Wallet, zeigt die Wallet ihre Anmeldekarte mit **Log in**, ebenso über **DFX Bitcoin Wallet** der
