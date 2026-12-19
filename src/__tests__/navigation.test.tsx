@@ -7,7 +7,7 @@ let mockHasCustody = false;
 let mockUser: object | undefined;
 // The SessionUserProvider's own loads of the user (SDK useUser().getUser), settled by the tests.
 // The implementation is set in beforeEach: the Jest setup resets mock implementations before each test.
-const mockFetches: { resolve: (user: object) => void }[] = [];
+const mockFetches: { resolve: (user: object) => void; reject?: (error: Error) => void }[] = [];
 const mockGetUser = jest.fn();
 let mockIsLoggedIn = false;
 let mockSession: { role?: string; address?: string; account?: number; user?: number } | undefined;
@@ -181,16 +181,8 @@ function linkLabels(): string[] {
 
 describe('Navigation', () => {
   let rectSpy: jest.SpyInstance;
-  // The menu cases run with the switch staffHardwareKey on, whatever src/config/features/ holds; the cases of the
-  // switch below turn it off themselves.
-  const configuredStaffHardwareKey = FeatureFlags.staffHardwareKey;
-
-  afterAll(() => {
-    FeatureFlags.staffHardwareKey = configuredStaffHardwareKey;
-  });
 
   beforeEach(() => {
-    FeatureFlags.staffHardwareKey = true;
     mockWebComponent = false;
     mockParams.headless = undefined;
     mockIsEmbedded = true;
@@ -200,8 +192,8 @@ describe('Navigation', () => {
     mockFetches.length = 0;
     mockGetUser.mockReset().mockImplementation(
       () =>
-        new Promise<object>((resolve) => {
-          mockFetches.push({ resolve });
+        new Promise<object>((resolve, reject) => {
+          mockFetches.push({ resolve, reject });
         }),
     );
     mockIsLoggedIn = false;
@@ -525,12 +517,11 @@ describe('Navigation', () => {
     });
 
     it.each([
-      ['Admin', ['Compliance', 'Support Dashboard', 'RealUnit', 'Financial', 'Sitemap']],
-      ['Compliance', ['Compliance', 'Support Dashboard', 'RealUnit']],
+      ['Admin', ['Compliance', 'Support Dashboard', 'Financial', 'Sitemap']],
+      ['Compliance', ['Compliance', 'Support Dashboard']],
       ['Support', ['Support Dashboard']],
-      // RealUnit's own staff do not see the RealUnit dashboard yet (REALUNIT_DASHBOARD_ROLES)
+      // The role alone shows no RealUnit and no onboarding-fee entry: both follow the API's capabilities (tested below)
       ['RealUnit', []],
-      // The role alone shows no onboarding-fee entry: it follows the API's capability (tested below)
       ['Partner', []],
       ['User', []],
     ])('shows the staff links for role %s', (role, expected) => {
@@ -649,19 +640,17 @@ describe('Navigation', () => {
       });
     });
 
-    // Switch staffHardwareKey: without it there are neither routes nor entries for the hardware keys.
-    describe('switch staffHardwareKey', () => {
-      const original = FeatureFlags.staffHardwareKey;
+    // The hardware-key entries have no switch of this app: the API serves their routes whatever its switch
+    // hardwareKeyLogin says, and mints the pending session the staff sign-in entry follows only while it is on.
+    describe('hardware-key entries', () => {
       const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
       const jwt = (claims: Record<string, unknown>) => `${encode({ alg: 'HS256' })}.${encode(claims)}.sig`;
 
       afterEach(() => {
-        FeatureFlags.staffHardwareKey = original;
         mockToken = undefined;
       });
 
-      it('shows the hardware-key administration to an Admin while the switch is on', () => {
-        FeatureFlags.staffHardwareKey = true;
+      it('shows the hardware-key administration to an Admin', () => {
         mockSession = { role: 'Admin' };
         renderNavigation({ title: 'Login' });
         openMenu();
@@ -669,18 +658,7 @@ describe('Navigation', () => {
         expect(linkLabels()).toContain('Hardware keys');
       });
 
-      it('hides the hardware-key administration from an Admin while the switch is off', () => {
-        FeatureFlags.staffHardwareKey = false;
-        mockSession = { role: 'Admin' };
-        renderNavigation({ title: 'Login' });
-        openMenu();
-
-        expect(linkLabels()).not.toContain('Hardware keys');
-        expect(linkLabels()).toContain('Sitemap');
-      });
-
-      it('shows the staff sign-in to a staff account without its proof while the switch is on', () => {
-        FeatureFlags.staffHardwareKey = true;
+      it('shows the staff sign-in to a staff account without its proof (a pending session)', () => {
         mockSession = { role: 'Account' };
         mockToken = jwt({ role: 'Account', hardwareKeyUser: 4 });
         renderNavigation({ title: 'Login' });
@@ -689,29 +667,104 @@ describe('Navigation', () => {
         expect(linkLabels()).toContain('Staff sign-in');
       });
 
-      it('hides the staff sign-in from a staff account without its proof while the switch is off', () => {
-        FeatureFlags.staffHardwareKey = false;
-        mockSession = { role: 'Account' };
-        mockToken = jwt({ role: 'Account', hardwareKeyUser: 4 });
+      it('shows no staff sign-in to a staff role token the API minted without a pending step (its switch off)', () => {
+        mockSession = { role: 'Support' };
+        mockToken = jwt({ role: 'Support' });
         renderNavigation({ title: 'Login' });
         openMenu();
 
         expect(linkLabels()).not.toContain('Staff sign-in');
+        expect(linkLabels()).toContain('Add a further YubiKey');
       });
 
       it.each([
         [true, { role: 'Account', hardwareKeyUser: 4 }],
         [true, { role: 'Admin', hardwareKey: 1 }],
-        [false, { role: 'Account', hardwareKeyUser: 4 }],
-        [false, { role: 'Admin', hardwareKey: 1 }],
-      ])('shows the page for a further YubiKey only while the switch is on (%s, %o)', (on, claims) => {
-        FeatureFlags.staffHardwareKey = on;
+        [false, { role: 'User' }],
+      ])('shows the page for a further YubiKey only to a staff session (%s, %o)', (shown, claims) => {
         mockSession = { role: claims.role };
         mockToken = jwt(claims);
         renderNavigation({ title: 'Login' });
         openMenu();
 
-        expect(linkLabels().includes('Add a further YubiKey')).toBe(on);
+        expect(linkLabels().includes('Add a further YubiKey')).toBe(shown);
+      });
+
+      it('shows none of the hardware-key entries to a customer', () => {
+        mockSession = { role: 'User' };
+        mockToken = jwt({ role: 'User' });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).not.toEqual(
+          expect.arrayContaining([expect.stringMatching(/^(Hardware keys|Staff sign-in|Add a further YubiKey)$/)]),
+        );
+      });
+    });
+
+    // The RealUnit entry follows the API's capability realUnitStaffDashboard of GET /v2/user, not the role.
+    describe('RealUnit link', () => {
+      function realUnitLink(): HTMLElement | undefined {
+        return screen.getAllByTestId('nav-link').find((item) => item.textContent === 'RealUnit');
+      }
+
+      beforeEach(() => {
+        mockIsLoggedIn = true;
+      });
+
+      async function answer(index: number, user: object): Promise<void> {
+        await act(async () => mockFetches[index].resolve(user));
+      }
+
+      it.each([
+        ['RealUnit', { available: true }],
+        ['Compliance', { available: true }],
+        // held back only by the staff KYC clearance: the entry stays and the dashboard leads to the identification
+        ['RealUnit', { available: false, missingPrerequisite: 'StaffKyc' }],
+      ])('links %s to the dashboard when the API answers %j', async (role, area) => {
+        mockSession = { role };
+        renderNavigation({ title: 'Login' });
+        openMenu();
+        await answer(0, { capabilities: { realUnitStaffDashboard: area } });
+
+        expect(realUnitLink()).toHaveAttribute('data-url', '/realunit');
+      });
+
+      it.each([
+        ['Admin', { capabilities: { realUnitStaffDashboard: { available: false } } }],
+        ['RealUnit', { capabilities: { realUnitStaffDashboard: { available: false } } }],
+        // an older API without the field, and a prerequisite this app does not know
+        ['Admin', { capabilities: {} }],
+        ['RealUnit', { capabilities: { realUnitStaffDashboard: { available: false, missingPrerequisite: 'Phone' } } }],
+      ])('hides the entry from %s when the API answers %j', async (role, user) => {
+        mockSession = { role };
+        renderNavigation({ title: 'Login' });
+        openMenu();
+        await answer(0, user);
+
+        expect(realUnitLink()).toBeUndefined();
+      });
+
+      it('hides the entry while the user of the session loads and after a failed load', async () => {
+        mockSession = { role: 'Admin' };
+        renderNavigation({ title: 'Login' });
+        openMenu();
+        expect(realUnitLink()).toBeUndefined();
+
+        await act(async () => mockFetches[0].reject?.(new Error('offline')));
+        expect(realUnitLink()).toBeUndefined();
+      });
+
+      it('drops the entry at once after a switch to a session the API has not answered yet', async () => {
+        mockSession = { role: 'RealUnit', address: '0xa', account: 1, user: 1 };
+        const view = renderNavigation({ title: 'Login' });
+        openMenu();
+        await answer(0, { capabilities: { realUnitStaffDashboard: { available: true } } });
+        expect(realUnitLink()).toBeDefined();
+
+        mockSession = { role: 'User', address: '0xb', account: 1, user: 2 };
+        view.rerender(navigationTree({ title: 'Login' }));
+        expect(realUnitLink()).toBeUndefined();
       });
     });
 
@@ -863,6 +916,17 @@ describe('Navigation', () => {
           expect(linkLabels().slice(0, 4)).toEqual(['Buy', 'Sell', 'Swap', 'Account']);
         });
 
+        // The wallet never returns to an integrator's redirect-uri, so an integrator's visit gets no entry into it.
+        it('is hidden with an integrator return (redirect-uri)', () => {
+          mockCanClose = true;
+          window.history.replaceState({}, '', '/');
+          renderNavigation({ title: 'Login' });
+          openMenu();
+
+          expect(walletLink()).toBeUndefined();
+          expect(linkLabels().slice(0, 4)).toEqual(['Buy', 'Sell', 'Swap', 'Account']);
+        });
+
         it('stays out of the small menu', () => {
           renderNavigation({ title: 'Login', small: true });
           openMenu();
@@ -921,10 +985,13 @@ describe('Navigation', () => {
       });
     });
 
-    it('closes the menu from every link', () => {
+    it('closes the menu from every link', async () => {
       mockHasCustody = true;
+      mockIsLoggedIn = true;
       mockSession = { role: 'Admin' };
       renderNavigation({ title: 'Login' });
+      // the API grants the RealUnit dashboard, so its entry is among the links
+      await act(async () => mockFetches[0].resolve({ capabilities: { realUnitStaffDashboard: { available: true } } }));
 
       openMenu();
       const count = screen.getAllByTestId('nav-link').length;

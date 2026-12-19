@@ -36,6 +36,9 @@ interface PasskeySettingsSheetProps {
   // The way back: the X at the top left, Escape and a click beside the sheet (CONTRIBUTING.md, "Navigation: the way
   // back"); the sheet has no Close at its bottom.
   onClose: () => void;
+  // An account of an e-mail address and a password (wallet-api feature emailPasswordLogin): it has no passkey, so the sheet names its
+  // factor and offers no passkey status, no "Use another passkey" and no Block passkey; Change password and Sign out stay.
+  emailAccount?: boolean;
 }
 
 const icons = {
@@ -126,7 +129,8 @@ interface SettingsGroupProps {
   // leaves and comes back with its entry, and every group is closed again when the sheet opens anew.
   // Undefined: a plain heading over the open group.
   toggle?: { open: boolean; onToggle: () => void };
-  // The class of the element that holds the entries (the card); without it the entries bring their own.
+  // The class of the element that holds the entries (the card); without it the entries bring their own. Every plain
+  // group (no toggle) passes one.
   className?: string;
   children: ReactNode;
 }
@@ -136,7 +140,7 @@ function SettingsGroup({ id, title, toggle, className, children }: SettingsGroup
     return (
       <>
         <h3 className={groupHeading}>{title}</h3>
-        {className ? <div className={className}>{children}</div> : children}
+        <div className={className}>{children}</div>
       </>
     );
   }
@@ -206,7 +210,9 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
       <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-dfxBlue-100 p-4">
         <Icon path={icons.key} />
         <div>
-          <b className="block text-base font-semibold">{t('Passkey on this device')}</b>
+          <b className="block text-base font-semibold">
+            {t(props.emailAccount ? 'E-mail and password' : 'Passkey on this device')}
+          </b>
           <span className="mt-1 inline-flex rounded-[6px] bg-dfxGreen-50 px-2 py-1 text-xs font-semibold leading-[1.33] text-dfxGreen-300">
             {t('Unlocked')}
           </span>
@@ -377,18 +383,20 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </span>
           <Chevron />
         </button>
-        <button className={row} aria-label={t('Check passkey status')} disabled={props.busy} onClick={props.onStatus}>
-          <Icon path={icons.status} />
-          <span className={text}>
-            {t('Check passkey status')}
-            {statusResult && (
-              <small role="status" className="mt-1 block text-sm font-semibold leading-[1.43] text-dfxGreen-300">
-                {props.note}
-              </small>
-            )}
-          </span>
-          <Chevron />
-        </button>
+        {!props.emailAccount && (
+          <button className={row} aria-label={t('Check passkey status')} disabled={props.busy} onClick={props.onStatus}>
+            <Icon path={icons.status} />
+            <span className={text}>
+              {t('Check passkey status')}
+              {statusResult && (
+                <small role="status" className="mt-1 block text-sm font-semibold leading-[1.43] text-dfxGreen-300">
+                  {props.note}
+                </small>
+              )}
+            </span>
+            <Chevron />
+          </button>
+        )}
         <button
           className={row}
           aria-label={t('Record a diagnostic')}
@@ -406,35 +414,51 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </span>
           <Chevron />
         </button>
-        <button
-          className={row}
-          aria-label={t('Use another passkey')}
-          disabled={props.busy}
-          onClick={props.onAnotherPasskey}
+        {!props.emailAccount && (
+          <button
+            className={row}
+            aria-label={t('Use another passkey')}
+            disabled={props.busy}
+            onClick={props.onAnotherPasskey}
+          >
+            <Icon path={icons.another} />
+            <span className={text}>
+              {t('Use another passkey')}
+              <small className={sub}>{t('You will sign in again')}</small>
+            </span>
+            <Chevron />
+          </button>
+        )}
+      </SettingsGroup>
+      {/* The danger zone stays the last group and is closed each time the sheet opens: blocking needs a second step.
+          An e-mail account has no passkey to block, and the group then holds no entry and is not shown. */}
+      {!props.emailAccount && (
+        <SettingsGroup
+          id="passkey-settings-danger"
+          title={t('Danger zone')}
+          toggle={toggleOf('danger')}
+          className={card}
         >
-          <Icon path={icons.another} />
-          <span className={text}>
-            {t('Use another passkey')}
-            <small className={sub}>{t('You will sign in again')}</small>
-          </span>
-          <Chevron />
-        </button>
-      </SettingsGroup>
-      {/* The danger zone stays the last group and is closed each time the sheet opens: blocking needs a second step. */}
-      <SettingsGroup id="passkey-settings-danger" title={t('Danger zone')} toggle={toggleOf('danger')} className={card}>
-        <button className={`${row} text-dfxRedBlue-400`} disabled={props.busy} onClick={props.onRevoke}>
-          <Icon path={icons.revoke} danger />
-          <span className={text}>{t('Block passkey')}</span>
-          <Chevron />
-        </button>
-      </SettingsGroup>
+          <button className={`${row} text-dfxRedBlue-400`} disabled={props.busy} onClick={props.onRevoke}>
+            <Icon path={icons.revoke} danger />
+            <span className={text}>{t('Block passkey')}</span>
+            <Chevron />
+          </button>
+        </SettingsGroup>
+      )}
       {/* Owner order of 2026-12-15: Sign out is a tile of its own at the very bottom, outside every group. */}
       <div className={`${card} mt-6`}>
         <button className={row} aria-label={t('Sign out')} disabled={props.busy} onClick={props.onSignOut}>
           <Icon path={icons.signOut} />
           <span className={text}>
             {t('Sign out')}
-            <small className={sub}>{t('Locks the wallet. Your passkey opens it again.')}</small>
+            <small className={sub}>
+              {t(
+                props.emailAccount
+                  ? 'Locks the wallet. Your e-mail address and password open it again.'
+                  : 'Locks the wallet. Your passkey opens it again.',
+              )}
+            </small>
           </span>
           <Chevron />
         </button>

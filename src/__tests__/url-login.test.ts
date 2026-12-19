@@ -1,7 +1,7 @@
 // The error reporter pulls in the SDK, which Jest does not transform; storage itself stays real.
 jest.mock('../util/client-error', () => ({ reportClientError: jest.fn() }));
 
-import { FeatureFlags } from '../config/feature-flags';
+import { setInviteSwitches } from '../util/invite-switches';
 import {
   checkLinkSession,
   getPendingUrlLogin,
@@ -455,37 +455,35 @@ describe('the invitation at a launch (SEC-275)', () => {
   const INVITE_KEY_KEY = 'dfx.srv.inviteKey';
   const KEY = 'Z'.repeat(43);
   const EXPIRED = jwt({ account: 1, address: '0xa', exp: NOW / 1000 - 1 });
-  const invitationSwitch = FeatureFlags.walletInvitation;
-  const pendingInviteSwitch = FeatureFlags.walletPendingInvite;
-
   function storeInvitation(): void {
     localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Earlier', wallet: 'own' }));
     localStorage.setItem(INVITE_KEY_KEY, KEY);
   }
 
+  // the switches of the DFX API (invite-switches.ts) as a case sets them
   beforeEach(() => {
-    FeatureFlags.walletInvitation = true;
-    FeatureFlags.walletPendingInvite = false;
+    setInviteSwitches({ invitation: true, pendingInvite: false });
   });
 
   afterEach(() => {
-    FeatureFlags.walletInvitation = invitationSwitch;
-    FeatureFlags.walletPendingInvite = pendingInviteSwitch;
+    setInviteSwitches(undefined);
   });
 
-  it.each([false, true])(
-    'ends the invite and key an earlier visit left over an expired session (walletPendingInvite %p)',
-    (pendingInvite) => {
-      FeatureFlags.walletPendingInvite = pendingInvite;
-      localStorage.setItem(SESSION_KEY, EXPIRED);
-      storeInvitation();
-      openUrl('?address=0x1&signature=sig');
+  // a launch runs before React starts, so before the DFX API answered: the switches are unknown there in the real app
+  it.each([
+    ['pendingInvite off', { invitation: true, pendingInvite: false }],
+    ['pendingInvite on', { invitation: true, pendingInvite: true }],
+    ['switches unknown', undefined],
+  ])('ends the invite and key an earlier visit left over an expired session (%s)', (_case, switches) => {
+    setInviteSwitches(switches);
+    localStorage.setItem(SESSION_KEY, EXPIRED);
+    storeInvitation();
+    openUrl('?address=0x1&signature=sig');
 
-      expect(prepareUrlLogin(NOW)).toBe('login');
-      expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBeNull();
-      expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
-    },
-  );
+    expect(prepareUrlLogin(NOW)).toBe('login');
+    expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBeNull();
+    expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+  });
 
   it('ends the invite and key at a switch to another account through the gate', () => {
     signIn();
@@ -499,14 +497,21 @@ describe('the invitation at a launch (SEC-275)', () => {
     expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
   });
 
-  it('keeps the invite and key of this visit for the launch when no session token is stored at all', () => {
-    storeInvitation();
-    openUrl('?address=0x1&signature=sig');
+  it.each([
+    ['pendingInvite off', { invitation: true, pendingInvite: false }],
+    ['switches unknown', undefined],
+  ])(
+    'keeps the invite and key of this visit for the launch when no session token is stored at all (%s)',
+    (_case, switches) => {
+      setInviteSwitches(switches);
+      storeInvitation();
+      openUrl('?address=0x1&signature=sig');
 
-    expect(prepareUrlLogin(NOW)).toBe('login');
-    expect(JSON.parse(localStorage.getItem(QUERY_PARAMS_KEY) ?? 'null')).toEqual({ invite: 'Earlier' });
-    expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
-  });
+      expect(prepareUrlLogin(NOW)).toBe('login');
+      expect(JSON.parse(localStorage.getItem(QUERY_PARAMS_KEY) ?? 'null')).toEqual({ invite: 'Earlier' });
+      expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
+    },
+  );
 
   it('keeps the invite the launch link brings itself, over an expired session and through the gate', () => {
     localStorage.setItem(SESSION_KEY, EXPIRED);

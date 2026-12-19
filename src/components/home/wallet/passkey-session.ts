@@ -1,5 +1,6 @@
 import type { ImportedWallets, KeyRing, PasswordWallet } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
+import { forgetTransactionConfirmationState } from './passkey-transaction-gate';
 import type { WalletManagement } from './passkey-wallet-management';
 
 // The open passkey lives in this tab's memory. It is not written to localStorage, sessionStorage or a cookie; keys,
@@ -39,6 +40,11 @@ export interface OpenPasskey {
   // names of keys and recovery words and adding one wait until the password is entered (the wallets sheet asks for it
   // and replaces `wallets`).
   walletsWithoutKey?: boolean;
+  // An account of an e-mail address and a password, without a passkey (wallet-api feature emailPasswordLogin): it is a password
+  // account, so `password` holds its wallet once it is open. `address` is the e-mail address typed into this tab, in
+  // memory only; a session a reload reopened has none (the device keeps no address), wallet-api names it an e-mail account
+  // by listing no passkey.
+  email?: { address?: string };
 }
 
 export function sameSession(a: OpenPasskey | undefined, b: OpenPasskey): boolean {
@@ -49,6 +55,7 @@ declare global {
   interface Window {
     __dfxSetOpenPasskey?: (next: OpenPasskey | undefined) => void;
     __dfxGetOpenPasskey?: () => OpenPasskey | undefined;
+    __dfxReserveDeskSend?: (session: OpenPasskey, operation: Promise<unknown>, progress: unknown) => boolean;
   }
 }
 
@@ -93,7 +100,11 @@ export function getOpenPasskey(): OpenPasskey | undefined {
 }
 
 export function setOpenPasskey(next: OpenPasskey | undefined): void {
+  const previous = current;
   current = next;
+  // The state of wallet-api's transactionPasskeyConfirmation the tab kept for a session ends with it (sign-out, lock,
+  // another sign-in): a later session with a reused token reads the config again, and the kept states do not grow.
+  if (previous && previous.token !== next?.token) forgetTransactionConfirmationState(previous.token);
   // A finished outcome belongs to the session that produced it. An in-flight send keeps its lock
   // until that send releases it, so a new login cannot paint or replace the payment.
   const dropOutcome = Boolean(deskSend?.kind === 'desk' && !deskSend.operation && !sameSession(next, deskSend.session));
@@ -234,13 +245,16 @@ export async function withDeskRevocation(action: () => Promise<void>): Promise<b
 }
 
 // The wallet-entry handbook shot sets an unlocked session through this hook; the imports shot of a restored session
-// reads the open session and sets it again without what a reload does not keep (e2e/passkey-imports.spec.ts).
+// reads the open session and sets it again without what a reload does not keep (e2e/passkey-imports.spec.ts). The
+// /wallet/new shot of a payment that is still being sent reserves the desk's slot as a confirmed payment does
+// (e2e/passkey-new-entry.spec.ts; the desk's handbook send callback does not reserve it).
 export function installHandbookSessionHook(target: Window | undefined, env: string | undefined): void {
   if (env === 'production' || target === undefined) return;
   // NODE_ENV is inlined. A production bundle drops the assignment and the property name.
   if (process.env.NODE_ENV === 'production') return;
   target.__dfxSetOpenPasskey = setOpenPasskey;
   target.__dfxGetOpenPasskey = getOpenPasskey;
+  target.__dfxReserveDeskSend = reserveDeskSend;
 }
 
 installHandbookSessionHook(window, process.env.NODE_ENV);

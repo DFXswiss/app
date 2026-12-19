@@ -34,6 +34,23 @@ export type VirtualPasskeyDevice = {
   addPasskey(passkey: Omit<StoredPasskey, 'signCount'> & { signCount?: number }): Promise<void>;
   /** Removes every passkey of the device. */
   clear(): Promise<void>;
+  /**
+   * Whether the device confirms the user from now on (default true). Off, every ceremony fails as when the visitor
+   * cancels the browser's passkey dialog (NotAllowedError), and no passkey is created; a ceremony that requires user
+   * verification fails the same way, as a cancelled passkey prompt does.
+   */
+  setUserVerified(verified: boolean): Promise<void>;
+  /**
+   * With `true` the device answers the next ceremonies with the user-verified flag cleared although it ran them: an
+   * assertion a relying party that requires user verification refuses (a failed ceremony on the server's side).
+   */
+  setBadUserVerification(bad: boolean): Promise<void>;
+  /**
+   * The base64url credential ids of every passkey a ceremony created on this device since it was installed, in order
+   * (Chromium's `WebAuthn.credentialAdded`), also of a passkey removed afterwards (the wallet package drops a passkey
+   * that holds no wallet).
+   */
+  createdCredentialIds(): string[];
 };
 
 function base64UrlOfBase64(value: string): string {
@@ -69,9 +86,22 @@ export async function installPrfAuthenticator(
       ...stored,
       credentialId: base64UrlOfBase64(stored.credentialId),
     }));
+  // Every passkey a ceremony creates, recorded as the authenticator adds it (the event carries the new credential).
+  const created: string[] = [];
+  (
+    cdp as unknown as {
+      on(
+        event: 'WebAuthn.credentialAdded',
+        listener: (params: { authenticatorId: string; credential: { credentialId: string } }) => void,
+      ): void;
+    }
+  ).on('WebAuthn.credentialAdded', (params) => {
+    if (params.authenticatorId === authenticatorId) created.push(base64UrlOfBase64(params.credential.credentialId));
+  });
   return {
     authenticatorId,
     passkeys,
+    createdCredentialIds: () => [...created],
     async onlyCredentialId() {
       const stored = await passkeys();
       expect(stored, 'the virtual authenticator holds exactly one passkey').toHaveLength(1);
@@ -86,6 +116,17 @@ export async function installPrfAuthenticator(
     async clear() {
       await cdp.send('WebAuthn.clearCredentials', { authenticatorId });
     },
+    async setUserVerified(verified) {
+      await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: verified });
+    },
+    async setBadUserVerification(bad) {
+      await cdp.send('WebAuthn.setResponseOverrideBits', {
+        authenticatorId,
+        isBogusSignature: false,
+        isBadUV: bad,
+        isBadUP: false,
+      });
+    },
   };
 }
 
@@ -96,11 +137,15 @@ export async function openWallet(page: Page, path = '/wallet'): Promise<void> {
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 }
 
-/** The unlocked wallet desk: Settings, Receive and Send. */
+/**
+ * The unlocked wallet desk: Settings, and Receive and Send in the desk's own Actions (a section of the desk, such as
+ * Waystone's on DEV, may have buttons of the same names).
+ */
 export async function expectDesk(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+  const actions = page.getByRole('navigation', { name: 'Actions' });
+  await expect(actions.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
+  await expect(actions.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
 }
 
 /**
@@ -226,7 +271,7 @@ export function walletPage(page: Page, title: string): Locator {
  */
 export async function recoveryWords(page: Page): Promise<string> {
   await page.getByRole('button', { name: 'Settings' }).click();
-  await openSettingsGroup(page, 'Security');
+  await openSettingsGroup(page, 'Export');
   await page.getByRole('button', { name: 'Export recovery phrase' }).click();
   const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
   await expect(warnings).toHaveCount(6);
@@ -241,13 +286,29 @@ export async function recoveryWords(page: Page): Promise<string> {
   return mnemonic;
 }
 
-/** Opens Receive from the desk and returns the receive address it shows. */
+/**
+ * The address paragraph of the Receive page `receive`, showing the Bitcoin address. With more than one family on in
+ * wallet-api (Bitcoin and Spark on the DEV pair), Receive asks which one first (`PasskeyReceivePanel`, no family
+ * preselected): the Bitcoin chooser is pressed as a visitor does. With a single family the address shows at once. The
+ * address is shown in groups; the paragraph carries the whole address as its accessible name.
+ */
+export async function bitcoinReceiveAddress(receive: Locator): Promise<Locator> {
+  const address = receive.getByTestId('passkey-receive-address');
+  const bitcoinChoice = receive.locator('button[aria-pressed]', { hasText: /^Bitcoin/ });
+  await expect(address.or(bitcoinChoice).first()).toBeVisible({ timeout: 30_000 });
+  if ((await bitcoinChoice.count()) > 0 && (await bitcoinChoice.getAttribute('aria-pressed')) !== 'true') {
+    await bitcoinChoice.click();
+    await expect(bitcoinChoice).toHaveAttribute('aria-pressed', 'true');
+  }
+  return address;
+}
+
+/** Opens Receive from the desk and returns the Bitcoin receive address it shows (bitcoinReceiveAddress). */
 export async function openReceiveAddress(page: Page): Promise<string> {
   await page.getByRole('button', { name: 'Receive', exact: true }).click();
   const receive = walletPage(page, 'Receive');
   await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
-  // The address is shown in groups; the paragraph carries the whole address as its accessible name.
-  const address = receive.getByTestId('passkey-receive-address');
+  const address = await bitcoinReceiveAddress(receive);
   await expect(address).toHaveAttribute('aria-label', /^bcrt1q[02-9ac-hj-np-z]{38,58}$/, { timeout: 30_000 });
   return (await address.getAttribute('aria-label')) ?? '';
 }

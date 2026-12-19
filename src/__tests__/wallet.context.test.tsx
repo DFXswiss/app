@@ -121,7 +121,7 @@ jest.mock('../contexts/app-handling.context', () => ({
   useAppHandlingContext: () => ({
     isInitialized: mockParams.isInitialized,
     params: mockParams.current,
-    // no pending invite (walletPendingInvite): the sign-ins go as before
+    // no pending invite (the DFX API's pendingInvite): the sign-ins go as before
     inviteKeyForSignIn: () => Promise.resolve(undefined),
     signInParams: () => mockParams.current,
   }),
@@ -145,6 +145,12 @@ jest.mock('../hooks/sign-in-challenge.hook', () => ({
 const mockLockOpenPasskey = jest.fn();
 jest.mock('../components/home/wallet/passkey-lock', () => ({
   lockOpenPasskey: () => mockLockOpenPasskey(),
+}));
+
+// The restore of the chosen browser wallet has its own tests (injected-wallet-restore.hook.test.tsx).
+const mockUseInjectedWalletRestore = jest.fn();
+jest.mock('../hooks/wallets/injected-wallet-restore.hook', () => ({
+  useInjectedWalletRestore: (isActive: boolean) => mockUseInjectedWalletRestore(isActive),
 }));
 
 // The link-login decision has its own tests (url-login-gate.test.tsx).

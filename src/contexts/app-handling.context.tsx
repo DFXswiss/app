@@ -1,18 +1,24 @@
 import { ApiError, Blockchain, Buy, Sell, Swap, useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import type { DataRouter as Router } from 'react-router-dom';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { pendingLoginReturn, rememberLoginReturn } from '../util/login-return';
 import { useChange } from 'src/hooks/change.hook';
 import { Service } from '../App';
-import { FeatureFlags } from '../config/feature-flags';
 import { useIframe } from '../hooks/iframe.hook';
 import { usePendingInviteApi } from '../hooks/pending-invite.hook';
 import { useStore } from '../hooks/store.hook';
 import { removeAccountMutationParams } from '../util/account-mutation-params';
 import { APP_PARAM_URL_NAMES, TRADE_RESET } from '../util/app-param-names';
 import {
+  InviteSwitches,
+  inviteSwitchesKnown,
+  isInvitationOn,
+  isPendingInviteOn,
+  setInviteSwitches,
+} from '../util/invite-switches';
+import {
   PendingInviteStatus,
   isInviteKey,
-  isPendingInviteOn,
   readInviteKey,
   removeInviteKey,
   removeStoredInvite,
@@ -25,6 +31,9 @@ import { isSafeRedirectUri, relativeUrl, url } from '../util/utils';
 import { useBalanceContext } from './balance.context';
 
 const HAND_OFF_BUSY_MS = 3000;
+
+// How long init waits for the switches of the invitation flow (GET auth/invite/config) before it goes on without them.
+export const INVITE_SWITCHES_TIMEOUT_MS = 5000;
 
 // An older version kept the address and signature of a launch in this tab's session store to sign in again with them
 // (SEC-084); nothing reads it any more.
@@ -221,11 +230,11 @@ interface AppHandlingContextInterface {
   isHandingOff: boolean;
   service?: Service;
   /**
-   * With `walletPendingInvite` (and `walletInvitation`): the key of the invite the DFX API keeps until the first
-   * sign-in, sent there as `inviteKey`. The device keeps only this key (`dfx.srv.inviteKey`), never the invite.
+   * While the DFX API keeps pending invites (its switches, invite-switches.ts): the key of the invite it keeps until
+   * the first sign-in, sent there as `inviteKey`. The device keeps only this key (`dfx.srv.inviteKey`), never the invite.
    */
   inviteKey?: string;
-  /** With `walletPendingInvite`: the DFX API reports the invite of `inviteKey` as still to be redeemed. */
+  /** With pending invites: the DFX API reports the invite of `inviteKey` as still to be redeemed. */
   invitePending: boolean;
   /** A sign-in that carried `inviteKey` succeeded: the device deletes the key. */
   inviteRedeemed: (key: string) => void;
@@ -306,7 +315,7 @@ function removeBankAccount(params: AppParams): AppParams {
   return copy;
 }
 
-// While the DFX API keeps the invite (walletPendingInvite), the device neither stores nor restores `invite`: the invite
+// While the DFX API keeps the invite (pendingInvite), the device neither stores nor restores `invite`: the invite
 // of this visit's link lives in memory only, and the key of the pending invite is all the device keeps.
 function withoutDeviceInvite(params: AppParams): AppParams {
   if (!isPendingInviteOn() || !('invite' in params)) return params;
@@ -344,7 +353,11 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     getAuthToken,
     setAuthToken,
   } = useAuthContext();
-  const { createPendingInvite, getPendingInviteStatus } = usePendingInviteApi();
+  const { createPendingInvite, getPendingInviteStatus, getInviteSwitches } = usePendingInviteApi();
+  // The DFX API has answered with the switches of the invitation flow, or its request failed (both then count as off,
+  // invite-switches.ts): the cleanup of what the device keeps of an invitation waits for it, and so does init on a start
+  // with an invitation (waitsForInviteSwitches).
+  const [inviteSwitchesSettled, setInviteSwitchesSettled] = useState(false);
   const sessionAccount = useRef<{ account?: number } | undefined>(undefined);
   const restoredParams = useRef<AppParams | undefined>(undefined);
   // the invite of this visit's link that went to the DFX API, so a second start of init does not send it again
@@ -362,8 +375,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // still running when its invitation ends keeps no key
   const inviteSession = useRef<{ identity?: string } | undefined>(undefined);
   const invitationsEnded = useRef(0);
-  // what an earlier visit left on the device: the key of its pending invite (SEC-275)
-  const earlierInviteKey = useRef(pendingInvite.key);
+  // what an earlier visit left on the device: the key of its pending invite (SEC-275), read at the start whatever the
+  // switches of the DFX API say, which may not have answered yet: a change of the session ends it either way
+  const earlierInviteKey = useRef(props.params ? undefined : readInviteKey());
 
   const [isInitialized, setIsInitialized] = useState(false);
   const [hasSession, setHasSession] = useState(false);
@@ -371,34 +385,58 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   const [isHandingOff, setIsHandingOff] = useState(false);
   const handOffTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [params, setParams] = useState<AppParams>({});
-  const [redirectPath, setRedirectPath] = useState<string | undefined>(() => {
+  // A page load keeps the KYC return, or else the sign-in target a page of LOGIN_RETURN_PATHS left in this tab (a reload
+  // of /login, the passkey wallet, the return of an external wallet).
+  const [redirectPath, setRedirectPathState] = useState<string | undefined>(() => {
     try {
       const stored = sessionStorage.getItem('dfx.kyc.redirect');
-      return stored?.startsWith('/kyc?') ? stored : undefined;
+      if (stored?.startsWith('/kyc?')) return stored;
     } catch {
-      return undefined;
+      // ignore unavailable sessionStorage
     }
+    return pendingLoginReturn();
   });
+  // Every new target replaces the stored sign-in target: an allowlisted page is kept for the next page load, any other
+  // target or none (consumed, cancelled) removes it.
+  const setRedirectPath = useRef((path?: string) => {
+    rememberLoginReturn(path);
+    setRedirectPathState(path);
+  }).current;
   // the address bar of the standalone app; a widget's address bar is the host page's and is not read
-  const search = (window as Window).location.search;
-  const query = new URLSearchParams(search);
-  // the same test as loadQueryParams: only parameters it would store count as the address's own
-  const [urlStoreParams] = useState(() =>
-    removeBankAccount(
-      removeNonStorageParams(withoutDeviceInvite(withoutSwitchedOffParams(extractUrlParams(props.params)))),
-    ),
-  );
-  const urlHasStorableParams = paramsIsNotEmpty(urlStoreParams);
+  const [launchSearch] = useState(() => (window as Window).location.search);
+  // Init waits for the switches of the DFX API only on a start with an invitation (startsWithInvitation); every other
+  // start initialises at once, as it did before the app followed those switches, and takes them when they arrive.
+  const [waitsForInviteSwitches] = useState(() => startsWithInvitation(launchSearch));
+  // While init waits, the parameters are those of the address the page load opened (taken at the first render, after
+  // the URL login of index.tsx took its own): a screen that mounts meanwhile may already clear parameters it has taken
+  // (the KYC screen its `address`, the support issue every parameter of its link), which init must still read as this
+  // page load's own. Read once: a later init reads the address bar as it is then, so nothing a first init or a logout
+  // consumed comes back. A start that does not wait reads the address bar as it is, as before.
+  const launchSearchRead = useRef(!waitsForInviteSwitches);
+  const query = new URLSearchParams(launchSearchRead.current ? (window as Window).location.search : launchSearch);
+  // the same test as loadQueryParams: only parameters it would store count as the address's own; taken again with the
+  // switches of the DFX API once they are settled, before init removes the parameters from the address
+  const urlStoreParams = useRef(storableUrlParams());
+  const urlHasStorableParams = useRef(paramsIsNotEmpty(urlStoreParams.current));
   // what an earlier visit left in the store, read before this page load stores anything (SEC-275); a widget does not
   // read the host page's store (SEC-076)
   const [earlierStoredParams] = useState(() => (props.params ? undefined : storeQueryParams.get()));
   // SEC-275: what this page load's own address or widget attributes brought for a sign-in: the wallet, ref code and
   // recommendation code, the invitation as long as no sign-in carried it and no other identity took over, and the key
   // the DFX API returned for it. A sign-in that replaces a session sends only these: what an earlier visit or another
-  // identity stored never reaches the next account.
-  const [linkSignInParams] = useState(() => signInParamsOf(withoutSwitchedOffParams(extractUrlParams(props.params))));
-  const urlInvite = linkSignInParams.invite;
-  const linkInvite = useRef(urlInvite);
+  // identity stored never reaches the next account. Taken again with the switches of the DFX API once they are settled
+  // (applyInviteSwitches): while they are unknown, the address brings no invitation.
+  const linkSignInParams = useRef(signInParamsOf(withoutSwitchedOffParams(extractUrlParams(props.params))));
+  // the session this page load's own address or widget brought (`session`), and whether the SDK has opened it
+  const [launchSession] = useState(() => extractUrlParams(props.params).session);
+  const launchSessionOpened = useRef(false);
+  const linkInvite = useRef(linkSignInParams.current.invite);
+  // a change of the session ended this page load's own invitation: settled switches do not bring it back
+  const linkInviteEnded = useRef(false);
+  // an invitation ended before the first init (a logout while init waits for the switches): init loads no invite of
+  // the link, as if it had run first and the logout had cleared it; linkInvite stays for a sign-in that replaces the
+  // session (signInParams)
+  const linkInviteEndedBeforeInit = useRef(false);
   const linkInviteKey = useRef<string | undefined>(undefined);
   // what a sign-in sends, read when it is sent: a sign-in that started before a logout sends no invite it ended
   const paramsRef = useRef(params);
@@ -422,8 +460,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
     const account = session?.account;
     const accountChanged = sessionAccount.current && sessionAccount.current.account !== account;
-    if (accountChanged && !urlHasStorableParams) {
-      // A widget leaves the host page's storage alone. The invitation ends with the change as well (below).
+    if (accountChanged && !urlHasStorableParams.current) {
+      // A widget leaves the host page's storage alone. The invitation ends with the change as well (below), whatever
+      // the switches of the DFX API say.
       if (!props.params) storeQueryParams.remove();
       const restored = restoredParams.current;
       restoredParams.current = undefined;
@@ -437,9 +476,14 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // address, a logout - ends it, also one this page load's address brought. Only a sign-in that replaces a live session
   // (the connect flow's logout and sign-in) still sends what this page load's own link brought (signInParams); what an
   // earlier visit or another identity stored never reaches another account.
+  // The session this page load's own address or widget brought (`session`) carried no invitation: when it opens, what
+  // that address or widget brought stays for the sign-in that carries it (the passkey wallet signs in for it over that
+  // session), and only what an earlier visit left ends (keepLaunchInvitation).
   // A session that has already expired at the start is no session the invitation was kept for: the SDK keeps it set
   // with isLoggedIn false and ends it with no change the app sees. What an earlier visit stored for a sign-in ends at
   // once, and what this page load's own address brought waits for the first sign-in that opens a session.
+  // These ends do not wait for the switches of the DFX API (invite-switches.ts): a change of the session is no unknown
+  // answer, and what ends belonged to the earlier identity.
   useEffect(() => {
     if (!isAuthInitialized) return;
 
@@ -451,26 +495,57 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
     const identity = session && JSON.stringify([session.account, session.address]);
     // a session that ends without another one is a logout (see clearCustomerSessionState)
-    if (inviteSession.current && inviteSession.current.identity !== identity) endInvitation(identity !== undefined);
+    if (inviteSession.current && inviteSession.current.identity !== identity) {
+      if (identity !== undefined && opensLaunchSession()) keepLaunchInvitation();
+      else endInvitation(identity !== undefined);
+    }
     inviteSession.current = { identity };
   }, [isAuthInitialized, session?.account, session?.address]);
 
-  // runs once on mount, when redirectUri is still unset, and before init reads the stored parameters; a widget
-  // does not take the redirect URI an earlier widget left in the host page's session store (see loadQueryParams)
+  // runs once on mount, when redirectUri is still unset, and before init reads the stored parameters; a widget does not
+  // take the redirect URI an earlier widget left in the host page's session store (see loadQueryParams). A start that
+  // waits for the switches of the DFX API cleans the stored values once they are settled (applyInviteSwitches).
   useEffect(() => {
-    removeLegacyStoredValues();
     storageRemove('sessionStorage', LEGACY_LAUNCH_CREDENTIALS_KEY);
+    if (!waitsForInviteSwitches) removeLegacyStoredValues();
     if (!props.params) {
       const storedRedirectUri = storeRedirectUri.get();
       if (storedRedirectUri && isKnownReturnTarget(storedRedirectUri)) setRedirectUri(storedRedirectUri);
       else storeRedirectUri.remove();
     }
-    checkStoredInviteKey();
   }, []);
 
+  // The switches of the invitation flow come from the DFX API, once per page load. Once they are settled - answered,
+  // or the request failed - what the device keeps of an invitation is cleaned with them and the stored invite key is
+  // checked; on a start with an invitation this happens before init reads the stored parameters.
+  // A request that throws at once fails like one that is refused; one that has not answered after
+  // INVITE_SWITCHES_TIMEOUT_MS leaves the switches unknown for this page load, and a later answer is ignored.
   useEffect(() => {
-    isSessionInitialized && init();
-  }, [isSessionInitialized]);
+    let settled = false;
+    // settle runs only after this effect, once the timer below exists
+    const settle = (switches?: InviteSwitches) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (switches) setInviteSwitches(switches);
+      applyInviteSwitches();
+      setInviteSwitchesSettled(true);
+    };
+    const timer = setTimeout(() => settle(), INVITE_SWITCHES_TIMEOUT_MS);
+    Promise.resolve()
+      .then(() => (inviteSwitchesKnown() ? undefined : getInviteSwitches()))
+      .then(settle, () => settle());
+    return () => {
+      settled = true;
+      clearTimeout(timer);
+    };
+  }, []);
+
+  // a start without an invitation does not wait for the switches: they change nothing init reads (startsWithInvitation)
+  const initReady = isSessionInitialized && (inviteSwitchesSettled || !waitsForInviteSwitches);
+  useEffect(() => {
+    initReady && init();
+  }, [initReady]);
 
   useEffect(() => {
     return () => clearTimeout(handOffTimer.current);
@@ -489,10 +564,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     // a widget or library instance neither reads nor rewrites the host page's stored parameters (SEC-076)
     if (props.params) return;
 
-    // while the DFX API keeps the invite, what earlier versions kept of an invitation on the device is removed
-    // while it does not, a key a former start stored has no function any more and is removed
-    if (isPendingInviteOn()) removeStoredInvite();
-    else removeInviteKey();
+    removeKeptInvitation();
 
     const storedParams = storeQueryParams.get();
     if (!storedParams) return;
@@ -501,11 +573,68 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     if (Object.keys(cleanParams).length !== Object.keys(storedParams).length) storeQueryParams.set(cleanParams);
 
     // init restores them when the address brings no parameters of its own
-    if (!urlHasStorableParams) restoredParams.current = cleanParams;
+    if (!urlHasStorableParams.current) restoredParams.current = cleanParams;
+  }
+
+  // while the DFX API keeps the invite, what earlier versions kept of an invitation on the device is removed
+  // while it does not, a key a former start stored has no function any more and is removed
+  // while its switches are unknown, nothing of an invitation is removed; a widget leaves the host page's storage alone
+  function removeKeptInvitation() {
+    if (props.params) return;
+    if (isPendingInviteOn()) removeStoredInvite();
+    else if (inviteSwitchesKnown()) removeInviteKey();
+  }
+
+  // Whether this page load starts with an invitation, read once at the first render: an `invite` in the address it
+  // opened (a widget: in its attributes), or what an earlier visit kept of one on the device - the key of its pending
+  // invite (dfx.srv.inviteKey) or an `invite` in the stored parameters (dfx.srv.queryParams). Only these depend on the
+  // switches of the DFX API (withoutSwitchedOffParams, withoutDeviceInvite, removeUrlParams, the invite key); without
+  // them init reads the same with or without the switches. Even an empty `invite` counts: the switches decide whether
+  // the address keeps it (removeUrlParams).
+  function startsWithInvitation(search: string): boolean {
+    if (props.params) return extractWidgetParams(props.params).invite !== undefined;
+    return (
+      new URLSearchParams(search).has(APP_PARAM_URL_NAMES.invite) ||
+      readInviteKey() !== undefined ||
+      storeQueryParams.get()?.invite !== undefined
+    );
+  }
+
+  function storableUrlParams(): AppParams {
+    return removeBankAccount(
+      removeNonStorageParams(withoutDeviceInvite(withoutSwitchedOffParams(extractUrlParams(props.params)))),
+    );
+  }
+
+  // The switches of the DFX API are settled: on a start with an invitation, what this page load's address brought is
+  // taken again with them and the stored values are cleaned with them before init; a start without one cleaned them on
+  // mount, and its address brought nothing the switches change, so only what the device keeps of an invitation is
+  // cleaned with them now. A key of a pending invite counts once the API reports it as pending.
+  function applyInviteSwitches() {
+    if (waitsForInviteSwitches) {
+      urlStoreParams.current = storableUrlParams();
+      urlHasStorableParams.current = paramsIsNotEmpty(urlStoreParams.current);
+      linkSignInParams.current = signInParamsOf(withoutSwitchedOffParams(extractUrlParams(props.params)));
+      if (!linkInviteEnded.current) linkInvite.current = linkSignInParams.current.invite;
+      removeLegacyStoredValues();
+    } else removeKeptInvitation();
+
+    const key = isPendingInviteOn() && !props.params ? readInviteKey() : undefined;
+    inviteKeyRef.current = key;
+    setPendingInvite({ key, pending: false });
+    if (key) checkStoredInviteKey(key);
+  }
+
+  // While the switches of the DFX API are unknown (no answer yet, or a failed request), the app reads no invite, but a
+  // rewrite of the stored parameters keeps an invite an earlier visit stored: an unknown answer deletes nothing.
+  function keepStoredInvite(next: AppParams, stored: AppParams | undefined): AppParams {
+    if (inviteSwitchesKnown() || next.invite !== undefined || stored?.invite === undefined) return next;
+    return { ...next, invite: stored.invite };
   }
 
   function clearCustomerSessionState() {
-    // A logout ends the invitation (SEC-275), also one whose session never changed in the SDK (an expired one).
+    // A logout ends the invitation (SEC-275), also one whose session never changed in the SDK (an expired one), and
+    // also while the switches of the DFX API are unknown.
     endInvitation(false);
     storeQueryParams.remove();
     storeRedirectUri.remove();
@@ -524,7 +653,10 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // another identity ends that as well.
   function endInvitation(final: boolean) {
     invitationsEnded.current++;
+    // only a start that waits for the switches reads its link after this (launchSearchRead, waitsForInviteSwitches)
+    if (!launchSearchRead.current) linkInviteEndedBeforeInit.current = true;
     if (final) {
+      linkInviteEnded.current = true;
       linkInvite.current = undefined;
       linkInviteKey.current = undefined;
     }
@@ -536,6 +668,28 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     inviteKeyRef.current = undefined;
     setPendingInvite({ pending: false });
     setParams((p) => ('invite' in p ? withoutInvite(p) : p));
+  }
+
+  // The session the SDK holds now is the one this page load's own address or widget brought (`session`), seen for the
+  // first time: a later return to the same token is a change like any other.
+  function opensLaunchSession(): boolean {
+    if (launchSession === undefined || launchSessionOpened.current || getAuthToken() !== launchSession) return false;
+    launchSessionOpened.current = true;
+    return true;
+  }
+
+  // SEC-275: the session of a launch link carried no invitation, so the invitation that link or widget brought itself
+  // stays with its key for the sign-in that carries it (the passkey wallet over that session sends it, signInParams and
+  // inviteKeyForSignIn); a key an earlier visit left ends. Without an invitation of its own, the change ends every
+  // invitation, as every other change of the session does. A launch with `address` and `signature` signs in with the
+  // invitation, so its session ends it (endInvitation).
+  function keepLaunchInvitation() {
+    if (linkSignInParams.current.invite === undefined) {
+      endInvitation(true);
+      return;
+    }
+    const earlierKey = earlierInviteKey.current;
+    if (earlierKey && earlierKey !== linkInviteKey.current) forgetInviteKey(earlierKey);
   }
 
   // SEC-275: the first session seen had already expired, so it is not the one the invitation was kept for. What an
@@ -555,7 +709,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       setAuthToken(undefined);
       endEarlierStoredParams();
     }
-    if (urlInvite !== undefined) return;
+    if (linkSignInParams.current.invite !== undefined) return;
 
     removeStoredInviteParam();
     inviteRef.current = undefined;
@@ -568,7 +722,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     if (!earlierStoredParams) return;
 
     const earlier = Object.fromEntries(
-      Object.entries(earlierStoredParams).filter(([key, value]) => urlStoreParams[key as keyof AppParams] !== value),
+      Object.entries(earlierStoredParams).filter(
+        ([key, value]) => urlStoreParams.current[key as keyof AppParams] !== value,
+      ),
     ) as AppParams;
     const rest = withoutRestoredParams({ ...storeQueryParams.get() }, earlier);
     if (Object.keys(rest).length) storeQueryParams.set(rest);
@@ -582,7 +738,10 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       // a widget keeps its parameters in memory only (see loadQueryParams)
       if (!props.params)
         storeQueryParams.set(
-          withoutDeviceInvite(removeRedirectUri(removeBankAccount(removeNonStorageParams(updatedParams)))),
+          keepStoredInvite(
+            withoutDeviceInvite(removeRedirectUri(removeBankAccount(removeNonStorageParams(updatedParams)))),
+            storeQueryParams.get(),
+          ),
         );
       return updatedParams;
     });
@@ -597,7 +756,11 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   function loadQueryParams(): AppParams {
-    const linkParams = withoutSwitchedOffParams(extractUrlParams(props.params));
+    const openedParams = withoutSwitchedOffParams(extractUrlParams(props.params));
+    // SEC-275: an invitation that a change of the identity or a logout ended while init waited is not read again from
+    // the link
+    const linkParams =
+      linkInviteEnded.current || linkInviteEndedBeforeInit.current ? withoutInvite(openedParams) : openedParams;
     // while the DFX API keeps the invite, this visit's invite is kept in memory only and never stored
     const linkInvite = isPendingInviteOn() ? linkParams.invite : undefined;
     let queryParams = withoutDeviceInvite(linkParams);
@@ -621,13 +784,15 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
           ...suppliedParams,
           ...TRADE_RESET.appParams,
         };
-        storeQueryParams.set(removeRedirectUri(removeBankAccount(removeNonStorageParams(queryParams))));
+        storeQueryParams.set(
+          keepStoredInvite(removeRedirectUri(removeBankAccount(removeNonStorageParams(queryParams))), stored),
+        );
       } else if (paramsIsNotEmpty(urlStoreParams)) {
         // An invitation outlives later links: one that brings other parameters but no invite keeps the stored one.
         if (urlStoreParams.invite === undefined && storedParams?.invite !== undefined) {
           queryParams.invite = urlStoreParams.invite = storedParams.invite;
         }
-        storeQueryParams.set(removeRedirectUri(urlStoreParams));
+        storeQueryParams.set(keepStoredInvite(removeRedirectUri(urlStoreParams), stored));
       } else {
         Object.assign(queryParams, removeRedirectUri(storedParams ?? {}));
       }
@@ -682,16 +847,13 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // own link or widget brought, never what an earlier visit or another identity stored (SEC-275).
   function signInParams(replacesSession?: boolean): SignInParams {
     return replacesSession
-      ? { ...linkSignInParams, invite: linkInvite.current }
+      ? { ...linkSignInParams.current, invite: linkInvite.current }
       : { ...signInParamsOf(paramsRef.current), invite: inviteRef.current };
   }
 
   // A key kept from an earlier visit counts only while the DFX API reports its invite as pending; a redeemed, expired
   // or unknown one (404, also while the API has pending invites switched off) is deleted.
-  function checkStoredInviteKey() {
-    const key = pendingInvite.key;
-    if (!key) return;
-
+  function checkStoredInviteKey(key: string) {
     getPendingInviteStatus(key)
       .then((status) => (status === PendingInviteStatus.PENDING ? confirmInviteKey(key) : forgetInviteKey(key)))
       .catch((e: ApiError) => {
@@ -733,16 +895,17 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
     setIsInitialized(true);
 
-    removeUrlParams(query);
+    launchSearchRead.current = true;
+    // the address bar as it is now: a parameter a screen cleared since the start stays cleared
+    removeUrlParams(new URLSearchParams((window as Window).location.search));
   }
 
-  // While the invitation link is switched off, the app reads no `invite`: not from the URL, the widget or the
-  // params an earlier visit stored. An empty `invite` is no invitation: it neither replaces a stored one nor hides
-  // `wallet`. Nor is a stored value that is no text, as a damaged store can hold.
+  // While the DFX API has invitation links switched off, or its switches are unknown, the app reads no `invite`: not
+  // from the URL, the widget or the params an earlier visit stored. An empty `invite` is no invitation: it neither
+  // replaces a stored one nor hides `wallet`. Nor is a stored value that is no text, as a damaged store can hold.
   function withoutSwitchedOffParams(params: AppParams): AppParams {
     const invite: unknown = params.invite;
-    if (FeatureFlags.walletInvitation && (invite === undefined || (typeof invite === 'string' && invite.trim())))
-      return params;
+    if (isInvitationOn() && (invite === undefined || (typeof invite === 'string' && invite.trim()))) return params;
     const copy = { ...params };
     delete copy.invite;
     return copy;
@@ -786,8 +949,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // standalone only: a widget read nothing from the host page's address bar, so it leaves that address alone
   function removeUrlParams(query: URLSearchParams) {
     if (props.params) return;
-    // while walletInvitation is off, the app leaves an invite in the address bar as it did before the switch existed
-    const params = urlParamsToRemove.filter((param) => param !== 'invite' || FeatureFlags.walletInvitation);
+    // while invitation links are off (or unknown), the app leaves an invite in the address bar as it did before the
+    // switch existed
+    const params = urlParamsToRemove.filter((param) => param !== 'invite' || isInvitationOn());
     if (params.map((param) => query.has(param)).every((b) => !b)) return;
     params.forEach((param) => query.delete(param));
 

@@ -72,6 +72,7 @@ import {
   trackRow,
 } from './fixtures/factories';
 import { startEmbedder } from './fixtures/embedder';
+import { testSwitch } from './fixtures/feature-switches';
 import { injectWallet, recordAuthAndErrorReports, type WalletAnswer, walletAnswers } from './fixtures/injected-wallet';
 import {
   expectQuoteFeeDisclosure,
@@ -998,15 +999,15 @@ test.describe('Sell + Swap e2e', () => {
       .toBe('/login');
   });
 
-  test('unauthenticated /sell/info redirects away (useAddressGuard default /)', async ({ page }) => {
+  test('unauthenticated /sell/info follows rootLoginRedirect (useAddressGuard default /)', async ({ page }) => {
     await page.goto('/sell/info');
     await page.waitForLoadState('networkidle');
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'useAddressGuard() must redirect unauthenticated /sell/info',
+        message: 'useAddressGuard() must send unauthenticated /sell/info through the root',
         timeout: 15000,
       })
-      .not.toBe('/sell/info');
+      .toBe(testSwitch('rootLoginRedirect') ? '/login' : '/');
   });
 
   test('unauthenticated /swap redirects to /login', async ({ page }) => {
@@ -1878,9 +1879,15 @@ test.describe('Sell + Swap e2e', () => {
       await expect(next.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
       expect(normPath(new URL(next.url()).pathname)).toBe('/buy');
 
+      // A bare `/` follows rootLoginRedirect: signed in it goes to /account, with the switch off it is the home screen.
+      // Either way the redirect URI of the first page is not offered here.
       await next.goto('/');
-      await expect(next.getByRole('img', { name: 'DFX' })).toBeVisible({ timeout: 15000 });
-      await expect(headerBackButton(next)).toHaveCount(0);
+      if (testSwitch('rootLoginRedirect')) {
+        await expect.poll(() => normPath(new URL(next.url()).pathname), { timeout: 20000 }).toBe('/account');
+      } else {
+        await expect(next.getByRole('img', { name: 'DFX' })).toBeVisible({ timeout: 15000 });
+        await expect(headerBackButton(next)).toHaveCount(0);
+      }
 
       expect(await next.evaluate((key) => window.sessionStorage.getItem(key), REDIRECT_URI_KEY)).toBeNull();
       expect(await redirectUriInLocalStorage(next)).toEqual({ key: null, queryParams: undefined });
@@ -1937,7 +1944,7 @@ test.describe('Sell + Swap e2e', () => {
   });
 
   // The invitation of a link outlives the merge that a partner launch starts: the launch signs the slave in with the
-  // key of the pending invite the DFX API keeps (walletPendingInvite, on in test.json), and the verified master the
+  // key of the pending invite the DFX API keeps (its pendingInvite, on in its loc environment), and the verified master the
   // slave is merged into is the referrer's invitation afterwards.
   test('/sell: an invitation link before a partner launch whose account is merged into a verified one keeps the referrer', async ({
     page,
@@ -3290,7 +3297,9 @@ test.describe('SEC-077 bank-account link parameter', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('Partner sell wallet lists', () => {
-  test('bitcoinonly sell offers only the hardware-wallet tile and opens the hardware wallets', async ({ page }) => {
+  test('bitcoinonly sell offers the hardware-wallet tile, the DFX Wallet tile with walletEntryPoints, and opens the hardware wallets', async ({
+    page,
+  }) => {
     test.setTimeout(90000);
 
     await page.goto('/?mode=bitcoinonly&lang=en');
@@ -3298,9 +3307,18 @@ test.describe('Partner sell wallet lists', () => {
     await page.locator('img[src$="/verkaufen_en.jpg"]').click();
 
     // bitcoinonly-sell has a single Bitcoin tile, so the app descends into its wallet list, which offers the DFX Wallet
-    // and the hardware-wallet tile. The DFX Wallet tile needs the feature `passkey` (or a test network), which the e2e
-    // build does not have, so the hardware-wallet tile is the only one left and the app descends one step further into
-    // the hardware-wallet selection right away (as in the kevinsoell case below).
+    // and the hardware-wallet tile. The DFX Wallet tile shows on this page host only with the switch walletEntryPoints
+    // (the test switch set decides, as in auth.spec.ts). With it, the list holds exactly these two tiles and the
+    // hardware-wallet tile opens the hardware wallets; without it, the hardware-wallet tile is the only one left and
+    // the app descends into the hardware-wallet selection right away (as in the kevinsoell case below).
+    if (testSwitch('walletEntryPoints')) {
+      await expect(page.locator('[data-dfx-tile="hw-wallet"]')).toBeVisible({ timeout: 15000 });
+      const walletTileIds = await page
+        .locator('[data-dfx-tile]:visible')
+        .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-dfx-tile') ?? ''));
+      expect(walletTileIds.sort()).toEqual(['dfx-passkey-wallet', 'hw-wallet']);
+      await page.locator('[data-dfx-tile="hw-wallet"]').click();
+    }
     await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
     const hardwareTileIds = await page
       .locator('[data-dfx-tile]:visible')

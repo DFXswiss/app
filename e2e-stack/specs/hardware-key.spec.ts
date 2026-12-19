@@ -48,9 +48,9 @@
  * Which position of the API's hardwareKeyLogin switch runs where: the api service runs the backend's loc file, where
  * the switch is on, so every case above and the menu and admin cases run with it on; the login there gives a pending
  * account token. The switch-off cases (describe 'API switch hardwareKeyLogin off') run against api-switch-off, a third
- * process of the same API on the same database with LOC_HARDWARE_KEY_LOGIN=off (compose.yml), the position DEV, STG
- * and PRD run: the staff login there gives the role token itself (fixtures/hardware-key-switch-off.ts logs in there and
- * sends the page's API requests there). With the switch off, a staff screen without proofFor opens without the gate;
+ * process of the same API on the same database with LOC_HARDWARE_KEY_LOGIN=off (compose.yml): the staff login there
+ * gives the role token itself (fixtures/hardware-key-switch-off.ts logs in there and sends the page's API requests
+ * there). With the switch off, a staff screen without proofFor opens without the gate;
  * the staff sign-in (proofFor: every role of the hardware-key login) registers a first key through the helper and
  * proves the role token, and the admin page (proofFor: Admin) proves it, because the API's key administration refuses
  * a session without the proof. Two of them reach those gates by a client-side navigation from the open sitemap (its
@@ -71,6 +71,7 @@ import {
   test,
 } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 import {
   createFakeHardwareKey,
   FakeHelperState,
@@ -90,6 +91,8 @@ import {
 import { loginStaffSwitchOff, switchOffStatus, useSwitchOffApi } from './fixtures/hardware-key-switch-off';
 import type { HardwareKeyStaffWallet } from './fixtures/test-data';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
+
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 // the WebAuthn cases need a secure context: the staff sign-in through the loopback forwarder (see the header)
 const SECURE_SIGN_IN = `${PASSKEY_PAGE_ORIGIN}/hardware-key?lang=en`;
@@ -270,12 +273,16 @@ test.describe('Staff hardware-key login', () => {
     await cleanupCreatedData();
   });
 
-  test('/hardware-key sends a customer back to the home page', async ({ page }) => {
+  test('/hardware-key sends a customer through the root according to rootLoginRedirect', async ({ page }) => {
     const customer = await createUser({ tag: 'hwkey-customer', language: 'EN' });
 
     await gotoWithSession(page, '/hardware-key', customer.jwt);
 
-    await waitForPath(page, '/', 'a customer has no staff area to open');
+    if (ROOT_LOGIN_REDIRECT) {
+      await waitForPath(page, '/account', 'a customer has no staff area to open');
+    } else {
+      await waitForPath(page, '/', 'a customer has no staff area to open');
+    }
   });
 
   // A bookmark of the staff sign-in, or a session that ran out: the page sends the visitor to the login, and the login
@@ -304,25 +311,6 @@ test.describe('Staff hardware-key login', () => {
     expect(staff.signed).toEqual(['login@api.dfx.swiss']);
     await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
     await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toHaveCount(0);
-  });
-
-  test('/hardware-key sends the RealUnit role to the home page after the proof, not to the dashboard', async ({
-    page,
-  }) => {
-    const staff = await staffWithKey(page, 78);
-    const visited: string[] = [];
-    page.on('framenavigated', (frame) => {
-      if (frame === page.mainFrame()) visited.push(normPath(new URL(frame.url()).pathname));
-    });
-
-    await gotoWithSession(page, '/hardware-key', staff.jwt);
-
-    await waitForPath(page, '/', 'the RealUnit role has no staff area while the dashboard leaves it out');
-    expect(staff.signed).toEqual(['login@api.dfx.swiss']);
-    await page.waitForTimeout(1000);
-    expect(normPath(new URL(page.url()).pathname)).toBe('/');
-    // the guard of /realunit would send it home as well; the proof must not open the dashboard on the way
-    expect(visited.filter((path) => path.startsWith('/realunit'))).toEqual([]);
   });
 
   test('the gate of a staff area signs in with the active key while the API requires the proof', async ({ page }) => {
@@ -782,7 +770,8 @@ test.describe('Staff hardware-key login', () => {
       staff.webAuthn.key = plugged;
       await openMenuEntry(page, 'Add a further YubiKey');
       await waitForPath(page, '/hardware-key/add', 'the menu entry opens the page for a further YubiKey');
-      await expect(page.getByRole('heading', { name: 'Add a further YubiKey' })).toBeVisible({ timeout: 15000 });
+      // the start step of the page (its section exists only there, not while the page still loads)
+      await expect(page.getByTestId('hardware-key-add-start')).toBeVisible({ timeout: 15000 });
       const registration = page.waitForResponse((r) =>
         new URL(r.url()).pathname.endsWith('/auth/hardwareKey/webAuthn/registration'),
       );
@@ -993,6 +982,11 @@ test.describe('Staff hardware-key login', () => {
       expect(staff.webAuthn.created).toEqual([staff.webAuthn.key.id]);
       expect(staff.webAuthn.asserted).toEqual([]);
 
+      // "Try again" is proven above; from here the page runs in real time again. The paused clock also freezes React's
+      // timers: after the touch the gate opens /compliance, a lazily loaded screen whose Suspense boundary reveals its
+      // content only after a timer (React's fallback throttle), so with the clock still paused the dashboard never
+      // shows (release run 50355202890, shard 7: the path was /compliance, "Database search" never appeared).
+      await page.clock.resume();
       await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
 
       await expectComplianceDashboard(page);
@@ -1044,7 +1038,8 @@ test.describe('Staff hardware-key login', () => {
       const signed = await serveFakeHelper(page, helper);
 
       await gotoWithSession(page, '/hardware-key/add', jwt);
-      await expect(page.getByRole('heading', { name: 'Add a further YubiKey' })).toBeVisible({ timeout: 15000 });
+      // the start step of the page (its section exists only there, not while the page still loads)
+      await expect(page.getByTestId('hardware-key-add-start')).toBeVisible({ timeout: 15000 });
       // the click, not the page load, adds the key
       expect(signed).toEqual([]);
       const registration = nextRegistration(page);
@@ -1085,7 +1080,8 @@ test.describe('Staff hardware-key login', () => {
         const registeredId = await plantWebAuthnKey(staff.account, registered);
 
         await gotoWithSession(page, SECURE_ADD, staff.jwt);
-        await expect(page.getByRole('heading', { name: 'Add a further YubiKey' })).toBeVisible({ timeout: 15000 });
+        // the start step of the page (its section exists only there, not while the page still loads)
+        await expect(page.getByTestId('hardware-key-add-start')).toBeVisible({ timeout: 15000 });
         await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
         await page.getByRole('button', { name: 'Add this YubiKey' }).click();
 
@@ -1383,7 +1379,7 @@ test.describe('Staff hardware-key login', () => {
     });
   });
 
-  // the position DEV, STG and PRD run: the page talks to api-switch-off, whose login gives the role token itself
+  // the switch-off position: the page talks to api-switch-off, whose login gives the role token itself
   test.describe('API switch hardwareKeyLogin off', () => {
     test('a staff area opens without the gate while the API does not require the proof', async ({ page }) => {
       const { jwt, account } = await loginStaffSwitchOff(88);
@@ -1616,13 +1612,15 @@ test.describe('Staff hardware-key login', () => {
   // of its role, also after a reload. A customer on the same stack is never sent there.
   test.describe('first YubiKey of every staff role', () => {
     // the first page of each role after the proof from the home page (STAFF_HOME in src/screens/hardware-key.screen.tsx;
-    // SuperAdmin has none, and the RealUnit dashboard leaves the RealUnit role out, so both stay on the home page)
+    // SuperAdmin and the RealUnit role have none there and land on the RealUnit dashboard, which the e2e API grants both
+    // in their capabilities of GET /v2/user; the landing of a role the API does not grant it is listed as unproven in
+    // docs/test-architecture.md, because the e2e API keeps its deploy-time switch realUnitStaffRoleAccess on)
     const ROLES: { role: string; helper: HardwareKeyStaffWallet; webAuthn: HardwareKeyStaffWallet; home: string }[] = [
       { role: 'Admin', helper: 20, webAuthn: 26, home: '/sitemap' },
-      { role: 'SuperAdmin', helper: 21, webAuthn: 27, home: '/' },
+      { role: 'SuperAdmin', helper: 21, webAuthn: 27, home: '/realunit' },
       { role: 'Compliance', helper: 22, webAuthn: 28, home: '/compliance' },
       { role: 'Support', helper: 23, webAuthn: 29, home: '/support/dashboard' },
-      { role: 'RealUnit', helper: 24, webAuthn: 30, home: '/' },
+      { role: 'RealUnit', helper: 24, webAuthn: 30, home: '/realunit' },
       { role: 'Marketing', helper: 25, webAuthn: 31, home: '/support/dashboard' },
     ];
 
@@ -1770,7 +1768,11 @@ test.describe('Staff hardware-key login', () => {
     await gotoWithSession(page, '/admin/hardware-keys', staff.jwt);
     // while the API requires the proof, the gate proves first (by itself); the page's role check follows the proof
 
-    await waitForPath(page, '/', 'only Admin may open the hardware-key administration');
+    if (ROOT_LOGIN_REDIRECT) {
+      await waitForPath(page, '/account', 'only Admin may open the hardware-key administration');
+    } else {
+      await waitForPath(page, '/', 'only Admin may open the hardware-key administration');
+    }
   });
 
   test.describe('admin page', () => {

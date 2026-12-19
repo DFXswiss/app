@@ -1,6 +1,7 @@
 // Unit tests for every exported guard in guard.hook.ts: allowed roles stay put, foreign roles
 // and logged-out sessions navigate to the redirect path. usePartnerOnboardingFeeGuard follows the
-// API's canManagePartnerOnboardingFee capability instead of a role. useDebugQueryGuard is pinned against the API's
+// API's canManagePartnerOnboardingFee capability instead of a role, also for the VipPartner role of the dashboard
+// (src/util/vip-partner-role.util.ts). useDebugQueryGuard is pinned against the API's
 // RoleGuard(UserRole.DEBUG) hierarchy (Debug, Support, Compliance, Admin, SuperAdmin). useSupportStaffGuard is pinned against
 // SUPPORT_DASHBOARD_ROLES by asserting MARKETING is rejected while ADMIN/COMPLIANCE/SUPPORT pass.
 
@@ -48,6 +49,19 @@ jest.mock('src/hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
 
+// The sign-in target of the app handling context and the page the guard runs on (usePartnerOnboardingFeeGuard).
+let mockRedirectPath: string | undefined;
+const mockSetRedirectPath = jest.fn();
+let mockLocation = { pathname: '/partner/onboarding-fee', search: '' };
+
+jest.mock('src/contexts/app-handling.context', () => ({
+  useAppHandlingContext: () => ({ redirectPath: mockRedirectPath, setRedirectPath: mockSetRedirectPath }),
+}));
+
+jest.mock('react-router-dom', () => ({
+  useLocation: () => mockLocation,
+}));
+
 import { act, renderHook } from '@testing-library/react';
 import { UserRole } from '@dfx.swiss/react';
 import { SessionUserProvider } from 'src/contexts/session-user.context';
@@ -59,8 +73,6 @@ import {
   useDebugQueryGuard,
   useKycLevelGuard,
   usePartnerOnboardingFeeGuard,
-  useRealunitGuard,
-  useRealunitQuotesGuard,
   useSupportDashboardGuard,
   useSupportStaffGuard,
   useUserGuard,
@@ -74,6 +86,9 @@ function resetDefaults(): void {
   mockAuthToken = undefined;
   mockUser = { kyc: { level: 50 } };
   mockNavigate.mockClear();
+  mockRedirectPath = undefined;
+  mockSetRedirectPath.mockClear();
+  mockLocation = { pathname: '/partner/onboarding-fee', search: '' };
   mockFetches.length = 0;
   mockGetUser.mockReset().mockImplementation(
     () =>
@@ -164,56 +179,6 @@ describe('guard.hook', () => {
     });
   });
 
-  // The RealUnit dashboard is for DFX internal staff only: RealUnit's own role is sent away like any foreign role.
-  describe('useRealunitGuard', () => {
-    it.each([[UserRole.ADMIN], [UserRole.COMPLIANCE]])('does not navigate for %s', (role) => {
-      mockSession = { role, address: '0x1' };
-      renderHook(() => useRealunitGuard());
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-
-    it.each([[UserRole.REALUNIT], [UserRole.SUPPORT], [UserRole.USER], [UserRole.MARKETING]])(
-      'navigates for %s',
-      (role) => {
-        mockSession = { role, address: '0x1' };
-        renderHook(() => useRealunitGuard('/home'));
-        expect(mockNavigate).toHaveBeenCalledWith('/home', { setRedirect: true });
-      },
-    );
-  });
-
-  describe('useRealunitQuotesGuard', () => {
-    it.each([[UserRole.ADMIN], [UserRole.COMPLIANCE], [UserRole.SUPPORT]])('does not navigate for %s', (role) => {
-      mockSession = { role, address: '0x1' };
-      renderHook(() => useRealunitQuotesGuard());
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-
-    it('navigates for REALUNIT', () => {
-      mockSession = { role: UserRole.REALUNIT, address: '0x1' };
-      renderHook(() => useRealunitQuotesGuard('/denied'));
-      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
-    });
-
-    it('navigates for MARKETING', () => {
-      mockSession = { role: UserRole.MARKETING, address: '0x1' };
-      renderHook(() => useRealunitQuotesGuard('/denied'));
-      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
-    });
-
-    it('navigates for USER', () => {
-      mockSession = { role: UserRole.USER, address: '0x1' };
-      renderHook(() => useRealunitQuotesGuard());
-      expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
-    });
-
-    it('navigates when not logged in', () => {
-      mockIsLoggedIn = false;
-      renderHook(() => useRealunitQuotesGuard());
-      expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
-    });
-  });
-
   describe('useComplianceGuard', () => {
     it('does not navigate for COMPLIANCE', () => {
       mockSession = { role: UserRole.COMPLIANCE, address: '0x1' };
@@ -279,7 +244,7 @@ describe('guard.hook', () => {
       expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
     });
 
-    it('navigates to the home page when not logged in', () => {
+    it('navigates to the root when not logged in', () => {
       mockIsLoggedIn = false;
       renderHook(() => useDebugQueryGuard());
       expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
@@ -329,7 +294,7 @@ describe('guard.hook', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
 
       await answer(1, withCapability(false));
-      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { replace: true });
     });
 
     it('does not redirect after a switch from a User to an Admin, also when the User answer comes late', async () => {
@@ -343,6 +308,46 @@ describe('guard.hook', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
 
       await answer(1, withCapability(true, false));
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    // VipPartner is the role of this dashboard, but the guard still follows the API alone: the role opens nothing the
+    // API does not grant, and the legacy Partner loses the page once the API stops granting it the capability.
+    it('keeps a VipPartner the API grants the capability, and sends one away the API refuses it', async () => {
+      mockSession = { role: 'VipPartner', address: '0xv' };
+      const view = renderPartnerGuard('/denied');
+      await answer(0, withCapability(true));
+      expect(mockNavigate).not.toHaveBeenCalled();
+      view.unmount();
+
+      renderPartnerGuard('/denied');
+      await answer(1, withCapability(false));
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { replace: true });
+    });
+
+    it('redirects after a switch from a VipPartner to a legacy Partner the API refuses the capability', async () => {
+      mockSession = { role: 'VipPartner', address: '0xv' };
+      const view = renderPartnerGuard('/denied');
+      await answer(0, withCapability(true));
+
+      mockSession = { role: UserRole.PARTNER, address: '0xp' };
+      view.rerender();
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      await answer(1, withCapability(false));
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { replace: true });
+    });
+
+    it('does not redirect after a switch from a legacy Partner to a VipPartner the API grants the capability', async () => {
+      mockSession = { role: UserRole.PARTNER, address: '0xp' };
+      const view = renderPartnerGuard('/denied');
+
+      mockSession = { role: 'VipPartner', address: '0xv' };
+      view.rerender();
+      // The refusal for the legacy Partner session comes late, for a session left behind: it must not send the
+      // VipPartner away.
+      await answer(0, withCapability(false));
+      await answer(1, withCapability(true));
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
@@ -360,20 +365,62 @@ describe('guard.hook', () => {
       mockSession = { role: UserRole.PARTNER, address: '0x1' };
       renderPartnerGuard('/denied');
       await answer(0, withCapability(false));
-      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { replace: true });
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
     });
 
     it('navigates when the API answer carries no capability', async () => {
       mockSession = { role: UserRole.PARTNER, address: '0x1' };
       renderPartnerGuard();
       await answer(0, { kyc: { level: 50 } });
-      expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
+      expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true });
     });
 
-    it('navigates when not logged in', () => {
-      mockIsLoggedIn = false;
+    // A denied account drops the sign-in target that brought it here, so no later sign-in leads back into a page
+    // that sends it away again (no loop), and the denial itself sets no new target.
+    it('drops the sign-in target of this page when the signed-in user is denied', async () => {
+      mockRedirectPath = '/partner/onboarding-fee';
+      renderPartnerGuard('/denied');
+      await answer(0, withCapability(false));
+      expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { replace: true });
+      expect(mockNavigate).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ setRedirect: true }));
+    });
+
+    it('consumes the sign-in target of this page when the signed-in user is allowed', async () => {
+      mockRedirectPath = '/partner/onboarding-fee';
       renderPartnerGuard();
-      expect(mockNavigate).toHaveBeenCalledWith('/', { setRedirect: true });
+      expect(mockSetRedirectPath).not.toHaveBeenCalled();
+      await answer(0, withCapability(true));
+      expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it("keeps another page's target (a KYC return) when the signed-in user is allowed", async () => {
+      mockRedirectPath = '/kyc?code=1';
+      renderPartnerGuard();
+      await answer(0, withCapability(true));
+      expect(mockSetRedirectPath).not.toHaveBeenCalled();
+    });
+
+    it('sends a signed-out visitor to /login, remembers this page and leaves the query behind', () => {
+      mockIsLoggedIn = false;
+      mockLocation = { pathname: '/partner/onboarding-fee', search: '?session=secret&mode=x' };
+      renderPartnerGuard();
+      expect(mockNavigate).toHaveBeenCalledWith(
+        { pathname: '/login' },
+        { setRedirect: true, replace: true, clearParams: ['session', 'mode'] },
+      );
+      expect(mockSetRedirectPath).not.toHaveBeenCalled();
+    });
+
+    it('sends a signed-out visitor to /login also when a denied path is given', () => {
+      mockIsLoggedIn = false;
+      renderPartnerGuard('/denied');
+      expect(mockNavigate).toHaveBeenCalledWith(
+        { pathname: '/login' },
+        { setRedirect: true, replace: true, clearParams: [] },
+      );
     });
 
     it('does not navigate while the user of the session is loading', () => {

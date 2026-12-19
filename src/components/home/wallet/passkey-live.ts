@@ -2,6 +2,7 @@ import { useWalletApi } from '@dfx.swiss/react';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { openWalletEventStream, WalletStreamRefused } from '../../../util/wallet-event-stream';
+import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
 // Live updates of the open passkey wallet (switch walletLiveUpdates, src/config/features/). wallet-api pushes an event
 // whenever the data of the session changes (GET /v1/wallet/events, its feature liveUpdates): a payment in the mempool,
@@ -17,7 +18,9 @@ import { openWalletEventStream, WalletStreamRefused } from '../../../util/wallet
 // sends a heartbeat every 15 s) count as a dead stream. Only while the stream is down does the wallet load every 60 s.
 // 401 (the session ended) and 403 (wallet-api has the feature off) end the stream for this session. Without wallet-api's
 // feature liveUpdates there is no stream and no poll. With the switch on, the wallet also loads when the window gets the
-// focus and when the tab becomes visible.
+// focus and when the tab becomes visible. While the browser is offline nothing of this runs (the offline view sends
+// nothing): the `offline` event closes the stream and stops the poll, no retry or load starts, and the `online` event
+// opens the stream again with its first delay and loads once.
 
 export const LIVE_DEBOUNCE_MS = 250;
 export const LIVE_HEARTBEAT_TIMEOUT_MS = 45_000;
@@ -52,10 +55,9 @@ export function useLiveVersion(): number {
   return useSyncExternalStore(subscribeLiveVersion, getLiveVersion, getLiveVersion);
 }
 
-/** Whether wallet-api offers the event stream (`features.liveUpdates` of GET /v1/wallet/config). */
-// The installed WalletConfig of @dfx.swiss/core does not name `features` yet; the answer carries it.
+/** Whether wallet-api offers the event stream (its feature `liveUpdates`, passkey-wallet-features.ts). */
 export function liveUpdatesOffered(config: object): boolean {
-  return (config as { features?: { liveUpdates?: unknown } }).features?.liveUpdates === true;
+  return isWalletFeatureEnabled(config, 'liveUpdates');
 }
 
 type Timer = ReturnType<typeof setTimeout>;
@@ -76,12 +78,15 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
   let pollTimer: ReturnType<typeof setInterval> | undefined;
 
   const visible = () => document.visibilityState !== 'hidden';
+  // While the browser is offline the open wallet sends nothing (its offline view, CONTRIBUTING.md `walletOfflineView`):
+  // no stream, no retry, no poll and no load; the `online` event starts them again.
+  const online = () => navigator.onLine !== false;
 
   function refresh(): void {
-    if (stopped || refreshTimer !== undefined) return;
+    if (stopped || refreshTimer !== undefined || !online()) return;
     refreshTimer = setTimeout(() => {
       refreshTimer = undefined;
-      publishLiveVersion();
+      if (online()) publishLiveVersion();
     }, LIVE_DEBOUNCE_MS);
   }
 
@@ -133,12 +138,14 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
       return;
     }
     if (openedAt !== undefined && Date.now() - openedAt > LIVE_STABLE_MS) failures = 0;
+    // A stream the lost network broke: the `online` event opens it again.
+    if (!online()) return;
     startPoll();
     scheduleRetry();
   }
 
   function connect(): void {
-    if (streamOff || connection !== undefined || retryTimer !== undefined || !visible()) return;
+    if (streamOff || connection !== undefined || retryTimer !== undefined || !visible() || !online()) return;
     const current = new AbortController();
     connection = current;
     let openedAt: number | undefined;
@@ -169,14 +176,32 @@ export function startLiveUpdates(token: string, stream: boolean): () => void {
     }
   }
 
+  function onOffline(): void {
+    disconnect();
+    stopPoll();
+    clearTimeout(refreshTimer);
+    refreshTimer = undefined;
+  }
+
+  // Back online the stream starts over (its first delay again) and the screens load once, as when the tab shows again.
+  function onOnline(): void {
+    failures = 0;
+    connect();
+    refresh();
+  }
+
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('focus', refresh);
+  window.addEventListener('offline', onOffline);
+  window.addEventListener('online', onOnline);
   connect();
 
   return () => {
     stopped = true;
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('focus', refresh);
+    window.removeEventListener('offline', onOffline);
+    window.removeEventListener('online', onOnline);
     disconnect();
     stopPoll();
     clearTimeout(refreshTimer);

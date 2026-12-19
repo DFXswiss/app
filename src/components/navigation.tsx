@@ -21,8 +21,6 @@ import {
 } from 'react';
 import { useLocation } from 'react-router-dom';
 import { REACT_APP_BUILD_ID } from 'src/version';
-import { FeatureFlags } from '../config/feature-flags';
-import { REALUNIT_DASHBOARD_ROLES } from '../config/realunit-dashboard-roles';
 import { Urls } from '../config/urls';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { useLayoutContext } from '../contexts/layout.context';
@@ -34,6 +32,7 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { useTradeNavigation } from '../hooks/trade-navigation.hook';
 import { readHardwareKeySession } from '../util/hardware-key-session';
 import { onboardingFeeCapabilities } from '../util/onboarding-fee-capability.util';
+import { isRealunitAreaVisible, realunitCapabilities } from '../util/realunit-capability.util';
 import dfxLogo from '../static/assets/logo-dark.svg';
 import { isWebComponent } from '../util/web-component-mode';
 import { NavigationLink } from './navigation-link';
@@ -212,7 +211,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
   const { session, getAuthToken } = useAuthContext();
   const { rootRef } = useLayoutContext();
   const { isEnabled } = useFeatureFlags();
-  const { isEmbedded } = useAppHandlingContext();
+  const { isEmbedded, canClose } = useAppHandlingContext();
   const menuRef = useRef<HTMLDivElement>(null);
   const webComponent = isWebComponent();
 
@@ -266,8 +265,9 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                 onClose={() => setIsNavigationOpen(false)}
               />
               {/* Same gate as the home Wallet tile (feature-tree.ts): with the switch walletEntryPoints, otherwise
-                  with ?feature=Passkey, never embedded */}
-              {isEnabled(PASSKEY_FLAG) && !isEmbedded && (
+                  with ?feature=Passkey, never embedded and never with an integrator's return (redirect-uri), since the
+                  wallet never returns there */}
+              {isEnabled(PASSKEY_FLAG) && !isEmbedded && !canClose && (
                 <NavigationLink
                   icon={IconVariant.WALLET}
                   label={translate('screens/home', 'Wallet')}
@@ -333,7 +333,8 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {session?.role && REALUNIT_DASHBOARD_ROLES.includes(session.role) && (
+              {/* the API's capability: also shown while only the staff KYC clearance is missing, the page leads there */}
+              {isRealunitAreaVisible(realunitCapabilities(user).dashboard) && (
                 <NavigationLink
                   icon={IconVariant.WALLET}
                   label={translate('screens/realunit', 'RealUnit')}
@@ -360,8 +361,9 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {/* Switch staffHardwareKey: without it there are no entries, as there are no routes. */}
-              {FeatureFlags.staffHardwareKey && session?.role === UserRole.ADMIN && (
+              {/* The hardware-key routes of the API work whatever its switch hardwareKeyLogin says; it only decides
+                  whether the proof is required, and only then does the API mint a pending session. */}
+              {session?.role === UserRole.ADMIN && (
                 <NavigationLink
                   icon={IconVariant.SETTINGS}
                   label={translate('screens/hardware-key', 'Hardware keys')}
@@ -370,7 +372,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {FeatureFlags.staffHardwareKey && readHardwareKeySession(session && getAuthToken())?.pending && (
+              {readHardwareKeySession(session && getAuthToken())?.pending && (
                 <NavigationLink
                   icon={IconVariant.ACCOUNT}
                   label={translate('screens/hardware-key', 'Staff sign-in')}
@@ -380,7 +382,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                 />
               )}
               {/* a further YubiKey, also for a staff session that lost its key and still waits for the proof */}
-              {FeatureFlags.staffHardwareKey && isStaffSession(session && getAuthToken()) && (
+              {isStaffSession(session && getAuthToken()) && (
                 <NavigationLink
                   icon={IconVariant.SETTINGS}
                   label={translate('screens/hardware-key', 'Add a further YubiKey')}

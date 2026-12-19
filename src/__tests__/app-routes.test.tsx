@@ -8,7 +8,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { PropsWithChildren, type JSX } from 'react';
 import { createMemoryRouter, LoaderFunctionArgs, RouteObject, RouterProvider } from 'react-router-dom';
-import { WALLET_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
+import { WALLET_ROUTES, WALLET_SCREEN_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
 import { isOwnPage, useBackNavigation, useTrackAppHistory } from '../hooks/back-navigation.hook';
 
 type AppModule = typeof import('../App');
@@ -67,6 +67,7 @@ jest.mock('../components/hardware-key/hardware-key-gate', () => ({
 jest.mock('../components/realunit/workspace', () => ({
   RealunitWorkspace: ({ children }: PropsWithChildren) => children,
 }));
+jest.mock('../components/root-route', () => ({ __esModule: true, default: () => <div>root route</div> }));
 jest.mock('../screens/home.screen', () => ({ __esModule: true, default: () => null }));
 jest.mock('../screens/error.screen', () => ({ __esModule: true, default: () => null }));
 jest.mock('../screens/compliance-user.screen', () => ({ __esModule: true, default: () => null }));
@@ -123,6 +124,15 @@ async function load(path: string, url: string): Promise<Response> {
 }
 
 describe('App routes', () => {
+  it('renders the root route at the index', () => {
+    const root = (Routes as RouteObject[])[0].children?.find((route) => route.index);
+
+    expect(root).toBeDefined();
+    const { unmount } = render(<>{root?.element}</>);
+    expect(screen.getByText('root route')).toBeInTheDocument();
+    unmount();
+  });
+
   it('loads the intended export for every lazily loaded screen', async () => {
     expect(lazyScreenLoads.length).toBeGreaterThan(0);
     expect(lazyScreenImports).toHaveLength(lazyScreenLoads.length);
@@ -163,6 +173,11 @@ describe('App routes', () => {
     expect(response.headers.get('Location')).toBe('/account?code=xyz');
   });
 
+  // No app switch gates the fiat balance orders: the DFX API refuses its routes while its own switch is off.
+  it('opens the fiat balance orders without a loader of the app', () => {
+    expect(findRoute(Routes as RouteObject[], 'wallet/fiat-balance').loader).toBeUndefined();
+  });
+
   it('opens a passkey transaction page on the same home screen as /wallet', () => {
     const wallet = findRoute(Routes as RouteObject[], 'wallet');
     const transaction = findRoute(Routes as RouteObject[], 'wallet/tx/:txid');
@@ -177,8 +192,11 @@ describe('App routes', () => {
     );
     const wallet = findRoute(Routes as RouteObject[], 'wallet');
 
-    expect([...declared].sort()).toEqual(WALLET_ROUTES.map((route) => route.slice(1)).sort());
-    for (const path of declared) {
+    // The wallet pages with a screen of their own (WALLET_SCREEN_ROUTES) are wallet routes too, but not desk pages.
+    expect([...declared].sort()).toEqual(
+      [...WALLET_ROUTES, ...WALLET_SCREEN_ROUTES].map((route) => route.slice(1)).sort(),
+    );
+    for (const path of WALLET_ROUTES.map((route) => route.slice(1))) {
       expect((findRoute(Routes as RouteObject[], path).element as JSX.Element).type).toBe(
         (wallet.element as JSX.Element).type,
       );
@@ -235,6 +253,51 @@ describe('App routes', () => {
       } finally {
         FeatureFlags.serviceNotice = serviceNotice;
       }
+    });
+  });
+
+  // Waystone is a network of the main wallet (/wallet), no page of its own: the old route /wallet/waystone is gone and
+  // answers like any unknown path.
+  it('declares no route /wallet/waystone and loads no Waystone screen', () => {
+    expect(searchRoute(Routes as RouteObject[], 'wallet/waystone')).toBeUndefined();
+    expect(lazyScreenLoads.map(({ path }) => path)).not.toContain('screens/waystone-experiment.screen');
+  });
+
+  // /wallet/new (switch walletNewEntry): the direct entry for a new wallet, on the same home screen as /wallet.
+  describe('new-wallet entry route (switch walletNewEntry)', () => {
+    const original = FeatureFlags.walletNewEntry;
+
+    afterEach(() => {
+      FeatureFlags.walletNewEntry = original;
+    });
+
+    function loadNewEntry(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/new').loader as () => unknown;
+      return loader();
+    }
+
+    it('opens on the same home screen as /wallet while the switch is on', () => {
+      FeatureFlags.walletNewEntry = true;
+      const entry = findRoute(Routes as RouteObject[], 'wallet/new');
+      const wallet = findRoute(Routes as RouteObject[], 'wallet');
+
+      expect(loadNewEntry()).toBeNull();
+      expect((entry.element as JSX.Element).type).toBe((wallet.element as JSX.Element).type);
+      // /wallet itself stays without a loader of the app: it opens whatever the switch says
+      expect(wallet.loader).toBeUndefined();
+    });
+
+    it('answers 404 like an unknown path while the switch is off', () => {
+      FeatureFlags.walletNewEntry = false;
+
+      let thrown: unknown;
+      try {
+        loadNewEntry();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
     });
   });
 
@@ -360,18 +423,9 @@ describe('App routes', () => {
     });
   });
 
-  describe('switch staffHardwareKey', () => {
-    const original = FeatureFlags.staffHardwareKey;
-
-    afterEach(() => {
-      FeatureFlags.staffHardwareKey = original;
-    });
-
-    function loadRoute(path: string): unknown {
-      const loader = findRoute(Routes as RouteObject[], path).loader as (args: LoaderFunctionArgs) => unknown;
-      return loader({ request: new Request(`https://app.example/${path}`), params: {} });
-    }
-
+  // The staff sign-in has no switch of this app: the API's switch hardwareKeyLogin only decides whether the proof is
+  // required, and the API serves the hardware-key routes in both positions.
+  describe('staff sign-in routes', () => {
     const paths = ['hardware-key', 'hardware-key/add', 'admin/hardware-keys'];
 
     // the page for a further YubiKey works with the pending session, so no gate may ask it for a proof first
@@ -383,23 +437,8 @@ describe('App routes', () => {
       expect(lazyScreenLoads.map(({ path }) => path)).toContain('screens/hardware-key-add.screen');
     });
 
-    it.each(paths)('opens /%s while the switch is on', (path) => {
-      FeatureFlags.staffHardwareKey = true;
-
-      expect(loadRoute(path)).toBeNull();
-    });
-
-    it.each(paths)('answers /%s like an unknown path while the switch is off', (path) => {
-      FeatureFlags.staffHardwareKey = false;
-
-      let thrown: unknown;
-      try {
-        loadRoute(path);
-      } catch (error) {
-        thrown = error;
-      }
-      expect(thrown).toBeInstanceOf(Response);
-      expect((thrown as Response).status).toBe(404);
+    it.each(paths)('serves /%s without a switch loader of the app', (path) => {
+      expect(findRoute(Routes as RouteObject[], path).loader).toBeUndefined();
     });
   });
 

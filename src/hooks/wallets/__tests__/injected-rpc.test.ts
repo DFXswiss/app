@@ -19,6 +19,7 @@ import {
   InjectedProvider,
   personalSign,
   RECEIPT_POLL_LIMIT,
+  reconfirmAccounts,
   requestAccounts,
   sendTransaction,
   submitTransaction,
@@ -97,6 +98,53 @@ describe('accounts and chain', () => {
 
     await expect(requestAccounts(wallet)).resolves.toEqual([ADDRESS]);
     expect(wallet.request).toHaveBeenCalledWith({ method: 'eth_requestAccounts', params: [] });
+  });
+
+  it('reconfirms the account with wallet_requestPermissions, then reads the accounts the wallet shares', async () => {
+    const wallet = answering({
+      wallet_requestPermissions: [{ parentCapability: 'eth_accounts' }],
+      eth_requestAccounts: [LOWER],
+    });
+
+    await expect(reconfirmAccounts(wallet)).resolves.toEqual([ADDRESS]);
+    expect(wallet.request.mock.calls.map(([args]) => args)).toEqual([
+      { method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] },
+      { method: 'eth_requestAccounts', params: [] },
+    ]);
+  });
+
+  it.each([-32601, 4200])(
+    'reconfirms through eth_requestAccounts alone with a wallet without wallet_requestPermissions (%s)',
+    async (code) => {
+      const wallet = provider((method) =>
+        method === 'wallet_requestPermissions'
+          ? Promise.reject({ code, message: 'The method does not exist' })
+          : Promise.resolve([LOWER]),
+      );
+
+      await expect(reconfirmAccounts(wallet)).resolves.toEqual([ADDRESS]);
+      expect(wallet.request).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('passes on a rejection of the reconfirmation with its code and asks nothing more', async () => {
+    const wallet = provider(() => Promise.reject({ code: 4001, message: 'User rejected the request.' }));
+
+    const error = await reconfirmAccounts(wallet).catch((e) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toMatchObject({ code: 4001, message: 'User rejected the request.' });
+    expect(wallet.request).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes on any other failure of the reconfirmation and asks nothing more', async () => {
+    const failure = new Error('Already processing wallet_requestPermissions. Please wait.');
+    const wallet = provider(() => Promise.reject(failure));
+
+    await expect(reconfirmAccounts(wallet)).rejects.toThrow('Already processing wallet_requestPermissions');
+    await expect(reconfirmAccounts(provider(() => Promise.reject(undefined)))).rejects.toThrow(
+      'Promise was rejected with a falsy value',
+    );
+    expect(wallet.request).toHaveBeenCalledTimes(1);
   });
 
   it('passes on an empty answer', async () => {

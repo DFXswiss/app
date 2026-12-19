@@ -4,20 +4,30 @@ const mockPrepare = jest.fn();
 const mockSend = jest.fn();
 const mockSubmit = jest.fn();
 const mockRelease = jest.fn();
+const mockFees = jest.fn();
+const mockOutcome = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   useWalletApi: () => ({ getConfig: mockGetConfig }),
 }));
 // The wallet client of the page. cancelPayment behaves as @dfx.swiss/wallet's BitcoinSend.cancelPayment: prepare
-// (wallet-api, checked on the device), confirm, then sign and submit; a declined or throwing confirm releases the
-// prepared cancellation and throws `send-cancelled`, a failed submit throws a BitcoinSubmitError-like error.
+// (wallet-api, checked on the device), confirm, then sign and submit; a declined confirm releases the prepared
+// cancellation and throws `send-cancelled`, a throwing confirm releases it and throws that error, a failed submit
+// throws a BitcoinSubmitError-like error.
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({
     bitcoinSend: () => ({
       receiveAccount: mockReceiveAccount,
+      fees: mockFees,
       cancelPayment: async (txid: string, confirm: (prepared: unknown) => Promise<boolean>) => {
         const prepared = (await mockPrepare(txid)) as { prepare: { prepareId: string } };
-        const confirmed = await confirm(prepared);
+        let confirmed: boolean;
+        try {
+          confirmed = await confirm(prepared);
+        } catch (error) {
+          await mockRelease(prepared.prepare.prepareId);
+          throw error;
+        }
         if (!confirmed) {
           await mockRelease(prepared.prepare.prepareId);
           throw Object.assign(new Error('declined'), { code: 'send-cancelled' });
@@ -25,6 +35,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
         return mockSend(prepared);
       },
       submit: mockSubmit,
+      outcome: mockOutcome,
       cancel: mockRelease,
     }),
   }),
@@ -38,7 +49,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import { ApiException } from '@dfx.swiss/core';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import {
   CANCEL_CONFIRM,
   CANCEL_EXPIRED,
@@ -57,12 +68,15 @@ import {
 import {
   PASSKEY_ERROR_CANCEL_CONFIRMED,
   PASSKEY_ERROR_CANCEL_MISMATCH,
+  PASSKEY_ERROR_CONFIRMATION_CANCELLED,
+  PASSKEY_ERROR_CONFIRMATION_FAILED,
   PASSKEY_ERROR_FALLBACK,
   PASSKEY_ERROR_NOT_SENT,
   WALLET_API_ERROR_TEXTS,
   WALLET_PACKAGE_ERROR_TEXTS,
 } from '../components/home/wallet/passkey-error-text';
 import { CANCEL_PAYMENT } from '../components/home/wallet/passkey-outgoing';
+import { FEE_RATE_TOO_HIGH } from '../components/home/wallet/passkey-send-review';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeyTxDetail, {
   CANCELLATION_TEXTS,
@@ -119,11 +133,33 @@ function account(row = payment()) {
   };
 }
 
-const PREPARED = {
-  blockchain: 'BitcoinRegtest',
-  prepare: { prepareId: 'cancel-prep', refund: 99_608, fee: 392, originalFee: 282 },
-  summary: {},
-};
+// The replacement as the SDK decodes it: one own input, one P2WPKH output back to the wallet (110 vB), fee 392 sats.
+// At the fast rate of 3 sat/vB the device allows at most 3 × (110 + 43) + 110 = 569 sats (checkCancelFee); the
+// payment's reported fee of 282 sats allows less: max(282 + 11, ⌊282 × 110 ÷ 109⌋ + 1) + 110 = 403.
+const REFUND_ADDRESS = `bcrt1q${'r'.repeat(38)}`;
+const INPUT = { txid: 'c'.repeat(64), vout: 1 };
+// `replaced` is the payment the SDK proved from the signed payment wallet-api sends (DFXswiss/wallet-api#173): its fee
+// and the lower bound of its vsize; without it the cancellation is in the interim mode.
+function prepared(fee: number, change: Record<string, unknown> = {}, replaced?: { fee: bigint; vsize: number }) {
+  return {
+    blockchain: 'BitcoinRegtest',
+    prepare: { prepareId: 'cancel-prep', replacesTxid: TXID, refund: 100_000 - fee, fee, originalFee: 282, ...change },
+    summary: {
+      inputs: [{ ...INPUT, amount: BigInt(100_000) }],
+      outputs: [{ address: REFUND_ADDRESS }],
+      fee: BigInt(fee),
+    },
+    ...(replaced ? { replaced } : {}),
+  };
+}
+
+// The payment of 40 000 sats and its change, paid from INPUT with `fee` sats of fee, as the SDK proved it: one input,
+// two P2WPKH outputs, 140 vB with 68-byte signatures.
+function provenPayment(fee: number) {
+  return { fee: BigInt(fee), vsize: 140 };
+}
+const PREPARED = prepared(392);
+const FEES = { rates: { fast: 3, normal: 2, slow: 1 } };
 const SIGNED = { txid: 'b'.repeat(64), hex: '00' };
 const PENDING = payment({
   cancellable: false,
@@ -161,6 +197,7 @@ beforeEach(() => {
   mockSend.mockResolvedValue({ txid: SIGNED.txid, prepareId: 'cancel-prep', alreadySubmitted: false });
   mockSubmit.mockResolvedValue({ txid: SIGNED.txid, prepareId: 'cancel-prep', alreadySubmitted: true });
   mockRelease.mockResolvedValue(undefined);
+  mockFees.mockResolvedValue(FEES);
 });
 
 afterAll(() => {
@@ -180,7 +217,9 @@ describe('Cancel payment on the transaction page', () => {
     const value = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling;
     expect(value(CANCEL_REFUND_LABEL)).toHaveTextContent('0.00099608 BTC');
     expect(value(CANCEL_NEW_FEE_LABEL)).toHaveTextContent('0.00000392 BTC');
-    expect(value(CANCEL_PAID_FEE_LABEL)).toHaveTextContent('0.00000282 BTC');
+    // Without the signed payment the fee of the cancelled payment is wallet-api's figure only: not shown.
+    expect(within(screen.getByTestId('passkey-cancel-payment')).getAllByRole('definition')).toHaveLength(2);
+    expect(screen.queryByText(CANCEL_PAID_FEE_LABEL)).not.toBeInTheDocument();
 
     // wallet-api reports the replacement as pending after the submit; the page reloads its answer.
     mockReceiveAccount.mockResolvedValue(account(PENDING));
@@ -324,10 +363,80 @@ describe('Cancel payment on the transaction page', () => {
     expect(screen.queryByTestId('passkey-cancel-payment')).not.toBeInTheDocument();
     await settle();
 
-    // The SDK refuses a replacement that does not pay back to this wallet (and releases it itself).
+    // The SDK refuses a replacement that does not pay back to this wallet, or whose signed payment does not prove the
+    // payment it replaces (and releases it itself).
     mockPrepare.mockRejectedValueOnce(Object.assign(new Error('mismatch'), { code: 'cancel-mismatch' }));
     await openReview();
     expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_CANCEL_MISMATCH);
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  // SEC-276: the device bounds the replacement's fee by the higher of the fast limit and the replacement limit of the
+  // payment it replaces (checkCancelFee).
+  it('refuses a replacement fee above the device’s limit before it is shown, and releases it', async () => {
+    mockPrepare.mockResolvedValueOnce(prepared(570));
+    await renderPage();
+    await openReview();
+    expect(mockFees).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent(FEE_RATE_TOO_HIGH);
+    expect(screen.queryByText(CANCEL_NEW_FEE_LABEL)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: CANCEL_CONFIRM })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
+    expect(mockRelease).toHaveBeenCalledWith('cancel-prep');
+    expect(mockSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await settle();
+
+    // The highest fee inside the limit is shown and can be confirmed.
+    mockPrepare.mockResolvedValueOnce(prepared(569));
+    await openReview();
+    expect(screen.getByText(CANCEL_NEW_FEE_LABEL, { selector: 'dt' }).nextElementSibling).toHaveTextContent(
+      '0.00000569 BTC',
+    );
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    await settle();
+    expect(mockSend).toHaveBeenCalledWith(prepared(569));
+  });
+
+  it('cancels a payment sent far above Fast and shows the fee it paid, proven from the signed payment', async () => {
+    // Sent at 50 sat/vB (7050 sats over 141 vB) while Fast is 3: wallet-api asks 7050 + 11 = 7061 for the replacement.
+    const sent = [{ originalFee: 7050 }, provenPayment(7050)] as const;
+    mockPrepare.mockResolvedValueOnce(prepared(7061, ...sent));
+    await renderPage();
+    await openReview();
+    const value = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling;
+    expect(value(CANCEL_NEW_FEE_LABEL)).toHaveTextContent('0.00007061 BTC');
+    expect(value(CANCEL_PAID_FEE_LABEL)).toHaveTextContent('0.0000705 BTC');
+    expect(within(screen.getByTestId('passkey-cancel-payment')).getAllByRole('definition')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    // The row stays while the cancellation is sent.
+    expect(value(CANCEL_PAID_FEE_LABEL)).toHaveTextContent('0.0000705 BTC');
+    await settle();
+    expect(mockSend).toHaveBeenCalledWith(prepared(7061, ...sent));
+    expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
+  });
+
+  it('refuses an unproven cancellation whose reported fee of the payment is no fee, and releases it', async () => {
+    // No signed payment, and wallet-api reports a fee of the payment that is no whole number of sats.
+    mockPrepare.mockResolvedValueOnce(prepared(392, { originalFee: 282.5 }));
+    await renderPage();
+    await openReview();
+    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_CANCEL_MISMATCH);
+    expect(screen.queryByText(CANCEL_NEW_FEE_LABEL)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: CANCEL_CONFIRM })).not.toBeInTheDocument();
+    expect(mockRelease).toHaveBeenCalledWith('cancel-prep');
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('refuses the replacement when the fee rates cannot be read, and releases it', async () => {
+    mockFees.mockRejectedValueOnce(
+      new ApiException(503, 'FeeEstimatesUnavailable', 'FeeEstimatesUnavailable', undefined, true, undefined, 'x'),
+    );
+    await renderPage();
+    await openReview();
+    expect(screen.getByRole('alert')).toHaveTextContent(WALLET_API_ERROR_TEXTS.FeeEstimatesUnavailable as string);
+    expect(screen.queryByRole('button', { name: CANCEL_CONFIRM })).not.toBeInTheDocument();
+    expect(mockRelease).toHaveBeenCalledWith('cancel-prep');
     expect(mockSend).not.toHaveBeenCalled();
   });
 
@@ -352,6 +461,88 @@ describe('Cancel payment on the transaction page', () => {
     expect(mockPrepare).toHaveBeenCalledTimes(1);
     expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
   });
+
+  it('submits a kept cancellation again with the passkey confirmation it was signed after (no second ceremony)', async () => {
+    const confirmation = { challengeId: 'c', response: { id: 'AQID' } };
+    mockSend.mockRejectedValueOnce(Object.assign(submitError('submit-unknown'), { confirmation }));
+    await renderPage();
+    await openReview();
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_RETRY }));
+    await settle();
+    expect(mockSubmit).toHaveBeenLastCalledWith(PREPARED, SIGNED, { outcomeUnknown: true, confirmation });
+    expect(mockPrepare).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks wallet-api for the outcome instead of a second submit after a refused confirmation that followed a lost answer', async () => {
+    const refused = {
+      code: 'TransactionConfirmationInvalid',
+      userMessage: 'Not valid. Nothing was sent.',
+      retryable: false,
+    };
+    mockSend.mockRejectedValueOnce(submitError('submit-unknown', refused));
+    mockOutcome.mockResolvedValueOnce({ txid: 'replacement', prepareId: 'p', status: 'queued' });
+    await renderPage();
+    await openReview();
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent(CANCEL_MAY_BE_SENT);
+    // wallet-api's sentence says nothing was sent, which does not hold after a lost answer.
+    expect(screen.queryByText(/Nothing was sent/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_RETRY }));
+    await settle();
+    // The lost attempt was queued: the cancellation was sent, and nothing was submitted a second time.
+    expect(mockOutcome).toHaveBeenCalledWith(PREPARED.prepare.prepareId);
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
+  });
+
+  // wallet-api#176 outcome(): each answer that nothing was ever queued ends the cancellation, without Try again.
+  it.each<[number, string, string]>([
+    [409, 'PaymentNotSubmitted', CANCEL_NOT_SENT],
+    [410, 'PrepareExpired', CANCEL_EXPIRED],
+    [404, 'PrepareNotFound', CANCEL_EXPIRED],
+  ])(
+    'ends the cancellation when the outcome after a refused confirmation answers %s %s',
+    async (statusCode, code, text) => {
+      const refused = { code: 'TransactionConfirmationInvalid', userMessage: 'Not valid.', retryable: false };
+      mockSend.mockRejectedValueOnce(submitError('submit-unknown', refused));
+      mockOutcome.mockRejectedValueOnce(
+        Object.assign(new Error(code), {
+          statusCode,
+          code,
+          userMessage: 'Nothing left your wallet.',
+          retryable: false,
+        }),
+      );
+      await renderPage();
+      await openReview();
+      fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: CANCEL_RETRY }));
+      await settle();
+      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(screen.getByRole('alert')).toHaveTextContent(text);
+      expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([PASSKEY_ERROR_CONFIRMATION_CANCELLED, PASSKEY_ERROR_CONFIRMATION_FAILED])(
+    'shows "%s" when the passkey gate stops the cancellation, and offers no Try again',
+    async (text) => {
+      // The gate of BitcoinSend (wallet-api transactionPasskeyConfirmation) failed after the review: nothing was signed and the
+      // SDK released the prepared cancellation.
+      mockSend.mockRejectedValueOnce(new Error(text));
+      await renderPage();
+      await openReview();
+      fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+      await settle();
+      expect(screen.getByRole('alert')).toHaveTextContent(text);
+      expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
+      expect(mockSubmit).not.toHaveBeenCalled();
+    },
+  );
 
   it.each<[string, Record<string, unknown>, string]>([
     ['PrepareExpired', { statusCode: 410, code: 'PrepareExpired', retryable: false }, CANCEL_EXPIRED],
@@ -895,11 +1086,17 @@ describe('the texts of Cancel payment', () => {
       CANCEL_REFUND_LABEL,
       CANCEL_NEW_FEE_LABEL,
       CANCEL_PAID_FEE_LABEL,
+      FEE_RATE_TOO_HIGH,
       'Cancelled',
       'Cancelling…',
       ...Object.values(CANCELLATION_TEXTS),
       ...CODES.map((code) => WALLET_API_ERROR_TEXTS[code] as string),
       PASSKEY_ERROR_CANCEL_MISMATCH,
+      // The passkey gate of a transaction (wallet-api transactionPasskeyConfirmation) and wallet-api's refusals of a submit
+      // without a valid confirmation.
+      PASSKEY_ERROR_CONFIRMATION_CANCELLED,
+      PASSKEY_ERROR_CONFIRMATION_FAILED,
+      WALLET_API_ERROR_TEXTS.TransactionConfirmationRequired as string,
     ];
     for (const translation of [de, fr, italian]) {
       const home = translation['screens/home'] as Record<string, string>;

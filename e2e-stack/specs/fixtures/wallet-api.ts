@@ -65,6 +65,25 @@ export async function walletApiGet(
   return { status: response.status, body };
 }
 
+/** A POST of a JSON body to wallet-api itself, past front-api, without a session; `path` starts with `/v1/wallet/`. */
+export async function walletApiPost(
+  path: string,
+  body: unknown,
+  env: WalletApiEnv = 'loc',
+): Promise<{ status: number; body: unknown }> {
+  const response = await fetch(`${SERVICES[env].api}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  try {
+    return { status: response.status, body: JSON.parse(text) };
+  } catch {
+    return { status: response.status, body: text };
+  }
+}
+
 /** Runs one query against wallet-api's database as its schema owner. */
 export async function walletDb<T = Record<string, unknown>>(
   sql: string,
@@ -216,6 +235,219 @@ export async function whileWalletApiUnreachable<T>(run: () => Promise<T>, env: W
   } finally {
     await setWalletApiReachable(true, env);
   }
+}
+
+/** The submit of a signed payment: `<api>/v1/wallet/bitcoin/<blockchain>/submit`. */
+export const isSubmit = (url: URL): boolean => /\/v1\/wallet\/bitcoin\/[^/]+\/submit$/.test(url.pathname);
+
+/**
+ * Runs `run` and cuts wallet-api off the moment the page submits a signed payment: everything before it (the prepare,
+ * the passkey confirmation of the payment while wallet-api has transactionPasskeyConfirmation on) reaches wallet-api, the submit and its
+ * retries meet front-api's 503, so nobody can tell whether it was sent. Switches wallet-api back on at the end.
+ */
+export async function whileSubmitUnreachable<T>(
+  page: import('@playwright/test').Page,
+  run: () => Promise<T>,
+  env: WalletApiEnv = 'loc',
+): Promise<T> {
+  let cut = false;
+  const handler = async (route: import('@playwright/test').Route) => {
+    if (!cut && route.request().method() === 'POST') {
+      cut = true;
+      await setWalletApiReachable(false, env);
+    }
+    await route.continue();
+  };
+  await page.route(isSubmit, handler);
+  try {
+    const result = await run();
+    if (!cut) throw new Error('the page submitted no signed payment');
+    return result;
+  } finally {
+    await setWalletApiReachable(true, env);
+    await page.unroute(isSubmit, handler);
+  }
+}
+
+/**
+ * Whether the harness's wallet-api of `env` has the feature `name` on, as the app reads it: `features` of
+ * GET /v1/wallet/config, an absent switch is off. A feature that spans wallet-api and the app has its switch only in
+ * wallet-api (CONTRIBUTING.md, "A feature switch exists only once"), so a case reads it here, never from test.json.
+ */
+export async function walletApiFeature(name: string, env: WalletApiEnv = 'loc'): Promise<boolean> {
+  const answer = await walletApiGet('/v1/wallet/config', env);
+  if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${answer.status}`);
+  return (answer.body as { features?: Record<string, unknown> } | null)?.features?.[name] === true;
+}
+
+/** Counts the passkey confirmations of a payment the page begins from now on (`prepare/:prepareId/confirm/begin`). */
+export function countPaymentConfirmations(page: import('@playwright/test').Page): () => number {
+  let begins = 0;
+  page.on('request', (request) => {
+    if (/\/prepare\/[^/]+\/confirm\/begin$/.test(new URL(request.url()).pathname)) begins += 1;
+  });
+  return () => begins;
+}
+
+/**
+ * Runs `run` while the link between front-api-dev and wallet-api in DEV passes every request to the second wallet-api
+ * process in DEV, the one without the DFX link key (wallet-api-dev-unlinked, compose.yml), on the same database and
+ * session secret; always switches back to wallet-api-dev.
+ */
+export async function whileWalletApiDevUnlinked<T>(run: () => Promise<T>): Promise<T> {
+  await control(`${SERVICES.dev.linkControl}/wallet-api`, { upstream: 'alternate' });
+  try {
+    return await run();
+  } finally {
+    await control(`${SERVICES.dev.linkControl}/wallet-api`, { upstream: 'primary' });
+  }
+}
+
+/**
+ * Runs `run` while the link between front-api-dev and wallet-api in DEV passes every request to the wallet-api process
+ * in DEV in the shared Waystone mode (wallet-api-dev-waystone, compose.yml), the same image on the same database and
+ * session secret; always switches back to wallet-api-dev.
+ */
+export async function whileWalletApiDevWaystone<T>(run: () => Promise<T>): Promise<T> {
+  await control(`${SERVICES.dev.linkControl}/wallet-api`, { upstream: 'waystone' });
+  try {
+    return await run();
+  } finally {
+    await control(`${SERVICES.dev.linkControl}/wallet-api`, { upstream: 'primary' });
+  }
+}
+
+/** The block height the starting condition of the Waystone network names (any height; nothing reads blocks here). */
+const WAYSTONE_NETWORK_HEIGHT = 200;
+
+type WaystoneNodeStateRow = { status: string; height: number | null; reason: string | null; checked_at: Date };
+
+/** How often withWaystoneNetworkUp writes the row again: well within wallet-api's 60 s (NODE_STATE_MAX_AGE_SECONDS). */
+const WAYSTONE_NETWORK_REFRESH_MS = 15_000;
+
+/**
+ * Runs `run` with the starting condition of a Waystone network that is up: the one row of `waystone_node_state` in
+ * wallet-api's database in DEV says `ok`, checked now. In production the sync service writes that row from the node it
+ * reads, every few seconds; the harness has no Waystone node and runs no sync service in the shared mode, so nothing else
+ * writes it here. wallet-api admits a registration only while the row is younger than 60 s (NODE_STATE_MAX_AGE_SECONDS
+ * of wallet-api src/waystone/live/live.service.ts), so the row is written before `run` and again every
+ * WAYSTONE_NETWORK_REFRESH_MS while it runs, whatever the visitor's steps take. It is the visitor's starting condition,
+ * never an outcome: the address, the grant and everything else the registration writes come from wallet-api. The timer
+ * ends and the row as it was before (or its absence) is put back in a `finally`.
+ */
+export async function withWaystoneNetworkUp<T>(run: () => Promise<T>): Promise<T> {
+  const [before] = await walletDb<WaystoneNodeStateRow>(
+    `SELECT "status", "height", "reason", "checked_at" FROM "waystone_node_state" WHERE "id" = 1`,
+    [],
+    'dev',
+  );
+  const networkUp = async () => {
+    await walletDb(
+      `INSERT INTO "waystone_node_state" ("id", "status", "height", "reason", "checked_at")
+       VALUES (1, 'ok', $1, NULL, now())
+       ON CONFLICT ("id") DO UPDATE SET "status" = 'ok', "height" = $1, "reason" = NULL, "checked_at" = now()`,
+      [WAYSTONE_NETWORK_HEIGHT],
+      'dev',
+    );
+  };
+  await networkUp();
+  // One write at a time: the next is set only after the last one ended.
+  let ended = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let writing: Promise<void> = Promise.resolve();
+  // A write that failed fails the case once `run` ended (the row may have gone stale), never as an unhandled rejection.
+  let failed: unknown;
+  const schedule = () => {
+    timer = setTimeout(() => {
+      writing = networkUp()
+        .catch((error: unknown) => {
+          failed ??= error;
+        })
+        .finally(() => {
+          if (!ended) schedule();
+        });
+    }, WAYSTONE_NETWORK_REFRESH_MS);
+  };
+  schedule();
+  try {
+    const result = await run();
+    if (failed !== undefined) throw failed;
+    return result;
+  } finally {
+    ended = true;
+    clearTimeout(timer);
+    await writing;
+    if (before) {
+      await walletDb(
+        `UPDATE "waystone_node_state" SET "status" = $1, "height" = $2, "reason" = $3, "checked_at" = $4 WHERE "id" = 1`,
+        [before.status, before.height, before.reason, before.checked_at],
+        'dev',
+      );
+    } else {
+      await walletDb(`DELETE FROM "waystone_node_state" WHERE "id" = 1`, [], 'dev');
+    }
+  }
+}
+
+/**
+ * Runs `run` while wallet-api's database in DEV refuses every new Waystone live address: a `CHECK (false) NOT VALID`
+ * constraint on `waystone_live_address`, as the diagnostic case of passkey-wallet.spec.ts does on `passkey_diagnostic`.
+ * The registration's transaction fails, so wallet-api answers 500 and writes neither the address nor a grant. The
+ * constraint is dropped in a `finally`; one a case that timed out before its `finally` left behind (a stack used again)
+ * is dropped first.
+ */
+export async function whileWaystoneAddressRefused<T>(run: () => Promise<T>): Promise<T> {
+  await walletDb(
+    `ALTER TABLE "waystone_live_address" DROP CONSTRAINT IF EXISTS "e2e_refuse_waystone_address"`,
+    [],
+    'dev',
+  );
+  await walletDb(
+    `ALTER TABLE "waystone_live_address" ADD CONSTRAINT "e2e_refuse_waystone_address" CHECK (false) NOT VALID`,
+    [],
+    'dev',
+  );
+  try {
+    return await run();
+  } finally {
+    await walletDb(
+      `ALTER TABLE "waystone_live_address" DROP CONSTRAINT IF EXISTS "e2e_refuse_waystone_address"`,
+      [],
+      'dev',
+    );
+  }
+}
+
+/** The Waystone live address rows of a wallet account in DEV: what the registration wrote. */
+export async function waystoneAddresses(
+  walletAccountId: string,
+): Promise<{ address: string; stable: boolean; key_type: string }[]> {
+  return walletDb(
+    `SELECT "address", "stable", "key_type" FROM "waystone_live_address" WHERE "wallet_account_id" = $1`,
+    [walletAccountId],
+    'dev',
+  );
+}
+
+/** The welcome grant rows of a wallet account in DEV: what the registration wrote. */
+export async function waystoneGrants(
+  walletAccountId: string,
+): Promise<{ address: string; status: string; amount_sats: string }[]> {
+  return walletDb(
+    `SELECT "address", "status", "amount_sats" FROM "waystone_grant" WHERE "wallet_account_id" = $1`,
+    [walletAccountId],
+    'dev',
+  );
+}
+
+/**
+ * Puts the link of `env` back into its normal state: wallet-api reachable and the requests passed to its own wallet-api
+ * (upstream `primary`). For the beforeEach of a case, so that a case that was ended before its own clean-up (a timeout
+ * inside whileWalletApiUnreachable, whileWalletApiDevUnlinked or whileWalletApiDevWaystone) leaves no later case on an
+ * unreachable, the unlinked or the Waystone wallet-api.
+ */
+export async function resetWalletLink(env: WalletApiEnv = 'loc'): Promise<void> {
+  await control(`${SERVICES[env].linkControl}/wallet-api`, { reachable: true, upstream: 'primary' });
 }
 
 export type PriceMockMode = 'ok' | 'malformed' | 'error' | 'rate-limited';

@@ -443,4 +443,135 @@ describe('passkey wallet guards', () => {
       });
     });
   });
+
+  // Switch walletPasskeyOnOpen: a return through the back/forward cache is an opening, so a page that goes into that
+  // cache locks the open wallet and the offline view first (pagehide with `persisted`).
+  describe('the back/forward cache', () => {
+    const display = {
+      v: 2 as const,
+      accountId: 'account-1',
+      syncedAt: 1,
+      currency: 'CHF' as const,
+      network: 'regtest' as const,
+    };
+    const hide = (persisted: boolean) => window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));
+
+    // As loadWithOffline(), with the switch walletPasskeyOnOpen as `on` (and walletReload as `reload`) in that module
+    // state.
+    function loadWith(on: boolean, reload = true): ReturnType<typeof loadWithOffline> {
+      let loaded: ReturnType<typeof loadWithOffline> | undefined;
+      jest.isolateModules(() => {
+        const flags = jest.requireActual<FeatureFlagsModule>('../config/feature-flags').FeatureFlags;
+        flags.walletOfflineView = true;
+        flags.walletPasskeyOnOpen = on;
+        flags.walletReload = reload;
+        loaded = {
+          guard: jest.requireActual<Guard>('../components/home/wallet/passkey-guard'),
+          session: jest.requireActual<Session>('../components/home/wallet/passkey-session'),
+          lock: jest.requireActual<Lock>('../components/home/wallet/passkey-lock'),
+          offline: jest.requireActual<Offline>('../components/home/wallet/passkey-offline'),
+        };
+      });
+      return loaded as ReturnType<typeof loadWithOffline>;
+    }
+
+    it('locks the open wallet without a sentence when the page goes into the cache, not when it is unloaded', () => {
+      const { guard, session: store, lock } = loadWith(true);
+      const uninstall = guard.installWalletGuards();
+      const open = session();
+      store.setOpenPasskey(open);
+      hide(false);
+      expect(store.getOpenPasskey()).toBe(open);
+
+      // Even while a payment holds every other lock: the page is frozen, nothing of it runs on.
+      guard.holdWalletLock();
+      hide(true);
+      expect(open.keys.wipe).toHaveBeenCalledTimes(1);
+      expect(store.getOpenPasskey()).toBeUndefined();
+      expect(lock.getWalletLockReason()).toBeUndefined();
+      uninstall();
+    });
+
+    it('locks the offline view of a kept wallet, without a sentence', () => {
+      const { guard, offline, lock } = loadWith(true);
+      const uninstall = guard.installWalletGuards();
+      offline.showWalletDisplay({ entry: 'entry-token', end: 1, display });
+      hide(true);
+      expect(offline.getWalletDisplay()).toBeUndefined();
+      expect(lock.getWalletLockReason()).toBeUndefined();
+      uninstall();
+    });
+
+    // walletReload off keeps nothing, but the lock at the back/forward cache depends only on walletPasskeyOnOpen.
+    it('locks the open wallet also while the switch walletReload is off', () => {
+      const { guard, session: store } = loadWith(true, false);
+      const uninstall = guard.installWalletGuards();
+      const open = session();
+      store.setOpenPasskey(open);
+      hide(true);
+      expect(open.keys.wipe).toHaveBeenCalledTimes(1);
+      expect(store.getOpenPasskey()).toBeUndefined();
+      uninstall();
+    });
+
+    it('does nothing without an open wallet or view', () => {
+      const { guard, offline, session: store } = loadWith(true);
+      const uninstall = guard.installWalletGuards();
+      hide(true);
+      expect(store.getOpenPasskey()).toBeUndefined();
+      expect(offline.getWalletDisplay()).toBeUndefined();
+      uninstall();
+    });
+
+    it('keeps the wallet open while the switch is off, and after the guards were removed', () => {
+      const off = loadWith(false);
+      const uninstallOff = off.guard.installWalletGuards();
+      const open = session();
+      off.session.setOpenPasskey(open);
+      hide(true);
+      expect(off.session.getOpenPasskey()).toBe(open);
+      uninstallOff();
+
+      const on = loadWith(true);
+      on.guard.installWalletGuards()();
+      const kept = session('kept-token');
+      on.session.setOpenPasskey(kept);
+      hide(true);
+      expect(on.session.getOpenPasskey()).toBe(kept);
+    });
+
+    it('listens to pagehide only while the switch is on, so with it off nothing of this runs', () => {
+      const added = jest.spyOn(window, 'addEventListener');
+      const removed = jest.spyOn(window, 'removeEventListener');
+      // The guards' own listener; passkey-reload.ts, which the module state loads as well, has one of its own.
+      const pagehide = (spy: jest.SpyInstance) =>
+        spy.mock.calls.filter(
+          ([type, listener]) =>
+            type === 'pagehide' && (listener as { name?: string }).name === 'lockForBackForwardCache',
+        );
+      try {
+        const off = loadWith(false);
+        off.guard.installWalletGuards()();
+        expect(pagehide(added)).toHaveLength(0);
+
+        const on = loadWith(true);
+        const uninstall = on.guard.installWalletGuards();
+        expect(pagehide(added)).toHaveLength(1);
+        uninstall();
+        expect(pagehide(removed).map(([, listener]) => listener)).toContain(pagehide(added)[0][1]);
+      } finally {
+        added.mockRestore();
+        removed.mockRestore();
+      }
+    });
+  });
+
+  // A sign-in that replaces another session's entry ends that session only once the longest payment hold is over
+  // (passkey-reload.ts, switch walletPasskeyOnOpen): the two delays stay equal.
+  it('waits as long before ending a replaced session as a payment may hold the lock off', () => {
+    const reload = jest.requireActual<typeof import('../components/home/wallet/passkey-reload')>(
+      '../components/home/wallet/passkey-reload',
+    );
+    expect(reload.REPLACED_SESSION_DELAY_MS).toBe(load().guard.MAX_LOCK_DELAY_MS);
+  });
 });

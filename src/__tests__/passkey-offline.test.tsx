@@ -64,8 +64,11 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
+  DfxReplaceNotConfirmed: class DfxReplaceNotConfirmed extends Error {},
   usePasskeyDfxAccount: () => ({
     connect: mockConnect,
+    // no DFX session of another account is live, so no sign-in asks first
+    replacesSession: () => false,
     disconnect: mockDisconnect,
     isOwnSession: () => mockOwnSession,
     invitationPending: false,
@@ -84,11 +87,19 @@ jest.mock('../components/home/wallet/passkey-transfer', () => ({
   PasskeySendPanel: () => <div data-testid="send-panel" />,
   PasskeyReceivePanel: () => <div data-testid="receive-panel" />,
 }));
+// The switch walletPasskeyOnOpen stays off here, whatever src/config/features/ holds: these cases are about the offline
+// desk, and most of them give passkey-reload.ts no device (mockReloadDevice above), which the held sign-outs and the
+// retried removal of that switch would use. passkey-reload.test.ts and connect-passkey.test.tsx cover the switch.
+jest.mock('../components/home/wallet/passkey-opening', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-opening'),
+  passkeyOnOpen: () => false,
+}));
 jest.mock('../components/home/wallet/passkey-reload', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-reload'),
   keepWalletDisplay: (...args: unknown[]) => mockKeepDisplay(...args),
 }));
 
+import { ApiException, DfxHttpClient } from '@dfx.swiss/core';
 import type { WalletPortfolioAsset, WalletRegistryAsset, WalletRegistryNetwork } from '@dfx.swiss/react';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useEffect } from 'react';
@@ -96,7 +107,7 @@ import { MemoryRouter, useLocation, useNavigate, type Location, type NavigateFun
 import { FeatureFlags } from '../config/feature-flags';
 import { RECEIVE_MISMATCH } from '../components/home/wallet/passkey-bitcoin';
 import { clearChartCache } from '../components/home/wallet/passkey-chart';
-import PasskeyDesk, { PasskeyOfflineDesk } from '../components/home/wallet/passkey-desk';
+import PasskeyDesk, { ACCOUNT_RETRY_MS, PasskeyOfflineDesk } from '../components/home/wallet/passkey-desk';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import {
   DISPLAY_VERSION,
@@ -115,6 +126,7 @@ import {
   useOnline,
   type WalletDisplay,
 } from '../components/home/wallet/passkey-offline';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { clearPortfolioCache } from '../components/home/wallet/passkey-portfolio';
 import {
   getDeskSend,
@@ -313,6 +325,21 @@ describe('passkey-offline', () => {
     expect(unreachableError({ statusCode: 502 })).toBe(true);
     expect(unreachableError({ statusCode: 503 })).toBe(true);
     expect(unreachableError({ statusCode: 504 })).toBe(true);
+  });
+
+  it('counts the network error of the wallet client as unreachable, as the browser offline gives it', async () => {
+    // The wallet client (DfxHttpClient of @dfx.swiss/core) wraps a fetch that rejects into ApiException with status 0;
+    // the browser's TypeError never reaches the caller. An offline reload of a kept wallet fails exactly this way.
+    expect(unreachableError(new ApiException(0, 'Network error: Failed to fetch'))).toBe(true);
+    const client = new DfxHttpClient({
+      apiUrl: 'https://wallet.example/v1',
+      fetchFn: () => Promise.reject(new TypeError('Failed to fetch')),
+    });
+    const caught = await client
+      .request({ url: 'wallet/passkey/credentials', method: 'GET' })
+      .catch((error: unknown) => error);
+    expect(caught).toMatchObject({ statusCode: 0 });
+    expect(unreachableError(caught)).toBe(true);
   });
 
   it('does not count a refusal or a check of this device as unreachable', () => {
@@ -515,6 +542,14 @@ async function click(name: string | RegExp, root: HTMLElement = document.body): 
   });
 }
 
+// wallet-api's config answers its feature portfolioHistory on: the desk reads the pre-computed portfolio.
+function portfolioOnInWalletApi(): void {
+  mockGetConfig.mockResolvedValue({
+    families: { bitcoin: true, evm: false, spark: false },
+    features: { portfolioHistory: true },
+  });
+}
+
 function offlineLine(): string {
   return `Last synchronized on ${formatSyncedTime(SYNCED, 'en-US')}`;
 }
@@ -529,7 +564,6 @@ describe('PasskeyDesk offline', () => {
     FeatureFlags.walletDataCentral = false;
     mockClient.walletSettings.mockReset();
     mockClient.saveWalletSettings.mockReset();
-    FeatureFlags.walletPortfolio = false;
     FeatureFlags.walletTradePages = true;
     clearChartCache();
     clearPortfolioCache();
@@ -573,7 +607,6 @@ describe('PasskeyDesk offline', () => {
   });
 
   afterAll(() => {
-    FeatureFlags.walletPortfolio = false;
     FeatureFlags.walletDataCentral = walletDataCentralDefault;
   });
 
@@ -736,7 +769,7 @@ describe('PasskeyDesk offline', () => {
   });
 
   it('keeps the total and the asset rows when a reload cannot reach wallet-api', async () => {
-    FeatureFlags.walletPortfolio = true;
+    portfolioOnInWalletApi();
     open();
     await renderDesk();
     await waitFor(() => expect(getWalletDisplay()?.display.assets).toHaveLength(1));
@@ -745,6 +778,78 @@ describe('PasskeyDesk offline', () => {
     expect(copy?.history?.list).toBe('bitcoin');
     await reloadUnreachable(copy);
     expect(screen.getByTestId('passkey-offline-desk')).toHaveTextContent('0.00015 BTC');
+  });
+
+  // A background load shows no failure (CONTRIBUTING.md, walletLiveUpdates): the load of a live event that cannot reach
+  // wallet-api keeps the desk and a Settings sheet the visitor opened; Reload data in it then shows the offline view
+  // (e2e-stack/specs/passkey-offline-read-only.spec.ts, the case where wallet-api cannot be reached).
+  it('keeps the desk and its open Settings when a live load cannot reach wallet-api; Reload data shows the offline view', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+    await click('Settings');
+    const sheet = screen.getByRole('dialog', { name: 'Settings' });
+    rejectWalletApi();
+    const loads = mockGetConfig.mock.calls.length;
+
+    await act(async () => publishLiveVersion());
+    await waitFor(() => expect(mockGetConfig.mock.calls.length).toBe(loads + 1));
+    await act(async () => undefined);
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBe(sheet);
+
+    // Help holds Reload data while the switch walletSettingsGroups groups the sheet.
+    const help = within(sheet).queryByRole('button', { name: 'Help', exact: true });
+    if (help?.getAttribute('aria-expanded') === 'false') await click('Help', sheet);
+    await click('Reload data', sheet);
+    await waitFor(() => expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine()));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  // The retries a live load starts while wallet-api syncs (`complete: false`) are background loads as well.
+  it('keeps the desk and its open Settings when the retry of a live load cannot reach wallet-api', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+    await click('Settings');
+    const sheet = screen.getByRole('dialog', { name: 'Settings' });
+    mockGetAccount.mockImplementation(() => Promise.resolve(accountAnswer({ complete: false })));
+    const accounts = mockGetAccount.mock.calls.length;
+    jest.useFakeTimers();
+    try {
+      await act(async () => publishLiveVersion());
+      for (let round = 0; round < 10 && mockGetAccount.mock.calls.length === accounts; round++) {
+        await act(async () => undefined);
+      }
+      expect(mockGetAccount.mock.calls.length).toBe(accounts + 1);
+      await act(async () => undefined);
+
+      rejectWalletApi();
+      const loads = mockGetConfig.mock.calls.length;
+      await act(async () => {
+        jest.advanceTimersByTime(ACCOUNT_RETRY_MS);
+      });
+      for (let round = 0; round < 10; round++) await act(async () => undefined);
+      expect(mockGetConfig.mock.calls.length).toBe(loads + 1);
+      expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: 'Settings' })).toBe(sheet);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('ends the offline view when a live load reaches wallet-api again', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+    mockGetConfig.mockRejectedValue(new Error('Failed to fetch'));
+    setOnline(false);
+    setOnline(true);
+    await waitFor(() => expect(screen.getByTestId('passkey-offline')).toBeInTheDocument());
+
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    await act(async () => publishLiveVersion());
+    await waitFor(() => expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument());
   });
 
   it('writes the copy again once a reload loads, also after a failed one', async () => {
@@ -1178,7 +1283,7 @@ describe('PasskeyDesk offline', () => {
   });
 
   it('keeps the asset list and the total of the portfolio', async () => {
-    FeatureFlags.walletPortfolio = true;
+    portfolioOnInWalletApi();
     open();
     await renderDesk();
     await waitFor(() => expect(getWalletDisplay()?.display.assets).toHaveLength(1));
@@ -1198,7 +1303,7 @@ describe('PasskeyDesk offline', () => {
   });
 
   it('keeps no total while the portfolio names none, and the Bitcoin row while wallet-api has no registry', async () => {
-    FeatureFlags.walletPortfolio = true;
+    portfolioOnInWalletApi();
     mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency, null)));
     mockGetAssets.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
     open();

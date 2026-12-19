@@ -5,7 +5,11 @@ import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 import {
   lastUnshownErrorCode,
+  markPasswordConfirmation,
   PASSKEY_APP_ERROR_TEXTS,
+  PASSKEY_ERROR_CONFIRMATION_REQUIRED,
+  PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+  PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE,
   PASSKEY_ERROR_DESTINATION,
   PASSKEY_ERROR_DID_NOT_UNLOCK,
   PASSKEY_ERROR_EXPIRED,
@@ -121,6 +125,56 @@ describe('wallet-api codes', () => {
   });
 });
 
+// The codes this change and its package bump added, each with the text the screen shows, written out: a change of the
+// table fails here (the loops above only read the table back). `null`: the general sentence, and the code is kept for
+// the diagnostic.
+describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wallet 1.0.0-beta.36', () => {
+  const FAILED = 'Your passkey could not confirm this. Nothing was sent. Please try again.';
+  const RATE = 'Too many attempts in a short time. Please wait a few minutes and try again.';
+  it.each<[string, string | null]>([
+    ['confirmation-required', FAILED],
+    ['confirmation-mismatch', FAILED],
+    ['confirmation-unavailable', FAILED],
+    [
+      'credential-required',
+      'Nothing was sent. To confirm payments, sign out and open your wallet again with your passkey.',
+    ],
+    ['wallet-name-not-supported', null],
+    ['invalid-addresses', null],
+    ['speed-up-mismatch', null],
+  ])('wallet code %s', (code, text) => {
+    expect(passkeyErrorText(new WalletError(code, `internal detail of ${code}`))).toBe(text ?? undefined);
+    expect(lastUnshownErrorCode()).toBe(text === null ? code : undefined);
+  });
+
+  it.each<[string, string | null]>([
+    ['TransactionConfirmationRequired', 'Please confirm this payment with your passkey. Nothing was sent.'],
+    ['TransactionConfirmationInvalid', FAILED],
+    ['WalletNameInvalid', 'This wallet name cannot be used. Please choose another name.'],
+    ['WalletNameNotSupported', null],
+    ['WalletSettingsRateLimited', RATE],
+    ['AncestryUnknown', null],
+    ['FeeRateTooLow', null],
+    ['OutputAlreadySpent', null],
+    ['OutputBelowCost', null],
+    ['OutputNotSpendable', null],
+    ['ParentConfirmed', null],
+    ['ParentFeeSufficient', null],
+    ['ParentIsOutgoingPayment', null],
+    ['ParentNotFound', null],
+    ['ParentReplaced', null],
+    ['PaymentAlreadyConfirmed', null],
+    ['PaymentNotReplaceable', null],
+    ['PaymentSpedUp', null],
+    ['PaymentSpentOnward', null],
+    ['SpeedUpNotPossible', null],
+    ['SpeedUpSendsEverything', null],
+  ])('wallet-api code %s', (code, text) => {
+    expect(passkeyErrorText(apiError(code))).toBe(text ?? undefined);
+    expect(lastUnshownErrorCode()).toBe(text === null ? code : undefined);
+  });
+});
+
 describe('wallet package codes', () => {
   it.each(Object.entries(WALLET_PACKAGE_ERROR_TEXTS))('%s', (code, text) => {
     const error = /^[A-Z]/.test(code)
@@ -142,10 +196,10 @@ describe('wallet package codes', () => {
     };
     walk(root);
     // WalletError and every subclass with a code argument (for example ImportMnemonicError, which passes its code on),
-    // and the factories that build one (signerError of the Spark device signer); the built-in errors and the
-    // subclasses that take a reason under a fixed code (SparkSendMismatchError, EncryptedSecretUnreadableError with
-    // `encrypted-secret-unreadable`) are left out.
-    const pattern = /(?:new (\w*)Error|super|signerError)\(\s*'([a-z0-9-]+)'/g;
+    // and the factories that build one (signerError of the Spark device signer, proofError of the Spark identity
+    // proof); the built-in errors and the subclasses that take a reason under a fixed code (SparkSendMismatchError,
+    // EncryptedSecretUnreadableError with `encrypted-secret-unreadable`) are left out.
+    const pattern = /(?:new (\w*)Error|super|signerError|proofError)\(\s*'([a-z0-9-]+)'/g;
     const notCodes = ['', 'Type', 'Range', 'Syntax', 'Reference', 'SparkSendMismatch', 'EncryptedSecretUnreadable'];
     const codes = new Set<string>();
     for (const file of files) {
@@ -174,6 +228,49 @@ describe('wallet package codes', () => {
     expect(codes.length).toBeGreaterThan(30);
     const missing = codes.filter((code) => !(code in WALLET_API_ERROR_TEXTS));
     expect(missing).toEqual([]);
+  });
+});
+
+// An e-mail account has no passkey (owner decision of 2026-12-15): the wallet client marks the failures of its
+// confirmation, and their passkey-worded codes read without the passkey; an unmarked error keeps its text.
+describe('the confirmation of an e-mail session', () => {
+  it('reads a marked passkey-worded refusal without the passkey, also when it is wrapped', () => {
+    const refusal = Object.assign(new Error('TransactionConfirmationRequired'), {
+      statusCode: 403,
+      code: 'TransactionConfirmationRequired',
+    });
+    expect(passkeyErrorText(refusal)).toBe(PASSKEY_ERROR_CONFIRMATION_REQUIRED);
+    markPasswordConfirmation(refusal);
+    expect(passkeyErrorText(refusal)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
+    // A wrapper the mark was not put on still finds it on the error it wraps.
+    expect(passkeyErrorText({ code: 'submit-refused', cause: refusal })).toBe(
+      PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+    );
+  });
+
+  it("replaces wallet-api's sentence of a passkey-worded refusal only, and keeps every code", () => {
+    const worded = { code: 'submit-refused', refusal: { code: 'TransactionConfirmationInvalid', userMessage: 'x' } };
+    const withoutSentence = { code: 'submit-refused', refusal: { code: 'TransactionConfirmationRequired' } };
+    const other = { code: 'submit-refused', refusal: { code: 'PrepareExpired', userMessage: 'y' } };
+    for (const error of [worded, withoutSentence, other]) markPasswordConfirmation(error);
+    // wallet-api's refusal is its answer, not an error the app wraps: it gets the neutral sentence, never the mark.
+    expect(worded.refusal).toEqual({
+      code: 'TransactionConfirmationInvalid',
+      userMessage: PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+    });
+    expect(withoutSentence.refusal).toEqual({ code: 'TransactionConfirmationRequired' });
+    expect(other.refusal).toEqual({ code: 'PrepareExpired', userMessage: 'y' });
+    // The failure itself carries the mark, so read as the pages read it, a refusal without wallet-api's sentence names
+    // no passkey either.
+    expect(withoutSentence).toHaveProperty('passwordConfirmation', true);
+    expect(passkeyErrorText(withoutSentence)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
+    // A marked error whose code speaks of no passkey keeps its text.
+    expect(passkeyErrorText(other)).toBe(PASSKEY_ERROR_EXPIRED);
+  });
+
+  it('marks nothing that is no object', () => {
+    expect(() => markPasswordConfirmation(undefined)).not.toThrow();
+    expect(() => markPasswordConfirmation('text')).not.toThrow();
   });
 });
 
@@ -410,6 +507,16 @@ describe('texts', () => {
         'Too many attempts. Please wait a while and try again.',
       ],
     ],
+    [
+      'passkey-transaction-gate.ts',
+      [
+        'Not confirmed with your passkey. Nothing was sent.',
+        'Your passkey could not confirm this. Nothing was sent. Please try again.',
+        'Nothing was sent. To confirm payments, sign out and open your wallet again with your passkey.',
+      ],
+    ],
+    // The password gate of an e-mail session while the state of the switch cannot be read (emailTransactionGate).
+    ['wallet-client.ts', [PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE]],
   ];
 
   it.each(SOURCES)('repeats the texts of %s exactly', (file, texts) => {

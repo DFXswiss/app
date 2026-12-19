@@ -30,6 +30,7 @@ import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useSplitPane } from 'src/hooks/split-pane.hook';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
+import { INVALID_USER_DATA_ID, parseUserDataId } from 'src/util/user-data-id';
 import { saveBufferedFile } from 'src/util/utils';
 
 type TabType =
@@ -164,7 +165,12 @@ export default function ComplianceUserScreen(): JSX.Element {
       setFailure({ userDataId, message: 'No ID provided' });
       return;
     }
-    getUserData(+userDataId)
+    const id = parseUserDataId(userDataId);
+    if (id === undefined) {
+      setFailure({ userDataId, message: INVALID_USER_DATA_ID });
+      return;
+    }
+    getUserData(id)
       .then((response) => {
         if (request === latestRequestRef.current) setLoaded({ userDataId, data: response });
       })

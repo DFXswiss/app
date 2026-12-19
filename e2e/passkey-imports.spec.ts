@@ -4,6 +4,7 @@ import {
   DESK_RECEIVED,
   DESK_SESSION,
   SEND_DESTINATION,
+  deskConfirmationChallenge,
   fulfillJson,
   openDesk,
   openSettingsGroup,
@@ -88,6 +89,9 @@ interface ImportRouteState {
   account: 'ok' | 'empty' | 'syncing';
   prepare: 'ok' | 'insufficient';
   submit: 'ok' | 'hold' | 'unknown' | 'unresolved' | 'refused';
+  // The begin of the passkey confirmation of the payment (wallet-api transactionPasskeyConfirmation, on in the desk's
+  // config): the challenge bound to the import's prepared payment, or wallet-api's refusal of the begin.
+  confirm: 'ok' | 'fail';
   remove: 'ok' | 'payment-pending';
 }
 
@@ -196,6 +200,7 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
     account: 'ok',
     prepare: 'ok',
     submit: 'ok',
+    confirm: 'ok',
     remove: 'ok',
   };
   const seeds: Record<string, unknown>[] = [...(options.seeds ?? [])];
@@ -258,6 +263,16 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
       const prepared = importPrepared(request.postData());
       preparedTxid = String(prepared.txid);
       return fulfillJson(route, prepared);
+    }
+    // The passkey confirmation of the import's payment: the desk routes bind their challenge to the desk's own prepared
+    // payment, so the import answers it here, bound to the payment it prepared.
+    const confirmBegin = /\/bitcoin\/BitcoinRegtest\/prepare\/([^/]+)\/confirm\/begin$/.exec(path);
+    if (method === 'POST' && confirmBegin) {
+      if (state.confirm === 'fail') return fulfillJson(route, refusal(503, 'ChallengeLockBusy'), 503);
+      return fulfillJson(
+        route,
+        deskConfirmationChallenge(decodeURIComponent(confirmBegin[1]), preparedTxid, DESK_SESSION),
+      );
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/submit')) {
       if (state.submit === 'hold') return;
@@ -326,6 +341,10 @@ async function openSavings(page: Page): Promise<void> {
   await addSavings(page);
   await page.getByRole('button', { name: 'Savings' }).click();
   await expect(page.getByText(RECEIVE[1], { exact: true })).toBeVisible();
+  // The receive address shows as soon as the wallet is open; its balances, note and history come together after every
+  // account answer. Until then they are '…' and an empty history, and their arrival moves everything below them.
+  await expect(page.getByRole('list', { name: 'Balance' })).not.toContainText('…');
+  await expect(page.getByRole('list', { name: 'History' })).toBeVisible();
 }
 
 async function reviewPayment(page: Page): Promise<void> {
@@ -341,6 +360,10 @@ async function openBlockSheet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Danger zone' }).click();
   await page.getByRole('button', { name: 'Block passkey' }).click();
 }
+
+// Every test installs its own routes and state, so the 32 states spread over workers and render shards; in one
+// worker they kept render shard 4/18 of visual-update.yml past its 7 minutes three times.
+test.describe.configure({ mode: 'parallel' });
 
 test.describe('imported wallets (M-03 part B)', () => {
   test('lists no import yet', async ({ page }) => {
@@ -496,6 +519,19 @@ test.describe('imported wallets (M-03 part B)', () => {
     await shot(page, 'passkey-imports-sent.png');
   });
 
+  // The passkey confirmation of the payment could not start: nothing was signed or sent, and the sheet says so.
+  test('shows a payment the passkey could not confirm', async ({ page }) => {
+    const state = await openImports(page);
+    await openSavings(page);
+    await reviewPayment(page);
+    state.confirm = 'fail';
+    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(
+      page.getByText('Your passkey could not confirm this. Nothing was sent. Please try again.'),
+    ).toBeVisible();
+    await shot(page, 'passkey-imports-confirmation-failed.png');
+  });
+
   test('keeps a payment whose outcome is unknown, or that was refused, for submitting it again', async ({ page }) => {
     const state = await openImports(page);
     await openSavings(page);
@@ -531,6 +567,9 @@ test.describe('imported wallets (M-03 part B)', () => {
     await expect(
       page.getByText('To add this wallet again later, you need its recovery words. Remove it now?'),
     ).toBeVisible();
+    // The question and both of its answers are in view, not below the end of the sheet.
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Remove wallet' }).last()).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-imports-remove.png');
   });
 

@@ -23,7 +23,7 @@ const sections: PageSection[] = [
   {
     title: 'Auth & Account',
     pages: [
-      { path: '/', label: 'Home' },
+      { path: '/', label: 'Root' },
       { path: '/account', label: 'Account' },
       { path: '/account/mail', label: 'Edit Mail' },
       { path: '/settings', label: 'Settings' },
@@ -161,9 +161,9 @@ const sections: PageSection[] = [
     title: 'Admin',
     pages: [
       { path: '/sitemap', label: 'Sitemap' },
-      { path: '/admin/hardware-keys', label: 'Hardware keys', feature: 'staffHardwareKey' },
-      { path: '/hardware-key', label: 'Staff sign-in', feature: 'staffHardwareKey' },
-      { path: '/hardware-key/add', label: 'Add a further YubiKey', feature: 'staffHardwareKey' },
+      { path: '/admin/hardware-keys', label: 'Hardware keys' },
+      { path: '/hardware-key', label: 'Staff sign-in' },
+      { path: '/hardware-key/add', label: 'Add a further YubiKey' },
     ],
   },
 ];
