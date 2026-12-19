@@ -36,6 +36,7 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiFeature,
   walletDb,
 } from './fixtures/wallet-api';
 
@@ -123,10 +124,12 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     const fastText = (await review.getByRole('button', { name: /^Fast/ }).textContent()) ?? '';
     const fast = Number(/^\D*(\d+(?:\.\d)?) sat\/vB$/.exec(fastText.trim())?.[1]);
     expect(Number.isFinite(fast) && fast >= 0.1, `Fast: ${fastText}`).toBe(true);
-    // With wallet-api's feature nextBlockFee on (the Ultra option shows its rate) the bound is 1000 whatever Fast is;
-    // otherwise five times Fast in steps of 0.1, at least 10 and at most 1000 (customFeeRateLimits of wallet-api).
-    const ultraShown = (await review.getByRole('button', { name: /^Ultra/ }).count()) > 0;
-    const max = ultraShown ? 1000 : Math.round(Math.min(1000, Math.max(10, 5 * fast)) * 10) / 10;
+    // With wallet-api's feature nextBlockFee on the bound is 1000 whatever Fast is; otherwise five times Fast in steps of
+    // 0.1, at least 10 and at most 1000 (customFeeRateLimits of wallet-api). The feature is read from wallet-api's
+    // GET /v1/wallet/config, not from the Ultra option: Ultra shows only while wallet-api has a next-block rate (a
+    // mempool histogram), and the wide bound holds without one.
+    const nextBlockFee = await walletApiFeature('nextBlockFee', ENV);
+    const max = nextBlockFee ? 1000 : Math.round(Math.min(1000, Math.max(10, 5 * fast)) * 10) / 10;
     // The lower bound is the relay minimum of Bitcoin Core since 29.1, 0.1 sat/vB (rates in steps of 0.1, #2015).
     const min = '0.1';
     await expect(review.getByText(`${min} to ${max} sat/vB`, { exact: true })).toBeVisible();
