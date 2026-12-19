@@ -43,8 +43,13 @@ async function openWaystone(
   await serveDevHost(page);
   await openDesk(page, 'unlocked', true, { origin: DEV_ORIGIN, config: WAYSTONE_CONFIG });
   const routes = await installWaystoneRoutes(page, patch);
+  // The sheets over /wallet show the page behind them: wait for its last part, the wallet's Bitcoin account and its
+  // history, as registerUnlockedDesk does for the same page.
+  const account = page.waitForResponse((response) => response.url().endsWith('/bitcoin/BitcoinRegtest/account'));
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+  await account;
+  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
   expect(new URL(page.url()).origin).toBe(DEV_ORIGIN);
   return routes;
 }
