@@ -584,7 +584,10 @@ describe('createWalletClient', () => {
     const client = createWalletClient();
 
     await expect(client.syncAddresses(session, keys)).resolves.toBe('synced');
-    expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', keys);
+    expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', keys, undefined, undefined);
+    // The account id of the session goes along: the proof of a Spark identity names the account.
+    await client.syncAddresses({ ...session, accountId: 'account-1' }, keys);
+    expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', keys, undefined, 'account-1');
     await expect(client.revoke(session, { confirmLast: false })).resolves.toBe('revoked');
     expect(mockAuth.revoke).toHaveBeenCalledWith('wallet-token', credentialBytes('AQID'), { confirmLast: false });
     await expect(client.credentials(session)).resolves.toEqual(['one']);
@@ -705,7 +708,7 @@ describe('createWalletClient', () => {
         slotKey: passwordKey,
       });
       expect(mockPasswordWallet.create).toHaveBeenCalledWith('correct horse battery');
-      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', created);
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', created, undefined, locked.accountId);
       await expect(client.unlockWithPassword(locked, 'correct horse battery', true)).resolves.toEqual({
         ...locked,
         keys: unlocked,
@@ -713,7 +716,7 @@ describe('createWalletClient', () => {
         imports: { imported: true },
       });
       expect(mockPasswordWallet.unlock).toHaveBeenCalledWith('correct horse battery');
-      expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', unlocked);
+      expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', unlocked, undefined, locked.accountId);
       expect(created.wipe).not.toHaveBeenCalled();
       expect(mockPasswordWallet.lock).not.toHaveBeenCalled();
     });
@@ -774,7 +777,7 @@ describe('createWalletClient', () => {
         password: mockPasswordWallet,
       });
       expect(mockPasswordWallet.unlockOnDevice).toHaveBeenCalledWith(mockDeviceStore);
-      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', fromDevice);
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', fromDevice, undefined, locked.accountId);
       expect(mockPasswordWallet.unlock).not.toHaveBeenCalled();
       expect(mockPasswordWallet.rememberOnDevice).not.toHaveBeenCalled();
     });
