@@ -528,6 +528,14 @@ export interface DeskRouteOptions {
   // SEND_PREPARE_FIAT. Without it the value route answers 403 WalletFeatureDisabled and prepare carries no `fiat`, as
   // wallet-api does while the feature is off.
   fiat?: boolean;
+  // The origin the page is opened on (default the dev server, `localhost`). A passkey challenge names the page host as
+  // its RP ID, as wallet-api does for its relying party (helpers/passkey-waystone.ts opens the DEV host this way).
+  origin?: string;
+}
+
+/** The passkey challenge of wallet-api for the page's origin: its host is the RP ID (localhost by default). */
+function deskChallenge(options: DeskRouteOptions): typeof DESK_CHALLENGE {
+  return options.origin ? { ...DESK_CHALLENGE, rpId: new URL(options.origin).hostname } : DESK_CHALLENGE;
 }
 
 // Placeholder values in the display currency (CHF by default), not real prices: the amount step shows
@@ -581,11 +589,11 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, walletConfig(options));
     const portfolio = portfolioRoute(url, method, options.portfolio ?? (options.account?.empty ? 'empty' : 'synced'));
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
-    if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);
+    if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, deskChallenge(options));
     if (method === 'POST' && path.endsWith('/register/finish')) return fulfillJson(route, session);
-    if (method === 'POST' && path.endsWith('/authenticate/begin')) return fulfillJson(route, DESK_CHALLENGE);
+    if (method === 'POST' && path.endsWith('/authenticate/begin')) return fulfillJson(route, deskChallenge(options));
     if (method === 'POST' && path.endsWith('/authenticate/finish')) return fulfillJson(route, session);
-    if (method === 'POST' && path.endsWith('/revoke/begin')) return fulfillJson(route, DESK_CHALLENGE);
+    if (method === 'POST' && path.endsWith('/revoke/begin')) return fulfillJson(route, deskChallenge(options));
     if (method === 'POST' && path.endsWith('/revoke/finish')) return fulfillJson(route, {});
     if (method === 'GET' && path.endsWith('/credentials')) {
       // wallet-api's answer for an account with one active passkey: it marks that one as the last active passkey.
@@ -801,7 +809,7 @@ export async function openDesk(
   );
   await installLoginRoutes(page);
   await installDeskRoutes(page, options);
-  await page.goto('/login?feature=Passkey&lang=en');
+  await page.goto(`${options.origin ?? ''}/login?feature=Passkey&lang=en`);
   await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
   await page.locator('[data-dfx-tile="login-with-passkey"]').click();
   await waitForPlatform(page);

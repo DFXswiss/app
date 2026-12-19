@@ -913,13 +913,21 @@ Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
   Seite auf. Es öffnet dasselbe Waystone-Fenster auf der Seite selbst; Schliessen führt auf die Seite zurück.
 - **Kein Faucet:** Test-Coins gibt es nur vom Betreiber des Netzes; sie haben keinen Wert.
 
-Bis das Paket mit `WaystoneSharedWallet` veröffentlicht und gepinnt ist, zeigt die Wallet auch auf DEV nichts davon.
+Die App pinnt `@dfx.swiss/wallet` 1.2.0-beta.6, die erste Version mit `WaystoneSharedWallet` (DFXswiss/packages#387),
+und nimmt die Klasse und ihre Typen über den benannten Import.
 
-Offen bleiben ausdrücklich: das Pinnen der veröffentlichten Beta von DFXswiss/packages#387 mit dem benannten Import und
-den Typen des Pakets, und eine echte visuelle Abdeckung der Waystone-Zustände. Der visuelle Gate läuft auf localhost,
-wo Waystone wegen der strengen Prüfung auf den DEV-Host nie erscheint, auch nach dem Pinnen nicht; eine Ausnahme für
-die Baselines gibt es nicht. Bis eine richtige Abdeckung steht, sind die Zustände im Katalog als nicht erreichbar
-geführt und durch die Unit-Tests von `passkey-waystone.tsx` abgedeckt.
+**Visuelle Abdeckung:** Der visuelle Gate läuft auf localhost, wo Waystone wegen der strengen Prüfung auf den DEV-Host
+nie erscheint; eine Ausnahme für die Baselines gibt es nicht. `e2e/passkey-waystone.spec.ts` öffnet die Seite deshalb
+unter `https://dev-app.dfx.swiss` und beantwortet jede Anfrage an diesen Host im Test aus dem eigenen Dev-Server des
+Gates (`e2e/helpers/passkey-waystone.ts`, `serveDevHost`): Die App läuft mit ihrem Test-Build unter dem DEV-Hostnamen,
+die Prüfung bleibt unverändert, und keine Anfrage erreicht eine bereitgestellte Umgebung. Die Antworten von wallet-api
+baut der Test aus der Adresse, die das Gerät registriert; eine Zahlung prüft und signiert das Paket auf dem Gerät.
+Dafür importiert der Test-Helper `@dfx.swiss/waystone` (P2MR-Baum, Adresse und Transaktion, wie wallet-api sie baut):
+eine bewusste Ausnahme von der Regel, dass die App dieses Paket nie importiert und nicht in `package.json` führt. Sie
+gilt nur für Testcode, der an Stelle von wallet-api antwortet, nicht für die App; das Paket kommt als Abhängigkeit von
+`@dfx.swiss/wallet` aus der Lock-Datei und bleibt ausserhalb von `package.json`. Der Katalog
+`e2e/visual/passkey-catalog.json` führt jeden der 33 Zustände mit seiner Baseline (sieben des Abschnitts, die Fenster
+und die Netzwahl je auf Desktop und Telefon), das Handbuch die Gruppe «Passkey-Wallet: Waystone (nur DEV)».
 
 CONTRIBUTING.md beschreibt an drei Stellen noch die alte Seite: die Ausnahme der Zahlungsbestätigung für die
 Live-Wallet mit Wegwerf-Schlüsseln, den Absatz zu Waystone in der Wallet-Client-Regel (Seite, Demo, fünf Aufrufe mit
