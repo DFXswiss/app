@@ -483,9 +483,10 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'spark-destination-unsupported': PASSKEY_ERROR_DESTINATION,
   'spark-disabled': PASSKEY_ERROR_UNAVAILABLE,
   // The Spark identity proof of the address sync (wallet 1.2.0-beta.7, DFXswiss/packages#388, also
-  // 'spark-account-missing' above). In the sync of a PRF login or registration a failure is its `addressSyncError` and
-  // the session stays; the app's own syncs (password and e-mail accounts, the desk's sync) throw it, and the fallback
-  // text shows. The person can do nothing specific in either case.
+  // 'spark-account-missing' above). A failure never keeps a wallet closed: in the sync of a PRF login or registration
+  // it is the package's `addressSyncError`, and in the sync of a password or e-mail account after its seed check the
+  // wallet opens the same way (syncPasswordRing in wallet-client.ts). The desk's own sync of the opened wallet tries
+  // again and shows the fallback text when it fails too. The person can do nothing specific in either case.
   'spark-identity-challenge-invalid': null,
   'spark-identity-message-invalid': null,
   'spark-identity-mismatch': null,

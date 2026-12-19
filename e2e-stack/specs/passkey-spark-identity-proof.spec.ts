@@ -20,8 +20,15 @@
 import type { Page, Response } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt, type HostedEnv } from './fixtures/hosted-wallet';
-import { installPrfAuthenticator, registerWallet } from './fixtures/passkey-wallet';
-import { accountOfDevice, PASSWORD_ENV, passwordWalletOn, registerPasswordWallet } from './fixtures/password-wallet';
+import { installPrfAuthenticator, loginWallet, registerWallet, signOutWallet } from './fixtures/passkey-wallet';
+import {
+  accountOfDevice,
+  loginWithPassword,
+  PASSWORD_ENV,
+  passwordWalletOn,
+  registerPasswordWallet,
+  signOut,
+} from './fixtures/password-wallet';
 import { registeredAddresses, setWalletApiReachable, walletApiGet, type WalletApiEnv } from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -159,5 +166,106 @@ test.describe('Passkey wallet: the Spark address is stored with the proof of its
     const { accountId } = await registerPasswordWallet(page, 'E2E spark proof password');
 
     await expectAddressSync(sync, PASSWORD_ENV, accountId);
+  });
+});
+
+/**
+ * A Spark identity proof that fails after the seed check (Review 2 of #2296, defect 2): the page's request for a
+ * challenge is answered, inside the browser only, with a challenge for an identity that is not the device's. The
+ * package refuses to sign it (`spark-identity-challenge-invalid`) and sends no Spark address. A PRF account and a
+ * password account both open their wallet with the Bitcoin address stored, the desk shows the failure of its own sync
+ * again, and nothing is signed for the foreign identity. Once the answers are wallet-api's again, the next sign-in
+ * stores the Spark address with its proof. Runs on the DEV pair, whose spark family is on (README, "Spark in DEV").
+ */
+test.describe('Passkey wallet: a failed Spark identity proof after the seed check opens the wallet of either account', () => {
+  const FALLBACK = 'Something went wrong. Your bitcoin is safe. Please try again.';
+  const FOREIGN_IDENTITY = `02${'11'.repeat(32)}`;
+
+  /** Answers every challenge request of the page with a challenge for FOREIGN_IDENTITY until the returned stop runs. */
+  async function refuseOwnIdentity(page: Page): Promise<{ asked: () => number; stop: () => Promise<void> }> {
+    let asked = 0;
+    const pattern = '**/v1/wallet/spark/identity-challenge';
+    await page.route(pattern, async (route) => {
+      asked += 1;
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          purpose: 'address',
+          identityPublicKey: FOREIGN_IDENTITY,
+          challenge: 'ab'.repeat(32),
+          message: `DFX wallet: prove Spark identity\npurpose: address\naccount: injected\nidentity: ${FOREIGN_IDENTITY}\nchallenge: ${'ab'.repeat(32)}`,
+          expiresAt: new Date(Date.now() + 120_000).toISOString(),
+        }),
+      });
+    });
+    return { asked: () => asked, stop: () => page.unroute(pattern) };
+  }
+
+  async function expectOpenedWithoutSpark(
+    page: Page,
+    sync: ReturnType<typeof recordAddressSync>,
+    accountId: string,
+    asked: () => number,
+  ): Promise<void> {
+    // The desk is open (the caller waited for it), the failure is on the screen, and no Spark address was sent.
+    await expect(page.getByRole('status').filter({ hasText: FALLBACK })).toBeVisible({ timeout: 30_000 });
+    expect(asked()).toBeGreaterThan(0);
+    await expect.poll(() => registeredAddresses(accountId, 'dev'), { timeout: 30_000 }).toHaveProperty('bitcoin');
+    expect(sync.addresses.map((answer) => answer.chain)).not.toContain('spark');
+    expect(sync.addresses.filter((answer) => answer.proof)).toEqual([]);
+    expect(await registeredAddresses(accountId, 'dev')).not.toHaveProperty('spark');
+  }
+
+  async function expectSparkStored(sync: ReturnType<typeof recordAddressSync>, accountId: string): Promise<void> {
+    await expect.poll(() => registeredAddresses(accountId, 'dev'), { timeout: 30_000 }).toHaveProperty('spark');
+    expect((await registeredAddresses(accountId, 'dev')).spark).toMatch(/^spark1[02-9ac-hj-np-z]+$/);
+    expect(sync.addresses.filter((answer) => answer.chain === 'spark').map((answer) => answer.status)).toEqual([200]);
+    expect(sync.challenges.map((answer) => answer.status)).toEqual([201]);
+  }
+
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, 'dev');
+    expect(await sparkFamilyOn('dev'), "wallet-api in DEV has the spark family on (its config's families)").toBe(true);
+  });
+
+  test('DEV: a PRF wallet opens and stores its Spark address at the next sign-in', async ({ page }) => {
+    test.setTimeout(240_000);
+    await allowHostedNames(page);
+    const device = await installPrfAuthenticator(page);
+    const refusal = await refuseOwnIdentity(page);
+    const failing = recordAddressSync(page);
+
+    await openWalletAt(page, `https://${HOSTED.dev.appHost}`);
+    await registerWallet(page, 'E2E spark proof refused PRF');
+    const accountId = await accountOfDevice(device, 'dev');
+    await expectOpenedWithoutSpark(page, failing, accountId, refusal.asked);
+
+    await refusal.stop();
+    await signOutWallet(page);
+    const recovered = recordAddressSync(page);
+    await loginWallet(page);
+    await expectSparkStored(recovered, accountId);
+  });
+
+  test(`${PASSWORD_ENV.toUpperCase()}: a password wallet opens and stores its Spark address at the next sign-in`, async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    expect(await passwordWalletOn(page), 'the password account is on in the DEV pair').toBe(true);
+    const refusal = await refuseOwnIdentity(page);
+    const failing = recordAddressSync(page);
+
+    // Before the fix the password step stayed on the screen: the ring was wiped and the wallet locked.
+    const { accountId } = await registerPasswordWallet(page, 'E2E spark proof refused password', {
+      keepUnlocked: false,
+    });
+    await expectOpenedWithoutSpark(page, failing, accountId, refusal.asked);
+
+    await refusal.stop();
+    await signOut(page);
+    const recovered = recordAddressSync(page);
+    await loginWithPassword(page);
+    await expectSparkStored(recovered, accountId);
   });
 });
