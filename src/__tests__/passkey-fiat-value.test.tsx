@@ -350,9 +350,10 @@ describe('fiat values in the send flow', () => {
   });
 
   it('marks a value whose price wallet-api calls stale as not current, and a fresh one not (DFXswiss/app#2106)', async () => {
-    const load = jest.fn(
-      async (sats: string): Promise<FiatValueAnswer> => ({ value: '10.88', stale: sats === '15000' }),
-    );
+    const load = jest.fn(async (sats: string): Promise<FiatValueAnswer> => ({
+      value: '10.88',
+      stale: sats === '15000',
+    }));
     await renderPanel({ currency: 'CHF', load, blockchain: 'Bitcoin' });
     enterAddress();
     typeAmount('15000');

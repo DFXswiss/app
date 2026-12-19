@@ -537,7 +537,10 @@ export async function cancelOn(page: Page, requests: readonly string[]): Promise
     timeout: 30_000,
   });
   await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
-  expect(requests.filter((request) => request.endsWith('/cancel')), 'requests to the cancel route').toEqual([]);
+  expect(
+    requests.filter((request) => request.endsWith('/cancel')),
+    'requests to the cancel route',
+  ).toEqual([]);
   return false;
 }
 

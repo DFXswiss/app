@@ -192,7 +192,10 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
       await expect(listValue(review, 'Network fee')).toContainText(`${fee} sats`, { timeout: 30_000 });
       await expect(confirm).toBeEnabled({ timeout: 30_000 });
       const now = await preparedPayments(accountId);
-      expect(now.filter((row) => row.live), 'only the newest prepare holds the coins').toHaveLength(1);
+      expect(
+        now.filter((row) => row.live),
+        'only the newest prepare holds the coins',
+      ).toHaveLength(1);
       expect(now.at(-1)!.fee).toBe(String(await reviewFeeSats(review)));
     };
 

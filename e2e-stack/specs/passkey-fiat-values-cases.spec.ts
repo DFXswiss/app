@@ -353,10 +353,27 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
         expect(sent).toMatchObject({ amount: '16000', destination, fee: String(fee) });
 
         // An amount typed in CHF (switch walletFiatAmount, followed): a new send asks the price of one bitcoin anew,
-        // now stale, and the BTC it names and the balance in CHF carry the same mark (DFXswiss/app#2106).
-        if (!followAppSwitch('walletFiatAmount')) return;
+        // now stale, and the BTC it names and the balance in CHF carry the same mark (DFXswiss/app#2106). Switch off: the
+        // unit chip of a new send goes BTC, sats and back to BTC (with walletBtcAmount; without it there is no chip),
+        // never to CHF, and no mark of the price of one bitcoin shows.
         await doneToDesk(page, done);
         const again = await openSendAmount(page, destination);
+        if (!followAppSwitch('walletFiatAmount')) {
+          const chip = again.locator('button.passkey-amount-unit');
+          if (followAppSwitch('walletBtcAmount')) {
+            await expect(again.getByLabel('Amount (BTC)', { exact: true })).toBeVisible();
+            await chip.click();
+            await expect(again.getByLabel('Amount (sats)', { exact: true })).toBeVisible();
+            await chip.click();
+            await expect(again.getByLabel('Amount (BTC)', { exact: true })).toBeVisible();
+          } else {
+            await expect(chip).toHaveCount(0);
+            await expect(again.getByLabel('Amount (sats)', { exact: true })).toBeVisible();
+          }
+          await expect(again.getByLabel('Amount (CHF)', { exact: true })).toHaveCount(0);
+          await expect(again.getByTestId('passkey-amount-price-stale')).toHaveCount(0);
+          return;
+        }
         const chf = await switchAmountUnit(again, 'Amount (CHF)');
         await chf.fill('10');
         await expect(again.getByTestId('passkey-amount-btc')).toContainText(' BTC');
