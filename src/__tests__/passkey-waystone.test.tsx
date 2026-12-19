@@ -365,6 +365,53 @@ describe('the shared mode', () => {
     expect(within(section()).queryByRole('link')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['null', null],
+    ['missing', undefined],
+  ] as const)('links nothing where wallet-api names no explorer (%s)', async (_case, explorerUrl) => {
+    wallet.account.mockResolvedValue(ok(account({ explorerUrl })));
+    await renderSection();
+    expect(screen.getAllByTestId('waystone-payment')).toHaveLength(3);
+    expect(within(section()).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('shows a rejected payment without a reason by its status only, without a link', async () => {
+    wallet.account.mockResolvedValue(
+      ok(
+        account({
+          payments: [
+            { id: 'p2', txid: TX_B, status: 'rejected', blockHash: null, height: null, reason: null, createdAt: '' },
+          ],
+        }),
+      ),
+    );
+    await renderSection();
+    const row = screen.getByTestId('waystone-payment');
+    expect(row).toHaveAttribute('data-status', 'rejected');
+    const line = within(row).getByText('Rejected');
+    expect(line.textContent).toBe('Rejected');
+    expect(line.querySelector('span')).toBeNull();
+    expect(within(row).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('shows the ready section without the starting test coins row where wallet-api names no grant', async () => {
+    await renderSection();
+    expect(screen.getByTestId('waystone-network-name')).toBeInTheDocument();
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+    expect(screen.queryByTestId('waystone-grant')).not.toBeInTheDocument();
+    expect(screen.queryByText('Starting test coins')).not.toBeInTheDocument();
+  });
+
+  it('disables Receive and Send while the wallet is busy', async () => {
+    const view = await renderSection();
+    expect(screen.getByRole('button', { name: 'Receive' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    view.rerender(<PasskeyWaystone open={SESSION} walletApi={API} busy />);
+    await flush();
+    expect(screen.getByRole('button', { name: 'Receive' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
   it('shows a confirmed payment without a height by its status', async () => {
     wallet.account.mockResolvedValue(
       ok(
@@ -670,6 +717,19 @@ describe('Send', () => {
     amount(sheet, '999');
     expect(within(sheet).getByLabelText('Amount in sats (at least 1000)')).toHaveAttribute('aria-invalid', 'true');
     expect(within(sheet).getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-live-amount-invalid']);
+    expect(wallet.send).not.toHaveBeenCalled();
+  });
+
+  it('keeps Continue disabled until an amount is typed', async () => {
+    const sheet = await toAmount();
+    const field = within(sheet).getByLabelText('Amount in sats (at least 1000)');
+    expect(field).toHaveValue('');
+    const proceed = within(sheet).getByRole('button', { name: 'Continue' });
+    expect(proceed).toBeDisabled();
+    fireEvent.change(field, { target: { value: '   ' } });
+    expect(proceed).toBeDisabled();
+    fireEvent.change(field, { target: { value: '2000' } });
+    expect(proceed).toBeEnabled();
     expect(wallet.send).not.toHaveBeenCalled();
   });
 
