@@ -1,3 +1,4 @@
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
@@ -7,7 +8,8 @@ import { expect, Page, Route, test } from './visual/fixtures';
  * invalid fields (#1932).
  *
  * The staff session is a synthetic unsigned JWT (`alg: none`, role Admin). The customer's dossier, the transaction
- * detail and the refund data are synthetic fixtures (fake ids and names); every other API call is answered with 501.
+ * detail and the refund data are synthetic fixtures (fake ids and names), the switches of the invitation flow are off
+ * (e2e/helpers/invite-config.ts); every other API call is answered with 501.
  * This spec is only the handbook baseline of the dialog: the chargeback itself is tested in the unit tests
  * (chargeback-modal-danger-button.test.tsx) and in e2e-stack/specs/compliance-cases.spec.ts.
  */
@@ -139,6 +141,7 @@ async function installSyntheticApi(page: Page): Promise<string[]> {
   const unexpected: string[] = [];
 
   await page.route(/\/v[12]\//, async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;

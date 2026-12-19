@@ -1,3 +1,4 @@
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 import { expect, Locator, Page, Route, test } from './visual/fixtures';
 
 /**
@@ -18,8 +19,8 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
  * The country list itself: the customer refund in German, French and Italian (`lang=`), with the list open, shows the
  * countries named and sorted in that language (src/util/country.util.ts); every other shot is English.
  *
- * Every API call is answered here with synthetic fixtures (fake ids, names and IBANs); a call without a fixture is
- * answered with 501. This spec only brings each form into the state it photographs: what the country fields match and
+ * Every API call is answered here with synthetic fixtures (fake ids, names and IBANs), the switches of the invitation
+ * flow are off (e2e/helpers/invite-config.ts); a call without a fixture is answered with 501. This spec only brings each form into the state it photographs: what the country fields match and
  * what a submit sends is tested in the unit tests and in e2e-stack/ (docs/test-architecture.md).
  */
 
@@ -147,6 +148,7 @@ async function installSyntheticApi(page: Page): Promise<string[]> {
   );
 
   await page.route(/\/v[12]\//, async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
