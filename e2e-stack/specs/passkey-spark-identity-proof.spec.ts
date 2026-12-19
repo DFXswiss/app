@@ -55,7 +55,11 @@ function recordAddressSync(page: Page): { addresses: AddressAnswer[]; challenges
         .json()
         .catch(() => undefined)
         .then((body: { purpose?: string; identityPublicKey?: string } | undefined) =>
-          challenges.push({ status: response.status(), purpose: body?.purpose, identityPublicKey: body?.identityPublicKey }),
+          challenges.push({
+            status: response.status(),
+            purpose: body?.purpose,
+            identityPublicKey: body?.identityPublicKey,
+          }),
         );
     }
   });
@@ -67,7 +71,9 @@ async function sparkFamilyOn(env: WalletApiEnv | 'stg'): Promise<boolean> {
   let answer: { status: number; body: unknown };
   if (env === 'stg') {
     // wallet-api in STG, as passkey-transaction-confirmation.spec.ts reads it (compose.tests.yml).
-    const response = await fetch(`${process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000'}/v1/wallet/config`);
+    const response = await fetch(
+      `${process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000'}/v1/wallet/config`,
+    );
     answer = { status: response.status, body: await response.json().catch(() => null) };
   } else {
     answer = await walletApiGet('/v1/wallet/config', env);
