@@ -7,13 +7,21 @@ import {
   StyledLoadingSpinner,
 } from '@dfx.swiss/react-components';
 import { isMobile } from 'react-device-detect';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { WalletType } from '../../../contexts/wallet.context';
 import { useMetaMask } from '../../../hooks/wallets/metamask.hook';
 import { ConnectBase } from '../connect-base';
 import { Account, ConnectContentProps, ConnectError, ConnectProps } from '../connect-shared';
+import ConnectInjected from './connect-injected';
 
+// With walletLoginResilience the browser wallet login runs on its own screen (connect-injected.tsx): EIP-6963 wallet
+// choice, bounded phases and typed errors. Off, the earlier MetaMask screen below stays as it was.
 export default function ConnectMetaMask(props: ConnectProps): JSX.Element {
+  return FeatureFlags.walletLoginResilience ? <ConnectInjected {...props} /> : <ConnectLegacyMetaMask {...props} />;
+}
+
+function ConnectLegacyMetaMask(props: ConnectProps): JSX.Element {
   const { isInstalled, requestAccount, requestBlockchain, requestChangeToBlockchain, sign } = useMetaMask();
 
   async function getAccount(_w: WalletType, blockchain: Blockchain): Promise<Account> {

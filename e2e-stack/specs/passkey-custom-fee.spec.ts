@@ -17,7 +17,7 @@
  * (`btc_outgoing_transaction`) and the chain.
  *
  * Not covered here (docs/test-architecture.md): the bounds from real fee estimates (regtest has none, so wallet-api's
- * rates and bounds come from its fallback rates), the refusal of a rate below 1 sat/vB, and the loc app.
+ * rates and bounds come from its fallback rates), the refusal of a rate below 0.1 sat/vB, and the loc app.
  */
 
 import { expect, test } from './fixtures';
@@ -46,6 +46,7 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiFeature,
 } from './fixtures/wallet-api';
 
 // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
@@ -136,10 +137,11 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     ).toBeVisible({ timeout: 10_000 });
     const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
     // wallet-api's rule: the relay minimum of 0.1, and five times the fast rate in steps of 0.1, at least 10 and at
-    // most 1000 sat/vB; with its feature nextBlockFee on (the Ultra option shows its rate) 1000 whatever Fast is.
+    // most 1000 sat/vB; with its feature nextBlockFee on 1000 whatever Fast is. The feature is read from wallet-api's
+    // GET /v1/wallet/config, not from the Ultra option, which shows only while wallet-api has a next-block rate.
     expect(min).toBe(0.1);
-    const ultraShown = (await options.getByRole('button', { name: /^Ultra/ }).count()) > 0;
-    expect(max).toBe(ultraShown ? 1000 : Math.round(Math.min(1000, Math.max(10, 5 * rates[0])) * 10) / 10);
+    const nextBlockFee = await walletApiFeature('nextBlockFee', ENV);
+    expect(max).toBe(nextBlockFee ? 1000 : Math.round(Math.min(1000, Math.max(10, 5 * rates[0])) * 10) / 10);
 
     // Above the shown bounds: refused at the field with those bounds, before wallet-api is asked; the payment at
     // Fast stays on the review and cannot be confirmed until a rate is applied. The rate typed is whole: the next

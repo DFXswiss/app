@@ -404,7 +404,7 @@ export async function openDesk(
   await installDeskRoutes(page, options.features);
   await page.goto(`/login?feature=Passkey&lang=en${options.borderless ? '&borderless=1' : ''}`);
   await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
-  await page.locator('img[src$="login-passkey.jpg"]').click();
+  await page.locator('[data-dfx-tile="login-with-passkey"]').click();
   await waitForPlatform(page);
 }
 

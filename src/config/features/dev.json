@@ -29,10 +29,16 @@
   "complianceOrganizationEdit": true,
   "walletSettingsGroups": true,
   "complianceCustomerBankData": true,
+  "complianceBankTxStaffAssign": true,
   "walletEntryPoints": true,
   "walletLiveUpdates": true,
   "buyPriceEstimate": true,
   "walletPullToRefresh": true,
   "walletAssetIcons": true,
-  "walletOnchainIcon": true
+  "walletOnchainIcon": true,
+  "rootLoginRedirect": true,
+  "walletLoginResilience": true,
+  "walletLoginMetrics": true,
+  "walletNewEntry": true,
+  "walletLoginCreate": true
 }

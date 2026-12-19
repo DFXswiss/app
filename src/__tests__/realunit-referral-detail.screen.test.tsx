@@ -13,6 +13,21 @@ jest.mock('react-router-dom', () => ({
   useLocation: () => ({ pathname: mockPathname }),
 }));
 
+// The API decides the manual prize (capability canGrantRealUnitManualPrize of GET /v2/user); granted unless a case
+// withholds it.
+let mockCanGrantManualPrize = true;
+jest.mock('src/hooks/realunit-access.hook', () => ({
+  useRealunitAccess: () => ({
+    state: 'ready',
+    capabilities: {
+      dashboard: { available: true },
+      quotes: { available: true },
+      canConfirmPayment: false,
+      canGrantManualPrize: mockCanGrantManualPrize,
+    },
+  }),
+}));
+
 jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerSize: { SM: 'sm', LG: 'lg' },
   StyledLoadingSpinner: () => <div>loading</div>,
@@ -47,7 +62,6 @@ jest.mock('src/components/overlay/confirmation-overlay', () => ({
     </div>
   ),
 }));
-jest.mock('src/hooks/guard.hook', () => ({ useRealunitGuard: () => undefined }));
 jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
 }));
@@ -122,6 +136,49 @@ describe('RealunitReferralDetailScreen', () => {
     jest.clearAllMocks();
     mockId = '1';
     mockPathname = '/realunit/referral/1';
+    mockCanGrantManualPrize = true;
+  });
+
+  // Only a session the API grants POST realunit/referral/admin/relations/:id/manual-prize sees the action (DFX internal
+  // staff today); the review actions stay with every session that opens the dashboard.
+  it('shows Award manual prize with the capability for an approved, uncredited relation', async () => {
+    mockId = '2';
+    mockGetRelation.mockResolvedValue(APPROVED);
+    render(<RealunitReferralDetailScreen />);
+
+    await waitFor(() => expect(screen.getByText('Award manual prize')).toBeInTheDocument());
+  });
+
+  it.each([['the RealUnit role'], ['Support'], ['a missing capability']])(
+    'hides Award manual prize from %s (no capability) for an approved, uncredited relation',
+    async () => {
+      mockCanGrantManualPrize = false;
+      mockId = '2';
+      mockGetRelation.mockResolvedValue(APPROVED);
+      render(<RealunitReferralDetailScreen />);
+
+      await waitFor(() => expect(screen.getByText('AB12CD')).toBeInTheDocument());
+      expect(screen.queryByText('Award manual prize')).not.toBeInTheDocument();
+      expect(screen.getByText('Back')).toBeInTheDocument();
+    },
+  );
+
+  it('shows Approve and Reject without the manual-prize capability and approves with its reason', async () => {
+    mockCanGrantManualPrize = false;
+    mockGetRelation.mockResolvedValue(PENDING);
+    mockApprove.mockResolvedValue({ ...PENDING, reviewStatus: RealUnitManualReviewStatus.APPROVED });
+    render(<RealunitReferralDetailScreen />);
+    await waitFor(() => expect(screen.getByText('Approve')).toBeInTheDocument());
+    expect(screen.getByText('Reject')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Approve'));
+    fireEvent.change(screen.getByPlaceholderText('Enter a reason'), { target: { value: 'checked' } });
+    fireEvent.click(screen.getByText('confirm:Approve'));
+
+    await waitFor(() => expect(mockApprove).toHaveBeenCalledWith(1, 'checked'));
+    // Approved and uncredited now, but the manual prize stays hidden without the capability.
+    await waitFor(() => expect(screen.queryByText('Approve')).not.toBeInTheDocument());
+    expect(screen.queryByText('Award manual prize')).not.toBeInTheDocument();
   });
 
   it('loads the relation by its id from the single-relation read and never the list', async () => {

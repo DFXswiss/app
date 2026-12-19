@@ -196,10 +196,10 @@ describe('wallet package codes', () => {
     };
     walk(root);
     // WalletError and every subclass with a code argument (for example ImportMnemonicError, which passes its code on),
-    // and the factories that build one (signerError of the Spark device signer); the built-in errors and the
-    // subclasses that take a reason under a fixed code (SparkSendMismatchError, EncryptedSecretUnreadableError with
-    // `encrypted-secret-unreadable`) are left out.
-    const pattern = /(?:new (\w*)Error|super|signerError)\(\s*'([a-z0-9-]+)'/g;
+    // and the factories that build one (signerError of the Spark device signer, proofError of the Spark identity
+    // proof); the built-in errors and the subclasses that take a reason under a fixed code (SparkSendMismatchError,
+    // EncryptedSecretUnreadableError with `encrypted-secret-unreadable`) are left out.
+    const pattern = /(?:new (\w*)Error|super|signerError|proofError)\(\s*'([a-z0-9-]+)'/g;
     const notCodes = ['', 'Type', 'Range', 'Syntax', 'Reference', 'SparkSendMismatch', 'EncryptedSecretUnreadable'];
     const codes = new Set<string>();
     for (const file of files) {
@@ -253,12 +253,17 @@ describe('the confirmation of an e-mail session', () => {
     const withoutSentence = { code: 'submit-refused', refusal: { code: 'TransactionConfirmationRequired' } };
     const other = { code: 'submit-refused', refusal: { code: 'PrepareExpired', userMessage: 'y' } };
     for (const error of [worded, withoutSentence, other]) markPasswordConfirmation(error);
+    // wallet-api's refusal is its answer, not an error the app wraps: it gets the neutral sentence, never the mark.
     expect(worded.refusal).toEqual({
       code: 'TransactionConfirmationInvalid',
       userMessage: PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
     });
     expect(withoutSentence.refusal).toEqual({ code: 'TransactionConfirmationRequired' });
     expect(other.refusal).toEqual({ code: 'PrepareExpired', userMessage: 'y' });
+    // The failure itself carries the mark, so read as the pages read it, a refusal without wallet-api's sentence names
+    // no passkey either.
+    expect(withoutSentence).toHaveProperty('passwordConfirmation', true);
+    expect(passkeyErrorText(withoutSentence)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
     // A marked error whose code speaks of no passkey keeps its text.
     expect(passkeyErrorText(other)).toBe(PASSKEY_ERROR_EXPIRED);
   });

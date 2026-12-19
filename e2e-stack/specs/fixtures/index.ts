@@ -12,6 +12,7 @@ export * from './paused';
 export * from './pii';
 export * from './routes';
 export * from './screen-sync';
+export * from './shadow-root';
 export * from './test-data';
 export { expect };
 
@@ -59,7 +60,13 @@ export async function openScreen(page: Page, path: string, jwt: string): Promise
   // them was tried and measured: some screens keep a `[role="status"]` region for good, so the
   // wait sat out its full timeout on healthy screens, more than doubled the suite's runtime and
   // failed tests that had nothing wrong with them.
-  const spinner = page.locator('[role="status"], .animate-spin').first();
+  //
+  // An empty `[role="status"]` is no loading state either: it is a live region kept in the page from the start, so a
+  // screen reader announces the text the screen puts into it later (the notice region of /partner/onboarding-fee is
+  // one). It shows nothing and never detaches, so as the first match it held every case that opened such a screen for
+  // the full 15 s (release #2236, shard 10). A status that shows a loading text or placeholder has content and is
+  // still waited for, and so is every `.animate-spin`.
+  const spinner = page.locator('[role="status"]:not(:empty), .animate-spin').first();
   if ((await spinner.count()) > 0) {
     try {
       await spinner.waitFor({ state: 'detached', timeout: 15000 });
