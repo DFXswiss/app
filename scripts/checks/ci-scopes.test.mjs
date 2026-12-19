@@ -1,9 +1,10 @@
 // The scripts of the Default CI budget (CONTRIBUTING.md, "Default CI budget"), run in bash on real git histories (a
-// bare origin with develop, staging and main) and with stubs of `gh api` and `npx`:
-// - scripts/checks/light-mode.sh: the Hub's dispatch (with base) is light, a dispatch without base and every other
-//   event full; a push of main is light only with release evidence;
-// - scripts/checks/release-evidence.sh: evidence only for a release merge whose tree equals its second parent on
-//   staging, whose newest `release gate` status by GitHub Actions is success; every other case, an error included, none;
+// bare origin with staging and main) and with stubs of `gh api` and `npx`:
+// - scripts/checks/light-mode.sh: the Hub's dispatch (with base) is light, only a dispatch without base is full, a
+//   push of main is never full: evidence=true with evidence, else evidence=missing (the job then fails);
+// - scripts/checks/release-evidence.sh: evidence for a successful `PR CI full` run on HEAD, or for a release merge
+//   whose tree equals its second parent on staging that has a passing release gate (newest status by GitHub Actions)
+//   or a successful `PR CI full` run; every other case, an error included, none;
 // - scripts/checks/type-check.sh: a type error outside test files fails, one in a test file does not (as in the app
 //   build), and a failure of tsc without a file error fails.
 import assert from 'node:assert/strict';
@@ -50,10 +51,23 @@ function run(name, cwd, env) {
   return { status: result.status, outputs, text: result.stdout + result.stderr };
 }
 
-// A stub of `gh api` that prints `answer` (the result of its --jq filter), or fails when answer is null.
-function api(answer) {
+// A stub of `gh api`: for the statuses of a commit it prints `gate` (the newest state of `release gate`, or fails when
+// gate is null); for the PR CI full runs of a commit it prints 1 when that commit is in `full`, else 0 (or fails when
+// full is null).
+function api(gate, full = []) {
   const stub = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gh-')), 'gh-api');
-  fs.writeFileSync(stub, answer === null ? '#!/bin/sh\nexit 1\n' : `#!/bin/sh\necho '${answer}'\n`, { mode: 0o755 });
+  const runs =
+    full === null
+      ? '    exit 1 ;;'
+      : `    for sha in ${full.join(' ')}; do case "$1" in *head_sha=$sha*) echo 1; exit 0 ;; esac; done\n    echo 0 ;;`;
+  const statuses = gate === null ? '    exit 1 ;;' : `    echo '${gate}' ;;`;
+  fs.writeFileSync(
+    stub,
+    `#!/bin/sh\ncase "$1" in\n  */statuses*)\n${statuses}\n  */runs*)\n${runs}\n  *)\n    exit 1 ;;\nesac\n`,
+    {
+      mode: 0o755,
+    },
+  );
   return stub;
 }
 
@@ -88,44 +102,64 @@ function release({ divergeTree = false, onStaging = true, merge = true } = {}) {
   git(work, 'remote', 'add', 'origin', `file://${bare}`);
   git(work, 'fetch', '--quiet', '--depth=2', 'origin', head);
   git(work, 'checkout', '--quiet', 'FETCH_HEAD');
-  return work;
+  return { cwd: work, head, staged };
 }
-const evidence = (work, answer) => run('release-evidence.sh', work, { REPO: 'o/r', GH_API: api(answer) }).outputs;
+const evidence = (work, gate, full) =>
+  run('release-evidence.sh', work.cwd, { REPO: 'o/r', GH_API: api(gate, full) }).outputs;
 
 test('release-evidence: a release merge of a staging commit whose release gate passed is evidence', () => {
   assert.equal(evidence(release(), 'success').evidence, 'true');
 });
 
-test('release-evidence: another state, a foreign or missing status, or an unreadable API is no evidence', () => {
+test('release-evidence: a successful PR CI full run on the staging parent or on HEAD itself is evidence', () => {
   const work = release();
-  for (const answer of ['pending', 'failure', 'error', 'foreign', 'none', '', null]) {
-    assert.equal(evidence(work, answer).evidence, 'false', String(answer));
+  assert.equal(evidence(work, 'pending', [work.staged]).evidence, 'true');
+  assert.equal(evidence(work, null, [work.head]).evidence, 'true');
+  // The first release, or a push of main that is no release merge: a full run by hand on that commit proves it.
+  const direct = release({ merge: false });
+  assert.equal(evidence(direct, 'success', [direct.head]).evidence, 'true');
+});
+
+test('release-evidence: another gate state, a foreign or missing status, or an unreadable API is no evidence', () => {
+  const work = release();
+  for (const gate of ['pending', 'failure', 'error', 'foreign', 'none', '', null]) {
+    assert.equal(evidence(work, gate).evidence, 'false', String(gate));
+    assert.equal(evidence(work, gate, null).evidence, 'false', String(gate));
   }
 });
 
-test('release-evidence: another tree, a parent off staging or no merge is no evidence', () => {
-  assert.equal(evidence(release({ divergeTree: true }), 'success').evidence, 'false');
-  assert.equal(evidence(release({ onStaging: false }), 'success').evidence, 'false');
+test('release-evidence: another tree, a parent off staging or no merge is no evidence without a full run on HEAD', () => {
+  const diverged = release({ divergeTree: true });
+  assert.equal(evidence(diverged, 'success', [diverged.staged]).evidence, 'false');
+  const off = release({ onStaging: false });
+  assert.equal(evidence(off, 'success', [off.staged]).evidence, 'false');
   assert.equal(evidence(release({ merge: false }), 'success').evidence, 'false');
+  assert.equal(evidence(release(), 'success', []).evidence, 'true');
+  const work = release();
+  assert.equal(
+    run('release-evidence.sh', work.cwd, { REPO: 'bad repo', GH_API: api('success') }).outputs.evidence,
+    'false',
+  );
 });
 
-test('light-mode: the Hub dispatch is light, a dispatch without base and other events are full', () => {
+test('light-mode: the Hub dispatch is light, only a dispatch without base is full', () => {
   const work = release();
-  const mode = (env) => run('light-mode.sh', work, env).outputs;
+  const mode = (env) => run('light-mode.sh', work.cwd, env).outputs;
   assert.deepEqual(mode({ EVENT_NAME: 'workflow_dispatch', BASE: 'develop' }), { full: 'false', evidence: 'false' });
   assert.deepEqual(mode({ EVENT_NAME: 'workflow_dispatch', BASE: '' }), { full: 'true', evidence: 'false' });
-  assert.deepEqual(mode({ EVENT_NAME: 'push', REF: 'refs/heads/develop' }), { full: 'true', evidence: 'false' });
-  assert.deepEqual(mode({ EVENT_NAME: 'schedule' }), { full: 'true', evidence: 'false' });
+  assert.deepEqual(mode({ EVENT_NAME: 'push', REF: 'refs/heads/develop' }), { full: 'false', evidence: 'missing' });
+  assert.deepEqual(mode({ EVENT_NAME: 'schedule' }), { full: 'false', evidence: 'missing' });
 });
 
-test('light-mode: a push of main is light only with release evidence', () => {
+test('light-mode: a push of main is never full; without evidence it is missing', () => {
   const work = release();
-  const push = (answer) =>
-    run('light-mode.sh', work, { EVENT_NAME: 'push', REF: 'refs/heads/main', REPO: 'o/r', GH_API: api(answer) })
+  const push = (gate, full) =>
+    run('light-mode.sh', work.cwd, { EVENT_NAME: 'push', REF: 'refs/heads/main', REPO: 'o/r', GH_API: api(gate, full) })
       .outputs;
   assert.deepEqual(push('success'), { full: 'false', evidence: 'true' });
-  assert.deepEqual(push('pending'), { full: 'true', evidence: 'false' });
-  assert.deepEqual(push(null), { full: 'true', evidence: 'false' });
+  assert.deepEqual(push('pending', [work.head]), { full: 'false', evidence: 'true' });
+  assert.deepEqual(push('pending'), { full: 'false', evidence: 'missing' });
+  assert.deepEqual(push(null, null), { full: 'false', evidence: 'missing' });
 });
 
 // A stub of `npx` for type-check.sh that prints the given tsc output and exits with the given code.

@@ -1013,10 +1013,12 @@ format` (eslint and the checks that take seconds) and `Build and test` (the type
   successful full run on exactly the head of the release pull request into `main`, like a heavy suite (see
   [Test and review protocol](#test-and-review-protocol)); before that release the work it holds is required there. A
   change of the CI tooling (`.github/`, `scripts/`) gets a full run on its branch by hand before its merge.
-- **A push to `main`** with release evidence (`scripts/checks/release-evidence.sh`: a release merge whose tree equals
-  its second parent on `staging`, whose newest `release gate` status by GitHub Actions is `success`) runs the cheap
-  checks of `Lint and Markdown format` and tests and builds nothing again. Without that evidence it is a full run (fail
-  closed).
+- **A push to `main`** tests and builds nothing again: its `Build and test` passes only with evidence
+  (`scripts/checks/release-evidence.sh`): a release merge whose tree equals its second parent on `staging`, whose
+  newest `release gate` status by GitHub Actions is `success` or which has a successful `PR CI full` run, or a
+  successful `PR CI full` run on the pushed commit itself. Without it the job fails with the command of the full run
+  (`gh workflow run pr.yml --ref main -f head=<sha>`); once that run passed, a re-run of the failed job passes. Nothing
+  starts the full run automatically.
 
 #### The gate
 
