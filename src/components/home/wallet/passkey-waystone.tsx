@@ -920,24 +920,26 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
 
   // The account is read again WAYSTONE_POLL_MS after the last read ended, while the page is visible and the address is
   // registered, so two reads never overlap; after a refusal with `retryAfter` not before wallet-api admits the next one.
+  // The wait of wallet-api is read when the timer fires, not when it was set: a read in between (the one after a payment,
+  // Try again) may have set a later one, or cleared it with an answer. While it holds, the timer only checks it again,
+  // at most WAYSTONE_POLL_MS later, so a cleared wait is noticed within one interval and no long timer is left behind.
   // Hidden, locked, left or stopped, the wait ends and nothing is read.
   useEffect(() => {
     if (!wallet || phase.step !== 'ready' || !visible) return;
     let ended = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const schedule = () => {
-      timer = setTimeout(
-        () => {
-          if (ended || document.visibilityState === 'hidden') return;
-          const next = () => {
-            if (!ended) schedule();
-          };
-          void read(wallet).then(next, next);
-        },
-        Math.max(WAYSTONE_POLL_MS, pollNotBefore.current - Date.now()),
-      );
+    const schedule = (wait: number) => {
+      timer = setTimeout(() => {
+        if (ended || document.visibilityState === 'hidden') return;
+        const blocked = pollNotBefore.current - Date.now();
+        if (blocked > 0) return schedule(Math.min(blocked, WAYSTONE_POLL_MS));
+        const next = () => {
+          if (!ended) schedule(WAYSTONE_POLL_MS);
+        };
+        void read(wallet).then(next, next);
+      }, wait);
     };
-    schedule();
+    schedule(WAYSTONE_POLL_MS);
     return () => {
       ended = true;
       clearTimeout(timer);
