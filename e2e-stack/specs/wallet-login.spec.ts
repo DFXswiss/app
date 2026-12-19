@@ -569,6 +569,7 @@ test.describe('the chosen wallet after a reload', () => {
         'Several wallets in this browser could belong to this session. Sign in again and choose your wallet.',
       ),
     ).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText(/Click Retry to see the deposit address for manual transfer/)).toHaveCount(0);
     expect(after('mm').every((method) => method === 'eth_accounts')).toBe(true);
     expect(after('rb').every((method) => method === 'eth_accounts')).toBe(true);
   });
