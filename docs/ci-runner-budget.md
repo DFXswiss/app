@@ -60,43 +60,6 @@ The full run `PR CI full` is PR CI started by hand without `base`. It runs every
 builds, the release gate tests and the PRD deploy test. Nothing starts it automatically, so it counts against no
 automatic budget. The release gate into `main` requires a successful full run on the head of the release PR.
 
-## The former process (until #2298)
-
-Until #2298 was merged on 2026-12-19, a push to `develop` started three workflows, DEV CI/CD, PR CI and Auto Release
-PR. The release PR's `synchronize` started PR CI and Release source branch, so PR CI ran twice. For
-[commit 58d6f85](https://github.com/DFXswiss/app/commit/58d6f8540461544b8d871a8fd6e42bbfa1fd90ac) and
-[release PR #2265](https://github.com/DFXswiss/app/pull/2265) on 2026-12-18, the five runs used **38:28** of runner
-time, **28:28 over budget**. This measured one push, including the work done before cancellation.
-
-| Event      | Run                                                                               |   Jobs | With runner | Runner time |
-| ---------- | --------------------------------------------------------------------------------- | -----: | ----------: | ----------: |
-| Push       | [DEV CI/CD](https://github.com/DFXswiss/app/actions/runs/50382539983)             |      4 |           4 |       09:52 |
-| Push       | [PR CI](https://github.com/DFXswiss/app/actions/runs/50382539912)                 |      6 |           5 |       13:53 |
-| Push       | [Auto Release PR](https://github.com/DFXswiss/app/actions/runs/50382539749)       |      1 |           1 |       00:21 |
-| Release PR | [PR CI](https://github.com/DFXswiss/app/actions/runs/50382546464)                 |      6 |           5 |       14:01 |
-| Release PR | [Release source branch](https://github.com/DFXswiss/app/actions/runs/50382546604) |      1 |           1 |       00:21 |
-| **Total**  | **24:06 push + 14:22 release PR**                                                 | **18** |      **16** |   **38:28** |
-
-These five runs had 15 initial jobs (5 + 5 in PR CI, 3 in DEV CI/CD and 2 single jobs), followed by
-`Deploy to DEV` and two `Build and test` summaries. The jobs API listed 18 jobs. The summaries were cancelled
-before a runner started, so only 16 jobs consumed runner time. The same SHA also showed seven skipped cancellation
-jobs from another branch and ten skipped release gate jobs from comment events, which used no runners.
-
-| Job                               | DEV push |      PR CI push | PR CI release PR |
-| --------------------------------- | -------: | --------------: | ---------------: |
-| Lint and test                     |      282 |               — |                — |
-| Lint and Markdown format (failed) |        — |             173 |              143 |
-| Unit tests                        |        — | 295 (cancelled) |              318 |
-| Build app                         |      140 |             126 |              147 |
-| Build widget                      |      133 |             115 |              111 |
-| Release gate tests                |        — |             124 |              122 |
-| Build and test (cancelled)        |        — |               0 |                0 |
-| Deploy to DEV                     |       37 |               — |                — |
-| **Total**                         |  **592** |         **833** |          **841** |
-
-At that time DEV CI/CD deployed after its own lint and test job and both builds. All three runs built the app and
-widget, and DEV and PR CI on push ran the full Jest suite. #2298 replaced these jobs with the layout described above.
-
 ## Reading the workflow table
 
 - A `PR` or `release PR` label in a branch column refers to the **target** branch.
@@ -131,8 +94,7 @@ widget, and DEV and PR CI on push ran the full Jest suite. #2298 replaced these 
   (up to 20 samples per workflow, cutoff 2026-12-17 19:39 UTC, before #2298). It counts overlapping successful job
   intervals once and omits gaps. Adding those means cannot establish budget compliance. Elapsed time includes waits
   for runners and differs from the runner time. The DEV run of 239daaf took 05:12 from creation to completion and
-  consumed 04:48 of runner time in two jobs one after the other. The former DEV run of 58d6f85 took 08:03 and consumed
-  09:52, because its jobs ran side by side.
+  consumed 04:48 of runner time in two jobs one after the other.
 
 ## Reproduce the total
 
@@ -156,5 +118,4 @@ done | jq -s '
   | add'
 ```
 
-The result is 337 runner-seconds. The same query over the five runs of the former process (50382539983,
-50382539912, 50382539749, 50382546464 and 50382546604) gives 2,308.
+The result is 337 runner-seconds.
