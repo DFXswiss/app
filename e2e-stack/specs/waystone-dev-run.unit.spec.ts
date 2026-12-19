@@ -52,9 +52,14 @@ function runDirIn(tmp: string, token = TOKEN): string {
   return dir;
 }
 
-/** The guard for a run directory and token, with this test's directory as the temporary directory. */
-function guard(dir: string, token: string | undefined = TOKEN): string {
+/** The guard for a run directory and exactly this token (undefined: no token variable), below this test's directory. */
+function guardWith(dir: string, token: string | undefined): string {
   return waystoneDevOutputDir({ E2E_WAYSTONE_DEV_RUN_DIR: dir, E2E_WAYSTONE_DEV_RUN_TOKEN: token }, base);
+}
+
+/** The guard for a run directory with the run's token. */
+function guard(dir: string): string {
+  return guardWith(dir, TOKEN);
 }
 
 test.describe('the guard of the run directory', () => {
@@ -66,7 +71,7 @@ test.describe('the guard of the run directory', () => {
   test('refuses a missing or malformed token', () => {
     const dir = runDirIn(base);
     for (const token of [undefined, '', TOKEN.toUpperCase(), TOKEN.slice(1), `${TOKEN}0`, 'zz'.repeat(32)]) {
-      expect(() => guard(dir, token)).toThrow(WAYSTONE_DEV_REFUSAL);
+      expect(() => guardWith(dir, token)).toThrow(WAYSTONE_DEV_REFUSAL);
     }
   });
 
@@ -123,6 +128,9 @@ test.describe('the guard of the run directory', () => {
 
 /** The stand-in for npx: records what it was given; `wait` waits for a signal, otherwise it exits with STUB_EXIT. */
 const STUB = `#!/bin/sh
+# The stand-in's own shell messages (such as "Terminated" for its sleep killed by a group signal) are no output of the
+# script under test: they go nowhere, so the script's stderr in the tests is the script's alone.
+exec 2>/dev/null
 {
   echo "args=$*"
   echo "cwd=$(pwd -P)"
