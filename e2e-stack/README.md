@@ -291,7 +291,20 @@ service belongs to it:
 
 `wallet-link` and `wallet-link-dev` take, besides the outage switch, `PUT /wallet-api {"upstream": "alternate"}` on their
 control port, which passes the requests to `WALLET_LINK_ALTERNATE` until `{"upstream": "primary"}`
-(`whileWalletApiDevUnlinked` of `specs/fixtures/wallet-api.ts`).
+(`whileWalletApiDevUnlinked` of `specs/fixtures/wallet-api.ts`). `wallet-link-dev` also takes `{"upstream": "waystone"}`,
+which passes them to `WALLET_LINK_WAYSTONE` (`whileWalletApiDevWaystone`):
+
+| Service                   | What it is                                                                                                                                                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wallet-api-dev-waystone` | a third wallet-api process in DEV on `wallet-db-dev`, with `WAYSTONE_REGTEST_MODE=shared`: the live Waystone routes answer in the shared mode, so a wallet registers its stable Waystone address and gets its welcome grant row; no node, queue or reserve key |
+
+`specs/passkey-waystone-registration.spec.ts` runs on it. The harness has no Waystone node and no sync service in the shared
+mode: nothing is mined, submitted or paid, and the grant stays `pending`. Before the visitor acts, the case writes the
+starting condition of a network that is up, the one row of `waystone_node_state` (`withWaystoneNetworkUp`), and puts the
+earlier row back afterwards; wallet-api admits a registration only while that row is younger than 60 s, so the fixture
+writes it again every 15 s while the case runs, as the sync service does in production. It makes wallet-api's database refuse the registration for a
+while with a constraint (`whileWaystoneAddressRefused`), as the diagnostic case does. Everything else, the stable address
+and the grant row included, is written by wallet-api.
 
 The tests container trusts that authority (`images/playwright/entrypoint.sh`), and the hosted spec maps only
 the four names onto `tls-edge` (`--host-resolver-rules`, `specs/fixtures/hosted-wallet.ts`): WebAuthn runs
@@ -339,11 +352,14 @@ refuses it with 409 `AccountSyncPending`; a test that is not about that state wa
 `waitForAccountSynced` before it sends.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
-starting state; it does not write wallet-api's tables. Two exceptions: the case with a failing price source deletes
+starting state; it does not write wallet-api's tables. Three exceptions: the case with a failing price source deletes
 points of the EUR price series so that the sync service asks for the series again, and then puts them back; the
 case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds a constraint to `passkey_diagnostic`
 for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
-the harness" in `docs/test-architecture.md`).
+the harness" in `docs/test-architecture.md`); and the Waystone registration case
+(`passkey-waystone-registration.spec.ts`) writes the row of a Waystone network that is up as its starting condition,
+puts the earlier row back, and adds a constraint to `waystone_live_address` for a while (see "Waystone registration in
+the harness" there).
 
 ### The Waystone acceptance on DEV (opt-in only)
 
