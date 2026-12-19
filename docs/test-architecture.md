@@ -1467,6 +1467,15 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   After the words are shown, the recovery shot replaces `crypto.getRandomValues` in the page with one that returns zero bytes, so the self-check always asks positions 1, 2 and 3 and offers the choices in one order (desktop and mobile); a green run does not prove the random positions and choices a user gets.
 - **`e2e/passkey-login.spec.ts` and `src/__tests__/passkey-welcome.test.tsx`: the welcome help link is not followed.**
   Both check only the `href` of «How to open your wallet with your 12 words, without DFX» (`https://docs.dfx.swiss/<language>/wallet-exit.html`) and its new-tab attributes, and so does the full-stack case of `e2e-stack/specs/passkey-wallet.spec.ts`; a green run does not prove that docs.dfx.swiss serves that page.
+- **`e2e-stack/specs/passkey-spark-identity-proof.spec.ts`: the failed Spark identity proof is a challenge the page
+  answers itself.** The group «a failed Spark identity proof after the seed check opens the wallet of either account»
+  answers the page's `POST /v1/wallet/spark/identity-challenge` inside the browser (`page.route`, `refuseOwnIdentity`)
+  with a challenge for a foreign identity, which the package refuses before it signs (`spark-identity-challenge-invalid`);
+  wallet-api is not changed and never sees that request. Once the route is removed, the next sign-in runs against the
+  real wallet-api again. A green run proves only that a PRF and a password account open their wallet, show the failure
+  and store the Spark address after the injection ends; it does not prove that wallet-api ever answers a challenge for
+  another identity, or that a proof wallet-api itself refuses (400 `SparkIdentityProofRequired`, 403
+  `SparkIdentityProofInvalid`) takes the same path.
 - **`e2e-stack/specs/passkey-transaction-confirmation.spec.ts`: the passkey confirmation against the harness's
   wallet-api.** The cases run against the harness's wallet-api of the DEV and the STG build and skip, with the reason,
   unless they find `transactionPasskeyConfirmation` in the position they need. What they replace or plant: the
