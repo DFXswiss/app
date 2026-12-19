@@ -129,7 +129,8 @@ test('every front-api service starts with the selected FEATURE_ENV, not a fixed 
 // The other start-up configuration of the harness that follows a switch of a service it runs (in this file because the
 // workflow runs it as the check of the harness's start configuration): wallet-api switched Spark and the Lightning
 // address on in DEV (DFXswiss/wallet-api#216), and run 50381241895 stopped in every shard at wallet-sync-dev with
-// `SPARK_BREEZ_API_KEY is required`. The sync service in DEV runs wallet-api's Spark simulator, never the Breez SDK.
+// `SPARK_BREEZ_API_KEY is required`. Deployed DEV, STG and PRD run Spark on mainnet; this isolated harness runs the sync
+// service of its DEV pair on wallet-api's Spark simulator, which exists for isolated automated tests only.
 function serviceBlock(compose, name) {
   const start = compose.indexOf(`\n  ${name}:\n`);
   assert.ok(start > -1, `compose.yml has the service ${name}`);
@@ -150,7 +151,7 @@ test('wallet-sync-dev runs the Spark simulator with its own storage and no Breez
   const storage = block.match(/\n {6}SPARK_STORAGE: (\S+)\n/)?.[1];
   assert.ok(storage, 'wallet-sync-dev sets SPARK_STORAGE');
   assert.doesNotMatch(storage, /^postgres/, 'the ledger is not the database of wallet-api or of the sync service');
-  // No Breez key anywhere in the harness: outside prd wallet-api refuses one, and a real one would reach mainnet Spark.
+  // No Breez key anywhere in the harness: the harness is isolated and holds no secret, and a key would reach mainnet Spark.
   const breezKey = /^\s*(-\s*)?SPARK_BREEZ_API_KEY\s*[:=]/m;
   assert.equal(breezKey.test(compose), false, 'compose.yml sets no SPARK_BREEZ_API_KEY');
   for (const file of fs.readdirSync(new URL('e2e-stack/env/', root))) {

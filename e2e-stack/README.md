@@ -249,13 +249,16 @@ other and from `WALLET_SESSION_SECRET`, as wallet-api requires). The e-mail logi
 and no code is confirmed.
 
 **Spark in DEV.** wallet-api switches Spark and the Lightning address on in DEV (DFXswiss/wallet-api
-`src/config/environments/dev.ts`), so `wallet-sync-dev` starts the Spark part of its sync service. Outside prd that is
-wallet-api's in-process Spark simulator (wallet-api `docs/sync-service.md`, "Spark simulator"): `compose.yml` sets
-`SPARK_BACKEND=simulator` and a ledger directory below the container's `/tmp` (`SPARK_STORAGE`), and no Breez key,
-which wallet-api refuses outside prd. The Lightning address domain `ln.dev-app.e2e.invalid` resolves only in that
+`src/config/environments/dev.ts`), so `wallet-sync-dev` starts the Spark part of its sync service. Every deployed DFX
+server, DEV and STG as well as PRD, runs Spark on mainnet with the Breez SDK; the simulator is not a backend of any
+deployed environment. Only this isolated harness, which has no route out and no key, runs wallet-api's in-process
+Spark simulator (wallet-api `docs/sync-service.md`, "Spark simulator"), which exists for isolated automated tests
+only: `compose.yml` sets `SPARK_BACKEND=simulator` and a ledger directory below the container's `/tmp`
+(`SPARK_STORAGE`), and no Breez key. The Lightning address domain `ln.dev-app.e2e.invalid` resolves only in that
 container, through its host entry, to the private address in `SPARK_LNURL_SERVER_ADDRESS`; the simulator keeps the
-addresses in its ledger and asks no LNURL server, so nothing of Spark leaves the container. A wallet-api from before
-the simulator (DFXswiss/wallet-api#215) asks for `SPARK_BREEZ_API_KEY` instead and does not start in DEV.
+addresses in its ledger and asks no LNURL server, so nothing of Spark leaves the container. A wallet-api without the
+simulator (DFXswiss/wallet-api#215) asks for `SPARK_BREEZ_API_KEY` instead, so its `wallet-sync-dev` does not start in
+this harness while Spark is on in DEV.
 `scripts/checks/e2e-stack-front-api-feature-env.test.mjs` checks this configuration.
 
 **The merged business history and the DFX link** (`specs/passkey-business-history.spec.ts`,
