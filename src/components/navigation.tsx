@@ -21,7 +21,6 @@ import {
 } from 'react';
 import { useLocation } from 'react-router-dom';
 import { REACT_APP_BUILD_ID } from 'src/version';
-import { realunitDashboardRoles } from '../config/realunit-dashboard-roles';
 import { Urls } from '../config/urls';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { useLayoutContext } from '../contexts/layout.context';
@@ -33,6 +32,7 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { useTradeNavigation } from '../hooks/trade-navigation.hook';
 import { readHardwareKeySession } from '../util/hardware-key-session';
 import { onboardingFeeCapabilities } from '../util/onboarding-fee-capability.util';
+import { isRealunitAreaVisible, realunitCapabilities } from '../util/realunit-capability.util';
 import dfxLogo from '../static/assets/logo-dark.svg';
 import { isWebComponent } from '../util/web-component-mode';
 import { NavigationLink } from './navigation-link';
@@ -333,7 +333,8 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {session?.role && realunitDashboardRoles().includes(session.role) && (
+              {/* the API's capability: also shown while only the staff KYC clearance is missing, the page leads there */}
+              {isRealunitAreaVisible(realunitCapabilities(user).dashboard) && (
                 <NavigationLink
                   icon={IconVariant.WALLET}
                   label={translate('screens/realunit', 'RealUnit')}

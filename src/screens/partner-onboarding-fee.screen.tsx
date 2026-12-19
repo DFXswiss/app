@@ -1,3 +1,4 @@
+import { useAuthContext } from '@dfx.swiss/react';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { MdCheckCircle, MdOutlineClose } from 'react-icons/md';
 import { AssignTarget, OnboardingFeeAssignDialog } from 'src/components/partner/onboarding-fee-assign-dialog';
@@ -13,6 +14,7 @@ import { PartnerCustomer } from 'src/hooks/partner-customer.hook';
 import { onboardingFeeCapabilities } from 'src/util/onboarding-fee-capability.util';
 import { partnerCustomerOverviewCapability } from 'src/util/partner-customer-overview-capability.util';
 import { ONBOARDING_FEE_API_OFF, formatChf, onboardingFeeFailureMessage } from 'src/util/onboarding-fee.util';
+import { isVipPartnerRole } from 'src/util/vip-partner-role.util';
 
 // Whoever the API grants canManagePartnerOnboardingFee assigns an onboarding fee of any whole CHF amount within the
 // API's range to a customer wallet and can remove it again. Whether an assignment also attributes the customer to the
@@ -27,6 +29,8 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
   usePartnerOnboardingFeeGuard();
 
   const { user } = useSessionUser();
+  // The role of the current session, read again on every switch: only a VipPartner session sees customer names.
+  const { session } = useAuthContext();
   const { partnerOnboardingFeeAttributesToCaller } = onboardingFeeCapabilities(user);
   const canViewPartnerCustomerOverview = partnerCustomerOverviewCapability(user);
   const { translate } = useSettingsContext();
@@ -197,6 +201,7 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
           isSaving={isSaving}
           onAssign={openAssign}
           onRemove={openRemove}
+          showCustomerNames={isVipPartnerRole(session?.role)}
         />
       ) : !user ? (
         // Until the session user is known, neither branch is shown: a partner with the overview would otherwise see the

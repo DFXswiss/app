@@ -127,6 +127,8 @@ import {
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
+import PasskeyWaystone, { PasskeyWaystoneChoice } from './passkey-waystone';
+import type { WaystoneSheet } from './passkey-waystone-entry';
 import { businessPending, linkDfxAccountAtLogin, type BusinessEntry } from './passkey-business';
 import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
@@ -153,6 +155,7 @@ import PasskeyImportsSheet, {
   subscribeImportPayments,
 } from './passkey-imports-sheet';
 import { createWalletClient, type WalletClient } from './wallet-client';
+import type { LightningAddressState } from './passkey-lightning-address';
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
 const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
@@ -462,6 +465,9 @@ export default function PasskeyDesk({
   // and it has not answered a portfolio read with 403 WalletFeatureDisabled. The app has no switch of its own for it.
   const [portfolioFeature, setPortfolioFeature] = useState(false);
   const [portfolioDisabled, setPortfolioDisabled] = useState(false);
+  // The Receive screen reads the wallet's Lightning address only while wallet-api's config has its feature
+  // lightningAddress on (off before that answer); the app has no switch of its own for it.
+  const [lightningFeature, setLightningFeature] = useState(false);
   const handbookOff = process.env.NODE_ENV !== 'production' && window.__dfxHandbookPortfolioOff === true;
   const portfolioOn = portfolioFeature && !handbookOff && !portfolioDisabled;
   const [portfolio, setPortfolio] = useState<PortfolioState<WalletPortfolio>>();
@@ -740,16 +746,26 @@ export default function PasskeyDesk({
   // says whether wallet-api offers them; a live refresh and the retry while wallet-api syncs do not.
   // A foreground load whose config answer never came shows the balances as failed: a reload keeps the section of a
   // session whose wallet-api offered them, and it must not wait for a load that never starts.
-  async function loadWallet(session: OpenPasskey, attempt = 0, withFiat = false): Promise<void> {
+  // `background`: the load of a live event (liveRefresh) and the retries it starts while wallet-api syncs show no
+  // failure (CONTRIBUTING.md, `walletLiveUpdates`): a failed one leaves `unreachable` as it is, so wallet-api going away
+  // never swaps the desk, or a sheet the visitor opened on it, for the offline view by itself; a load the visitor asked
+  // for (the first load, Reload data, Try again, the reload after a send or back online) decides it. A successful one
+  // still ends the offline view.
+  async function loadWallet(
+    session: OpenPasskey,
+    attempt: number,
+    withFiat: boolean,
+    background: boolean,
+  ): Promise<void> {
     clearAccountTimer();
     const load = ++accountLoad.current;
     const newest = () => load === accountLoad.current;
     const fiat = { pending: withFiat };
     try {
-      await loadAccount(session, attempt, newest, fiat);
+      await loadAccount(session, attempt, newest, fiat, background);
     } catch (caught) {
       if (!newest()) return;
-      if (isLive(session)) {
+      if (isLive(session) && !background) {
         setUnreachable(unreachableError(caught));
         if (fiat.pending) {
           fiatGeneration.current += 1;
@@ -770,6 +786,7 @@ export default function PasskeyDesk({
     attempt: number,
     newest: () => boolean,
     fiat: { pending: boolean },
+    background: boolean,
   ): Promise<void> {
     const api = walletApiRef.current;
     const config = await api.getConfig();
@@ -781,6 +798,7 @@ export default function PasskeyDesk({
     setFamilies(enabled);
     setOpaqueIds(opaqueTxLinks(config));
     setPortfolioFeature(isWalletFeatureEnabled(config, 'portfolioHistory'));
+    setLightningFeature(isWalletFeatureEnabled(config, 'lightningAddress'));
     if (fiat.pending) {
       fiat.pending = false;
       void loadFiat(session, isWalletFeatureEnabled(config, 'fiatBalances'));
@@ -804,7 +822,7 @@ export default function PasskeyDesk({
     if (answer.complete === false && attempt < ACCOUNT_RETRIES) {
       accountTimer.current = setTimeout(() => {
         accountTimer.current = undefined;
-        if (isLive(session)) loadWallet(session, attempt + 1).catch(() => undefined);
+        if (isLive(session)) loadWallet(session, attempt + 1, false, background).catch(() => undefined);
       }, ACCOUNT_RETRY_MS);
     }
   }
@@ -858,7 +876,7 @@ export default function PasskeyDesk({
       return;
     }
     setPortfolioReload((round) => round + 1);
-    loadWallet(session).catch(() => undefined);
+    loadWallet(session, 0, false, true).catch(() => undefined);
   }
 
   // A wallet that could not load has no balance history: the chart says so instead of loading forever.
@@ -888,7 +906,7 @@ export default function PasskeyDesk({
     setHistoryReload((count) => count + 1);
     await foregroundLoad(async () => {
       try {
-        await loadWallet(session, 0, true);
+        await loadWallet(session, 0, true, false);
       } catch (caught) {
         markChartFailed(session);
         throw caught;
@@ -1012,7 +1030,7 @@ export default function PasskeyDesk({
     // Another session never sees the balances of the one before; its config answer says again whether they are offered.
     setFiatOffered(false);
     resetFiat();
-    foregroundLoad(() => loadWallet(session, 0, true)).catch((caught) => {
+    foregroundLoad(() => loadWallet(session, 0, true, false)).catch((caught) => {
       if (markChartFailed(session)) displayToast(translate('screens/home', walletAnswerText(caught)));
     });
     if (session.keys && !addressSyncStarted.has(session.keys)) {
@@ -1546,6 +1564,12 @@ export default function PasskeyDesk({
     if (!session?.keys) throw new Error('locked');
     return receiveAddress(session.keys, family, session.receiveIndex);
   };
+  // The wallet's Lightning address on the Receive screen, from wallet-api through the wallet client.
+  const readLightningAddress = (): Promise<LightningAddressState> => {
+    const session = getOpenPasskey();
+    if (!session?.keys) return Promise.reject(new Error('locked'));
+    return createWalletClient().lightningAddress(session, session.keys);
+  };
   // develop's sendReview requires the own change address passkeySend names. #1725's desk called
   // sendReview with the form input alone; that no longer typechecks.
   const sendPayment: SendPayment = async (input, confirm) => {
@@ -1823,6 +1847,14 @@ export default function PasskeyDesk({
     );
   }
 
+  // Waystone next to Bitcoin on the primary Receive and Send pages (DEV, shared mode, passkey-waystone.tsx): online only,
+  // like the section, and its sheet opens on the page itself. Nothing shows for every other wallet, page or environment.
+  // An arrow function after the early return of a desk without an open wallet, so `open` is the open session here.
+  const waystoneChoice = (sheet: WaystoneSheet): JSX.Element | null =>
+    online ? (
+      <PasskeyWaystoneChoice open={open} walletApi={walletApi} sheet={sheet} bitcoinLabel={t(bitcoinLabel(network))} />
+    ) : null;
+
   function subpage(current: WalletSubpage): JSX.Element {
     if (current === 'ultra') return <PasskeyUltra />;
     if (isTradePage(current)) return tradePage(current);
@@ -1830,12 +1862,14 @@ export default function PasskeyDesk({
       return (
         <>
           {pageAlert()}
+          {current === 'receive' && waystoneChoice('receive')}
           <PasskeyReceivePanel
             scrollRef={scrollRef}
             families={shownFamilies}
             bitcoinLabel={bitcoinLabel(network)}
             receiveIndex={receiveIndex}
             readReceive={readReceive}
+            readLightningAddress={lightningFeature ? readLightningAddress : undefined}
             onReceiveError={(message) => {
               if (message !== undefined) setNote(message, 'receive');
               else if (noteKindRef.current === 'receive') setNote(undefined);
@@ -1860,6 +1894,7 @@ export default function PasskeyDesk({
     return (
       <>
         {pageAlert()}
+        {current === 'send' && waystoneChoice('send')}
         <PasskeySendPanel
           scrollRef={scrollRef}
           loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
@@ -2033,6 +2068,11 @@ export default function PasskeyDesk({
             startDfx({ action, currency }, 'tile');
           }}
         />
+      )}
+      {/* Waystone, the official public test network of waystone.info (DEV only, wallet-api switch waystoneRegtest):
+          passkey-waystone.tsx shows nothing where util/waystone-wallet.ts opens no Waystone wallet. Online only. */}
+      {online && (
+        <PasskeyWaystone key={open.token} open={open} walletApi={walletApi} busy={busy || submissionPending} />
       )}
       {expanded && !assetListShown && (
         <section id="passkey-wallet-details" className="mt-6">

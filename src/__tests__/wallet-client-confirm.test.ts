@@ -464,3 +464,96 @@ describe('the payment confirmation of an e-mail session', () => {
     expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 });
+
+// The confirmation of a Waystone payment (passkey-waystone.tsx, DFXswiss/wallet-api#224): the same gate as every
+// Bitcoin payment, for the confirmation target BitcoinRegtest with the prepareId and txid the package computed.
+describe('the confirmation of a Waystone payment', () => {
+  const WAYSTONE_PAYMENT = {
+    blockchain: 'BitcoinRegtest',
+    version: 'waystone-shared/v1',
+    prepareId: 'waystone-prepare-1',
+    txid: 'b'.repeat(64),
+    from: 'bcrt1zown',
+    destination: 'bcrt1zdest',
+    amountSats: 2000,
+    feeSats: 1000,
+    changeSats: 7000,
+  };
+  const TARGET = { blockchain: 'BitcoinRegtest', prepareId: 'waystone-prepare-1', txid: 'b'.repeat(64) };
+  const passkey: OpenPasskey = { token: 'passkey-token', credentialId: 'AQID', bitcoinNetwork: 'regtest' };
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    mockRun.mockReset();
+    mockPasskeyConfirm.mockReset();
+    Object.assign(FeatureFlags, flags, { passwordWallet: true });
+    cancelConfirmationPassword();
+    resetWalletFeatures();
+    forgetTransactionConfirmationState('email-token');
+    forgetTransactionConfirmationState('passkey-token');
+    mockConfig.mockResolvedValue(ON);
+    await loadWalletFeatures();
+  });
+
+  afterAll(() => {
+    Object.assign(FeatureFlags, flags);
+    forgetTransactionConfirmationState('email-token');
+    forgetTransactionConfirmationState('passkey-token');
+  });
+
+  it("confirms with the session's passkey for BitcoinRegtest, this prepareId and this txid only", async () => {
+    mockPasskeyConfirm.mockResolvedValue({ challengeId: 'w-1', response: {} });
+    await expect(createWalletClient().waystoneConfirmation(passkey)(WAYSTONE_PAYMENT)).resolves.toEqual({
+      challengeId: 'w-1',
+      response: {},
+    });
+    expect(mockPasskeyConfirm).toHaveBeenCalledWith('passkey-token', TARGET, expect.any(Uint8Array));
+    expect(mockConfirmer).not.toHaveBeenCalled();
+  });
+
+  it('confirms an e-mail session with its password, never with a passkey', async () => {
+    mockRun.mockImplementation(runAsking(() => CONFIRMATION));
+    const result = createWalletClient().waystoneConfirmation(emailSession())(WAYSTONE_PAYMENT);
+    await settle();
+    answerConfirmationPassword({ password: 'correct horse battery' });
+    await expect(result).resolves.toBe(CONFIRMATION);
+    expect(mockRun).toHaveBeenCalledWith(expect.anything(), TARGET);
+    expect(mockPasskeyConfirm).not.toHaveBeenCalled();
+  });
+
+  it("answers no confirmation while wallet-api's payment confirmation is off", async () => {
+    mockConfig.mockResolvedValue({ features: { transactionPasskeyConfirmation: false } });
+    await expect(createWalletClient().waystoneConfirmation(passkey)(WAYSTONE_PAYMENT)).resolves.toBeUndefined();
+    expect(mockPasskeyConfirm).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the ceremony fails, so the package signs nothing', async () => {
+    mockPasskeyConfirm.mockRejectedValue(Object.assign(new Error('boom'), { code: 'confirmation-mismatch' }));
+    await expect(createWalletClient().waystoneConfirmation(passkey)(WAYSTONE_PAYMENT)).rejects.toThrow(
+      PASSKEY_ERROR_CONFIRMATION_FAILED,
+    );
+  });
+
+  it('reads the switch again after wallet-api did not take a Waystone confirmation', async () => {
+    rememberWalletConfig('passkey-token', { features: { transactionPasskeyConfirmation: false } } as never);
+    mockConfig.mockClear();
+    const client = createWalletClient();
+    await expect(client.waystoneConfirmation(passkey)(WAYSTONE_PAYMENT)).resolves.toBeUndefined();
+    expect(mockConfig).not.toHaveBeenCalled();
+
+    client.waystoneConfirmationRejected(passkey);
+    mockPasskeyConfirm.mockResolvedValue({ challengeId: 'w-2', response: {} });
+    await expect(client.waystoneConfirmation(passkey)(WAYSTONE_PAYMENT)).resolves.toEqual({
+      challengeId: 'w-2',
+      response: {},
+    });
+    expect(mockConfig).toHaveBeenCalledTimes(1);
+    expect(mockPasskeyConfirm).toHaveBeenCalledWith('passkey-token', TARGET, expect.any(Uint8Array));
+  });
+
+  it('refuses a session without its passkey while the confirmation is on', async () => {
+    const withoutPasskey: OpenPasskey = { token: 'passkey-token', bitcoinNetwork: 'regtest' };
+    await expect(createWalletClient().waystoneConfirmation(withoutPasskey)(WAYSTONE_PAYMENT)).rejects.toThrow();
+    expect(mockPasskeyConfirm).not.toHaveBeenCalled();
+  });
+});

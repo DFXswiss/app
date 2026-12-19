@@ -1856,6 +1856,14 @@ test.describe('Payment links / routes / invoice', () => {
     // caller only while its owner is open to anonymous invoices, a setting DFX staff store in the account's
     // paymentLinksConfig (no customer endpoint writes it). Without it the API answers 404 for every route.
     await openToAnonymousInvoices(user.userDataId);
+    // A second owner's Lightning route that is not open to anonymous invoices, for step (c).
+    const hiddenUser = await createUser({
+      tag: 'pl-invoice-hidden',
+      language: 'EN',
+      kycLevel: 30,
+      completePersonalData: true,
+    });
+    const hidden = await createPaymentLink(hiddenUser.jwt, { tag: 'pl-invoice-hidden' });
 
     await page.goto('/invoice');
     await waitForPublicPath(page, '/invoice');
@@ -1889,6 +1897,16 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByText('not-a-real-recipient-e2e-xyz', { exact: false })).toBeVisible();
     // Fields re-disabled after failed validation.
     await expect(page.getByPlaceholder('Invoice ID')).toBeDisabled({ timeout: 10000 });
+
+    // (c) a real Lightning route without the opt-in is not recognized either, so the lookup does not
+    // reveal which route ids belong to Lightning merchants.
+    await recipient.fill(String(hidden.routeId));
+    await recipient.blur();
+    await expect(page.locator('strong', { hasText: new RegExp(`^${hidden.routeId}$`) })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible();
+    await expect(page.getByPlaceholder('Invoice ID')).toBeDisabled({ timeout: 10000 });
   });
 
   // A shared /invoice?recipient=… link puts the name into the hint. Tags in it must stay text: no
@@ -1916,15 +1934,15 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   // The way back at the top left (CONTRIBUTING.md, "Navigation: the way back"): /invoice clears its URL parameters when
-  // it opens and must replace its history entry, so the first click on Back leaves the page.
-  test('/invoice: opened directly, with or without a recipient, the first Back leads to the start page', async ({
-    page,
-  }) => {
+  // it opens and must replace its history entry, so the first click on Back leaves the page. With no page before it,
+  // Back leads to the root, which follows rootLoginRedirect: signed out, it goes on to /login, or stays at `/` when the
+  // switch is off (as the /stickers case of sepa-misc.spec.ts).
+  test('/invoice: opened directly, with or without a recipient, the first Back leads to the root', async ({ page }) => {
     for (const path of ['/invoice', `/invoice?recipient=${encodeURIComponent('unknown-recipient')}`]) {
       await page.goto(path);
       await waitForPublicPath(page, '/invoice');
       await page.getByRole('button', { name: 'Back' }).click();
-      await waitForPublicPath(page, '/');
+      await waitForPublicPath(page, ROOT_LOGIN_REDIRECT ? '/login' : '/');
     }
   });
 

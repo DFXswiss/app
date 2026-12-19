@@ -341,6 +341,10 @@ async function openSavings(page: Page): Promise<void> {
   await addSavings(page);
   await page.getByRole('button', { name: 'Savings' }).click();
   await expect(page.getByText(RECEIVE[1], { exact: true })).toBeVisible();
+  // The receive address shows as soon as the wallet is open; its balances, note and history come together after every
+  // account answer. Until then they are '…' and an empty history, and their arrival moves everything below them.
+  await expect(page.getByRole('list', { name: 'Balance' })).not.toContainText('…');
+  await expect(page.getByRole('list', { name: 'History' })).toBeVisible();
 }
 
 async function reviewPayment(page: Page): Promise<void> {
@@ -356,6 +360,10 @@ async function openBlockSheet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Danger zone' }).click();
   await page.getByRole('button', { name: 'Block passkey' }).click();
 }
+
+// Every test installs its own routes and state, so the 32 states spread over workers and render shards; in one
+// worker they kept render shard 4/18 of visual-update.yml past its 7 minutes three times.
+test.describe.configure({ mode: 'parallel' });
 
 test.describe('imported wallets (M-03 part B)', () => {
   test('lists no import yet', async ({ page }) => {
@@ -559,6 +567,9 @@ test.describe('imported wallets (M-03 part B)', () => {
     await expect(
       page.getByText('To add this wallet again later, you need its recovery words. Remove it now?'),
     ).toBeVisible();
+    // The question and both of its answers are in view, not below the end of the sheet.
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Remove wallet' }).last()).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-imports-remove.png');
   });
 
