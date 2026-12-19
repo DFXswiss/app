@@ -1,18 +1,13 @@
 // Visual variants: admin list, expanded admin assign form, and the list of a Support staff member.
-import fs from 'node:fs';
-import path from 'node:path';
 import { expect, Page, Route, test } from './visual/fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
+import { withStaffCapabilities } from './helpers/staff-capabilities';
 
-// The gate builds the app with this switch set. While complianceBankTxStaffAssign is on, Support and Compliance assign
-// a credit to a buy route as Admin does (CONTRIBUTING.md, feature switches); with it off only Admin assigns and Support
-// sees the list read-only.
-const FEATURE_SWITCH_FILE = path.join(__dirname, '../src/config/features/test.json');
-const featureSwitches = JSON.parse(fs.readFileSync(FEATURE_SWITCH_FILE, 'utf8')) as Record<string, unknown>;
-const STAFF_ASSIGN = featureSwitches.complianceBankTxStaffAssign;
-if (STAFF_ASSIGN !== true && STAFF_ASSIGN !== false) {
-  throw new Error(`Feature switch "complianceBankTxStaffAssign" in ${FEATURE_SWITCH_FILE} must be true or false`);
-}
+// The API decides who assigns and answers it in the capabilities of GET /v2/user: Admin assigns a credit to any target
+// (canAssignBankTx), Support to a buy route (canAssignBankTxToBuy, while the API's switch bankTxStaffAssignment is on,
+// as in every environment). The read-only list of a session without them is tested by
+// src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx.
+type StaffRole = 'Admin' | 'Support';
 
 type UnassignedBankTxFixture = {
   id: number;
@@ -69,7 +64,7 @@ const UNASSIGNED_ROW_MISSING_OPTIONALS: UnassignedBankTxFixture = {
   type: 'Unknown',
 };
 
-function jwt(role: 'Admin' | 'Support' = 'Admin'): string {
+function jwt(role: StaffRole): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     account: 1,
@@ -88,7 +83,7 @@ async function fulfillJson(route: Route, body: unknown): Promise<void> {
   });
 }
 
-async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: string[] }> {
+async function installSyntheticApi(page: Page, role: StaffRole): Promise<{ unexpectedRequests: string[] }> {
   const unexpectedRequests: string[] = [];
 
   await page.route('**/v1/**', async (route) => {
@@ -131,16 +126,22 @@ async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: st
     const path = new URL(request.url()).pathname;
 
     if (request.method() === 'GET' && path === '/v2/user') {
-      await fulfillJson(route, {
-        id: 1,
-        activeAddress: {
-          address: '0x0000000000000000000000000000000000000001',
-          wallet: 'DFX',
-        },
-        addresses: [],
-        kyc: { level: 50, status: 'Completed' },
-        language: { id: 1, name: 'German', symbol: 'DE' },
-      });
+      await fulfillJson(
+        route,
+        withStaffCapabilities(
+          {
+            id: 1,
+            activeAddress: {
+              address: '0x0000000000000000000000000000000000000001',
+              wallet: 'DFX',
+            },
+            addresses: [],
+            kyc: { level: 50, status: 'Completed' },
+            language: { id: 1, name: 'German', symbol: 'DE' },
+          },
+          role,
+        ),
+      );
       return;
     }
 
@@ -173,9 +174,9 @@ test.describe('Compliance: unassigned bank transactions', () => {
 
   test('renders the unassigned list with the debit row highlighted', async ({ page }) => {
     await page.setViewportSize({ width: 2000, height: 1000 });
-    const { unexpectedRequests } = await installSyntheticApi(page);
+    const { unexpectedRequests } = await installSyntheticApi(page, 'Admin');
 
-    await page.goto(`/compliance/bank-tx/unassigned?session=${jwt()}`);
+    await page.goto(`/compliance/bank-tx/unassigned?session=${jwt('Admin')}`);
     await page.waitForLoadState('networkidle');
 
     await expect(page.getByText('Anna Gutschrift')).toBeVisible();
@@ -191,9 +192,9 @@ test.describe('Compliance: unassigned bank transactions', () => {
 
   test('renders the assign form expanded for an admin', async ({ page }) => {
     await page.setViewportSize({ width: 2000, height: 1000 });
-    const { unexpectedRequests } = await installSyntheticApi(page);
+    const { unexpectedRequests } = await installSyntheticApi(page, 'Admin');
 
-    await page.goto(`/compliance/bank-tx/unassigned?session=${jwt()}`);
+    await page.goto(`/compliance/bank-tx/unassigned?session=${jwt('Admin')}`);
     await page.waitForLoadState('networkidle');
 
     await page.getByRole('button', { name: 'Assign' }).first().click();
@@ -211,31 +212,22 @@ test.describe('Compliance: unassigned bank transactions', () => {
     expect(unexpectedRequests).toEqual([]);
   });
 
-  // Support sees the list with Assign on every row while the switch is on, and read-only while it is off; the
-  // screenshot is named after what it shows. The read-only list of Support and Compliance with the switch off is also
-  // tested independently of test.json by src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx.
-  test(`renders the list for a Support staff member ${STAFF_ASSIGN ? 'with Assign' : 'read-only'}`, async ({
-    page,
-  }) => {
+  // Support assigns a credit to a buy route, so it sees Assign on every row.
+  test('renders the list for a Support staff member with Assign', async ({ page }) => {
     await page.setViewportSize({ width: 2000, height: 1000 });
-    const { unexpectedRequests } = await installSyntheticApi(page);
+    const { unexpectedRequests } = await installSyntheticApi(page, 'Support');
 
     await page.goto(`/compliance/bank-tx/unassigned?session=${jwt('Support')}`);
     await page.waitForLoadState('networkidle');
 
     await expect(page.getByText('Anna Gutschrift')).toBeVisible();
     await expect(page.getByRole('table')).toBeVisible();
-    // one Assign button per row (three rows) while Support assigns, none while the list is read-only
-    await expect(page.getByRole('button', { name: 'Assign' })).toHaveCount(STAFF_ASSIGN ? 3 : 0);
-    await expect(page.getByRole('columnheader', { name: 'Assign' })).toHaveCount(STAFF_ASSIGN ? 1 : 0);
+    // one Assign button per row (three rows)
+    await expect(page.getByRole('button', { name: 'Assign' })).toHaveCount(3);
+    await expect(page.getByRole('columnheader', { name: 'Assign' })).toHaveCount(1);
     await resetHorizontalScroll(page);
 
-    await expect(page).toHaveScreenshot(
-      STAFF_ASSIGN
-        ? 'compliance-bank-tx-unassigned-03-support-assign.png'
-        : 'compliance-bank-tx-unassigned-03-support-read-only.png',
-      { fullPage: true },
-    );
+    await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-03-support-assign.png', { fullPage: true });
 
     expect(unexpectedRequests).toEqual([]);
   });
