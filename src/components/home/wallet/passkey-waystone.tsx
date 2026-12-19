@@ -67,8 +67,21 @@ export const WAYSTONE_NOTES = [
   'Test coins come only from the operator of this network. There is no public faucet.',
 ];
 
-/** How often the account is read while the page is visible. */
-export const WAYSTONE_POLL_MS = 5_000;
+/**
+ * How long the section waits after one read of the account ends before it reads again, while the page is visible.
+ * wallet-api admits 600 account reads per wallet account in a sliding hour (WAYSTONE_LIVE_READS_PER_HOUR,
+ * DFXswiss/wallet-api src/waystone/waystone-regtest.limiter.ts) and refuses more with 429 (a refused read does not
+ * count): 15 s are at most 240 reads an hour, which leaves room for a second window of the same wallet and the reads of
+ * a payment. That 429 names its wait only in the `Retry-After` header, which the clients do not pass on, so it reaches
+ * the section without `retryAfter`; the interval alone keeps the section within the budget.
+ */
+export const WAYSTONE_POLL_MS = 15_000;
+
+/**
+ * The longest wait the section takes from wallet-api's `retryAfter`: its window is one hour, and a longer value (or one
+ * a timer cannot hold) is no reason to wait longer.
+ */
+export const WAYSTONE_RETRY_AFTER_MAX_MS = 3_600_000;
 
 /**
  * The user closed the review, or the confirmation ended without one: the package signs nothing. wallet-api keeps the
@@ -731,8 +744,8 @@ interface WaystoneState {
 }
 
 // The Waystone wallet of the open session: opened while the switch is on, the account read first, the stable address
-// registered, the account read again every few seconds while the page is visible, and the payment confirmation. Another
-// session, a lock, the switch going off or leaving the page ends its use.
+// registered, the account read again every WAYSTONE_POLL_MS while the page is visible, and the payment confirmation.
+// Another session, a lock, the switch going off or leaving the page ends its use.
 function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { step: 'hidden' }): WaystoneState {
   // wallet-api's switch, from the config the wallet loads once; off until it reads exactly true.
   const switchedOn = useWalletFeature(WAYSTONE_FEATURE);
@@ -755,6 +768,8 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
   // The wallet of the current session; an answer for another one is dropped.
   const live = useRef<WaystoneWallet | undefined>(undefined);
   const reading = useRef<WaystoneWallet | undefined>(undefined);
+  // Not before this time (Date.now()) does the poll read again: wallet-api's `retryAfter` of the last refusal.
+  const pollNotBefore = useRef(0);
   // The review of the open Send sheet, and the text of the last failed confirmation.
   const review = useRef<ReviewHandler | undefined>(undefined);
   const gateFailure = useRef<string | undefined>(undefined);
@@ -777,6 +792,12 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
     // The newest refusal says whether the network is down: another refusal ends an earlier node-down view.
     setNodeDown(result.code === 'waystone-node-unavailable');
     if (WAYSTONE_STOPPING_CODES.has(result.code)) return stop(target, result.code);
+    // Where the refusal names `retryAfter` in wallet-api's error body (as the adapter passes it on), the poll waits at
+    // least that long (Try again stays the user's).
+    const { retryAfter } = result;
+    if (typeof retryAfter === 'number' && Number.isFinite(retryAfter) && retryAfter > 0) {
+      pollNotBefore.current = Date.now() + Math.min(retryAfter * 1000, WAYSTONE_RETRY_AFTER_MAX_MS);
+    }
     setNotice({ text: WAYSTONE_ERROR_TEXT[result.code], retryAfter: result.retryAfter });
   }
 
@@ -802,6 +823,7 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
       stop(target, undefined);
       return undefined;
     }
+    pollNotBefore.current = 0;
     setAccount(result.value);
     setNodeDown(result.value.node.status === 'unavailable');
     setNotice(undefined);
@@ -898,11 +920,33 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  // The account is read every few seconds while the page is visible and the address is registered.
+  // The account is read again WAYSTONE_POLL_MS after the last read ended, while the page is visible and the address is
+  // registered, so two reads never overlap; after a refusal with `retryAfter` not before wallet-api admits the next one.
+  // The wait of wallet-api is read when the timer fires, not when it was set: a read in between (the one after a payment,
+  // Try again) may have set a later one, or cleared it with an answer. While it holds, the timer only checks it again,
+  // at most WAYSTONE_POLL_MS later, so a cleared wait is noticed within one interval and no long timer is left behind.
+  // A hidden page reads nothing (its event ends the wait; a timer that fires before it only checks again). Locked, left
+  // or stopped, the wait ends and nothing is read.
   useEffect(() => {
     if (!wallet || phase.step !== 'ready' || !visible) return;
-    const timer = setInterval(() => void read(wallet), WAYSTONE_POLL_MS);
-    return () => clearInterval(timer);
+    let ended = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = (wait: number) => {
+      timer = setTimeout(() => {
+        if (document.visibilityState === 'hidden') return schedule(WAYSTONE_POLL_MS);
+        const blocked = pollNotBefore.current - Date.now();
+        if (blocked > 0) return schedule(Math.min(blocked, WAYSTONE_POLL_MS));
+        const next = () => {
+          if (!ended) schedule(WAYSTONE_POLL_MS);
+        };
+        void read(wallet).then(next, next);
+      }, wait);
+    };
+    schedule(WAYSTONE_POLL_MS);
+    return () => {
+      ended = true;
+      clearTimeout(timer);
+    };
   }, [wallet, phase.step, visible]);
 
   // Try again shows only with a refusal or the network down, which only an opened wallet answers: the wallet is set

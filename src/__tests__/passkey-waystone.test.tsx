@@ -82,6 +82,7 @@ import PasskeyWaystone, {
   WAYSTONE_POLL_MS,
   WAYSTONE_PROBE_RETRY_MS,
   WAYSTONE_RECIPIENT_TEXTS,
+  WAYSTONE_RETRY_AFTER_MAX_MS,
   WAYSTONE_REVIEW_CANCELLED,
   WAYSTONE_CONFIRMATION_STATE_CHANGED,
   WAYSTONE_VALUE_LABEL,
@@ -1449,6 +1450,346 @@ describe('reads and answers in flight', () => {
     await act(async () => finishRead(ok(account({ mode: 'isolated' }))));
     // The old read changed nothing: the new wallet is still loading, not hidden.
     expect(screen.getByTestId('waystone-loading')).toBeInTheDocument();
+  });
+});
+
+// wallet-api admits 600 account reads per wallet account in a sliding hour (WAYSTONE_LIVE_READS_PER_HOUR of
+// DFXswiss/wallet-api src/waystone/waystone-regtest.limiter.ts) and refuses more with 429, its wait only in the
+// `Retry-After` header; a `retryAfter` reaches the section only where an error body names it.
+const LIVE_READS_PER_HOUR = 600;
+const HOUR_MS = 3_600_000;
+
+describe('the account reads within wallet-api budget', () => {
+  const reads = () => wallet.account.mock.calls.length;
+
+  async function advance(ms: number): Promise<void> {
+    await act(async () => jest.advanceTimersByTime(ms));
+    await flush();
+  }
+
+  async function readyWithFakeTimers(): Promise<number> {
+    jest.useFakeTimers();
+    await renderSection();
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+    return reads();
+  }
+
+  function hide(hidden: boolean): void {
+    visibility = hidden ? 'hidden' : 'visible';
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  }
+
+  it('waits 15 s, which keeps one window at most 240 reads an hour', () => {
+    expect(WAYSTONE_POLL_MS).toBe(15_000);
+    expect(HOUR_MS / WAYSTONE_POLL_MS).toBe(240);
+  });
+
+  it('reads exactly WAYSTONE_POLL_MS after the start, not a millisecond earlier', async () => {
+    const start = await readyWithFakeTimers();
+    await advance(WAYSTONE_POLL_MS - 1);
+    expect(reads()).toBe(start);
+    await advance(1);
+    expect(reads()).toBe(start + 1);
+  });
+
+  it('counts the wait from the end of the last read, so reads never overlap', async () => {
+    const start = await readyWithFakeTimers();
+    let finish!: (value: WaystoneResult<WaystoneAccount>) => void;
+    wallet.account.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 1);
+    // The answer takes 20 s: no second read meanwhile.
+    await advance(20_000);
+    expect(reads()).toBe(start + 1);
+    await act(async () => finish(ok(account())));
+    await flush();
+    await advance(WAYSTONE_POLL_MS - 1);
+    expect(reads()).toBe(start + 1);
+    await advance(1);
+    expect(reads()).toBe(start + 2);
+  });
+
+  it('keeps two windows and the reads of payments well within the hour', async () => {
+    const start = await readyWithFakeTimers();
+    for (let elapsed = 0; elapsed < HOUR_MS; elapsed += 5_000) await advance(5_000);
+    const perWindow = reads();
+    expect(perWindow - start).toBe(HOUR_MS / WAYSTONE_POLL_MS);
+    // Two windows of the same wallet, each with its start, leave room for the reads of many payments.
+    expect(2 * perWindow).toBeLessThanOrEqual(LIVE_READS_PER_HOUR - 100);
+  });
+
+  it.each([
+    ['120 s', 120, 120_000],
+    ['a wait shorter than the interval', 3, WAYSTONE_POLL_MS],
+    ['a wait beyond the hour', 1e12, WAYSTONE_RETRY_AFTER_MAX_MS],
+  ])("waits wallet-api's retryAfter after a refused read: %s", async (_case, retryAfter, wait) => {
+    const start = await readyWithFakeTimers();
+    wallet.account.mockResolvedValueOnce(refused('waystone-request-failed', retryAfter));
+    await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 1);
+    expect(screen.getByRole('alert')).toHaveTextContent(`Please try again in ${retryAfter} seconds.`);
+    await advance(wait - 1);
+    expect(reads()).toBe(start + 1);
+    await advance(1);
+    expect(reads()).toBe(start + 2);
+    // The read went through: the notice is gone, and the next read comes after the usual interval.
+    expect(screen.queryByTestId('waystone-error')).not.toBeInTheDocument();
+    await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 3);
+  });
+
+  it.each([
+    ['none', undefined],
+    ['0', 0],
+    ['a negative one', -5],
+    ['no number', Number.NaN],
+    ['infinity', Number.POSITIVE_INFINITY],
+  ])('keeps the usual interval for a retryAfter of %s', async (_case, retryAfter) => {
+    const start = await readyWithFakeTimers();
+    wallet.account.mockResolvedValueOnce(refused('waystone-request-failed', retryAfter));
+    await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 1);
+    await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 2);
+  });
+
+  it("reads nothing by itself after a refused registration, and Try again stays the user's", async () => {
+    jest.useFakeTimers();
+    wallet.address.mockResolvedValueOnce(refused('waystone-request-failed', 60));
+    await renderSection();
+    expect(screen.getByRole('alert')).toHaveTextContent('Please try again in 60 seconds.');
+    // Not ready: nothing is read by itself.
+    await advance(10 * WAYSTONE_POLL_MS);
+    expect(reads()).toBe(1);
+    fireEvent.click(screen.getByTestId('waystone-retry'));
+    await flush();
+    expect(wallet.address).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+  });
+
+  it('reads nothing while the page is hidden, and waits the whole interval once it is visible again', async () => {
+    const start = await readyWithFakeTimers();
+    await advance(WAYSTONE_POLL_MS - 1_000);
+    hide(true);
+    await advance(HOUR_MS);
+    expect(reads()).toBe(start);
+    hide(false);
+    await advance(WAYSTONE_POLL_MS - 1);
+    expect(reads()).toBe(start);
+    await advance(1);
+    expect(reads()).toBe(start + 1);
+  });
+
+  it('reads nothing when the timer fires on a hidden page before its event, and goes on once it is visible', async () => {
+    const start = await readyWithFakeTimers();
+    // Hidden, but the event has not reached the section yet.
+    visibility = 'hidden';
+    await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start);
+    await advance(3 * WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start);
+    // Visible again, still without an event: the next check reads.
+    visibility = 'visible';
+    await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 1);
+  });
+
+  it('reads nothing once the wallet is locked, nor after the section is left', async () => {
+    const start = await readyWithFakeTimers();
+    mockOpen.mockReturnValue({ kind: 'unavailable', reason: 'locked' });
+    reopenWith({ ...SESSION, keys: undefined });
+    await flush();
+    await advance(HOUR_MS);
+    expect(reads()).toBe(start);
+    expect(wallet.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads nothing for a wallet that was left after its timer was set', async () => {
+    const start = await readyWithFakeTimers();
+    lastView?.unmount();
+    await advance(HOUR_MS);
+    expect(reads()).toBe(start);
+  });
+
+  it("drops a read in flight of the session it left and polls the new session's wallet alone", async () => {
+    const start = await readyWithFakeTimers();
+    const first = wallet;
+    let finish!: (value: WaystoneResult<WaystoneAccount>) => void;
+    first.account.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await advance(WAYSTONE_POLL_MS);
+    const later = makeWallet();
+    mockOpen.mockImplementation((options: { confirm: WaystoneConfirm }) => {
+      confirm = options.confirm;
+      return { kind: 'open', wallet: later };
+    });
+    reopenWith({ ...SESSION, token: 'token-2' });
+    await flush();
+    expect(screen.getByTestId('waystone-balance')).toHaveTextContent('10000 sats');
+    // The left wallet answers an account that would change what is shown: another balance and the network down.
+    await act(async () =>
+      finish(
+        ok(
+          account({
+            utxos: [{ txid: TX_A, vout: 0, amountSats: 77_777, height: 101, confirmations: 3 }],
+            node: { status: 'unavailable', height: null },
+          }),
+        ),
+      ),
+    );
+    await flush();
+    // It changed nothing, and that wallet is read no more.
+    expect(screen.getByTestId('waystone-balance')).toHaveTextContent('10000 sats');
+    expect(screen.queryByTestId('waystone-node-unavailable')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    const laterStart = later.account.mock.calls.length;
+    await advance(WAYSTONE_POLL_MS);
+    expect(first.account).toHaveBeenCalledTimes(start + 1);
+    expect(later.account).toHaveBeenCalledTimes(laterStart + 1);
+  });
+
+  it('keeps to a retryAfter that Try again gets in the middle of the wait, and polls again soon after a later answer', async () => {
+    const start = await readyWithFakeTimers();
+    // t = 15 s: the poll's read is refused without a wait; Try again shows.
+    wallet.account.mockResolvedValueOnce(refused('waystone-request-failed'));
+    await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 1);
+    // t = 20 s, in the middle of the next wait: Try again is refused with 60 s, so nothing is read before t = 80 s.
+    await advance(5_000);
+    wallet.account.mockResolvedValueOnce(refused('waystone-request-failed', 60));
+    fireEvent.click(screen.getByTestId('waystone-retry'));
+    await flush();
+    expect(reads()).toBe(start + 2);
+    await advance(60_000 - 1);
+    expect(reads()).toBe(start + 2);
+    await advance(1);
+    expect(reads()).toBe(start + 3);
+    // The usual interval follows.
+    await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 4);
+  });
+
+  it('does not stay behind a wait that a later answer of Try again cleared', async () => {
+    const start = await readyWithFakeTimers();
+    // t = 15 s: refused with an hour to wait.
+    wallet.account.mockResolvedValueOnce(refused('waystone-request-failed', 3_600));
+    await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start + 1);
+    // t = 40 s: the user's Try again goes through, which ends the wait.
+    await advance(25_000);
+    expect(reads()).toBe(start + 1);
+    fireEvent.click(screen.getByTestId('waystone-retry'));
+    await flush();
+    expect(reads()).toBe(start + 2);
+    expect(screen.queryByTestId('waystone-error')).not.toBeInTheDocument();
+    // The timer checks the wait at most one interval apart (t = 45 s) and reads again, not an hour later.
+    await advance(5_000 - 1);
+    expect(reads()).toBe(start + 2);
+    await advance(1);
+    expect(reads()).toBe(start + 3);
+  });
+
+  it('keeps to a retryAfter that the read after a payment gets in the middle of the wait, and sends nothing again', async () => {
+    jest.useFakeTimers();
+    await renderSection();
+    const start = reads();
+    // t = 5 s: a payment; the read after it is refused with 90 s, so nothing is read before t = 95 s.
+    await advance(5_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const sheet = screen.getByRole('dialog', { name: 'Send on Waystone' });
+    const field = within(sheet).getByLabelText('Waystone address');
+    (field as HTMLInputElement).value = DEST;
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.change(within(sheet).getByLabelText('Amount in sats (at least 1000)'), { target: { value: '2000' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Continue' }));
+    await flush();
+    wallet.account.mockResolvedValueOnce(refused('waystone-request-failed', 90));
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    expect(within(sheet).getByRole('heading', { name: 'The payment is pending.' })).toBeInTheDocument();
+    expect(reads()).toBe(start + 1);
+    await advance(90_000 - 1);
+    expect(reads()).toBe(start + 1);
+    await advance(1);
+    expect(reads()).toBe(start + 2);
+    expect(wallet.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not stop the new session's wallet for a stopping refusal of a payment the session left", async () => {
+    await renderSection();
+    const first = wallet;
+    let finish!: (value: WaystoneResult<never>) => void;
+    first.send.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const sheet = screen.getByRole('dialog', { name: 'Send on Waystone' });
+    const field = within(sheet).getByLabelText('Waystone address');
+    (field as HTMLInputElement).value = DEST;
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.change(within(sheet).getByLabelText('Amount in sats (at least 1000)'), { target: { value: '2000' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Continue' }));
+    await flush();
+    // Another session opens and becomes ready while the payment of the first one is still under way.
+    const later = makeWallet();
+    mockOpen.mockImplementation((options: { confirm: WaystoneConfirm }) => {
+      confirm = options.confirm;
+      return { kind: 'open', wallet: later };
+    });
+    reopenWith({ ...SESSION, token: 'token-2' });
+    await flush();
+    expect(first.dispose).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+    // The left payment ends with a refusal that would stop Waystone: the new session's wallet goes on.
+    await act(async () => finish(refused('waystone-shared-locked')));
+    await flush();
+    expect(later.dispose).not.toHaveBeenCalled();
+    expect(first.dispose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('waystone-stopped')).not.toBeInTheDocument();
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+  });
+
+  it('reads the account once after a payment, and the poll starts no second read while it runs', async () => {
+    jest.useFakeTimers();
+    await renderSection();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const sheet = screen.getByRole('dialog', { name: 'Send on Waystone' });
+    const field = within(sheet).getByLabelText('Waystone address');
+    (field as HTMLInputElement).value = DEST;
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.change(within(sheet).getByLabelText('Amount in sats (at least 1000)'), { target: { value: '2000' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Continue' }));
+    await flush();
+    const before = reads();
+    let finish!: (value: WaystoneResult<WaystoneAccount>) => void;
+    wallet.account.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    expect(wallet.send).toHaveBeenCalledTimes(1);
+    expect(within(sheet).getByRole('heading', { name: 'The payment is pending.' })).toBeInTheDocument();
+    expect(reads()).toBe(before + 1);
+    await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(before + 1);
+    await act(async () => finish(ok(account())));
+    await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(before + 2);
+    // Nothing is sent again by itself.
+    expect(wallet.send).toHaveBeenCalledTimes(1);
   });
 });
 
