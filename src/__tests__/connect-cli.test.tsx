@@ -218,6 +218,17 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ComponentProps, createRef } from 'react';
 import ConnectCli from '../components/home/wallet/connect-cli';
 import { WalletType } from '../contexts/wallet.context';
+import { FeatureFlags } from '../config/feature-flags';
+
+// These cases pin the login arguments of the earlier path; connect-base.test.tsx covers the bounded path of the switch
+// walletLoginResilience, which hands the login its steps as one more argument.
+const resilience = FeatureFlags.walletLoginResilience;
+beforeAll(() => {
+  FeatureFlags.walletLoginResilience = false;
+});
+afterAll(() => {
+  FeatureFlags.walletLoginResilience = resilience;
+});
 
 function renderCli(overrides: Partial<ComponentProps<typeof ConnectCli>> = {}) {
   return render(
