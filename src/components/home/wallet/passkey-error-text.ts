@@ -147,7 +147,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed 1.2.0-beta.4). `null`: known, but the person can do nothing specific, so
+// test checks the installed 1.2.0-beta.5). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -401,7 +401,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.2.0-beta.6 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 1.2.0-beta.7 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -473,6 +473,7 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'seed-mismatch': PASSKEY_ERROR_SEED_MISMATCH,
   'send-cancelled': PASSKEY_ERROR_CANCELLED,
   'signing-failed': null,
+  'spark-account-missing': null,
   'spark-amount-invalid': PASSKEY_ERROR_AMOUNT,
   'spark-amount-out-of-range': PASSKEY_ERROR_AMOUNT,
   'spark-api-key-missing': PASSKEY_ERROR_UNAVAILABLE,
@@ -481,7 +482,13 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'spark-comment-too-long': null,
   'spark-destination-unsupported': PASSKEY_ERROR_DESTINATION,
   'spark-disabled': PASSKEY_ERROR_UNAVAILABLE,
+  // The Spark identity proof of the address sync (wallet 1.2.0-beta.7, DFXswiss/packages#388, also
+  // 'spark-account-missing' above): a failure is the sync's `addressSyncError`, the session stays valid; the person can
+  // do nothing specific.
+  'spark-identity-challenge-invalid': null,
+  'spark-identity-message-invalid': null,
   'spark-identity-mismatch': null,
+  'spark-identity-signature-invalid': null,
   'spark-invalid-amount': null,
   'spark-not-connected': null,
   'spark-receive-failed': null,
