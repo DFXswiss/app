@@ -36,5 +36,25 @@ wallet-link-dev
 bitcoind
 electrs
 price-mock
+# the local Spark network of a run with E2E_SPARK=1 (compose.spark.yml): public sources of breez/spark,
+# breez/spark-sdk and lightningdevkit/ldk-server with the play-money regtest keys of breez/spark-sdk, Alice's control
+# service of this repository, and the Breez SDK database of wallet-sync
+spark-init
+spark-miner
+spark-postgres
+spark-migrations-0
+spark-migrations-1
+spark-migrations-2
+spark-so-0
+spark-so-1
+spark-so-2
+spark-proxy
+spark-ldk-ssp
+spark-ldk-alice
+spark-lightning
+spark-sspd
+spark-funder
+spark-alice
+wallet-spark-db
 # the Playwright container (compose.tests.yml), whose output the job log shows anyway
 tests

@@ -3964,3 +3964,10 @@ harness cannot switch on — swap today, which the API's `loc` environment keeps
 off through a feature flag — is the exception: its cases accept the unavailable
 answer only with an entry in the reality declaration of
 `docs/test-architecture.md` that says what a green run of them does not prove.
+
+Lightning and Spark of the passkey wallet get their real test against a Spark network of the harness itself: three
+Spark operators, a Spark service provider with its Lightning node, a second Lightning node and local third-party LNURL
+servers, built from pinned public sources and joined only to a run with `E2E_SPARK=1`
+(`e2e-stack/compose.spark.yml`, the project `spark` with `e2e-stack/specs/spark-lightning.spec.ts`). Its services,
+images, cases, what wallet-api has to offer for it and what does not run in CI are in
+[`e2e-stack/spark/README.md`](e2e-stack/spark/README.md).

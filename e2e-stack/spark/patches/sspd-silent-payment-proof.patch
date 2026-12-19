@@ -1,0 +1,360 @@
+From ce29ca04526828e7c8c7bce01eb0f69cae48b352 Mon Sep 17 00:00:00 2001
+From: Jesse de Wit <witdejesse@hotmail.com>
+Date: Sun, 18 Oct 2026 19:36:57 +0200
+Subject: [PATCH] Request the SSP's silent payment proof
+
+For a cooperative exit to a silent payment address the SSP returns a
+proof with the exit request: the input keys, outpoints, prevout scripts
+and parent transactions, the shared point and a BIP-374 DLEQ proof. The
+schema copy takes the SilentPaymentProof type and its field on
+CoopExitRequest from the SSP's schema.
+
+The SDK requests the proof through a separate mutation that only silent
+payment withdrawals use, so it can still make ordinary withdrawals
+through an SSP that does not serve the field. The local sspd serves the
+field but always returns null, since it makes no silent payment
+withdrawals; its tests check every SDK query against its schema.
+---
+ .../sspd/src/graphql/types.rs                 | 23 ++++++++++-
+ crates/spark/schema/queries.graphql           | 17 ++++++++
+ crates/spark/schema/spark.graphql             | 40 +++++++++++++++++++
+ crates/spark/src/ssp/graphql/client.rs        | 39 ++++++++++++++++--
+ crates/spark/src/ssp/graphql/models.rs        | 28 +++++++++++++
+ crates/spark/src/ssp/graphql/queries.rs       | 15 +++++++
+ crates/spark/src/ssp/service_provider.rs      | 18 ++++++++-
+ 7 files changed, 174 insertions(+), 6 deletions(-)
+
+diff --git a/crates/spark-service-provider/sspd/src/graphql/types.rs b/crates/spark-service-provider/sspd/src/graphql/types.rs
+index e0da0283a..8ea72941e 100644
+--- a/crates/spark-service-provider/sspd/src/graphql/types.rs
++++ b/crates/spark-service-provider/sspd/src/graphql/types.rs
+@@ -429,7 +429,7 @@ pub struct CoopExitFeeQuote {
+ }
+ 
+ #[derive(SimpleObject, Debug, Clone)]
+-#[graphql(name = "CoopExitRequest", rename_fields = "snake_case")]
++#[graphql(name = "CoopExitRequest", rename_fields = "snake_case", complex)]
+ pub struct CoopExitRequestType {
+     pub id: ID,
+     pub created_at: DateTime<Utc>,
+@@ -451,6 +451,27 @@ pub struct CoopExitRequestType {
+     pub transfer: Option<Transfer>,
+ }
+ 
++#[ComplexObject]
++impl CoopExitRequestType {
++    // Always null: sspd makes no withdrawals to silent payment addresses.
++    #[graphql(name = "silent_payment_proof")]
++    async fn silent_payment_proof(&self) -> Option<SilentPaymentProof> {
++        None
++    }
++}
++
++#[derive(SimpleObject, Debug, Clone)]
++#[graphql(rename_fields = "snake_case")]
++pub struct SilentPaymentProof {
++    pub output_index: i32,
++    pub input_public_keys: Vec<String>,
++    pub input_outpoints: Vec<String>,
++    pub input_prevout_scripts: Vec<String>,
++    pub input_prevout_transactions: Vec<String>,
++    pub ecdh_share: String,
++    pub dleq_proof: String,
++}
++
+ #[derive(SimpleObject, Debug, Clone)]
+ #[graphql(name = "LeavesSwapRequest", rename_fields = "snake_case")]
+ pub struct LeavesSwapRequestType {
+diff --git a/crates/spark/schema/queries.graphql b/crates/spark/schema/queries.graphql
+index 68b054293..26a25bbb5 100644
+--- a/crates/spark/schema/queries.graphql
++++ b/crates/spark/schema/queries.graphql
+@@ -241,6 +241,23 @@ mutation RequestCoopExit($input: RequestCoopExitInput!) {
+   }
+ }
+ 
++mutation RequestCoopExitWithSilentPaymentProof($input: RequestCoopExitInput!) {
++  request_coop_exit(input: $input) {
++    request {
++      ...CoopExitRequestFragment
++      silent_payment_proof {
++        output_index
++        input_public_keys
++        input_outpoints
++        input_prevout_scripts
++        input_prevout_transactions
++        ecdh_share
++        dleq_proof
++      }
++    }
++  }
++}
++
+ mutation RequestLightningReceive($input: RequestLightningReceiveInput!) {
+   request_lightning_receive(input: $input) {
+     request {
+diff --git a/crates/spark/schema/spark.graphql b/crates/spark/schema/spark.graphql
+index f86718c2a..f048a55ff 100644
+--- a/crates/spark/schema/spark.graphql
++++ b/crates/spark/schema/spark.graphql
+@@ -343,6 +343,11 @@ type CoopExitRequest implements UserRequest & Entity {
+   """The transaction id of the coop exit transaction."""
+   coop_exit_txid: String!
+ 
++  """
++  For a withdrawal to a BIP-352 silent payment address, the data a wallet needs to check the coop exit transaction's silent payment output. Null for every other address type.
++  """
++  silent_payment_proof: SilentPaymentProof
++
+   """The spark id of the swap transfer."""
+   transfer_spark_id: UUID
+ 
+@@ -1050,6 +1055,41 @@ type RequestSwapOutput {
+   request: LeavesSwapRequest!
+ }
+ 
++type SilentPaymentProof {
++  """
++  Index of the user's silent payment output in the coop exit transaction.
++  """
++  output_index: Int!
++
++  """
++  Hex 33-byte compressed public key of each input, in transaction input order. Every input is P2WPKH, and its key is the one its prevout script hashes.
++  """
++  input_public_keys: [String!]!
++
++  """
++  The outpoint "txid:vout" of each of those inputs, in the same order. The txid is hex in display (RPC) byte order.
++  """
++  input_outpoints: [String!]!
++
++  """Hex scriptPubKey of each of those inputs' prevouts, in the same order."""
++  input_prevout_scripts: [String!]!
++
++  """
++  Hex 33-byte compressed ECDH share a_sum·B_scan, before the input_hash multiplication.
++  """
++  ecdh_share: String!
++
++  """
++  Hex 64-byte BIP-374 DLEQ proof (e || s) that the ECDH share and A_sum share a discrete log, generated with no message as BIP-375 does.
++  """
++  dleq_proof: String!
++
++  """
++  Hex raw parent transaction of each input, in the same order as input_outpoints and repeated when inputs share a parent, so a wallet can check the prevouts without fetching them. Served as the SSP recorded it, with witness data when the parent has any; its non-witness serialization hashes to the outpoint's txid.
++  """
++  input_prevout_transactions: [String!]!
++}
++
+ enum SparkCoopExitRequestStatus {
+   INITIATED
+   COMPLETE_REQUEST_RECEIVED
+diff --git a/crates/spark/src/ssp/graphql/client.rs b/crates/spark/src/ssp/graphql/client.rs
+index 54af766bd..7c8749140 100644
+--- a/crates/spark/src/ssp/graphql/client.rs
++++ b/crates/spark/src/ssp/graphql/client.rs
+@@ -16,14 +16,15 @@ use crate::ssp::graphql::queries::{
+     self, claim_static_deposit, complete_coop_exit, coop_exit_fee_quote,
+     create_claim_instant_static_deposit, create_instant_static_deposit_quote,
+     delete_wallet_webhook, leaves_swap_fee_estimate, lightning_send_fee_estimate,
+-    register_wallet_webhook, request_coop_exit, request_lightning_receive, request_lightning_send,
+-    request_swap, static_deposit_quote, transfers, user_request, wallet_webhooks,
++    register_wallet_webhook, request_coop_exit, request_coop_exit_with_silent_payment_proof,
++    request_lightning_receive, request_lightning_send, request_swap, static_deposit_quote,
++    transfers, user_request, wallet_webhooks,
+ };
+ use crate::ssp::graphql::{
+     BitcoinNetwork, ClaimStaticDeposit, CoopExitRequest, CurrencyAmount, GraphQLClientConfig,
+     InstantStaticDepositClaim, InstantStaticDepositQuoteResult, LeavesSwapRequest,
+-    LightningReceiveRequest, LightningSendRequest, SparkWalletWebhookEventType, StaticDepositQuote,
+-    WebhookEntry,
++    LightningReceiveRequest, LightningSendRequest, SilentPaymentProof, SparkWalletWebhookEventType,
++    StaticDepositQuote, WebhookEntry,
+ };
+ use crate::ssp::{
+     ClaimStaticDepositInput, CoopExitFeeQuote, CreateClaimInstantStaticDepositInput,
+@@ -284,6 +285,36 @@ impl GraphQLClient {
+         Ok(response.request_coop_exit.request.into())
+     }
+ 
++    /// Request a cooperative exit to a silent payment address, with the proof
++    /// that its transaction pays the address
++    pub async fn request_coop_exit_with_silent_payment_proof(
++        &self,
++        input: RequestCoopExitInput,
++    ) -> GraphQLResult<(CoopExitRequest, Option<SilentPaymentProof>)> {
++        let vars = request_coop_exit_with_silent_payment_proof::Variables {
++            input: request_coop_exit_with_silent_payment_proof::RequestCoopExitInput {
++                leaf_external_ids: input.leaf_external_ids,
++                withdrawal_address: input.withdrawal_address,
++                idempotency_key: input.idempotency_key,
++                exit_speed: input.exit_speed,
++                withdraw_all: input.withdraw_all,
++                fee_leaf_external_ids: input.fee_leaf_external_ids,
++                fee_quote_id: input.fee_quote_id,
++                user_outbound_transfer_external_id: input.user_outbound_transfer_external_id,
++            },
++        };
++
++        let response = self
++            .post_query::<queries::RequestCoopExitWithSilentPaymentProof, _>(vars)
++            .await?;
++
++        let request = response.request_coop_exit.request;
++        Ok((
++            request.coop_exit_request_fragment.into(),
++            request.silent_payment_proof.map(Into::into),
++        ))
++    }
++
+     /// Request lightning receive
+     pub async fn request_lightning_receive(
+         &self,
+diff --git a/crates/spark/src/ssp/graphql/models.rs b/crates/spark/src/ssp/graphql/models.rs
+index 2a563eae5..12c1b43d1 100644
+--- a/crates/spark/src/ssp/graphql/models.rs
++++ b/crates/spark/src/ssp/graphql/models.rs
+@@ -26,6 +26,14 @@ use crate::ssp::graphql::queries::request_coop_exit::{
+     TransferFragmentUserRequest as RequestCoopExitUserRequestFragment,
+     TransferFragmentUserRequestOn as RequestCoopExitUserRequestFragmentOn,
+ };
++use crate::ssp::graphql::queries::request_coop_exit_with_silent_payment_proof::{
++    CoopExitRequestFragment as RequestCoopExitWithProofCoopExitRequestFragment,
++    CurrencyAmountFragment as RequestCoopExitWithProofCurrencyAmountFragment,
++    RequestCoopExitWithSilentPaymentProofRequestCoopExitRequestSilentPaymentProof,
++    TransferFragment as RequestCoopExitWithProofTransferFragment,
++    TransferFragmentUserRequest as RequestCoopExitWithProofUserRequestFragment,
++    TransferFragmentUserRequestOn as RequestCoopExitWithProofUserRequestFragmentOn,
++};
+ use crate::ssp::graphql::queries::request_lightning_receive::{
+     CurrencyAmountFragment as RequestLightningReceiveCurrencyAmountFragment,
+     InvoiceFragment as RequestLightningReceiveInvoiceFragment,
+@@ -369,6 +377,7 @@ pub struct LightningInvoice {
+ #[macros::derive_from(LeavesSwapFeeEstimateCurrencyAmountFragment)]
+ #[macros::derive_from(LightningSendFeeEstimateCurrencyAmountFragment)]
+ #[macros::derive_from(RequestCoopExitCurrencyAmountFragment)]
++#[macros::derive_from(RequestCoopExitWithProofCurrencyAmountFragment)]
+ #[macros::derive_from(RequestSwapCurrencyAmountFragment)]
+ #[macros::derive_from(RequestLightningReceiveCurrencyAmountFragment)]
+ #[macros::derive_from(RequestLightningSendCurrencyAmountFragment)]
+@@ -396,6 +405,7 @@ impl Default for CurrencyAmount {
+ #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+ #[macros::derive_from(CompleteCoopExitTransferFragment)]
+ #[macros::derive_from(RequestCoopExitTransferFragment)]
++#[macros::derive_from(RequestCoopExitWithProofTransferFragment)]
+ #[macros::derive_from(RequestSwapTransferFragment)]
+ #[macros::derive_from(RequestLightningReceiveTransferFragment)]
+ #[macros::derive_from(RequestLightningSendTransferFragment)]
+@@ -411,6 +421,7 @@ pub struct Transfer {
+ #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+ #[macros::derive_from(CompleteCoopExitUserRequestFragment)]
+ #[macros::derive_from(RequestCoopExitUserRequestFragment)]
++#[macros::derive_from(RequestCoopExitWithProofUserRequestFragment)]
+ #[macros::derive_from(RequestSwapUserRequestFragment)]
+ #[macros::derive_from(RequestLightningReceiveUserRequestFragment)]
+ #[macros::derive_from(RequestLightningSendUserRequestFragment)]
+@@ -447,6 +458,7 @@ macro_rules! impl_from_user_request_on {
+ }
+ 
+ impl_from_user_request_on!(RequestCoopExitUserRequestFragmentOn);
++impl_from_user_request_on!(RequestCoopExitWithProofUserRequestFragmentOn);
+ impl_from_user_request_on!(RequestSwapUserRequestFragmentOn);
+ impl_from_user_request_on!(RequestLightningReceiveUserRequestFragmentOn);
+ impl_from_user_request_on!(RequestLightningSendUserRequestFragmentOn);
+@@ -650,6 +662,7 @@ pub struct LeavesSwapRequest {
+ #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+ #[macros::derive_from(CompleteCoopExitCoopExitRequestFragment)]
+ #[macros::derive_from(RequestCoopExitCoopExitRequestFragment)]
++#[macros::derive_from(RequestCoopExitWithProofCoopExitRequestFragment)]
+ #[macros::derive_from(UserRequestCoopExitRequestFragment)]
+ #[macros::derive_from(TransfersCoopExitRequestFragment)]
+ pub struct CoopExitRequest {
+@@ -667,6 +680,21 @@ pub struct CoopExitRequest {
+     pub transfer: Option<Transfer>,
+ }
+ 
++/// SilentPaymentProof structure
++#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
++#[macros::derive_from(
++    RequestCoopExitWithSilentPaymentProofRequestCoopExitRequestSilentPaymentProof
++)]
++pub struct SilentPaymentProof {
++    pub output_index: i64,
++    pub input_public_keys: Vec<String>,
++    pub input_outpoints: Vec<String>,
++    pub input_prevout_scripts: Vec<String>,
++    pub input_prevout_transactions: Vec<String>,
++    pub ecdh_share: String,
++    pub dleq_proof: String,
++}
++
+ /// CoopExitFeeQuote structure
+ #[derive(Debug, Clone, Deserialize)]
+ #[macros::derive_from(CoopExitFeeQuoteCoopExitFeeQuoteQuote)]
+diff --git a/crates/spark/src/ssp/graphql/queries.rs b/crates/spark/src/ssp/graphql/queries.rs
+index 70684be4c..05f5aae87 100644
+--- a/crates/spark/src/ssp/graphql/queries.rs
++++ b/crates/spark/src/ssp/graphql/queries.rs
+@@ -113,6 +113,21 @@ pub struct LightningSendFeeEstimate;
+ )]
+ pub struct RequestCoopExit;
+ 
++#[derive(GraphQLQuery)]
++#[graphql(
++    query_path = "schema/queries.graphql",
++    schema_path = "schema/spark.graphql",
++    variables_derives = "Clone",
++    response_derives = "Debug,Clone,Serialize",
++    extern_enums(
++        "CurrencyUnit",
++        "ExitSpeed",
++        "BitcoinNetwork",
++        "SparkCoopExitRequestStatus",
++    )
++)]
++pub struct RequestCoopExitWithSilentPaymentProof;
++
+ #[derive(GraphQLQuery)]
+ #[graphql(
+     query_path = "schema/queries.graphql",
+diff --git a/crates/spark/src/ssp/service_provider.rs b/crates/spark/src/ssp/service_provider.rs
+index 219d84830..9a6076f45 100644
+--- a/crates/spark/src/ssp/service_provider.rs
++++ b/crates/spark/src/ssp/service_provider.rs
+@@ -17,7 +17,10 @@ use crate::{
+         ServiceProviderConfig, SparkWalletWebhookEventType, SspAuthHeaderProvider, SspTransfer,
+         StaticDepositQuote, WebhookEntry,
+         error::{ServiceProviderError, ServiceProviderResult},
+-        graphql::{CoopExitRequest, GraphQLClient, LightningReceiveRequest, LightningSendRequest},
++        graphql::{
++            CoopExitRequest, GraphQLClient, LightningReceiveRequest, LightningSendRequest,
++            SilentPaymentProof,
++        },
+     },
+ };
+ 
+@@ -165,6 +168,19 @@ impl ServiceProvider {
+         Ok(self.gql_client.request_coop_exit(input).await?)
+     }
+ 
++    /// Request a cooperative exit to a silent payment address, with the proof
++    /// that its transaction pays the address
++    #[instrument(level = "info", target = "spark::ssp", skip_all)]
++    pub async fn request_coop_exit_with_silent_payment_proof(
++        &self,
++        input: RequestCoopExitInput,
++    ) -> ServiceProviderResult<(CoopExitRequest, Option<SilentPaymentProof>)> {
++        Ok(self
++            .gql_client
++            .request_coop_exit_with_silent_payment_proof(input)
++            .await?)
++    }
++
+     /// Request lightning receive
+     #[instrument(level = "info", target = "spark::ssp", skip_all)]
+     pub async fn request_lightning_receive(
+-- 
+2.43.0
+

@@ -6,10 +6,20 @@ set -euo pipefail
 STACK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 E2E_PROJECT="${E2E_PROJECT:-dfx-e2e-stack}"
 
+# True for a run with the local Spark network (compose.spark.yml, spark/README.md): E2E_SPARK=1 in the environment of
+# the caller, or in the generated environment file of a stack up.sh started that way.
+spark_enabled() {
+  [[ "${E2E_SPARK:-}" == "1" ]] || grep -qx 'E2E_SPARK=1' "$STACK_DIR/.env.generated" 2>/dev/null
+}
+
 compose() {
   local files=(-f "$STACK_DIR/compose.yml")
   if [[ -f "$STACK_DIR/compose.tests.yml" ]]; then
     files+=(-f "$STACK_DIR/compose.tests.yml")
+  fi
+  # The local Spark network: joined only for a run with E2E_SPARK=1. The default run starts none of its services.
+  if spark_enabled; then
+    files+=(-f "$STACK_DIR/compose.spark.yml")
   fi
   # up.sh writes STACK_DIR/.env.generated with the values it resolved at build time. Naming it explicitly
   # rather than relying on Compose picking it up keeps every invocation on the same values no

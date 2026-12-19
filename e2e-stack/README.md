@@ -331,6 +331,12 @@ case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds 
 for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
 the harness" in `docs/test-architecture.md`).
 
+### Lightning and Spark: the local Spark network
+
+A run with `E2E_SPARK=1` adds a Spark network of its own (three operators, a Spark service provider, two Lightning
+nodes, local third-party LNURL servers) and the project `spark` (`specs/spark-lightning.spec.ts`):
+`E2E_SPARK=1 npm run e2e:stack -- --project=spark`. See [`spark/README.md`](spark/README.md).
+
 ## Frontend widget service
 
 The harness also builds a separate `frontend-widget` image: an isolated build of the widget/web-component entry point (`src/index-widget.tsx`, custom element `<dfx-services>`), which the normal frontend image does not exercise. It is reachable only on the internal Docker `sandbox` network at `http://frontend-widget` (default; overridable via `E2E_WIDGET_URL`). Like `frontend`, it publishes no host port.

@@ -1,0 +1,441 @@
+# The local Spark network of the harness: Lightning and Spark of the passkey wallet against three Spark operators,
+# a Spark service provider (SSP) and two Lightning nodes of this stack (spark/README.md). Joined to compose.yml and
+# compose.tests.yml only for a run with E2E_SPARK=1 (scripts/lib.sh); the default run starts none of these services and
+# none of these overrides applies to it.
+#
+# Everything stays on the internal `sandbox` network (no route to the internet): no hosted faucet, no Breez or
+# Lightspark service, no hosted regtest, no mainnet. All keys are the fixed regtest keys of breez/spark-sdk's local
+# environment (play money), which scripts/spark.sh reads out of the tools image into .env.generated (E2E_SPARK_*); this
+# repository holds none of them.
+#
+# What it changes in compose.yml: bitcoind (the one regtest chain of the harness is also the Spark network's chain)
+# gets a transaction index, ZMQ and a second RPC login; wallet-api and wallet-sync get the settings of the local Spark
+# network; tls-edge answers the names of the third-party LNURL servers (images/tls-edge); the tests get the project
+# `spark`.
+#
+# wallet-api: the settings below are those of the local network of wallet-api (SPARK_NETWORK, SPARK_CONFIG_FILE,
+# SPARK_LOCAL_SSP_IDENTITY_PUBLIC_KEY, SPARK_LOCAL_OPERATORS, LNURL_LOCAL_ORIGINS). scripts/spark.sh checks before the
+# cases run that wallet-api reports the spark family on, the regtest network and the operators and SSP of this
+# network in GET /v1/wallet/config, and stops with the reason when it does not (spark/README.md, "What wallet-api has
+# to offer").
+
+x-spark-tools: &spark-tools
+  image: ${E2E_SPARK_TOOLS_IMAGE:-dfx-e2e-spark-tools:e2e}
+  networks:
+    - sandbox
+  environment: &spark-tools-env
+    LOCAL_DIR: /local
+    OUT_DIR: /out
+    # The wallet the miner creates (`default`) is one of two on this chain (the other is e2e-funding), so every
+    # wallet call names it.
+    BITCOIND_RPC_URL: http://bitcoind:18443/wallet/default
+    BITCOIND_RPC_USER: ${E2E_SPARK_BITCOIND_RPC_USER:-}
+    BITCOIND_RPC_PASSWORD: ${E2E_SPARK_BITCOIND_RPC_PASSWORD:-}
+    SSP_GRPC_URI: http://spark-sspd:59050
+    OPERATOR_IDENTITY_PUBLIC_KEYS: ${E2E_SPARK_OPERATOR_IDENTITY_PUBLIC_KEYS:-}
+    SSP_IDENTITY_PUBLIC_KEY: ${E2E_SPARK_SSP_IDENTITY_PUBLIC_KEY:-}
+    LDK_SERVER_MNEMONIC: ${E2E_SPARK_LDK_SERVER_MNEMONIC:-}
+    LDK_SERVER_API_KEY: ${E2E_SPARK_LDK_SERVER_API_KEY:-}
+    ALICE_MNEMONIC: ${E2E_SPARK_ALICE_MNEMONIC:-}
+    ALICE_API_KEY: ${E2E_SPARK_ALICE_API_KEY:-}
+  volumes:
+    - e2e-spark-local:/local
+    - e2e-spark-out:/out
+
+x-spark-operator: &spark-operator
+  image: ${E2E_SPARK_SO_IMAGE:-dfx-e2e-spark-so:e2e}
+  networks:
+    - sandbox
+  restart: unless-stopped
+  volumes:
+    - e2e-spark-local:/local:ro
+  healthcheck:
+    # Serves its API and holds DKG_MIN_AVAILABLE_KEYS unused keyshares (operator-ready.sh of breez/spark-sdk).
+    test: [CMD, /scripts/operator-ready.sh]
+    interval: 5s
+    # Generating the keyshares takes minutes.
+    start_period: 2400s
+  environment: &spark-operator-env
+    SPARK_THRESHOLD: "2"
+    POSTGRES_HOST: spark-postgres
+    POSTGRES_PORT: "5432"
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: postgres
+    BITCOIND_HOST: bitcoind:18443
+    BITCOIND_ZMQPUBRAWBLOCK: tcp://bitcoind:28332
+    OPERATORS_JSON: /local/operators.json
+    SERVER_CERT: /local/certs/server.crt
+    SERVER_KEY: /local/certs/server.key
+    # The SSP creates the trees of its pool together, reserving over 10,000 keyshares for the default pool.
+    DKG_MIN_AVAILABLE_KEYS: ${E2E_SPARK_DKG_MIN_AVAILABLE_KEYS:-12000}
+    DKG_BATCH_SIZE: ${E2E_SPARK_DKG_BATCH_SIZE:-2000}
+  depends_on:
+    spark-init:
+      condition: service_completed_successfully
+    bitcoind:
+      condition: service_healthy
+    spark-migrations-0:
+      condition: service_completed_successfully
+    spark-migrations-1:
+      condition: service_completed_successfully
+    spark-migrations-2:
+      condition: service_completed_successfully
+
+# The SSP's Lightning node and Alice's: their command below a supervisor with a control port (spark/images/station),
+# an image of its own on top of the node's image. No Docker socket and no bind mount is involved.
+x-spark-ldk-node: &spark-ldk-node
+  image: dfx-e2e-spark-station-ldk:e2e
+  build:
+    context: ./spark/images/station
+    args:
+      BASE_IMAGE: ${E2E_SPARK_LDK_IMAGE:-dfx-e2e-spark-ldk:e2e}
+  entrypoint: [/station/run.sh, ldk-server]
+  networks:
+    - sandbox
+  restart: unless-stopped
+  healthcheck:
+    test: [CMD, test, -f, /data/tls.crt]
+    interval: 2s
+    retries: 30
+  depends_on:
+    spark-init:
+      condition: service_completed_successfully
+    bitcoind:
+      condition: service_healthy
+
+x-spark-migrations: &spark-migrations
+  image: ${E2E_SPARK_MIGRATIONS_IMAGE:-dfx-e2e-spark-migrations:e2e}
+  networks:
+    - sandbox
+  depends_on:
+    spark-postgres:
+      condition: service_healthy
+
+services:
+  # The harness's one regtest chain is also the chain of the Spark network: the command of compose.yml plus what the
+  # operators need, the transaction index, ZMQ for new blocks, and the RPC login their configuration names. As
+  # -rpcauth, not -rpcuser and -rpcpassword: with a password option bitcoind writes no cookie file, which electrs reads.
+  bitcoind:
+    command:
+      - -regtest=1
+      - -server=1
+      - -rest=1
+      - -fallbackfee=0.0002
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=0.0.0.0/0
+      - -rpccookieperms=all
+      - -rpcauth=e2e:5f0e2e0b1d5a7c3e9f4a6b8c0d2e4f60$$2ec54463274dcbe968187c44d1f1924d8ebd638f28e949191d03a2723055a508
+      - -printtoconsole=1
+      - -txindex=1
+      - -zmqpubrawblock=tcp://0.0.0.0:28332
+      - -zmqpubrawtx=tcp://0.0.0.0:28333
+      - -rpcauth=${E2E_SPARK_BITCOIND_RPCAUTH:-}
+
+  # Certificates and configuration of the network, written once into the volume e2e-spark-local; the configuration
+  # the SDK of wallet-sync takes (spark-config.json) goes to e2e-spark-out.
+  spark-init:
+    <<: *spark-tools
+    command: [/scripts/init.sh]
+    environment:
+      <<: *spark-tools-env
+      OPERATOR_ADDRESSES: spark-so-0:8535 spark-so-1:8535 spark-so-2:8535
+      # Where the SDK of wallet-sync reaches operators and SSP: the proxy, over plain HTTP.
+      PUBLIC_HOST: spark-proxy
+      OPERATOR_PUBLIC_PORTS: 8535 8536 8537
+      SSP_PUBLIC_PORT: "59049"
+      SSP_ADDRESS: spark-sspd:59049
+      LDK_BITCOIND_RPC_ADDRESS: bitcoind:18443
+      LDK_SSP_DIR: /data
+      LDK_SSP_SEED_DIR: /ldk-ssp
+      LDK_GRPC_ADDRESS: 0.0.0.0:3536
+      LDK_TLS_HOST: spark-ldk-ssp
+      LDK_ALICE_DIR: /data
+      LDK_ALICE_SEED_DIR: /ldk-alice
+      LDK_ALICE_GRPC_ADDRESS: 0.0.0.0:3536
+      LDK_ALICE_LISTEN_PORT: "9735"
+      LDK_ALICE_TLS_HOST: spark-ldk-alice
+    volumes:
+      - e2e-spark-local:/local
+      - e2e-spark-out:/out
+      - e2e-spark-ldk-ssp:/ldk-ssp
+      - e2e-spark-ldk-alice:/ldk-alice
+
+  # Mines a block every few seconds, so the SSP's pool and Alice's channel confirm.
+  spark-miner:
+    <<: *spark-tools
+    command: [/scripts/miner.sh]
+    restart: unless-stopped
+    environment:
+      <<: *spark-tools-env
+      BLOCK_INTERVAL_SECONDS: ${E2E_SPARK_BLOCK_INTERVAL_SECONDS:-5}
+    depends_on:
+      bitcoind:
+        condition: service_healthy
+
+  # The databases of the three operators and of the SSP (spark/images/postgres).
+  spark-postgres:
+    build:
+      context: ./spark/images/postgres
+    networks:
+      - sandbox
+    command: [postgres, -c, max_connections=300]
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - e2e-spark-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 2s
+      retries: 30
+
+  spark-migrations-0:
+    <<: *spark-migrations
+    command: [migrate, apply, --url, "postgres://postgres:postgres@spark-postgres:5432/sparkoperator_0?sslmode=disable"]
+  spark-migrations-1:
+    <<: *spark-migrations
+    command: [migrate, apply, --url, "postgres://postgres:postgres@spark-postgres:5432/sparkoperator_1?sslmode=disable"]
+  spark-migrations-2:
+    <<: *spark-migrations
+    command: [migrate, apply, --url, "postgres://postgres:postgres@spark-postgres:5432/sparkoperator_2?sslmode=disable"]
+
+  # The three operators (threshold 2). Their identity keys are the fixed regtest keys of breez/spark-sdk's local
+  # environment (its compose file), play money only.
+  spark-so-0:
+    <<: *spark-operator
+    environment:
+      <<: *spark-operator-env
+      SPARK_OPERATOR_INDEX: "0"
+      SPARK_OPERATOR_KEY: "0101010101010101010101010101010101010101010101010101010101010101"
+  spark-so-1:
+    <<: *spark-operator
+    environment:
+      <<: *spark-operator-env
+      SPARK_OPERATOR_INDEX: "1"
+      SPARK_OPERATOR_KEY: "0202020202020202020202020202020202020202020202020202020202020202"
+  spark-so-2:
+    <<: *spark-operator
+    environment:
+      <<: *spark-operator-env
+      SPARK_OPERATOR_INDEX: "2"
+      SPARK_OPERATOR_KEY: "0303030303030303030303030303030303030303030303030303030303030303"
+
+  # Operators serve TLS only; the SDK of wallet-sync reaches them, and the SSP, here over plain HTTP.
+  spark-proxy:
+    build:
+      context: ./spark/images/proxy
+    networks:
+      - sandbox
+    restart: unless-stopped
+
+  # The SSP's Lightning node.
+  spark-ldk-ssp:
+    <<: *spark-ldk-node
+    command: [/local/ldk-ssp.toml]
+    environment:
+      STATION_NAME: spark-ldk-ssp
+    volumes:
+      - e2e-spark-local:/local:ro
+      - e2e-spark-ldk-ssp:/data
+
+  # Alice: the second Lightning node, the counterparty of the cases and the node behind the third-party LNURL servers.
+  spark-ldk-alice:
+    <<: *spark-ldk-node
+    command: [/local/ldk-alice.toml]
+    environment:
+      STATION_NAME: spark-ldk-alice
+    volumes:
+      - e2e-spark-local:/local:ro
+      - e2e-spark-ldk-alice:/data
+
+  # Funds Alice and opens her channel with the SSP's node, half of it pushed to the SSP; ends once the channel carries
+  # payments both ways.
+  spark-lightning:
+    <<: *spark-tools
+    command: [/scripts/lightning.sh]
+    restart: on-failure
+    environment:
+      <<: *spark-tools-env
+      SSP_NODE_ADDRESS: spark-ldk-ssp:9735
+      SSP_BASE_URL: spark-ldk-ssp:3536
+      SSP_TLS_CERT: /ldk-ssp/tls.crt
+      ALICE_BASE_URL: spark-ldk-alice:3536
+      CHANNEL_SATS: ${E2E_SPARK_CHANNEL_SATS:-5000000000}
+    volumes:
+      - e2e-spark-local:/local
+      - e2e-spark-ldk-alice:/data:ro
+      - e2e-spark-ldk-ssp:/ldk-ssp:ro
+    depends_on:
+      spark-ldk-ssp:
+        condition: service_healthy
+      spark-ldk-alice:
+        condition: service_healthy
+      spark-miner:
+        condition: service_started
+
+  # The Spark service provider (SSP): swaps between Spark and Lightning through its node. A station (spark/images/
+  # station), so a case could stop it; the cases of this change do not.
+  spark-sspd:
+    image: dfx-e2e-spark-station-sspd:e2e
+    build:
+      context: ./spark/images/station
+      args:
+        BASE_IMAGE: ${E2E_SPARK_SSPD_IMAGE:-dfx-e2e-spark-sspd:e2e}
+    entrypoint: [/station/run.sh, sspd]
+    networks:
+      - sandbox
+    restart: unless-stopped
+    environment:
+      STATION_NAME: spark-sspd
+      SSPD_DB_URL: postgres://postgres:postgres@spark-postgres:5432/sspd
+      SSPD_BITCOIND_RPC_PASSWORD: ${E2E_SPARK_BITCOIND_RPC_PASSWORD:-}
+      SSPD_WALLET_SEED: ${E2E_SPARK_SSP_WALLET_SEED:-}
+      SSPD_LDK_SERVER_API_KEY: ${E2E_SPARK_LDK_SERVER_API_KEY:-}
+      SSPD_LDK_SERVER_INVOICE_SIGNING_KEY: ${E2E_SPARK_LDK_SERVER_NODE_SECRET_KEY:-}
+    command:
+      - --config=/local/sspd.toml
+      - --address=0.0.0.0:59049
+      - --internal-address=0.0.0.0:59050
+      - --network=regtest
+      - --auto-migrate
+      - --chain-poll-interval-seconds=1
+      - --bitcoind-rpc-address=http://bitcoind:18443
+      - --bitcoind-rpc-user=${E2E_SPARK_BITCOIND_RPC_USER:-}
+      - --leaves-per-denomination=${E2E_SPARK_LEAVES_PER_DENOMINATION:-8}
+      - --max-denomination-power=${E2E_SPARK_MAX_DENOMINATION_POWER:-16}
+      - --ldk-server-url=spark-ldk-ssp:3536
+      - --ldk-server-cert-path=/ldk/tls.crt
+    volumes:
+      - e2e-spark-local:/local:ro
+      - e2e-spark-ldk-ssp:/ldk:ro
+    depends_on:
+      spark-postgres:
+        condition: service_healthy
+      spark-so-0:
+        condition: service_healthy
+      spark-so-1:
+        condition: service_healthy
+      spark-so-2:
+        condition: service_healthy
+      spark-ldk-ssp:
+        condition: service_healthy
+
+  # Keeps the SSP's on-chain wallet funded; healthy once the SSP's pool holds leaves of every denomination, which is
+  # when a wallet can be served.
+  spark-funder:
+    <<: *spark-tools
+    command: [/scripts/funder.sh]
+    restart: unless-stopped
+    environment:
+      <<: *spark-tools-env
+      LEAVES_PER_DENOMINATION: ${E2E_SPARK_LEAVES_PER_DENOMINATION:-8}
+      MAX_DENOMINATION_POWER: ${E2E_SPARK_MAX_DENOMINATION_POWER:-16}
+    healthcheck:
+      test: [CMD, test, -f, /local/ready]
+      interval: 5s
+      start_period: 30m
+    depends_on:
+      spark-sspd:
+        condition: service_started
+
+  # Alice's control service for the cases (spark/images/alice): issues and pays invoices of her node, and serves the
+  # local third-party LNURL servers on her node (the merchant `shop@merchant.e2e.test` and a plain LNURL-pay, and
+  # `thirdparty.e2e.test` with and `nocors.thirdparty.e2e.test` without CORS), which the browser reaches through
+  # tls-edge. On port 8081 it passes every request to the local DFX API unchanged (LNURL_LOCAL_ORIGINS of wallet-api).
+  # Healthy once her channel with the SSP's node carries payments.
+  spark-alice:
+    build:
+      context: ./spark/images/alice
+      args:
+        LDK_IMAGE: ${E2E_SPARK_LDK_IMAGE:-dfx-e2e-spark-ldk:e2e}
+    networks:
+      - sandbox
+    restart: unless-stopped
+    environment:
+      ALICE_CONFIG: /local/ldk-alice.toml
+      ALICE_BASE_URL: spark-ldk-alice:3536
+      LIGHTNING_READY_FILE: /local/lightning-ready
+      MERCHANT_ORIGIN: https://merchant.e2e.test
+      DFX_API_URL: http://api:3000
+      DFX_PROXY_PORT: "8081"
+    volumes:
+      - e2e-spark-local:/local:ro
+      - e2e-spark-ldk-alice:/data:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:8080/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30m
+
+  # The Breez SDK's own state of wallet-sync (SPARK_STORAGE), a database of its own, as wallet-api requires.
+  wallet-spark-db:
+    image: postgres:16
+    networks:
+      - sandbox
+    environment:
+      POSTGRES_USER: wallet_spark
+      POSTGRES_PASSWORD: wallet_spark
+      POSTGRES_DB: sparksdk
+    volumes:
+      - e2e-wallet-spark-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U wallet_spark -d sparksdk"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # wallet-api of the loc build on the local Spark network: regtest, the identity key of the local SSP and the signing
+  # operators of this network, which GET /v1/wallet/config hands to the device (sparkNetwork, sparkLocalSsp,
+  # sparkLocalOperators). The device of a loc build takes them, and only on regtest (@dfx.swiss/wallet
+  # sparkLocalSspOf, sparkLocalOperatorsOf). The e-mail login gets its two keys (throwaway secrets of this harness,
+  # never used outside it), so the e-mail account case runs on the loc build as well.
+  wallet-api:
+    environment:
+      SPARK_NETWORK: regtest
+      SPARK_LOCAL_SSP_IDENTITY_PUBLIC_KEY: ${E2E_SPARK_SSP_IDENTITY_PUBLIC_KEY:-}
+      SPARK_LOCAL_OPERATORS: ${E2E_SPARK_LOCAL_OPERATORS:-}
+      # Scan to pay: the loc host list of wallet-api is empty, plus these pairs <origin in the link>=<origin to connect
+      # to>. The local DFX API writes http://localhost:3000 into its links and is reached through spark-alice:8081
+      # (unchanged). Every other https host is a third-party server the device asks itself, through tls-edge.
+      LNURL_LOCAL_ORIGINS: http://localhost:3000=http://spark-alice:8081
+      WALLET_EMAIL_LOOKUP_SECRET: e2e-wallet-loc-email-lookup-secret-not-for-production-use
+      WALLET_EMAIL_VERIFIER_SECRET: e2e-wallet-loc-email-verifier-secret-not-for-production-use
+
+  # Its sync service: the Breez SDK with the proxy signers of the devices, built with the configuration of the local
+  # network (SPARK_CONFIG_FILE, written by spark-init), its own SDK database and shorter Spark intervals.
+  wallet-sync:
+    environment:
+      SPARK_NETWORK: regtest
+      SPARK_CONFIG_FILE: /spark/spark-config.json
+      SPARK_STORAGE: postgres://wallet_spark:wallet_spark@wallet-spark-db:5432/sparksdk
+      SPARK_SYNC_INTERVAL_SECONDS: "5"
+      SPARK_REQUEST_INTERVAL_SECONDS: "1"
+      SPARK_SESSION_INTERVAL_SECONDS: "2"
+      LNURL_LOCAL_ORIGINS: http://localhost:3000=http://spark-alice:8081
+    volumes:
+      - e2e-spark-out:/spark:ro
+    depends_on:
+      spark-init:
+        condition: service_completed_successfully
+      wallet-spark-db:
+        condition: service_healthy
+
+  tests:
+    environment:
+      # Adds the project `spark` (playwright.config.ts); the default run has no such project.
+      E2E_SPARK: "1"
+      E2E_SPARK_ALICE_URL: http://spark-alice:8080
+      E2E_SPARK_OPERATOR_PG_URL: postgres://postgres:postgres@spark-postgres:5432/sparkoperator_0
+    depends_on:
+      spark-funder:
+        condition: service_healthy
+      spark-alice:
+        condition: service_healthy
+
+volumes:
+  e2e-spark-local:
+  e2e-spark-out:
+  e2e-spark-ldk-ssp:
+  e2e-spark-ldk-alice:
+  e2e-spark-postgres:
+  e2e-wallet-spark-db:

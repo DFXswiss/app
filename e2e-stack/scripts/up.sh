@@ -3,6 +3,15 @@ set -euo pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
+# A run with E2E_SPARK=1 adds the local Spark network (compose.spark.yml, spark/README.md). Its steps live in spark.sh
+# and run only behind `spark_run`; without E2E_SPARK=1 this script does what it always did. Only the caller's
+# E2E_SPARK decides (a generated file of an earlier Spark run is rewritten below before any compose call reads it).
+spark_run() { [[ "${E2E_SPARK:-}" == "1" ]]; }
+if spark_run; then
+  source "$STACK_DIR/scripts/spark.sh"
+  spark_build_images
+fi
+
 # The three backends of the stack: the DFX API, wallet-api (the passkey wallet's backend, with electrs, the chain
 # index of its sync service) and front-api (the public entry in front of both). For each, a prebuilt image wins
 # (E2E_API_IMAGE, E2E_WALLET_API_IMAGE and E2E_ELECTRS_IMAGE, E2E_FRONT_API_IMAGE); otherwise it is built from a
@@ -150,6 +159,11 @@ const { publicKey, privateKey } = generateKeyPairSync('x25519');
 process.stdout.write('E2E_WALLET_DFX_CREDENTIAL_PUBLIC_KEY=' + publicKey.export({ format: 'jwk' }).x + '\n');
 process.stdout.write('E2E_SYNC_DFX_CREDENTIAL_KEY=' + privateKey.export({ format: 'jwk' }).d + '\n');
 " >> "$generated_env"
+# The Spark run: E2E_SPARK=1 and the regtest keys of the local Spark network (scripts/spark.sh), so every later compose
+# call joins compose.spark.yml with the same values.
+if spark_run; then
+  spark_write_env "$generated_env"
+fi
 
 if [[ -z "$frontend_prebuilt" ]]; then
   log_info "Building frontend image..."
@@ -189,6 +203,9 @@ fi
 # old one. Layer cache makes this a few seconds when nothing changed.
 log_info "Building wallet-link, wallet-link-dev, price-mock, wallet-db and proxy images..."
 compose build wallet-link wallet-link-dev price-mock wallet-db proxy
+if spark_run; then
+  spark_build_small_images
+fi
 
 # The hosted relying parties (compose.yml, specs/passkey-wallet-hosted.spec.ts; the DEV build also for
 # specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts,
@@ -230,6 +247,12 @@ fi
 bitcoin_cli() {
   compose exec -T bitcoind bitcoin-cli -regtest -rpcuser=e2e -rpcpassword=e2e-regtest "$@"
 }
+# The Spark run: the set-up wallet of the Spark network takes the first 100 blocks, then the network's databases,
+# configuration, operators and Lightning nodes start; the operators make their keyshares while the rest comes up.
+if spark_run; then
+  spark_prepare_chain
+  spark_start_network
+fi
 # The funding wallet of the tests (specs/fixtures/regtest.ts): 101 blocks, so its first coinbase is spendable.
 if ! bitcoin_cli listwallets | grep -q '"e2e-funding"'; then
   bitcoin_cli -named createwallet wallet_name=e2e-funding load_on_startup=true > /dev/null
@@ -257,6 +280,10 @@ if ! wait_for_healthy wallet-api 340; then
   log_error "wallet-api failed to become healthy. Recent logs:"
   service_logs --tail=200 wallet-db wallet-api || true
   exit 1
+fi
+# The Spark run stops here when wallet-api does not offer the local Spark network (scripts/spark.sh).
+if spark_run; then
+  spark_check_wallet_api
 fi
 
 # wallet-api in STG and DEV, each with its own database, started on their own for the same reason as wallet-api.
@@ -468,6 +495,11 @@ if ! wait_for_healthy proxy 120; then
   log_error "Proxy failed to become healthy. Recent proxy logs:"
   service_logs --tail=200 proxy || true
   exit 1
+fi
+
+# The Spark run: the operators' keyshares, the SSP's pool and Alice's channel, so a wallet can be served.
+if spark_run; then
+  spark_wait_ready
 fi
 
 api_port="${E2E_PORT_API:-3000}"

@@ -8,7 +8,8 @@ dir=/tls
 # A kept volume is reused only while both certificates stay valid for another hour; they are made for 2 days.
 if [ -s "$dir/server.pem" ] && [ -s "$dir/server.key" ] && [ -s "$dir/ca.pem" ] &&
   openssl x509 -checkend 3600 -noout -in "$dir/ca.pem" >/dev/null 2>&1 &&
-  openssl x509 -checkend 3600 -noout -in "$dir/server.pem" >/dev/null 2>&1; then
+  openssl x509 -checkend 3600 -noout -in "$dir/server.pem" >/dev/null 2>&1 &&
+  openssl x509 -noout -text -in "$dir/server.pem" 2>/dev/null | grep -q 'DNS:merchant.e2e.test'; then
   exit 0
 fi
 
@@ -24,7 +25,7 @@ cat > "$work/server.ext" <<'EXT'
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature
 extendedKeyUsage=serverAuth
-subjectAltName=DNS:stg-app.dfx.swiss,DNS:dev-app.dfx.swiss,DNS:stg.api.dfx.swiss,DNS:dev.api.dfx.swiss
+subjectAltName=DNS:stg-app.dfx.swiss,DNS:dev-app.dfx.swiss,DNS:stg.api.dfx.swiss,DNS:dev.api.dfx.swiss,DNS:thirdparty.e2e.test,DNS:nocors.thirdparty.e2e.test,DNS:merchant.e2e.test
 EXT
 openssl x509 -req -in "$work/server.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" -CAcreateserial -days 2 \
   -extfile "$work/server.ext" -out "$work/server.pem" 2>/dev/null

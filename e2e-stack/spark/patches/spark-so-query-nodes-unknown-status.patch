@@ -1,0 +1,26 @@
+diff --git a/spark/so/handler/tree_query_handler.go b/spark/so/handler/tree_query_handler.go
+index 1138acb..11e152c 100644
+--- a/spark/so/handler/tree_query_handler.go
++++ b/spark/so/handler/tree_query_handler.go
+@@ -126,13 +126,16 @@ func (h *TreeQueryHandler) QueryNodes(ctx context.Context, req *pb.QueryNodesReq
+ 	}
+ 
+ 	if len(req.GetStatuses()) > 0 {
+-		statuses := make([]st.TreeNodeStatus, len(req.GetStatuses()))
+-		for i, stat := range req.GetStatuses() {
+-			var err error
+-			statuses[i], err = ent.TreeNodeStatusSchema(stat)
++		// Full-Stack test harness: a newer client names statuses this operator does not know yet (SDK 0.28.3 sends
++		// status 16). No node of this operator can have such a status, so the filter leaves it out instead of
++		// failing the whole query.
++		statuses := make([]st.TreeNodeStatus, 0, len(req.GetStatuses()))
++		for _, stat := range req.GetStatuses() {
++			status, err := ent.TreeNodeStatusSchema(stat)
+ 			if err != nil {
+-				return nil, fmt.Errorf("invalid transfer status: %w", err)
++				continue
+ 			}
++			statuses = append(statuses, status)
+ 		}
+ 		query = query.Where(treenode.StatusIn(statuses...))
+ 	}
