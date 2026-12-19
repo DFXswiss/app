@@ -146,7 +146,13 @@ jest.mock('@dfx.swiss/react-components', () => {
         <button
           type="button"
           data-testid="form-submit"
-          onClick={() => onSubmit?.({ preventDefault() { return undefined; } })}
+          onClick={() =>
+            onSubmit?.({
+              preventDefault() {
+                return undefined;
+              },
+            })
+          }
         >
           submit
         </button>
@@ -260,7 +266,9 @@ jest.mock('@dfx.swiss/react-components', () => {
   };
 });
 
-jest.mock('../components/error-hint', () => ({ ErrorHint: ({ message }: any) => <div data-testid="error-hint">{message}</div> }));
+jest.mock('../components/error-hint', () => ({
+  ErrorHint: ({ message }: any) => <div data-testid="error-hint">{message}</div>,
+}));
 jest.mock('../components/exchange-rate', () => ({
   ExchangeRate: () => <div data-testid="exchange-rate" />,
   UnavailableFeeDisclosure: () => null,
@@ -453,9 +461,7 @@ describe('SwapScreen', () => {
     );
     await flushQuote();
 
-    expect(container.querySelector('.dfx-wallet-amount-card')).toContainElement(
-      screen.getByTestId('exchange-rate'),
-    );
+    expect(container.querySelector('.dfx-wallet-amount-card')).toContainElement(screen.getByTestId('exchange-rate'));
     expect(screen.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveAttribute(
       'data-color',
       'blue',
@@ -811,9 +817,7 @@ describe('SwapScreen', () => {
     mockSession = { ...sessionAddress, account: 7 };
     mockIsLoggedIn = true;
     mockUser = { accountId: 7, kyc: { level: 20 } };
-    mockReceiveFor.mockImplementation((req: any) =>
-      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
-    );
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
       <WalletDesignProvider enabled>
@@ -836,9 +840,7 @@ describe('SwapScreen', () => {
     mockSession = { ...sessionAddress, account: 7 };
     mockIsLoggedIn = true;
     mockUser = { accountId: 7, kyc: { level: 0 } };
-    mockReceiveFor.mockImplementation((req: any) =>
-      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
-    );
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
       <WalletDesignProvider enabled>
@@ -861,9 +863,7 @@ describe('SwapScreen', () => {
     mockSession = { ...sessionAddress, account: 7 };
     mockIsLoggedIn = true;
     mockUser = { accountId: 8, kyc: { level: 30 } };
-    mockReceiveFor.mockImplementation((req: any) =>
-      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
-    );
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
       <WalletDesignProvider enabled>
@@ -892,16 +892,28 @@ describe('SwapScreen', () => {
   });
 
   it('navigates to profile when ident data is incomplete', async () => {
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'Ident data incomplete' });
+    mockReceiveFor.mockRejectedValue({
+      statusCode: 400,
+      message: 'Ident data incomplete',
+      code: 'IDENT_DATA_INCOMPLETE',
+    });
     render(<SwapScreen />);
     await flushQuote();
     expect(mockNavigate).toHaveBeenCalledWith('/profile');
   });
 
+  it('shows the message of an ident data rejection without its code instead of navigating', async () => {
+    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'Ident data incomplete' });
+    render(<SwapScreen />);
+    await flushQuote();
+    expect(mockNavigate).not.toHaveBeenCalledWith('/profile');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Ident data incomplete');
+  });
+
   it('shows a generic error and retries', async () => {
-    mockReceiveFor.mockRejectedValueOnce({ statusCode: 500, message: 'boom' }).mockImplementation((req: any) =>
-      Promise.resolve(quoteFor(req)),
-    );
+    mockReceiveFor
+      .mockRejectedValueOnce({ statusCode: 500, message: 'boom' })
+      .mockImplementation((req: any) => Promise.resolve(quoteFor(req)));
     render(<SwapScreen />);
     await flushQuote();
     expect(screen.getByTestId('error-hint')).toHaveTextContent('boom');
@@ -912,11 +924,19 @@ describe('SwapScreen', () => {
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
   });
 
-  it('maps a KYC HTTP message onto QuoteErrorHint', async () => {
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+  it('maps a KYC HTTP rejection onto QuoteErrorHint by its code', async () => {
+    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired', code: 'KycRequired' });
     render(<SwapScreen />);
     await flushQuote();
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
+  });
+
+  it('shows a KYC HTTP message without a code as a plain error', async () => {
+    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+    render(<SwapScreen />);
+    await flushQuote();
+    expect(screen.queryByTestId('quote-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('KycRequired');
   });
 
   it('uses Unknown error when the API omits a message', async () => {
@@ -1439,9 +1459,7 @@ describe('SwapScreen', () => {
 
   it('aligns the blockchain with assetOut when an address exists for that chain', async () => {
     mockUserAddresses = [{ address: '0xbtc', blockchains: ['Bitcoin'] }];
-    mockUseAppParams.mockReturnValue(
-      baseAppParams({ assetOut: 'Bitcoin/BTC', blockchain: 'Ethereum' }),
-    );
+    mockUseAppParams.mockReturnValue(baseAppParams({ assetOut: 'Bitcoin/BTC', blockchain: 'Ethereum' }));
     render(<SwapScreen />);
     await flushQuote();
     expect(mockSetParams).toHaveBeenCalledWith({ blockchain: 'Bitcoin' });
@@ -1669,9 +1687,7 @@ describe('SwapScreen', () => {
 
   it('keeps the blockchain when it already matches assetOut', async () => {
     mockUserAddresses = [{ address: '0xbtc', blockchains: ['Bitcoin'] }];
-    mockUseAppParams.mockReturnValue(
-      baseAppParams({ assetOut: 'Bitcoin/BTC', blockchain: 'Bitcoin' }),
-    );
+    mockUseAppParams.mockReturnValue(baseAppParams({ assetOut: 'Bitcoin/BTC', blockchain: 'Bitcoin' }));
     render(<SwapScreen />);
     await flushQuote();
     expect(mockSetParams).not.toHaveBeenCalledWith({ blockchain: 'Bitcoin' });

@@ -42,7 +42,7 @@ import { useLayoutContext } from 'src/contexts/layout.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import useDebounce from 'src/hooks/debounce.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import { getKycErrorFromMessage } from 'src/util/api-error';
+import { ApiErrorCode, getKycErrorFromApiError, hasApiErrorCode } from 'src/util/api-error';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { ExchangeRate, UnavailableFeeDisclosure } from '../components/exchange-rate';
 import { ReceivingAddress } from '../components/order/receiving-address';
@@ -489,17 +489,17 @@ export default function SwapScreen(): JSX.Element {
       })
       .catch((error: ApiError) => {
         if (!isRunning || generation !== quoteGeneration.current) return;
-        if (error.statusCode === 400 && error.message === 'Ident data incomplete') {
+        if (hasApiErrorCode(error, ApiErrorCode.IDENT_DATA_INCOMPLETE)) {
           navigate('/profile');
         } else {
           setPaymentInfo(undefined);
           setIsQuoteFinal(false);
-          const kycErrorFromMessage = getKycErrorFromMessage(error.message);
+          const kycErrorFromCode = getKycErrorFromApiError(error);
           if (error.statusCode === 401) {
             // The login was rejected: a retry would resend the same request, so ask for a new sign-in.
             setErrorMessage(SESSION_EXPIRED_ERROR);
-          } else if (kycErrorFromMessage) {
-            setKycError(kycErrorFromMessage);
+          } else if (kycErrorFromCode) {
+            setKycError(kycErrorFromCode);
           } else {
             setErrorMessage(error.message ?? 'Unknown error');
           }
@@ -686,10 +686,7 @@ export default function SwapScreen(): JSX.Element {
     } catch (error: any) {
       if (error.code === 4001) return;
       setErrorMessage(
-        translate(
-          'screens/swap',
-          'Transaction failed. Click Retry to see the deposit address for manual transfer.',
-        ),
+        translate('screens/swap', 'Transaction failed. Click Retry to see the deposit address for manual transfer.'),
       );
     } finally {
       setIsProcessing(false);
@@ -725,21 +722,22 @@ export default function SwapScreen(): JSX.Element {
       !flags?.includes('private')
     );
 
-  const quoteDisclosure = hasVisibleQuoteDisclosure && paymentInfo ? (
-    <ExchangeRate
-      exchangeRate={paymentInfo.exchangeRate}
-      rate={paymentInfo.rate}
-      fees={paymentInfo.fees}
-      feeCurrency={paymentInfo.sourceAsset}
-      from={paymentInfo.sourceAsset}
-      to={paymentInfo.targetAsset}
-      steps={paymentInfo.priceSteps}
-      amountIn={paymentInfo.amount}
-      amountOut={paymentInfo.estimatedAmount}
-      type={TransactionType.SWAP}
-      walletDesign={walletDesign}
-    />
-  ) : null;
+  const quoteDisclosure =
+    hasVisibleQuoteDisclosure && paymentInfo ? (
+      <ExchangeRate
+        exchangeRate={paymentInfo.exchangeRate}
+        rate={paymentInfo.rate}
+        fees={paymentInfo.fees}
+        feeCurrency={paymentInfo.sourceAsset}
+        from={paymentInfo.sourceAsset}
+        to={paymentInfo.targetAsset}
+        steps={paymentInfo.priceSteps}
+        amountIn={paymentInfo.amount}
+        amountOut={paymentInfo.estimatedAmount}
+        type={TransactionType.SWAP}
+        walletDesign={walletDesign}
+      />
+    ) : null;
 
   return (
     <>
@@ -862,9 +860,7 @@ export default function SwapScreen(): JSX.Element {
 
                 {walletDesign &&
                   (hasVisibleQuoteDisclosure && paymentInfo ? (
-                    <div className="dfx-wallet-rate-card dfx-wallet-rate-card-inline w-full">
-                      {quoteDisclosure}
-                    </div>
+                    <div className="dfx-wallet-rate-card dfx-wallet-rate-card-inline w-full">{quoteDisclosure}</div>
                   ) : (
                     <UnavailableFeeDisclosure />
                   ))}

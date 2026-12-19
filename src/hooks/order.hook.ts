@@ -18,6 +18,7 @@ import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { AssetBalance } from 'src/contexts/balance.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { OrderPaymentData, OrderPaymentInfo } from 'src/dto/order.dto';
+import { ApiErrorCode, hasApiErrorCode } from 'src/util/api-error';
 import { deepEqual } from 'src/util/utils';
 import { useAppParams } from './app-params.hook';
 import { useBlockchain } from './blockchain.hook';
@@ -124,7 +125,7 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
   // ---- Fetch crypto balances (across source and target assets) ----
 
   useEffect(() => {
-    let cryptoAssets = isBuy ? targetAssets ?? [] : isSell ? sourceAssets ?? [] : [];
+    let cryptoAssets = isBuy ? (targetAssets ?? []) : isSell ? (sourceAssets ?? []) : [];
     cryptoAssets ??= isSwap ? (sourceAssets ?? []).concat(targetAssets ?? []) : [];
 
     if (cryptoAssets && selectedAddress?.address) {
@@ -161,8 +162,8 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
         paymentMethod === FiatPaymentMethod.CARD
           ? c.cardSellable
           : paymentMethod === FiatPaymentMethod.INSTANT
-          ? c.instantSellable
-          : c.sellable,
+            ? c.instantSellable
+            : c.sellable,
       ) ?? [],
     [currencies],
   );
@@ -170,7 +171,7 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
   // ---- Fetch available blockchain addresses based on session and available crypto assets ----
 
   const addressItems: Address[] = useMemo(() => {
-    const cryptoAssets = (isBuy ? targetAssets ?? [] : sourceAssets ?? []) as Asset[];
+    const cryptoAssets = (isBuy ? (targetAssets ?? []) : (sourceAssets ?? [])) as Asset[];
     const blockchains = availableBlockchains?.filter((b) => cryptoAssets?.some((a) => a.blockchain === b));
 
     return session?.address && blockchains?.length
@@ -242,7 +243,7 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
             !editedSource && setValue('sourceAmount', undefined);
             editedSource && setValue('targetAmount', undefined);
             lastFetchedDataRef.current = null;
-            if (error.statusCode === 400 && error.message === 'Ident data incomplete') {
+            if (hasApiErrorCode(error, ApiErrorCode.IDENT_DATA_INCOMPLETE)) {
               navigate('/profile');
             } else {
               setPaymentInfo(undefined);

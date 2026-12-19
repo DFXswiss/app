@@ -79,7 +79,7 @@ import {
   paymentRefusal,
   submitFailureCode,
 } from '../components/home/wallet/passkey-submit';
-import { getKycErrorFromMessage } from '../util/api-error';
+import { ApiErrorCode, getKycErrorFromApiError, hasApiErrorCode } from '../util/api-error';
 import { displayWalletAddress } from '../util/lnurl';
 
 enum Side {
@@ -624,18 +624,18 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
       })
       .catch((error: ApiError) => {
         if (!isRunning || generation !== quoteGeneration.current) return;
-        if (error.statusCode === 400 && error.message === 'Ident data incomplete') {
+        if (hasApiErrorCode(error, ApiErrorCode.IDENT_DATA_INCOMPLETE)) {
           navigate('/profile');
         } else {
           if (plainQuote) showQuote(plainQuote);
           else setPaymentInfo(undefined);
           setIsQuoteFinal(false);
-          const kycErrorFromMessage = getKycErrorFromMessage(error.message);
+          const kycErrorFromCode = getKycErrorFromApiError(error);
           if (error.statusCode === 401) {
             // The login was rejected: a retry would resend the same request, so ask for a new sign-in.
             setErrorMessage(SESSION_EXPIRED_ERROR);
-          } else if (kycErrorFromMessage) {
-            setKycError(kycErrorFromMessage);
+          } else if (kycErrorFromCode) {
+            setKycError(kycErrorFromCode);
           } else {
             setErrorMessage(error.message ?? 'Unknown error');
           }
