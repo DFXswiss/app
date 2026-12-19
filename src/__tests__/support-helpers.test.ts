@@ -71,11 +71,11 @@ describe('listReasonLabel', () => {
 });
 
 describe('waitTierBadgeClasses', () => {
-  it('escalates to red at tier 3 and yellow at tier 2, neutral below', () => {
-    expect(waitTierBadgeClasses(3)).toContain('bg-dfxRed-100');
-    expect(waitTierBadgeClasses(2)).toContain('dfxYellow');
-    expect(waitTierBadgeClasses(1)).toContain('bg-dfxGray-300');
-    expect(waitTierBadgeClasses(0)).toContain('bg-dfxGray-300');
+  it('shows the 24h tier in red and the 12h tier in yellow, neutral below', () => {
+    expect(waitTierBadgeClasses('24h')).toContain('bg-dfxRed-100');
+    expect(waitTierBadgeClasses('12h')).toContain('dfxYellow');
+    expect(waitTierBadgeClasses('New')).toContain('bg-dfxGray-300');
+    expect(waitTierBadgeClasses(undefined)).toContain('bg-dfxGray-300');
   });
 });
 
