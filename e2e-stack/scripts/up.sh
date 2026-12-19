@@ -39,8 +39,11 @@ if [[ -z "${E2E_WALLET_API_IMAGE:-}" || -z "${E2E_ELECTRS_IMAGE:-}" ]]; then
   wallet_api_repo="$(resolve_repo "${E2E_WALLET_API_REPO:-../wallet-api}" Dockerfile 'wallet-api' E2E_WALLET_API_REPO)"
 fi
 if [[ -z "${E2E_WALLET_API_IMAGE:-}" ]]; then
-  log_info "Building wallet-api image dfx-wallet-api:${E2E_PROJECT} from ${wallet_api_repo} ..."
-  docker build -t "dfx-wallet-api:${E2E_PROJECT}" "$wallet_api_repo"
+  # The `e2e` build target: the deployed image plus the test-only start command `sync-hermetic` (the Spark simulator)
+  # that wallet-sync-dev runs (compose.yml); the deployed image has no simulator entrypoint. CI builds the same target
+  # (.github/workflows/full-stack-e2e.yml).
+  log_info "Building wallet-api image dfx-wallet-api:${E2E_PROJECT} (target e2e) from ${wallet_api_repo} ..."
+  docker build --target e2e -t "dfx-wallet-api:${E2E_PROJECT}" "$wallet_api_repo"
   export E2E_WALLET_API_IMAGE="dfx-wallet-api:${E2E_PROJECT}"
 fi
 if [[ -z "${E2E_ELECTRS_IMAGE:-}" ]]; then
