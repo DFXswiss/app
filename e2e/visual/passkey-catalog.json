@@ -823,6 +823,24 @@
       "description": "Receive page with a derivation error"
     },
     {
+      "id": "receive-lightning-address",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet package pins a Lightning address domain only for production and Develop (LIGHTNING_ADDRESS_DOMAINS), and wallet-api keeps its feature lightningAddress off in both until the address server is live there; Staging and local runs have no domain, so the address is always off and the choice never shows.",
+      "description": "Spark family: choice between the Spark address and the registered Lightning address"
+    },
+    {
+      "id": "receive-lightning-address-pending",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet package pins a Lightning address domain only for production and Develop (LIGHTNING_ADDRESS_DOMAINS), and wallet-api keeps its feature lightningAddress off in both until the address server is live there; Staging and local runs have no domain, so the address is always off and the note never shows.",
+      "description": "Spark family: the Lightning address is being set up"
+    },
+    {
+      "id": "receive-lightning-address-failed",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet package pins a Lightning address domain only for production and Develop (LIGHTNING_ADDRESS_DOMAINS), and wallet-api keeps its feature lightningAddress off in both until the address server is live there; Staging and local runs have no domain, so the address is always off and the note never shows.",
+      "description": "Spark family: the Lightning address is not available right now"
+    },
+    {
       "id": "send-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-unavailable",
@@ -3003,121 +3021,121 @@
     {
       "id": "waystone-loading",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "/wallet with Waystone on: the neutral heading Waystone while the account is read, no network name"
     },
     {
       "id": "waystone-shared",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "/wallet in the shared mode: Official public test network of waystone.info, the balance from the coins, Receive, Send, coins and payments with explorer links"
     },
     {
       "id": "waystone-grant-states",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "/wallet in the shared mode: the welcome grant pending, queued, confirmed and failed, never added to the balance"
     },
     {
       "id": "waystone-node-unavailable",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "/wallet in the shared mode while the Waystone network cannot be reached: the note and Try again"
     },
     {
       "id": "waystone-error",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "/wallet with a refused read or registration: the sentence of its code and Try again"
     },
     {
       "id": "waystone-stopped",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "/wallet after a refusal no retry changes (switch off, no network, other address, locked)"
     },
     {
       "id": "waystone-receive",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "Receive on Waystone: QR code, address, copy and share"
     },
     {
       "id": "waystone-send-recipient",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "Send on Waystone: the recipient field (camera, paste, enter)"
     },
     {
       "id": "waystone-send-amount",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "Send on Waystone: the amount with the confirmed balance and a refused amount"
     },
     {
       "id": "waystone-send-review",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "Send on Waystone: the review of the checked payment with amount, network fee, total, change and txid, Confirm and send and Cancel"
     },
     {
       "id": "waystone-send-confirming",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "Send on Waystone: waiting for the wallet's confirmation (passkey or password)"
     },
     {
       "id": "waystone-send-done",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "Send on Waystone: the payment is pending, with its txid"
     },
     {
       "id": "waystone-send-error",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "Send on Waystone: a refused payment (cancelled confirmation, refused submit, another txid)"
     },
     {
       "id": "waystone-choice",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "/wallet/receive and /wallet/send in the shared mode: Waystone next to the Bitcoin of the wallet, Bitcoin pressed, before Waystone is chosen"
     },
     {
       "id": "waystone-choice-pressed",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "/wallet/receive and /wallet/send with Waystone pressed: its Receive or Send sheet open on the page itself"
     },
     {
       "id": "waystone-page-sheet-loading",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "The Waystone sheet of a Receive or Send page while the wallet loads: Loading Waystone …"
     },
     {
       "id": "waystone-page-sheet-error",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "The Waystone sheet of a Receive or Send page after a refused read: the sentence of its code and Try again"
     },
     {
       "id": "waystone-page-sheet-stopped",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "The Waystone sheet of a Receive or Send page after Waystone stopped while it was open: the reason"
     },
     {
       "id": "waystone-page-sheet-not-offered",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "The Waystone sheet of a Receive or Send page where Waystone is no longer offered (another mode, switch off, lock): Waystone is not available in this environment."
     },
     {
       "id": "waystone-incoming",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.1 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
       "description": "/wallet in the shared mode: the received transfers (received, change of a payment, starting test coins), also after they were spent"
     }
   ]

@@ -22,7 +22,7 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 //
 // Whose keys: the wallet's own, from its unlocked key ring, through `WaystoneSharedWallet` of @dfx.swiss/wallet
 // (DFXswiss/packages#387): the package derives the stable Waystone key from the ring's seed inside a synchronous call and
-// wipes it; the app never sees a key or a secret. The pinned @dfx.swiss/wallet 1.2.0-beta.1 has no such class: then
+// wipes it; the app never sees a key or a secret. The pinned @dfx.swiss/wallet 1.2.0-beta.4 has no such class: then
 // `openWaystoneWallet` answers `package` and the wallet shows no Waystone network. There is no fallback to disposable
 // keys: the package's live wallet class with disposable keys is not used anywhere in the app.
 //
