@@ -2801,7 +2801,7 @@ describe('HardwareKeyGate', () => {
 
     it('a WebAuthn registration answered without a token reads the status and waits, without a sign-out', async () => {
       withoutHelper();
-      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
       mockApi.registerWebAuthn.mockImplementationOnce(() => {
         // the key is stored: from now on the status names the wait
         mockApi.getStatus.mockResolvedValue(waiting);
@@ -3093,7 +3093,7 @@ describe('HardwareKeyGate', () => {
     it('keeps looking by itself after a browser registration of an outdated helper', async () => {
       jest.useFakeTimers();
       withOutdatedHelper();
-      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
       // the API's real answer while the approval is required: the stored key, without a token
       mockApi.registerWebAuthn.mockImplementationOnce(() => {
         mockApi.getStatus.mockResolvedValue(waiting);
@@ -3116,7 +3116,7 @@ describe('HardwareKeyGate', () => {
     it('after a browser registration of an outdated helper, the re-checks wait without the helper; "Check again" judges its YubiKey', async () => {
       jest.useFakeTimers();
       withOutdatedHelper();
-      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
       // only the browser credential is stored; the keys of the account do not list the helper's YubiKey
       mockApi.registerWebAuthn.mockImplementationOnce(() => {
         mockApi.getStatus.mockResolvedValue(waiting);
@@ -3147,6 +3147,38 @@ describe('HardwareKeyGate', () => {
       expect(screen.getByTestId('hardware-key-further-key')).toBeInTheDocument();
       expect(mockHelper.signWithHelper).not.toHaveBeenCalled();
       expect(mockApi.createLoginChallenge).not.toHaveBeenCalled();
+    });
+
+    it('"Check again" without the helper on the status Approval forgets the outdated helper: no hint after the approval', async () => {
+      jest.useFakeTimers();
+      withOutdatedHelper();
+      mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
+      mockApi.registerWebAuthn.mockImplementationOnce(() => {
+        mockApi.getStatus.mockResolvedValue(waiting);
+        return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+      });
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading(WAITS)).toBeInTheDocument();
+
+      // the helper is quit; "Check again" asks for it, finds none, and the status still names the wait
+      withoutHelper();
+      const probes = mockHelper.getHelperStatus.mock.calls.length;
+      await click('Check again');
+      await waitFor(() => expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(probes + 1));
+      expect(await heading(WAITS)).toBeInTheDocument();
+
+      // the re-check by itself asks for the helper again: the outdated helper is forgotten
+      await poll();
+      await waitFor(() => expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(probes + 2));
+      expect(screen.getByRole('heading', { name: WAITS })).toBeInTheDocument();
+
+      // the admin approved the browser credential: the touch screen names no outdated helper
+      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
+      await poll();
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(screen.queryByTestId('hardware-key-helper-outdated')).not.toBeInTheDocument();
     });
 
     // An approved PIV key of the account counts, the outdated helper holds the account's own Pending key, and a browser

@@ -271,8 +271,9 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
     }
   }, [fail, startAttempt]);
 
-  // the WebAuthn registration signs the session in at once: its answer carries the proven role token. An outdated helper
-  // stays named on the screens of this touch
+  // the WebAuthn registration signs the session in at once: its answer carries the proven role token. While the API's
+  // approval switch is on, the answer carries no token: the YubiKey waits for an admin and the session stays. An outdated
+  // helper stays named on the screens of this touch
   const addWithWebAuthn = useCallback(async () => {
     const guard = startAttempt();
     const webAuthnStep = (step: HardwareKeyAddStep, approvalPending?: boolean) =>

@@ -48,7 +48,8 @@ export type HardwareKeyGateStep =
   | 'open' // no proof needed (or proven): the staff screen shows
   | 'working' // the helper path runs (status, registration, challenge, signature, verification), or an answer is checked
   | 'key-missing' // the helper runs, no YubiKey is plugged in
-  | 'register' // WebAuthn: the account has no WebAuthn credential; one button adds the YubiKey and signs in
+  | 'register' // WebAuthn: the account has no WebAuthn credential; one button adds the YubiKey and signs in (while the
+  // API's approval switch is on, the stored YubiKey waits for an admin instead)
   | 'confirm' // WebAuthn: one button starts the touch
   | 'touch' // WebAuthn: the browser waits for the touch of the YubiKey
   | 'cancelled' // WebAuthn: the prompt was cancelled or ran out
@@ -620,7 +621,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       const guard = startAttempt();
       if (!quiet) update({ step: 'working' });
       // A re-check by itself of the wait that an outdated helper's step reached: it looks again without the helper
-      // path, as the browser's wait does, and keeps the hint. The helper path would sign in again, ask for another
+      // path, as the browser's wait does, and keeps the flag of the outdated helper (the waiting screen shows no hint;
+      // it returns on the next browser screen of the step). The helper path would sign in again, ask for another
       // registration challenge that the helper refuses and fall back again on every look; only "Check again" (not
       // quiet) asks the helper again.
       const withoutHelper = quiet && stepRef.current === 'approval-pending' && helperOutdatedRef.current === true;
@@ -637,9 +639,11 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         // the API's approval switch is on and none of the account's active keys is approved yet (nextStep Approval): no
         // key of the account can sign in. Without the helper the browser is not asked and the screen waits, looking
         // again by itself; with the helper the YubiKey in it decides the screen below, as for a helper path whose keys
-        // wait
+        // wait. The flag of an outdated helper stays only while the helper was not asked (as for toWebAuthn below): a
+        // helper that was asked and did not answer is no outdated helper any more
         const approval = nextStep === HardwareKeyNextStep.APPROVAL;
-        if (approval && !helper) return update({ step: 'approval-pending', mode: 'webauthn' });
+        if (approval && !helper)
+          return update({ step: 'approval-pending', mode: 'webauthn', helperOutdated: withoutHelper });
 
         if (!helper) return await toWebAuthn(guard, status, withoutHelper);
 
