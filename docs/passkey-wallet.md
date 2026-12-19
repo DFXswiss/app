@@ -917,7 +917,7 @@ Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
   Seite auf. Es öffnet dasselbe Waystone-Fenster auf der Seite selbst; Schliessen führt auf die Seite zurück.
 - **Kein Faucet:** Test-Coins gibt es nur vom Betreiber des Netzes; sie haben keinen Wert.
 
-Die App pinnt `@dfx.swiss/wallet` 1.2.0-beta.6, die erste Version mit `WaystoneSharedWallet` (DFXswiss/packages#387),
+Die App pinnt `@dfx.swiss/wallet` 1.2.0-beta.7; `WaystoneSharedWallet` kam mit 1.2.0-beta.6 (DFXswiss/packages#387),
 und nimmt die Klasse und ihre Typen über den benannten Import.
 
 **Visuelle Abdeckung:** Der visuelle Gate läuft auf localhost, wo Waystone wegen der strengen Prüfung auf den DEV-Host

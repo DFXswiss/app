@@ -162,7 +162,7 @@ If no credentials are provided during opening, the user will be presented with a
   with the switch `walletEntryPoints` (its value per environment is in `src/config/features/`); with the switch off it
   is offered on dev/stg and only with `?feature=Passkey` on [app.dfx.swiss](https://app.dfx.swiss/); opening
   `/wallet` (or one of its subpages) directly needs neither. The passkey ceremony runs only on a host that the installed
-  `@dfx.swiss/wallet` names as its relying party: the pinned `1.2.0-beta.6` names `app.dfx.swiss`,
+  `@dfx.swiss/wallet` names as its relying party: the pinned `1.2.0-beta.7` names `app.dfx.swiss`,
   `dev-app.dfx.swiss`, `stg-app.dfx.swiss` and `localhost`; on every other host the wallet shows
   "The wallet is not available on this host."
 - Mobile apps
