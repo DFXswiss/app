@@ -527,6 +527,8 @@ describe('Navigation', () => {
       ['Admin', ['Compliance', 'Support Dashboard', 'Financial', 'Sitemap']],
       ['Compliance', ['Compliance', 'Support Dashboard']],
       ['Support', ['Support Dashboard']],
+      // no support endpoint admits Marketing, so the API grants it no support dashboard
+      ['Marketing', []],
       // The role alone shows no RealUnit and no onboarding-fee entry: both follow the API's capabilities (tested below)
       ['RealUnit', []],
       ['Partner', []],
@@ -568,9 +570,11 @@ describe('Navigation', () => {
       expect(linkLabels().filter((label) => staffLinks.includes(label))).toEqual([]);
     });
 
-    it.each(['Compliance', 'Support', 'User'])('does not show the hardware-key administration to %s', (role) => {
+    it.each(['Compliance', 'Support', 'User'])('does not show the hardware-key administration to %s', async (role) => {
+      mockIsLoggedIn = true;
       mockSession = { role };
       renderNavigation({ title: 'Login' });
+      await answerStaffUser(role);
       openMenu();
 
       expect(linkLabels()).not.toContain('Hardware keys');

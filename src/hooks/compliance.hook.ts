@@ -393,6 +393,7 @@ export interface SupportPermissions {
   canManageRiskStatus?: boolean;
   editableUserDataFields?: string[];
   editableOrganizationFields?: string[];
+  canShowResetRecommendation?: boolean;
 }
 
 export interface SupportNoteInfo {

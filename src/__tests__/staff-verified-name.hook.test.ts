@@ -17,11 +17,16 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 jest.mock('src/contexts/session-user.context', () => ({
-  useSessionUser: () => ({
-    user: mockSessionUser.loaded
-      ? (jest.requireActual('src/__fixtures__/staff-capabilities').staffUserForRole(mockAuth.session?.role) ?? {})
-      : undefined,
-  }),
+  useSessionUser: () => {
+    if (!mockSessionUser.loaded) return { user: undefined, isSettled: false };
+    const role = mockAuth.session?.role;
+    const staff = jest.requireActual('src/__fixtures__/staff-capabilities').staffUserForRole(role) ?? {
+      capabilities: {},
+    };
+    // the API grants the RealUnit staff role its dashboard (DFXswiss/backend realunit-staff-capabilities.ts)
+    const realUnit = role === 'RealUnit' ? { realUnitStaffDashboard: { available: true } } : {};
+    return { user: { capabilities: { ...staff.capabilities, ...realUnit } }, isSettled: true };
+  },
 }));
 
 jest.mock('src/hooks/compliance.hook', () => ({
@@ -62,8 +67,8 @@ describe('useStaffVerifiedName', () => {
     await waitFor(() => expect(result.current.name).toBe('Ada Lovelace'));
   });
 
-  it.each(['Marketing', 'Compliance', 'Admin', 'SuperAdmin'])(
-    'asks the support clerk route for a %s session, which the API lets into the support dashboard',
+  it.each(['Marketing', 'Debug', 'Compliance', 'Admin', 'SuperAdmin'])(
+    'asks the support clerk route for a %s session, which the API does not limit to the RealUnit dashboard',
     async (role) => {
       mockAuth.session = { account: 42, role };
       mockGetSupportClerk.mockResolvedValue('Ada Lovelace');

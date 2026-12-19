@@ -234,6 +234,26 @@ describe('guard.hook', () => {
       await answer(granted(false));
       expect(mockNavigate).not.toHaveBeenCalled();
     });
+
+    it('leaves the page when the user of the session fails to load (fail closed)', async () => {
+      mockGetUser.mockReset().mockRejectedValue(new Error('down'));
+      renderGuard('/denied');
+      await act(async () => undefined);
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
+    });
+
+    it('leaves the page when the API answers no user (fail closed)', async () => {
+      mockGetUser.mockReset().mockResolvedValue(undefined);
+      renderGuard('/denied');
+      await act(async () => undefined);
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
+    });
+
+    it('leaves the page when logged in without a session', () => {
+      mockSession = undefined;
+      renderGuard('/denied');
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { setRedirect: true });
+    });
   });
 
   // The guard reads the API's capability of the current session's user; the role plays no part. It
@@ -259,6 +279,13 @@ describe('guard.hook', () => {
     async function answer(index: number, user: MockUser): Promise<void> {
       await act(async () => mockFetches[index].resolve(user));
     }
+
+    it('leaves the page when the user of the session fails to load (fail closed)', async () => {
+      mockGetUser.mockReset().mockRejectedValue(new Error('down'));
+      renderPartnerGuard('/denied');
+      await act(async () => undefined);
+      expect(mockNavigate).toHaveBeenCalledWith('/denied', { replace: true });
+    });
 
     it('redirects after a switch from a Partner to a User once the user of the new session is loaded', async () => {
       mockSession = { role: UserRole.PARTNER, address: '0xa' };

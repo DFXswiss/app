@@ -30,7 +30,7 @@ export function staffCapabilitiesForRole(role: string | undefined): Record<strin
   return {
     canOpenAdminArea: admin,
     canOpenComplianceArea: compliance,
-    canOpenSupportDashboard: support || role === 'Marketing',
+    canOpenSupportDashboard: support,
     canOpenSupportStaffArea: support,
     canUseDebugQuery: support || role === 'Debug',
     canManuallySetAmlPass: admin,

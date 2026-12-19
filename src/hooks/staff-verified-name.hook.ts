@@ -1,15 +1,22 @@
 import { useAuthContext } from '@dfx.swiss/react';
 import { useEffect, useState } from 'react';
 import { useSessionUser } from 'src/contexts/session-user.context';
+import { realunitCapabilities } from 'src/util/realunit-capability.util';
 import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
 import { useCompliance } from './compliance.hook';
 import { useRealunitSupport } from './realunit-support.hook';
 import { useSupportDashboard } from './support-dashboard.hook';
 
-// Which clerk route names the staff member: the support clerk for a session the API lets into the support dashboard
-// (capability canOpenSupportDashboard: Support, Marketing, Compliance and above), else the RealUnit clerk (the RealUnit
-// staff role). The API decides through the capability; the app holds no role for it.
+// Which clerk route names the staff member: the RealUnit clerk for a session the API lets into the RealUnit dashboard
+// but not into the support dashboard (the RealUnit staff role), else the support clerk. The API decides through the
+// capabilities canOpenSupportDashboard and realUnitStaffDashboard; the app holds no role for it.
 type ClerkSource = 'sup' | 'ru';
+
+function clerkSource(user: object | undefined): ClerkSource {
+  const realunitOnly =
+    !staffSessionCapabilities(user).canOpenSupportDashboard && realunitCapabilities(user).dashboard.available;
+  return realunitOnly ? 'ru' : 'sup';
+}
 
 const cache = new Map<string, Promise<string | undefined>>();
 
@@ -28,14 +35,13 @@ export function clearStaffVerifiedNameCache(): void {
 
 export function useStaffVerifiedName(): { name?: string; isLoading: boolean; error?: string } {
   const { session } = useAuthContext();
-  const { user } = useSessionUser();
+  const { user, isSettled } = useSessionUser();
   const { getUserData } = useCompliance();
   const { getMyClerk: getSupportClerk } = useSupportDashboard();
   const { getMyClerk: getRealunitClerk } = useRealunitSupport();
   const account = session?.account;
-  // undefined until the user of the current session is loaded: nothing is decided before
-  const source: ClerkSource | undefined =
-    user === undefined ? undefined : staffSessionCapabilities(user).canOpenSupportDashboard ? 'sup' : 'ru';
+  // undefined until the load of the current session's user has finished: nothing is decided before
+  const source: ClerkSource | undefined = isSettled ? clerkSource(user) : undefined;
   const [resolved, setResolved] = useState<{ key: string; name?: string; error?: string }>();
 
   useEffect(() => {
