@@ -63,38 +63,59 @@ function recordAddressSync(page: Page): { addresses: AddressAnswer[]; challenges
 }
 
 /** Whether wallet-api of `env` has the spark family on, as the app reads it (`families` of GET /v1/wallet/config). */
-async function sparkFamilyOn(env: WalletApiEnv): Promise<boolean> {
-  const answer = await walletApiGet('/v1/wallet/config', env);
+async function sparkFamilyOn(env: WalletApiEnv | 'stg'): Promise<boolean> {
+  let answer: { status: number; body: unknown };
+  if (env === 'stg') {
+    // wallet-api in STG, as passkey-transaction-confirmation.spec.ts reads it (compose.tests.yml).
+    const response = await fetch(`${process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000'}/v1/wallet/config`);
+    answer = { status: response.status, body: await response.json().catch(() => null) };
+  } else {
+    answer = await walletApiGet('/v1/wallet/config', env);
+  }
   if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${answer.status}`);
   return (answer.body as { families?: Record<string, unknown> } | null)?.families?.spark === true;
 }
 
-/** The address sync of `accountId` as wallet-api's spark family wants it, from the page and from wallet-api's store. */
+/**
+ * The address sync as wallet-api's spark family wants it, from the page's requests and answers, and with `accountId`
+ * also from wallet-api's store (the harness reads the databases of wallet-api in loc and DEV; STG's only through its
+ * answers).
+ */
 async function expectAddressSync(
   sync: ReturnType<typeof recordAddressSync>,
-  accountId: string,
-  env: WalletApiEnv,
+  env: WalletApiEnv | 'stg',
+  accountId?: string,
 ): Promise<void> {
   const spark = await sparkFamilyOn(env);
-  await expect.poll(() => registeredAddresses(accountId, env), { timeout: 30_000 }).toHaveProperty('bitcoin');
+  const dbEnv = env as WalletApiEnv;
+  // The Bitcoin address is stored with every family set: the sync has run.
+  await expect
+    .poll(() => sync.addresses.filter((answer) => answer.chain === 'bitcoin').length, { timeout: 30_000 })
+    .toBe(1);
+  if (accountId) {
+    await expect.poll(() => registeredAddresses(accountId, dbEnv), { timeout: 30_000 }).toHaveProperty('bitcoin');
+  }
   // No upsert was refused, least of all for want of a proof (the failure of run 50473785685).
-  await expect.poll(() => sync.addresses.length, { timeout: 30_000 }).toBeGreaterThan(0);
   expect(sync.addresses.filter((answer) => answer.status !== 200)).toEqual([]);
   expect(sync.addresses.map((answer) => answer.code)).not.toContain('SparkIdentityProofRequired');
-  // Only a Spark address carries a proof.
-  expect(sync.addresses.filter((answer) => answer.proof).map((answer) => answer.chain)).toEqual(spark ? ['spark'] : []);
 
   if (spark) {
-    await expect.poll(() => registeredAddresses(accountId, env), { timeout: 30_000 }).toHaveProperty('spark');
-    const { spark: sparkAddress } = await registeredAddresses(accountId, env);
-    expect(sparkAddress).toMatch(/^spark1[02-9ac-hj-np-z]+$/);
+    await expect.poll(() => sync.addresses.filter((answer) => answer.chain === 'spark').length).toBe(1);
+    // Only the Spark address carries a proof, and wallet-api took it.
+    expect(sync.addresses.filter((answer) => answer.proof).map((answer) => answer.chain)).toEqual(['spark']);
+    expect(sync.addresses.find((answer) => answer.chain === 'spark')?.status).toBe(200);
     expect(sync.challenges).toHaveLength(1);
     expect(sync.challenges[0]).toMatchObject({ status: 201, purpose: 'address' });
     expect(sync.challenges[0].identityPublicKey).toMatch(/^0[23][0-9a-f]{64}$/);
+    if (accountId) {
+      await expect.poll(() => registeredAddresses(accountId, dbEnv), { timeout: 30_000 }).toHaveProperty('spark');
+      expect((await registeredAddresses(accountId, dbEnv)).spark).toMatch(/^spark1[02-9ac-hj-np-z]+$/);
+    }
   } else {
-    expect(await registeredAddresses(accountId, env)).not.toHaveProperty('spark');
     expect(sync.challenges).toEqual([]);
     expect(sync.addresses.map((answer) => answer.chain)).not.toContain('spark');
+    expect(sync.addresses.filter((answer) => answer.proof)).toEqual([]);
+    if (accountId) expect(await registeredAddresses(accountId, dbEnv)).not.toHaveProperty('spark');
   }
 }
 
@@ -117,7 +138,7 @@ test.describe('Passkey wallet: the Spark address is stored with the proof of its
       await openWalletAt(page, `https://${appHost}`);
       await registerWallet(page, `E2E spark proof ${env}`);
 
-      await expectAddressSync(sync, await accountOfDevice(device, env), env);
+      await expectAddressSync(sync, env, env === 'dev' ? await accountOfDevice(device, env) : undefined);
     });
   }
 
@@ -131,6 +152,6 @@ test.describe('Passkey wallet: the Spark address is stored with the proof of its
 
     const { accountId } = await registerPasswordWallet(page, 'E2E spark proof password');
 
-    await expectAddressSync(sync, accountId, PASSWORD_ENV);
+    await expectAddressSync(sync, PASSWORD_ENV, accountId);
   });
 });
