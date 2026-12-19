@@ -9,6 +9,10 @@
  * - off: no challenge is asked and no Spark address is sent or stored.
  * It runs on the DEV pair (wallet-api-dev, where the spark family is on) and the STG pair (wallet-api-stg), with a PRF
  * passkey and with a password account (the password pair is DEV), the two paths that sync the addresses.
+ * A second group (Review 2 of #2296, defect 2) runs on the DEV pair only and needs its spark family on: the page itself
+ * answers the challenge request with a challenge for a foreign identity (failure injection inside the browser, wallet-api
+ * is not changed). A PRF account and a password account both open, the failure shows, nothing is signed or stored for
+ * Spark, and after the injection ends the next sign-in stores the Spark address with its proof (recovery).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts.
  *
@@ -20,14 +24,25 @@
 import type { Page, Response } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt, type HostedEnv } from './fixtures/hosted-wallet';
-import { installPrfAuthenticator, loginWallet, registerWallet, signOutWallet } from './fixtures/passkey-wallet';
+import {
+  expectDesk,
+  installPrfAuthenticator,
+  loginWallet,
+  registerWallet,
+  signOutWallet,
+} from './fixtures/passkey-wallet';
 import {
   accountOfDevice,
   loginWithPassword,
+  openPasswordDevice,
+  PASSWORD,
   PASSWORD_ENV,
   passwordWalletOn,
   registerPasswordWallet,
+  setKeepUnlocked,
   signOut,
+  startPasswordRegistration,
+  submitNewPassword,
 } from './fixtures/password-wallet';
 import { registeredAddresses, setWalletApiReachable, walletApiGet, type WalletApiEnv } from './fixtures/wallet-api';
 
@@ -181,7 +196,11 @@ test.describe('Passkey wallet: a failed Spark identity proof after the seed chec
   const FALLBACK = 'Something went wrong. Your bitcoin is safe. Please try again.';
   const FOREIGN_IDENTITY = `02${'11'.repeat(32)}`;
 
-  /** Answers every challenge request of the page with a challenge for FOREIGN_IDENTITY until the returned stop runs. */
+  /**
+   * Answers every challenge request of the page with a challenge for FOREIGN_IDENTITY until the returned stop runs.
+   * Register it after allowHostedNames: a route added later is asked first, and allowHostedNames continues every
+   * request to the hosted names, so an earlier refusal would never be asked.
+   */
   async function refuseOwnIdentity(page: Page): Promise<{ asked: () => number; stop: () => Promise<void> }> {
     let asked = 0;
     const pattern = '**/v1/wallet/spark/identity-challenge';
@@ -202,14 +221,22 @@ test.describe('Passkey wallet: a failed Spark identity proof after the seed chec
     return { asked: () => asked, stop: () => page.unroute(pattern) };
   }
 
+  /**
+   * Starts waiting for the desk's message of its failed sync before the wallet opens: the message shows for 4 s
+   * (TOAST_DURATION_MS of passkey-desk.tsx), so a check that starts after the desk and the database reads could miss it.
+   */
+  function failureShown(page: Page): Promise<void> {
+    return page.getByRole('status').filter({ hasText: FALLBACK }).waitFor({ state: 'visible', timeout: 120_000 });
+  }
+
   async function expectOpenedWithoutSpark(
-    page: Page,
+    shown: Promise<void>,
     sync: ReturnType<typeof recordAddressSync>,
     accountId: string,
     asked: () => number,
   ): Promise<void> {
-    // The desk is open (the caller waited for it), the failure is on the screen, and no Spark address was sent.
-    await expect(page.getByRole('status').filter({ hasText: FALLBACK })).toBeVisible({ timeout: 30_000 });
+    // The desk is open (the caller waited for it), the failure was on the screen, and no Spark address was sent.
+    await shown;
     expect(asked()).toBeGreaterThan(0);
     await expect.poll(() => registeredAddresses(accountId, 'dev'), { timeout: 30_000 }).toHaveProperty('bitcoin');
     expect(sync.addresses.map((answer) => answer.chain)).not.toContain('spark');
@@ -237,9 +264,10 @@ test.describe('Passkey wallet: a failed Spark identity proof after the seed chec
     const failing = recordAddressSync(page);
 
     await openWalletAt(page, `https://${HOSTED.dev.appHost}`);
+    const shown = failureShown(page);
     await registerWallet(page, 'E2E spark proof refused PRF');
     const accountId = await accountOfDevice(device, 'dev');
-    await expectOpenedWithoutSpark(page, failing, accountId, refusal.asked);
+    await expectOpenedWithoutSpark(shown, failing, accountId, refusal.asked);
 
     await refusal.stop();
     await signOutWallet(page);
@@ -253,14 +281,19 @@ test.describe('Passkey wallet: a failed Spark identity proof after the seed chec
   }) => {
     test.setTimeout(240_000);
     expect(await passwordWalletOn(page), 'the password account is on in the DEV pair').toBe(true);
+    // registerPasswordWallet in its steps, so the refusal is added after the route of the hosted names.
+    const { device } = await openPasswordDevice(page);
     const refusal = await refuseOwnIdentity(page);
     const failing = recordAddressSync(page);
 
+    await startPasswordRegistration(page, 'E2E spark proof refused password');
+    await setKeepUnlocked(page, false);
+    const shown = failureShown(page);
+    await submitNewPassword(page, PASSWORD);
     // Before the fix the password step stayed on the screen: the ring was wiped and the wallet locked.
-    const { accountId } = await registerPasswordWallet(page, 'E2E spark proof refused password', {
-      keepUnlocked: false,
-    });
-    await expectOpenedWithoutSpark(page, failing, accountId, refusal.asked);
+    await expectDesk(page);
+    const accountId = await accountOfDevice(device);
+    await expectOpenedWithoutSpark(shown, failing, accountId, refusal.asked);
 
     await refusal.stop();
     await signOut(page);
