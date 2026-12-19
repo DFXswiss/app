@@ -99,8 +99,8 @@ export default defineConfig({
     },
     {
       name: 'local',
-      // e2e/wallet-login/ has its own configuration (playwright.wallet-login.config.ts) with strict cases that fail on
-      // purpose until #2225 is fixed
+      // e2e/wallet-login/ has its own configuration (playwright.wallet-login.config.ts): its own dev server with a
+      // closed API address and the API double of its fixtures, and a project for strict cases of open findings
       testIgnore: ['**/e2e/synpress/**', '**/e2e/wallet-login/**', ...GATE],
       // The live-backend baselines keep the names they had before the gate existed (`*-chromium-darwin.png`).
       snapshotPathTemplate: '{snapshotDir}/{testFileName}-{arg}-chromium-{platform}{ext}',

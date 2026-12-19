@@ -133,6 +133,8 @@ import {
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
+import PasskeyWaystone, { PasskeyWaystoneChoice } from './passkey-waystone';
+import type { WaystoneSheet } from './passkey-waystone-entry';
 import { businessPending, linkDfxAccountAtLogin, type BusinessEntry } from './passkey-business';
 import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
@@ -158,6 +160,7 @@ import PasskeyImportsSheet, {
   importsOnlyThisPasskeyOpens,
   subscribeImportPayments,
 } from './passkey-imports-sheet';
+import type { LightningAddressState } from './passkey-lightning-address';
 import { createWalletClient, forgetSparkPayments, type WalletClient } from './wallet-client';
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
@@ -474,6 +477,9 @@ export default function PasskeyDesk({
   // and it has not answered a portfolio read with 403 WalletFeatureDisabled. The app has no switch of its own for it.
   const [portfolioFeature, setPortfolioFeature] = useState(false);
   const [portfolioDisabled, setPortfolioDisabled] = useState(false);
+  // The Receive screen reads the wallet's Lightning address only while wallet-api's config has its feature
+  // lightningAddress on (off before that answer); the app has no switch of its own for it.
+  const [lightningFeature, setLightningFeature] = useState(false);
   const handbookOff = process.env.NODE_ENV !== 'production' && window.__dfxHandbookPortfolioOff === true;
   const portfolioOn = portfolioFeature && !handbookOff && !portfolioDisabled;
   const [portfolio, setPortfolio] = useState<PortfolioState<WalletPortfolio>>();
@@ -804,6 +810,7 @@ export default function PasskeyDesk({
     setOpaqueIds(opaqueTxLinks(config));
     setWalletConfig(config);
     setPortfolioFeature(isWalletFeatureEnabled(config, 'portfolioHistory'));
+    setLightningFeature(isWalletFeatureEnabled(config, 'lightningAddress'));
     if (fiat.pending) {
       fiat.pending = false;
       void loadFiat(session, isWalletFeatureEnabled(config, 'fiatBalances'));
@@ -1576,6 +1583,12 @@ export default function PasskeyDesk({
     if (!session?.keys) throw new Error('locked');
     return receiveAddress(session.keys, family, session.receiveIndex);
   };
+  // The wallet's Lightning address on the Receive screen, from wallet-api through the wallet client.
+  const readLightningAddress = (): Promise<LightningAddressState> => {
+    const session = getOpenPasskey();
+    if (!session?.keys) return Promise.reject(new Error('locked'));
+    return createWalletClient().lightningAddress(session, session.keys);
+  };
   // develop's sendReview requires the own change address passkeySend names. #1725's desk called
   // sendReview with the form input alone; that no longer typechecks.
   const sendPayment: SendPayment = async (input, confirm) => {
@@ -1856,6 +1869,14 @@ export default function PasskeyDesk({
     );
   }
 
+  // Waystone next to Bitcoin on the primary Receive and Send pages (DEV, shared mode, passkey-waystone.tsx): online only,
+  // like the section, and its sheet opens on the page itself. Nothing shows for every other wallet, page or environment.
+  // An arrow function after the early return of a desk without an open wallet, so `open` is the open session here.
+  const waystoneChoice = (sheet: WaystoneSheet): JSX.Element | null =>
+    online ? (
+      <PasskeyWaystoneChoice open={open} walletApi={walletApi} sheet={sheet} bitcoinLabel={t(bitcoinLabel(network))} />
+    ) : null;
+
   function subpage(current: WalletSubpage): JSX.Element {
     if (current === 'ultra') return <PasskeyUltra />;
     if (isTradePage(current)) return tradePage(current);
@@ -1863,12 +1884,14 @@ export default function PasskeyDesk({
       return (
         <>
           {pageAlert()}
+          {current === 'receive' && waystoneChoice('receive')}
           <PasskeyReceivePanel
             scrollRef={scrollRef}
             families={shownFamilies}
             bitcoinLabel={bitcoinLabel(network)}
             receiveIndex={receiveIndex}
             readReceive={readReceive}
+            readLightningAddress={lightningFeature ? readLightningAddress : undefined}
             onReceiveError={(message) => {
               if (message !== undefined) setNote(message, 'receive');
               else if (noteKindRef.current === 'receive') setNote(undefined);
@@ -1903,6 +1926,7 @@ export default function PasskeyDesk({
     return (
       <>
         {pageAlert()}
+        {current === 'send' && waystoneChoice('send')}
         <PasskeySendPanel
           scrollRef={scrollRef}
           loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
@@ -2111,6 +2135,11 @@ export default function PasskeyDesk({
           navigate(WALLET_PATHS.send);
         }}
       />
+      {/* Waystone, the official public test network of waystone.info (DEV only, wallet-api switch waystoneRegtest):
+          passkey-waystone.tsx shows nothing where util/waystone-wallet.ts opens no Waystone wallet. Online only. */}
+      {online && (
+        <PasskeyWaystone key={open.token} open={open} walletApi={walletApi} busy={busy || submissionPending} />
+      )}
       {expanded && !assetListShown && (
         <section id="passkey-wallet-details" className="mt-6">
           <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>

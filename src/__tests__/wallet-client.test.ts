@@ -31,6 +31,9 @@ const mockApiLogout = jest.fn();
 const mockReloadSecret = jest.fn();
 const mockBitcoinAccount = jest.fn();
 const mockWalletSeed = jest.fn();
+// WalletApi.sparkLightningAddress of @dfx.swiss/core and lightningAddressOf of @dfx.swiss/wallet (DFXswiss/packages#372).
+const mockSparkLightningAddress = jest.fn();
+const mockLightningAddressOf = jest.fn((_domain: string, _identity: string): string | undefined => undefined);
 const mockManagementCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 // Set by the cases that follow what happens to further wallets the client builds and then drops (`wipe`).
 let mockManagementWipe: jest.Mock | undefined;
@@ -64,6 +67,10 @@ jest.mock('@dfx.swiss/wallet', () => ({
   KeyRing: { fromMnemonic: (words: unknown, options: unknown) => mockFromMnemonic(words, options) },
   RP_IDS: { stg: 'stg-app.dfx.swiss', prd: 'app.dfx.swiss', loc: 'localhost' },
   rpIdFor: (env: unknown, hostname: unknown) => mockRpIdFor(env, hostname),
+  // Stand-in domains, not the package's table: one environment with an address domain and the others without one, so
+  // the tests cover both paths.
+  LIGHTNING_ADDRESS_DOMAINS: { prd: 'example.org', stg: null, dev: null, loc: null },
+  lightningAddressOf: (domain: string, identity: string) => mockLightningAddressOf(domain, identity),
   CredentialCache: function CredentialCache(storage: unknown, key: unknown, rpId: unknown) {
     mockCacheCreated(storage, key, rpId);
     return { cache: true };
@@ -127,6 +134,7 @@ jest.mock('@dfx.swiss/core', () => ({
       logout: mockApiLogout,
       sessionReloadSecret: mockReloadSecret,
       bitcoinAccount: mockBitcoinAccount,
+      sparkLightningAddress: mockSparkLightningAddress,
       walletSeed: mockWalletSeed,
       config: mockConfig,
     };
@@ -630,6 +638,42 @@ describe('createWalletClient', () => {
       client.logout({ token: 'wallet-token', credentialId: 'AQID', bitcoinNetwork: 'regtest' }),
     ).resolves.toBeUndefined();
     expect(mockApiLogout).toHaveBeenCalledWith('wallet-token');
+  });
+
+  // Where the package pins no address domain for the environment, nothing is requested and the address is off; otherwise
+  // it is read through WalletApi.sparkLightningAddress and checked with lightningAddressOf.
+  describe('Lightning address', () => {
+    // The Spark identity of the ring: a compressed public key.
+    const identity = Uint8Array.from([0x02, ...Array.from({ length: 32 }, () => 0xab)]);
+    const sparkKeys = { ...keys, sparkIdentity: () => ({ publicKey: identity, address: 'spark1x' }) } as never;
+    const passwordSession: OpenPasskey = { ...session, password: mockPasswordWallet as never };
+
+    it('keeps the address off and requests nothing where the package pins no address domain', async () => {
+      const client = createWalletClient();
+      await expect(client.lightningAddress(session, sparkKeys)).resolves.toEqual({ status: 'off' });
+      // A password session takes the same path with the key ring its password opened.
+      await expect(client.lightningAddress(passwordSession, sparkKeys)).resolves.toEqual({ status: 'off' });
+      expect(mockSparkLightningAddress).not.toHaveBeenCalled();
+      expect(mockHttpRequest).not.toHaveBeenCalled();
+    });
+
+    it("reads it through WalletApi and checks it against the device's own address on the pinned domain", async () => {
+      mockWalletEnvForHost.mockReturnValue('prd');
+      const client = createWalletClient();
+      mockSparkLightningAddress.mockResolvedValue({ status: 'registered', address: 'own@example.org' });
+      mockLightningAddressOf.mockReturnValue('own@example.org');
+      await expect(client.lightningAddress(session, sparkKeys)).resolves.toEqual({
+        status: 'registered',
+        address: 'own@example.org',
+      });
+      expect(mockSparkLightningAddress).toHaveBeenLastCalledWith('wallet-token');
+      expect(mockLightningAddressOf).toHaveBeenLastCalledWith('example.org', `02${'ab'.repeat(32)}`);
+      // A password session reads it with its own token and the key ring its password opened.
+      await expect(
+        client.lightningAddress({ ...passwordSession, token: 'password-token' }, sparkKeys),
+      ).resolves.toEqual({ status: 'registered', address: 'own@example.org' });
+      expect(mockSparkLightningAddress).toHaveBeenLastCalledWith('password-token');
+    });
   });
 
   describe('password wallet', () => {

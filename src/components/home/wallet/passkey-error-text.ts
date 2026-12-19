@@ -267,7 +267,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed 1.1.0-beta.2). `null`: known, but the person can do nothing specific, so
+// test checks the installed 1.2.0-beta.4). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -497,24 +497,28 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   PaymentSpentOnward: null,
   SpeedUpNotPossible: null,
   SpeedUpSendsEverything: null,
-  // The Waystone regtest experiment (wallet-api switch waystoneRegtest), listed by the installed @dfx.swiss/core: its
-  // page shows its own state; elsewhere the general sentence shows and the code goes to the diagnostic.
-  WaystonePublicKeyInvalid: null,
-  WaystoneRequestInvalid: null,
-  WaystoneRateLimited: null,
-  WaystoneRegtestUnavailable: null,
-  WaystoneNodeUnavailable: null,
+  // The Waystone routes (wallet-api switch waystoneRegtest, @dfx.swiss/core 1.2.0-beta.4): only the Waystone network of
+  // the wallet (passkey-waystone.tsx) calls them, through the package, and it reads the package's own codes
+  // (src/util/waystone-wallet.ts) and shows its own sentences. Should one reach the general text, the general sentence
+  // shows and the code goes to the diagnostic.
   WaystoneAddressMismatch: null,
   WaystoneAddressMissing: null,
   WaystoneAmountInvalid: null,
-  WaystoneFaucetLimited: null,
   WaystoneDestinationInvalid: null,
-  WaystoneUtxoLocked: null,
+  WaystoneFaucetLimited: null,
+  // The shared mode of DFXswiss/wallet-api#211 has no faucet; the wallet's Waystone network offers none at all.
+  WaystoneFaucetUnavailable: null,
   WaystoneInsufficientFunds: null,
+  WaystoneNodeUnavailable: null,
   WaystonePrepareExpired: null,
-  WaystonePrepareUsed: null,
   WaystonePrepareNotFound: null,
+  WaystonePrepareUsed: null,
+  WaystonePublicKeyInvalid: null,
+  WaystoneRateLimited: null,
+  WaystoneRegtestUnavailable: null,
+  WaystoneRequestInvalid: null,
   WaystoneTransactionMismatch: null,
+  WaystoneUtxoLocked: null,
   WaystoneWitnessInvalid: null,
   // The Spark send and the destination check of wallet-api, as the wallet package lists them. The screens of these flows show wallet-api's own sentence (`userMessage`) first;
   // these texts stand where a caller has only the code.
@@ -537,7 +541,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.1.0-beta.2 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 1.2.0-beta.6 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -726,6 +730,21 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'wallet-name-not-supported': null,
   'invalid-addresses': null,
   'speed-up-mismatch': null,
+  // Added in @dfx.swiss/wallet 1.2.0-beta.2: the package's own checks of the Lightning address (an answer of wallet-api it
+  // cannot read, a domain or key that is not one). The Receive screen then shows no Lightning address; the Spark address
+  // with copy and share stays.
+  'spark-answer-invalid': null,
+  'invalid-lightning-address': null,
+  // Added in @dfx.swiss/wallet 1.2.0-beta.1 (DFXswiss/packages#376): codes of the package's Waystone classes; the Waystone
+  // network of the wallet maps them to its own sentences (passkey-waystone.tsx, src/util/waystone-wallet.ts).
+  'waystone-feature-disabled': null,
+  'waystone-prepare-mismatch': null,
+  'waystone-regtest-unavailable': null,
+  'waystone-request-failed': null,
+  // Added in @dfx.swiss/wallet 1.2.0-beta.6 (DFXswiss/packages#387): the derivation of the stable Waystone key refuses a
+  // seed of another length. Only the Waystone network reaches it, through WaystoneSharedWallet, and shows its own
+  // sentence; here it is the general one.
+  'invalid-seed': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,
@@ -776,17 +795,6 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'passkey-challenge-expired': PASSKEY_ERROR_PASSKEY_EXPIRED,
   'passkey-challenge-used': PASSKEY_ERROR_PASSKEY_EXPIRED,
   'passkey-not-started': PASSKEY_ERROR_PASSKEY_NOT_STARTED,
-  // An answer of wallet-api about a Lightning address the device cannot read, and a Lightning address the package
-  // refuses (DFXswiss/packages#372): the app offers no Lightning address of its own yet, so the general sentence shows
-  // and the code goes to the diagnostic.
-  'spark-answer-invalid': null,
-  'invalid-lightning-address': null,
-  // The Waystone regtest experiment of the installed package (wallet-api switch waystoneRegtest): its page shows its
-  // own state; elsewhere the general sentence shows and the code goes to the diagnostic.
-  'waystone-feature-disabled': null,
-  'waystone-regtest-unavailable': null,
-  'waystone-request-failed': null,
-  'waystone-prepare-mismatch': null,
 };
 
 // A wrapper whose cause names the reason better: `submit-refused` carries wallet-api's refusal (for example

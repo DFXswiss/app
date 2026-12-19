@@ -137,11 +137,15 @@ export async function openWallet(page: Page, path = '/wallet'): Promise<void> {
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 }
 
-/** The unlocked wallet desk: Settings, Receive and Send. */
+/**
+ * The unlocked wallet desk: Settings, and Receive and Send in the desk's own Actions (a section of the desk, such as
+ * Waystone's on DEV, may have buttons of the same names).
+ */
 export async function expectDesk(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+  const actions = page.getByRole('navigation', { name: 'Actions' });
+  await expect(actions.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
+  await expect(actions.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
 }
 
 /**

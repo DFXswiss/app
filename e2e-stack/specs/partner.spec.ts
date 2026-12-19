@@ -924,8 +924,11 @@ test.describe('Partner onboarding fee', () => {
         legacyCustomer.userDataId,
       ]);
 
-      // A paid-out buy of the legacy customer and 101 rewards of the legacy wallet from it: more than one page (100)
-      // of the commission list and of the customer's commission history. The reward jobs do not run in the stack.
+      // 101 rewards of the legacy wallet from the legacy customer's transactions: more than one page (100) of the
+      // commission list and of the customer's commission history. The API keeps one reward per source transaction
+      // (ref_reward."sourceTransactionId" is unique), so each reward has a transaction of its own: a paid-out buy and
+      // 100 further transactions of the customer, written by SQL like the rewards, because the reward jobs do not run
+      // in the stack. The customer's history follows the reward's transaction to the customer (source.user).
       const buy = await createTransaction({
         state: 'completed_buy',
         userId: legacyCustomer.userId,
@@ -934,11 +937,21 @@ test.describe('Partner onboarding fee', () => {
         amount: 1000,
         tag: 'partner-account-buy',
       });
+      const furtherTransactions = await queryRows<{ id: number }>(
+        `INSERT INTO transaction ("sourceType", type, uid, "amountInChf", assets, "amlCheck", "userId", "userDataId",
+                                  "eventDate", "outputDate")
+         SELECT 'BankTx', 'BuyCrypto', $1 || '-R' || n, 10, 'CHF', 'Pass', $2, $3, now(), now()
+         FROM generate_series(1, 100) AS n RETURNING id`,
+        [buy.uid, legacyCustomer.userId, legacyCustomer.userDataId],
+      );
+      for (const transaction of furtherTransactions) trackRow('transaction', transaction.id);
+      const sourceTransactionIds = [buy.transactionId, ...furtherTransactions.map((transaction) => transaction.id)];
       const rewards = await queryRows<{ id: number }>(
         `INSERT INTO ref_reward ("userId", status, "amountInChf", "amountInEur", "sourceTransactionId")
-         SELECT $1, 'Complete', 1, 1.05, $2 FROM generate_series(1, 101) RETURNING id`,
-        [legacyWallet.userId, buy.transactionId],
+         SELECT $1, 'Complete', 1, 1.05, source FROM unnest($2::int[]) AS source RETURNING id`,
+        [legacyWallet.userId, sourceTransactionIds],
       );
+      expect(rewards).toHaveLength(101);
       for (const reward of rewards) trackRow('ref_reward', reward.id);
 
       await openScreen(page, '/partner/onboarding-fee', jwt);

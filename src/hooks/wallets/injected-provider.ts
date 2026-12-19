@@ -17,6 +17,22 @@ export type RestoreResult = InjectedWallet | 'ambiguous' | undefined;
 export const WALLET_CHOICE_REQUIRED =
   'Several wallets in this browser could belong to this session. Sign in again and choose your wallet.';
 
+/**
+ * The refusal of every request while only the user's choice can settle the session's wallet. A screen that turns a
+ * failed wallet request into a fallback of its own (the manual transfer of /sell) shows this text instead: nothing was
+ * asked of any wallet, and only signing in again with the chosen wallet helps.
+ */
+export class WalletChoiceRequiredError extends TranslatedError {
+  constructor() {
+    super(WALLET_CHOICE_REQUIRED);
+    this.name = 'WalletChoiceRequiredError';
+  }
+}
+
+export function isWalletChoiceRequiredError(error: unknown): error is WalletChoiceRequiredError {
+  return error instanceof WalletChoiceRequiredError;
+}
+
 let pinned: InjectedWallet | undefined;
 let restoring: Promise<RestoreResult> | undefined;
 let isChoiceRequired = false;
@@ -111,7 +127,7 @@ function standIn(request: Eip1193Provider['request']): Eip1193Provider {
   });
 }
 
-const choiceRequiredProvider = standIn(() => Promise.reject(new TranslatedError(WALLET_CHOICE_REQUIRED)));
+const choiceRequiredProvider = standIn(() => Promise.reject(new WalletChoiceRequiredError()));
 
 // A request asked while the restore runs is sent once it has ended, to the wallet it chose or as refused.
 const waitingProvider = standIn((args) => {

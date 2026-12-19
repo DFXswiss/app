@@ -36,6 +36,12 @@ import {
 } from './passkey-send-recipient';
 import { passkeyMessage } from './passkey-host';
 import { bindScannedDestination, DESTINATION_NOT_SCANNED } from './passkey-scanned-destination';
+import {
+  LightningAddressNote,
+  LightningAddressSwitch,
+  useLightningAddress,
+  type LightningAddressState,
+} from './passkey-lightning-address';
 import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
   PAYMENT_REFUSED,
@@ -824,6 +830,7 @@ export function PasskeyReceivePanel({
   bitcoinLabel,
   receiveIndex,
   readReceive,
+  readLightningAddress,
   onReceiveError,
   onBuy,
   buyDisabled = false,
@@ -836,6 +843,8 @@ export function PasskeyReceivePanel({
   bitcoinLabel: string;
   receiveIndex?: number;
   readReceive: (family: DerivedReceiveFamily) => string;
+  // The wallet's Lightning address, read while the Spark family is open (passkey-lightning-address.tsx).
+  readLightningAddress?: () => Promise<LightningAddressState>;
   onReceiveError: (message?: string) => void;
   onBuy?: () => void;
   buyDisabled?: boolean;
@@ -884,11 +893,23 @@ export function PasskeyReceivePanel({
       ? received.address
       : undefined;
 
+  // The Spark family also offers the wallet's Lightning address once wallet-api answers it registered; the card then
+  // shows the one the user chose, with its QR code, copy and share.
+  const lightning = useLightningAddress(family === 'spark' ? readLightningAddress : undefined);
+  const [lightningChosen, setLightningChosen] = useState(false);
+  // Every change of the open family, by a button or by a new list of families, starts again on the Spark address.
+  useEffect(() => {
+    setLightningChosen(false);
+  }, [family]);
+  const lightningAddress = lightning?.status === 'registered' ? lightning.address : undefined;
+  const shownLightning = lightningChosen && lightningAddress !== undefined;
+  const shown = shownLightning ? lightningAddress : address;
+
   // Another address (family, receive index) is not on the clipboard: its tile and line start without the feedback of
   // the address copied before, before the new address paints.
   useLayoutEffect(() => {
     resetCopiedRef.current();
-  }, [address]);
+  }, [shown]);
 
   const familyLabel: Record<ReceiveFamily, string> = {
     evm: 'EVM',
@@ -937,20 +958,34 @@ export function PasskeyReceivePanel({
           ))}
         </div>
       ) : null}
+      {lightningAddress !== undefined ? (
+        <LightningAddressSwitch lightning={shownLightning} onChange={setLightningChosen} />
+      ) : null}
       <div className="passkey-receive-fit">
-        {family === 'spark' ? spark : null}
-        {address !== undefined ? (
+        {family === 'spark' && !shownLightning ? spark : null}
+        {shown !== undefined ? (
           <div className="passkey-receive-card" data-testid="passkey-receive-card">
             <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
-              {address !== '' ? <QrBasic data={address} frame={false} /> : null}
+              {shown !== '' ? <QrBasic data={shown} frame={false} /> : null}
             </div>
-            <p className="passkey-receive-address" data-testid="passkey-receive-address" aria-label={address}>
-              {addressGroups(address).map((group, index) => (
-                <span key={`${index}:${group}`}>{group}</span>
-              ))}
-            </p>
+            {shownLightning ? (
+              <p
+                className="passkey-receive-address passkey-receive-lightning"
+                data-testid="passkey-receive-address"
+                aria-label={shown}
+              >
+                <span>{shown}</span>
+              </p>
+            ) : (
+              <p className="passkey-receive-address" data-testid="passkey-receive-address" aria-label={shown}>
+                {addressGroups(shown).map((group, index) => (
+                  <span key={`${index}:${group}`}>{group}</span>
+                ))}
+              </p>
+            )}
           </div>
         ) : null}
+        <LightningAddressNote state={lightning} />
         {dfxUnreachable ? (
           <DangerNotice
             testId="passkey-receive-dfx"
@@ -960,12 +995,12 @@ export function PasskeyReceivePanel({
         ) : null}
         <div
           className="passkey-receive-tiles justify-center"
-          data-columns={address !== undefined && typeof share === 'function' ? 3 : 2}
+          data-columns={shown !== undefined && typeof share === 'function' ? 3 : 2}
         >
-          {address !== undefined ? (
+          {shown !== undefined ? (
             <button
               type="button"
-              onClick={() => void copy(address, ADDRESS_COPIED)}
+              onClick={() => void copy(shown, ADDRESS_COPIED)}
               className={`passkey-receive-tile ${RECEIVE_TILE}`}
             >
               <svg
@@ -984,10 +1019,10 @@ export function PasskeyReceivePanel({
               {translate('screens/home', copied === undefined ? 'Copy' : copied.ok ? 'Copied' : COPY_REFUSED_TILE)}
             </button>
           ) : null}
-          {address !== undefined && typeof share === 'function' ? (
+          {shown !== undefined && typeof share === 'function' ? (
             <button
               type="button"
-              onClick={() => void share.call(navigator, { text: address }).catch(() => undefined)}
+              onClick={() => void share.call(navigator, { text: shown }).catch(() => undefined)}
               className={`passkey-receive-tile ${RECEIVE_TILE}`}
             >
               <svg

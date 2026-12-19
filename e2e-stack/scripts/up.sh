@@ -68,6 +68,16 @@ if [[ -z "${E2E_FRONT_API_IMAGE:-}" ]]; then
   export E2E_FRONT_API_IMAGE="dfx-front-api:${E2E_PROJECT}"
 fi
 
+# front-api's switch set (compose.yml, FEATURE_ENV of front-api, front-api-stg and front-api-dev): `test` when the
+# image ships it, else `loc` for a front-api from before that set existed (scripts/front-api-feature-env.sh says why).
+# front-api refuses an environment it does not know at boot, so the value comes from the image, not from this file.
+if ! E2E_FRONT_API_FEATURE_ENV="$(bash "$STACK_DIR/scripts/front-api-feature-env.sh" "$E2E_FRONT_API_IMAGE")"; then
+  log_error "Cannot choose the feature environment of front-api image '${E2E_FRONT_API_IMAGE}' (see above)."
+  exit 1
+fi
+export E2E_FRONT_API_FEATURE_ENV
+log_info "front-api runs with FEATURE_ENV=${E2E_FRONT_API_FEATURE_ENV} (its config/features/${E2E_FRONT_API_FEATURE_ENV}.json)."
+
 # Same pattern for the three images built from this repository (frontend, widget, tests): remember whether the
 # caller provided a prebuilt image BEFORE defaulting — after the exports below the variables are always set and
 # that distinction is gone. CI sets them to the tags it built once per run (see
@@ -133,6 +143,7 @@ printf 'E2E_TESTS_IMAGE=%s\n' "$E2E_TESTS_IMAGE" >> "$generated_env"
 printf 'E2E_WALLET_API_IMAGE=%s\n' "$E2E_WALLET_API_IMAGE" >> "$generated_env"
 printf 'E2E_ELECTRS_IMAGE=%s\n' "$E2E_ELECTRS_IMAGE" >> "$generated_env"
 printf 'E2E_FRONT_API_IMAGE=%s\n' "$E2E_FRONT_API_IMAGE" >> "$generated_env"
+printf 'E2E_FRONT_API_FEATURE_ENV=%s\n' "$E2E_FRONT_API_FEATURE_ENV" >> "$generated_env"
 # A fresh PIV attestation test chain for this run, made in memory and never committed: the API's local environment
 # trusts its root (and only that environment does), and the tests sign the attestation of a stand-in YubiKey with its
 # f9 key, so hardware-key.spec.ts runs a real self-registration. Every up makes a new chain, so the API and the tests

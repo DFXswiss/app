@@ -2,7 +2,7 @@
  * Auth / session area e2e — owns:
  *   /, /login, /login/mail, /login/wallet, /wallet, /wallet/receive, /wallet/receive/address,
  *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/ultra, /wallet/new, /wallet/tx/:txid,
- *   /wallet/hardware, /wallet/waystone, /connect, /mail-login, /2fa, /account-merge
+ *   /wallet/hardware, /connect, /mail-login, /2fa, /account-merge
  *
  * Browser drives the real frontend; Postgres proves login, 2FA, and merge side-effects.
  *
@@ -1564,15 +1564,15 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
   });
 
-  // /wallet/waystone (the Waystone regtest experiment, wallet-api's switch waystoneRegtest, no switch of this app). The
-  // pinned @dfx.swiss/wallet has neither WaystoneRegtestExperiment nor its offline demo yet, and the harness's wallet-api has the switch off, so
-  // the route answers like an unknown path: the wallet's error page, nothing of the experiment.
-  test('/wallet/waystone answers like an unknown path while the experiment is not available', async ({ page }) => {
+  // The old page /wallet/waystone is gone (owner decision of 2026-12-18): Waystone is a network of the main wallet
+  // (passkey-waystone.tsx), with no page, experiment or offline demo of its own. Its old address answers like any unknown
+  // path: the wallet's error page.
+  test('/wallet/waystone answers like an unknown path, with no Waystone page or offline demo', async ({ page }) => {
     await page.goto('/wallet/waystone?lang=en');
 
     await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
-    await expect(page.getByRole('heading', { name: 'Waystone experiment (regtest)' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Run the experiment' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: /Waystone/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Run the offline demo' })).toHaveCount(0);
   });
 
   test('Add to Home Screen on a wallet page installs an app that launches at /wallet', async () => {

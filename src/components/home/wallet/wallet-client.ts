@@ -19,6 +19,8 @@ import {
   IMPORT_SEND_SCAN,
   ImportedWallets,
   KeyRing,
+  LIGHTNING_ADDRESS_DOMAINS,
+  lightningAddressOf,
   PasskeyCeremonies,
   PasswordWallet,
   RP_IDS,
@@ -49,6 +51,11 @@ import {
   moveCredentialEntries,
 } from './passkey-cache-legacy';
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
+import {
+  readLightningAddress,
+  type LightningAddressSource,
+  type LightningAddressState,
+} from './passkey-lightning-address';
 import { forgetWalletCurrency } from './passkey-price';
 import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
 import {
@@ -761,10 +768,39 @@ export function createWalletClient() {
     };
   }
 
+  // Where the wallet reads its Lightning address (passkey-lightning-address.tsx): wallet-api's answer through WalletApi,
+  // checked against the device's own derivation on the address domain the package pins for this environment. An
+  // environment without a pinned domain reads nothing and keeps the address off. Built when the address is read.
+  function lightningAddressSource(): LightningAddressSource {
+    return {
+      sparkLightningAddress: (token) => api.sparkLightningAddress(token),
+      lightningAddressOf,
+      domain: LIGHTNING_ADDRESS_DOMAINS[env],
+    };
+  }
+
   return {
     bitcoinNetwork,
     // GET /v1/wallet/config (public): the families and `features` wallet-api offers (passkey-wallet-features.ts).
     walletConfig: () => api.config(),
+    // The confirmation of a Waystone payment on the shared DEV network (passkey-waystone.tsx, util/waystone-wallet.ts):
+    // the same gate as every Bitcoin payment (transactionGate: the session's passkey, an e-mail session's password, on
+    // wallet-api's feature transactionPasskeyConfirmation), for the confirmation target BitcoinRegtest, the chain
+    // underneath, with the prepareId and the txid the package computed from the transaction it checked. wallet-api's
+    // begin recognises an authenticated stable Waystone prepare of the account there (DFXswiss/wallet-api#224). It answers
+    // the confirmation wallet-api checks at the Waystone submit, `undefined` while the feature is off.
+    waystoneConfirmation:
+      (session: OpenPasskey) =>
+      (payment: { prepareId: string; txid: string }): Promise<WalletSubmitConfirmation | undefined> =>
+        transactionGate(session).confirmTransaction({
+          blockchain: 'BitcoinRegtest',
+          prepareId: payment.prepareId,
+          txid: payment.txid,
+        }),
+    // wallet-api refused a Waystone submit for its confirmation (the package's waystone-shared-confirmation-rejected, on
+    // TransactionConfirmationRequired or TransactionConfirmationInvalid): like gatedSend for a Bitcoin submit, the kept
+    // state of the feature is forgotten, so the next payment reads the config again and confirms.
+    waystoneConfirmationRejected: (session: OpenPasskey): void => forgetTransactionConfirmationState(session.token),
     // The device store where a reload finds the open session (passkey-reload.ts).
     reloadStore: passwordDeviceStore,
     // The key ring of the words a reload kept, derived as WalletApiAuth derives the ring of a PRF login.
@@ -973,6 +1009,10 @@ export function createWalletClient() {
     // wider key search an existing wallet may need. The gate is the session's, as for the wallet's own seed.
     importSend: (session: OpenPasskey, opened: OpenedImportedWallet): WalletBitcoinSend =>
       gatedSend(session, { api, keys: opened.keys, token: session.token, scan: IMPORT_SEND_SCAN }),
+    // The wallet's Lightning address for the Receive screen: off, pending, registered (only the device's own derivation)
+    // or failed; off while wallet-api answers 403 WalletFeatureDisabled.
+    lightningAddress: (session: OpenPasskey, keys: KeyRing): Promise<LightningAddressState> =>
+      readLightningAddress(lightningAddressSource(), session.token, keys),
     // Signs out: wallet-api ends this session, so its token is refused from then on.
     logout: (session: OpenPasskey) => api.logout(session.token),
     // Switch walletDataCentral: the account's display currency and the names of watch-only wallets on wallet-api.

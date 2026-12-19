@@ -1934,15 +1934,15 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   // The way back at the top left (CONTRIBUTING.md, "Navigation: the way back"): /invoice clears its URL parameters when
-  // it opens and must replace its history entry, so the first click on Back leaves the page.
-  test('/invoice: opened directly, with or without a recipient, the first Back leads to the start page', async ({
-    page,
-  }) => {
+  // it opens and must replace its history entry, so the first click on Back leaves the page. With no page before it,
+  // Back leads to the root, which follows rootLoginRedirect: signed out, it goes on to /login, or stays at `/` when the
+  // switch is off (as the /stickers case of sepa-misc.spec.ts).
+  test('/invoice: opened directly, with or without a recipient, the first Back leads to the root', async ({ page }) => {
     for (const path of ['/invoice', `/invoice?recipient=${encodeURIComponent('unknown-recipient')}`]) {
       await page.goto(path);
       await waitForPublicPath(page, '/invoice');
       await page.getByRole('button', { name: 'Back' }).click();
-      await waitForPublicPath(page, '/');
+      await waitForPublicPath(page, ROOT_LOGIN_REDIRECT ? '/login' : '/');
     }
   });
 
