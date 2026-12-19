@@ -9,7 +9,8 @@
     "wallet-entry.spec.ts",
     "passkey-imports.spec.ts",
     "passkey-email.spec.ts",
-    "passkey-new-entry.spec.ts"
+    "passkey-new-entry.spec.ts",
+    "passkey-waystone.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -3019,124 +3020,202 @@
       "description": "The password change of a reopened e-mail account, which asks for its address"
     },
     {
-      "id": "waystone-loading",
+      "id": "waystone-section-loading",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-loading",
       "description": "/wallet with Waystone on: the neutral heading Waystone while the account is read, no network name"
     },
     {
-      "id": "waystone-shared",
+      "id": "waystone-section-shared",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "/wallet in the shared mode: Official public test network of waystone.info, the balance from the coins, Receive, Send, coins and payments with explorer links"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-shared",
+      "description": "/wallet in the shared mode: Official public test network of waystone.info, the balance from the coins, the confirmed welcome grant, Receive, Send, coins, received transfers and payments with explorer links"
     },
     {
-      "id": "waystone-grant-states",
+      "id": "waystone-section-grant-pending",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "/wallet in the shared mode: the welcome grant pending, queued, confirmed and failed, never added to the balance"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-grant-pending",
+      "description": "/wallet in the shared mode with the welcome grant being prepared: its state only, a balance of 0 sats"
     },
     {
-      "id": "waystone-node-unavailable",
+      "id": "waystone-section-grant-failed",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "/wallet in the shared mode while the Waystone network cannot be reached: the note and Try again"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-grant-failed",
+      "description": "/wallet in the shared mode with a welcome grant that could not be sent: its state and wallet-api's reason, a balance of 0 sats"
     },
     {
-      "id": "waystone-error",
+      "id": "waystone-section-node-unavailable",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "/wallet with a refused read or registration: the sentence of its code and Try again"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-node-unavailable",
+      "description": "/wallet in the shared mode while the Waystone network cannot be reached: the note and Try again, Send closed"
     },
     {
-      "id": "waystone-stopped",
+      "id": "waystone-section-error",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "/wallet after a refusal no retry changes (switch off, no network, other address, locked)"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-error",
+      "description": "/wallet after a refused read of the account: the sentence of its code and Try again"
     },
     {
-      "id": "waystone-receive",
+      "id": "waystone-section-stopped",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "Receive on Waystone: QR code, address, copy and share"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-stopped",
+      "description": "/wallet where wallet-api keeps another stable address (409): Waystone stopped with its reason, no Try again"
     },
     {
-      "id": "waystone-send-recipient",
+      "id": "waystone-desk-receive",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "Send on Waystone: the recipient field (camera, paste, enter)"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-receive",
+      "description": "Receive on Waystone: QR code, address and Copy (desktop)"
     },
     {
-      "id": "waystone-send-amount",
+      "id": "waystone-desk-send-recipient",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "Send on Waystone: the amount with the confirmed balance and a refused amount"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-recipient",
+      "description": "Send on Waystone: the recipient entered by hand (desktop)"
     },
     {
-      "id": "waystone-send-review",
+      "id": "waystone-desk-send-amount",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "Send on Waystone: the review of the checked payment with amount, network fee, total, change and txid, Confirm and send and Cancel"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-amount",
+      "description": "Send on Waystone: the amount with the confirmed balance (desktop)"
     },
     {
-      "id": "waystone-send-confirming",
+      "id": "waystone-desk-send-review",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "Send on Waystone: waiting for the wallet's confirmation (passkey or password)"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-review",
+      "description": "Send on Waystone: the review of the checked payment with amount, network fee, total, change and txid, Confirm and send (Cancel below the visible part) (desktop)"
     },
     {
-      "id": "waystone-send-done",
+      "id": "waystone-desk-send-confirming",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "Send on Waystone: the payment is pending, with its txid"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-confirming",
+      "description": "Send on Waystone: waiting for the wallet's confirmation (desktop)"
     },
     {
-      "id": "waystone-send-error",
+      "id": "waystone-desk-send-done",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "Send on Waystone: a refused payment (cancelled confirmation, refused submit, another txid)"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-done",
+      "description": "Send on Waystone: the payment is pending, with its txid (desktop)"
     },
     {
-      "id": "waystone-choice",
+      "id": "waystone-desk-send-error",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "/wallet/receive and /wallet/send in the shared mode: Waystone next to the Bitcoin of the wallet, Bitcoin pressed, before Waystone is chosen"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-error",
+      "description": "Send on Waystone: wallet-api refuses the prepared payment for too little balance (WaystoneInsufficientFunds), its sentence at the amount, nothing sent (desktop)"
     },
     {
-      "id": "waystone-choice-pressed",
+      "id": "waystone-desk-choice",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "/wallet/receive and /wallet/send with Waystone pressed: its Receive or Send sheet open on the page itself"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-choice",
+      "description": "/wallet/receive in the shared mode: Waystone next to the Bitcoin of the wallet, Bitcoin current (desktop)"
     },
     {
-      "id": "waystone-page-sheet-loading",
+      "id": "waystone-desk-choice-receive",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "The Waystone sheet of a Receive or Send page while the wallet loads: Loading Waystone …"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-choice-receive",
+      "description": "/wallet/receive with Waystone chosen: its Receive sheet open on the page itself (desktop)"
     },
     {
-      "id": "waystone-page-sheet-error",
+      "id": "waystone-desk-page-sheet-loading",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "The Waystone sheet of a Receive or Send page after a refused read: the sentence of its code and Try again"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-page-sheet-loading",
+      "description": "The Waystone sheet of /wallet/send while its wallet loads: Loading Waystone … (desktop)"
     },
     {
-      "id": "waystone-page-sheet-stopped",
+      "id": "waystone-desk-page-sheet-error",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "The Waystone sheet of a Receive or Send page after Waystone stopped while it was open: the reason"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-page-sheet-error",
+      "description": "The Waystone sheet of /wallet/send after a refused read: the sentence of its code and Try again (desktop)"
     },
     {
-      "id": "waystone-page-sheet-not-offered",
+      "id": "waystone-desk-page-sheet-stopped",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "The Waystone sheet of a Receive or Send page where Waystone is no longer offered (another mode, switch off, lock): Waystone is not available in this environment."
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-page-sheet-stopped",
+      "description": "The Waystone sheet of /wallet/send after Waystone stopped while it was open: the reason (desktop)"
     },
     {
-      "id": "waystone-incoming",
+      "id": "waystone-desk-page-sheet-not-offered",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
-      "unreachable": "The Waystone network of the main wallet opens only with WaystoneSharedWallet of @dfx.swiss/wallet (DFXswiss/packages#387), which the pinned @dfx.swiss/wallet 1.2.0-beta.4 does not export, and only on a DEV page (dev-app.dfx.swiss), which the visual gate (localhost) is not; without both the section renders nothing. The unit tests of passkey-waystone.tsx cover every state. The DEV host gate stays strict, with no exception for the gate's localhost, so the state stays unreachable for the visual gate also after the pin; how proper visual coverage reaches it is an open requirement of DFXswiss/app#2283.",
-      "description": "/wallet in the shared mode: the received transfers (received, change of a payment, starting test coins), also after they were spent"
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-page-sheet-not-offered",
+      "description": "The Waystone sheet of /wallet/send where Waystone is no longer offered (another mode): Waystone is not available in this environment. (desktop)"
+    },
+    {
+      "id": "waystone-phone-receive",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-receive",
+      "description": "Receive on Waystone: QR code, address and Copy (phone)"
+    },
+    {
+      "id": "waystone-phone-send-recipient",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-send-recipient",
+      "description": "Send on Waystone: the recipient entered by hand (phone)"
+    },
+    {
+      "id": "waystone-phone-send-amount",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-send-amount",
+      "description": "Send on Waystone: the amount with the confirmed balance (phone)"
+    },
+    {
+      "id": "waystone-phone-send-review",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-send-review",
+      "description": "Send on Waystone: the review of the checked payment with amount, network fee, total, change and txid, Confirm and send and Cancel (phone)"
+    },
+    {
+      "id": "waystone-phone-send-confirming",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-send-confirming",
+      "description": "Send on Waystone: waiting for the wallet's confirmation (phone)"
+    },
+    {
+      "id": "waystone-phone-send-done",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-send-done",
+      "description": "Send on Waystone: the payment is pending, with its txid (phone)"
+    },
+    {
+      "id": "waystone-phone-send-error",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-send-error",
+      "description": "Send on Waystone: wallet-api refuses the prepared payment for too little balance (WaystoneInsufficientFunds), its sentence at the amount, nothing sent (phone)"
+    },
+    {
+      "id": "waystone-phone-choice",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-choice",
+      "description": "/wallet/receive in the shared mode: Waystone next to the Bitcoin of the wallet, Bitcoin current (phone)"
+    },
+    {
+      "id": "waystone-phone-choice-receive",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-choice-receive",
+      "description": "/wallet/receive with Waystone chosen: its Receive sheet open on the page itself (phone)"
+    },
+    {
+      "id": "waystone-phone-page-sheet-loading",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-page-sheet-loading",
+      "description": "The Waystone sheet of /wallet/send while its wallet loads: Loading Waystone … (phone)"
+    },
+    {
+      "id": "waystone-phone-page-sheet-error",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-page-sheet-error",
+      "description": "The Waystone sheet of /wallet/send after a refused read: the sentence of its code and Try again (phone)"
+    },
+    {
+      "id": "waystone-phone-page-sheet-stopped",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-page-sheet-stopped",
+      "description": "The Waystone sheet of /wallet/send after Waystone stopped while it was open: the reason (phone)"
+    },
+    {
+      "id": "waystone-phone-page-sheet-not-offered",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-page-sheet-not-offered",
+      "description": "The Waystone sheet of /wallet/send where Waystone is no longer offered (another mode): Waystone is not available in this environment. (phone)"
     }
   ]
 }

@@ -409,9 +409,9 @@ the test or logged, and both browser contexts are closed at the end.
 The target is the constant DEV origin; no variable can point it at STG or PRD. The run checks the host after the first
 load and on every page it checks, and the shared mode right after each registration, before any payment.
 
-Until the package of DFXswiss/packages#387 is published and pinned, and the app with it is deployed to DEV, it is
-unexecuted: before that the wallet shows no Waystone network on DEV at all. Only a green run counts as the acceptance;
-a skipped or absent run proves nothing.
+The app pins the released `@dfx.swiss/wallet` 1.2.0-beta.6 with `WaystoneSharedWallet` (DFXswiss/packages#387). Until
+the app with it is deployed to DEV, the acceptance is unexecuted. Only a green run counts as the acceptance; a skipped
+or absent run proves nothing.
 
 ## Frontend widget service
 
