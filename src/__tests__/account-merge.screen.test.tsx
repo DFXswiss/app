@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
+import { AccountErrorCode } from 'src/util/account-error-code';
 
 const mockGetMergePreview = jest.fn();
 const mockConfirmMerge = jest.fn();
@@ -74,9 +75,12 @@ const REJECT = 'Reject wallet address';
 const CONFIRM_NEUTRAL = 'Confirm';
 const REJECT_NEUTRAL = 'Reject';
 
-function apiError(statusCode: number, message = 'nope'): Error {
-  return Object.assign(new Error(message), { statusCode });
+function apiError(statusCode: number, message = 'nope', code?: string): Error {
+  return Object.assign(new Error(message), { statusCode, ...(code ? { code } : {}) });
 }
+
+const EXPIRED = 'Merge request is expired';
+const ACCOUNTS_CHANGED = 'Accounts changed since the merge request, please request the merge again';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -427,13 +431,13 @@ describe('AccountMerge add', () => {
   });
 
   it.each([
-    [404, 'Account merge information not found', 'Invalid link'],
-    [409, 'Merge request already used', 'Link already used'],
-    [400, 'Merge request is expired', 'Link expired'],
-    [400, 'Accounts changed since the merge request, please request the merge again', 'Accounts changed'],
-  ])('ends on a final state for a %s "%s" answer', async (statusCode, message, title) => {
+    [404, 'Account merge information not found', undefined, 'Invalid link'],
+    [409, 'Merge request already used', undefined, 'Link already used'],
+    [400, EXPIRED, AccountErrorCode.MERGE_REQUEST_EXPIRED, 'Link expired'],
+    [400, ACCOUNTS_CHANGED, AccountErrorCode.MERGE_ACCOUNTS_CHANGED, 'Accounts changed'],
+  ])('ends on a final state for a %s "%s" answer', async (statusCode, message, code, title) => {
     await renderOpen();
-    mockConfirmMerge.mockRejectedValue(apiError(statusCode, message));
+    mockConfirmMerge.mockRejectedValue(apiError(statusCode, message, code));
 
     fireEvent.click(screen.getByRole('button', { name: ADD }));
 
@@ -442,11 +446,34 @@ describe('AccountMerge add', () => {
     expect(mockSetAuthToken).not.toHaveBeenCalled();
   });
 
+  // The page decides on the code alone: the old message text without the code is an ordinary failure.
+  it.each([
+    [EXPIRED, 'Link expired'],
+    [ACCOUNTS_CHANGED, 'Accounts changed'],
+  ])('keeps the preview for a 400 "%s" answer without a code', async (message, title) => {
+    await renderOpen();
+    mockConfirmMerge.mockRejectedValueOnce(apiError(400, message));
+
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
+
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent(message);
+    expect(screen.queryByText(title)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: ADD })).toBeEnabled();
+  });
+
+  it('ends on the final state of the code whatever the message says', async () => {
+    await renderOpen();
+    mockConfirmMerge.mockRejectedValue(apiError(400, 'reworded', AccountErrorCode.MERGE_REQUEST_EXPIRED));
+
+    fireEvent.click(screen.getByRole('button', { name: ADD }));
+
+    expect(await screen.findByText('Link expired')).toBeInTheDocument();
+    expectNoButtons();
+  });
+
   it('explains that the accounts changed and nothing was merged', async () => {
     await renderOpen();
-    mockConfirmMerge.mockRejectedValue(
-      apiError(400, 'Accounts changed since the merge request, please request the merge again'),
-    );
+    mockConfirmMerge.mockRejectedValue(apiError(400, ACCOUNTS_CHANGED, AccountErrorCode.MERGE_ACCOUNTS_CHANGED));
 
     fireEvent.click(screen.getByRole('button', { name: ADD }));
 
@@ -548,17 +575,27 @@ describe('AccountMerge reject', () => {
   });
 
   it.each([
-    [404, 'Account merge information not found', 'Invalid link'],
-    [409, 'Merge request already used', 'Link already used'],
-    [400, 'Merge request is expired', 'Link expired'],
-  ])('ends on a final state for a %s "%s" answer', async (statusCode, message, title) => {
+    [404, 'Account merge information not found', undefined, 'Invalid link'],
+    [409, 'Merge request already used', undefined, 'Link already used'],
+    [400, EXPIRED, AccountErrorCode.MERGE_REQUEST_EXPIRED, 'Link expired'],
+  ])('ends on a final state for a %s "%s" answer', async (statusCode, message, code, title) => {
     await renderOpen();
-    mockRejectMerge.mockRejectedValue(apiError(statusCode, message));
+    mockRejectMerge.mockRejectedValue(apiError(statusCode, message, code));
 
     fireEvent.click(screen.getByRole('button', { name: REJECT }));
 
     expect(await screen.findByText(title)).toBeInTheDocument();
     expectNoButtons();
+  });
+
+  it('keeps the preview for an expired message without its code', async () => {
+    await renderOpen();
+    mockRejectMerge.mockRejectedValueOnce(apiError(400, EXPIRED));
+
+    fireEvent.click(screen.getByRole('button', { name: REJECT }));
+
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent(EXPIRED);
+    expect(screen.getByRole('button', { name: REJECT })).toBeEnabled();
   });
 
   it('keeps the preview and shows any other error so the person can try again', async () => {

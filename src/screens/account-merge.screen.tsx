@@ -21,11 +21,8 @@ import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import { AccountErrorCode } from 'src/util/account-error-code';
 import { LOGIN_PARAMS } from 'src/util/login-params';
-
-// The answers the API gives for a request that can no longer be confirmed or rejected.
-const EXPIRED_MESSAGE = 'Merge request is expired';
-const ACCOUNTS_CHANGED_MESSAGE = 'Accounts changed since the merge request, please request the merge again';
 
 // A state the page ends in: no buttons, nothing left to do on this link.
 type FinalState =
@@ -80,8 +77,8 @@ function previewView(preview: AccountMergePreview): View {
 function finalStateOf(error: ApiError): FinalState | undefined {
   if (error.statusCode === 404) return 'Unknown';
   if (error.statusCode === 409) return 'Used';
-  if (error.statusCode === 400 && error.message === EXPIRED_MESSAGE) return AccountMergeStatus.EXPIRED;
-  if (error.statusCode === 400 && error.message === ACCOUNTS_CHANGED_MESSAGE) return 'AccountsChanged';
+  if (error.code === AccountErrorCode.MERGE_REQUEST_EXPIRED) return AccountMergeStatus.EXPIRED;
+  if (error.code === AccountErrorCode.MERGE_ACCOUNTS_CHANGED) return 'AccountsChanged';
 
   return undefined;
 }
