@@ -1454,7 +1454,8 @@ describe('reads and answers in flight', () => {
 });
 
 // wallet-api admits 600 account reads per wallet account in a sliding hour (WAYSTONE_LIVE_READS_PER_HOUR of
-// DFXswiss/wallet-api src/waystone/waystone-regtest.limiter.ts) and refuses more with 429 and `retryAfter`.
+// DFXswiss/wallet-api src/waystone/waystone-regtest.limiter.ts) and refuses more with 429, its wait only in the
+// `Retry-After` header; a `retryAfter` reaches the section only where an error body names it.
 const LIVE_READS_PER_HOUR = 600;
 const HOUR_MS = 3_600_000;
 
