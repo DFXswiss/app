@@ -404,6 +404,26 @@ describe('the shared mode', () => {
     expect(within(row).queryByRole('link') !== null).toBe(status !== 'pending');
   });
 
+  it('shows a failed welcome grant without a reason as its state only', async () => {
+    const grant = {
+      status: 'failed',
+      amountSats: 10_000,
+      address: OWN,
+      txid: null,
+      height: null,
+      confirmations: null,
+      reason: null,
+    };
+    wallet.account.mockResolvedValue(ok(account({ welcomeGrant: grant, utxos: [] })));
+    await renderSection();
+    const row = screen.getByTestId('waystone-grant');
+    expect(row).toHaveAttribute('data-status', 'failed');
+    // The status line holds only the state's sentence: no reason line below it.
+    const line = within(row).getByText(GRANT_STATUS_TEXT.failed);
+    expect(line.textContent).toBe(GRANT_STATUS_TEXT.failed);
+    expect(line.querySelector('span')).toBeNull();
+  });
+
   it("shows the registration's grant until the account names one", async () => {
     const grant = {
       status: 'pending',
@@ -447,6 +467,17 @@ describe('the shared mode', () => {
 });
 
 describe('refusals', () => {
+  it.each(['waystone-live-no-address', 'waystone-shared-key-type', 'failed'] as const)(
+    'shows the refused read %s with its sentence and Try again',
+    async (code) => {
+      wallet.account.mockResolvedValueOnce(refused(code));
+      await renderSection();
+      expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT[code]);
+      expect(screen.getByTestId('waystone-retry')).toBeInTheDocument();
+      expect(screen.queryByTestId('waystone-stopped')).not.toBeInTheDocument();
+    },
+  );
+
   it('shows a refused read with Try again, which reads again', async () => {
     wallet.account.mockResolvedValueOnce(refused('waystone-request-failed'));
     await renderSection();
@@ -784,6 +815,15 @@ describe('Send', () => {
     ['waystone-live-destination-invalid', 'recipient'],
     ['waystone-shared-txid-mismatch', 'amount'],
     ['waystone-live-submit-refused', 'amount'],
+    ['waystone-live-utxo-locked', 'amount'],
+    ['waystone-live-prepare-expired', 'amount'],
+    ['waystone-live-prepare-used', 'amount'],
+    ['waystone-live-prepare-mismatch', 'amount'],
+    ['waystone-request-failed', 'amount'],
+    ['waystone-node-unavailable', 'amount'],
+    ['waystone-live-no-address', 'amount'],
+    ['waystone-shared-key-type', 'amount'],
+    ['failed', 'amount'],
   ] as const)('shows the refusal %s and goes back to the %s', async (code, step) => {
     wallet.send.mockResolvedValue(refused(code));
     const sheet = await toAmount();
