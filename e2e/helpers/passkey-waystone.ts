@@ -54,9 +54,11 @@ function isRead(method: string): boolean {
  * Whether an error of route.fetch or route.fulfill only says that the page is gone: the test ended (its context closes
  * at teardown) while the dev server still answered a read the page started, for example the passkey card's background
  * picture. Nobody waits for that answer any more, and the test's own steps and screenshots have decided its result.
+ * Playwright rejects such a call with its TargetClosedError, which @playwright/test does not export and which keeps the
+ * name `Error`, so it is told by its class name; the page's own flag can come later than that rejection.
  */
 function pageClosed(page: Page, error: unknown): boolean {
-  return page.isClosed() || (error instanceof Error && error.name === 'TargetClosedError');
+  return page.isClosed() || (error instanceof Error && error.constructor.name === 'TargetClosedError');
 }
 
 /**
