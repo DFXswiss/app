@@ -72,7 +72,8 @@ export async function serveDevHost(page: Page): Promise<void> {
         maxRedirects: 0,
         maxRetries: isStaticAssetGet(request.method(), url.pathname) ? STATIC_ASSET_RETRIES : 0,
       });
-      if (response.status() >= 300 && response.status() < 400) {
+      // A redirect names its target in Location; a 304 of a cached asset names none and is answered as it is.
+      if (response.headers().location !== undefined) {
         throw new Error(`the dev server redirected ${url.pathname}; the DEV host serves only the local dev server`);
       }
       await route.fulfill({ response });
