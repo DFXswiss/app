@@ -153,6 +153,7 @@ import PasskeyImportsSheet, {
   subscribeImportPayments,
 } from './passkey-imports-sheet';
 import { createWalletClient, type WalletClient } from './wallet-client';
+import type { LightningAddressState } from './passkey-lightning-address';
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
 const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
@@ -462,6 +463,9 @@ export default function PasskeyDesk({
   // and it has not answered a portfolio read with 403 WalletFeatureDisabled. The app has no switch of its own for it.
   const [portfolioFeature, setPortfolioFeature] = useState(false);
   const [portfolioDisabled, setPortfolioDisabled] = useState(false);
+  // The Receive screen reads the wallet's Lightning address only while wallet-api's config has its feature
+  // lightningAddress on (off before that answer); the app has no switch of its own for it.
+  const [lightningFeature, setLightningFeature] = useState(false);
   const handbookOff = process.env.NODE_ENV !== 'production' && window.__dfxHandbookPortfolioOff === true;
   const portfolioOn = portfolioFeature && !handbookOff && !portfolioDisabled;
   const [portfolio, setPortfolio] = useState<PortfolioState<WalletPortfolio>>();
@@ -781,6 +785,7 @@ export default function PasskeyDesk({
     setFamilies(enabled);
     setOpaqueIds(opaqueTxLinks(config));
     setPortfolioFeature(isWalletFeatureEnabled(config, 'portfolioHistory'));
+    setLightningFeature(isWalletFeatureEnabled(config, 'lightningAddress'));
     if (fiat.pending) {
       fiat.pending = false;
       void loadFiat(session, isWalletFeatureEnabled(config, 'fiatBalances'));
@@ -1546,6 +1551,12 @@ export default function PasskeyDesk({
     if (!session?.keys) throw new Error('locked');
     return receiveAddress(session.keys, family, session.receiveIndex);
   };
+  // The wallet's Lightning address on the Receive screen, from wallet-api through the wallet client.
+  const readLightningAddress = (): Promise<LightningAddressState> => {
+    const session = getOpenPasskey();
+    if (!session?.keys) return Promise.reject(new Error('locked'));
+    return createWalletClient().lightningAddress(session, session.keys);
+  };
   // develop's sendReview requires the own change address passkeySend names. #1725's desk called
   // sendReview with the form input alone; that no longer typechecks.
   const sendPayment: SendPayment = async (input, confirm) => {
@@ -1836,6 +1847,7 @@ export default function PasskeyDesk({
             bitcoinLabel={bitcoinLabel(network)}
             receiveIndex={receiveIndex}
             readReceive={readReceive}
+            readLightningAddress={lightningFeature ? readLightningAddress : undefined}
             onReceiveError={(message) => {
               if (message !== undefined) setNote(message, 'receive');
               else if (noteKindRef.current === 'receive') setNote(undefined);

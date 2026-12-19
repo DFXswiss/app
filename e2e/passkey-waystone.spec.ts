@@ -21,7 +21,7 @@ import {
 // experiment, the offline demo and the live regtest wallet, on a phone and, for the main states, on the desktop. Every
 // state is listed in e2e/visual/passkey-catalog.json.
 //
-// The page runs the real published @dfx.swiss/wallet 1.2.0-beta.1 (with @dfx.swiss/waystone 0.2.0-beta.0): it makes its
+// The page runs the real published @dfx.swiss/wallet 1.2.0-beta.4 (with @dfx.swiss/waystone 0.2.0-beta.1): it makes its
 // disposable keys, addresses, scripts, transactions and signatures itself. Its randomness is seeded
 // (installSeededRandom), so it makes the same bytes on every runner. wallet-api is the stand-in of helpers/waystone.ts,
 // which computes its answers from the device's key with the same library and checks every byte the device sends: each

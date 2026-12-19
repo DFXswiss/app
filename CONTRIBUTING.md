@@ -551,6 +551,16 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   and keeps the wallet rows. `src/__tests__/passkey-desk.test.tsx` tests both positions. The handbook override above
   switches it off at runtime outside production builds, so the visual gate keeps the balance chart of a wallet-api with
   the feature off; a production build ignores it.
+- The wallet's own Lightning address on the Receive screen (Spark family, wallet-api
+  `GET /v1/wallet/spark/lightning-address`) has no switch in this app either, by the same owner rule. It follows
+  wallet-api's feature `lightningAddress`, read with `isWalletFeatureEnabled` from `features` of `GET /v1/wallet/config`:
+  while that answer has it on, the desk passes the Receive panel a reader of the address; while it has it off or names
+  no `features`, or before it arrives, the panel gets no reader. The reader (`wallet-client.ts`) asks
+  `WalletApi.sparkLightningAddress` only in an environment for which `LIGHTNING_ADDRESS_DOMAINS` of `@dfx.swiss/wallet`
+  pins an address domain, and shows a registered address only when it equals `lightningAddressOf` of the device's Spark
+  identity on that domain; without a pinned domain the address stays off, nothing of it shows and no request is sent.
+  `src/__tests__/passkey-desk.test.tsx` tests the feature on, off and not reported, `src/__tests__/wallet-client.test.ts`
+  an environment with and without a pinned domain.
 - `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
   other layers such as Lightning or Spark): when it is on, the passkey wallet shows a chain icon, named and titled
   "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the
@@ -1629,7 +1639,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      restored or duplicated tab in any other way the app can read, and only a reload of the same tab may open the kept
      entry without the passkey; it opens nothing by itself.
    - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
-     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.1.0-beta.2 writes them
+     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.2.0-beta.4 writes them
      today, unchanged since 1.0.0-beta.29 (the non-extractable data key of the seed with its version, the id of the
      stored seed, its creation, its end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
      key that left it would unlock the seed anywhere.
@@ -1757,7 +1767,7 @@ allowlist names them). It goes away once `WalletApi` offers the stream.
 The Waystone regtest experiment (wallet-api's switch `waystoneRegtest`, DFXswiss/wallet-api#210 and
 DFXswiss/packages#376) is no exception: it talks to wallet-api only, and its experimental offline signing demo
 (`runWaystoneOfflineDemo`, synthetic keys and assumed values, no Waystone) makes no request at all. The pins
-(`@dfx.swiss/wallet` 1.2.0-beta.1, `@dfx.swiss/core` 1.2.0-beta.2, `@dfx.swiss/react` 1.14.0-beta.3) contain
+(`@dfx.swiss/wallet` 1.2.0-beta.4, `@dfx.swiss/core` 1.2.0-beta.3, `@dfx.swiss/react` 1.14.0-beta.3) contain
 DFXswiss/packages#376, so the one module `src/util/waystone-experiment.ts` imports the class `WaystoneRegtestExperiment`,
 the demo and their types from `@dfx.swiss/wallet` by name. It keeps the page out of production (build and page) and
 answers "not available in this app version" only where the session's client lacks the calls `waystoneRegtestPrepare`

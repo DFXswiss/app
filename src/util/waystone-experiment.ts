@@ -31,7 +31,7 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 //
 // The experiment lives in @dfx.swiss/wallet (`WaystoneRegtestExperiment`) and talks to wallet-api through two calls
 // of @dfx.swiss/core and @dfx.swiss/react (`waystoneRegtestPrepare`, `waystoneRegtestVerify`). The pinned versions
-// (@dfx.swiss/wallet 1.2.0-beta.1, @dfx.swiss/core 1.2.0-beta.2, @dfx.swiss/react 1.14.0-beta.3) have all of it, so
+// (@dfx.swiss/wallet 1.2.0-beta.4, @dfx.swiss/core 1.2.0-beta.3, @dfx.swiss/react 1.14.0-beta.3) have all of it, so
 // this module imports the class, the demo, the live wallet and their types by name. It keeps the page's rules in one
 // place: nothing in production (build or page), only the session's own wallet-api calls reach the package, and every
 // refusal of the package becomes a code the screen has a sentence for.

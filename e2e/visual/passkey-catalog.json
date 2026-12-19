@@ -824,6 +824,24 @@
       "description": "Receive page with a derivation error"
     },
     {
+      "id": "receive-lightning-address",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet package pins a Lightning address domain only for production and Develop (LIGHTNING_ADDRESS_DOMAINS), and wallet-api keeps its feature lightningAddress off in both until the address server is live there; Staging and local runs have no domain, so the address is always off and the choice never shows.",
+      "description": "Spark family: choice between the Spark address and the registered Lightning address"
+    },
+    {
+      "id": "receive-lightning-address-pending",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet package pins a Lightning address domain only for production and Develop (LIGHTNING_ADDRESS_DOMAINS), and wallet-api keeps its feature lightningAddress off in both until the address server is live there; Staging and local runs have no domain, so the address is always off and the note never shows.",
+      "description": "Spark family: the Lightning address is being set up"
+    },
+    {
+      "id": "receive-lightning-address-failed",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet package pins a Lightning address domain only for production and Develop (LIGHTNING_ADDRESS_DOMAINS), and wallet-api keeps its feature lightningAddress off in both until the address server is live there; Staging and local runs have no domain, so the address is always off and the note never shows.",
+      "description": "Spark family: the Lightning address is not available right now"
+    },
+    {
       "id": "send-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-unavailable",
@@ -3076,7 +3094,7 @@
     {
       "id": "waystone-error-unavailable-in-app",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "Shown only by an app version without the calls of the pinned packages, or by a production build or the production page, which never offer /wallet/waystone (src/util/waystone-experiment.ts). This version pins @dfx.swiss/wallet 1.2.0-beta.1, @dfx.swiss/core 1.2.0-beta.2 and @dfx.swiss/react 1.14.0-beta.3 with every call, so no visitor of it reaches the state; the unit tests of the page cover it.",
+      "unreachable": "Shown only by an app version without the calls of the pinned packages, or by a production build or the production page, which never offer /wallet/waystone (src/util/waystone-experiment.ts). This version pins @dfx.swiss/wallet 1.2.0-beta.4, @dfx.swiss/core 1.2.0-beta.3 and @dfx.swiss/react 1.14.0-beta.3 with every call, so no visitor of it reaches the state; the unit tests of the page cover it.",
       "description": "/wallet/waystone after a run this app version cannot start"
     },
     {
@@ -3088,7 +3106,7 @@
     {
       "id": "waystone-unavailable",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "Shown only by an app version without the calls of the pinned packages, or by a production build or the production page, which never offer /wallet/waystone (src/util/waystone-experiment.ts). This version pins @dfx.swiss/wallet 1.2.0-beta.1, @dfx.swiss/core 1.2.0-beta.2 and @dfx.swiss/react 1.14.0-beta.3 with every call, so no visitor of it reaches the state; the unit tests of the page cover it.",
+      "unreachable": "Shown only by an app version without the calls of the pinned packages, or by a production build or the production page, which never offer /wallet/waystone (src/util/waystone-experiment.ts). This version pins @dfx.swiss/wallet 1.2.0-beta.4, @dfx.swiss/core 1.2.0-beta.3 and @dfx.swiss/react 1.14.0-beta.3 with every call, so no visitor of it reaches the state; the unit tests of the page cover it.",
       "description": "/wallet/waystone in an app version without the experiment or its wallet-api calls"
     },
     {
@@ -3124,7 +3142,7 @@
     {
       "id": "waystone-demo-error-regtest-unavailable",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "Shown only by an app version without the calls of the pinned packages, or by a production build or the production page, which never offer /wallet/waystone (src/util/waystone-experiment.ts). This version pins @dfx.swiss/wallet 1.2.0-beta.1, @dfx.swiss/core 1.2.0-beta.2 and @dfx.swiss/react 1.14.0-beta.3 with every call, so no visitor of it reaches the state; the unit tests of the page cover it.",
+      "unreachable": "Shown only by an app version without the calls of the pinned packages, or by a production build or the production page, which never offer /wallet/waystone (src/util/waystone-experiment.ts). This version pins @dfx.swiss/wallet 1.2.0-beta.4, @dfx.swiss/core 1.2.0-beta.3 and @dfx.swiss/react 1.14.0-beta.3 with every call, so no visitor of it reaches the state; the unit tests of the page cover it.",
       "description": "/wallet/waystone after the demo error waystone-regtest-unavailable"
     },
     {
@@ -3148,7 +3166,7 @@
     {
       "id": "waystone-demo-error-unavailable-in-app",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "Shown only by an app version without the calls of the pinned packages, or by a production build or the production page, which never offer /wallet/waystone (src/util/waystone-experiment.ts). This version pins @dfx.swiss/wallet 1.2.0-beta.1, @dfx.swiss/core 1.2.0-beta.2 and @dfx.swiss/react 1.14.0-beta.3 with every call, so no visitor of it reaches the state; the unit tests of the page cover it.",
+      "unreachable": "Shown only by an app version without the calls of the pinned packages, or by a production build or the production page, which never offer /wallet/waystone (src/util/waystone-experiment.ts). This version pins @dfx.swiss/wallet 1.2.0-beta.4, @dfx.swiss/core 1.2.0-beta.3 and @dfx.swiss/react 1.14.0-beta.3 with every call, so no visitor of it reaches the state; the unit tests of the page cover it.",
       "description": "/wallet/waystone after a demo run this app version cannot start"
     },
     {
@@ -3160,13 +3178,13 @@
     {
       "id": "waystone-demo-unavailable",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "Shown only by an app version without the calls of the pinned packages, or by a production build or the production page, which never offer /wallet/waystone (src/util/waystone-experiment.ts). This version pins @dfx.swiss/wallet 1.2.0-beta.1, @dfx.swiss/core 1.2.0-beta.2 and @dfx.swiss/react 1.14.0-beta.3 with every call, so no visitor of it reaches the state; the unit tests of the page cover it.",
+      "unreachable": "Shown only by an app version without the calls of the pinned packages, or by a production build or the production page, which never offer /wallet/waystone (src/util/waystone-experiment.ts). This version pins @dfx.swiss/wallet 1.2.0-beta.4, @dfx.swiss/core 1.2.0-beta.3 and @dfx.swiss/react 1.14.0-beta.3 with every call, so no visitor of it reaches the state; the unit tests of the page cover it.",
       "description": "/wallet/waystone in an app version with the experiment but without the offline demo"
     },
     {
       "id": "waystone-experiment-unavailable-demo-only",
       "source": "src/components/home/wallet/passkey-waystone-page.tsx",
-      "unreachable": "Shown only by an app version without the calls of the pinned packages, or by a production build or the production page, which never offer /wallet/waystone (src/util/waystone-experiment.ts). This version pins @dfx.swiss/wallet 1.2.0-beta.1, @dfx.swiss/core 1.2.0-beta.2 and @dfx.swiss/react 1.14.0-beta.3 with every call, so no visitor of it reaches the state; the unit tests of the page cover it.",
+      "unreachable": "Shown only by an app version without the calls of the pinned packages, or by a production build or the production page, which never offer /wallet/waystone (src/util/waystone-experiment.ts). This version pins @dfx.swiss/wallet 1.2.0-beta.4, @dfx.swiss/core 1.2.0-beta.3 and @dfx.swiss/react 1.14.0-beta.3 with every call, so no visitor of it reaches the state; the unit tests of the page cover it.",
       "description": "/wallet/waystone in an app version with the offline demo but without the experiment or its wallet-api calls"
     },
     {
@@ -3178,7 +3196,7 @@
     {
       "id": "waystone-live-unavailable",
       "source": "src/components/home/wallet/passkey-waystone-live.tsx",
-      "unreachable": "Shown only by an app version without the calls of the pinned packages, or by a production build or the production page, which never offer /wallet/waystone (src/util/waystone-experiment.ts). This version pins @dfx.swiss/wallet 1.2.0-beta.1, @dfx.swiss/core 1.2.0-beta.2 and @dfx.swiss/react 1.14.0-beta.3 with every call, so no visitor of it reaches the state; the unit tests of the page cover it.",
+      "unreachable": "Shown only by an app version without the calls of the pinned packages, or by a production build or the production page, which never offer /wallet/waystone (src/util/waystone-experiment.ts). This version pins @dfx.swiss/wallet 1.2.0-beta.4, @dfx.swiss/core 1.2.0-beta.3 and @dfx.swiss/react 1.14.0-beta.3 with every call, so no visitor of it reaches the state; the unit tests of the page cover it.",
       "description": "/wallet/waystone live section in an app version whose client or package lacks the live wallet"
     },
     {

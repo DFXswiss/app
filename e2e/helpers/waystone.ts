@@ -5,7 +5,7 @@ import { fulfillJson } from './passkey-wallet';
 
 // A stand-in of wallet-api's Waystone routes (DFXswiss/wallet-api#210 and #211) for the visual spec of /wallet/waystone
 // (passkey-waystone.spec.ts). It plays the server, so it computes what wallet-api computes, with the published
-// Waystone library the pinned @dfx.swiss/wallet 1.2.0-beta.1 itself uses (@dfx.swiss/waystone 0.2.0-beta.0, loaded as
+// Waystone library the pinned @dfx.swiss/wallet 1.2.0-beta.4 itself uses (@dfx.swiss/waystone 0.2.0-beta.1, loaded as
 // that package's own dependency; the app lists it nowhere and src/ never loads it, CONTRIBUTING.md, "Wallet client
 // rule"):
 //
@@ -58,7 +58,7 @@ interface SpendCheck {
   error?: string;
 }
 
-/** The part of @dfx.swiss/waystone 0.2.0-beta.0 the stand-in uses (its own type names). */
+/** The part of @dfx.swiss/waystone 0.2.0-beta.1 the stand-in uses (its own type names). */
 interface WaystoneLibrary {
   bytesToHex(bytes: Uint8Array): string;
   hexToBytes(hex: string): Uint8Array;
