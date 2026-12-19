@@ -36,6 +36,7 @@ const mockClient = {
   passwordWords: jest.fn(),
   walletSettings: jest.fn(),
   saveWalletSettings: jest.fn(),
+  lightningAddress: jest.fn(),
 };
 const mockCheckPasskeyPlatform = jest.fn();
 const mockSendPanel = jest.fn();
@@ -113,6 +114,20 @@ jest.mock('../components/home/wallet/passkey-payment', () => ({
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => mockClient,
+}));
+// The Waystone network of the wallet has its own tests (passkey-waystone.test.tsx); here only where the desk puts it.
+const mockWaystoneSection = jest.fn();
+const mockWaystoneChoice = jest.fn();
+jest.mock('../components/home/wallet/passkey-waystone', () => ({
+  __esModule: true,
+  default: (props: { open: { token: string }; walletApi: unknown }) => {
+    mockWaystoneSection(props);
+    return <div data-testid="waystone-section-stub" data-token={props.open.token} />;
+  },
+  PasskeyWaystoneChoice: (props: { open: { token: string }; sheet: string; bitcoinLabel: string }) => {
+    mockWaystoneChoice(props);
+    return <div data-testid="waystone-choice-stub" data-sheet={props.sheet} data-label={props.bitcoinLabel} />;
+  },
 }));
 jest.mock('../components/home/wallet/passkey-transfer', () => {
   const actual = jest.requireActual('../components/home/wallet/passkey-transfer');
@@ -214,7 +229,6 @@ import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-hist
 import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
 import { dropWalletDisplay } from '../components/home/wallet/passkey-offline';
 import { retryKeptPayment, walletAnswerText } from '../components/home/wallet/passkey-submit';
-import { forgetLoginReturn, LOGIN_RETURN_TTL_MS, pendingLoginReturn, rememberLoginReturn } from '../util/login-return';
 
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
@@ -586,6 +600,60 @@ describe('PasskeyDesk', () => {
     expect(mockGetAccount).toHaveBeenCalledTimes(2);
     expect(totalButton().textContent).toBe(total);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  // Where the desk puts the Waystone network (passkey-waystone.tsx): the section on the home page of the open wallet,
+  // online only, and Waystone next to Bitcoin on the primary Receive and Send pages only, online only. What they show
+  // and do is tested in passkey-waystone.test.tsx.
+  describe('Waystone', () => {
+    it('puts the Waystone section on the home page with the session and its client', async () => {
+      open();
+      await renderDesk();
+      expect(screen.getByTestId('waystone-section-stub')).toHaveAttribute('data-token', 'wallet-token');
+      expect(mockWaystoneSection).toHaveBeenLastCalledWith(
+        expect.objectContaining({ open: expect.objectContaining({ token: 'wallet-token' }) }),
+      );
+      expect(screen.queryByTestId('waystone-choice-stub')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['/wallet/receive', 'receive'],
+      ['/wallet/send', 'send'],
+    ])('offers Waystone next to the Bitcoin of the wallet on %s', async (path, sheet) => {
+      open();
+      await renderDesk({}, path);
+      const choice = screen.getByTestId('waystone-choice-stub');
+      expect(choice).toHaveAttribute('data-sheet', sheet);
+      expect(choice.getAttribute('data-label')).toMatch(/^Bitcoin/);
+      expect(mockWaystoneChoice).toHaveBeenLastCalledWith(
+        expect.objectContaining({ open: expect.objectContaining({ token: 'wallet-token' }), sheet }),
+      );
+      expect(screen.queryByTestId('waystone-section-stub')).not.toBeInTheDocument();
+    });
+
+    it.each(['/wallet/receive/address', '/wallet/send/address', '/wallet/buy', '/wallet/sell'])(
+      'offers no Waystone on %s',
+      async (path) => {
+        open();
+        await renderDesk({}, path);
+        expect(screen.queryByTestId('waystone-choice-stub')).not.toBeInTheDocument();
+      },
+    );
+
+    it('offers neither the section nor the choice while the browser is offline', async () => {
+      const onLine = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+      try {
+        open();
+        const view = await renderDesk();
+        expect(screen.queryByTestId('waystone-section-stub')).not.toBeInTheDocument();
+        view.unmount();
+        open();
+        await renderDesk({}, '/wallet/receive');
+        expect(screen.queryByTestId('waystone-choice-stub')).not.toBeInTheDocument();
+      } finally {
+        onLine.mockRestore();
+      }
+    });
   });
 
   // Switch walletPullToRefresh: in the installed app the reload button of the home and pull to reload run the reload of
@@ -3993,6 +4061,10 @@ describe('PasskeyDesk', () => {
   });
 
   it('passes the enabled families and the discovered receive address to the receive panel', async () => {
+    mockGetConfig.mockResolvedValue({
+      families: { bitcoin: true, evm: false, spark: false },
+      features: { lightningAddress: true },
+    });
     const scrollRef = { current: document.createElement('div') };
     open();
     await renderDesk({ scrollRef });
@@ -4012,6 +4084,7 @@ describe('PasskeyDesk', () => {
       receiveIndex?: number;
       scrollRef?: { current: HTMLDivElement };
       readReceive: (family: string) => string;
+      readLightningAddress: () => Promise<unknown>;
       onReceiveError: (message?: string) => void;
     };
     expect(props.families).toEqual(['bitcoin']);
@@ -4019,6 +4092,11 @@ describe('PasskeyDesk', () => {
     expect(props.receiveIndex).toBe(2);
     expect(props.scrollRef).toBe(scrollRef);
     expect(props.readReceive('bitcoin')).toBe('bcrt1qreceiveaddress2');
+    // The Lightning address comes from the wallet client, for the open session and its keys.
+    mockClient.lightningAddress.mockResolvedValueOnce({ status: 'pending' });
+    await expect(props.readLightningAddress()).resolves.toEqual({ status: 'pending' });
+    const opened = getOpenPasskey() as OpenPasskey;
+    expect(mockClient.lightningAddress).toHaveBeenCalledWith(opened, opened.keys);
     // Clearing a receive error leaves a note of another kind alone; here there is none to clear.
     await act(async () => props.onReceiveError(undefined));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -4033,6 +4111,46 @@ describe('PasskeyDesk', () => {
     expect(() => props.readReceive('bitcoin')).toThrow('The receive address is not known yet.');
     act(() => setOpenPasskey({ ...current, keys: undefined }));
     expect(() => props.readReceive('bitcoin')).toThrow('locked');
+    mockClient.lightningAddress.mockClear();
+    await expect(props.readLightningAddress()).rejects.toThrow('locked');
+    expect(mockClient.lightningAddress).not.toHaveBeenCalled();
+  });
+
+  // wallet-api's feature lightningAddress in GET /v1/wallet/config decides; the app has no switch of its own for it.
+  it.each([
+    ['off', { lightningAddress: false }],
+    ['not reported', undefined],
+  ])(
+    'gives the receive panel no Lightning address reader while wallet-api reports its feature %s',
+    async (_case, features) => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false }, features });
+      open();
+      await renderDesk();
+      await click('Receive');
+      const off = mockReceivePanel.mock.calls.at(-1)?.[0] as { readLightningAddress?: () => Promise<unknown> };
+      expect(off.readLightningAddress).toBeUndefined();
+      expect(mockClient.lightningAddress).not.toHaveBeenCalled();
+    },
+  );
+
+  // A password account gets the address like a PRF account: the reader takes the key ring the password opened.
+  it('reads the Lightning address of a password session with its own key ring', async () => {
+    mockGetConfig.mockResolvedValue({
+      families: { bitcoin: true, evm: false, spark: false },
+      features: { lightningAddress: true },
+    });
+    const passwordRing = ring();
+    open(passwordRing, {
+      token: 'password-token',
+      password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+    });
+    await renderDesk();
+    await click('Receive');
+    const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { readLightningAddress: () => Promise<unknown> };
+    mockClient.lightningAddress.mockResolvedValueOnce({ status: 'registered', address: 'own@example.org' });
+    await expect(props.readLightningAddress()).resolves.toEqual({ status: 'registered', address: 'own@example.org' });
+    expect(mockClient.lightningAddress).toHaveBeenCalledWith(getOpenPasskey(), passwordRing);
+    expect((getOpenPasskey() as OpenPasskey).token).toBe('password-token');
   });
 
   it('reloads data, counts the passkeys, records a diagnostic and shows the words', async () => {
@@ -6051,63 +6169,51 @@ describe('PasskeyDesk', () => {
     });
   });
 
-  // The Passkey tile of /login opened the wallet for a sign-in /partner/onboarding-fee asked for (LOGIN_RETURN_PATHS).
+  // The Passkey tile of /login opened the wallet for a sign-in /partner/onboarding-fee asked for: the screen hands the
+  // page down as `returnTo` (the wallet reads no target itself, passkey-wallet-api-only.test.ts).
   describe('return to the page that asked for the sign-in', () => {
     const PAGE = '/partner/onboarding-fee';
 
-    afterEach(() => forgetLoginReturn());
+    function deskWith(props: Partial<Parameters<typeof PasskeyDesk>[0]>) {
+      return (
+        <MemoryRouter initialEntries={['/wallet']}>
+          <RouterProbe />
+          <PasskeyDesk onCancel={onCancel} onRevoked={onRevoked} trade={mockTrade} {...props} />
+        </MemoryRouter>
+      );
+    }
 
     it('signs in to DFX once the passkey is open and returns to the page', async () => {
-      rememberLoginReturn(PAGE);
       const session = open();
-      await renderDesk({ loginReturn: true });
+      await renderDesk({ returnTo: PAGE });
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(PAGE, { replace: true }));
       expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
       expect(mockConnect).toHaveBeenCalledTimes(1);
       expect(mockNavigate).toHaveBeenCalledTimes(1);
     });
 
-    it('stays in the wallet without a target, also with a stale one', async () => {
-      open();
-      const first = await renderDesk({ loginReturn: true });
-      await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
-      expect(mockConnect).not.toHaveBeenCalled();
-      expect(mockNavigate).not.toHaveBeenCalled();
-      first.unmount();
-
-      rememberLoginReturn(PAGE, Date.now() - LOGIN_RETURN_TTL_MS - 1);
-      open();
-      await renderDesk({ loginReturn: true });
-      await waitFor(() => expect(mockGetConfig).toHaveBeenCalledTimes(2));
-      expect(mockConnect).not.toHaveBeenCalled();
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-
-    // The wallet's own pages (/wallet): an open passkey never signs in for a pending target and never leaves.
-    it('neither signs in nor leaves without loginReturn, also with a pending target', async () => {
-      rememberLoginReturn(PAGE);
+    // The wallet's own pages (/wallet), no target or a stale one: the screen hands down nothing, and an open passkey
+    // never signs in for a target and never leaves.
+    it('neither signs in nor leaves without returnTo', async () => {
       open();
       await renderDesk();
       await waitFor(() => expect(screen.getByRole('button', { name: 'Receive' })).toBeEnabled());
       expect(mockConnect).not.toHaveBeenCalled();
       expect(mockNavigate).not.toHaveBeenCalled();
-      expect(pendingLoginReturn()).toBe(PAGE);
     });
 
     it('does not sign in without unlocked keys', async () => {
-      rememberLoginReturn(PAGE);
       open(undefined, { keys: undefined });
-      await renderDesk({ loginReturn: true });
+      await renderDesk({ returnTo: PAGE });
       await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
       expect(mockConnect).not.toHaveBeenCalled();
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
     it('shows a failed sign-in, stays in the wallet and does not try again for the same passkey', async () => {
-      rememberLoginReturn(PAGE);
       mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
       open();
-      await renderDesk({ loginReturn: true });
+      await renderDesk({ returnTo: PAGE });
       await waitFor(() =>
         expect(screen.getByRole('status')).toHaveTextContent(
           'Something went wrong. Your bitcoin is safe. Please try again.',
@@ -6116,18 +6222,17 @@ describe('PasskeyDesk', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: 'Receive' })).toBeEnabled());
       expect(mockConnect).toHaveBeenCalledTimes(1);
       expect(mockNavigate).not.toHaveBeenCalled();
-      expect(pendingLoginReturn()).toBe(PAGE);
     });
 
     it('does not return when the target was consumed while the sign-in ran', async () => {
-      rememberLoginReturn(PAGE);
       let finish: () => void = () => undefined;
       mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
       open();
-      await renderDesk({ loginReturn: true });
+      const view = await renderDesk({ returnTo: PAGE });
       await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
 
-      forgetLoginReturn();
+      // the screen consumed or dropped the target meanwhile: it hands down no page any more
+      view.rerender(deskWith({ returnTo: undefined }));
       await act(async () => finish());
 
       await waitFor(() => expect(screen.getByRole('button', { name: 'Receive' })).toBeEnabled());
@@ -6135,7 +6240,6 @@ describe('PasskeyDesk', () => {
     });
 
     it('shows no failure of a sign-in whose passkey was replaced meanwhile, and returns nowhere for it', async () => {
-      rememberLoginReturn(PAGE);
       let fail: () => void = () => undefined;
       mockConnect.mockImplementationOnce(
         () => new Promise<void>((_, reject) => (fail = () => reject(new Error('down')))),
@@ -6143,7 +6247,7 @@ describe('PasskeyDesk', () => {
       // the passkey open afterwards stays in its own sign-in
       mockConnect.mockImplementationOnce(() => new Promise<void>(() => undefined));
       open();
-      await renderDesk({ loginReturn: true });
+      await renderDesk({ returnTo: PAGE });
       await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
 
       act(() => {
@@ -6156,15 +6260,13 @@ describe('PasskeyDesk', () => {
         screen.queryByText('Something went wrong. Your bitcoin is safe. Please try again.'),
       ).not.toBeInTheDocument();
       expect(mockNavigate).not.toHaveBeenCalled();
-      expect(pendingLoginReturn()).toBe(PAGE);
     });
 
     it('does not return when another passkey replaced the one that signed in', async () => {
-      rememberLoginReturn(PAGE);
       let finish: () => void = () => undefined;
       mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
       open();
-      await renderDesk({ loginReturn: true });
+      await renderDesk({ returnTo: PAGE });
       await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
 
       act(() => {

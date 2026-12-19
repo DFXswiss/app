@@ -51,6 +51,24 @@ const inSeconds = (seconds: number) => Math.floor(Date.now() / 1000) + seconds;
 const pendingToken = () => jwt({ role: 'Account', hardwareKeyUser: STAFF_ACCOUNT, exp: inSeconds(600) });
 const provenAdminToken = (seconds: number) => jwt({ role: 'Admin', hardwareKey: 1, exp: inSeconds(seconds) });
 
+// The RealUnit staff capabilities the API returns on every UserV2 answer (DFXswiss/backend #7029,
+// src/shared/auth/realunit-staff-capabilities.ts), for the role of the session that asks. The DFX internal staff roles
+// Admin and Compliance satisfy the RealUnit entry role, and the staff sessions of these cases are active and hold the
+// staff KYC clearance, so the API grants them all four; a pending (Account) or customer (User) session gets none.
+function realUnitCapabilities(authorization: string | undefined): Record<string, unknown> {
+  const payload = authorization?.replace(/^Bearer /, '').split('.')[1];
+  const role = payload
+    ? (JSON.parse(Buffer.from(payload, 'base64url').toString()) as { role?: string }).role
+    : undefined;
+  const granted = role === 'Admin' || role === 'Compliance';
+  return {
+    realUnitStaffDashboard: { available: granted },
+    realUnitQuotes: { available: granted },
+    canConfirmRealUnitPayment: granted,
+    canGrantRealUnitManualPrize: granted,
+  };
+}
+
 async function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
@@ -237,6 +255,7 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         addresses: [],
         kyc: { level: 50, status: 'Completed' },
         language: { id: 1, name: 'German', symbol: 'DE' },
+        capabilities: realUnitCapabilities(route.request().headers()['authorization']),
       });
     }
     return fulfillJson(route, { statusCode: 404, message: 'Not part of this synthetic test' }, 404);

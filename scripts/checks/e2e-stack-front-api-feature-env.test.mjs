@@ -1,0 +1,214 @@
+// The full-stack harness starts front-api with the FEATURE_ENV its image knows (e2e-stack/scripts/front-api-feature-env.sh):
+// `test` when the image ships config/features/test.json, `loc` for a front-api from before that set existed. Release
+// #2236 (run 50311770200) failed its stack start because front-api `staging` refused `test` at boot.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const root = new URL('../../', import.meta.url);
+const read = (file) => fs.readFileSync(new URL(file, root), 'utf8');
+const SCRIPT = new URL('e2e-stack/scripts/front-api-feature-env.sh', root).pathname;
+
+// A stand-in `docker` that records its arguments and plays the probe's answer: it runs the probe's shell command in a
+// fake image root holding the given config/features files, so the script's real `ls` and end marker run.
+const FAKE_DOCKER = [
+  '#!/bin/bash',
+  'printf "%s\\n" "$@" > "$FAKE_DIR/args"',
+  'if [ -n "${FAKE_DOCKER_FAIL:-}" ]; then echo "Unable to find image" >&2; exit 125; fi',
+  'cd "$FAKE_DIR/image" && sh -c "${@: -1}"',
+  '',
+].join('\n');
+
+// files: the names under config/features of the fake image, or null for an image without that directory. docker: the
+// text of the stand-in docker. Returns the exit status, both outputs and the arguments docker got ('' when not called).
+function probe(args, { files = null, docker = FAKE_DOCKER, env = {} } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'front-api-feature-env-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'bin'));
+    fs.mkdirSync(path.join(dir, 'image'));
+    fs.writeFileSync(path.join(dir, 'bin', 'docker'), docker, { mode: 0o755 });
+    if (files !== null) {
+      fs.mkdirSync(path.join(dir, 'image', 'config', 'features'), { recursive: true });
+      for (const file of files) fs.writeFileSync(path.join(dir, 'image', 'config', 'features', file), '{}\n');
+    }
+    let status = 0;
+    let stdout = '';
+    let stderr = '';
+    try {
+      stdout = execFileSync('bash', [SCRIPT, ...args], {
+        env: { PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`, HOME: dir, FAKE_DIR: dir, ...env },
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (error) {
+      ({ status, stdout, stderr } = error);
+    }
+    const argsFile = path.join(dir, 'args');
+    const dockerArgs = fs.existsSync(argsFile) ? fs.readFileSync(argsFile, 'utf8') : '';
+    return { status, stdout, stderr, dockerArgs };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('selects test for a front-api that ships its test switch set (its develop)', () => {
+  const result = probe(['dfx-front-api:e2e'], { files: ['dev.json', 'loc.json', 'prd.json', 'stg.json', 'test.json'] });
+
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, 'test\n');
+});
+
+test('selects loc for a front-api from before the test switch set (its staging and main in release #2236)', () => {
+  const result = probe(['dfx-front-api:e2e'], { files: ['dev.json', 'loc.json', 'prd.json', 'stg.json'] });
+
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, 'loc\n');
+});
+
+test('probes the named image itself, in a throwaway container', () => {
+  const result = probe(['dfx-front-api:custom'], { files: ['loc.json', 'test.json'] });
+
+  const args = result.dockerArgs.split('\n');
+  assert.deepEqual(args.slice(0, 6), ['run', '--rm', '--entrypoint', 'sh', 'dfx-front-api:custom', '-c']);
+});
+
+for (const [name, files] of [
+  ['no config/features directory', null],
+  ['neither test.json nor loc.json', ['dev.json', 'prd.json', 'stg.json']],
+]) {
+  test(`stops for an image with ${name} and never names a deployment environment`, () => {
+    const result = probe(['dfx-front-api:e2e'], { files });
+
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /ships neither config\/features\/test\.json nor config\/features\/loc\.json/);
+  });
+}
+
+test('stops when Docker cannot run the image', () => {
+  const result = probe(['dfx-front-api:missing'], { env: { FAKE_DOCKER_FAIL: '1' } });
+
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /front-api image 'dfx-front-api:missing' could not be probed/);
+  assert.match(result.stderr, /Unable to find image/);
+});
+
+test('stops when the probe answers without its end marker', () => {
+  const result = probe(['dfx-front-api:e2e'], { docker: '#!/bin/bash\necho test.json\n' });
+
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /answered the probe of config\/features unexpectedly/);
+});
+
+test('refuses a call without an image and runs no container', () => {
+  const result = probe([]);
+
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /usage: front-api-feature-env\.sh <front-api image>/);
+  assert.equal(result.dockerArgs, '');
+});
+
+test('every front-api service starts with the selected FEATURE_ENV, not a fixed value', () => {
+  const compose = read('e2e-stack/compose.yml');
+  const featureEnvs = (compose.match(/^\s+FEATURE_ENV: .*$/gm) ?? []).map((line) => line.trim());
+
+  // front-api and front-api-stg set it; front-api-dev takes front-api-stg's environment through its YAML anchor.
+  assert.deepEqual(featureEnvs, [
+    'FEATURE_ENV: ${E2E_FRONT_API_FEATURE_ENV:-test}',
+    'FEATURE_ENV: ${E2E_FRONT_API_FEATURE_ENV:-test}',
+  ]);
+  assert.match(compose, /\n {2}front-api-stg:\n(?:.*\n){0,4} {4}environment: &front-api-hosted-env\n/);
+  assert.match(compose, /\n {2}front-api-dev:\n(?:.*\n){0,4} {4}environment:\n {6}<<: \*front-api-hosted-env\n/);
+});
+
+// The other start-up configuration of the harness that follows a switch of a service it runs (in this file because the
+// workflow runs it as the check of the harness's start configuration): wallet-api switched Spark and the Lightning
+// address on in DEV (DFXswiss/wallet-api#216), and run 50381241895 stopped in every shard at wallet-sync-dev with
+// `SPARK_BREEZ_API_KEY is required`. Deployed DEV, STG and PRD run Spark on mainnet; this isolated harness runs the sync
+// service of its DEV pair on wallet-api's Spark simulator, which exists for isolated automated tests only.
+function serviceBlock(compose, name) {
+  const start = compose.indexOf(`\n  ${name}:\n`);
+  assert.ok(start > -1, `compose.yml has the service ${name}`);
+  const rest = compose.slice(start + 1);
+  const end = rest.slice(1).search(/\n {2}\S/);
+  return end === -1 ? rest : rest.slice(0, end + 1);
+}
+
+const PRIVATE_IPV4 =
+  /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})$/;
+
+test('wallet-sync-dev runs the test-only simulator entrypoint with its own storage and no Breez key', () => {
+  const compose = read('e2e-stack/compose.yml');
+  const block = serviceBlock(compose, 'wallet-sync-dev');
+
+  assert.match(block, /\n {6}ENVIRONMENT: dev\n/);
+  assert.match(block, /\n {4}command: \["sync-hermetic"\]\n/, 'the test-only entrypoint, never the deployed `sync`');
+  // The backend is the entrypoint's, not a variable: no service of the harness chooses one.
+  assert.doesNotMatch(compose, /^\s*(-\s*)?SPARK_BACKEND\s*[:=]/m, 'compose.yml sets no SPARK_BACKEND');
+  const storage = block.match(/\n {6}SPARK_STORAGE: (\S+)\n/)?.[1];
+  assert.ok(storage, 'wallet-sync-dev sets SPARK_STORAGE');
+  assert.doesNotMatch(storage, /^postgres/, 'the ledger is not the database of wallet-api or of the sync service');
+  // No Breez key anywhere in the harness: the harness is isolated and holds no secret, and a key would reach mainnet Spark.
+  const breezKey = /^\s*(-\s*)?SPARK_BREEZ_API_KEY\s*[:=]/m;
+  assert.equal(breezKey.test(compose), false, 'compose.yml sets no SPARK_BREEZ_API_KEY');
+  for (const file of fs.readdirSync(new URL('e2e-stack/env/', root))) {
+    assert.equal(breezKey.test(read(`e2e-stack/env/${file}`)), false, `env/${file} sets no SPARK_BREEZ_API_KEY`);
+  }
+});
+
+test('the Lightning address domain of wallet-sync-dev resolves only in its container, to a private address', () => {
+  const block = serviceBlock(read('e2e-stack/compose.yml'), 'wallet-sync-dev');
+  const domain = block.match(/\n {6}SPARK_LIGHTNING_ADDRESS_DOMAIN: (\S+)\n/)?.[1];
+  const address = block.match(/\n {6}SPARK_LNURL_SERVER_ADDRESS: (\S+)\n/)?.[1];
+
+  assert.ok(domain && address, 'wallet-sync-dev sets the domain and the LNURL server address');
+  assert.match(domain, /\.invalid$/, 'a reserved name that never resolves outside the container');
+  assert.match(address, PRIVATE_IPV4);
+  assert.ok(
+    block.includes(`\n    extra_hosts:\n      - "${domain}:${address}"\n`),
+    'the host entry maps the domain there',
+  );
+});
+
+test('only wallet-sync-dev configures Spark: the STG and loc sync services run with Spark off', () => {
+  const compose = read('e2e-stack/compose.yml');
+
+  for (const name of ['wallet-sync', 'wallet-sync-stg']) {
+    assert.doesNotMatch(serviceBlock(compose, name), /SPARK_/, `${name} sets no Spark variable`);
+  }
+  // Only wallet-sync-dev starts the simulator entrypoint; every other sync service keeps the deployed command.
+  assert.deepEqual(compose.match(/^\s+command: \["sync-hermetic"\]$/gm)?.length, 1);
+});
+
+test('the wallet-api image of the harness is built with the test-only target e2e, locally and in CI', () => {
+  const up = read('e2e-stack/scripts/up.sh');
+  const builds = up.match(/^\s*docker build .*"dfx-wallet-api:\$\{E2E_PROJECT\}".*$/gm) ?? [];
+  assert.equal(builds.length, 1, 'up.sh builds the wallet-api image once');
+  assert.match(builds[0], /\s--target e2e\s/);
+
+  const workflow = read('.github/workflows/full-stack-e2e.yml');
+  assert.match(workflow, /\n {10}- image: wallet-api\n(?: {12}.*\n)*? {12}target: e2e\n/);
+  assert.match(workflow, /\n {10}target: \$\{\{ matrix\.target \|\| '' \}\}\n/);
+});
+
+test('up.sh chooses the set from the front-api image once it is known and records it for every compose call', () => {
+  const up = read('e2e-stack/scripts/up.sh');
+  const imageKnown = up.lastIndexOf('export E2E_FRONT_API_IMAGE=');
+  const selected = up.indexOf('scripts/front-api-feature-env.sh" "$E2E_FRONT_API_IMAGE"');
+  const exported = up.indexOf('export E2E_FRONT_API_FEATURE_ENV\n');
+  const recorded = up.indexOf(
+    `printf 'E2E_FRONT_API_FEATURE_ENV=%s\\n' "$E2E_FRONT_API_FEATURE_ENV" >> "$generated_env"`,
+  );
+  const started = up.indexOf('compose up -d --no-recreate front-api proxy');
+
+  assert.ok(imageKnown > -1, 'up.sh exports the front-api image');
+  assert.ok(selected > imageKnown, 'the set is chosen after the image is known');
+  assert.ok(exported > selected, 'the chosen set is exported');
+  assert.ok(recorded > exported, 'the chosen set is written to .env.generated');
+  assert.ok(started > recorded, 'front-api starts after that');
+});

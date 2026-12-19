@@ -1,7 +1,6 @@
 import { useAuthContext, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { realunitDashboardRoles, realunitQuotesRoles } from '../config/realunit-dashboard-roles';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { useSessionUser } from '../contexts/session-user.context';
 import { useWalletContext } from '../contexts/wallet.context';
@@ -21,14 +20,6 @@ export function useUserGuard(redirectPath = '/', isActive = true) {
 
 export function useAdminGuard(redirectPath = '/', isActive = true) {
   useStaffAreaGuard('canOpenAdminArea', redirectPath, isActive);
-}
-
-export function useRealunitGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard(realunitDashboardRoles(), redirectPath, isActive);
-}
-
-export function useRealunitQuotesGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard(realunitQuotesRoles(), redirectPath, isActive);
 }
 
 export function useComplianceGuard(redirectPath = '/', isActive = true) {
@@ -105,21 +96,6 @@ export function usePartnerOnboardingFeeGuard(deniedPath = '/', isActive = true) 
     if (target && target === loginReturnPath(pathname)) setRedirectPath(undefined);
     if (!onboardingFeeCapabilities(user).canManagePartnerOnboardingFee) navigate(deniedPath, { replace: true });
   }, [user, isLoggedIn, isInitialized, navigate, isActive]);
-}
-
-// No default arguments here: every caller above is a public guard that already applies its own
-// defaults and passes both values on, so defaults on this one would be unreachable branches.
-function useUserRoleGuard(requiresUserRoles: readonly string[], redirectPath: string, isActive: boolean) {
-  const { isLoggedIn } = useSessionContext();
-  const { isInitialized } = useWalletContext();
-  const { navigate } = useNavigation();
-  const { session } = useAuthContext();
-
-  useEffect(() => {
-    if (isActive && isInitialized && (!isLoggedIn || (session && !requiresUserRoles.includes(session.role)))) {
-      navigate(redirectPath, { setRedirect: true });
-    }
-  }, [session, isLoggedIn, isInitialized, navigate, isActive]);
 }
 
 // A pending staff session has no address before its hardware-key proof, and /connect cannot give it one (it would only

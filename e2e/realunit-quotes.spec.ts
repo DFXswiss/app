@@ -1,4 +1,5 @@
 import { test, expect, Page, Route } from './visual/fixtures';
+import { RealunitStaffRole, realunitStaffCapabilities } from './visual/realunit-staff';
 
 /**
  * E2E Visual Regression Tests: RealUnit quote list + detail variants
@@ -83,7 +84,7 @@ async function json(route: Route, body: unknown): Promise<void> {
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-function jwt(role: 'Admin' | 'Support'): string {
+function jwt(role: RealunitStaffRole): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     account: 1,
@@ -94,8 +95,11 @@ function jwt(role: 'Admin' | 'Support'): string {
   })}.synthetic`;
 }
 
-/** Quotes mocks plus staff GETs so a synthetic JWT does not 401-clear the session. */
-async function installQuotesRoutesWithStaffMocks(page: Page): Promise<void> {
+/**
+ * Quotes mocks plus staff GETs so a synthetic JWT does not 401-clear the session. GET /v2/user carries the RealUnit
+ * staff capabilities of the session's role, which the route gate of /realunit and the payment confirmation read.
+ */
+async function installQuotesRoutesWithStaffMocks(page: Page, role: RealunitStaffRole = 'Admin'): Promise<void> {
   await page.route('**/v1/**', async (route: Route) => {
     const request = route.request();
     const url = request.url();
@@ -133,6 +137,7 @@ async function installQuotesRoutesWithStaffMocks(page: Page): Promise<void> {
         addresses: [],
         kyc: { level: 50, status: 'Completed' },
         language: { id: 1, name: 'English', symbol: 'EN' },
+        capabilities: realunitStaffCapabilities(role),
       });
     }
 
@@ -211,7 +216,7 @@ test.describe('RealUnit Quotes - Visual Regression Tests', () => {
   });
 
   test('active WaitingForPayment Buy as Support shows Deactivate and not Confirm Payment', async ({ page }) => {
-    await installQuotesRoutesWithStaffMocks(page);
+    await installQuotesRoutesWithStaffMocks(page, 'Support');
     await page.goto(`/realunit/quotes/${ACTIVE_BUY.id}?session=${encodeURIComponent(jwt('Support'))}&lang=en`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(1000);

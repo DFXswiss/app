@@ -66,6 +66,7 @@ import useDebounce from '../hooks/debounce.hook';
 import { useAddressGuard } from '../hooks/guard.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
+import { isWalletChoiceRequiredError, WALLET_CHOICE_REQUIRED } from '../hooks/wallets/injected-provider';
 import {
   dropKeptSellPayment,
   getOpenPasskey,
@@ -903,6 +904,12 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     } catch (error: any) {
       // User rejected in wallet - silently return, user stays on form
       if (error.code === 4001) return;
+      // Several browser wallets could belong to this session after a reload: no wallet was asked, and neither Retry nor
+      // the manual transfer settles it, only signing in again with the chosen wallet does.
+      if (isWalletChoiceRequiredError(error)) {
+        setWalletError(translate('general/errors', WALLET_CHOICE_REQUIRED));
+        return;
+      }
       // A signed passkey payment that failed on submit is kept for the same payment again when wallet-api allows it
       // (see resubmitKept); a final refusal sent nothing and ends here with wallet-api's sentence.
       if (submitFailureCode(error)) {

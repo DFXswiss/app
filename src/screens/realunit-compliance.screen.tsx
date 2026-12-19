@@ -6,7 +6,6 @@ import { CustomerExportPanel } from 'src/components/realunit/customer-export-pan
 import { FeatureFlags } from 'src/config/feature-flags';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { RealUnitCustomerListDto, RealUnitNameCheckBatchDto } from 'src/dto/realunit-compliance.dto';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useRealunitCompliance } from 'src/hooks/realunit-compliance.hook';
@@ -30,8 +29,6 @@ declare global {
 }
 
 export default function RealunitComplianceScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { translate } = useSettingsContext();
   const { searchCustomers, screenCustomer, startNameCheckBatch, getNameCheckBatch } = useRealunitCompliance();
   const { navigate } = useNavigation();
