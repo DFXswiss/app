@@ -49,21 +49,24 @@ type StaffArea =
 // (staff-action-capability.util.ts): the API decides, the app holds no role list for it. Logged out sends the visitor
 // to `redirectPath` with the sign-in target kept, as before. Until the user of the current session is loaded (also
 // after a switch of the session, see SessionUserProvider) the guard waits and decides nothing; a user without the
-// capability, also one of an older API that does not send it, is sent to `redirectPath` (fail closed).
+// capability, also one of an older API that does not send it, and a session whose user could not be loaded, is sent to
+// `redirectPath` (fail closed).
 function useStaffAreaGuard(area: StaffArea, redirectPath: string, isActive: boolean) {
   const { isLoggedIn } = useSessionContext();
   const { isInitialized } = useWalletContext();
-  const { user } = useSessionUser();
+  const { session } = useAuthContext();
+  const { user, isSettled } = useSessionUser();
   const { navigate } = useNavigation();
 
   useEffect(() => {
     if (!isActive || !isInitialized) return;
-    if (!isLoggedIn) {
+    if (!isLoggedIn || !session) {
       navigate(redirectPath, { setRedirect: true });
       return;
     }
-    if (user && !staffSessionCapabilities(user)[area]) navigate(redirectPath, { setRedirect: true });
-  }, [user, isLoggedIn, isInitialized, navigate, isActive]);
+    // A failed or empty answer settles without a user and denies like a missing capability (fail closed).
+    if (isSettled && !staffSessionCapabilities(user)[area]) navigate(redirectPath, { setRedirect: true });
+  }, [user, isSettled, session, isLoggedIn, isInitialized, navigate, isActive]);
 }
 
 // The partner onboarding-fee screen is open to whoever the API grants the capability: the API
@@ -77,7 +80,7 @@ function useStaffAreaGuard(area: StaffArea, redirectPath: string, isActive: bool
 export function usePartnerOnboardingFeeGuard(deniedPath = '/', isActive = true) {
   const { isLoggedIn } = useSessionContext();
   const { isInitialized } = useWalletContext();
-  const { user } = useSessionUser();
+  const { user, isSettled } = useSessionUser();
   const { redirectPath, setRedirectPath } = useAppHandlingContext();
   const { pathname, search } = useLocation();
   const { navigate } = useNavigation();
@@ -91,11 +94,16 @@ export function usePartnerOnboardingFeeGuard(deniedPath = '/', isActive = true) 
       );
       return;
     }
-    if (!user) return;
+    if (!isSettled) return;
+    // A failed or empty answer settles without a user: no capability, so the page is left (fail closed).
+    if (!user) {
+      navigate(deniedPath, { replace: true });
+      return;
+    }
     const target = loginReturnPath(redirectPath);
     if (target && target === loginReturnPath(pathname)) setRedirectPath(undefined);
     if (!onboardingFeeCapabilities(user).canManagePartnerOnboardingFee) navigate(deniedPath, { replace: true });
-  }, [user, isLoggedIn, isInitialized, navigate, isActive]);
+  }, [user, isSettled, isLoggedIn, isInitialized, navigate, isActive]);
 }
 
 // A pending staff session has no address before its hardware-key proof, and /connect cannot give it one (it would only
