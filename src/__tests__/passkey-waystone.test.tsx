@@ -50,35 +50,44 @@ jest.mock('../components/home/wallet/passkey-copy', () => {
   };
 });
 // The recipient field of the wallet has its own tests; here it hands on what the test types, after the section's check.
+// What the Send sheet hands the shared recipient field, whose own controls (camera, Paste, Enter) its own suite tests.
+type RecipientProps = { contained?: boolean; texts: unknown; check: (value: string) => unknown };
+const mockRecipientProps: { current?: RecipientProps } = {};
 jest.mock('../components/home/wallet/passkey-transfer', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-transfer'),
   PasskeyRecipientCapture: ({
     onSelect,
     check,
     texts,
+    contained,
   }: {
     onSelect: (value: string) => void;
     check: (value: string) => string | undefined;
     texts: { manualLabel: string; hint: string };
-  }) => (
-    <div data-testid="recipient">
-      <p>{texts.hint}</p>
-      <input
-        aria-label={texts.manualLabel}
-        onKeyDown={(event) => {
-          if (event.key !== 'Enter') return;
-          const value = (event.target as HTMLInputElement).value;
-          const reason = check(value);
-          if (reason) (event.target as HTMLInputElement).setAttribute('data-refused', reason);
-          else onSelect(value);
-        }}
-      />
-    </div>
-  ),
+    contained?: boolean;
+  }) => {
+    mockRecipientProps.current = { contained, texts, check };
+    return (
+      <div data-testid="recipient">
+        <p>{texts.hint}</p>
+        <input
+          aria-label={texts.manualLabel}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return;
+            const value = (event.target as HTMLInputElement).value;
+            const reason = check(value);
+            if (reason) (event.target as HTMLInputElement).setAttribute('data-refused', reason);
+            else onSelect(value);
+          }}
+        />
+      </div>
+    );
+  },
 }));
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { setWaystoneReady } from '../components/home/wallet/passkey-waystone-entry';
+import { SEND_RECIPIENT_TEXTS } from '../components/home/wallet/passkey-transfer';
 import PasskeyWaystone, {
   PasskeyWaystoneChoice,
   GRANT_STATUS_TEXT,
@@ -234,6 +243,7 @@ beforeAll(() => {
 beforeEach(() => {
   jest.useRealTimers();
   mockRealCopy.on = false;
+  mockRecipientProps.current = undefined;
   act(() => setWaystoneReady(undefined));
   visibility = 'visible';
   mockAllowed.mockReturnValue(true);
@@ -698,6 +708,29 @@ describe('Send', () => {
     fireEvent.change(within(sheet).getByLabelText('Amount in sats (at least 1000)'), { target: { value } });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Continue' }));
   }
+
+  it('opens on the shared recipient field with the Waystone texts and check, nothing else yet', async () => {
+    await renderSection();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const sheet = screen.getByRole('dialog', { name: 'Send on Waystone' });
+    expect(within(sheet).getByTestId('waystone-send')).toHaveAttribute('data-stage', 'recipient');
+    expect(within(sheet).getByTestId('recipient')).toBeInTheDocument();
+    expect(within(sheet).queryByLabelText('Amount in sats (at least 1000)')).not.toBeInTheDocument();
+    const props = mockRecipientProps.current;
+    // Inside the sheet, with the Waystone wording over the shared one (its camera, Paste and Enter labels stay).
+    expect(props?.contained).toBe(true);
+    expect(props?.texts).toBe(WAYSTONE_RECIPIENT_TEXTS);
+    expect(WAYSTONE_RECIPIENT_TEXTS).toEqual({
+      ...SEND_RECIPIENT_TEXTS,
+      hint: 'Point the camera at a Waystone QR code',
+      manualTitle: 'Enter address',
+      manualLabel: 'Waystone address',
+    });
+    // Its check takes a Waystone address only, whatever control delivered it.
+    expect(props?.check(DEST)).toBeUndefined();
+    expect(props?.check('bc1qnotwaystone')).toBe(WAYSTONE_ERROR_TEXT['waystone-live-destination-invalid']);
+    expect(wallet.send).not.toHaveBeenCalled();
+  });
 
   it('refuses another address at the recipient field', async () => {
     await renderSection();
@@ -1452,6 +1485,23 @@ describe('received transfers', () => {
     expect(screen.getByTestId('waystone-balance')).toHaveTextContent('0 sats');
   });
 
+  it('shows a received transfer that is not confirmed yet', async () => {
+    wallet.account.mockResolvedValue(
+      ok(
+        account({
+          incoming: [{ txid: TX_A, vout: 0, amountSats: 4_000, height: 0, confirmations: 0, kind: 'received' }],
+        }),
+      ),
+    );
+    await renderSection();
+    const [row] = screen.getAllByTestId('waystone-incoming-row');
+    expect(row).toHaveAttribute('data-kind', 'received');
+    expect(row).toHaveTextContent('Received');
+    expect(row).toHaveTextContent('4000 sats');
+    expect(row).toHaveTextContent('Not confirmed yet');
+    expect(row).not.toHaveTextContent('Confirmed in block');
+  });
+
   it('says nothing was received for an account without incoming outputs', async () => {
     await renderSection();
     expect(screen.getByText('Nothing received yet.')).toBeInTheDocument();
@@ -1631,6 +1681,19 @@ describe('Waystone next to Bitcoin on the Receive and Send pages', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
     await flush();
     expect(screen.getByRole('dialog', { name: 'Send on Waystone' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Waystone address')).toBeInTheDocument();
+  });
+
+  it('says in the sheet when the Waystone network cannot be reached, and Try again opens it', async () => {
+    readyFor(SESSION.token);
+    wallet.account.mockResolvedValueOnce(refused('waystone-node-unavailable'));
+    renderChoice('send');
+    await chooseWaystone();
+    const dialog = screen.getByRole('dialog', { name: 'Send on Waystone' });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-node-unavailable']);
+    expect(within(dialog).queryByLabelText('Waystone address')).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    await flush();
     expect(screen.getByLabelText('Waystone address')).toBeInTheDocument();
   });
 
