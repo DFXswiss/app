@@ -288,7 +288,7 @@ function SupportTicketChat({ uid, sentTo, account }: { uid: string; sentTo?: str
           maxLength={SUPPORT_MESSAGE_MAX_LENGTH}
           aria-label={t('Message')}
           placeholder={t('Write a message')}
-          className="mx-1 block max-h-[132px] min-h-12 min-w-0 flex-1 resize-none rounded-[12px] border border-dfxGray-500 bg-white px-[14px] py-[11px] text-base leading-[1.5] text-dfxBlue-800 [field-sizing:content] placeholder:text-dfxGray-800 placeholder:opacity-100 focus:outline focus:outline-2 focus:outline-offset-0 focus:outline-dfxBlue-800"
+          className="mx-1 block max-h-[132px] min-h-12 min-w-0 flex-1 resize-none rounded-[12px] border border-dfxGray-500 bg-white px-[14px] py-[11px] text-base leading-[1.5] text-dfxBlue-800 [field-sizing:content] placeholder:text-dfxGray-800 placeholder:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-dfxBlue-800"
           value={text}
           onChange={(event) => setText(event.target.value)}
         />

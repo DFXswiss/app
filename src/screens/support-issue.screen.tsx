@@ -256,6 +256,12 @@ export default function SupportIssueScreen(): JSX.Element {
   }, [selectedTransaction?.uid]);
 
   useEffect(() => {
+    if (selectTransaction && selectedReason === SupportIssueReason.TRANSACTION_MISSING) {
+      setSelectTransaction(false);
+    }
+  }, [selectedReason, selectTransaction]);
+
+  useEffect(() => {
     if (txParam) return;
     setSelectedTxState(undefined);
     setValue('transaction', undefined);

@@ -210,16 +210,28 @@ jest.mock('src/components/payment/add-bank-account', () => ({
   ),
 }));
 jest.mock('src/screens/transaction.screen', () => ({
-  TransactionList: ({ onSelectTransaction }: any) => (
-    <div>
-      <button type="button" onClick={() => onSelectTransaction('tx-open', 'WaitingForPayment')}>
-        Open order
-      </button>
-      <button type="button" onClick={() => onSelectTransaction('tx-done', 'Completed')}>
-        Done order
-      </button>
-    </div>
-  ),
+  TransactionList: function TransactionList({ onSelectTransaction }: any) {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { useNavigate } = require('react-router-dom');
+    const navigate = useNavigate();
+    return (
+      <div>
+        <button type="button" onClick={() => onSelectTransaction('tx-open', 'WaitingForPayment')}>
+          Open order
+        </button>
+        <button type="button" onClick={() => onSelectTransaction('tx-done', 'Completed')}>
+          Done order
+        </button>
+        {/* As the real list: it opens the form of a missing transaction on the same route. */}
+        <button
+          type="button"
+          onClick={() => navigate('/support/issue?issue-type=TransactionIssue&reason=TransactionMissing')}
+        >
+          My transaction is missing
+        </button>
+      </div>
+    );
+  },
 }));
 jest.mock('src/components/support-issue/limit-request-fields', () => {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -391,6 +403,21 @@ describe('SupportIssueScreen', () => {
     fillMessage('Where is it?');
     await next();
     expect(sentRequest()).toMatchObject({ transaction: { uid: 'tx-done' } });
+  });
+
+  it('leaves the transaction list for the form of a missing transaction', async () => {
+    await renderScreen();
+    pick('Issue type', 'Transaction issue');
+    pick('Reason', 'Funds not received');
+    pick('transaction', 'Select transaction');
+    const list = 'Select the transaction for which you would like to create an issue.';
+    expect(screen.getByText(list)).toBeInTheDocument();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'My transaction is missing' })));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(screen.queryByText(list)).not.toBeInTheDocument();
+    const reason = screen.getByRole('combobox', { name: 'Reason' }) as HTMLSelectElement;
+    expect(reason.selectedOptions[0].textContent).toMatch(/missing/i);
+    expect(screen.queryByRole('button', { name: 'My transaction is missing' })).not.toBeInTheDocument();
   });
 
   it('asks for a document with a notification of changes and names where contact data change', async () => {
