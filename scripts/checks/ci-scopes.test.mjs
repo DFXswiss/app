@@ -181,4 +181,6 @@ test('type-check: errors only in test files pass, any other error or a failure w
   assert.equal(typeCheck(`${inTests}\nsrc/app.tsx(9,9): error TS2322: Type 'string' is not assignable.\n`, 2), 1);
   assert.equal(typeCheck("src/testing/helper.ts(1,1): error TS2322: Type 'x' is not assignable.\n", 2), 1);
   assert.equal(typeCheck('error TS5058: The specified path does not exist.\n', 1), 1);
+  // An error without a file among the test-file errors still fails (tsc exits 2 for the test files anyway).
+  assert.equal(typeCheck(`${inTests}\nerror TS2688: Cannot find type definition file for 'node'.\n`, 2), 1);
 });

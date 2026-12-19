@@ -11,6 +11,13 @@ log=$(mktemp)
 npx tsc --noEmit -p tsconfig.json > "$log" 2>&1
 rc=$?
 errors=$(grep -E '^[^ (][^(]*\([0-9]+,[0-9]+\): error TS[0-9]+' "$log" || true)
+# An error that names no file (a missing type definition, a broken tsconfig) is never a test file's: it fails.
+other=$(grep -E 'error TS[0-9]+' "$log" | grep -Ev '^[^ (][^(]*\([0-9]+,[0-9]+\): error TS[0-9]+' || true)
+if [ -n "$other" ]; then
+  echo '::error::tsc reported an error that names no file:'
+  cat "$log"
+  exit 1
+fi
 relevant=$(grep -Ev '^([^(]*/__tests__/|[^(]*\.(test|spec)\.[A-Za-z]+\(|src/setup(Tests|Proxy)\.)' <<< "$errors" | sed '/^$/d' || true)
 if [ -n "$relevant" ]; then
   echo '::error::The type check failed:'

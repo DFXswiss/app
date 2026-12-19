@@ -34,11 +34,9 @@
 # here; they start only by hand (workflow_dispatch).
 #
 # In Build and test, a dispatch with the input base (the Hub's gate passes the base of
-# the pull request) and a release pull request into staging run only Jest
-# `--findRelatedTests` on changed files under `src/**` and `functions/**`. The
-# whole Jest suite (Unit tests 4m31s in run 48532946977, Jest 2m33s of it, and
-# 4m29s in run 48525661446) runs for pushes, PRs into main, a dispatch without
-# base, an empty change list, test/build infrastructure changes, unsafe path
+# the pull request) runs only Jest `--findRelatedTests` on changed files under `src/**` and
+# `functions/**`. The whole Jest suite (up to 222 s) runs for the full run (a dispatch without
+# base), an empty change list, test/build infrastructure changes, unsafe path
 # characters, any deleted (or renamed-as-deleted) source file under `src/` or
 # `functions/`, and any changed path that no rule maps (fail closed, A38 test and
 # review protocol, stage 1). Only changes to paths no Jest test reads (Markdown
@@ -506,10 +504,10 @@ jobs:
         if: steps.mode.outputs.full != 'true' && steps.mode.outputs.evidence == 'false'
         run: bash scripts/checks/type-check.sh
 
-      # One step for all three scope modes: the step always runs so the check cannot be
-      # defeated by a skip. Full suite for push/main/dispatch/empty/infra/unsafe/deleted/
-      # unmapped; related tests for develop PRs with changed src/ or functions/ files;
-      # none when the PR changes only paths that no Jest test reads.
+      # One step for every mode: the step always runs so the check cannot be defeated by a
+      # skip. Full suite for the full run and for empty/infra/unsafe/deleted/unmapped changes;
+      # related tests for develop PRs with changed src/ or functions/ files; none when the PR
+      # changes only paths that no Jest test reads, and on a push of main with evidence.
       - name: Run tests
         env:
           MODE: ${{ steps.mode.outputs.full == 'true' && 'full' || steps.mode.outputs.evidence != 'false' && 'none' || steps.scope.outputs.mode }}

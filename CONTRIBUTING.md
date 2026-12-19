@@ -198,10 +198,11 @@ be identical; a difference is a bug).
 - Enforced by the test "keeps the feature switches of Staging and Production identical" in
   `src/__tests__/feature-flags.test.ts`. It compares the whole key set and every value of the two files, names no
   switch (a new switch is compared without a change of the test) and fails with every differing switch and both values.
-  It runs in the job `Unit tests` of the light checks (`.github/workflows/pr.yml`): it is listed in
+  It runs in the job `Build and test` of the light checks (`.github/workflows/pr.yml`): it is listed in
   `scripts/checks/jest-fs-tests.txt`, so every reduced run of that job runs it, and every full run runs it with the
-  whole suite, also the push runs of PR CI on `develop`, `staging` and `main`. The whole suite runs as well in the job
-  `Lint and test` of the Develop and Staging deploy workflows (`dev.yml`, `stg.yml`) and in the deploy by hand (see
+  whole suite: the full run `PR CI full`, which the release gate requires on the head of every release into `main`. The
+  deploy workflows of Develop and Staging run no Jest ([Default CI budget](#default-ci-budget)); the whole suite runs
+  in the deploy by hand (see
   [When the PRD workflow cannot run](#when-the-prd-workflow-cannot-run)); `prd.yml` is disabled (see [Production
   rollout](#production-rollout)).
 
@@ -1197,10 +1198,10 @@ them without a runner of this repository.
 
 The runs that are no pull-request runs go on:
 
-- on a push to `develop`, `staging` or `main`: PR CI for that commit (Build and test within 9 minutes, Lint and
-  Markdown format about 2 minutes), the deploy of `develop` or `staging` (`dev.yml`, `stg.yml`: verify and the two
-  builds side by side with 6-minute limits, then a deploy with a 3-minute limit) and, for `develop` and `staging`,
-  `auto-release-pr.yaml` (under 30 seconds); `prd.yml`, the deploy of `main`, and `handbook-deploy.yaml`, the
+- on a push to `develop` or `staging`: the deploy of that branch (`dev.yml`, `stg.yml`: one job `Lint and build`
+  with a 9-minute limit, then a deploy with a 3-minute limit) and `auto-release-pr.yaml` (under 30 seconds); on a push
+  to `main`: PR CI for that commit, which tests and builds nothing again and passes only with the evidence of a full run
+  ([Default CI budget](#default-ci-budget)); `prd.yml`, the deploy of `main`, and `handbook-deploy.yaml`, the
   handbook deploy of `develop`, are disabled on GitHub and start on no push (see [Production rollout](#production-rollout));
 - the sweep of the release gate every 15 minutes (`4,19,34,49 * * * *`; seconds, it judges only the open release pull
   request `staging` -> `main`);
@@ -1231,17 +1232,16 @@ Review 1 comment for that head (and `ci` on a draft) or a light run a person sta
   ordinary pull request: every such job must carry exactly the release pull request condition (the light gate, or the
   release condition alone for `Release source branch`), exactly the conditions of the release gate's jobs, exactly
   the condition of a canceller, or `if: false`;
-- a light workflow has another trigger than `pull_request` with `branches: [staging, main]` and `types: [opened,
-synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and `workflow_dispatch` with the inputs
-  `pr`, `head` and `base`, or a light job lacks exactly the light gate, has `continue-on-error`, or does not start with
+- a light workflow has another trigger than `push` of exactly `main` and `workflow_dispatch` with the inputs `pr`,
+  `head` and `base` (no `pull_request`: see [Default CI budget](#default-ci-budget)), or a light job lacks exactly the light gate, has `continue-on-error`, or does not start with
   exactly the step that fails a dispatch whose branch moved and a `pull_request` run that is no release pull request
   when compared case-sensitively (exactly the keys `name`, `if`, `env` and `run`: no
   `continue-on-error`, `shell`, `timeout-minutes` or `working-directory` that could let it pass; its whole `run` text is
   pinned exactly, so an early `exit 0` on `GITHUB_ACTIONS` or `RUNNER_OS`, a conditional `exit 1` or a case-insensitive
   comparison fails; its behaviour is proven by running it with bash for `Develop`, `Staging`, a fork and the exact
   release pull requests, and the same for the first step of `Release source branch`), or a light
-  job runs on anything but exactly `ubuntu-latest`, or a light part job has `needs`, or the summary job needs anything
-  but exactly `test`, `build-app`, `build-widget` and `release-gate`, or when the light
+  job runs on anything but exactly `ubuntu-latest`, or a light job of a workflow without a summary job (PR CI has none: its two jobs `lint` and `build`
+  are both required checks) has `needs`, or when the light
   workflow or a light job has `defaults` (a `shell: 'true {0}'` there would neutralise that step), or the workflow `env`
   is not exactly `NODE_VERSION: '24.x'`, or a light job has an `env` of its own (an inherited `BASH_ENV`, `ENV`,
   `SHELLOPTS`, `BASHOPTS`, `BASH_FUNC_*` or `PATH` would change what bash runs), or has a later step
@@ -1256,7 +1256,7 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   `success()` (`success() && …`, also `success() && (…)`). Everything else is refused, for example `always() == 1`,
   `failure() == '1'`, `success() == 0`, `!success()`, `success() || true`, `always() && github.ref == '…'` and
   `cancelled()`. A cleanup step that needs a status function would be allowed only as an exactly pinned exception, and
-  there is none. The summary job `Build and test` carries exactly `!cancelled() && (light gate)` as its job condition;
+  there is none. PR CI has no summary job: `Build and test` is a job of its own with exactly the light gate;
 - an automatically started job starts a workflow (`gh workflow run`, the dispatch API or `gh run rerun`);
 - a stable control workflow differs from its pinned content: every canceller, `Release source branch` and the release
   gate are pinned as whole files by the SHA-256 of their normalised text (LF line ends, no
@@ -2457,8 +2457,8 @@ This repository follows the A38 test and review protocol of the core repositorie
 Review 1, and heavy suites only by hand. This is this repository's row of it.
 
 - **Stage 1, feature pull request into `develop`.** After the Review 1 comment of the head the light checks of PR CI
-  run (`Lint and Markdown format`, and `Build and test` with `Unit tests`, `Build app`, `Build widget` and
-  `Release gate tests`). `Unit tests` runs every Jest test the change touches, selected fail-closed by the step "Determine test scope" of `pr.yml`: Jest
+  run (`Lint and Markdown format`, and `Build and test`: the type check and Jest; the builds and the release gate tests
+  run in the full run, see [Default CI budget](#default-ci-budget)). `Build and test` runs every Jest test the change touches, selected fail-closed by the step "Determine test scope" of `pr.yml`: Jest
   `--findRelatedTests` on the changed files under `src/` and `functions/`, together with every test of
   `scripts/checks/jest-fs-tests.txt` (the tests that read files through fs, for example source files below `src/`,
   which Jest's module graph does not see; a missing, empty or unsafe list fails the job, and a change of the list runs
@@ -2574,10 +2574,9 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
   required check of `main` is the status `release gate`, never a job (no job of any workflow is named like one of the
   gate's statuses): a pull request into `main` that is no release pull request never gets the status and stays
   unmergeable. `scripts/checks/release-gate.test.mjs` runs its scripts against a stub
-  of the GitHub API and proves each condition with a mutation. The light checks of stage 3 are the required checks
-  `Lint and Markdown format` and `Build and test` of `main` beside it; `Build and test` alone would not do, since it is
-  skipped, and so counts as passed, on a pull request into `main` that is no release pull request, while the missing
-  status keeps such a pull request out. Until an admin of the repository sets the settings below, the person who
+  of the GitHub API and proves each condition with a mutation. The light checks of stage 3 are the full PR CI run on the head (`PR CI full`), which the
+  gate requires as an item; PR CI runs on no pull request, so only the status `release gate` keeps a pull request into
+  `main` that is no release pull request out. Until an admin of the repository sets the settings below, the person who
   merges checks all of it on the head.
 
 - **Forged statuses.** Any account that can push a branch to this repository can add a workflow on that branch (with a
@@ -2671,35 +2670,27 @@ comments exist, until the Hub releases them itself. When the job runs for a pull
 Hub passes the input `base`), Jest runs `--findRelatedTests` on changed files under `src/`
 and `functions/`. A PR with no such files and no full-run trigger records
 `mode=none` and skips the suite without failing. The whole Jest suite runs for
-pushes, PRs into `main`, a `workflow_dispatch` without `base`, unsafe path
+the full run (a `workflow_dispatch` without `base`, `PR CI full`), unsafe path
 characters, test/build infrastructure, and deleting or renaming files under
-`src/` or `functions/`; no label changes the scope. Lint, Markdown formatting
-(`format:md:check`), `build:dev` and `widget:dev` always run in full when the
-job runs. A standard PR into `develop` must finish CI in under 10 minutes
+`src/` or `functions/`; no label changes the scope. A push of `main` runs no Jest
+and no build: it passes only with the evidence of a full run. Lint and Markdown formatting
+(`format:md:check`) always run in full when the job runs; `build:dev` and `widget:dev` run in the full run, and the
+light checks run the type check (`scripts/checks/type-check.sh`) instead. A standard PR into `develop` must finish CI in under 10 minutes
 wall-clock. In fact every run that a pull request or a pull-request comment
 starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
 9 or less, and jobs that run one after another share those 9 minutes (the
 release gate: `resolve` 2 and `evaluate` 7; `scripts/checks/ci-start-rule.test.mjs`
 sums `timeout-minutes` along every chain of `needs` of a workflow a pull
-request or a comment starts). Build
-and test is four jobs that run side by side, each on its own runner: Unit
-tests, Build app and Build widget (7 each) and Release gate tests (8). The required check
-`Build and test` is the summary job after them (1); it passes only when all
-four succeeded, so a failed, cancelled or skipped part fails it. Its condition is
-`!cancelled()` together with the light gate of the CI start rule: it runs after a
-failed part (and fails), but when the run itself is cancelled, for example by a
-newer commit, it ends cancelled instead of leaving a red check (`always()` did
-that, run 48552670124); `scripts/checks/ci-start-rule.test.mjs` requires exactly
-this condition. The heavy
-suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploy workflows are
-built the same way: lint and test, the app build and the widget build run side
-by side (6 each), then the deploy job publishes both builds (3 for DEV, STG and
-PRD; on STG and PRD it also runs the smoke test, which waits at most 75
-seconds). The jobs of a DEV, STG or PRD run therefore take at most 9 minutes
-together; from the measured times such a run takes 3.5 to 7.5. `prd.yml` is disabled on GitHub and starts on no
-push (see [Production rollout](#production-rollout)). The limits are guards, not targets: in the PR CI
-runs 48532946977 and 48525661446 (whole Jest suite) Unit tests, the slowest part, took 4m31s (`npm ci` 1m34s, Jest
-2m33s) and 4m29s, Build app 3m4s and 3m9s, and Build widget 2m18s and 2m12s. Waiting counts too: the limits bound the jobs at 9 minutes and leave
+request or a comment starts). PR CI
+is two jobs, `Lint and Markdown format` and `Build and test` (9 each), each with one install; both are required
+checks, so there is no summary job. The heavy
+suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploy workflows of
+DEV and STG lint and build in one job `Lint and build` (9), then the deploy job publishes both builds (3; on STG it
+also runs the smoke test, which waits at most 75 seconds). `prd.yml` keeps lint and test, the app build and the widget
+build side by side (6 each), then its deploy (3). `prd.yml` is disabled on GitHub and starts on no
+push (see [Production rollout](#production-rollout)). The limits are guards, not targets: measured on GitHub-hosted runners (job pages of 25 PR CI and 10
+DEV CI/CD runs of 2026-12-18/19), `npm ci` took up to 87 s, the whole Jest suite up to 222 s, `build:dev` up to 129 s
+and `widget:dev` up to 115 s. Waiting counts too: the limits bound the jobs at 9 minutes and leave
 the tenth for the jobs to get their runners. A run never queues behind another run unless it
 must: light runs (per head branch, and per release pull request) and all deploys
 (DEV, STG, PRD and the handbook) cancel the older run of the same branch or pull
