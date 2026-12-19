@@ -129,7 +129,8 @@ test('every front-api service starts with the selected FEATURE_ENV, not a fixed 
 // The other start-up configuration of the harness that follows a switch of a service it runs (in this file because the
 // workflow runs it as the check of the harness's start configuration): wallet-api switched Spark and the Lightning
 // address on in DEV (DFXswiss/wallet-api#216), and run 50381241895 stopped in every shard at wallet-sync-dev with
-// `SPARK_BREEZ_API_KEY is required`. Deployed DEV, STG and PRD run Spark on mainnet; this isolated harness runs the sync
+// `SPARK_BREEZ_API_KEY is required`. Deployed DEV, STG and PRD run Spark on mainnet with the Breez SDK wherever their
+// environment switches Spark on (today DEV only); this isolated harness runs the sync
 // service of its DEV pair on wallet-api's Spark simulator, which exists for isolated automated tests only.
 function serviceBlock(compose, name) {
   const start = compose.indexOf(`\n  ${name}:\n`);

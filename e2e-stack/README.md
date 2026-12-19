@@ -207,7 +207,8 @@ command `sync-hermetic`, which a released image does not have (it passes the com
 or the override given for wallet-api; the images are built once per run with the GitHub Actions cache.
 
 **What is switched off, and why that is not a gap of the harness.** wallet-api's `loc` environment, like
-every deployed one, offers Bitcoin only: Spark, Lightning and EVM answer 403 `WalletFamilyDisabled`, and
+STG and PRD, offers Bitcoin only (DEV switches Spark and the Lightning address on, see **Spark in DEV** below): Spark,
+Lightning and EVM answer 403 `WalletFamilyDisabled`, and
 the LNURL and ENS lookups answer 403 `LookupDisabled` because wallet-api does not resolve them yet (step
 7b of its sync migration plan). There is no LNURL server to mock until wallet-api's sync service contacts
 one. The sync service's fee estimates come from regtest, which has none, so wallet-api answers its fallback
