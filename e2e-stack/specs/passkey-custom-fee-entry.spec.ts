@@ -141,9 +141,9 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       nextBlockFee ? 1000 : Math.round(Math.min(1000, Math.max(10, 5 * feeRates.fast)) * 10) / 10,
     );
     expect(max, 'the digits of １５ and 1 5 lie inside the bounds').toBeGreaterThanOrEqual(15);
-    // The texts below are made of the digits of a two-digit rate inside the bounds (15), so read as their digits they
-    // would name a rate wallet-api prepares.
-    const inside = String(Math.floor(Math.min(max, 15)));
+    // The texts below are made of the digits of 15, a rate inside the bounds, so read as their digits they would name a
+    // rate wallet-api prepares.
+    const inside = '15';
     const [first, second] = inside;
     const fullWidth = [...inside].map((digit) => String.fromCharCode(0xff10 + Number(digit))).join('');
 
