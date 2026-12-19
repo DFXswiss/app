@@ -316,12 +316,16 @@ function HomeScreenContent(): JSX.Element {
 
   function start() {
     // The page of LOGIN_RETURN_PATHS that sent the visitor to sign in opens directly, in place of the sign-in in the
-    // history and without the start page in between; its target is consumed here.
-    const loginReturn = loginReturnPath(redirectPath);
-    if (loginReturn) {
+    // history and without the start page in between, while the target is fresh (passkeyLoginReturn: at most 30
+    // minutes); its target is consumed here. A stale target is dropped, and the sign-in continues as a plain one.
+    const waiting = loginReturnPath(redirectPath);
+    const target = waiting === undefined ? redirectPath : undefined;
+    if (waiting !== undefined) {
       setRedirectPath(undefined);
-      navigate(loginReturn, { replace: true });
-      return;
+      if (waiting === passkeyLoginReturn()) {
+        navigate(waiting, { replace: true });
+        return;
+      }
     }
 
     switch (specialMode) {
@@ -332,7 +336,7 @@ function HomeScreenContent(): JSX.Element {
         navigate('/');
 
       default:
-        const path = loginTarget(redirectPath, pathname) ?? (session?.address ? '/account' : undefined);
+        const path = loginTarget(target, pathname) ?? (session?.address ? '/account' : undefined);
         path && navigate(path);
         break;
     }
