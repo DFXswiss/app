@@ -1724,6 +1724,42 @@ describe('the account reads within wallet-api budget', () => {
     expect(wallet.send).toHaveBeenCalledTimes(1);
   });
 
+  it("does not stop the new session's wallet for a stopping refusal of a payment the session left", async () => {
+    await renderSection();
+    const first = wallet;
+    let finish!: (value: WaystoneResult<never>) => void;
+    first.send.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const sheet = screen.getByRole('dialog', { name: 'Send on Waystone' });
+    const field = within(sheet).getByLabelText('Waystone address');
+    (field as HTMLInputElement).value = DEST;
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.change(within(sheet).getByLabelText('Amount in sats (at least 1000)'), { target: { value: '2000' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Continue' }));
+    await flush();
+    // Another session opens and becomes ready while the payment of the first one is still under way.
+    const later = makeWallet();
+    mockOpen.mockImplementation((options: { confirm: WaystoneConfirm }) => {
+      confirm = options.confirm;
+      return { kind: 'open', wallet: later };
+    });
+    reopenWith({ ...SESSION, token: 'token-2' });
+    await flush();
+    expect(first.dispose).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+    // The left payment ends with a refusal that would stop Waystone: the new session's wallet goes on.
+    await act(async () => finish(refused('waystone-shared-locked')));
+    await flush();
+    expect(later.dispose).not.toHaveBeenCalled();
+    expect(first.dispose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('waystone-stopped')).not.toBeInTheDocument();
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+  });
+
   it('reads the account once after a payment, and the poll starts no second read while it runs', async () => {
     jest.useFakeTimers();
     await renderSection();
