@@ -1694,9 +1694,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   wallet-api's database, the same address in Receive, and the same address and single grant after a reload.
   What is replaced: there is no Waystone node, submission queue or grant reserve, and no sync service runs in the shared
   mode. The case writes the one row of `waystone_node_state` as `ok`, checked now, as the visitor's starting condition
-  (a network that is up), again right before each step that registers because wallet-api admits a registration only
-  while that row is younger than 60 s, and puts the earlier row back afterwards; in production the sync service writes
-  it from the node. The refusal is wallet-api's database refusing the insert, a `CHECK (false) NOT VALID` constraint on
+  (a network that is up), again every 15 s while the case runs because wallet-api admits a registration only while that
+  row is younger than 60 s, and puts the earlier row back afterwards; in production the sync service writes it from the
+  node every few seconds. The refusal is wallet-api's database refusing the insert, a `CHECK (false) NOT VALID` constraint on
   `waystone_live_address` that the case adds and drops, so wallet-api answers 500. The address and the grant row are
   wallet-api's own writes. A green run does not prove any node, sync, mining, submission or payout of the grant (it
   stays `pending`; the opt-in acceptance `waystone-dev.acceptance.ts` pays and confirms it on the deployed DEV),

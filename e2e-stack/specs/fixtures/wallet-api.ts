@@ -322,17 +322,20 @@ const WAYSTONE_NETWORK_HEIGHT = 200;
 
 type WaystoneNodeStateRow = { status: string; height: number | null; reason: string | null; checked_at: Date };
 
+/** How often withWaystoneNetworkUp writes the row again: well within wallet-api's 60 s (NODE_STATE_MAX_AGE_SECONDS). */
+const WAYSTONE_NETWORK_REFRESH_MS = 15_000;
+
 /**
  * Runs `run` with the starting condition of a Waystone network that is up: the one row of `waystone_node_state` in
  * wallet-api's database in DEV says `ok`, checked now. In production the sync service writes that row from the node it
- * reads; the harness has no Waystone node and runs no sync service in the shared mode, so nothing else writes it here.
- * wallet-api admits a registration only while the row is younger than 60 s (NODE_STATE_MAX_AGE_SECONDS of wallet-api
- * src/waystone/live/live.service.ts), so `run` gets `networkUp`, which writes it again with the time of now; a case calls
- * it right before each visitor action that registers. It is the visitor's starting condition, never an outcome: the
- * address, the grant and everything else the registration writes come from wallet-api. The row as it was before (or its
- * absence) is put back in a `finally`.
+ * reads, every few seconds; the harness has no Waystone node and runs no sync service in the shared mode, so nothing else
+ * writes it here. wallet-api admits a registration only while the row is younger than 60 s (NODE_STATE_MAX_AGE_SECONDS
+ * of wallet-api src/waystone/live/live.service.ts), so the row is written before `run` and again every
+ * WAYSTONE_NETWORK_REFRESH_MS while it runs, whatever the visitor's steps take. It is the visitor's starting condition,
+ * never an outcome: the address, the grant and everything else the registration writes come from wallet-api. The timer
+ * ends and the row as it was before (or its absence) is put back in a `finally`.
  */
-export async function withWaystoneNetworkUp<T>(run: (networkUp: () => Promise<void>) => Promise<T>): Promise<T> {
+export async function withWaystoneNetworkUp<T>(run: () => Promise<T>): Promise<T> {
   const [before] = await walletDb<WaystoneNodeStateRow>(
     `SELECT "status", "height", "reason", "checked_at" FROM "waystone_node_state" WHERE "id" = 1`,
     [],
@@ -348,9 +351,32 @@ export async function withWaystoneNetworkUp<T>(run: (networkUp: () => Promise<vo
     );
   };
   await networkUp();
+  // One write at a time: the next is set only after the last one ended.
+  let ended = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let writing: Promise<void> = Promise.resolve();
+  // A write that failed fails the case once `run` ended (the row may have gone stale), never as an unhandled rejection.
+  let failed: unknown;
+  const schedule = () => {
+    timer = setTimeout(() => {
+      writing = networkUp()
+        .catch((error: unknown) => {
+          failed ??= error;
+        })
+        .finally(() => {
+          if (!ended) schedule();
+        });
+    }, WAYSTONE_NETWORK_REFRESH_MS);
+  };
+  schedule();
   try {
-    return await run(networkUp);
+    const result = await run();
+    if (failed !== undefined) throw failed;
+    return result;
   } finally {
+    ended = true;
+    clearTimeout(timer);
+    await writing;
     if (before) {
       await walletDb(
         `UPDATE "waystone_node_state" SET "status" = $1, "height" = $2, "reason" = $3, "checked_at" = $4 WHERE "id" = 1`,

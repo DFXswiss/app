@@ -14,9 +14,10 @@
  * What the case writes, and why it is no outcome (CONTRIBUTING.md, "Real tests": a row in the database may be the
  * visitor's starting state, never the outcome):
  * - The starting condition of a Waystone network that is up: the one row of `waystone_node_state`, `ok` and checked now
- *   (withWaystoneNetworkUp of fixtures/wallet-api.ts), written again right before each step that registers, because
- *   wallet-api admits a registration only while it is younger than 60 s. In production the sync service writes it from
- *   the node; the harness has no Waystone node and no sync service in the shared mode. The row as it was is put back.
+ *   (withWaystoneNetworkUp of fixtures/wallet-api.ts), written before the visitor acts and again every 15 s while the
+ *   case runs, because wallet-api admits a registration only while it is younger than 60 s. In production the sync
+ *   service writes it from the node; the harness has no Waystone node and no sync service in the shared mode. The row as
+ *   it was is put back.
  * - A failure of wallet-api's database for a while: a `CHECK (false) NOT VALID` constraint on `waystone_live_address`
  *   (whileWaystoneAddressRefused), as the diagnostic case of passkey-wallet.spec.ts does, dropped again in a `finally`.
  * The address, the grant row and every answer come from wallet-api; the screen from the app.
@@ -82,7 +83,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
     const section = page.getByTestId('waystone');
 
     await whileWalletApiDevWaystone(() =>
-      withWaystoneNetworkUp(async (networkUp) => {
+      withWaystoneNetworkUp(async () => {
         let accountId = '';
 
         await whileWaystoneAddressRefused(async () => {
@@ -102,15 +103,12 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
 
           // While wallet-api still refuses, the section repeats the registration by itself (nobody presses Try again)
           // and keeps the refusal with Try again in place.
-          await networkUp();
           const before = registrations().length;
           await expect.poll(() => registrations().length, { timeout: 45_000 }).toBeGreaterThan(before);
           await expect(section.getByRole('alert')).toHaveText(REQUEST_FAILED);
           await expect(section.getByTestId('waystone-retry')).toBeVisible();
           expect(await waystoneAddresses(accountId)).toEqual([]);
           expect(await waystoneGrants(accountId)).toEqual([]);
-          // Right before the constraint goes: the network is up for the repeat that follows.
-          await networkUp();
         });
 
         // wallet-api stores again: the next repeat registers, still without Try again.
@@ -137,7 +135,6 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
 
         // A reload opens the same wallet: it registers the same stable address again, and wallet-api still holds one
         // address and one grant.
-        await networkUp();
         const beforeReload = registrations().length;
         await page.reload();
         const login = page.getByText('Log in with your passkey');

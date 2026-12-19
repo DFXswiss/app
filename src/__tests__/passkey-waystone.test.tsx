@@ -1997,17 +1997,31 @@ describe('the account reads within wallet-api budget', () => {
 
   it('repeats a refused first start every interval while it keeps failing, keeping the refusal and Try again', async () => {
     jest.useFakeTimers();
-    wallet.address.mockResolvedValue(refused('waystone-request-failed'));
+    wallet.address.mockResolvedValueOnce(refused('waystone-request-failed'));
     await renderSection();
     const alert = screen.getByRole('alert');
     const retry = screen.getByTestId('waystone-retry');
     for (let round = 2; round <= 4; round += 1) {
+      // The repeat's read has answered and its registration is still under way: the refusal and Try again stay the
+      // same elements (the read does not clear them).
+      let finish!: (value: WaystoneResult<WaystoneAddress>) => void;
+      wallet.address.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
       await advance(WAYSTONE_POLL_MS);
       expect(wallet.address).toHaveBeenCalledTimes(round);
       expect(screen.getByRole('alert')).toBe(alert);
       expect(screen.getByTestId('waystone-retry')).toBe(retry);
+      // Refused again: still in place, with the new refusal.
+      await act(async () => finish(refused('waystone-live-no-address')));
+      await flush();
+      expect(screen.getByRole('alert')).toBe(alert);
+      expect(alert).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-live-no-address']);
     }
-    // One start at a time: Try again while none runs starts one, and the next interval counts from its end.
+    // Try again starts at once and runs nothing else.
+    wallet.address.mockResolvedValueOnce(refused('waystone-request-failed'));
     fireEvent.click(retry);
     await flush();
     expect(wallet.address).toHaveBeenCalledTimes(5);
