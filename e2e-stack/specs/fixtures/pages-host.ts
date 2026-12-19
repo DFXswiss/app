@@ -4,7 +4,7 @@
  * live one a test switches. Switching is a deploy: from the next request on, the same origin answers with the files of
  * the other build, and the files only the earlier build had are gone (functions/[[path]].js answers them 404).
  *
- *   a         the commit under test
+ *   a         the commit under test, built with the switch set of the run (fixtures/feature-switches.ts)
  *   b         the next deploy: a with one change in the buy chunk (it marks the document, see BUY_CHUNK_MARK) and its
  *             own build ID, which the menu shows
  *   b-broken  b without /icons/icon-512.png, a file of the app shell: the new worker cannot keep its shell
@@ -15,7 +15,7 @@
  */
 import { spawn } from 'child_process';
 import { connect } from 'net';
-import type { BrowserContext, Page, Worker } from '@playwright/test';
+import { expect, type BrowserContext, type Page, type Worker } from '@playwright/test';
 
 export const PAGES_PORT = 3004;
 export const PAGES_ORIGIN = `http://localhost:${PAGES_PORT}`;
@@ -151,6 +151,17 @@ export async function workerState(page: Page): Promise<WorkerState> {
 /** Every registration of the origin, by scope. */
 export async function registrations(page: Page): Promise<string[]> {
   return page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map((r) => r.scope));
+}
+
+/**
+ * The position off of the switch pwaAppShell on a started page of the live build (the switch set of the run holds it
+ * off): after a while the page registers no worker, no worker controls it, and the origin keeps no cache of the app.
+ */
+export async function expectNoWorker(page: Page): Promise<void> {
+  await page.waitForTimeout(3000);
+  expect(await registrations(page)).toEqual([]);
+  expect(await workerState(page)).toEqual({ controlled: false, active: null, waiting: null, installing: null });
+  expect(Object.keys(await keptPaths(page)).filter((name) => name.startsWith('dfx-app-'))).toEqual([]);
 }
 
 /** The main script the page runs (the script tag of its document). */

@@ -48,6 +48,8 @@ import {
   trackRow,
 } from './fixtures/factories';
 import { deterministicHardwareKey, serveFakeHelper, tokenClaims } from './fixtures/hardware-key';
+import { followSwitch } from './fixtures/feature-switches';
+import { recordRequests } from './fixtures/switch-off';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -784,6 +786,30 @@ test.describe('Compliance area (overview)', () => {
     return { userDataId: customer.userDataId, organizationId };
   }
 
+  /**
+   * The switch complianceOrganizationEdit in the set of the run (fixtures/feature-switches.ts). While it is off the
+   * Organization Data section of the open dossier stays read only: no "Edit organization data", the form cannot open,
+   * and no request goes to the operator mutation, so the organization row is unchanged. Returns whether the case goes
+   * on with the function.
+   */
+  async function organizationEditOn(
+    page: Page,
+    customer: { userDataId: number; organizationId: number },
+    mutations: string[],
+  ): Promise<boolean> {
+    if (followSwitch('complianceOrganizationEdit')) return true;
+    await expect(page.getByText('Organization Data', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('E2E Org AG', { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('button', { name: 'Edit organization data', exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('organization-edit-form')).toHaveCount(0);
+    expect(mutations.filter((request) => request.startsWith('PUT '))).toEqual([]);
+    await waitForRow(`SELECT id FROM organization WHERE id = $1 AND name = 'E2E Org AG' AND zip = '3000'`, [
+      customer.organizationId,
+    ]);
+    return false;
+  }
+
   test('/compliance/user/:id lets Admin edit the organization data and logs the change', async ({ page }) => {
     const { jwt, userId } = await loginAs('Admin');
     await ensureStaffKycComplete(userId);
@@ -796,7 +822,9 @@ test.describe('Compliance area (overview)', () => {
       'country DE in the stack database',
     );
 
+    const mutations = recordRequests(page, [`/v1/userData/${customer.userDataId}/operatorMutation`]);
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    if (!(await organizationEditOn(page, customer, mutations))) return;
 
     await expect(page.getByText('Organization Data', { exact: true })).toBeVisible({ timeout: 20000 });
     await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
@@ -871,7 +899,9 @@ test.describe('Compliance area (overview)', () => {
 
     const customer = await createOrganizationCustomer('cmp-organization-edit-invalid');
 
+    const mutations = recordRequests(page, [`/v1/userData/${customer.userDataId}/operatorMutation`]);
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    if (!(await organizationEditOn(page, customer, mutations))) return;
 
     await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
     const form = page.getByTestId('organization-edit-form');
@@ -890,7 +920,9 @@ test.describe('Compliance area (overview)', () => {
     const customer = await createOrganizationCustomer('cmp-organization-edit-compliance');
     const reason = `e2e compliance organization edit ${Date.now()}`;
 
+    const mutations = recordRequests(page, [`/v1/userData/${customer.userDataId}/operatorMutation`]);
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    if (!(await organizationEditOn(page, customer, mutations))) return;
 
     await expect(page.getByText('E2E Org AG', { exact: true })).toBeVisible({ timeout: 20000 });
     await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();

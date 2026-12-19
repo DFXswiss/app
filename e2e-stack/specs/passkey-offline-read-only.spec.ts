@@ -1,6 +1,6 @@
 /**
  * The offline view of the passkey wallet sends nothing (switch `walletOfflineView`, its value in `src/config/features/`;
- * scenario ID PW-OF-006 of the passkey wallet catalogue, #1964): the real frontend (switches of test.json), wallet-api
+ * scenario ID PW-OF-006 of the passkey wallet catalogue, #1964): the real frontend (the switch set of the run), wallet-api
  * with its own Postgres and sync service behind front-api, the Bitcoin regtest chain, and a Chromium virtual
  * authenticator with the PRF extension (fixtures/passkey-wallet.ts).
  *
@@ -12,8 +12,9 @@
  *   data fails, the offline view shows, and Receive, Send and Settings open nothing and send no POST (no receive
  *   address is asked for, no payment prepared); once wallet-api answers again, Try again opens the wallet.
  *
- * Both cases follow the switch `walletOfflineView` of the switch set the harness builds with (fixtures/switch-positions.ts):
- * while it is off they prove that no offline view shows and nothing is kept.
+ * Both cases follow the switch `walletOfflineView` in the switch set of the run (followSwitch of
+ * fixtures/feature-switches.ts): while it is off they prove that no offline view shows and nothing is kept; they never
+ * skip.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -34,7 +35,8 @@ import {
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
 import { mineBlocks, payTo } from './fixtures/regtest';
-import { expectNoOfflineView, followAppSwitch } from './fixtures/switch-positions';
+import { followSwitch } from './fixtures/feature-switches';
+import { expectNoOfflineView } from './fixtures/switch-positions';
 import { keptDisplayCopy } from './fixtures/wallet-device';
 import { setPriceMockMode, setWalletApiReachable } from './fixtures/wallet-api';
 
@@ -97,7 +99,7 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     await reloadUntilShown(page, history.getByRole('button').filter({ hasText: 'Received Bitcoin' }));
 
     // Switch walletOfflineView off: no offline view, nothing kept.
-    if (!followAppSwitch('walletOfflineView')) {
+    if (!followSwitch('walletOfflineView')) {
       await expectNoOfflineView(page, () => keptDisplayCopy(page));
       return;
     }
@@ -147,7 +149,7 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     const notice = page.getByTestId('passkey-offline');
 
     // Switch walletOfflineView off: the failed load shows no offline view, and no display copy is kept.
-    if (!followAppSwitch('walletOfflineView')) {
+    if (!followSwitch('walletOfflineView')) {
       await page.waitForTimeout(2_000);
       await expect(notice).toHaveCount(0);
       await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);

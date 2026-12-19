@@ -12,7 +12,7 @@
 
 import type { Page, Request } from '@playwright/test';
 import { ethers } from 'ethers';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/feature-switches';
 import { emitWalletEvent, injectWallet, type WalletAnswer } from './fixtures/injected-wallet';
 import {
   apiDelete,
@@ -35,7 +35,10 @@ import {
   waitForRow,
 } from './fixtures';
 
-const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
+/** The switch rootLoginRedirect in the switch set of the run, followed and recorded for the running case. */
+function rootLoginRedirect(): boolean {
+  return followSwitch('rootLoginRedirect');
+}
 
 // ---------------------------------------------------------------------------
 // Types & helpers
@@ -1269,7 +1272,7 @@ test.describe('Payment links / routes / invoice', () => {
   test('/pl: missing params follow rootLoginRedirect for a signed-out visitor', async ({ page }) => {
     await page.goto('/pl');
     await page.waitForLoadState('networkidle');
-    if (ROOT_LOGIN_REDIRECT) {
+    if (rootLoginRedirect()) {
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
           message: 'PaymentLinkProvider without lightning/invoice/session should lead to /login',
@@ -1508,7 +1511,7 @@ test.describe('Payment links / routes / invoice', () => {
     // bookmarked or hand-typed /pl/assign URL) and exercises that guard without any backend state.
     await page.goto('/pl/assign');
     await page.waitForLoadState('networkidle');
-    if (ROOT_LOGIN_REDIRECT) {
+    if (rootLoginRedirect()) {
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
           message: '/pl/assign with no payRequest in context should lead to /login',
@@ -1942,7 +1945,7 @@ test.describe('Payment links / routes / invoice', () => {
       await page.goto(path);
       await waitForPublicPath(page, '/invoice');
       await page.getByRole('button', { name: 'Back' }).click();
-      await waitForPublicPath(page, ROOT_LOGIN_REDIRECT ? '/login' : '/');
+      await waitForPublicPath(page, rootLoginRedirect() ? '/login' : '/');
     }
   });
 

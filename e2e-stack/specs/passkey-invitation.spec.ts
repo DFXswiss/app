@@ -9,8 +9,8 @@
  *
  * Every case follows the DFX API's switches `invitation` (its Config.walletInvitationEnabled) and `pendingInvite` (its
  * Config.pendingInviteEnabled) as the running DFX API reports them in its public `GET /v1/auth/invite/config`, the
- * answer the app follows too, recorded on the case as `dfx-api:invitation=on|off` and `dfx-api:pendingInvite=on|off`
- * (dfxApiInviteSwitches). The positions:
+ * answer the app follows too, recorded on the case as `api:invitation=on|off` and `api:pendingInvite=on|off`
+ * (followInviteSwitches of fixtures/feature-switches.ts), and never skips. The positions:
  * - `invitation` off (whatever `pendingInvite` says): the app reads no invite from the link, sends nothing to
  *   `/v1/auth/invite`, keeps nothing of it and the new wallet does not sign in to DFX on its own; the DFX API's invite
  *   route itself refuses the invite, with 400 `INVITE_INVALID` while `pendingInvite` is on and with 404 while that one
@@ -58,8 +58,10 @@ import { expect, test, trackRow, waitForRow } from './fixtures';
 import { loginSignature } from './fixtures/auth';
 import { queryOne, queryRows, withDb } from './fixtures/db';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
+import { followInviteSwitches, followSwitch } from './fixtures/feature-switches';
 import {
   createInvitationWallet,
+  expectInvitationIgnored,
   expectInviteKey,
   expectWalletInvitation,
   storedInvite,
@@ -76,8 +78,9 @@ import {
   registerPasswordWallet,
   registerWallet,
 } from './fixtures/passkey-wallet';
-import { LOC_WALLET_API_URL, passwordWalletOn, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
+import { LOC_WALLET_API_URL, PASSWORD_ENV, passwordWalletOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import { setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
+import { expectUnknownPage } from './fixtures/switch-off';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 const INVITE_KEY_FORMAT = /^[A-Za-z0-9_-]{43}$/;
@@ -94,41 +97,20 @@ const PASSWORD = 'correct horse battery invite';
 type InvitationMode = 'off' | 'device' | 'pending';
 
 /**
- * Follows the DFX API's switches `invitation` and `pendingInvite` (dfxApiInviteSwitches, recorded on the case) and
- * returns the mode. Outside `pending` it first proves what the DFX API's invite routes answer in that position
- * (expectInviteRoutesRefuse), so a case of any position starts from a proof of the DFX API's side.
+ * Follows the DFX API's switches `invitation` and `pendingInvite` (followInviteSwitches of fixtures/feature-switches.ts,
+ * both recorded on the case in every position) and returns the mode. Outside `pending` it first proves what the DFX
+ * API's invite routes answer in that position (expectInviteRoutesRefuse), so a case of any position starts from a proof
+ * of the DFX API's side.
  */
 async function invitationMode(walletName: string): Promise<InvitationMode> {
-  const api = await dfxApiInviteSwitches();
-  const mode: InvitationMode = !api.invitation ? 'off' : api.pendingInvite ? 'pending' : 'device';
+  const api = await followInviteSwitches();
+  const mode: InvitationMode = !api.invitation ? 'off' : api.pending ? 'pending' : 'device';
   if (mode !== 'pending') await expectInviteRoutesRefuse(walletName, api.pendingInvite);
   return mode;
 }
 
 function apiBase(): string {
   return process.env.E2E_API_URL ?? 'http://api:3000';
-}
-
-/**
- * The DFX API's invitation switches as the running DFX API reports them (`GET /v1/auth/invite/config`, public, answered in
- * every position: `invitation` is its Config.walletInvitationEnabled, `pendingInvite` its Config.pendingInviteEnabled;
- * their values are in the DFX API's configuration), recorded on the case (annotation `switch`,
- * `dfx-api:invitation=on|off` and `dfx-api:pendingInvite=on|off`).
- */
-async function dfxApiInviteSwitches(): Promise<{ invitation: boolean; pendingInvite: boolean }> {
-  const response = await fetch(`${apiBase()}/v1/auth/invite/config`);
-  expect(response.status, 'GET /v1/auth/invite/config of the DFX API').toBe(200);
-  const body = (await response.json()) as { invitation?: unknown; pendingInvite?: unknown };
-  if (typeof body.invitation !== 'boolean' || typeof body.pendingInvite !== 'boolean') {
-    throw new Error(
-      `GET /v1/auth/invite/config names no switches invitation and pendingInvite: ${JSON.stringify(body)}`,
-    );
-  }
-  const switches = { invitation: body.invitation, pendingInvite: body.pendingInvite };
-  for (const [name, on] of Object.entries(switches)) {
-    test.info().annotations.push({ type: 'switch', description: `dfx-api:${name}=${on ? 'on' : 'off'}` });
-  }
-  return switches;
 }
 
 /** `POST /v1/auth/invite` of `walletName`, asked by the test itself: the HTTP status and the text of the answer. */
@@ -228,19 +210,22 @@ async function accountOf(address: string): Promise<number> {
 
 /**
  * The DFX API's `invitation` off: the app read no invite from the link, so it sent nothing to `/v1/auth/invite` (also
- * while `pendingInvite` is on), left nothing on the device, and the open wallet did not sign in to DFX.
+ * while `pendingInvite` is on), left nothing on the device (expectInvitationIgnored of fixtures/invitation.ts), and the
+ * open wallet did not sign in to DFX.
  */
 async function expectNoInvitationTaken(
   page: Page,
   signIns: SignIn[],
-  inviteRequests: unknown[],
+  inviteRequests: InviteRequest[],
   walletName: string,
 ): Promise<void> {
   await settleDesk(page);
   expect(signIns).toEqual([]);
-  expect(inviteRequests).toEqual([]);
-  expect(await storedInviteKey(page)).toBeNull();
-  expect(await storedInvite(page)).toBeUndefined();
+  await expectInvitationIgnored(
+    page,
+    { invite: inviteRequests.map(({ method }) => `${method} /v1/auth/invite`), signIns },
+    walletName,
+  );
   expect((await page.evaluate(() => window.localStorage.getItem('dfx.srv.queryParams'))) ?? '').not.toContain(
     walletName,
   );
@@ -252,6 +237,20 @@ async function openNewEntry(page: Page, path: string): Promise<void> {
   await page.goto(`${PASSKEY_PAGE_ORIGIN}${path}${path.includes('?') ? '&' : '?'}lang=en`);
   await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Log in', exact: true })).toHaveCount(0);
+}
+
+/**
+ * Follows the app switch walletNewEntry in the switch set of the run (followSwitch, recorded on the case). While it is
+ * off, /wallet/new is no route: it shows what the app shows for a path it does not know (featureRoute of src/App.tsx),
+ * no welcome step, and the page created no passkey; the case ends there.
+ */
+async function newEntryOn(page: Page, device: { createdCredentialIds(): readonly string[] }): Promise<boolean> {
+  if (followSwitch('walletNewEntry')) return true;
+  await ensurePasskeyPage();
+  await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, '/wallet/new');
+  await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveCount(0);
+  expect(device.createdCredentialIds()).toEqual([]);
+  return false;
 }
 
 /** Create wallet of the welcome step of /wallet/new: the desk opens on /wallet. */
@@ -274,7 +273,7 @@ async function revokedWalletSessions(accountId: string): Promise<number> {
 test.describe('Passkey wallet: the invitation of a link and the wallet sign-in', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true);
-    await setWalletApiReachable(true, 'dev');
+    await setWalletApiReachable(true, PASSWORD_ENV);
   });
 
   test.afterAll(async () => {
@@ -333,14 +332,15 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     await expectWalletInvitation(await accountOf(signIns[0].address), referrer.userDataId);
 
     // A reload neither hands the invite to the DFX API again nor signs in again for it. Whether the reload keeps this PRF
-    // wallet follows the app switch walletReload (the switch set the harness builds with) and the feature
+    // wallet follows the app switch walletReload (the switch set of the run, followSwitch) and the feature
     // sessionReloadSecret of the loc build's wallet-api (its GET /v1/wallet/config), both recorded on the case: while both
     // are on the wallet opens again, otherwise Log in shows and the visitor logs in with the passkey. The reload is one of
     // the same tab (no clock, the real navigation timing), so the switch walletPasskeyOnOpen leaves that alone; its
     // position is recorded too. The open desk then settles (settleDesk), so a sign-in it would start at its first idle
     // moment has been sent before the count.
-    const kept = switchOn('walletReload') && (await walletApiFeatureOn('sessionReloadSecret', LOC_WALLET_API_URL));
-    switchOn('walletPasskeyOnOpen');
+    const reload = followSwitch('walletReload');
+    const kept = (await walletApiFeatureOn('sessionReloadSecret', LOC_WALLET_API_URL)) && reload;
+    followSwitch('walletPasskeyOnOpen');
     const before = inviteRequests.length;
     await page.reload();
     if (kept) {
@@ -355,9 +355,10 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     expect(signIns).toHaveLength(1);
   });
 
-  // /wallet/new (switch walletNewEntry, on in the test switch set): the direct entry for a new wallet. The welcome step
-  // shows at once and nothing signs in or asks the authenticator before Create wallet; the wallet created there signs in
-  // to DFX on its own with the invitation of the link, and the account becomes the referrer's invitation.
+  // /wallet/new (switch walletNewEntry, followed in the switch set of the run; off, the route is unknown, newEntryOn): the
+  // direct entry for a new wallet. The welcome step shows at once and nothing signs in or asks the authenticator before
+  // Create wallet; the wallet created there signs in to DFX on its own with the invitation of the link, and the account
+  // becomes the referrer's invitation.
   test('/wallet/new: the wallet created from the direct entry signs in to DFX with the invitation of its link', async ({
     page,
   }) => {
@@ -368,6 +369,11 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     const inviteRequests = recordInviteRequests(page);
     const signIns = recordSignIns(page);
     const passkeyLogins = countPasskeySignIns(page);
+    if (!(await newEntryOn(page, device))) {
+      expect(signIns).toEqual([]);
+      expect(passkeyLogins()).toBe(0);
+      return;
+    }
 
     await openNewEntry(page, `/wallet/new?invite=${encodeURIComponent(walletName)}`);
     // no passkey of any kind before Create wallet: neither a new one nor a login of an existing one
@@ -399,7 +405,7 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
 
   // /wallet/new while a wallet is open on this device: nothing is replaced until the customer confirms. The confirmed
   // "Sign out and create a new wallet" ends that wallet's wallet-api session and its own DFX session, keeps its passkey
-  // (the wallet is not deleted), and shows the welcome step of the next wallet.
+  // (the wallet is not deleted), and shows the welcome step of the next wallet. Follows walletNewEntry (newEntryOn).
   test('/wallet/new: Sign out and create a new wallet ends the open wallet sessions only after the confirmation', async ({
     page,
   }) => {
@@ -408,6 +414,10 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     const mode = await invitationMode(walletName);
     const device = await installPrfAuthenticator(page);
     const signIns = recordSignIns(page);
+    if (!(await newEntryOn(page, device))) {
+      expect(signIns).toEqual([]);
+      return;
+    }
 
     await openNewEntry(page, `/wallet/new?invite=${encodeURIComponent(walletName)}`);
     await createFromNewEntry(page, 'E2E first wallet');

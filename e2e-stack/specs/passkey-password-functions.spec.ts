@@ -331,11 +331,16 @@ test.describe('Every wallet function with a password account', () => {
     // The switches of the function, followed: the amount in BTC (walletBtcAmount), its values in a currency
     // (walletFiatValues, with wallet-api's fiatValues), the currencies on the unit chip (walletFiatAmount) and a custom fee
     // rate (walletCustomFee, with wallet-api's customFeeRate for its bounds).
+    // Every switch and feature is recorded in every position (no short circuit).
     const btc = switchOn('walletBtcAmount');
-    const fiat = switchOn('walletFiatValues') && (await walletApiFeatureOn('fiatValues'));
+    const appFiat = switchOn('walletFiatValues');
+    const apiFiat = await walletApiFeatureOn('fiatValues');
+    const fiat = appFiat && apiFiat;
+    const fiatAmount = switchOn('walletFiatAmount');
     // Custom follows the app switch walletCustomFee; its hint with the bounds follows wallet-api's customFeeRate.
     const custom = switchOn('walletCustomFee');
-    const customBounds = custom && (await walletApiFeatureOn('customFeeRate'));
+    const apiBounds = await walletApiFeatureOn('customFeeRate');
+    const customBounds = custom && apiBounds;
     const shownAmount = btc ? '0.00015 BTC' : '15000 sats';
     const { portfolio } = await portfolioSwitches();
     const { accountId } = await fundedPasswordWallet(page, 'E2E password send', 200_000);
@@ -357,7 +362,7 @@ test.describe('Every wallet function with a password account', () => {
       await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
       // walletFiatAmount (only with the values): the chip offers CHF, EUR and USD before BTC again.
       const back =
-        fiat && switchOn('walletFiatAmount')
+        fiat && fiatAmount
           ? ['sats, switch to CHF', 'CHF, switch to EUR', 'EUR, switch to USD', 'USD, switch to BTC']
           : ['sats, switch to BTC'];
       for (const name of back) await amount.getByRole('button', { name }).click();

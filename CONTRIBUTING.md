@@ -157,19 +157,28 @@ these scripts. Without that variable only a development run and Jest use `loc.js
 start, also those against a hosted API, and Jest); every other build uses `prd.json`, for example an app that bundles
 the npm package `@dfx.swiss/services-react`.
 
-The end-to-end, visual and full-stack suites never build with the file of an environment. They build with the test
-switch set `src/config/features/test.json`, which is owned by those tests and is no environment that ships: every switch
-is on in it, so these suites test every feature, and a case that needs a feature off switches it off itself (for
-example the handbook overrides of the portfolio and of `realunitCustomerExport` below). The Playwright configurations
+The end-to-end and visual suites never build with the file of an environment. They build with the test switch set
+`src/config/features/test.json`, which is owned by those tests and is no environment that ships: every switch is on in
+it, so these suites test every feature, and a case that needs a feature off switches it off itself (for example the
+handbook overrides of the portfolio and of `realunitCustomerExport` below). The Playwright configurations
 (`playwright.config.ts` for the visual gate and the handbook, `playwright.local.config.ts`,
-`playwright.synpress.config.ts`) start the development server with `REACT_APP_FEATURE_ENV=test`, and the harness images
-(`e2e-stack/images/frontend/Dockerfile`, `e2e-stack/images/frontend-widget/Dockerfile`) build `frontend`,
-`frontend-widget` and the hosted STG and DEV builds (`frontend-stg`, `frontend-dev`, with the API and public URL of
-`scripts/build.sh stg` and `dev`) with it. A full-stack case that depends on a switch reads it from that set
-(`e2e-stack/specs/fixtures/feature-switches.ts`). `scripts/build.sh` and `scripts/build-widget.sh` never select it, so
-no deploy builds it. Their assertions and visual baselines describe the test switch set, so switching a feature in
-`dev.json`, `stg.json`, `prd.json` or `loc.json` changes none of them. A new switch gets its line, `true`, in `test.json`
-in the pull request that adds it, like in every other file.
+`playwright.synpress.config.ts`) start the development server with `REACT_APP_FEATURE_ENV=test`. The full-stack suite
+builds with the switch set its run names (owner order of 2026-12-14 for the go-live of the passkey wallet: the suite
+runs with exactly the switch set of Production, not only with every switch on): `test` (the default), the test switch
+set above, or `prd`, the file of Production `src/config/features/prd.json` of the commit under test (input
+`switch_set` of `.github/workflows/full-stack-e2e.yml`, `E2E_SWITCH_SET` of `e2e-stack/scripts/up.sh`; see
+[Full-stack E2E tests](#full-stack-e2e-tests)). The harness images (`e2e-stack/images/frontend/Dockerfile`,
+`e2e-stack/images/frontend-widget/Dockerfile`) build `frontend`, `frontend-widget` and the hosted STG and DEV builds
+(`frontend-stg`, `frontend-dev`, with the API and public URL of `scripts/build.sh stg` and `dev`) with that set. A
+full-stack case that depends on a switch reads it from the set the build used and follows it
+(`e2e-stack/specs/fixtures/feature-switches.ts`): while the switch is on the case runs its function, while it is off it
+proves the off position that switch defines (see [Full-stack E2E tests](#full-stack-e2e-tests)); it copies no value of
+a switch. `scripts/build.sh` and `scripts/build-widget.sh` never
+select `test.json`, so no deploy builds it. The assertions and visual baselines of the end-to-end and visual suites
+describe the test switch set, and every full-stack case holds the proof for both positions of its switch, so switching a
+feature in `dev.json`, `stg.json`, `prd.json` or `loc.json` changes none of them; a run proves only the position the
+switch set it builds with holds. A new switch gets its line, `true`, in
+`test.json` in the pull request that adds it, like in every other file.
 
 Every file sets every switch to `true` or `false`, and nothing else. The switches are one list,
 `FEATURE_FLAG_NAMES`, and the key set is the type `Record<Feature, boolean>` over it: a missing switch, an unknown
@@ -238,8 +247,9 @@ Owner order of 2026-12-14, binding for every switch of this repository:
 Every unit test that depends on a switch sets it itself, so the Jest suite passes whatever the files in
 `src/config/features/` hold; `src/__tests__/feature-flags.test.ts` checks only their structure, that `stg.json` equals
 `prd.json` (an activation or deactivation is the switch line in each of the two), and how the build picks one. The
-end-to-end, visual and full-stack suites build with the test switch set `test.json`, never with the file of an
-environment (see [Feature configuration](#feature-configuration)), so their cases and visual baselines do not change
+end-to-end and visual suites build with the test switch set `test.json`, never with the file of an environment, and
+the full-stack suite builds with `test.json` or reads `prd.json` of the commit under test and follows each switch in
+both positions (see [Feature configuration](#feature-configuration)), so their cases and visual baselines do not change
 with a switch either.
 
 #### Switch pull requests
@@ -260,9 +270,12 @@ value per environment.
   between switches or files (for example `stg.json` equals `prd.json`, which switch together, one line in each). Where
   a value must be guarded, the review guards it, not a copy in a test. A unit test sets the switch it needs itself and
   never relies on the value `loc.json` gives Jest.
-- End-to-end, visual and full-stack tests build with the test switch set `test.json` (every switch on), never with
-  the file of an environment; a case that needs a feature off switches it off itself. A switch pull request never
-  needs to change one of them or a visual baseline.
+- End-to-end and visual tests build with the test switch set `test.json` (every switch on), never with the file of an
+  environment; a case that needs a feature off switches it off itself. Full-stack tests build with `test.json` or, in a
+  run of the switch set `prd`, with `prd.json` of the commit under test, which they read and follow without copying a
+  value: every case that depends on a switch holds the proof for both of its positions, and a run proves the position
+  its switch set holds. A switch pull request never needs to change
+  one of them or a visual baseline.
 - Documents, READMEs, comments and `.env` examples do not state the position of a switch per environment; they name
   the switch and refer to the file that holds its value (for the feature switches, the files in
   `src/config/features/`). Describing what the switch does, and what each of its
@@ -450,12 +463,14 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `connect-base.test.tsx`, `metamask-calls.hook.test.ts` and `injected-wallet-restore.hook.test.tsx` test both
   positions; `connect-wallet-rejection.test.tsx`, `connect-tron-wallets.test.tsx`, `connect-cli.test.tsx`,
   `connect-trezor.test.tsx` and `connect-invite-switch.test.tsx` pin the position off, and
-  `e2e-stack/specs/wallet-login.spec.ts` runs the position on as `test.json` holds it.
+  `e2e-stack/specs/wallet-login.spec.ts` follows the position of the switch set of the run: it runs the browser wallet
+  screen while the switch is on and proves the earlier screen and path while it is off.
 - `walletLoginMetrics`: when it is on together with `walletLoginResilience`, the browser wallet screen sends one
   privacy-safe record per login attempt to `POST /v1/telemetry/wallet-login` (`src/util/wallet-login/wallet-login-metrics.ts`;
   answered by DFXswiss/front-api while its own switch of the same name is on, and ignored in every other answer). When
   it is off, or `walletLoginResilience` is off, no such request is sent. `src/__tests__/connect-injected.test.tsx` tests
-  both positions; `e2e-stack/specs/wallet-login-metrics.spec.ts` runs the position on.
+  both positions; `e2e-stack/specs/wallet-login-metrics.spec.ts` follows both switches in the switch set of the run:
+  the record while both are on, no request while one is off.
 - `walletTradePages`: when it is off, the passkey wallet's Bank purchase and To bank tiles keep the earlier hand-off:
   after the DFX sign-in they push the app's `/buy` and `/sell`, and `/wallet/buy` and `/wallet/sell` replace
   themselves with them after their sign-in, so the wallet's own buy and sell pages show no form. Neither position has
@@ -498,13 +513,22 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `POST /v1/wallet/logout`, as every lock does; a sign-out wallet-api did not take is held in the page's memory and
   sent again once the browser is online or a session opens on the page). `src/__tests__/passkey-opening.test.ts`,
   `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-guard.test.ts` and
-  `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` runs every
-  way of opening with it on (the back/forward cache cases in `e2e-stack/specs/passkey-open-bfcache.spec.ts`), also while wallet-api cannot be reached, and a reopened tab with it off
-  (`window.__dfxWalletPasskeyOnOpenOff`). `e2e-stack/specs/passkey-reload.spec.ts`,
-  `e2e-stack/specs/passkey-reload-pages.spec.ts` and `e2e-stack/specs/passkey-load-reload-pages.spec.ts` test
-  `walletReload` with the switch on, as the test switch set has it; a step that is an opening with the switch on (a
-  load of a wallet page, a new tab, a reload whose restore got no answer) runs in both positions, the position off with
-  the same switch-off (`switchPasskeyOnOpenOff` in `e2e-stack/specs/fixtures/passkey-open.ts`).
+  `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` and
+  `e2e-stack/specs/passkey-open-bfcache.spec.ts` (the back/forward cache cases) follow it in the switch set of the run:
+  every way of opening while it is on, also while wallet-api cannot be reached, and a reopened tab with it off, in a
+  set that holds it off or, in the test switch set, through `window.__dfxWalletPasskeyOnOpenOff`.
+  `e2e-stack/specs/passkey-reload.spec.ts`, `e2e-stack/specs/passkey-reload-pages.spec.ts` and
+  `e2e-stack/specs/passkey-load-reload-pages.spec.ts` test `walletReload` under `walletPasskeyOnOpen`: a reload of the
+  tab that held the wallet keeps it in both positions, and every other load follows the switch (an opening that asks
+  for the passkey while it is on, the kept wallet while it is off). Every case of the three files that loads the app
+  (all but the configuration check of `passkey-reload.spec.ts`) records the position of the switch set of the run
+  (`followSwitch`). Every such case of `passkey-reload.spec.ts` and of `passkey-load-reload-pages.spec.ts` (a load and
+  a reload of each wallet page), and the cases of `passkey-reload-pages.spec.ts` whose outcome the switch decides (a
+  new tab, a new tab past the idle limit, a reload while wallet-api cannot be reached and while the browser is
+  offline), run in the test switch set twice: with the switch on, and with `window.__dfxWalletPasskeyOnOpenOff` (`followPasskeyOnOpen` in
+  `e2e-stack/specs/fixtures/feature-switches.ts`, recorded as the annotation `runtime-switch-off`
+  `walletPasskeyOnOpen=off`); in a set that holds the switch off, and in a build of `prd.json`, which reads no
+  override, they run once, in the position of the set.
 - `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
   as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
   on, Custom opens a field for a whole number of sat/vB, its hint shows wallet-api's bounds (`custom` of `GET fees`,
@@ -529,7 +553,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   payment, also for a row wallet-api answers `cancellable`, and no request goes to
   `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`; the state wallet-api reports for a cancellation made
   while it was on (`cancellation`, status `replaced`) is still shown. `src/__tests__/passkey-outgoing.test.tsx` and
-  `src/__tests__/passkey-cancel-payment.test.tsx` test both positions.
+  `src/__tests__/passkey-cancel-payment.test.tsx` test both positions. `e2e-stack/specs/passkey-cancel.spec.ts` and
+  `e2e-stack/specs/passkey-cancel-fee-limit.spec.ts` (the device's limit of a cancellation's fee, SEC-276, also at a
+  Custom rate while `walletCustomFee` is on, whose high fee is confirmed while `walletUltraFee` asks for it) follow it and wallet-api's `bitcoinCancel` in the switch set of the run:
+  while both are on they cancel, while either is off they prove the position off above.
 - `walletSeedImport` (imported BIP39 seeds, M-03 part B, wallet-api `/v1/wallet/imported-seeds`): when it is off, the
   session builds no `ImportedWallets` (neither after a PRF sign-in nor after the password of a password account), so
   the passkey settings show no "Imported wallets" row, the sheet cannot open, "Block passkey" checks no imported wallet
@@ -537,8 +564,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-imports-sheet.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions. The full-stack specs `e2e-stack/specs/passkey-imports.spec.ts`
   and `e2e-stack/specs/passkey-imports-password.spec.ts` (and `e2e-stack/specs/passkey-password-once.spec.ts`, which
-  also needs `walletManagement`) run with the test switch set `test.json` (see
-  [Feature configuration](#feature-configuration)) and depend on this switch. Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
+  also needs `walletManagement`) follow this switch in the switch set of the run (see
+  [Feature configuration](#feature-configuration)). Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
   `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds` whatever the position of this switch, and the package has
   no option to leave it out.
 - The pre-computed portfolio of the passkey desk has no switch in this app (owner rule of 2026-12-15: a switch of a
@@ -569,7 +596,9 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   received and self-transfer rows of the merged history), and beside the network line of a Bitcoin transaction page.
   When it is off, none shows, as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-onchain-icon.test.tsx`, `src/__tests__/passkey-asset-list.test.tsx`,
-  `src/__tests__/passkey-wallet-history.test.tsx` and `src/__tests__/passkey-tx-detail.test.tsx` test both positions.
+  `src/__tests__/passkey-wallet-history.test.tsx` and `src/__tests__/passkey-tx-detail.test.tsx` test both positions,
+  and the full-stack case "a paid wallet shows its total balance chart and its assets" of
+  `e2e-stack/specs/passkey-portfolio.spec.ts` follows it on the expanded asset row in the switch set of the run.
 - `walletDataCentral` (wallet data off the device, owner decision of 2026-12-12): when it is on, the names of watch-only
   wallets come from wallet-api and go to it (`POST /v1/wallet/wallets/:id/name` right after the create and on a rename
   in the wallets sheet, `name` of the list; wallet-api's switch `walletNames`), and the display currency is read with
@@ -614,7 +643,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   restore, `src/__tests__/passkey-guard.test.ts` and `src/__tests__/passkey-lock.test.ts` its lock, and
   `e2e-stack/specs/passkey-offline.spec.ts`, `e2e-stack/specs/passkey-offline-read-only.spec.ts`,
   `e2e-stack/specs/passkey-offline-kept.spec.ts`, `e2e-stack/specs/passkey-offline-password.spec.ts` and
-  `e2e-stack/specs/passkey-reload.spec.ts` test it switched on.
+  `e2e-stack/specs/passkey-reload.spec.ts` follow it in the switch set of the run (the view while it is on, no copy
+  and no view while it is off).
 - `walletOpaqueTxIds` (opaque transaction links): only while it is on and wallet-api's `GET /v1/wallet/config` answers
   `features.opaqueHistoryIds: true` does a transaction open as `/wallet/tx/<historyId>`, wallet-api's opaque id of its
   history entry (`h-` and 22 base64url characters), from the history (also the rows of payments wallet-api still sends
@@ -631,9 +661,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   no route, menu entry or backend request of its own (it reads the config the wallet reads anyway);
   `src/__tests__/passkey-bitcoin.test.ts`, `src/__tests__/passkey-desk.test.tsx`,
   `src/__tests__/passkey-tx-detail.test.tsx` and `src/__tests__/connect-passkey.test.tsx` test both positions. The full
-  stack runs it on the DEV build against wallet-api in DEV (`e2e-stack/specs/passkey-tx-links.spec.ts`,
-  `e2e-stack/specs/passkey-cancel.spec.ts`); the cases read the switches from the test switch set
-  `src/config/features/test.json` that the DEV build uses and follow them, with the merged history or the Bitcoin history, whichever the build shows.
+  stack runs it on the DEV build against wallet-api in DEV, with the switch set `prd` on the STG build against
+  wallet-api in STG (`e2e-stack/specs/passkey-tx-links.spec.ts`, `e2e-stack/specs/passkey-cancel.spec.ts`); the cases
+  read the switches from the switch set the build used and follow them, with the merged history or the Bitcoin history,
+  whichever the build shows.
   The history the build does not show under opaque links is a limit of the harness, covered by the unit tests only.
 - `walletFiatValues` (values in the display currency in the send flow, from wallet-api's feature `fiatValues`): when it
   is off, the send page shows the amount step, "Check the payment" and "Payment sent" in BTC or sats only (the unit of
@@ -698,11 +729,14 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   switches. The login tile signs in to no DFX account itself (the wallet signs in when it needs one). With an
   integrator's return (`redirect-uri`) none of the four entries shows, in either position, since the wallet never
   returns there (`src/__tests__/home-screen.test.tsx`, `src/__tests__/navigation.test.tsx`). `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
-  `src/__tests__/wallet-ungated.test.tsx` test both positions, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs
-  in both positions (off with `window.__dfxWalletEntryPointsOff`): it opens `/wallet` by a direct link and uses each
-  entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
-  from each, and checks that with the switch off a visitor without the flag sees no entry. The switch gates these four
-  entries and nothing else.
+  `src/__tests__/wallet-ungated.test.tsx` test both positions. `e2e-stack/specs/wallet-entry-points.spec.ts` runs in
+  the position the switch set of the run holds, and with the set `test`, where the switch is on, also off through
+  `window.__dfxWalletEntryPointsOff`, which only a development build and a build of `test.json` read (with the set `prd` only the
+  position of `prd.json` runs): it opens `/wallet` by a direct link and uses each entry point, the passkey login tile
+  of `/login` as a link to `/wallet`, without the flag while the switch is on and with `?feature=Passkey` while it is
+  off, creates a wallet from each, checks that a visit with a `redirect-uri` offers none of them, and, where the
+  position off runs, that a visitor without the flag sees no entry. The switch gates these four entries and nothing
+  else.
 - `walletLiveUpdates` (live updates of the open passkey wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
   loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
@@ -761,7 +795,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   button, no touch is followed and the overscroll stays as it was. It has no route and no request of its own;
   `src/__tests__/passkey-pull-refresh.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both positions,
   `src/__tests__/passkey-offline.test.tsx` the offline view, and `e2e/passkey-pull-refresh.spec.ts` tests the button
-  and a pull in the installed app and their absence in a tab.
+  and a pull in the installed app and their absence in a tab. The full-stack case "the home of the installed app has a
+  reload button" of `e2e-stack/specs/passkey-portfolio.spec.ts` follows it in the switch set of the run.
 - `walletAssetIcons` (icons in "Your assets" of the passkey wallet): when it is on, each asset row starts with the icon
   the app's asset selectors show for the asset's symbol (`DfxAssetIcon` of `@dfx.swiss/react-components`; a fiat balance the
   icon of its currency, an asset without an icon a neutral circle), a subtitle that only repeats the name (compared
@@ -769,7 +804,9 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   icon in place of the label over the address, with that label as its accessible name. Every other row keeps the label
   of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
   it is off, the rows show as before. It has no route, menu entry or backend request of its own;
-  `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
+  `src/__tests__/passkey-asset-list.test.tsx` tests both positions, and the full-stack case "a paid wallet shows its
+  total balance chart and its assets" of `e2e-stack/specs/passkey-portfolio.spec.ts` follows it in the switch set of the
+  run.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -873,8 +910,9 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
     absent switch and the config that is not loaded or cannot be loaded, and `src/__tests__/wallet-client-confirm.test.ts`
     the same for an e-mail session and that it never reaches the passkey ceremony; `src/__tests__/passkey-payment.test.ts` and
     `src/__tests__/passkey-cancel-payment.test.tsx` the payment flows, and
-    `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it against wallet-api in the harness in the position
-    the harness's wallet-api has.
+    `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it on the build and wallet-api pair of the switch set
+    of the run (`featurePair()`) in the position that wallet-api reports, and proves the other switches it passes
+    through in their positions, without a skip.
 
 ### Branches and environments
 
@@ -2219,8 +2257,9 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
   `src/__tests__/connect-passkey-email.test.tsx` and `src/__tests__/wallet-client-email.test.ts` (both states of the
   feature through the config answer), `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-email-screens.test.tsx`
   and `src/__tests__/passkey-desk.test.tsx` (the screens of such an account), `e2e/passkey-email.spec.ts` (the steps
-  with answers of its own, the config included) and `e2e-stack/specs/passkey-email.spec.ts` (the account against
-  wallet-api in DEV; the spec needs the feature on in that wallet-api and fails while it is off).
+  with answers of its own, the config included) and `e2e-stack/specs/passkey-email.spec.ts` (the account against the
+  wallet-api of the pair of the switch set of the run, `featurePair()`; each case follows the app's `passwordWallet`
+  and that wallet-api's `emailPasswordLogin` and, while either is off, proves that the login offers no e-mail account).
 
 ## Installable app
 
@@ -2479,6 +2518,7 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
 
   ```sh
   gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref staging -f branch=staging
+  gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref staging -f branch=staging -f app=<head sha> -f switch_set=prd
   gh workflow run visual.yml --repo DFXswiss/app --ref staging
   gh workflow run codeql.yml --repo DFXswiss/app --ref staging
   gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref staging -f pr_number=<release pull request> -f base_ref=main
@@ -3793,6 +3833,52 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
 Both run on GitHub-hosted `ubuntu-24.04-arm` runners, which a public repository
 uses free of charge. No time limit of the pull request checks applies to them.
 
+#### The switch set of a run
+
+The input `switch_set` chooses the feature switches the run builds with (owner order of 2026-12-14 for the go-live of
+the passkey wallet):
+
+- `test` (the default): every app image builds with the test switch set `src/config/features/test.json`, every switch
+  on, and wallet-api of the loc app runs its `loc` environment, as before.
+- `prd`: every app image builds with `src/config/features/prd.json` of the app commit under test, and wallet-api of the
+  loc app runs its `stg` environment, whose switches equal Production's (wallet-api's own tests keep `stg.ts` equal to
+  `prd.ts`) and which still answers `BitcoinRegtest`; the cases that need a wallet-api feature the loc app's wallet-api
+  does not have run on the STG build against wallet-api in STG instead of the DEV pair
+  (`e2e-stack/specs/fixtures/hosted-wallet.ts`, `featurePair`). The run name and the summary job end in
+  ` switch set prd`, so a run of one set never counts as a run of the other.
+
+Every case that depends on a switch follows the set the build used: while the switch is on it runs its function,
+while it is off it proves the off position its switch defines (`e2e-stack/specs/fixtures/switch-off.ts`), and only
+that: for a feature with an entry and a route, no entry on the screen, its route shows what the app shows for a path it
+does not know, and no request to its backend; for a wallet-api feature that wallet-api has off, its routes answer 403
+`WalletFeatureDisabled` (for some features, such as the history ones, that answer is the whole proof); for a switch
+without a route of its own (for example `walletCustomFee` or `walletUltraFee`), the option it adds is absent; and for a
+switch whose off position is the earlier behaviour (for example `walletPasskeyOnOpen`, `walletReload` or
+`walletBtcAmount`), that behaviour. The last job lists per
+switch which cases ran in which position and fails when a switch of the set was followed by no case, when a case
+failed, and when a case was skipped: only a pending case (`test.fixme`) stays, and it is listed
+(`e2e-stack/scripts/switch-report.mjs`). A case whose backend does not offer its feature at all (for example swap in
+the API's loc environment) proves that and ends, as a case of a switch that is off does.
+
+Both sets are required for a release: stage 3 of the release into `main` needs a successful run of the set `test` and
+one of the set `prd` at the head of the release pull request (see "Stage 3" in the release workflow above). The
+release gate `release-gate-main.yml` enforces the run of the set `prd` only with its follow-up pull request ("Release
+gate requires the full-stack E2E of both switch sets"), which changes a merge rule and is merged by a person; until
+then a person checks the run of the set `prd` before the merge, as for the other parts of stage 3 the gate cannot see.
+
+A run at the heads of activation pull requests tests the coming production set before they are merged, and a run on
+`staging` tests what goes to `main`:
+
+```
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f switch_set=prd
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=<pull request> -f wallet_api=<pull request> -f switch_set=prd
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref staging -f branch=staging -f app=<head sha> -f switch_set=prd
+```
+
+The switch set is not part of the run's concurrency group: a run of one set cancels a running one of the other set
+for the same target. Start the two for different targets, for example the set `test` with `-f branch=staging` and the
+set `prd` with `-f app=<head sha>` as above.
+
 A pull request that adds or changes a website function must add or update the
 real test of that function in this harness. See
 [Real tests](#real-tests). Opening the route, or injecting a finished session,
@@ -3838,19 +3924,22 @@ therefore gets its real test in this harness like any other website function
 (`e2e-stack/specs/passkey-wallet.spec.ts`, `e2e-stack/specs/passkey-imports.spec.ts` for imported wallets, and
 the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 `wallet-api.ts` and `regtest.ts`). The hosted relying parties are in the harness too: wallet-api in STG and DEV,
-the app built with the API and public URL of STG and DEV and the test switch set `test.json` on
+the app built with the API and public URL of STG and DEV and the switch set of the run on
 `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
-network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
-also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.spec.ts`, `passkey-open-bfcache.spec.ts`, `passkey-wallets.spec.ts`,
+network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the build of the
+pair of the switch set of the run, `featurePair()`, DEV with the set `test` and STG with `prd`, also for
+`passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.spec.ts`, `passkey-open-bfcache.spec.ts`,
+`passkey-wallets.spec.ts`,
 `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`,
 `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
-`passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`, `passkey-password-wallet.spec.ts`,
+`passkey-cancel.spec.ts`, `passkey-cancel-fee-limit.spec.ts`, `passkey-tx-links.spec.ts`,
+`passkey-spark-identity-proof.spec.ts`, `passkey-password-wallet.spec.ts`,
 `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-load-reload-pages.spec.ts`,
-`passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`,
-`passkey-offline-password.spec.ts`, the link case of `passkey-fiat-balances.spec.ts`, `offline-start.spec.ts`,
-`passkey-email.spec.ts` and `passkey-transaction-confirmation.spec.ts`, which also runs the STG build, and the
-password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`;
+`passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts`, `offline-start.spec.ts`, `passkey-email.spec.ts`,
+`passkey-transaction-confirmation.spec.ts` and the password wallet cases of `passkey-last-passkey.spec.ts` and
+`passkey-exit.spec.ts`; the DEV build in both sets for `passkey-business-history.spec.ts`,
+`passkey-business-history-cases.spec.ts` and the link case of `passkey-fiat-balances.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

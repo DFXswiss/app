@@ -12,9 +12,12 @@
  *   password step;
  * - the password entered in Imported wallets, then the Wallets list shows the name of a key without a prompt.
  *
- * The cases run on the DEV build of the app (scripts/build.sh dev, test.json, where every switch is on) on
- * http://localhost:3003 against wallet-api in DEV, as passkey-wallets.spec.ts and passkey-imports-password.spec.ts do
- * (fixtures/further-wallets.ts): only wallet-api's `dev` environment has `walletManagement` and `passwordWallet` on.
+ * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run, as
+ * passkey-wallets.spec.ts and passkey-imports-password.spec.ts do (fixtures/further-wallets.ts), not on the loc app;
+ * they need wallet-api's features `walletManagement` and `passwordWallet`, whose position in the pair is read at runtime
+ * (walletApiFeatures()). Both cases follow walletManagement, the app switch and wallet-api's feature (newWallet), and
+ * walletSeedImport in the switch set of the run: while one is off the case proves its entry absent or wallet-api's
+ * refusal and ends.
  *
  * Owns no route: both sheets belong to the /wallet desk, whose routes auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -35,10 +38,19 @@ import {
   submitAdd,
   walletRow,
 } from './fixtures/further-wallets';
-import { loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
-import { setPriceMockMode, setWalletApiReachable, waitFor, walletApiGet } from './fixtures/wallet-api';
+import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
+import { expectNoSettingsEntry, loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
+import { expectWalletApiSideOff } from './fixtures/switch-off';
+import {
+  setPriceMockMode,
+  setWalletApiReachable,
+  waitFor,
+  walletApiFeatures,
+  walletApiGet,
+} from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge.
+// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only a browser with these
+// arguments resolves, to tls-edge.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 const IMPORTS_PASSWORD_STEP = 'Enter your password to open your imported wallets.';
@@ -89,6 +101,17 @@ async function closeImports(sheet: Locator): Promise<void> {
   await expect(sheet).toBeHidden();
 }
 
+/**
+ * The switch walletSeedImport in the set of the run (fixtures/feature-switches.ts); both cases need it besides
+ * walletManagement (newWallet). While it is off Settings shows no Imported wallets entry, which passkey-imports.spec.ts
+ * proves with the rest of the off position; the case ends here.
+ */
+async function seedImportOn(page: Page): Promise<boolean> {
+  if (followSwitch('walletSeedImport')) return true;
+  await expectNoSettingsEntry(page, [/^Imported wallets/]);
+  return false;
+}
+
 function expectNotSent(sent: string[], secrets: string[]): void {
   for (const secret of secrets) {
     expect(
@@ -104,12 +127,20 @@ test.describe('Passkey wallet: a password account enters its password once', () 
     await setPriceMockMode('ok');
   });
 
-  test('wallet-api in DEV has the password wallet and the further wallets on', async () => {
+  test('wallet-api of the pair answers the password wallet and the further wallets in the position it runs', async () => {
     // Each route checks its switch first (403 WalletFeatureDisabled when off); without a session it answers 401 only
     // while the switch is on.
-    for (const route of ['/v1/wallet/seed', '/v1/wallet/wallets']) {
+    const features = await walletApiFeatures(ENV);
+    for (const [feature, appSwitch, route] of [
+      ['passwordWallet', 'passwordWallet', '/v1/wallet/seed'],
+      ['walletManagement', 'walletManagement', '/v1/wallet/wallets'],
+    ] as const) {
+      if (!followWalletApiFeature(features, feature)) {
+        await expectWalletApiSideOff(appSwitch, ENV);
+        continue;
+      }
       const answer = await walletApiGet(route, ENV);
-      expect((answer.body as { code?: string }).code, route).not.toBe('WalletFeatureDisabled');
+      expect((answer.body as { code?: string }).code, route).toBe('SessionRequired');
       expect(answer.status, route).toBe(401);
     }
   });
@@ -118,7 +149,9 @@ test.describe('Passkey wallet: a password account enters its password once', () 
     test.setTimeout(300_000);
     const password = `E2E password ${Date.now()}`;
     const name = `Once key ${Date.now()}`;
-    const { walletAccountId, sent } = await newWallet(page, 'E2E password once wallets', password, true);
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E password once wallets', password, true);
+    if (!on) return;
+    if (!(await seedImportOn(page))) return;
     await signInWithKeptKey(page);
 
     // Adding a key asks for the password in place: the session holds no password key.
@@ -154,7 +187,9 @@ test.describe('Passkey wallet: a password account enters its password once', () 
     test.setTimeout(300_000);
     const password = `E2E password ${Date.now()}`;
     const name = `Once name ${Date.now()}`;
-    const { walletAccountId, sent } = await newWallet(page, 'E2E password once imports', password, true);
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E password once imports', password, true);
+    if (!on) return;
+    if (!(await seedImportOn(page))) return;
 
     // A key added while the session still holds the password key (right after the password was set): no prompt.
     const key = randomRegtestWif();

@@ -1,7 +1,8 @@
 import { readFile } from 'fs/promises';
 import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
 import { queryOne, queryRows } from './db';
-import { testSwitch } from './feature-switches';
+import { appSwitch, followSwitch } from './feature-switches';
+import { historyForm, historyRowUrl } from './history-form';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import {
   backToDesk,
@@ -22,9 +23,11 @@ import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, wall
  * The merged business history of the passkey wallet in the harness (specs/passkey-business-history.spec.ts and
  * specs/passkey-business-history-cases.spec.ts). The cases run on the DEV build of the app on http://localhost:3003
  * against wallet-api in DEV (wallet-api-dev, wallet-sync-dev, wallet-db-dev, behind front-api-dev and wallet-link-dev),
- * the one pair that holds the link key pair of the run (compose.yml, scripts/up.sh). The switches they depend on: the
- * app switches `walletBusinessHistory`, `walletReload`, `walletTradePages`, `passwordWallet` and `walletBtcAmount`
- * (src/config/features/test.json, the set of the harness builds), the wallet-api features `dfxHistory`,
+ * the one pair that holds the link key pair of the run (compose.yml, scripts/up.sh), in both switch sets: the DEV build
+ * is built with the switch set of the run, so the switch set prd runs these cases on the DEV pair too, not on the STG
+ * pair of featurePair(). The switches they depend on: the app switches `walletBusinessHistory`, `walletReload`,
+ * `walletTradePages`, `passwordWallet` and `walletBtcAmount` in the switch set of the run (fixtures/feature-switches.ts,
+ * followSwitch), the wallet-api features `dfxHistory`,
  * `businessReceipts`, `chainReceipts`, `opaqueHistoryIds`, `sessionReloadSecret` and `passwordWallet`
  * (src/config/environments/<env>.ts of DFXswiss/wallet-api) and the DFX API's switch `walletHistoryGrant` of the
  * history-grant routes (src/config/environments/<env>.ts of DFXswiss/backend). followBusinessHistory,
@@ -124,11 +127,12 @@ function recordPosition(name: string, on: boolean): void {
   test.info().annotations.push({ type: 'switch', description: `${name}=${on ? 'on' : 'off'}` });
 }
 
-/** Reads the app switch `name` of the harness builds (fixtures/feature-switches.ts), records it on the case, returns it. */
+/**
+ * Reads the app switch `name` in the switch set of the run and records it on the case (followSwitch of
+ * fixtures/feature-switches.ts, which scripts/switch-report.mjs reads), and returns it.
+ */
 export function followAppSwitch(name: string): boolean {
-  const on = testSwitch(name);
-  recordPosition(name, on);
-  return on;
+  return followSwitch(name);
 }
 
 /**
@@ -157,8 +161,7 @@ async function expectFeatureRefused(route: string, feature: string): Promise<voi
  * switch is off the wallet shows its Bitcoin history and asks wallet-api for no merged history (expectHistoryOff).
  */
 export async function followBusinessHistory(page: Page, features: readonly HistoryFeature[]): Promise<boolean> {
-  const appOn = testSwitch(BUSINESS_HISTORY_SWITCH);
-  recordPosition(BUSINESS_HISTORY_SWITCH, appOn);
+  const appOn = followSwitch(BUSINESS_HISTORY_SWITCH);
   const config = await walletApiGet('/v1/wallet/config', ENV);
   expect(config.status, `GET /v1/wallet/config of wallet-api ${ENV}`).toBe(200);
   const running = (config.body as { features?: Record<string, unknown> }).features ?? {};
@@ -204,7 +207,9 @@ async function expectHistoryOff(page: Page): Promise<void> {
   await expect(historyRegion(page).getByText(LINK_HINT)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /\(CSV\)$/ })).toHaveCount(0);
   await received.click();
-  await expect(page).toHaveURL(/\/wallet\/tx\//);
+  // The Bitcoin page under the link form of the run (fixtures/history-form.ts): h-… with walletOpaqueTxIds and
+  // opaqueHistoryIds, else the txid.
+  await expect(page).toHaveURL(historyRowUrl(await historyForm(ENV), txid));
   await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(txid, { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Chain transactions' })).toHaveCount(0);
@@ -271,8 +276,7 @@ export function chainEntryId(txid: string): RegExp {
  * (`walletReload=on|off`, `wallet-api:sessionReloadSecret=on|off`). Returns true while both are on.
  */
 export async function followWalletReload(): Promise<boolean> {
-  const appOn = testSwitch('walletReload');
-  recordPosition('walletReload', appOn);
+  const appOn = followSwitch('walletReload');
   const config = await walletApiGet('/v1/wallet/config', ENV);
   expect(config.status, `GET /v1/wallet/config of wallet-api ${ENV}`).toBe(200);
   const value = (config.body as { features?: Record<string, unknown> }).features?.sessionReloadSecret ?? false;
@@ -546,7 +550,8 @@ export async function openBuy(page: Page): Promise<boolean> {
  * control; the hand-off to /buy, which the Receive tile pushed, through the browser's Back.
  */
 export async function leaveBuy(page: Page): Promise<void> {
-  if (testSwitch(TRADE_PAGES_SWITCH)) await walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click();
+  // The position openBuy followed (followTradePages) and recorded already.
+  if (appSwitch(TRADE_PAGES_SWITCH)) await walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click();
   else await page.goBack();
   await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
   await backToDesk(page, 'Receive');

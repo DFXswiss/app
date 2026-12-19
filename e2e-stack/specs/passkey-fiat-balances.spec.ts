@@ -12,37 +12,46 @@
  * What the tests plant: nothing. The starting state is a wallet the test registers through the screen; the outcome is
  * read on the screen first, then where it lands (wallet-api's tables, the DFX API's answer the page received).
  *
- * Runs only while wallet-api in the harness offers the balances (GET /v1/wallet/config reports features.fiatBalances);
- * otherwise each case is reported as skipped with that reason, never as passed. The hand-off case also needs the DFX API
+ * Each case follows wallet-api's feature fiatBalances of the wallet-api its build talks to, read at runtime
+ * (GET /v1/wallet/config, followWalletApiFeature; a wallet-api that names no such feature fails the case) and never
+ * skips: while it is on the case runs the section; while it is off it proves the section unreachable (the open desk
+ * shows no «Cash balances», and wallet-api refuses GET /v1/wallet/fiat with 403 WalletFeatureDisabled) and ends there.
+ * The first two cases run on the loc app and follow the loc app's wallet-api. The hand-off case also needs the DFX API
  * order routes (GET /v1/fiatBalance/deposit) in the API the harness builds.
  *
- * After the DFX link (DFXswiss/app#2149), on the DEV pair (the DEV build on http://localhost:3003, wallet-api in DEV
- * with its sync service, as passkey-business-history.spec.ts; wallet-api's switch fiatBalances is on in DEV): a PRF and
- * a password wallet see "not linked", the DFX login of a buy links the DFX account (the helpers of
- * fixtures/business-history.ts), and back on the desk, without a reload, the section no longer says "not linked". It
- * shows what wallet-api answers to the read after the link: notSynced ("Your balances are being loaded.") until the
- * balances of the new link were synced, or the balances once they were. GET /v1/wallet/fiat says notSynced while
- * `fiat_sync_state.synced_at` of the account is null, and only the sync service's job dfx.fiat-balances sets it (every
- * 60 seconds by default, SYNC_DFX_FIAT_INTERVAL_SECONDS, which the harness does not set; the 10-second link job writes
- * `dfx_link.last_sync_at`, which the route does not read). A run of that job can fall between the link and the read, so
- * both can happen; a read right after the link is usually answered notSynced. The case accepts either, proves that one
- * read was answered from after the link and that no poll follows (see the comment in the case).
- * It follows the switches it passes through (walletBusinessHistory and dfxHistory, walletTradePages, passwordWallet) as
- * the business history cases do, and skips, like the cases above, while wallet-api in DEV does not offer the balances.
+ * After the DFX link (DFXswiss/app#2149), on the DEV pair in both switch sets (the DEV build on http://localhost:3003,
+ * wallet-api in DEV with its sync service, as passkey-business-history.spec.ts; the one pair that holds the link key pair
+ * of the run, fixtures/business-history.ts): a PRF and a password wallet see "not linked", the DFX login of a buy links
+ * the DFX account (the helpers of fixtures/business-history.ts), and back on the desk, without a reload, the section no
+ * longer says "not linked". It shows what wallet-api answers to the read after the link: notSynced ("Your balances are
+ * being loaded.") until the balances of the new link were synced, or the balances once they were. GET /v1/wallet/fiat
+ * says notSynced while `fiat_sync_state.synced_at` of the account is null, and only the sync service's job
+ * dfx.fiat-balances sets it (every 60 seconds by default, SYNC_DFX_FIAT_INTERVAL_SECONDS, which the harness does not set;
+ * the 10-second link job writes `dfx_link.last_sync_at`, which the route does not read). A run of that job can fall
+ * between the link and the read, so both can happen; a read right after the link is usually answered notSynced. The
+ * case accepts either, proves that one read was answered from after the link and that no poll follows (see the comment
+ * in the case). It follows fiatBalances of wallet-api in DEV (recorded first) and the switches it passes through
+ * (walletBusinessHistory and dfxHistory, walletTradePages, passwordWallet of the app and of wallet-api in DEV) as the
+ * business history cases do; while fiatBalances is off it proves the off position on the desk of the new DEV wallet.
  * The DEV build calls dev.api.dfx.swiss, which only this browser resolves (HOSTED_RESOLVER_ARGS, set for the file; the
  * cases above open localhost and resolve no hosted name).
  *
  * Not covered here (see docs/test-architecture.md, "passkey-fiat-balances.spec.ts"):
  * - The balances showing by themselves once wallet-api has synced the link: the app reads them once after the link and
  *   asks no more (no poll), so after notSynced only a reload shows them (left open in DFXswiss/app#2149).
- * - The switch off (a config without it, and the 403 WalletFeatureDisabled answer): wallet-api's switch is fixed per
- *   environment, so the harness cannot turn it off for one case; Jest covers the app's handling (passkey-desk.test.tsx).
+ * - Which of notSynced and the balances the read after the link got, and `stale`: the case accepts what wallet-api
+ *   answers.
+ * - The position of the switch the run's wallet-api does not have: wallet-api's switch is fixed per environment, so
+ *   the harness cannot turn it for one case; a run proves the position it finds, and Jest covers the app's handling
+ *   of both (passkey-desk.test.tsx).
  * - A password wallet before the link and in the hand-off case: those cases register only with the PRF authenticator
  *   (fixtures/passkey-wallet.ts) on the local build; the link case runs both kinds. Jest runs the section, its DFX
  *   sign-in and the sale payment with a PRF and a password session (passkey-desk.test.tsx, passkey-payment.test.ts).
  */
 
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { followWalletApiFeature } from './fixtures/feature-switches';
 import {
   DFX_LINK,
   ENV,
@@ -65,7 +74,8 @@ import {
   setPriceMockMode,
   setWalletApiReachable,
   walletAccountOfCredential,
-  walletApiGet,
+  walletApiAsk,
+  walletApiFeatures,
   walletDb,
   type WalletApiEnv,
 } from './fixtures/wallet-api';
@@ -77,18 +87,30 @@ const NOT_LINKED = 'Your DFX account is not linked to this wallet yet. An action
 const NOT_SYNCED = 'Your balances are being loaded.';
 const ACTIONS = ['Deposit', 'Buy', 'Sell', 'Pay out'];
 
-async function walletApiOffersFiatBalances(env: WalletApiEnv = 'loc'): Promise<boolean> {
-  const config = await walletApiGet('/v1/wallet/config', env);
-  return (config.body as { features?: { fiatBalances?: unknown } } | null)?.features?.fiatBalances === true;
+/**
+ * The off position of wallet-api's feature fiatBalances of `env`: the section is unreachable, which this proves on the
+ * open desk (its data loaded, no «Cash balances») and at wallet-api (GET /v1/wallet/fiat refused with 403
+ * WalletFeatureDisabled; the guard runs before the session).
+ */
+async function expectFiatBalancesOff(page: Page, env: WalletApiEnv): Promise<void> {
+  await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('region', { name: 'Cash balances' })).toHaveCount(0);
+  expect(await walletApiAsk('GET', '/v1/wallet/fiat', env)).toEqual({ status: 403, code: 'WalletFeatureDisabled' });
+}
+
+/**
+ * wallet-api's feature fiatBalances of the loc app's wallet-api, followed at runtime and recorded on the case. While it
+ * is off the section is unreachable, which this proves (expectFiatBalancesOff). Returns whether the case goes on.
+ */
+async function fiatBalancesOn(page: Page): Promise<boolean> {
+  if (followWalletApiFeature(await walletApiFeatures(), 'fiatBalances')) return true;
+  await expectFiatBalancesOff(page, 'loc');
+  return false;
 }
 
 test.describe('Passkey wallet: EUR and CHF balances with wallet-api', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true);
-    test.skip(
-      !(await walletApiOffersFiatBalances()),
-      'wallet-api in the harness does not report features.fiatBalances',
-    );
   });
 
   test('a new wallet shows both currencies as not linked, with their actions', async ({ page }) => {
@@ -96,6 +118,7 @@ test.describe('Passkey wallet: EUR and CHF balances with wallet-api', () => {
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E fiat wallet');
+    if (!(await fiatBalancesOn(page))) return;
 
     const section = page.getByRole('region', { name: 'Cash balances' });
     await expect(section.getByTestId('passkey-fiat-state')).toHaveText(NOT_LINKED, { timeout: 30_000 });
@@ -130,6 +153,7 @@ test.describe('Passkey wallet: EUR and CHF balances with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E fiat deposit wallet');
+    if (!(await fiatBalancesOn(page))) return;
 
     const section = page.getByRole('region', { name: 'Cash balances' });
     await expect(section.getByTestId('passkey-fiat-state')).toHaveText(NOT_LINKED, { timeout: 30_000 });
@@ -162,10 +186,6 @@ test.describe('Passkey wallet: EUR and CHF balances after the DFX link, with wal
     // whileWalletApiDevUnlinked.
     await resetWalletLink(ENV);
     await setPriceMockMode('ok');
-    test.skip(
-      !(await walletApiOffersFiatBalances(ENV)),
-      'wallet-api in DEV in the harness does not report features.fiatBalances',
-    );
   });
 
   for (const kind of ['prf', 'password'] as const satisfies readonly AccountKind[]) {
@@ -173,9 +193,16 @@ test.describe('Passkey wallet: EUR and CHF balances after the DFX link, with wal
       page,
     }) => {
       test.setTimeout(600_000);
+      // wallet-api's fiatBalances of the DEV pair, recorded before any other switch can end the case (no short circuit).
+      const fiatOn = followWalletApiFeature(await walletApiFeatures(ENV), 'fiatBalances');
       if (!(await followBusinessHistory(page, HISTORY))) return;
-      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E fiat link password wallet off'))) return;
+      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E fiat link password wallet off', ENV))) return;
       const { walletAccountId } = await newDevWallet(page, `E2E fiat link ${kind} wallet`, kind);
+      if (!fiatOn) {
+        // Off: the section is unreachable on the desk of the new wallet, and wallet-api in DEV refuses the balances.
+        await expectFiatBalancesOff(page, ENV);
+        return;
+      }
       const section = page.getByRole('region', { name: 'Cash balances' });
       await expect(section.getByTestId('passkey-fiat-state')).toHaveText(NOT_LINKED, { timeout: 30_000 });
 

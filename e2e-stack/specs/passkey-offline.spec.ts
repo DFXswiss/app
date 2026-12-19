@@ -1,7 +1,7 @@
 /**
  * The offline view of the passkey wallet against the real wallet-api (switch `walletOfflineView`, its value in
  * `src/config/features/`; owner decision of 2026-12-12: offline, the wallet shows its last state with "Last synchronized on"). The
- * real frontend (switches of test.json), wallet-api with its own Postgres behind front-api, and a Chromium virtual
+ * real frontend (the switch set of the run), wallet-api with its own Postgres behind front-api, and a Chromium virtual
  * authenticator with the PRF extension (fixtures/passkey-wallet.ts).
  *
  * Covered: a wallet that loaded from wallet-api goes offline (the browser context loses its network): the desk shows
@@ -18,8 +18,8 @@
  *
  * Covered elsewhere: the display copy on the device beside the reload entry, the offline view after a reload while
  * wallet-api cannot be reached, its return once wallet-api answers and Sign out of it run in passkey-reload.spec.ts on
- * the DEV build, because a PRF wallet's reload entry needs wallet-api's feature `sessionReloadSecret` (its value is in
- * wallet-api's configuration). Those cases follow it and the app switches `walletReload` and `walletOfflineView`: they
+ * the build of the feature pair, which reads wallet-api's feature `sessionReloadSecret` (without it a PRF wallet keeps
+ * no reload entry) at runtime. Those cases follow it and the app switches `walletReload` and `walletOfflineView`: they
  * run the offline view while all are on and, while one is off, prove that nothing is kept for it and a reload shows
  * only the login form; they never skip. The end of that offline view when its entry becomes idle, its end by another
  * tab and the start of the installed app offline run in passkey-offline-kept.spec.ts, what the view sends in
@@ -28,6 +28,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { followSwitch } from './fixtures/feature-switches';
 import {
   expectDesk,
   installPrfAuthenticator,
@@ -113,8 +114,23 @@ test.describe('Passkey wallet offline view with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E offline wallet');
+    // The desk loaded from wallet-api: the history section and the total are there, and a load has ended.
     await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
     await expectSynced(page);
+
+    // Switch walletOfflineView off: the desk keeps no display copy and shows no offline view when the connection
+    // drops; it has no route and no backend request of its own.
+    if (!followSwitch('walletOfflineView')) {
+      expect(await keptDisplayCopies(page)).toBe(0);
+      await context.setOffline(true);
+      // The desk notices the drop (the browser's offline event) and still shows no offline view.
+      await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+      await page.waitForTimeout(2_000);
+      await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+      await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
+      expect(await keptDisplayCopies(page)).toBe(0);
+      return;
+    }
 
     // The connection drops.
     const requests = countWalletRequests(page);
@@ -178,6 +194,22 @@ test.describe('Passkey wallet offline view with wallet-api', () => {
     await expectSynced(page);
 
     const notice = page.getByTestId('passkey-offline');
+    // Switch walletOfflineView off (followSwitch, recorded on the case): after the finished load the desk keeps no display
+    // copy, and no drop of the connection shows an offline view.
+    if (!followSwitch('walletOfflineView')) {
+      expect(await keptDisplayCopies(page)).toBe(0);
+      for (let drop = 1; drop <= 3; drop += 1) {
+        await context.setOffline(true);
+        await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+        await page.waitForTimeout(2_000);
+        await expect(notice, `no offline view after drop ${drop}`).toHaveCount(0);
+        await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
+        await context.setOffline(false);
+        await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+      }
+      expect(await keptDisplayCopies(page)).toBe(0);
+      return;
+    }
     for (let drop = 1; drop <= 3; drop += 1) {
       const requests = countWalletRequests(page);
       await context.setOffline(true);

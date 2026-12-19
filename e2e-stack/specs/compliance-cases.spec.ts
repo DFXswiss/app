@@ -41,7 +41,8 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/feature-switches';
+import { recordRequests } from './fixtures/switch-off';
 
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
 function ibanTextPattern(iban: string): RegExp {
@@ -265,7 +266,23 @@ test.describe('Compliance area (cases)', () => {
       await expect(page.getByText('UserDataId', { exact: true }).first()).toBeVisible({ timeout: 20000 });
       const bankTab = page.getByRole('button', { name: /BankData Review/ });
       await expect(bankTab).toBeVisible({ timeout: 15000 });
+      const bankDataWrites = recordRequests(page, ['/v1/bankData/']);
       await bankTab.click();
+
+      // Switch complianceCustomerBankData off: the tab lists only bank data in ManualReview, as before, so the
+      // customer-entered row without status offers no decision and no request to PUT /v1/bankData/:id is made.
+      if (!followSwitch('complianceCustomerBankData')) {
+        await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible({ timeout: 15000 });
+        await expect(page.getByText(/Vom Kunden erfasste IBAN ohne automatische Prüfung/)).toHaveCount(0);
+        await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toHaveCount(0);
+        expect(bankDataWrites.filter((request) => request.startsWith('PUT '))).toEqual([]);
+        const untouched = await queryOne<{ status: string | null; approved: boolean | null }>(
+          `SELECT status, approved FROM bank_data WHERE id = $1`,
+          [ba.bankAccountId],
+        );
+        expect(untouched).toEqual({ status: null, approved: null });
+        return;
+      }
 
       await expect(page.getByText(/Vom Kunden erfasste IBAN ohne automatische Prüfung/)).toBeVisible({
         timeout: 15000,
@@ -404,11 +421,13 @@ test.describe('Compliance area (cases)', () => {
   // /compliance/bank-tx/unassigned — pending credit visible with role-based assignment action
   // -------------------------------------------------------------------------
 
-  // The assignment of Compliance follows complianceBankTxStaffAssign as the test switch set holds it (the API's loc
-  // configuration has bankTxStaffAssignment on): with it on Compliance assigns like Admin, with it off only Admin does.
+  // The assignment of Compliance follows complianceBankTxStaffAssign as the switch set of the run holds it (followSwitch,
+  // recorded on the case; the API's loc configuration has bankTxStaffAssignment on): with it on Compliance assigns like
+  // Admin, with it off only Admin does.
   test('/compliance/bank-tx/unassigned lists pending credits with the assignment for Admin and Compliance', async ({
     page,
   }) => {
+    const complianceAssigns = followSwitch('complianceBankTxStaffAssign');
     const { jwt, userId } = await loginAs('Admin');
     await ensureStaffReady(userId);
 
@@ -434,17 +453,17 @@ test.describe('Compliance area (cases)', () => {
     const complianceBankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(complianceBankTxRow).toBeVisible({ timeout: 15000 });
     await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(
-      testSwitch('complianceBankTxStaffAssign') ? 1 : 0,
+      complianceAssigns ? 1 : 0,
     );
   });
 
+  // Follows complianceBankTxStaffAssign (followSwitch, recorded on the case) and never skips: while it is on Compliance
+  // assigns the credit to the suggested route; while it is off Compliance sees the credit with its suggestion but no
+  // assignment, sends no assignment, and the credit stays pending.
   test('/compliance/bank-tx/unassigned suggests the route of the sender IBAN and Compliance assigns it', async ({
     page,
   }) => {
-    test.skip(
-      !testSwitch('complianceBankTxStaffAssign'),
-      'complianceBankTxStaffAssign is off in test.json: Compliance has no assignment',
-    );
+    const complianceAssigns = followSwitch('complianceBankTxStaffAssign');
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffReady(userId);
     // the API stamps the clerk from the verified name of the staff account (StaffActorService)
@@ -470,10 +489,25 @@ test.describe('Compliance area (cases)', () => {
       [iban, btx.bankTxId],
     );
 
+    const bankTxWrites = recordRequests(page, ['/v1/bankTx/']);
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
 
     const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(row).toBeVisible({ timeout: 15000 });
+
+    // Switch off: the screen shows Compliance neither the suggestion nor an assignment (canAssign and the candidate
+    // columns of compliance-bank-tx-unassigned.screen.tsx), sends no assignment, and the credit stays pending.
+    if (!complianceAssigns) {
+      await expect(row.getByText('Sender IBAN', { exact: true })).toHaveCount(0);
+      await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toHaveCount(0);
+      await expect(row.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);
+      await expect(styledInput(page, 'Buy ID')).toHaveCount(0);
+      expect(bankTxWrites.filter((request) => request.startsWith('PUT '))).toEqual([]);
+      const untouched = await queryOne<{ type: string }>(`SELECT type FROM bank_tx WHERE id = $1`, [btx.bankTxId]);
+      expect(untouched).toEqual({ type: 'Pending' });
+      return;
+    }
+
     await expect(row.getByText('Sender IBAN', { exact: true })).toBeVisible();
     await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toBeVisible();
 

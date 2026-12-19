@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import net from 'node:net';
 import { expect, type Page, type Request, type Response } from '@playwright/test';
+import { switchSet } from './feature-switches';
 
 /**
  * The passkey wallet on the hosted relying parties, inside the harness (compose.yml, "The hosted relying parties"):
@@ -42,6 +43,17 @@ export const HOSTED: Readonly<Record<HostedEnv, HostedSite>> = Object.freeze({
     frontApi: 'http://front-api-dev:3000',
   },
 });
+
+/**
+ * The build and wallet-api pair of the cases that need a wallet-api feature beyond the loc app's wallet-api: the DEV
+ * pair with the switch set `test`, the STG pair with the switch set `prd`, so a run of the set `prd` meets the wallet-api
+ * environment that equals Production's. Which wallet-api features that pair has on is never assumed here: each case
+ * reads the position of the feature it needs at runtime (walletApiFeatures(), followWalletApiFeature()). The STG and DEV
+ * builds use the switch set of the run either way.
+ */
+export function featurePair(): HostedEnv {
+  return switchSet() === 'prd' ? 'stg' : 'dev';
+}
 
 const TLS_EDGE = 'tls-edge';
 

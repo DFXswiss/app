@@ -124,7 +124,7 @@ function asAddable(passkey: StoredPasskey): StoredPasskey {
   return { ...passkey, credentialId: base64 + '='.repeat((4 - (base64.length % 4)) % 4) };
 }
 
-/** A second browser profile (another device) on the DEV build, with a copy of the passkey (a synced passkey). */
+/** A second browser profile (another device) on the build of the pair, with a copy of the passkey (a synced passkey). */
 async function otherDevice(browser: Browser, passkey: StoredPasskey): Promise<Page> {
   const context = await browser.newContext();
   const other = await context.newPage();

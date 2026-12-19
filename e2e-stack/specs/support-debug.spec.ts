@@ -23,11 +23,16 @@ import {
   withDb,
 } from './fixtures';
 import { cleanupCreatedData } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
 import type { TestRole } from './fixtures/auth';
+import { appSwitch, followSwitch } from './fixtures/feature-switches';
+import { expectUnknownPage } from './fixtures/switch-off';
 
 const PATH = '/support/debug';
-const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
+
+/** The switch rootLoginRedirect in the switch set of the run, followed and recorded for the running case. */
+function rootLoginRedirect(): boolean {
+  return followSwitch('rootLoginRedirect');
+}
 
 function isDebugRequest(url: string, method: string): boolean {
   return method === 'POST' && new URL(url).pathname.endsWith('/v1/support/debug');
@@ -38,7 +43,7 @@ async function run(page: Page): Promise<void> {
 }
 
 async function expectRedirectedFromRoot(page: Page, message: string): Promise<void> {
-  if (ROOT_LOGIN_REDIRECT) {
+  if (rootLoginRedirect()) {
     await expect.poll(() => normPath(new URL(page.url()).pathname), { message, timeout: 15000 }).toBe('/account');
   } else {
     await expect.poll(() => normPath(new URL(page.url()).pathname), { message, timeout: 15000 }).toBe('/');
@@ -62,148 +67,188 @@ async function debugStatus(jwt: string): Promise<number> {
 
 test.describe.configure({ mode: 'serial' });
 
-test.describe('Support debug query', () => {
-  test.afterAll(async () => {
-    await cleanupCreatedData();
-  });
+/**
+ * The switch debugQuery in the set of the run (fixtures/feature-switches.ts). Every case of this file is a function of
+ * that switch: while it is on the cases of 'Support debug query' run it; while it is off the case below proves the page
+ * unreachable instead. The two lists are the two positions of one switch, never a skip.
+ */
+const DEBUG_QUERY = appSwitch('debugQuery');
 
-  test('/support/debug sends a customer through the root according to rootLoginRedirect', async ({ page }) => {
-    const customer = await createUser({ tag: 'debug-query-customer', language: 'EN' });
-
-    await gotoWithSession(page, PATH, customer.jwt);
-
-    await expectRedirectedFromRoot(page, 'a customer may not open the debug query');
-  });
-
-  test('/support/debug sends a RealUnit staff member through the root according to rootLoginRedirect', async ({
-    page,
-  }) => {
-    // RealUnit is staff, but not above Debug in the API's role hierarchy
-    const { jwt } = await loginAs('RealUnit');
-
-    await gotoWithSession(page, PATH, jwt);
-
-    await expectRedirectedFromRoot(page, 'RealUnit may not open the debug query');
-  });
-
-  for (const role of ['Debug', 'Support', 'Compliance', 'Admin'] as TestRole[]) {
-    test(`${role} runs the example query and sees the rows of the database`, async ({ page }) => {
-      const { jwt } = await loginAs(role);
-      const expected = await queryRows<{ id: number; uniqueName: string }>(
-        'SELECT id, "uniqueName" FROM asset ORDER BY id ASC LIMIT 5',
+if (!DEBUG_QUERY) {
+  test.describe('Support debug query while the switch debugQuery is off', () => {
+    test('/support/debug shows what the app shows for a path it does not know, sends no query and is no sitemap entry', async ({
+      page,
+    }) => {
+      followSwitch('debugQuery');
+      const { jwt } = await loginAs('Debug');
+      const queries: string[] = [];
+      page.on('request', (request) => {
+        if (isDebugRequest(request.url(), request.method())) queries.push(request.url());
+      });
+      await gotoWithSession(page, '/', jwt);
+      await expectUnknownPage(
+        page,
+        process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test',
+        PATH,
+        '/e2e-no-such-page',
       );
-      expect(expected.length).toBeGreaterThan(0);
+      await expect(page.getByRole('button', { name: 'Run' })).toHaveCount(0);
+      await openScreen(page, '/sitemap', jwt);
+      await expect(page.getByRole('link').first()).toBeVisible({ timeout: 15000 });
+      await expect(page.locator(`a[href$="${PATH}"]`)).toHaveCount(0);
+      expect(queries, 'queries sent to POST /v1/support/debug').toEqual([]);
+    });
+  });
+}
+
+// Defined only while the switch is on (above for the off position): a case that is not defined is not skipped either.
+if (DEBUG_QUERY)
+  test.describe('Support debug query', () => {
+    test.beforeEach(() => {
+      followSwitch('debugQuery');
+    });
+
+    test.afterAll(async () => {
+      await cleanupCreatedData();
+    });
+
+    test('/support/debug sends a customer through the root according to rootLoginRedirect', async ({ page }) => {
+      const customer = await createUser({ tag: 'debug-query-customer', language: 'EN' });
+
+      await gotoWithSession(page, PATH, customer.jwt);
+
+      await expectRedirectedFromRoot(page, 'a customer may not open the debug query');
+    });
+
+    test('/support/debug sends a RealUnit staff member through the root according to rootLoginRedirect', async ({
+      page,
+    }) => {
+      // RealUnit is staff, but not above Debug in the API's role hierarchy
+      const { jwt } = await loginAs('RealUnit');
+
+      await gotoWithSession(page, PATH, jwt);
+
+      await expectRedirectedFromRoot(page, 'RealUnit may not open the debug query');
+    });
+
+    for (const role of ['Debug', 'Support', 'Compliance', 'Admin'] as TestRole[]) {
+      test(`${role} runs the example query and sees the rows of the database`, async ({ page }) => {
+        const { jwt } = await loginAs(role);
+        const expected = await queryRows<{ id: number; uniqueName: string }>(
+          'SELECT id, "uniqueName" FROM asset ORDER BY id ASC LIMIT 5',
+        );
+        expect(expected.length).toBeGreaterThan(0);
+
+        await openScreen(page, PATH, jwt);
+        const answer = page.waitForResponse((r) => isDebugRequest(r.url(), r.request().method()));
+        await run(page);
+        expect((await answer).status()).toBe(201);
+
+        const table = page.getByRole('table', { name: 'Result' });
+        // thead <th> cells map to ARIA role "cell" in this app, not "columnheader".
+        await expect(table.locator('thead th')).toHaveText(['id', 'uniqueName']);
+        const rows = table.locator('tbody tr');
+        await expect(rows).toHaveCount(expected.length);
+        for (const [index, asset] of expected.entries()) {
+          await expect(rows.nth(index).getByRole('cell')).toHaveText([String(asset.id), asset.uniqueName]);
+        }
+        await expect(page.getByRole('alert')).toHaveCount(0);
+      });
+    }
+
+    test('a filtered query shows exactly the matching row', async ({ page }) => {
+      const { jwt } = await loginAs('Debug');
+      const asset = await queryOne<{ id: number; uniqueName: string }>(
+        'SELECT id, "uniqueName" FROM asset ORDER BY id DESC LIMIT 1',
+      );
+      if (!asset) throw new Error('the seed has no asset');
 
       await openScreen(page, PATH, jwt);
-      const answer = page.waitForResponse((r) => isDebugRequest(r.url(), r.request().method()));
+      await page.getByLabel('Query (JSON)').fill(
+        JSON.stringify({
+          table: 'asset',
+          select: [{ kind: 'column', column: 'uniqueName', as: 'name' }],
+          where: { kind: 'leaf', column: 'id', op: '=', value: asset.id },
+          limit: 10,
+        }),
+      );
       await run(page);
-      expect((await answer).status()).toBe(201);
 
       const table = page.getByRole('table', { name: 'Result' });
-      // thead <th> cells map to ARIA role "cell" in this app, not "columnheader".
-      await expect(table.locator('thead th')).toHaveText(['id', 'uniqueName']);
-      const rows = table.locator('tbody tr');
-      await expect(rows).toHaveCount(expected.length);
-      for (const [index, asset] of expected.entries()) {
-        await expect(rows.nth(index).getByRole('cell')).toHaveText([String(asset.id), asset.uniqueName]);
-      }
-      await expect(page.getByRole('alert')).toHaveCount(0);
-    });
-  }
-
-  test('a filtered query shows exactly the matching row', async ({ page }) => {
-    const { jwt } = await loginAs('Debug');
-    const asset = await queryOne<{ id: number; uniqueName: string }>(
-      'SELECT id, "uniqueName" FROM asset ORDER BY id DESC LIMIT 1',
-    );
-    if (!asset) throw new Error('the seed has no asset');
-
-    await openScreen(page, PATH, jwt);
-    await page.getByLabel('Query (JSON)').fill(
-      JSON.stringify({
-        table: 'asset',
-        select: [{ kind: 'column', column: 'uniqueName', as: 'name' }],
-        where: { kind: 'leaf', column: 'id', op: '=', value: asset.id },
-        limit: 10,
-      }),
-    );
-    await run(page);
-
-    const table = page.getByRole('table', { name: 'Result' });
-    await expect(table.locator('thead th')).toHaveText(['name']);
-    await expect(table.locator('tbody tr')).toHaveCount(1);
-    await expect(table.locator('tbody tr').getByRole('cell')).toHaveText([asset.uniqueName]);
-  });
-
-  test('a text that is not JSON is refused on the page and sends nothing', async ({ page }) => {
-    const { jwt } = await loginAs('Support');
-    let sent = 0;
-    page.on('request', (r) => {
-      if (isDebugRequest(r.url(), r.method())) sent++;
+      await expect(table.locator('thead th')).toHaveText(['name']);
+      await expect(table.locator('tbody tr')).toHaveCount(1);
+      await expect(table.locator('tbody tr').getByRole('cell')).toHaveText([asset.uniqueName]);
     });
 
-    await openScreen(page, PATH, jwt);
-    await page.getByLabel('Query (JSON)').fill('{ "table": "asset", ');
-    await run(page);
-
-    await expect(page.getByRole('alert')).toHaveText('The query is not valid JSON.');
-    await expect(page.getByRole('table', { name: 'Result' })).toHaveCount(0);
-    expect(sent).toBe(0);
-  });
-
-  test('a query the API refuses for two checks shows both checks of the API message', async ({ page }) => {
-    const { jwt } = await loginAs('Support');
-
-    await openScreen(page, PATH, jwt);
-    // two failed checks: a table name the API's pattern refuses, and a limit below 1
-    await page
-      .getByLabel('Query (JSON)')
-      .fill(JSON.stringify({ table: 'Asset', select: [{ kind: 'column', column: 'id' }], limit: 0 }));
-    const answer = page.waitForResponse((r) => isDebugRequest(r.url(), r.request().method()));
-    await run(page);
-
-    const response = await answer;
-    expect(response.status()).toBe(400);
-    const body = (await response.json()) as { message: string[] };
-    expect(Array.isArray(body.message)).toBe(true);
-    expect(body.message.length).toBeGreaterThanOrEqual(2);
-    expect(body.message.some((m) => m.includes('table'))).toBe(true);
-    expect(body.message.some((m) => m.includes('limit'))).toBe(true);
-    // @dfx.swiss/react hands the list on as one text (Error joins it with commas), and the page shows that text
-    await expect(page.getByRole('alert')).toHaveText(body.message.join(','));
-    await expect(page.getByRole('table', { name: 'Result' })).toHaveCount(0);
-  });
-
-  test('the endpoint switched off in the API shows "Endpoint disabled"', async ({ page }) => {
-    test.setTimeout(300_000); // two waits of up to 120 s for the process map below
-    const { jwt } = await loginAs('Debug');
-    const before = await queryOne<{ value: string }>(`SELECT value FROM setting WHERE key = 'disabledProcess'`);
-
-    // starting state: the API's own runtime switch lists SupportDebug (the process map is reloaded every 30 s)
-    await withDb((client) =>
-      client.query(
-        `INSERT INTO setting (key, value) VALUES ('disabledProcess', $1)
-         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-        [JSON.stringify(['SupportDebug'])],
-      ),
-    );
-    try {
-      await expect.poll(() => debugStatus(jwt), { timeout: 120000, intervals: [2500] }).toBe(403);
+    test('a text that is not JSON is refused on the page and sends nothing', async ({ page }) => {
+      const { jwt } = await loginAs('Support');
+      let sent = 0;
+      page.on('request', (r) => {
+        if (isDebugRequest(r.url(), r.method())) sent++;
+      });
 
       await openScreen(page, PATH, jwt);
+      await page.getByLabel('Query (JSON)').fill('{ "table": "asset", ');
+      await run(page);
+
+      await expect(page.getByRole('alert')).toHaveText('The query is not valid JSON.');
+      await expect(page.getByRole('table', { name: 'Result' })).toHaveCount(0);
+      expect(sent).toBe(0);
+    });
+
+    test('a query the API refuses for two checks shows both checks of the API message', async ({ page }) => {
+      const { jwt } = await loginAs('Support');
+
+      await openScreen(page, PATH, jwt);
+      // two failed checks: a table name the API's pattern refuses, and a limit below 1
+      await page
+        .getByLabel('Query (JSON)')
+        .fill(JSON.stringify({ table: 'Asset', select: [{ kind: 'column', column: 'id' }], limit: 0 }));
       const answer = page.waitForResponse((r) => isDebugRequest(r.url(), r.request().method()));
       await run(page);
 
-      expect((await answer).status()).toBe(403);
-      await expect(page.getByRole('alert')).toHaveText('Endpoint disabled');
+      const response = await answer;
+      expect(response.status()).toBe(400);
+      const body = (await response.json()) as { message: string[] };
+      expect(Array.isArray(body.message)).toBe(true);
+      expect(body.message.length).toBeGreaterThanOrEqual(2);
+      expect(body.message.some((m) => m.includes('table'))).toBe(true);
+      expect(body.message.some((m) => m.includes('limit'))).toBe(true);
+      // @dfx.swiss/react hands the list on as one text (Error joins it with commas), and the page shows that text
+      await expect(page.getByRole('alert')).toHaveText(body.message.join(','));
       await expect(page.getByRole('table', { name: 'Result' })).toHaveCount(0);
-    } finally {
+    });
+
+    test('the endpoint switched off in the API shows "Endpoint disabled"', async ({ page }) => {
+      test.setTimeout(300_000); // two waits of up to 120 s for the process map below
+      const { jwt } = await loginAs('Debug');
+      const before = await queryOne<{ value: string }>(`SELECT value FROM setting WHERE key = 'disabledProcess'`);
+
+      // starting state: the API's own runtime switch lists SupportDebug (the process map is reloaded every 30 s)
       await withDb((client) =>
-        before
-          ? client.query(`UPDATE setting SET value = $1 WHERE key = 'disabledProcess'`, [before.value])
-          : client.query(`DELETE FROM setting WHERE key = 'disabledProcess'`),
+        client.query(
+          `INSERT INTO setting (key, value) VALUES ('disabledProcess', $1)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+          [JSON.stringify(['SupportDebug'])],
+        ),
       );
-      await expect.poll(() => debugStatus(jwt), { timeout: 120000, intervals: [2500] }).toBe(201);
-    }
+      try {
+        await expect.poll(() => debugStatus(jwt), { timeout: 120000, intervals: [2500] }).toBe(403);
+
+        await openScreen(page, PATH, jwt);
+        const answer = page.waitForResponse((r) => isDebugRequest(r.url(), r.request().method()));
+        await run(page);
+
+        expect((await answer).status()).toBe(403);
+        await expect(page.getByRole('alert')).toHaveText('Endpoint disabled');
+        await expect(page.getByRole('table', { name: 'Result' })).toHaveCount(0);
+      } finally {
+        await withDb((client) =>
+          before
+            ? client.query(`UPDATE setting SET value = $1 WHERE key = 'disabledProcess'`, [before.value])
+            : client.query(`DELETE FROM setting WHERE key = 'disabledProcess'`),
+        );
+        await expect.poll(() => debugStatus(jwt), { timeout: 120000, intervals: [2500] }).toBe(201);
+      }
+    });
   });
-});

@@ -21,16 +21,27 @@
 # e2e-stack/public-log-services.txt have their container logs published; the processes of the private API image and
 # its database never do, neither in the shard artifact nor in the job logs.
 #
+# Which switch set: the input `switch_set` (CONTRIBUTING.md, "Full-stack E2E tests"). `test` (the default) builds every
+# app image with the tests' own set src/config/features/test.json and runs wallet-api of the loc app in its `loc`
+# environment, as before. `prd` builds them with the file of Production src/config/features/prd.json of the app commit
+# under test and runs that wallet-api in its `stg` environment (wallet-api's stg.ts equals its prd.ts); every case then
+# follows that set: a switch that is on runs its function, one that is off proves the off position the switch defines
+# (CONTRIBUTING.md, "The switch set of a run"). A run at the
+# heads of activation pull requests (`-f app=<number> -f wallet_api=<number>`) tests the coming production set before
+# they are merged, and a run on staging tests what goes to main. Neither set is copied here: the build reads the file.
+#
 # What ran, in a checkable form (the release gates of the four repositories read it; keep both formats stable):
 # - the run name (the API's display_title) names the inputs, `-` for an empty override:
-#   `Full-stack E2E (branch <branch>, app <app|->, wallet-api <wallet_api|->, front-api <front_api|->, backend <backend|->)`;
+#   `Full-stack E2E (branch <branch>, app <app|->, wallet-api <wallet_api|->, front-api <front_api|->, backend <backend|->)`,
+#   followed by ` switch set prd` for a run with the switch set prd (a run of the set test keeps the name as it was);
 #   an override of exactly `-` would read like an empty one, so "Resolve heads" refuses it before it resolves anything;
 # - the summary job's name names the resolved commits:
-#   `Full-stack E2E (branch <branch>, app <40-char sha>, api <sha>, wallet-api <sha>, front-api <sha>)`.
+#   `Full-stack E2E (branch <branch>, app <40-char sha>, api <sha>, wallet-api <sha>, front-api <sha>)`, followed by the
+#   same ` switch set prd` for the set prd.
 # The log lines of "Resolve heads" stay as they are.
 
 name: Full-stack E2E
-run-name: Full-stack E2E (branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})
+run-name: Full-stack E2E (branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})${{ inputs.switch_set == 'prd' && ' switch set prd' || '' }}
 
 on:
   workflow_dispatch:
@@ -60,6 +71,14 @@ on:
         description: 'Override the API repository: a pull request number, a branch, a tag or a commit SHA'
         required: false
         type: string
+      switch_set:
+        description: 'The switch set the app builds with: test (test.json, every switch on) or prd (prd.json of the app commit, wallet-api in stg)'
+        required: true
+        default: test
+        type: choice
+        options:
+          - test
+          - prd
 
 permissions:
   contents: read
@@ -71,7 +90,12 @@ permissions:
 # its pull request is closed (CONTRIBUTING.md, "CI start rule"). Start it with the branch name as `app` so a
 # newer commit cancels it; a run for a pull request number, a tag or a SHA is not cancelled by a push. A push of
 # develop, staging or main cancels nothing: a run for those branches (the input branch without `app`) goes on to
-# its end when a pull request is merged meanwhile.
+# its end when a pull request is merged meanwhile. The switch set
+# is not part of the group: a run of the set prd for the same target cancels a running one of the set test and the
+# other way round, so start the two for different targets (for stage 3: `-f branch=staging` for the set test and
+# `-f branch=staging -f app=<head sha> -f switch_set=prd` for the set prd). Stage 3 needs both; the release gate
+# release-gate-main.yml requires the run of the set prd only with its follow-up pull request (CONTRIBUTING.md, "The
+# switch set of a run"), until then a person checks it before the merge.
 concurrency:
   group: heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}
   cancel-in-progress: true
@@ -321,6 +345,9 @@ jobs:
       # Public sources only, so their layers may live in the GitHub Actions cache of this repository. Only a branch
       # head writes the cache: a run with an override for this image's repository reads it but never writes it, so
       # the layers a run of develop, staging or main reuses come from a branch head only.
+      # The app images build with the switch set of the run (images/frontend/Dockerfile, E2E_SWITCH_SET); the other
+      # Dockerfiles declare no such argument and ignore it. The cache scope of the app images carries the set, so the
+      # layers of one set never stand in for the other.
       - name: Build ${{ matrix.image }}
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -328,9 +355,10 @@ jobs:
           file: ${{ matrix.file }}
           target: ${{ matrix.target || '' }}
           tags: ${{ matrix.tag }}
+          build-args: ${{ matrix.repository == 'app' && format('E2E_SWITCH_SET={0}', inputs.switch_set) || '' }}
           outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.image }}.tar
-          cache-from: type=gha,scope=e2e-${{ matrix.image }}
-          cache-to: ${{ ((matrix.repository == 'app' && inputs.app == '') || (matrix.repository == 'wallet-api' && inputs.wallet_api == '') || (matrix.repository == 'front-api' && inputs.front_api == '')) && format('type=gha,mode=max,scope=e2e-{0}', matrix.image) || '' }}
+          cache-from: type=gha,scope=e2e-${{ matrix.image }}${{ matrix.repository == 'app' && inputs.switch_set == 'prd' && '-prd' || '' }}
+          cache-to: ${{ ((matrix.repository == 'app' && inputs.app == '') || (matrix.repository == 'wallet-api' && inputs.wallet_api == '') || (matrix.repository == 'front-api' && inputs.front_api == '')) && format('type=gha,mode=max,scope=e2e-{0}{1}', matrix.image, matrix.repository == 'app' && inputs.switch_set == 'prd' && '-prd' || '') || '' }}
 
       - name: Compress the image
         env:
@@ -370,6 +398,10 @@ jobs:
       # Job logs of a public repository are public: the failure output of up.sh and lib.sh prints only the logs of the
       # services listed in e2e-stack/public-log-services.txt (scripts/lib.sh, service_logs).
       E2E_PUBLIC_LOGS: '1'
+      # The switch set (input switch_set): up.sh builds the STG and DEV app images with it, runs wallet-api of the loc
+      # app in the matching environment and records it for the tests (.env.generated); global.setup.ts checks that the
+      # prebuilt frontend and widget images above were built with the same set.
+      E2E_SWITCH_SET: ${{ inputs.switch_set }}
     steps:
       - name: Check out the app (harness)
         uses: actions/checkout@v4
@@ -480,9 +512,10 @@ jobs:
 
   # Its name carries the branch and every commit that ran: the release gate into main (release-gate-main.yml) counts a
   # run for the head of the release pull request only when this job,
-  # `Full-stack E2E (branch staging, app <that head>, api <sha>, wallet-api <sha>, front-api <sha>)`, succeeded.
+  # `Full-stack E2E (branch staging, app <that head>, api <sha>, wallet-api <sha>, front-api <sha>)`, succeeded. A run
+  # of the switch set prd adds ` switch set prd` to it, as to the run name.
   result:
-    name: Full-stack E2E (branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})
+    name: Full-stack E2E (branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})${{ inputs.switch_set == 'prd' && ' switch set prd' || '' }}
     needs: [heads, api-image, images, shard]
     if: always()
     runs-on: ubuntu-24.04-arm
@@ -537,6 +570,19 @@ jobs:
           E2E_FULL_RUN=1 E2E_ARTIFACT_DIR="$GITHUB_WORKSPACE/merged-results" \
             npx playwright test --project=coverage-gate --no-deps --reporter=list
 
+      # Per switch of the set, which cases ran in which position (into the job summary); fails when a switch of the set
+      # was followed by no case, when a case was skipped (only test.fixme stays, listed), or when a case failed
+      # (scripts/switch-report.mjs).
+      - name: Check the switches and the skips over all shards
+        working-directory: e2e-stack
+        env:
+          SWITCH_SET: ${{ inputs.switch_set }}
+        run: |
+          set -euo pipefail
+          mkdir -p ../merged-results
+          npx playwright merge-reports --reporter=json ../all-blobs > ../merged-results/report.json
+          node scripts/switch-report.mjs ../merged-results/report.json "$SWITCH_SET"
+
       - name: Upload the report
         if: always() && needs.heads.result == 'success'
         uses: actions/upload-artifact@v4
@@ -560,6 +606,7 @@ jobs:
           API_IMAGE: ${{ needs.api-image.result }}
           IMAGES: ${{ needs.images.result }}
           SHARDS_RESULT: ${{ needs.shard.result }}
+          SWITCH_SET: ${{ inputs.switch_set }}
         run: |
           set -uo pipefail
           key="$RUNNER_TEMP/api-key"
@@ -586,6 +633,7 @@ jobs:
             row wallet-api wallet_api https://github.com/DFXswiss/wallet-api.git "$WALLET_API"
             row front-api front_api https://github.com/DFXswiss/front-api.git "$FRONT_API"
             echo
+            echo "Switch set: \`${SWITCH_SET}\` (src/config/features/${SWITCH_SET}.json of the app commit; wallet-api of the loc app in \`$([ "$SWITCH_SET" = prd ] && echo stg || echo loc)\`)."
             echo "API image: ${API_IMAGE}, image builds: ${IMAGES}, shards: ${SHARDS_RESULT}."
             echo 'The HTML report with traces of failed tests is the artifact `full-stack-e2e-report`; each shard artifact holds the logs of the services listed in `e2e-stack/public-log-services.txt` of the tested app (none when that file is missing).'
           } >> "$GITHUB_STEP_SUMMARY"

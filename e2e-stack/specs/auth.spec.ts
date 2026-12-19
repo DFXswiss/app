@@ -42,21 +42,28 @@ import {
 } from './fixtures';
 import { injectWallet, recordAuthAndErrorReports, USER_REJECTION, walletAnswers } from './fixtures/injected-wallet';
 import { cleanupCreatedData, createUser, e2eMail } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
 import {
   createInvitationWallet,
+  expectInvitationIgnored,
   expectInviteKey,
+  expectNoWalletInvitation,
   expectWalletInvitation,
+  recordInvitationTraffic,
   storedInvite,
   storedInviteKey,
 } from './fixtures/invitation';
+import { appSwitch, followInviteSwitches, followSwitch, switchSet } from './fixtures/feature-switches';
+import { expectUnknownPage, expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
 import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
-const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
+/** The switch rootLoginRedirect in the switch set of the run, followed and recorded for the running case. */
+function rootLoginRedirect(): boolean {
+  return followSwitch('rootLoginRedirect');
+}
 
 /** Where a bare `/` ends for a visitor without a session: the login card, or the home screen with the switch off. */
 async function expectSignedOutRoot(page: Page): Promise<void> {
-  if (ROOT_LOGIN_REDIRECT) {
+  if (rootLoginRedirect()) {
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
     await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
@@ -395,6 +402,46 @@ async function signInByMailThroughInvitation(
     .toBeTruthy();
 }
 
+/**
+ * The switches of the invitation link, which the DFX API reports at GET /v1/auth/invite/config and the app follows
+ * (fixtures/feature-switches.ts, followInviteSwitches): invitation, and pendingInvite, which acts only together with
+ * it. The invitation cases below are cases of the pending invite (the DFX API keeps the invite, the device only its
+ * key) and run while both are on. Otherwise this proves the position the API has and returns false:
+ * - invitation off: the app reads no invite from the link; nothing reaches the invite routes or the device, and
+ *   the sign-up of a visitor who came through the link names no invitation wallet and becomes no invitation;
+ * - invitation on, pendingInvite off: the app keeps the invite of the link on the device as before, asks
+ *   the invite routes nothing, and the sign-up names the invitation wallet without a key; the account becomes the
+ *   referrer's invitation.
+ */
+async function pendingInviteOn(page: Page, walletName: string, referrer: { userDataId: number }): Promise<boolean> {
+  // Both are recorded in every position (no short circuit), so the switch report sees pendingInvite also while
+  // invitation is off.
+  const { invitation, pending } = await followInviteSwitches();
+  if (invitation && pending) return true;
+  const traffic = recordInvitationTraffic(page);
+  await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
+  await page.waitForLoadState('networkidle');
+  expect(traffic.invite, 'requests to the invite routes').toEqual([]);
+  expect(await storedInviteKey(page)).toBeNull();
+  if (!invitation) {
+    expect(await storedInvite(page)).toBeUndefined();
+    const visitor = await launchVisitor(page);
+    trackRow('user_data', visitor.userDataId);
+    expect(visitor.wallet).toBeUndefined();
+    expect(visitor.inviteKey).toBeUndefined();
+    await expectInvitationIgnored(page, traffic, walletName);
+    await expectNoWalletInvitation(visitor.userDataId);
+    return false;
+  }
+  expect(await storedInvite(page)).toBe(walletName);
+  const visitor = await launchVisitor(page);
+  trackRow('user_data', visitor.userDataId);
+  expect(visitor.wallet).toBe(walletName);
+  expect(visitor.inviteKey).toBeUndefined();
+  await expectWalletInvitation(visitor.userDataId, referrer.userDataId);
+  return false;
+}
+
 test.describe('Auth area e2e', () => {
   test.afterAll(async () => {
     await cleanupCreatedData();
@@ -408,7 +455,7 @@ test.describe('Auth area e2e', () => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');
 
-    if (ROOT_LOGIN_REDIRECT) {
+    if (rootLoginRedirect()) {
       await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
       await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
       await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
@@ -457,7 +504,7 @@ test.describe('Auth area e2e', () => {
 
     await page.goto('/');
 
-    if (ROOT_LOGIN_REDIRECT) {
+    if (rootLoginRedirect()) {
       await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/account');
       await expect(page.getByText('Account', { exact: true }).first()).toBeVisible({ timeout: 15000 });
     } else {
@@ -512,7 +559,7 @@ test.describe('Auth area e2e', () => {
 
     await page.goBack();
 
-    if (ROOT_LOGIN_REDIRECT) {
+    if (rootLoginRedirect()) {
       await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/account');
       await expect(page.getByText('Account', { exact: true }).first()).toBeVisible({ timeout: 15000 });
     } else {
@@ -528,11 +575,18 @@ test.describe('Auth area e2e', () => {
   test('/login shows login description and crypto/mail tiles, the passkey tile only with the switch', async ({
     page,
   }) => {
-    // The switch walletEntryPoints (on in test.json) shows the passkey tile without ?feature=Passkey; this case
-    // switches it off itself (src/hooks/feature-flag.hook.ts), wallet-entry-points.spec.ts covers it on.
-    await page.addInitScript(() => {
-      (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
-    });
+    // The switch walletEntryPoints shows the passkey tile without ?feature=Passkey. In a build of the test switch set,
+    // where it is on, this case switches it off itself with the runtime override, which only a development build and a
+    // build of the test set read (src/hooks/feature-flag.hook.ts); wallet-entry-points.spec.ts covers it on. With any
+    // other set the build has the set's position, which the case follows (fixtures/feature-switches.ts).
+    let tile = false;
+    if (switchSet() === 'test' && appSwitch('walletEntryPoints')) {
+      await page.addInitScript(() => {
+        (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
+      });
+    } else {
+      tile = followSwitch('walletEntryPoints');
+    }
     await page.goto('/login');
     await page.waitForLoadState('networkidle');
 
@@ -540,12 +594,13 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
     await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
-    await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
+    await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(tile ? 1 : 0);
   });
 
   test('/login?feature=Passkey shows the passkey tile beside crypto and mail', async ({ page }) => {
-    // The switch walletEntryPoints (on in test.json) would show the tile without the flag; switched off, only
-    // ?feature=Passkey can (src/hooks/feature-flag.hook.ts).
+    // The switch walletEntryPoints, where the switch set of the run holds it on, would show the tile without the flag;
+    // switched off (here at runtime, in a build that reads the override), only ?feature=Passkey can
+    // (src/hooks/feature-flag.hook.ts). The tile shows in either position, so the case asserts it either way.
     await page.addInitScript(() => {
       (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
     });
@@ -1496,14 +1551,18 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
-  // /wallet/new (switch walletNewEntry, on in test.json): the direct entry for a new wallet. With an invitation of a
-  // synthetic referrer it shows the welcome step at once, asks the authenticator nothing before Create wallet, keeps the
-  // invitation of its link, and its switch leads to the login card of /wallet. Nothing is registered here: the
-  // registration and the invitation's sign-in run in the passkey wallet cases of this harness.
+  // /wallet/new (switch walletNewEntry, followed in the switch set of the run): the direct entry for a new wallet. With
+  // an invitation of a synthetic referrer it shows the welcome step at once, asks the authenticator nothing before Create
+  // wallet, keeps the invitation of its link as the DFX API's switches invitation and pendingInvite say
+  // (followInviteSwitches: with invitation off the app keeps nothing of it), and its switch leads to the login card of
+  // /wallet. While walletNewEntry is off the route shows what the app shows for a path it does not know and asks the
+  // authenticator nothing. Nothing is registered here: the registration and the invitation's sign-in run in the passkey
+  // wallet cases of this harness.
   test('/wallet/new opens the welcome step of a new wallet without a passkey prompt and keeps the invitation', async ({
     page,
   }) => {
     const { walletName } = await createInvitationWallet('wallet-new-referrer');
+    const invite = await followInviteSwitches();
     await ensurePasskeyPage();
     await installVirtualPasskey(page);
     await page.addInitScript(() => {
@@ -1522,16 +1581,29 @@ test.describe('Auth area e2e', () => {
     const webAuthnCalls = () =>
       page.evaluate(() => (window as unknown as { __e2eWebAuthnCalls: number }).__e2eWebAuthnCalls);
 
+    if (!followSwitch('walletNewEntry')) {
+      await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, '/wallet/new');
+      await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toHaveCount(0);
+      expect(await webAuthnCalls()).toBe(0);
+      return;
+    }
+
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/new?invite=${encodeURIComponent(walletName)}&lang=en`);
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/wallet/new');
     await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('button', { name: 'Create wallet' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in', exact: true })).toHaveCount(0);
-    // the invitation of the link is kept on this device: as the invite itself, or as the key of the DFX API's pending invite
+    // the invitation of the link is kept on this device: as the invite itself, or as the key of the DFX API's pending
+    // invite; with the DFX API's switch invitation off the app reads no invite and keeps nothing of it
     const kept = async () =>
       (await storedInvite(page)) === walletName || /^[A-Za-z0-9_-]{43}$/.test((await storedInviteKey(page)) ?? '');
-    await expect.poll(kept, { timeout: 20000 }).toBe(true);
+    if (invite.invitation) {
+      await expect.poll(kept, { timeout: 20000 }).toBe(true);
+    } else {
+      expect(await kept()).toBe(false);
+    }
 
     // a reload stays on the welcome step and still asks the authenticator nothing
     await page.reload();
@@ -1544,12 +1616,21 @@ test.describe('Auth area e2e', () => {
     expect(await webAuthnCalls()).toBe(0);
   });
 
-  // /wallet/hardware (switch hardwareWallets, on in test.json). Before a passkey wallet is open the page offers the
-  // device selection and sends the visitor to open the wallet first. Connecting a device needs wallet-api in this
-  // harness and the released hardware signers; docs/hardware-wallets.md names what this case does not prove yet.
+  // /wallet/hardware (switch hardwareWallets). Before a passkey wallet is open the page offers the device selection and
+  // sends the visitor to open the wallet first. Connecting a device needs wallet-api in this harness and the released
+  // hardware signers; docs/hardware-wallets.md names what this case does not prove yet. While the switch is off the
+  // route shows what the app shows for a path it does not know, and wallet-api refuses the wallet list the page needs.
   test('/wallet/hardware sends a visitor without an open wallet to open it first', async ({ page }) => {
     await ensurePasskeyPage();
     await installVirtualPasskey(page);
+    if (!followSwitch('hardwareWallets')) {
+      const requests = recordRequests(page, ['/v1/wallet/wallets']);
+      await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, '/wallet/hardware');
+      await expect(page.getByRole('heading', { name: 'Hardware wallets' })).toHaveCount(0);
+      expect(requests).toEqual([]);
+      await expectWalletApiSideOff('hardwareWallets', 'loc');
+      return;
+    }
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/hardware?lang=en`);
 
     await expect(page.getByRole('heading', { name: 'Hardware wallets' })).toBeVisible({ timeout: 20000 });
@@ -1601,8 +1682,8 @@ test.describe('Auth area e2e', () => {
   test('/?feature=Passkey: the home Wallet tile and the menu entry Wallet open the unlock form', async ({ page }) => {
     await ensurePasskeyPage();
     await installVirtualPasskey(page);
-    // The switch walletEntryPoints (on in test.json) would show both entries without the flag; switched off, only
-    // ?feature=Passkey can. Neither entry opens on a test host by itself, so the page host decides nothing here.
+    // The switch walletEntryPoints, where the set of the run holds it on, would show both entries without the flag;
+    // switched off, only ?feature=Passkey can. Neither entry opens on a test host by itself, so the page host decides nothing here.
     await page.addInitScript(() => {
       (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
     });
@@ -1731,6 +1812,7 @@ test.describe('Auth area e2e', () => {
     test.setTimeout(120000);
     const frontend = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
     const { referrer, walletName } = await createInvitationWallet('invite-frame-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     const customer = await createUser({ tag: 'invite-frame-customer', language: 'EN' });
 
     // the embedding site, as in the case above: a page on loopback that frames the URL given in ?src
@@ -1807,6 +1889,14 @@ test.describe('Auth area e2e', () => {
     test(`${subpage} opens the passkey unlock form and keeps the route`, async ({ page }) => {
       await ensurePasskeyPage();
       await installVirtualPasskey(page);
+      // /wallet/ultra is a route of the switch `ultra` (featureRoute in src/App.tsx): while it is off the route shows
+      // what the app shows for a path it does not know, before any unlock, and wallet-api refuses DFX Ultra.
+      if (subpage === '/wallet/ultra' && !followSwitch('ultra')) {
+        await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, subpage);
+        await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+        await expectWalletApiSideOff('ultra', 'loc');
+        return;
+      }
       await page.goto(`${PASSKEY_PAGE_ORIGIN}${subpage}?lang=en&feature=Passkey`);
 
       await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
@@ -1841,19 +1931,18 @@ test.describe('Auth area e2e', () => {
     // Neither the DFX Bitcoin app nor Alby is offered any more.
     await expect(page.locator('[data-dfx-tile="dfx-wallet"]')).toHaveCount(0);
     await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
-    // The DFX Wallet tile shows with the switch walletEntryPoints (test.json), and without it only with the flag or on
-    // a DEV/STG/local page host.
+    // The DFX Wallet tile shows with the switch walletEntryPoints (in the switch set of the run), and without it only
+    // with the flag or on a DEV/STG/local page host.
     const testHost = ['localhost', '127.0.0.1', 'dev-app.dfx.swiss', 'stg-app.dfx.swiss'].includes(
       new URL(page.url()).hostname,
     );
-    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(
-      testHost || testSwitch('walletEntryPoints') ? 1 : 0,
-    );
+    const entryPoints = followSwitch('walletEntryPoints');
+    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(testHost || entryPoints ? 1 : 0);
   });
 
   test('/login/wallet?feature=Passkey offers the DFX Wallet tile, which opens /wallet', async ({ page }) => {
-    // The switch walletEntryPoints (on in test.json) would show the tile without the flag; switched off, only
-    // ?feature=Passkey can, because the harness's page host frontend.e2e.test is no test host (a test host shows
+    // The switch walletEntryPoints, where the set of the run holds it on, would show the tile without the flag; switched
+    // off, only ?feature=Passkey can, because the harness's page host frontend.e2e.test is no test host (a test host shows
     // this tile anyway, openOnTestNetwork).
     await page.addInitScript(() => {
       (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
@@ -2132,6 +2221,7 @@ test.describe('Auth area e2e', () => {
     test.setTimeout(90000);
 
     const { referrer, walletName } = await createInvitationWallet('invite-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
 
     const email = testEmail('auth-invite');
     await page.goto(`/login/mail?invite=${encodeURIComponent(walletName)}`);
@@ -2185,6 +2275,7 @@ test.describe('Auth area e2e', () => {
     test.setTimeout(90000);
 
     const { referrer, walletName } = await createInvitationWallet('invite-launch-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
 
     await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
     await page.waitForLoadState('networkidle');
@@ -2227,6 +2318,7 @@ test.describe('Auth area e2e', () => {
     test.setTimeout(120000);
 
     const { referrer, walletName } = await createInvitationWallet('invite-logout-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
     await page.waitForLoadState('networkidle');
     const inviteKey = await expectInviteKey(page);
@@ -2265,6 +2357,7 @@ test.describe('Auth area e2e', () => {
     test.setTimeout(120000);
 
     const { referrer, walletName } = await createInvitationWallet('invite-one-link-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     const visitor = ethers.Wallet.createRandom();
     const signature = await loginSignature({
       address: visitor.address,
@@ -2321,11 +2414,13 @@ test.describe('Auth area e2e', () => {
   });
 
   // SEC-275: a logout ends the invitation. The key of a link opened while another account was signed in does not
-  // reach the next account that signs up on the same device.
+  // reach the next account that signs up on the same device. The pending invite follows the DFX API's switch
+  // pendingInvite (GET /v1/auth/invite/config; pendingInviteOn proves its off position).
   test('a logout ends a pending invite, so the next sign-up on the device carries none', async ({ page }) => {
     test.setTimeout(120000);
 
-    const { walletName } = await createInvitationWallet('invite-key-logout-referrer');
+    const { referrer, walletName } = await createInvitationWallet('invite-key-logout-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     const signedIn = await launchVisitor(page);
     trackRow('user_data', signedIn.userDataId);
 
@@ -2358,7 +2453,8 @@ test.describe('Auth area e2e', () => {
   test('a later link with another wallet keeps the invitation at the mail login', async ({ page }) => {
     test.setTimeout(90000);
 
-    const { walletName } = await createInvitationWallet('invite-later-link-referrer');
+    const { referrer, walletName } = await createInvitationWallet('invite-later-link-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
     await page.waitForLoadState('networkidle');
     const inviteKey = await expectInviteKey(page);
@@ -2391,6 +2487,7 @@ test.describe('Auth area e2e', () => {
     test.setTimeout(90000);
 
     const { referrer, walletName } = await createInvitationWallet('invite-existing-plain-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     const customer = await createUser({ tag: 'invite-existing-plain-customer', language: 'EN' });
 
     await signInByMailThroughInvitation(page, walletName, required(customer.mail, 'existing customer mail'));
@@ -2405,7 +2502,8 @@ test.describe('Auth area e2e', () => {
   }) => {
     test.setTimeout(90000);
 
-    const { walletName } = await createInvitationWallet('invite-trading-referrer');
+    const { referrer, walletName } = await createInvitationWallet('invite-trading-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     const customer = await createUser({ tag: 'invite-trading-customer', language: 'EN' });
     const before = required(
       await queryOne<{ usedRef: string }>(`SELECT "usedRef" AS "usedRef" FROM "user" WHERE id = $1`, [customer.userId]),
@@ -2436,7 +2534,8 @@ test.describe('Auth area e2e', () => {
   }) => {
     test.setTimeout(90000);
 
-    const { walletName } = await createInvitationWallet('invite-existing-referrer');
+    const { referrer, walletName } = await createInvitationWallet('invite-existing-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     const otherReferrer = await createUser({ tag: 'invite-other-referrer', language: 'EN' });
     const otherRef = required(
       await queryOne<{ ref: string | null }>(`SELECT ref FROM "user" WHERE id = $1`, [otherReferrer.userId]),

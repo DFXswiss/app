@@ -18,7 +18,7 @@ COPY . .
 # https STG, DEV or production API URL here would move the wallet off `loc`, away from the harness's
 # wallet-api (relying party `localhost` on http://localhost:3001). The services frontend-stg and
 # frontend-dev (compose.yml) set the hosted API URL on purpose, with REACT_APP_PUBLIC_URL as scripts/build.sh
-# sets them for stg and dev; their feature switches are the tests' set below, like every build here.
+# sets them for stg and dev; their feature switches are the switch set below, like every build here.
 ARG REACT_APP_API_URL=http://localhost:3000
 # Browser origin. Needs a top-level domain: @IsUrl() rejects http://frontend/...
 ARG REACT_APP_PUBLIC_URL=http://frontend.e2e.test
@@ -26,14 +26,19 @@ ARG REACT_APP_BUILD_ID=e2e-stack
 ENV REACT_APP_API_URL=${REACT_APP_API_URL}
 ENV REACT_APP_PUBLIC_URL=${REACT_APP_PUBLIC_URL}
 ENV REACT_APP_BUILD_ID=${REACT_APP_BUILD_ID}
-# Feature switches: the tests' own set (src/config/features/test.json, every switch on) for every build of the
-# harness, the STG and DEV builds included, never the file of an environment; without it this production build
-# would use prd.json. No build argument changes it.
-ENV REACT_APP_FEATURE_ENV=test
+# Feature switches: the switch set of the run (E2E_SWITCH_SET, scripts/up.sh and full-stack-e2e.yml) for every build
+# of the harness, the STG and DEV builds included: `test` (the default) is the tests' own set
+# src/config/features/test.json, every switch on; `prd` is the file of Production src/config/features/prd.json of this
+# checkout. Any other value stops the build; without a value this production build would use prd.json silently.
+ARG E2E_SWITCH_SET=test
+RUN case "$E2E_SWITCH_SET" in test|prd) ;; *) echo "E2E_SWITCH_SET must be test or prd (got '$E2E_SWITCH_SET')" >&2; exit 1 ;; esac
+ENV REACT_APP_FEATURE_ENV=${E2E_SWITCH_SET}
 ENV CI=false
 
 # Do not use `npm run build` — scripts/build.sh patches .env with a public API URL.
 RUN node scripts/generate-version.js && npx react-app-rewired build
+# The name of the set this build used, for the setup project's check that images and tests agree (global.setup.ts).
+RUN printf '%s\n' "$REACT_APP_FEATURE_ENV" > build/e2e-switch-set.txt
 
 FROM nginx:alpine
 COPY --from=builder /app/build /usr/share/nginx/html

@@ -1,7 +1,9 @@
 /**
- * Browser wallet login with the switches walletLoginResilience and walletLoginMetrics (test switch set: both on) —
- * owns the record the login sends to `POST /v1/telemetry/wallet-login`, answered by front-api (its switch
- * walletLoginMetrics) without reaching the API.
+ * Browser wallet login with the switches walletLoginResilience and walletLoginMetrics, both followed in the switch set of
+ * the run and recorded on every case (followSwitch) — owns the record the login sends to `POST
+ * /v1/telemetry/wallet-login`, answered by front-api (its switch walletLoginMetrics) without reaching the API. The record
+ * exists only while both are on (connect-injected.tsx); while one is off each case proves that the same login sends no
+ * record, and ends.
  *
  * The browser drives the real frontend through the real front-api and the real API; the injected wallet stands in for
  * the wallet extension, an external provider (fixtures/injected-wallet.ts).
@@ -13,14 +15,16 @@
 import type { Page, Request } from '@playwright/test';
 import { expect, normPath, test, testWallet, waitForRow } from './fixtures';
 import { injectWallet, walletAnswers } from './fixtures/injected-wallet';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/feature-switches';
 
 const METRICS_PATH = '/v1/telemetry/wallet-login';
 
-test.skip(
-  !testSwitch('walletLoginResilience') || !testSwitch('walletLoginMetrics'),
-  'the record exists only with walletLoginResilience and walletLoginMetrics on',
-);
+/** Both switches of the record in the switch set of the run, each recorded on the case: whether the login records. */
+function metricsOn(): boolean {
+  const resilience = followSwitch('walletLoginResilience');
+  const metrics = followSwitch('walletLoginMetrics');
+  return resilience && metrics;
+}
 
 function recordMetrics(page: Page): Request[] {
   const sent: Request[] = [];
@@ -33,6 +37,7 @@ function recordMetrics(page: Page): Request[] {
 test.describe('wallet login metrics', () => {
   test('a browser wallet login sends one allowlisted record that front-api answers locally', async ({ page }) => {
     test.setTimeout(90000);
+    const recorded = metricsOn();
 
     // Dedicated index: a fresh address, so the address can be looked for in the record.
     const wallet = testWallet(8600004);
@@ -41,6 +46,18 @@ test.describe('wallet login metrics', () => {
       walletAnswers(wallet, { connected: () => true, requestAccounts: () => ({ result: [wallet.address] }) }),
     );
     const sent = recordMetrics(page);
+    if (!recorded) {
+      // One switch off: the login signs in as before and sends no record.
+      await page.goto('/login?blockchain=Ethereum');
+      await page.waitForLoadState('networkidle');
+      await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+      await page.locator('[data-dfx-tile="metamask"]').click();
+      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+      await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [wallet.address]);
+      await page.waitForTimeout(3000);
+      expect(sent).toEqual([]);
+      return;
+    }
     const answered = page.waitForResponse(
       (response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith(METRICS_PATH),
       { timeout: 30000 },
@@ -84,6 +101,7 @@ test.describe('wallet login metrics', () => {
 
   test('a cancelled browser wallet login is counted as rejected and still answered locally', async ({ page }) => {
     test.setTimeout(90000);
+    const recorded = metricsOn();
 
     const wallet = testWallet(8600005);
     await injectWallet(
@@ -93,6 +111,18 @@ test.describe('wallet login metrics', () => {
         requestAccounts: () => ({ error: { code: 4001, message: 'User rejected the request.' } }),
       }),
     );
+    if (!recorded) {
+      // One switch off: the cancelled login sends no record.
+      const sent = recordMetrics(page);
+      await page.goto('/login?blockchain=Ethereum');
+      await page.waitForLoadState('networkidle');
+      await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+      await page.locator('[data-dfx-tile="metamask"]').click();
+      await page.waitForTimeout(3000);
+      expect(sent).toEqual([]);
+      expect(normPath(new URL(page.url()).pathname)).not.toBe('/buy');
+      return;
+    }
     const answered = page.waitForResponse(
       (response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith(METRICS_PATH),
       { timeout: 30000 },

@@ -11,13 +11,16 @@
  *   button at the top left and with a tap on the shade beside it, and the wallet stays open;
  * - PW-EX-004 (its only case): a password wallet (a passkey without PRF) shows the same data as a PRF wallet: its
  *   first address is the receive address and the address wallet-api registered, and Bitcoin Core opens the same wallet
- *   watch-only from the descriptor. It runs on the DEV build (test.json) on http://localhost:3003 against wallet-api behind front-api-dev
- *   (compose.yml, "The hosted relying parties"); both wallet-apis of the harness read the same regtest chain.
+ *   watch-only from the descriptor. It runs on the build and wallet-api pair of the password wallet, featurePair() of
+ *   the switch set of the run (fixtures/password-wallet.ts, PASSWORD_ENV: the DEV build on http://localhost:3003
+ *   against wallet-api behind front-api-dev for the set test, the STG build against wallet-api behind front-api-stg for
+ *   the set prd; compose.yml, "The hosted relying parties"); every wallet-api of the harness reads the same regtest
+ *   chain.
  *
- * Every case follows the switch `walletExit` of the switch set the harness builds with (fixtures/switch-positions.ts),
+ * Every case follows the switch `walletExit` in the switch set of the run (followSwitch of fixtures/feature-switches.ts),
  * and the password case first the password wallet on both sides (the app switch and wallet-api's feature
  * `passwordWallet`, passwordWalletOn of fixtures/password-wallet.ts): while one is off it proves that the settings offer
- * no way to the sheet, or that a passkey without PRF holds no wallet.
+ * no way to the sheet, or that a passkey without PRF holds no wallet; it never skips.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -33,6 +36,7 @@ import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalle
 import {
   backToDesk,
   expectDesk,
+  expectNoSettingsEntry,
   installPrfAuthenticator,
   openReceiveAddress,
   openSettingsGroup,
@@ -41,8 +45,8 @@ import {
   registerWallet,
 } from './fixtures/passkey-wallet';
 import { bitcoinRpc, mineBlocks, payTo } from './fixtures/regtest';
-import { passwordWalletOn } from './fixtures/password-wallet';
-import { followAppSwitch } from './fixtures/switch-positions';
+import { followSwitch } from './fixtures/feature-switches';
+import { PASSWORD_ENV, passwordWalletOn } from './fixtures/password-wallet';
 import {
   registeredAddresses,
   setPriceMockMode,
@@ -51,7 +55,8 @@ import {
   walletAccountOfCredential,
 } from './fixtures/wallet-api';
 
-// The password case runs the DEV build, which calls dev.api.dfx.swiss; only this browser resolves it, to tls-edge.
+// The password case runs the build of the pair, which calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss); only
+// this browser resolves it, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const SHEET = 'Open your wallet outside DFX';
@@ -71,16 +76,12 @@ async function openExitSheet(page: Page): Promise<Locator> {
 }
 
 /**
- * The switch `walletExit` off: the group Export, the place of the row "Open your wallet outside DFX", shows its other
- * entries (Export recovery phrase) but not that row (CONTRIBUTING.md, "The DFX feature configuration model", the
- * bullet `walletExit`; passkey-settings-sheet.tsx).
+ * The switch `walletExit` off: Settings, every group open (expectNoSettingsEntry of fixtures/passkey-wallet.ts), shows
+ * the other entries of Export (Export recovery phrase) but not the row "Open your wallet outside DFX" (CONTRIBUTING.md,
+ * "The DFX feature configuration model", the bullet `walletExit`; passkey-settings-sheet.tsx), and the wallet stays open.
  */
 async function expectNoExit(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await openSettingsGroup(page, 'Export');
-  await expect(page.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('button', { name: new RegExp(SHEET) })).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  await expectNoSettingsEntry(page, [new RegExp(SHEET)]);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expectDesk(page);
 }
@@ -95,7 +96,7 @@ async function expectClosed(page: Page, sheet: Locator): Promise<void> {
 test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true);
-    await setWalletApiReachable(true, 'dev');
+    await setWalletApiReachable(true, PASSWORD_ENV);
     await setPriceMockMode('ok');
   });
 
@@ -111,7 +112,7 @@ test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E exit guide wallet');
-    if (!followAppSwitch('walletExit')) return expectNoExit(page);
+    if (!followSwitch('walletExit')) return expectNoExit(page);
     const sheet = await openExitSheet(page);
     const link = sheet.getByRole('link', { name: 'Read the step-by-step guide' });
     await expect(link).toHaveAttribute('href', GUIDE);
@@ -143,7 +144,7 @@ test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
       await installPrfAuthenticator(page);
       await openWallet(page);
       await registerWallet(page, `E2E exit close wallet ${viewport.width}`);
-      if (!followAppSwitch('walletExit')) return expectNoExit(page);
+      if (!followSwitch('walletExit')) return expectNoExit(page);
 
       let sheet = await openExitSheet(page);
       await page.keyboard.press('Escape');
@@ -174,17 +175,17 @@ test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
     // The password wallet on both sides (the app switch and wallet-api's feature passwordWallet): while one is off,
     // passwordWalletOn proves that a passkey without PRF holds no wallet, and the case ends there.
     if (!(await passwordWalletOn(page, 'E2E exit password wallet'))) return;
-    const exit = followAppSwitch('walletExit');
+    const exit = followSwitch('walletExit');
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page, { prf: false });
-    const origin = await ensureLocalBuildPage('dev');
+    const origin = await ensureLocalBuildPage(PASSWORD_ENV);
     await openWalletAt(page, origin);
     await registerPasswordWallet(page, 'E2E exit password wallet', 'correct horse battery exit');
     if (!exit) return expectNoExit(page);
     const credentialId = await device.onlyCredentialId();
     const account = await waitFor(
-      'the wallet-api behind front-api-dev to store the passkey',
-      () => walletAccountOfCredential(credentialId, 'dev'),
+      `wallet-api ${PASSWORD_ENV} to store the passkey`,
+      () => walletAccountOfCredential(credentialId, PASSWORD_ENV),
       (row) => row !== undefined,
     );
     const receiveAddress = await openReceiveAddress(page);
@@ -203,7 +204,7 @@ test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
 
     // The first address is the receive address of the desk and the address its wallet-api registered.
     expect(firstAddress).toBe(receiveAddress);
-    expect((await registeredAddresses(account!.wallet_account_id, 'dev')).bitcoin).toBe(firstAddress);
+    expect((await registeredAddresses(account!.wallet_account_id, PASSWORD_ENV)).bitcoin).toBe(firstAddress);
     expect(accountKey).toMatch(/^tpub/);
     expect(segwitKey).toMatch(/^vpub/);
     expect(extendedKeyBody(segwitKey)).toBe(extendedKeyBody(accountKey));

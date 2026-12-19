@@ -32,10 +32,11 @@ import {
   test,
   testWallet,
 } from './fixtures';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/feature-switches';
 import {
   deploy,
   ensurePagesHost,
+  expectNoWorker,
   followMenuLink,
   keptPaths,
   PAGES_ORIGIN,
@@ -96,11 +97,21 @@ async function startApp(page: Page, path = '/'): Promise<Response | null> {
   return response;
 }
 
-/** Opens the app, waits for its worker and starts it again under it. Returns a page the worker controls. */
-async function underWorker(context: BrowserContext): Promise<Page> {
+/**
+ * Opens the app, waits for its worker and starts it again under it. Returns a page the worker controls.
+ *
+ * Follows the switch pwaAppShell as the switch set of the run holds it (fixtures/feature-switches.ts): build a takes
+ * that set as it is. While it is off build a registers no worker, so no page runs under one: this proves that and
+ * returns undefined, and the case ends there.
+ */
+async function underWorker(context: BrowserContext): Promise<Page | undefined> {
   await ensurePagesHost();
   const page = await context.newPage();
   await startApp(page);
+  if (!followSwitch('pwaAppShell')) {
+    await expectNoWorker(page);
+    return undefined;
+  }
   await expect
     .poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL ?? null), {
       timeout: 30000,
@@ -156,11 +167,8 @@ async function expectOnlyShellKept(page: Page): Promise<void> {
 }
 
 test.describe('Installable app: the main app under the worker', () => {
-  test.beforeAll(() => {
-    // Every case opens build a, which takes the test switch set as it is: the worker is there only with the switch on.
-    expect(testSwitch('pwaAppShell'), 'test.json sets pwaAppShell on').toBe(true);
-  });
-
+  // Every case opens build a, which takes the switch set of the run as it is: the worker is there only while that set
+  // has pwaAppShell on, so each case that needs it follows the switch through underWorker.
   test.beforeEach(async () => {
     await deploy('a');
   });
@@ -170,6 +178,7 @@ test.describe('Installable app: the main app under the worker', () => {
     const context = await newProfile(browser);
     try {
       const page = await underWorker(context);
+      if (!page) return;
       await page.waitForTimeout(2000);
       const afterInstall = Date.now() - 1000;
       const errors = recordPageErrors(page);
@@ -210,6 +219,7 @@ test.describe('Installable app: the main app under the worker', () => {
     const context = await newProfile(browser);
     try {
       const page = await underWorker(context);
+      if (!page) return;
       const answers = recordAnswers(page);
 
       await startApp(page, `/account?session=${encodeURIComponent(user.jwt)}`);
@@ -237,6 +247,7 @@ test.describe('Installable app: the main app under the worker', () => {
     const context = await newProfile(browser);
     try {
       const page = await underWorker(context);
+      if (!page) return;
       const errors = recordPageErrors(page);
 
       // Launch with ?session=: the app keeps the session and drops the parameter.
@@ -315,6 +326,7 @@ test.describe('Installable app: the main app under the worker', () => {
     const context = await newProfile(browser);
     try {
       const page = await underWorker(context);
+      if (!page) return;
       const session: CDPSession = await context.newCDPSession(page);
       const loaded = page.waitForEvent('load');
       await session.send('Page.reload', { ignoreCache: true });
@@ -347,6 +359,7 @@ test.describe('Installable app: the main app under the worker', () => {
     const context = await newProfile(browser);
     try {
       const page = await underWorker(context);
+      if (!page) return;
       const answers = recordAnswers(page);
       // A script of no build, asked for by the page: the server's 404 reaches it, and nothing is kept.
       const status = await page.evaluate(() =>
@@ -408,6 +421,7 @@ test.describe('Installable app: the main app under the worker', () => {
     const context = await newProfile(browser);
     try {
       const page = await underWorker(context);
+      if (!page) return;
       await whileOffline(context, async () => {
         const offline = await startApp(page, '/');
         expect(offline?.fromServiceWorker()).toBe(true);
@@ -441,6 +455,7 @@ test.describe('Installable app: the main app under the worker', () => {
     try {
       await isolateContextFromExternalHosts(context);
       const page = await underWorker(context);
+      if (!page) return;
       await page.goto(`${PAGES_ORIGIN}/wallet?lang=en`);
       const session = await context.newCDPSession(page);
       const errors = (await session.send('Page.getInstallabilityErrors')) as {
@@ -509,6 +524,7 @@ test.describe('Installable app: the main app under the worker', () => {
     await isolateContextFromExternalHosts(context);
     try {
       const page = await underWorker(context);
+      if (!page) return;
       await page.goto(`${PAGES_ORIGIN}/wallet?lang=en`);
       await expect(page.locator('#root > *')).not.toHaveCount(0, { timeout: 30000 });
       await page.waitForTimeout(2000);

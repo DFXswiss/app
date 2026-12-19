@@ -25,9 +25,12 @@ import {
   withDb,
 } from './fixtures';
 import { proveStaffSession } from './fixtures/hardware-key-proof';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/feature-switches';
 
-const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
+/** The switch rootLoginRedirect in the switch set of the run, followed and recorded for the running case. */
+function rootLoginRedirect(): boolean {
+  return followSwitch('rootLoginRedirect');
+}
 
 test.describe.configure({ mode: 'serial' });
 
@@ -934,7 +937,7 @@ test.describe('KYC area e2e', () => {
   test('/kyc/log sends a plain User role through the root according to rootLoginRedirect', async ({ page }) => {
     const { jwt } = await loginAs('User');
     await gotoWithSession(page, '/kyc/log', jwt);
-    if (ROOT_LOGIN_REDIRECT) {
+    if (rootLoginRedirect()) {
       await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/account', { timeout: 15000 });
       expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/account');
     } else {
@@ -975,7 +978,7 @@ test.describe('KYC area e2e', () => {
   test('/file/download sends a plain User role through the root according to rootLoginRedirect', async ({ page }) => {
     const { jwt } = await loginAs('User');
     await gotoWithSession(page, '/file/download', jwt);
-    if (ROOT_LOGIN_REDIRECT) {
+    if (rootLoginRedirect()) {
       await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/account', { timeout: 15000 });
       expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/account');
     } else {

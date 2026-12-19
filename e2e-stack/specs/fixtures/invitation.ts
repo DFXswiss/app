@@ -39,8 +39,9 @@ export async function storedInvite(page: Page): Promise<unknown> {
 }
 
 // The key of a pending invite the device keeps (`dfx.srv.inviteKey`), or null. With the DFX API switches invitation and
-// pendingInvite on (the app follows them, src/util/invite-switches.ts), the DFX API keeps the invite of a link until
-// the first sign-in, and the app keeps only its key, never the invite.
+// pendingInvite on (the app follows them, src/util/invite-switches.ts; the cases read them from GET
+// /v1/auth/invite/config, fixtures/feature-switches.ts, followInviteSwitches), the DFX API keeps the invite of a link
+// until the first sign-in, and the app keeps only its key, never the invite.
 export async function storedInviteKey(page: Page): Promise<string | null> {
   return page.evaluate(() => window.localStorage.getItem('dfx.srv.inviteKey'));
 }
@@ -52,6 +53,49 @@ export async function expectInviteKey(page: Page): Promise<string> {
   expect(await storedInvite(page)).toBeUndefined();
   expect(await page.evaluate(() => window.localStorage.getItem('dfx.srv.deliveredInvite'))).toBeNull();
   return (await storedInviteKey(page)) as string;
+}
+
+/**
+ * Records every request of the page to the DFX API's invite routes (`POST /v1/auth/invite`, `GET /v1/auth/invite`) and
+ * every sign-in body (`POST /v1/auth`, `POST /v1/auth/mail`), for the proof of the DFX API's switch invitation off.
+ */
+export function recordInvitationTraffic(page: Page): { invite: string[]; signIns: Record<string, unknown>[] } {
+  const recorded = { invite: [] as string[], signIns: [] as Record<string, unknown>[] };
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname === '/v1/auth/invite') recorded.invite.push(`${request.method()} ${pathname}`);
+    if (request.method() === 'POST' && (pathname === '/v1/auth' || pathname === '/v1/auth/mail')) {
+      recorded.signIns.push((request.postDataJSON() ?? {}) as Record<string, unknown>);
+    }
+  });
+  return recorded;
+}
+
+/**
+ * The DFX API's switch invitation off (fixtures/feature-switches.ts, followInviteSwitches): the app reads no `invite`
+ * from the link, so it hands
+ * nothing to the DFX API's invite routes, keeps neither the invite nor a key on the device, and no sign-in names the
+ * invitation wallet or carries an invite key.
+ */
+export async function expectInvitationIgnored(
+  page: Page,
+  traffic: { invite: string[]; signIns: Record<string, unknown>[] },
+  walletName: string,
+): Promise<void> {
+  expect(traffic.invite, 'requests to the invite routes').toEqual([]);
+  expect(await storedInviteKey(page)).toBeNull();
+  expect(await storedInvite(page)).toBeUndefined();
+  for (const body of traffic.signIns) {
+    expect(body.wallet, 'a sign-in names the invitation wallet').not.toBe(walletName);
+    expect(body.inviteKey, 'a sign-in carries an invite key').toBeUndefined();
+    expect(body.invite, 'a sign-in carries the invite').toBeUndefined();
+  }
+}
+
+/** The account is no invitation: the API recorded no recommendation of it, so no referrer took it over. */
+export async function expectNoWalletInvitation(accountId: number): Promise<void> {
+  const rows = await queryRows<{ id: number }>(`SELECT id FROM recommendation WHERE "recommendedId" = $1`, [accountId]);
+  expect(rows, `recommendations of account ${accountId}`).toEqual([]);
 }
 
 // The account is the referrer's confirmed wallet invitation, which approved its trading and gave every user of the

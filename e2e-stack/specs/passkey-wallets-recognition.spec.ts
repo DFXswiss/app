@@ -1,12 +1,15 @@
 /**
- * Add wallet with content recognition against the real wallet-api (switch walletManagement, on in test.json): the visitor
+ * Add wallet with content recognition against the real wallet-api (switch walletManagement in the switch set of the run,
+ * and wallet-api's feature of that name, read at runtime): the visitor
  * pastes or types (Enter) what a wallet can be added from, the real `@dfx.swiss/wallet` in the page recognises it on the
  * device, the sheet shows what it recognised, and Add wallet adds it. End to end: the real frontend, wallet-api with its
  * own Postgres and its sync service, and the Bitcoin regtest chain. The device is the Chromium virtual authenticator
  * with PRF (fixtures/passkey-wallet.ts).
  *
- * The cases run on the DEV build of the app against wallet-api in its `dev` environment, as passkey-wallets.spec.ts
- * does (fixtures/further-wallets.ts): wallet-api's `loc` environment keeps `walletManagement` off.
+ * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run, as
+ * passkey-wallets.spec.ts does (fixtures/further-wallets.ts), not on the loc app. newWallet reads the position of
+ * wallet-api's feature `walletManagement` in the pair at runtime (walletApiFeatures()); while it or the app switch is
+ * off the case proves the wallets unreachable or wallet-api's refusal and ends.
  *
  * Owns no route: the wallets are a sheet of /wallet, whose route auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -14,8 +17,9 @@
  * found" (or "Camera access is off"), so Paste and Enter are what the visitor uses. The camera read is in
  * passkey-wallets-scan.spec.ts. Paste reads the real clipboard of the browser.
  *
- * The password case runs a passkey without PRF (fixtures/passkey-wallet.ts): it needs wallet-api's `passwordWallet` on
- * in the harness, as the password steps of the app do.
+ * The password cases run a passkey without PRF (fixtures/passkey-wallet.ts): they follow the app switch
+ * `passwordWallet` in the switch set of the run (newWallet, fixtures/further-wallets.ts) and need wallet-api's
+ * `passwordWallet` on while it is on, as the password steps of the app do.
  *
  * Needs wallet-api with `POST /v1/wallet/wallets/descriptor` and `POST /v1/wallet/wallets/xpub/candidates` and the
  * package release with `recognizeWalletImport` (task 01a2666a); until they are merged, a run names the wallet-api pull
@@ -54,7 +58,8 @@ import { loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitFor, waitForChainTip } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge.
+// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only a browser with these
+// arguments resolves, to tls-edge.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 /** 12 new random recovery words, made here, independently of the app and of `@dfx.swiss/wallet`. */
@@ -88,7 +93,8 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
 
   test('an address pasted from the clipboard is recognised as watch-only, confirmed and added', async ({ page }) => {
     test.setTimeout(300_000);
-    const { walletAccountId, origin } = await newWallet(page, 'E2E recognise paste');
+    const { walletAccountId, origin, on } = await newWallet(page, 'E2E recognise paste');
+    if (!on) return;
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     const pasted = await receiverAddress();
     await page.evaluate((text) => navigator.clipboard.writeText(text), `  ${pasted}\n`);
@@ -115,7 +121,8 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     page,
   }) => {
     test.setTimeout(300_000);
-    const { walletAccountId, sent } = await newWallet(page, 'E2E recognise key');
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E recognise key');
+    if (!on) return;
     const key = randomRegtestWif();
     const name = `Recognised key ${Date.now()}`;
     const sheet = await openAdd(page);
@@ -151,7 +158,8 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
   }) => {
     test.setTimeout(300_000);
     const password = `E2E password ${Date.now()}`;
-    const { walletAccountId, sent } = await newWallet(page, 'E2E recognise password key', password);
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E recognise password key', password);
+    if (!on) return;
     const key = randomRegtestWif();
     const sheet = await openAdd(page);
 
@@ -187,7 +195,8 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
   }) => {
     test.setTimeout(300_000);
     const password = `E2E password ${Date.now()}`;
-    const { walletAccountId, sent } = await newWallet(page, 'E2E recognise kept key', password, true);
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E recognise kept key', password, true);
+    if (!on) return;
     // Sign out locks the wallet; the passkey sign-in opens it again with the key this device kept, without the password.
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Help');
@@ -288,7 +297,8 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       test.setTimeout(300_000);
       const password = `E2E password ${Date.now()}`;
       const name = `Named key ${Date.now()}`;
-      const { walletAccountId, sent } = await newWallet(page, 'E2E names kept key', password, true);
+      const { walletAccountId, sent, on } = await newWallet(page, 'E2E names kept key', password, true);
+      if (!on) return;
       const key = await addKey(page, walletAccountId, name);
       await page.getByRole('button', { name: 'Settings' }).click();
       await openSettingsGroup(page, 'Help');
@@ -306,7 +316,8 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       const password = `E2E password ${Date.now()}`;
       const changed = `E2E changed ${Date.now()}`;
       const name = `Named key ${Date.now()}`;
-      const { walletAccountId, sent } = await newWallet(page, 'E2E names changed password', password);
+      const { walletAccountId, sent, on } = await newWallet(page, 'E2E names changed password', password);
+      if (!on) return;
       const key = await addKey(page, walletAccountId, name);
 
       await page.getByRole('button', { name: 'Settings' }).click();
@@ -338,7 +349,8 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     page,
   }) => {
     test.setTimeout(300_000);
-    const { walletAccountId, sent } = await newWallet(page, 'E2E recognise words');
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E recognise words');
+    if (!on) return;
     const mnemonic = randomMnemonic();
     const sheet = await openAdd(page);
 
@@ -374,7 +386,8 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
 
   test('an output descriptor typed in is recognised and added as watch-only', async ({ page }) => {
     test.setTimeout(300_000);
-    const { walletAccountId } = await newWallet(page, 'E2E recognise descriptor');
+    const { walletAccountId, on } = await newWallet(page, 'E2E recognise descriptor');
+    if (!on) return;
     const mnemonic = randomMnemonic();
     const descriptor = withDescriptorChecksum(`wpkh([00000000/84'/1'/0']${regtestAccountTpub(mnemonic)}/0/*)`);
     const sheet = await openAdd(page);
@@ -402,7 +415,8 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     page,
   }) => {
     test.setTimeout(300_000);
-    const { walletAccountId } = await newWallet(page, 'E2E recognise tpub list');
+    const { walletAccountId, on } = await newWallet(page, 'E2E recognise tpub list');
+    if (!on) return;
     // A new account: no script type of it has ever been used, so wallet-api cannot pick one and the visitor chooses.
     const mnemonic = randomMnemonic();
     const sheet = await openAdd(page);
@@ -425,7 +439,8 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
 
   test('an extended public key whose one script type holds coins is taken without a question', async ({ page }) => {
     test.setTimeout(300_000);
-    const { walletAccountId } = await newWallet(page, 'E2E recognise tpub used');
+    const { walletAccountId, on } = await newWallet(page, 'E2E recognise tpub used');
+    if (!on) return;
     const mnemonic = randomMnemonic();
     // A payment to the first BIP-84 (Native SegWit) address of the account, confirmed and synced.
     await payTo(regtestReceiveAddress(mnemonic, 0), 25_000);
@@ -450,7 +465,8 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     page,
   }) => {
     test.setTimeout(300_000);
-    const { walletAccountId, sent } = await newWallet(page, 'E2E recognise refused');
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E recognise refused');
+    if (!on) return;
     const vprv = regtestAccountVprv(randomMnemonic());
     const sheet = await openAdd(page);
 

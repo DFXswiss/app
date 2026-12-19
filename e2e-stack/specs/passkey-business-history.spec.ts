@@ -1,14 +1,16 @@
 /**
- * The merged business history of the passkey wallet against the real wallet-api (app switch walletBusinessHistory of
- * src/config/features/test.json, the set of the harness builds): the real frontend, wallet-api with its own Postgres and its sync service, the DFX API of the harness
- * and the Bitcoin regtest chain (fixtures/business-history.ts, fixtures/passkey-wallet.ts, fixtures/regtest.ts,
+ * The merged business history of the passkey wallet against the real wallet-api (app switch walletBusinessHistory in
+ * the switch set of the run, fixtures/feature-switches.ts): the real frontend, wallet-api with its own Postgres and its
+ * sync service, the DFX API of the harness and the Bitcoin regtest chain (fixtures/business-history.ts, fixtures/passkey-wallet.ts, fixtures/regtest.ts,
  * fixtures/wallet-api.ts). The visitor opens /wallet, sees the history wallet-api answers (GET /v1/wallet/history),
  * opens an entry (GET /v1/wallet/history/:id), downloads its PDF receipt (GET /v1/wallet/history/:id/receipt) and both
  * CoinTracking exports (GET /v1/wallet/history/export/cointracking, scope all and withoutDfxExport). The DFX login of a
  * buy links the DFX account (GET /v1/wallet/dfx-link, POST /v1/historyGrant of the DFX API, PUT /v1/wallet/dfx-link).
  *
  * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV, which holds the link key
- * pair of the run (compose.yml, scripts/up.sh). They depend on the wallet-api features dfxHistory, businessReceipts,
+ * pair of the run (compose.yml, scripts/up.sh), in both switch sets: the DEV build is built with the switch set of the
+ * run like every build of the harness, and no other wallet-api of the harness holds a link key, so the switch set prd
+ * runs these cases on the DEV pair too (not on the STG pair of featurePair()). They depend on the wallet-api features dfxHistory, businessReceipts,
  * chainReceipts and opaqueHistoryIds, set in DFXswiss/wallet-api src/config/environments/<env>.ts, and read the
  * positions that wallet-api runs with from GET /v1/wallet/config (fixtures/business-history.ts). More cases of the same function (the single link, the refusal of a wallet-api without the link key, the chain
  * receipt of a send, a DFX business entry, another account's entry, a reload, a password account, a narrow screen) are
@@ -16,9 +18,10 @@
  *
  * Every case follows the app switch walletBusinessHistory and the wallet-api features dfxHistory, businessReceipts and
  * chainReceipts it needs and never skips (followBusinessHistory of fixtures/business-history.ts). While all are on it
- * runs the function; otherwise it proves the function unreachable and ends there. The harness builds only test.json, so
- * a run proves only the branch of walletBusinessHistory that this set selects, never the other, and while a wallet-api
- * feature is off the cases prove only its 403, not the app's screens (both DFXswiss/app#2107). The form of an entry's id in the address bar follows wallet-api's
+ * runs the function; otherwise it proves the function unreachable and ends there. A run proves only the branch of
+ * walletBusinessHistory that its switch set selects (the set test and the set prd each one), and while a wallet-api
+ * feature is off the cases prove only its 403, not the app's screens (DFXswiss/app#2107). The form of an entry's id in
+ * the address bar follows wallet-api's
  * opaqueHistoryIds (openEntry). The DFX login of a buy follows the app switch walletTradePages (openBuy): the wallet's own
  * buy page while it is on, the hand-off to the app's earlier /buy while it is off, with the same link step either way.
  * The DFX API's switch walletHistoryGrant is not followed: the link
@@ -72,7 +75,8 @@ import { pdfText, pdfTexts } from './fixtures/pdf-text';
 import { openSettingsGroup, reloadUntilShown } from './fixtures/passkey-wallet';
 import { resetWalletLink, setPriceMockMode, waitForSyncJobSuccess } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The DEV build (built with the switch set of the run) calls dev.api.dfx.swiss, which only this browser resolves, to
+// tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** A new wallet on the DEV build that received 100 000 sats, on the desk with the payment in the merged history. */

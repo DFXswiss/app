@@ -5,13 +5,14 @@
  * `?feature=Passkey`. With it off the app behaves as before the switch: a normal visitor sees no entry, the internal
  * way stays (a direct link to /wallet, and the entries with `?feature=Passkey`).
  *
- * Every case runs in both positions of the switch. Real tests: the real frontend (built with the test switch set
- * test.json, where the switch is on), front-api, wallet-api with its own Postgres and a Chromium virtual authenticator
- * with the PRF extension (fixtures/passkey-wallet.ts). Each case starts where a visitor starts, uses the entry point
- * the visitor has in that position and creates a wallet from there with a real WebAuthn ceremony; the outcome is
- * checked on the screen and in wallet-api's table of passkeys. The position off is switched off by each case itself
- * with the runtime override `window.__dfxWalletEntryPointsOff`, which only a development build and a build of the test
- * switch set read (src/hooks/feature-flag.hook.ts).
+ * Every case runs in the position of the switch set of the run (fixtures/feature-switches.ts), and with the test switch
+ * set, where the switch is on, in both positions. Real tests: the real frontend, front-api, wallet-api with its own
+ * Postgres and a Chromium virtual authenticator with the PRF extension (fixtures/passkey-wallet.ts). Each case starts
+ * where a visitor starts, uses the entry point the visitor has in that position and creates a wallet from there with a
+ * real WebAuthn ceremony; the outcome is checked on the screen and in wallet-api's table of passkeys. In a build of the
+ * test switch set the position off is switched off by each case itself with the runtime override
+ * `window.__dfxWalletEntryPointsOff`, which only a development build and a build of the test switch set read
+ * (src/hooks/feature-flag.hook.ts); with the switch set prd the build itself has the position of prd.json.
  *
  * Owns no route: /, /login, /login/wallet and /wallet are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -24,7 +25,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, normPath, test } from './fixtures';
-import { testSwitch } from './fixtures/feature-switches';
+import { appSwitch, followSwitch, switchSet } from './fixtures/feature-switches';
 import { expectDesk, installPrfAuthenticator, PASSKEY_PAGE_ORIGIN, registerWallet } from './fixtures/passkey-wallet';
 import { walletAccountOfCredential } from './fixtures/wallet-api';
 import { ensurePasskeyPage } from './passkey-virtual-authenticator';
@@ -37,19 +38,34 @@ const WIDTHS = [
 ] as const;
 
 type Position = { name: 'on' | 'off'; on: boolean };
-const POSITIONS: Position[] = [
-  { name: 'on', on: true },
-  { name: 'off', on: false },
-];
+const ON: Position = { name: 'on', on: true };
+const OFF: Position = { name: 'off', on: false };
+
+/** The position of the switch in the set the build used (fixtures/feature-switches.ts). */
+const SET_POSITION = appSwitch('walletEntryPoints');
+
+/**
+ * The positions a case can reach: the one of the set, and, in a build of the test switch set with the switch on, off as
+ * well through the runtime override, which only a development build and a build of test.json read. Each position is
+ * defined only
+ * where it can be reached: a case that is not defined is not skipped either.
+ */
+const POSITIONS: Position[] = SET_POSITION ? (switchSet() === 'test' ? [ON, OFF] : [ON]) : [OFF];
 
 /** The query a visitor of that position comes with: none with the switch on, the internal flag with it off. */
 function entryQuery(position: Position, lang = 'en'): string {
   return position.on ? `?lang=${lang}` : `?feature=Passkey&lang=${lang}`;
 }
 
-/** Sets the switch for every document of this page: off with the runtime override, on as test.json holds it. */
+/**
+ * Sets the switch for every document of this page: as the set of the run holds it (recorded on the case, followSwitch),
+ * or off with the runtime override where the set has it on.
+ */
 async function setPosition(page: Page, position: Position): Promise<void> {
-  if (position.on) return;
+  if (position.on === SET_POSITION) {
+    followSwitch('walletEntryPoints');
+    return;
+  }
   await page.addInitScript(() => {
     (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
   });
@@ -76,11 +92,6 @@ async function createWalletHere(
 }
 
 test.describe('Passkey wallet entry points', () => {
-  test.beforeAll(() => {
-    // The harness builds with test.json; the position on needs the switch there as the file holds it.
-    expect(testSwitch('walletEntryPoints'), 'test.json sets walletEntryPoints on').toBe(true);
-  });
-
   test.beforeEach(async () => {
     await ensurePasskeyPage();
   });
@@ -215,21 +226,23 @@ test.describe('Passkey wallet entry points', () => {
     });
   }
 
-  test('with the switch off a normal visitor sees no entry point', async ({ page }) => {
-    await setPosition(page, POSITIONS[1]);
+  if (POSITIONS.includes(OFF)) {
+    test('with the switch off a normal visitor sees no entry point', async ({ page }) => {
+      await setPosition(page, OFF);
 
-    await page.goto(`${PASSKEY_PAGE_ORIGIN}/?lang=en`);
-    await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeAttached({ timeout: 20000 });
-    await expect(page.getByAltText('Wallet', { exact: true })).toHaveCount(0);
-    const menu = await openMenu(page);
-    await expect(menu.getByText('Wallet', { exact: true })).toHaveCount(0);
+      await page.goto(`${PASSKEY_PAGE_ORIGIN}/?lang=en`);
+      await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeAttached({ timeout: 20000 });
+      await expect(page.getByAltText('Wallet', { exact: true })).toHaveCount(0);
+      const menu = await openMenu(page);
+      await expect(menu.getByText('Wallet', { exact: true })).toHaveCount(0);
 
-    await page.goto(`${PASSKEY_PAGE_ORIGIN}/login?lang=en`);
-    await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible({ timeout: 20000 });
-    await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
+      await page.goto(`${PASSKEY_PAGE_ORIGIN}/login?lang=en`);
+      await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible({ timeout: 20000 });
+      await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
 
-    await page.goto(`${FRONTEND}/login/wallet?lang=en`);
-    await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
-    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
-  });
+      await page.goto(`${FRONTEND}/login/wallet?lang=en`);
+      await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
+      await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
+    });
+  }
 });
