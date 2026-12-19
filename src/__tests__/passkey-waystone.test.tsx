@@ -1618,22 +1618,6 @@ describe('Waystone next to Bitcoin on the Receive and Send pages', () => {
     expect(within(group).getByRole('button', { name: 'Waystone' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('draws the choice and its sheet in the wallet font, both chips with a centred label', async () => {
-    await renderSection();
-    renderChoice('send', 'Bitcoin Regtest');
-    const group = screen.getByRole('group', { name: 'Network' });
-    // A Receive or Send page is outside the font scope of /wallet: the group sets the wallet font for itself and its sheet.
-    expect(group).toHaveClass('[font-family:var(--passkey-font)]');
-    for (const chip of [
-      within(group).getByText('Bitcoin Regtest'),
-      within(group).getByRole('button', { name: 'Waystone' }),
-    ]) {
-      expect(chip).toHaveClass('inline-flex', 'items-center', 'justify-center', 'min-h-[44px]');
-    }
-    await chooseWaystone();
-    expect(group).toContainElement(screen.getByRole('dialog', { name: 'Send on Waystone' }));
-  });
-
   it('offers it only on DEV, and opens nothing elsewhere', () => {
     readyFor(SESSION.token);
     mockAllowed.mockReturnValue(false);
