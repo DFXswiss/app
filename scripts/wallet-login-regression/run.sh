@@ -9,7 +9,8 @@
 #
 #   suite       (default) controls and strict in one run of the app
 #   controls    behaviour that holds today; must pass
-#   strict      the expectations of #2225; fail on develop until the product is fixed
+#   strict      the expectations of an open finding; fail on develop until the product is fixed (none at the moment:
+#               the findings of #2225 are fixed and their cases are controls, so this mode finds no case and exits 1)
 #   extensions  the real Rabby and MetaMask extensions (opt-in; see fetch-extensions.sh)
 #   check       only checks the prerequisites
 #

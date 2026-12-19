@@ -275,6 +275,7 @@ export class WalletDouble {
   private holding = new Set<string>();
   private rejecting = new Map<string, { code: number; message: string }>();
   private connected = new Set<string>();
+  private signingUnauthorized = false;
   private loads = 0;
 
   constructor(readonly wallets: WalletShape[]) {}
@@ -292,6 +293,14 @@ export class WalletDouble {
   /** Rejects every request of `method` with `error` (a user rejection is code 4001). */
   reject(method: string, error: { code: number; message: string }): void {
     this.rejecting.set(method, error);
+  }
+
+  /**
+   * Refuses every signature with 4100 until the site's account is confirmed again with wallet_requestPermissions, as
+   * MetaMask 13.61 does on a network it has just added for the site: it grants the network without the account.
+   */
+  refuseSigningUntilReconfirmed(): void {
+    this.signingUnauthorized = true;
   }
 
   connect(walletId: string): void {
@@ -339,6 +348,13 @@ export class WalletDouble {
     const rejection = this.rejecting.get(method);
     if (rejection) return this.settle(call, { error: rejection });
 
+    if (method === 'personal_sign' && this.signingUnauthorized) {
+      return this.settle(call, {
+        error: { code: 4100, message: 'The requested account and/or method has not been authorized by the user.' },
+      });
+    }
+    if (method === 'wallet_requestPermissions') this.signingUnauthorized = false;
+
     if (
       method === 'eth_requestAccounts' &&
       this.held.some((h) => h.call.wallet === wallet && h.call.method === method)
@@ -372,6 +388,9 @@ export class WalletDouble {
       case 'eth_requestAccounts':
         this.connected.add(shape.id);
         return { result: [shape.address] };
+      case 'wallet_requestPermissions':
+        this.connected.add(shape.id);
+        return { result: [{ parentCapability: 'eth_accounts' }] };
       case 'eth_chainId':
         return { result: '0x1' };
       case 'net_version':

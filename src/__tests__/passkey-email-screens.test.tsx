@@ -17,6 +17,7 @@ jest.mock('../contexts/settings.context', () => ({
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: jest.fn() }) }));
 
 jest.mock('@dfx.swiss/wallet', () => ({
+  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
   PASSWORD_MIN_LENGTH: 10,
   // The package's address rule (normalizeEmail of DFXswiss/packages#356), as the installed release will have it.
   normalizeEmail: (email: unknown) => {

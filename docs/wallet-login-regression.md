@@ -12,12 +12,12 @@ declaration of `docs/test-architecture.md`.
 
 ## Layers
 
-| Layer                     | Where                                                               | Runs                                                         | State on develop                                   |
-| ------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------- |
-| Discovery controls (Jest) | `src/util/wallet-login/__tests__/injected-wallets-identity.test.ts` | PR CI, `Unit tests` (light checks)                           | pass                                               |
-| Browser controls          | `e2e/wallet-login/*.spec.ts` without `@strict`, project `controls`  | by hand: `scripts/wallet-login-regression/run.sh controls`   | pass                                               |
-| Browser strict cases      | `e2e/wallet-login/*.spec.ts` with `@strict`, project `strict`       | by hand: `scripts/wallet-login-regression/run.sh strict`     | fail, one named diagnostic per finding (see below) |
-| Real extensions (opt-in)  | `e2e/wallet-login/real-extensions.spec.ts`, project `extensions`    | by hand: `scripts/wallet-login-regression/run.sh extensions` | facts pass; the two `@strict` cases fail           |
+| Layer                     | Where                                                               | Runs                                                         | State on develop                                |
+| ------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------- |
+| Discovery controls (Jest) | `src/util/wallet-login/__tests__/injected-wallets-identity.test.ts` | PR CI, `Unit tests` (light checks)                           | pass                                            |
+| Browser controls          | `e2e/wallet-login/*.spec.ts` without `@strict`, project `controls`  | by hand: `scripts/wallet-login-regression/run.sh controls`   | pass, the fixed findings of #2225 included      |
+| Browser strict cases      | `e2e/wallet-login/*.spec.ts` with `@strict`, project `strict`       | by hand: `scripts/wallet-login-regression/run.sh strict`     | none: every finding of #2225 below is fixed     |
+| Real extensions (opt-in)  | `e2e/wallet-login/real-extensions.spec.ts`, project `extensions`    | by hand: `scripts/wallet-login-regression/run.sh extensions` | pass, the cases `#2225-F1a` and `#2225-F1b` too |
 
 The browser layers are no part of PR CI, of `visual.yml` or of the full-stack run: like the other heavy suites they
 start only by hand (CONTRIBUTING.md, "CI start rule"). They are not in the Playwright project `local` either
@@ -40,22 +40,34 @@ start only by hand (CONTRIBUTING.md, "CI start rule"). They are not in the Playw
   `window.ethereum`; MetaMask announces `window.ethereum` itself. Like MetaMask, the double refuses a second account
   request with `-32002` while the first is open, and queues a second signature request next to the first.
 
-## Strict cases and what they show on develop
+## Findings of #2225 and their fix
 
-| Case                                                | Finding of #2225                                                                              | Observed on develop                                                              |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `#2225-F1a` Rabby alone shows no picker             | Test 1: "Rabby Wallet" and "Rabby" for one wallet                                             | the picker shows `["Rabby Wallet","Rabby"]`                                      |
-| `#2225-F1b` Rabby and MetaMask: each listed once    | Test 3: a third entry "Rabby"                                                                 | `["Rabby Wallet","MetaMask","Rabby"]`                                            |
-| `#2225-F2` no second signature request after reload | Test 6B: after a reload the wallet holds two signature requests                               | two `personal_sign` requests open at once                                        |
-| `#2225-F3` one login, one record (four timings)     | Login metrics: a successful login is `cancelled` at `session` plus a `success` at `chainRead` | `["cancelled@session","success@chainRead"]`, and a second account request        |
-| `#2225-F4` blocked API is not "offline" (two steps) | API blocked: "You are offline" while the browser is online                                    | the alert reads "You are offline. Check your internet connection and try again." |
+The five cases below were strict cases: each failed on develop with its own diagnostic until the finding was fixed
+(pull request #2264, behind `walletLoginResilience`). They are controls now, keep their `#2225-F…` id in the title and
+guard the fix. The project `strict` is kept for the next finding and holds no case today.
 
-Cause of F3, measured: after the sign-in `wallet.context.tsx` reloads the user, `home.screen.tsx` shows its spinner
-while the user loads (`isUserLoading && !loginSuccessful`) and unmounts the login screen, whose clean-up counts the
-running attempt as cancelled; the screen mounts again, finds the session and counts a short second attempt as the
-success. A delay of the user request moves the second record by the same time. F2 may not be fully fixable (a
-signature request of a page that was reloaded is not visible to the new page); the strict case states the expectation
-of #2225, and a decision against it changes the case with the reason.
+| Case                                                | Finding of #2225                                                                              | Fix                                                                                                                                                                                                                                     |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `#2225-F1a` Rabby alone shows no picker             | Test 1: "Rabby Wallet" and "Rabby" for one wallet                                             | `discoverInjectedWallets` drops a legacy provider whose vendor flags name the family of an announced wallet; `isMetaMask` alone and unknown wallets are never merged                                                                    |
+| `#2225-F1b` Rabby and MetaMask: each listed once    | Test 3: a third entry "Rabby"                                                                 | the same                                                                                                                                                                                                                                |
+| `#2225-F2` no second signature request after reload | Test 6B: after a reload the wallet holds two signature requests                               | the screen notes in sessionStorage which wallet holds an open signature request of this page load; after a reload it names that request (`Signature request still open`) and sends a new one only after Continue                        |
+| `#2225-F3` one login, one record (four timings)     | Login metrics: a successful login is `cancelled` at `session` plus a `success` at `chainRead` | `home.screen.tsx` keeps the browser wallet screen mounted while the user loads, so its attempt ends as `success` at `session` and the login does not start over                                                                         |
+| `#2225-F4` blocked API is not "offline" (two steps) | API blocked: "You are offline" while the browser is online                                    | a DFX request that reached no server while the browser is online is `unreachable`: "DFX cannot be reached right now. Please try again in a moment."; its metrics record is an `api` failure without code, the outcome front-api accepts |
+
+Cause of F3, measured before the fix: after the sign-in `wallet.context.tsx` reloads the user, `home.screen.tsx` showed
+its spinner while the user loaded (`isUserLoading && !loginSuccessful`) and unmounted the login screen, whose clean-up
+counted the running attempt as cancelled; the screen mounted again, found the session and counted a short second
+attempt as the success. F2 cannot be fixed inside the wallet (a signature request of a page that was reloaded is not
+visible to the new page, and a wallet queues a second one next to it); the reloaded page therefore asks first.
+
+The F2 fix decides per wallet: Continue forgets only the notes of the wallet it names and goes on with exactly that
+wallet, so another wallet's open request is still named after a change of wallet. A note matches its wallet also when
+the reload finds it the other way (by its EIP-6963 rdns before, the legacy way after, or the reverse) within the same
+known wallet family; two rdns and wallets of no known family stay apart. Continue removes such a note only where the
+wallet list itself merges the two forms: a legacy provider that only sets `isMetaMask` keeps its note after Continue for
+the announced MetaMask, and the reverse. The same notice, with its own text, names a
+request of this page load that the screen stopped waiting for (Cancel, Change wallet, a closed screen). Try again after
+a signature timeout counts as the visitor's word that the request was confirmed or rejected, as that timeout text asks.
 
 ## Controls
 
@@ -65,8 +77,16 @@ known finding:
 - discovery: MetaMask alone signs in without a picker; a wallet listed in `window.ethereum.providers` and announced is
   listed once; two announced wallets with the same flags stay two; an announced wallet next to a legacy-only one are
   two; no wallet is asked before the choice, and only the chosen one afterwards;
-- signature after reload: the answer to the request of the earlier page load signs nothing in, and a new login signs
-  in once;
+- signature after reload: the answer to the request of the earlier page load signs nothing in, and a new login names
+  the earlier request and signs in once after Continue; Back on that notice sends nothing, and the notice comes again;
+  with requests of the earlier page load open in two wallets, Continue for one sends nothing to the other, and after a
+  change of wallet the other one's request is still named;
+- signature this page stopped waiting for: after Cancel during the signature, choosing the wallet again names the open
+  request and sends nothing until Continue, then signs in once;
+- signature not authorized (`4100`, MetaMask 13.61 on a network it has just added for the site, which it grants
+  without the site's account): the screen explains it instead of the wallet's raw text, sends nothing again on its
+  own, and «Connect MetaMask again» confirms the account with `wallet_requestPermissions` and signs in once; a rejected
+  confirmation goes back without a signature;
 - account request still open (`-32002`): the second connect shows the pending-request hint, the wallet holds one
   request, Try again signs in;
 - metrics: a rejected signature is one `rejected` record at `signing`; Cancel during the signature is one `cancelled`
@@ -96,7 +116,7 @@ npm ci
 scripts/wallet-login-regression/run.sh check      # prerequisites only
 scripts/wallet-login-regression/run.sh            # controls and strict in one run of the app
 scripts/wallet-login-regression/run.sh controls   # must pass
-scripts/wallet-login-regression/run.sh strict     # the findings of #2225
+scripts/wallet-login-regression/run.sh strict     # open findings (none today: exits 1, no case found)
 ```
 
 The opt-in check with the real extensions:

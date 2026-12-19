@@ -13,10 +13,16 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { WalletBlockchains, WalletType, supportsBlockchain, useWalletContext } from '../../../contexts/wallet.context';
 import { useWeb3 } from '../../../hooks/web3.hook';
 import { pinInjectedWallet, pinnedInjectedWallet, unpinInjectedWallet } from '../../../hooks/wallets/injected-provider';
-import { getChainId, personalSign, requestAccounts } from '../../../hooks/wallets/injected-rpc';
+import { getChainId, personalSign, reconfirmAccounts, requestAccounts } from '../../../hooks/wallets/injected-rpc';
 import { PENDING_WALLET_REQUEST_HINT } from '../../../util/pending-wallet-request';
 import { InjectedWallet, discoverInjectedWallets } from '../../../util/wallet-login/injected-wallets';
 import { DriftWatch, watchWalletDrift } from '../../../util/wallet-login/wallet-drift';
+import {
+  OpenSignatureOrigin,
+  forgetOpenSignature,
+  noteOpenSignature,
+  openSignatureOf,
+} from '../../../util/wallet-login/open-signature';
 import { WalletLoginAttempt } from '../../../util/wallet-login/wallet-login-attempt';
 import {
   WalletLoginError,
@@ -49,6 +55,8 @@ type View =
   | { kind: 'busy'; phase: WalletLoginPhase }
   | { kind: 'choose'; wallets: InjectedWallet[] }
   | { kind: 'error'; error: WalletLoginError }
+  // a signature request may still be open in the wallet, of the page before a reload or of this one (open-signature.ts)
+  | { kind: 'stale'; wallet: InjectedWallet; origin: OpenSignatureOrigin }
   | { kind: 'install' };
 
 interface AttemptContext {
@@ -69,6 +77,14 @@ const PHASE_TEXT: Record<WalletLoginPhase, string> = {
   [WalletLoginPhase.SESSION]: 'Loading your account …',
 };
 
+// The texts of a signature request that may still be open in the wallet, by where it comes from (open-signature.ts).
+export const OPEN_SIGNATURE_TEXT: Record<OpenSignatureOrigin, string> = {
+  reload:
+    'Before the page was reloaded, a signature request was sent to {{wallet}}. It may still be open there. Close it in {{wallet}}, then continue here.',
+  'this-load':
+    'A signature request sent to {{wallet}} earlier was not answered yet. It may still be open there. Close it in {{wallet}}, then continue here.',
+};
+
 /**
  * The text that explains an error, as a translation key; `undefined` shows the error through ConnectError, which
  * reports it: the API's or wallet's own text, and for a request still open in the wallet the pending-request hint.
@@ -82,6 +98,9 @@ export function errorText(error: WalletLoginError): string | undefined {
     case WalletLoginErrorKind.OFFLINE:
       return 'You are offline. Check your internet connection and try again.';
 
+    case WalletLoginErrorKind.UNREACHABLE:
+      return 'DFX cannot be reached right now. Please try again in a moment.';
+
     case WalletLoginErrorKind.EXPIRED:
       return 'The sign-in request has expired. Please try again.';
 
@@ -93,6 +112,9 @@ export function errorText(error: WalletLoginError): string | undefined {
 
     case WalletLoginErrorKind.NO_ACCOUNT:
       return '{{wallet}} shared no account. Unlock {{wallet}} and try again.';
+
+    case WalletLoginErrorKind.UNAUTHORIZED:
+      return '{{wallet}} has not allowed DFX to use your account on {{network}}. Connect {{wallet}} again and confirm your account, then sign the message.';
 
     default:
       return undefined;
@@ -198,7 +220,9 @@ export default function ConnectInjected({
     return chain ?? WalletBlockchains[wallet]?.[0];
   }
 
-  async function start(choice?: InjectedWallet): Promise<void> {
+  // `reconfirm`: the wallet refused a request as not authorized (MetaMask 13 adds a network without the site's account),
+  // and the visitor chose to confirm the account in the wallet again before the attempt goes on
+  async function start(choice?: InjectedWallet, { reconfirm = false } = {}): Promise<void> {
     // never two attempts at once: a new one ends the one before, whose late answers are then ignored
     endCurrent(WalletLoginErrorKind.CANCELLED);
 
@@ -243,7 +267,11 @@ export default function ConnectInjected({
       const provider = selected.provider;
       drift = watchWalletDrift(provider, (kind) => attempt.fail(kind));
 
-      const accounts = await attempt.run(WalletLoginPhase.PERMISSION, () => requestAccounts(provider));
+      // A connected wallet answers eth_requestAccounts without asking; only wallet_requestPermissions opens its window
+      // again, so the visitor can confirm the account for every network of the site, the newly added one included.
+      const accounts = await attempt.run(WalletLoginPhase.PERMISSION, () =>
+        reconfirm ? reconfirmAccounts(provider) : requestAccounts(provider),
+      );
       const address = accounts?.[0];
       if (!address) throw new WalletLoginError(WalletLoginErrorKind.NO_ACCOUNT, WalletLoginPhase.PERMISSION);
       drift.setAccount(address);
@@ -282,14 +310,28 @@ export default function ConnectInjected({
       if (isSwitchingBlockchain) {
         switchBlockchain(chain);
       } else {
+        // A signature request may still be open in this wallet, of the page before a reload or one this page stopped
+        // waiting for: the visitor closes it first, or goes on knowingly with this wallet (which forgets its note), before
+        // a second one is sent and before a live session is logged out (#2225). Every wallet is asked on its own.
+        const open = openSignatureOf(selected);
+        if (open) {
+          report(attempt, WalletLoginErrorKind.PENDING);
+          setView({ kind: 'stale', wallet: selected, origin: open });
+          return;
+        }
+
         if (!isConnect && loggedIn.current) replacedSession.current = true;
         if (!isConnect) await attempt.run(WalletLoginPhase.LOGOUT, () => logout());
 
+        const signer = selected;
         await login(
           wallet,
           address,
           chain,
-          (a, message) => personalSign(provider, message, a),
+          (a, message) => {
+            const answered = noteOpenSignature(signer);
+            return personalSign(provider, message, a).finally(answered);
+          },
           undefined,
           undefined,
           replacedSession.current,
@@ -326,9 +368,30 @@ export default function ConnectInjected({
     }
   }
 
-  function retry(): void {
+  function retry(after?: WalletLoginError): void {
+    const retried = contextRef.current.wallet;
+    // the timeout said to confirm or reject the signature request first: Try again is the visitor's word that it is
+    // done, for this wallet only
+    if (retried && after?.kind === WalletLoginErrorKind.TIMEOUT && after.phase === WalletLoginPhase.SIGNING) {
+      forgetOpenSignature(retried);
+    }
     retries.current += 1;
-    start(contextRef.current.wallet);
+    start(retried);
+  }
+
+  // The wallet did not authorize the request: the visitor confirms the account in the wallet again, and a new attempt
+  // with the same wallet asks for one new signature. Only the visitor's click starts it, never the screen itself.
+  function reconnect(): void {
+    retries.current += 1;
+    start(contextRef.current.wallet, { reconfirm: true });
+  }
+
+  // The visitor closed the open request of `stale`, or goes on knowingly: the wallet may then hold two. The decision
+  // holds for this wallet alone, and the attempt goes on with exactly this wallet, never another one.
+  function continueAfterStale(stale: InjectedWallet): void {
+    forgetOpenSignature(stale);
+    retries.current += 1;
+    start(stale);
   }
 
   // offered only while the last search found more than one wallet
@@ -407,6 +470,26 @@ export default function ConnectInjected({
         </div>
       );
 
+    case 'stale':
+      return (
+        <div className="w-full flex flex-col items-center gap-4">
+          <div role="alert" className="flex flex-col items-center gap-2">
+            {view.wallet.icon && <img src={view.wallet.icon} alt="" className="h-8 w-8" />}
+            <h2 className="text-dfxGray-700">{translate('screens/home', 'Signature request still open')}</h2>
+            <p className="text-dfxGray-700">{translate('screens/home', OPEN_SIGNATURE_TEXT[view.origin], params)}</p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            <StyledButton
+              label={translate('general/actions', 'Continue')}
+              onClick={() => continueAfterStale(view.wallet)}
+              width={StyledButtonWidth.MIN}
+            />
+            {changeButton}
+            {backControl}
+          </div>
+        </div>
+      );
+
     case 'error': {
       const text = errorText(view.error);
       return (
@@ -431,7 +514,14 @@ export default function ConnectInjected({
             {view.error.isRetryable && (
               <StyledButton
                 label={translate('general/actions', 'Try again')}
-                onClick={retry}
+                onClick={() => retry(view.error)}
+                width={StyledButtonWidth.MIN}
+              />
+            )}
+            {view.error.kind === WalletLoginErrorKind.UNAUTHORIZED && (
+              <StyledButton
+                label={translate('screens/home', 'Connect {{wallet}} again', params)}
+                onClick={reconnect}
                 width={StyledButtonWidth.MIN}
               />
             )}

@@ -1,6 +1,6 @@
 // Controls of the wallet discovery for the wallet login regression suite of #2225 (docs/wallet-login-regression.md):
-// the cases that hold today and must keep holding when the duplicate Rabby entry is fixed. The Rabby case itself (one
-// wallet whose announced provider is another object than window.ethereum) is a strict case of the browser suite.
+// the cases that held before the duplicate Rabby entry was fixed and must keep holding, and the fixed case itself (one
+// wallet whose announced provider is another object than window.ethereum), also a case of the browser suite.
 import { WalletSource, discoverInjectedWallets } from '../injected-wallets';
 
 const win = window as unknown as { ethereum?: unknown };
@@ -67,6 +67,82 @@ describe('discovery controls of #2225', () => {
     expect(await discovered()).toEqual([
       ['MetaMask', WalletSource.EIP6963],
       ['Coinbase Wallet', WalletSource.LEGACY],
+    ]);
+  });
+});
+
+// #2225 finding 1: Rabby announces one provider and puts another object with its flags on window.ethereum.
+describe('one wallet behind two objects (#2225, finding 1)', () => {
+  it('lists Rabby once when window.ethereum is another object with its flags', async () => {
+    win.ethereum = provider({ isRabby: true, isMetaMask: true });
+    announce([
+      {
+        info: { uuid: 'r', name: 'Rabby Wallet', rdns: 'io.rabby' },
+        provider: provider({ isRabby: true, isMetaMask: true }),
+      },
+    ]);
+
+    expect(await discovered()).toEqual([['Rabby Wallet', WalletSource.EIP6963]]);
+  });
+
+  it('lists Rabby and MetaMask once each when Rabby holds window.ethereum', async () => {
+    win.ethereum = provider({ isRabby: true, isMetaMask: true });
+    announce([
+      {
+        info: { uuid: 'r', name: 'Rabby Wallet', rdns: 'io.rabby' },
+        provider: provider({ isRabby: true, isMetaMask: true }),
+      },
+      { info: { uuid: 'm', name: 'MetaMask', rdns: 'io.metamask' }, provider: provider({ isMetaMask: true }) },
+    ]);
+
+    expect(await discovered()).toEqual([
+      ['Rabby Wallet', WalletSource.EIP6963],
+      ['MetaMask', WalletSource.EIP6963],
+    ]);
+  });
+
+  it('drops a Rabby object of window.ethereum.providers as well, and keeps the other wallet listed there', async () => {
+    const trust = provider({ isTrust: true });
+    win.ethereum = { ...provider(), providers: [provider({ isRabby: true }), trust] };
+    announce([{ info: { uuid: 'r', name: 'Rabby Wallet', rdns: 'io.rabby' }, provider: provider({ isRabby: true }) }]);
+
+    expect(await discovered()).toEqual([
+      ['Rabby Wallet', WalletSource.EIP6963],
+      ['Trust Wallet', WalletSource.LEGACY],
+    ]);
+  });
+
+  it('keeps a window.ethereum that only claims isMetaMask next to an announced MetaMask: the flag proves nothing', async () => {
+    win.ethereum = provider({ isMetaMask: true });
+    announce([
+      { info: { uuid: 'm', name: 'MetaMask', rdns: 'io.metamask' }, provider: provider({ isMetaMask: true }) },
+    ]);
+
+    expect(await discovered()).toEqual([
+      ['MetaMask', WalletSource.EIP6963],
+      ['MetaMask', WalletSource.LEGACY],
+    ]);
+  });
+
+  it('keeps a window.ethereum of no known family next to an announced wallet of no known family', async () => {
+    win.ethereum = provider();
+    announce([{ info: { uuid: 'x', name: 'Wallet X', rdns: 'com.example.x' }, provider: provider() }]);
+
+    expect(await discovered()).toEqual([
+      ['Wallet X', WalletSource.EIP6963],
+      ['Browser wallet', WalletSource.LEGACY],
+    ]);
+  });
+
+  it('keeps a Rabby object when no Rabby announced itself (an older Rabby next to another announced wallet)', async () => {
+    win.ethereum = provider({ isRabby: true, isMetaMask: true });
+    announce([
+      { info: { uuid: 'm', name: 'MetaMask', rdns: 'io.metamask' }, provider: provider({ isMetaMask: true }) },
+    ]);
+
+    expect(await discovered()).toEqual([
+      ['MetaMask', WalletSource.EIP6963],
+      ['Rabby', WalletSource.LEGACY],
     ]);
   });
 });
