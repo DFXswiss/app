@@ -1,0 +1,38 @@
+{
+  "schema": "auto-merge/v1",
+  "classes": {
+    "tests": {
+      "paths": [
+        "src/**/__tests__/**/*.test.ts",
+        "src/**/__tests__/**/*.test.tsx",
+        "e2e/*.spec.ts",
+        "e2e/wallet-login/*.spec.ts",
+        "e2e-stack/specs/*.spec.ts",
+        "e2e-stack/specs/fixtures/*.ts"
+      ],
+      "except": [
+        "**/*.config.*",
+        "**/*setup*",
+        "e2e/visual/**",
+        "e2e/screenshots/**",
+        "e2e/wallet-login/metrics.spec.ts",
+        "e2e-stack/specs/route-coverage.spec.ts",
+        "e2e-stack/specs/registry/**",
+        "e2e-stack/specs/fixtures/index.ts",
+        "e2e-stack/specs/fixtures/routes.ts",
+        "e2e-stack/specs/fixtures/feature-switches.ts",
+        "e2e-stack/specs/fixtures/waystone-dev-run.ts",
+        "src/__tests__/config-overrides.test.ts",
+        "src/__tests__/feature-flags.test.ts",
+        "src/__tests__/feature-tree.test.tsx",
+        "src/__tests__/navigation-rule.test.ts",
+        "src/__tests__/overlay-contract.test.ts",
+        "src/__tests__/passkey-wallet-api-only.test.ts",
+        "src/__tests__/security-headers.test.ts",
+        "src/__tests__/security-txt.test.ts",
+        "src/__tests__/wallet-no-main-app-links.test.ts",
+        "src/__tests__/waystone-package-pins.test.ts"
+      ]
+    }
+  }
+}
