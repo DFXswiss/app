@@ -124,8 +124,8 @@ jobs:
           # The script writes status, high and critical to the step outputs, and the comment section to
           # audit-report.md: high and critical findings with their packages, minus the accepted
           # exceptions of .github/npm-audit-exceptions.json (see CONTRIBUTING.md, "npm audit findings").
-          # A report it cannot read is status=failed, never "clean". A pull request from a fork gets
-          # no comment, so the section also goes to the job summary.
+          # A report it cannot read is status=failed, never "clean". The section also goes to the job
+          # summary, which keeps it in full when the comment is cut.
           if ! node scripts/checks/npm-audit-report.mjs --audit audit-output.json --runtime audit-runtime.json --exceptions .github/npm-audit-exceptions.json --markdown audit-report.md --github-output "$GITHUB_OUTPUT"; then
             echo "::warning::npm audit produced no usable report"
             head -c 300 audit-stderr.txt audit-output.json 2>/dev/null || true
