@@ -42,7 +42,7 @@ only after it succeeded. This push ran no Jest test. All four jobs are first att
 Only the runs this push and its release PR update started count. The Actions list of the same SHA keeps growing with
 runs of other events, and those do not belong to this total. Examples are the cancellation runs of a branch that
 someone creates at this commit, the cancellation runs from closing #2289 and the `release gate` runs from comments on
-#2298. Their only job is skipped and uses no runner. The merge of #2289 also pushed `staging`, which is a separate
+#2298. Their jobs are skipped and use no runner. The merge of #2289 also pushed `staging`, which is a separate
 event with its own budget. A check count can change as jobs start and cannot measure runner time.
 
 ## Jest and full PR checks
