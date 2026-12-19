@@ -886,8 +886,9 @@ Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
   Führt wallet-api für das Konto schon eine andere feste Adresse (409 `WaystoneStableAddressLocked`), hört Waystone mit
   diesem Satz auf, statt endlos „Try again“ anzubieten. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
   schon beim ersten Öffnen, bleibt der Hinweis mit **Try again** stehen, und die Wallet führt den ganzen Start (Lesen,
-  Registrierung derselben Adresse, Lesen) im Takt des Lesens von selbst erneut aus, solange die Seite sichtbar ist und
-  nicht vor der Wartezeit, die wallet-api nennt; **Try again** tut dasselbe sofort. Dabei wird nur gelesen und
+  Registrierung derselben Adresse, Lesen) von selbst erneut aus, solange die Seite sichtbar ist und nicht vor der
+  Wartezeit, die wallet-api nennt: nach 15 s, 30 s, 1 min, 2 min und danach alle 5 min, damit die Registrierungen das
+  Schreibbudget von wallet-api für Zahlungen nicht aufbrauchen; **Try again** tut dasselbe sofort. Dabei wird nur gelesen und
   registriert, nie etwas vorbereitet, signiert oder gesendet. Ist Waystone bereit, liest die Wallet das Konto alle paar
   Sekunden. Die Prüfung einer direkt geöffneten Receive- oder Send-Seite versucht es weiterhin höchstens einige Male.
   Eine erneute Registrierung derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.

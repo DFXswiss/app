@@ -393,9 +393,15 @@ export async function withWaystoneNetworkUp<T>(run: () => Promise<T>): Promise<T
  * Runs `run` while wallet-api's database in DEV refuses every new Waystone live address: a `CHECK (false) NOT VALID`
  * constraint on `waystone_live_address`, as the diagnostic case of passkey-wallet.spec.ts does on `passkey_diagnostic`.
  * The registration's transaction fails, so wallet-api answers 500 and writes neither the address nor a grant. The
- * constraint is dropped in a `finally`.
+ * constraint is dropped in a `finally`; one a case that timed out before its `finally` left behind (a stack used again)
+ * is dropped first.
  */
 export async function whileWaystoneAddressRefused<T>(run: () => Promise<T>): Promise<T> {
+  await walletDb(
+    `ALTER TABLE "waystone_live_address" DROP CONSTRAINT IF EXISTS "e2e_refuse_waystone_address"`,
+    [],
+    'dev',
+  );
   await walletDb(
     `ALTER TABLE "waystone_live_address" ADD CONSTRAINT "e2e_refuse_waystone_address" CHECK (false) NOT VALID`,
     [],

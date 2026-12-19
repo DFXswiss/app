@@ -75,7 +75,8 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
   test('a refused first registration is repeated by itself until wallet-api stores one stable address and one grant', async ({
     page,
   }) => {
-    test.setTimeout(300_000);
+    // The section repeats a refused start after 15 s, then 30 s (WAYSTONE_START_REPEAT_MS); the waits below allow for it.
+    test.setTimeout(420_000);
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page);
     const live = recordLive(page);
@@ -98,7 +99,8 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
           await expect(section.getByRole('alert')).toHaveText(REQUEST_FAILED, { timeout: 60_000 });
           await expect(section.getByTestId('waystone-retry')).toBeVisible();
           await expect(section.getByTestId('waystone-network-name')).toHaveCount(0);
-          await expect.poll(() => registrations().length).toBeGreaterThanOrEqual(1);
+          // wallet-api answered the registration with 500, and with nothing else.
+          await expect.poll(() => registrations().some((call) => call.status() === 500)).toBe(true);
           expect(registrations().every((call) => call.status() === undefined || call.status() === 500)).toBe(true);
 
           // While wallet-api still refuses, the section repeats the registration by itself (nobody presses Try again)
@@ -111,8 +113,9 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
           expect(await waystoneGrants(accountId)).toEqual([]);
         });
 
-        // wallet-api stores again: the next repeat registers, still without Try again.
-        await expect(section.getByTestId('waystone-network-name')).toHaveText(NETWORK_NAME, { timeout: 45_000 });
+        // wallet-api stores again: the next repeat (the second wait, 30 s after the last one ended) registers, still
+        // without Try again.
+        await expect(section.getByTestId('waystone-network-name')).toHaveText(NETWORK_NAME, { timeout: 90_000 });
         await expect(section.getByRole('alert')).toHaveCount(0);
         await expect(section.getByTestId('waystone-grant')).toHaveAttribute('data-status', 'pending');
         await expect(section.getByTestId('waystone-grant')).toContainText(GRANT_PENDING);

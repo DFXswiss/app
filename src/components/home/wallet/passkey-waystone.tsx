@@ -72,10 +72,20 @@ export const WAYSTONE_NOTES = [
  * wallet-api admits 600 account reads per wallet account in a sliding hour (WAYSTONE_LIVE_READS_PER_HOUR,
  * DFXswiss/wallet-api src/waystone/waystone-regtest.limiter.ts) and refuses more with 429 (a refused read does not
  * count): 15 s are at most 240 reads an hour, which leaves room for a second window of the same wallet and the reads of
- * a payment. That 429 names its wait only in the `Retry-After` header, which the clients do not pass on, so it reaches
- * the section without `retryAfter`; the interval alone keeps the section within the budget.
+ * a payment. That 429 names its wait as `retryAfter` in its body (and as `Retry-After`), which the adapter passes on, so
+ * the section waits at least that long.
  */
 export const WAYSTONE_POLL_MS = 15_000;
+
+/**
+ * The waits between the repeats of a start that has not ended ready (a refused first start, or a quietly reopened
+ * wallet), each counted from the end of the last one; after the last entry it stays at the last. Each repeat registers
+ * the address again, a live write, and wallet-api admits 120 live writes per wallet account in a sliding hour, shared
+ * with the prepares and submits of payments and counted also when refused (WAYSTONE_LIVE_WRITES_PER_HOUR,
+ * DFXswiss/wallet-api src/waystone/waystone-regtest.limiter.ts). With these waits an hour of refusals costs at most 16
+ * writes, the first start included, and 12 an hour after that, so a payment once the network is back finds its budget.
+ */
+export const WAYSTONE_START_REPEAT_MS: readonly number[] = [15_000, 30_000, 60_000, 120_000, 300_000];
 
 /**
  * The longest wait the section takes from wallet-api's `retryAfter`: its window is one hour, and a longer value (or one
@@ -780,6 +790,9 @@ function useWaystone(
   const reading = useRef<WaystoneWallet | undefined>(undefined);
   // Not before this time (Date.now()) does the poll read again: wallet-api's `retryAfter` of the last refusal.
   const pollNotBefore = useRef(0);
+  // How often the poll has repeated the start of the current wallet since its start last ended ready
+  // (WAYSTONE_START_REPEAT_MS).
+  const startRepeats = useRef(0);
   // The review of the open Send sheet, and the text of the last failed confirmation.
   const review = useRef<ReviewHandler | undefined>(undefined);
   const gateFailure = useRef<string | undefined>(undefined);
@@ -878,6 +891,7 @@ function useWaystone(
       setNodeDown(account.node.status === 'unavailable');
       setNotice(undefined);
       readyWallet.current = target;
+      startRepeats.current = 0;
       setPhase({ step: 'ready' });
       // The Receive and Send pages of this session offer Waystone from now on.
       setWaystoneReady(token);
@@ -930,7 +944,11 @@ function useWaystone(
     const target = opened.wallet;
     live.current = target;
     setWallet(target);
+    // A new wallet repeats its start from the first wait again.
+    startRepeats.current = 0;
     if (!quiet) {
+      // wallet-api's wait belongs to the account of the session it named; another session or key ring starts without it.
+      pollNotBefore.current = 0;
       setPhase({ step: 'loading' });
       setAccount(undefined);
       setAddress(undefined);
@@ -963,27 +981,39 @@ function useWaystone(
   // Before the first start ended ready, the timer runs only while that start was refused without stopping Waystone (a
   // notice shows, with Try again), and then repeats the start: read, registration of the same address, read. It never
   // reads alone, signs or sends anything there.
+  // A repeated start registers again, a live write of wallet-api's smaller budget: its waits grow
+  // (WAYSTONE_START_REPEAT_MS) until a start ends ready or another wallet opens; the reads of a ready wallet keep
+  // WAYSTONE_POLL_MS.
   const startRefused = repeatStart && phase.step === 'loading' && notice !== undefined;
   useEffect(() => {
     if (!wallet || !visible || (phase.step !== 'ready' && !startRefused)) return;
     let ended = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const interval = () =>
+      readyWallet.current === wallet
+        ? WAYSTONE_POLL_MS
+        : WAYSTONE_START_REPEAT_MS[Math.min(startRepeats.current, WAYSTONE_START_REPEAT_MS.length - 1)];
     const schedule = (wait: number) => {
       timer = setTimeout(() => {
         if (document.visibilityState === 'hidden') return schedule(WAYSTONE_POLL_MS);
         const blocked = pollNotBefore.current - Date.now();
         if (blocked > 0) return schedule(Math.min(blocked, WAYSTONE_POLL_MS));
         const next = () => {
-          if (!ended) schedule(WAYSTONE_POLL_MS);
+          if (!ended) schedule(interval());
         };
         // A wallet whose start has not ended ready (a refused first start, or a wallet a quiet reopen opened, which keeps
         // the phase `ready`): the poll runs that start again instead of only reading, so a failed registration is
         // repeated and never left behind a read that clears its notice (the package refuses every payment of an
         // unregistered wallet).
-        void (readyWallet.current === wallet ? read(wallet) : start(wallet, true)).then(next, next);
+        if (readyWallet.current === wallet) {
+          void read(wallet).then(next, next);
+        } else {
+          startRepeats.current += 1;
+          void start(wallet, true).then(next, next);
+        }
       }, wait);
     };
-    schedule(WAYSTONE_POLL_MS);
+    schedule(interval());
     return () => {
       ended = true;
       clearTimeout(timer);

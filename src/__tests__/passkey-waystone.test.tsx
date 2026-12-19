@@ -100,6 +100,7 @@ import PasskeyWaystone, {
   WAYSTONE_RETRY_AFTER_MAX_MS,
   WAYSTONE_REVIEW_CANCELLED,
   WAYSTONE_CONFIRMATION_STATE_CHANGED,
+  WAYSTONE_START_REPEAT_MS,
   WAYSTONE_VALUE_LABEL,
 } from '../components/home/wallet/passkey-waystone';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -1866,10 +1867,12 @@ describe('reads and answers in flight', () => {
   });
 });
 
-// wallet-api admits 600 account reads per wallet account in a sliding hour (WAYSTONE_LIVE_READS_PER_HOUR of
-// DFXswiss/wallet-api src/waystone/waystone-regtest.limiter.ts) and refuses more with 429, its wait only in the
-// `Retry-After` header; a `retryAfter` reaches the section only where an error body names it.
+// wallet-api admits 600 account reads and 120 live writes (registration, prepare, submit; counted also when refused)
+// per wallet account in a sliding hour (WAYSTONE_LIVE_READS_PER_HOUR and WAYSTONE_LIVE_WRITES_PER_HOUR of
+// DFXswiss/wallet-api src/waystone/waystone-regtest.limiter.ts) and refuses more with 429, its wait as `retryAfter` in
+// the body and as `Retry-After`.
 const LIVE_READS_PER_HOUR = 600;
+const LIVE_WRITES_PER_HOUR = 120;
 const HOUR_MS = 3_600_000;
 
 describe('the account reads within wallet-api budget', () => {
@@ -1995,7 +1998,7 @@ describe('the account reads within wallet-api budget', () => {
     expect(wallet.send).not.toHaveBeenCalled();
   });
 
-  it('repeats a refused first start every interval while it keeps failing, keeping the refusal and Try again', async () => {
+  it('repeats a refused first start with growing waits while it keeps failing, keeping the refusal and Try again', async () => {
     jest.useFakeTimers();
     wallet.address.mockResolvedValueOnce(refused('waystone-request-failed'));
     await renderSection();
@@ -2010,7 +2013,11 @@ describe('the account reads within wallet-api budget', () => {
           finish = resolve;
         }),
       );
-      await advance(WAYSTONE_POLL_MS);
+      // Each repeat waits longer than the one before, counted from its end.
+      const wait = WAYSTONE_START_REPEAT_MS[round - 2];
+      await advance(wait - 1);
+      expect(wallet.address).toHaveBeenCalledTimes(round - 1);
+      await advance(1);
       expect(wallet.address).toHaveBeenCalledTimes(round);
       expect(screen.getByRole('alert')).toBe(alert);
       expect(screen.getByTestId('waystone-retry')).toBe(retry);
@@ -2073,6 +2080,59 @@ describe('the account reads within wallet-api budget', () => {
     await advance(10 * WAYSTONE_POLL_MS);
     expect(wallet.address).toHaveBeenCalledTimes(1);
     expect(reads()).toBe(1);
+  });
+
+  it('keeps the repeated registrations of an hour of refusals well within the live writes of wallet-api', async () => {
+    jest.useFakeTimers();
+    wallet.address.mockResolvedValue(refused('waystone-request-failed'));
+    await renderSection();
+    for (let elapsed = 0; elapsed < HOUR_MS; elapsed += 5_000) await advance(5_000);
+    const firstHour = wallet.address.mock.calls.length;
+    // The first start and its repeats at 15 s, 30 s, 1 min, 2 min, then every 5 min.
+    expect(firstHour).toBeGreaterThanOrEqual(15);
+    expect(firstHour).toBeLessThanOrEqual(16);
+    for (let elapsed = 0; elapsed < HOUR_MS; elapsed += 5_000) await advance(5_000);
+    expect(wallet.address.mock.calls.length - firstHour).toBe(HOUR_MS / WAYSTONE_START_REPEAT_MS[4]);
+    // Room for the prepares and submits of many payments once the network is back.
+    expect(firstHour).toBeLessThanOrEqual(LIVE_WRITES_PER_HOUR - 100);
+    expect(wallet.send).not.toHaveBeenCalled();
+  });
+
+  it('repeats no refused first start once the wallet is locked', async () => {
+    jest.useFakeTimers();
+    wallet.address.mockResolvedValueOnce(refused('waystone-request-failed'));
+    await renderSection();
+    mockOpen.mockReturnValue({ kind: 'unavailable', reason: 'locked' });
+    reopenWith({ ...SESSION, keys: undefined });
+    await flush();
+    expect(wallet.dispose).toHaveBeenCalledTimes(1);
+    await advance(HOUR_MS);
+    expect(wallet.address).toHaveBeenCalledTimes(1);
+    expect(reads()).toBe(1);
+  });
+
+  it("repeats the refused first start of a new session on its own, without the old session's wait", async () => {
+    jest.useFakeTimers();
+    const first = wallet;
+    // The old session's registration is refused with a wait of an hour.
+    first.address.mockResolvedValueOnce(refused('waystone-request-failed', 3_600));
+    await renderSection();
+    expect(screen.getByRole('alert')).toHaveTextContent('Please try again in 3600 seconds.');
+    const later = makeWallet();
+    later.address.mockResolvedValueOnce(refused('waystone-request-failed'));
+    mockOpen.mockImplementation((options: { confirm: WaystoneConfirm }) => {
+      confirm = options.confirm;
+      return { kind: 'open', wallet: later };
+    });
+    reopenWith({ ...SESSION, token: 'token-2' });
+    await flush();
+    expect(first.dispose).toHaveBeenCalledTimes(1);
+    expect(later.address).toHaveBeenCalledTimes(1);
+    // The new session repeats after its first wait; the old wallet registers nothing more.
+    await advance(WAYSTONE_START_REPEAT_MS[0]);
+    expect(later.address).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+    expect(first.address).toHaveBeenCalledTimes(1);
   });
 
   it('reads nothing while the page is hidden, and waits the whole interval once it is visible again', async () => {
