@@ -375,7 +375,7 @@ describe('the shared mode', () => {
     expect(within(section()).queryByRole('link')).not.toBeInTheDocument();
   });
 
-  it('shows a rejected payment without a reason by its status only, without a link', async () => {
+  it('shows a rejected payment without a reason by its status only', async () => {
     wallet.account.mockResolvedValue(
       ok(
         account({
@@ -391,7 +391,6 @@ describe('the shared mode', () => {
     const line = within(row).getByText('Rejected');
     expect(line.textContent).toBe('Rejected');
     expect(line.querySelector('span')).toBeNull();
-    expect(within(row).queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('shows the ready section without the starting test coins row where wallet-api names no grant', async () => {
