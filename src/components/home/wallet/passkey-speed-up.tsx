@@ -1,0 +1,1066 @@
+import type { WalletBitcoinFees, WalletSubmitConfirmation } from '@dfx.swiss/core';
+import type { BitcoinSend, BitcoinSpeedUpTarget, PreparedBitcoinSpeedUp } from '@dfx.swiss/wallet';
+import { useEffect, useId, useRef, useState, type JSX } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
+import { decimalSeparator, formatBtc, MAX_ADDRESSES } from './passkey-bitcoin';
+import { PASSKEY_CONFIRM_CANCELLED } from './passkey-confirm-request';
+import {
+  PASSKEY_ERROR_FEE_RATE,
+  PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW as SPEED_UP_RATE_TOO_LOW,
+  passkeyErrorCode,
+  speedUpErrorMessage,
+} from './passkey-error-text';
+import { formatFiatValue, reviewFiat, withPrepareFiat } from './passkey-fiat-value';
+import { holdWalletLock } from './passkey-guard';
+import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
+import { SALE_SPEED_UP_RATE_EVERYTHING, SALE_SPEED_UP_REVIEW_BODY, SALE_SPEED_UP_REVIEW_TITLE } from './passkey-sale';
+import { getOpenPasskey } from './passkey-session';
+import { retryKeptPayment } from './passkey-submit';
+import {
+  applicableCustomFeeRate,
+  CUSTOM_APPLY_HINT,
+  CUSTOM_FEE_RANGE_ERROR,
+  customFeeEntry,
+  feeRateText,
+  HIGH_FEE_CONFIRM,
+  HIGH_FEE_RATE_TEXT,
+  HIGH_FEE_SHARE_TEXT,
+  HIGH_FEE_TITLE,
+  highFeeReasons,
+  sendableFeeRate,
+} from './passkey-transfer';
+import { TEST_VALUE_HINT } from './passkey-wallet-card';
+import { createWalletClient } from './wallet-client';
+
+export const SPEED_UP_TITLE_OUTGOING = 'Speed up this payment?';
+export const SPEED_UP_TITLE_INCOMING = 'Speed up this incoming payment?';
+export const SPEED_UP_BODY_OUTGOING =
+  'The wallet sends this payment again with a higher network fee, so that it is confirmed sooner. Recipient and amount stay the same. Only one of the two transactions can be confirmed.';
+export const SPEED_UP_BODY_INCOMING =
+  'The wallet sends the incoming amount on to itself with a higher network fee. That fee also pays for the incoming payment, so both are confirmed sooner.';
+// The owner's hint on the incoming review (DFXswiss/app#2016 and DFXswiss/wallet-api#169 made it true). It shows only
+// once wallet-api prepared a child of this incoming payment in this review: that proves the amount can be sent on. The
+// child spends the same outputs as an ordinary send of the whole amount, wallet-api refuses both for an unknown ancestry
+// (the child with AncestryUnknown, the send leaves the outputs out, `withoutUnknownAncestry`) and for the same ancestor
+// limits, and a child leaves at least the dust limit after its fee, while the send at the relay minimum (0.1 sat/vB,
+// which every unconfirmed ancestor already pays) costs no more. Before that (preparing, a first ParentFeeSufficient,
+// which comes before wallet-api looks at the amount, a refusal of the rate, which comes before it reads the payment)
+// nothing proves it, and a refusal that ends the review ends the hint with it.
+export const SPEED_UP_INCOMING_HINT =
+  'You do not need to wait for this payment to be confirmed. You can already send the amount on: unconfirmed incoming amounts can be sent directly.';
+export const SPEED_UP_PREPARING = 'Preparing the speed-up…';
+export const SPEED_UP_SENDING = 'Sending the speed-up…';
+export const SPEED_UP_SENT = 'The speed-up was sent. Its status is shown on this page.';
+export const SPEED_UP_MAY_BE_SENT = 'The speed-up may have been sent. Try again submits this same speed-up again.';
+// A refused submit changes nothing about the transaction, whatever state it is in now (it may also have been confirmed).
+export const SPEED_UP_NOT_SENT = 'The speed-up was not sent. Nothing changed for this transaction.';
+export const SPEED_UP_EXPIRED = 'This speed-up has expired. Nothing was sent. Speed up prepares a new one.';
+export const SPEED_UP_CHANGED = 'The figures of the speed-up changed. Check them and confirm again.';
+// What FeeRateTooLow's `min` means under both contracts of wallet-api: on develop the one floor of a replacement (every
+// lower rate is refused); with DFXswiss/wallet-api#204 the first 0.1 step from the rate asked upward that its rate guards
+// do not refuse (a lower rate that needs fewer coins may also be accepted: the accepted rates need not be one range). So
+// the sentences name the rate asked as not possible and `min` as the next rate from it upward, never as the lowest one.
+// A rate the customer applied that wallet-api refuses with FeeRateTooLow: the review prepares at `min` (the field shows
+// it). The row «New fee rate» shows the rate wallet-api reports for the prepared fee (newFeeRate), which it rounds up to
+// whole satoshis and the rate to 0.1 again, so it may be a step above: both are true.
+export const SPEED_UP_RATE_RAISED =
+  'At {{requested}} sat/vB this speed-up is not possible. The figures below are prepared at {{rate}} sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.';
+// ParentFeeSufficient of a child: the review stays open with the rate field and prepares nothing until a higher rate is
+// applied. The sentence says only what holds under both rules of wallet-api: on develop it is answered when the parent
+// and its unconfirmed ancestors already pay the rate asked (`packageFeeDeficit` 0); DFXswiss/wallet-api#204 answers it
+// for every rate up to `currentFeeRate`, the parent's package rate ROUNDED UP to 0.1 sat/vB, so there the transaction
+// may pay slightly less than the rate asked (300 sat / 141 vB is 2.13, refused at 2.2). It never says that the
+// transaction already pays the rate, nor how its current rate is figured. Under both rules every lower rate is refused
+// as well, so only a higher one can help; whether one within the bounds does is wallet-api's word.
+export const SPEED_UP_RATE_PAID =
+  'At {{rate}} sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.';
+// The same refusal at the highest rate the field accepts (`max`, from wallet-api's newest answer: fieldBounds): every
+// lower rate is refused the same way (under both rules above), so the review ends with this sentence instead of asking
+// for a higher rate. It names that maximum, so it stays true when wallet-api's maximum (a multiple of the live fast
+// estimate) has risen since: it speaks of the rates up to it, not of what wallet-api would take now.
+export const SPEED_UP_RATE_PAID_AT_MAX = 'No fee rate up to {{max}} sat/vB can speed up this transaction.';
+// The refusals of a prepare that depend on the rate asked for (rateRefusal): the review stays open with the rate field
+// and the sentence, which names that rate. Each says a lower rate may help only where a lower rate can.
+// FeeRateTooLow a second time (the first prepares at wallet-api's `min` by itself): the rate asked and the next one to
+// try, `min` (above).
+export const SPEED_UP_RATE_MIN =
+  'At {{requested}} sat/vB this speed-up is not possible. The next fee rate to try is {{rate}} sat/vB.';
+// InsufficientFunds (planSpeedUp): change and confirmed coins do not cover the fee at this rate; a lower rate costs less.
+export const SPEED_UP_RATE_FUNDS =
+  'At {{rate}} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.';
+// The same at the rate wallet-api named (`min` of FeeRateTooLow): the rates from the one asked for up to it are refused,
+// so the sentence advises no lower rate, and it claims nothing of rates below the one asked.
+export const SPEED_UP_RATE_FUNDS_AT_MIN =
+  'At {{rate}} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet.';
+// SpeedUpSendsEverything: no change, and no confirmed coin worth more than its own network fee at this rate (wallet-api
+// leaves such coins out by the rate). Whether a lower rate helps depends on coins the customer cannot see: no advice.
+export const SPEED_UP_RATE_EVERYTHING =
+  'At {{rate}} sat/vB this payment cannot be sped up: it sent everything, and the wallet has no further confirmed coins worth more than their own network fee at this rate.';
+// PsbtTooLarge of a payment's speed-up (planSpeedUp): the coins the fee at this rate needs do not fit one transaction.
+export const SPEED_UP_RATE_TOO_LARGE =
+  'At {{rate}} sat/vB the speed-up would need more coins than fit into one transaction of this wallet. A lower fee rate may need fewer coins.';
+// The same at the rate wallet-api named: no lower rate is advised (as SPEED_UP_RATE_FUNDS_AT_MIN).
+export const SPEED_UP_RATE_TOO_LARGE_AT_MIN =
+  'At {{rate}} sat/vB the speed-up would need more coins than fit into one transaction of this wallet.';
+// FeeRateTooLow whose `min` is above the highest rate the field accepts (`max`, fieldBounds): no rate from the one asked
+// up to that maximum is possible, so the review ends with this sentence instead of offering a rate it would refuse. It
+// names the rates, so it stays true when wallet-api's maximum has risen since its last answer (DFXswiss/wallet-api#204
+// names `min` only up to its own current maximum and answers 409 SpeedUpNotPossible beyond it), and claims nothing of
+// rates below the one asked.
+export const SPEED_UP_RATE_ABOVE_MAX =
+  'At {{requested}} sat/vB this speed-up is not possible, and the next fee rate to try, {{rate}} sat/vB, is above {{max}} sat/vB, the highest fee rate offered here.';
+// OutputBelowCost of a child: the fee at this rate would leave less than the smallest output; a lower rate costs less.
+export const SPEED_UP_RATE_TOO_SMALL =
+  'At {{rate}} sat/vB the network fee would use up this incoming amount. A lower fee rate, still above the rate it pays already, may speed it up.';
+export const SPEED_UP_CONFIRM = 'Speed up';
+export const SPEED_UP_KEEP = 'Keep as it is';
+export const SPEED_UP_RETRY = 'Try again';
+export const SPEED_UP_APPLY = 'Apply';
+export const SPEED_UP_CURRENT_RATE = 'Current fee rate';
+export const SPEED_UP_NEW_RATE = 'New fee rate';
+export const SPEED_UP_ADDITIONAL_FEE = 'Additional network fee';
+export const SPEED_UP_TOTAL_FEE = 'New total network fee';
+export const SPEED_UP_RECIPIENT = 'Recipient';
+export const SPEED_UP_AMOUNT = 'Amount';
+export const SPEED_UP_REMAINING = 'Stays in your wallet';
+export const SPEED_UP_OFFLINE = 'You are offline. Sending, receiving and changes need a connection.';
+
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+// The parts of @dfx.swiss/wallet's BitcoinSubmitError this step needs: the speed-up it can submit again.
+type SubmitFailure = {
+  code: 'submit-unknown' | 'submit-refused';
+  prepared: PreparedBitcoinSpeedUp;
+  signed: Parameters<BitcoinSend['submit']>[1];
+  refusal?: { retryable?: boolean };
+  // The confirmation the speed-up was signed after (wallet-api transactionPasskeyConfirmation; the passkey's, or an
+  // e-mail session's with its password), as for Cancel payment: Try again sends the same one, so the same signed
+  // speed-up needs no second ceremony.
+  confirmation?: WalletSubmitConfirmation;
+};
+
+// wallet-api's refusals that say the shown state of the transaction is old (confirmed meanwhile, replaced by the
+// sender, already spent, cancelled, sped up elsewhere): the page reads wallet-api's answer again, as cancel does.
+export const SPEED_UP_STALE_CODES = [
+  'PaymentNotFound',
+  'PaymentAlreadyConfirmed',
+  'PaymentCancelled',
+  'CancelPending',
+  'PaymentSpentOnward',
+  'PaymentNotReplaceable',
+  'SpeedUpNotPossible',
+  'PaymentSpedUp',
+  'ParentNotFound',
+  'ParentConfirmed',
+  'ParentReplaced',
+  'OutputAlreadySpent',
+];
+
+// wallet-api's refusals of a prepare that only ask to wait (its RETRY_LATER_CODES but PaymentUnresolved, which names
+// another payment still being sent; each `retryable: true`): the sync service has not read the named addresses yet (AccountSyncPending: wallet-api starts watching them on the request, and
+// one sync pass later they are read), the chain view or the fee estimates are a moment old, or another prepare of the
+// wallet holds the spend lock. The review prepares again by itself after a short pause, a bounded number of times,
+// before it shows the sentence. wallet-api's `Retry-After` (5 s) does not reach this page (the SDK's refusal carries no
+// headers), so the pause is fixed. The tries count across the one prepare at wallet-api's lowest rate (FeeRateTooLow):
+// one click on Speed up or Apply asks at most 4 times at one rate, 5 with wallet-api's lowest rate. The confirmation
+// asks once (BitcoinSend.speedUp), and once or twice more after changed figures without waiting, so a click and its
+// confirmation stay at 8, below wallet-api's 10 prepares per account and minute.
+export const SPEED_UP_WAIT_CODES = ['AccountSyncPending', 'ChainSyncStale', 'FeeEstimatesStale', 'SpendLockBusy'];
+export const SPEED_UP_WAIT_RETRIES = 3;
+export const SPEED_UP_WAIT_MS = 2_000;
+
+export function isWaitRefusal(error: unknown): boolean {
+  const code = passkeyErrorCode(error);
+  return (
+    code !== undefined &&
+    SPEED_UP_WAIT_CODES.includes(code) &&
+    // A code implies an error object (passkeyErrorCode).
+    (error as { retryable?: unknown }).retryable === true
+  );
+}
+
+function submitFailure(error: unknown): SubmitFailure | undefined {
+  const candidate = error as Partial<SubmitFailure> | null;
+  return candidate &&
+    (candidate.code === 'submit-unknown' || candidate.code === 'submit-refused') &&
+    candidate.prepared &&
+    candidate.signed
+    ? (candidate as SubmitFailure)
+    : undefined;
+}
+
+// The lowest rate wallet-api names in its refusal FeeRateTooLow (`min`, a multiple of 0.1 sat/vB), read from the
+// refusal itself: the wallet files take no value import of @dfx.swiss/core but ApiException (wallet-api-only rule).
+export function lowestReplacementRate(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const { code, min } = error as { code?: unknown; min?: unknown };
+  return code === 'FeeRateTooLow' && typeof min === 'number' && Number.isFinite(min) ? min : undefined;
+}
+
+// The bounds wallet-api names in its refusal FeeRateOutOfRange (`min` and `max`), or undefined when it names no usable
+// pair: for a rate outside the bounds of a custom fee rate, `custom` of GET fees as of that request (wallet-api develop
+// and DFXswiss/wallet-api#204 alike); with #204 also, for a replacement whose rate guards refuse every rate from the one
+// asked up to that maximum, the lowest and the highest step below the asked rate they let through. Either way they are
+// the newest word on the field's bounds. FeeRateTooLow's `min` is no bound of the field (it is the lowest
+// rate of this one speed-up, which the review prepares at), and no other refusal names bounds.
+export function refusedRateBounds(error: unknown): { min: number; max: number } | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const { code, min, max } = error as { code?: unknown; min?: unknown; max?: unknown };
+  if (code !== 'FeeRateOutOfRange' || typeof min !== 'number' || typeof max !== 'number') return undefined;
+  // A positive minimum up to a finite maximum (so the minimum is finite too; NaN fails every comparison).
+  return min > 0 && min <= max && Number.isFinite(max) ? { min, max } : undefined;
+}
+
+// The text of a refused submit: a submit failure always carries a code (its own, or wallet-api's below it).
+function refusedText(error: unknown): string {
+  const code = passkeyErrorCode(error) as string;
+  if (code === 'PrepareExpired' || code === 'PrepareNotFound') return SPEED_UP_EXPIRED;
+  if (SPEED_UP_STALE_CODES.includes(code)) return speedUpErrorMessage(error);
+  return SPEED_UP_NOT_SENT;
+}
+
+// The display currency of the fiat lines (switch walletFiatValues), as the receipt reads it: the device's choice while
+// walletDataCentral is off, else wallet-api's settings (CHF on any failure).
+export async function speedUpCurrency(): Promise<WalletCurrency> {
+  if (!FeatureFlags.walletDataCentral) return readWalletCurrency();
+  const session = getOpenPasskey();
+  if (!session) return 'CHF';
+  try {
+    const { currency } = await createWalletClient().walletSettings(session);
+    return isWalletCurrency(currency) ? currency : 'CHF';
+  } catch {
+    return 'CHF';
+  }
+}
+
+// One row of the review's figures: its label, what kind of value it shows, the value, and its value in the display
+// currency where it has one. The review renders exactly these rows (SpeedUpFigures), and the confirmation compares
+// exactly these rows (sameSpeedUp), so no shown figure can be left out of the comparison.
+export interface ShownFigure {
+  label: string;
+  kind: 'rate' | 'btc' | 'address';
+  value: string;
+  fiat?: string;
+}
+
+// The review's figures of a prepared speed-up: what is paid now, the new rate and fees, for a payment the recipient and
+// amount this device proved (`destination`, `amount` of the checked speed-up, never wallet-api's figures), and what
+// stays in the wallet; the new total fee and the amount also in the display currency (speedUpFiat). The payment of a
+// sale (`sale`, passkey-sale.ts) names no recipient: DFX's deposit address is never shown as one (the confirmation still
+// compares it, sameSpeedUp, and the device proves it).
+export function shownFigures(
+  prepared: PreparedBitcoinSpeedUp,
+  currency: WalletCurrency | undefined,
+  sale = false,
+): ShownFigure[] {
+  const p = prepared.prepare;
+  const fiat = speedUpFiat(prepared, currency);
+  const rows: ShownFigure[] = [
+    { label: SPEED_UP_CURRENT_RATE, kind: 'rate', value: String(p.currentFeeRate) },
+    { label: SPEED_UP_NEW_RATE, kind: 'rate', value: String(newFeeRate(prepared)) },
+    { label: SPEED_UP_ADDITIONAL_FEE, kind: 'btc', value: String(p.additionalFee) },
+    { label: SPEED_UP_TOTAL_FEE, kind: 'btc', value: String(p.fee), fiat: fiat?.fee },
+  ];
+  if (prepared.direction === 'outgoing') {
+    if (!sale) rows.push({ label: SPEED_UP_RECIPIENT, kind: 'address', value: prepared.destination });
+    rows.push({ label: SPEED_UP_AMOUNT, kind: 'btc', value: prepared.amount.toString(), fiat: fiat?.amount });
+  }
+  rows.push({ label: SPEED_UP_REMAINING, kind: 'btc', value: String(p.remaining) });
+  return rows;
+}
+
+// The rate «New fee rate» shows next to «Current fee rate». For a payment that pays for unconfirmed ancestors
+// (DFXswiss/wallet-api#204) `currentFeeRate` is the live version's package rate and `feeRate` the replacement's own rate
+// (rounded up; the device checks it against the PSBT, BitcoinSend), so the rate of the same kind is `packageFeeRate`,
+// the replacement's package rate, rounded down to a rate the transaction reaches. DFXswiss/wallet-api#204 sends
+// `packageFeeRate` only on the outgoing answer; an incoming answer's `feeRate` is already the child's package rate
+// (rounded down). The app reads the field in both directions all the same, a fallback rule should a later wallet-api
+// send it on the incoming answer too. A wallet-api without the field and a value that is no positive finite number
+// show `feeRate`, as before. Every comparison of the shown rate goes through shownFigures.
+export function newFeeRate(prepared: PreparedBitcoinSpeedUp): number {
+  const value = (prepared.prepare as { packageFeeRate?: unknown }).packageFeeRate;
+  // Number.isFinite is false for anything but a finite number (it converts nothing).
+  if (Number.isFinite(value) && (value as number) > 0) return value as number;
+  return prepared.prepare.feeRate;
+}
+
+// The version a speed-up replaces or pays for: the payment's live version (outgoing) or the parent (incoming).
+function replacedVersion(prepared: PreparedBitcoinSpeedUp): string | undefined {
+  const p = prepared.prepare as { currentTxid?: string; parentTxid?: string };
+  return p.currentTxid ?? p.parentTxid;
+}
+
+// The same speed-up as the one shown: every figure the review shows is the same (shownFigures, also the values in the
+// display currency and the test-value hint), of the same direction, replacing the same version, with the same output to
+// the same address. Anything else is shown anew before anything is signed.
+export function sameSpeedUp(
+  next: PreparedBitcoinSpeedUp,
+  shown: PreparedBitcoinSpeedUp,
+  currency?: WalletCurrency,
+): boolean {
+  const key = (prepared: PreparedBitcoinSpeedUp) =>
+    JSON.stringify({
+      direction: prepared.direction,
+      replaced: replacedVersion(prepared),
+      destination: prepared.prepare.destination,
+      amount: prepared.prepare.amount,
+      figures: shownFigures(prepared, currency),
+      testValue: speedUpFiat(prepared, currency)?.testValue === true,
+    });
+  return key(next) === key(shown);
+}
+
+// The rates the field accepts: wallet-api's newest word on them during this review (`limits`: the `feeRateLimits` of a
+// prepare, or the `min` and `max` of a FeeRateOutOfRange, whichever came last), else `custom` of `GET fees` read when the
+// review opened. wallet-api's maximum is a multiple of the live fast estimate and moves, so the newest answer wins. The
+// field's range refusal ("Enter a fee rate from … to … sat/vB.") states the field's rule as of that answer; a sentence
+// that ends the review names the maximum it used (SPEED_UP_RATE_PAID_AT_MAX, SPEED_UP_RATE_ABOVE_MAX). The lowest rate
+// a replacement may pay is wallet-api's word alone: it answers a lower one with FeeRateTooLow and names it (`min`), and
+// the review then prepares at that rate (no arithmetic of the app). A child's lowest rate is wallet-api's word as well: a
+// rate it does not take is answered with ParentFeeSufficient and its sentence (SPEED_UP_RATE_PAID). The app derives no
+// lower bound of a child from `currentFeeRate`: on wallet-api develop that figure is the sum of fees over sizes and a
+// child well below it is accepted (a grandparent of 5,000 sat / 100 vB and a parent of 200 sat / 100 vB: 2.1 plans with
+// `currentFeeRate` 26).
+export function speedUpRateBounds(
+  limits: { min: number; max: number } | undefined,
+  fees: Pick<WalletBitcoinFees, 'custom'> | undefined,
+): { min: number; max: number } {
+  return limits ?? fees?.custom ?? { min: 0.1, max: 1000 };
+}
+
+// The review's figures in the display currency: wallet-api's values of the prepare (`fiat`) only while they are the
+// checked sats at one price (withPrepareFiat, SEC-277), the amount being what the device proved for a payment and the
+// child's output for an incoming transaction, the fee the new total fee. A pair that does not fit shows no fiat line.
+export function speedUpFiat(
+  prepared: PreparedBitcoinSpeedUp,
+  currency: WalletCurrency | undefined,
+): ReturnType<typeof reviewFiat> {
+  if (!currency) return undefined;
+  const p = prepared.prepare;
+  const amount = prepared.direction === 'outgoing' ? prepared.amount.toString() : p.amount;
+  return reviewFiat(withPrepareFiat({ amount, fee: p.fee }, p).fiat, currency);
+}
+
+// A sentence above the figures, with the values of its placeholders.
+type Note = { text: string; values?: Record<string, string | number> };
+
+type Step =
+  // `waiting`: wallet-api asked to wait (isWaitRefusal); the review prepares again by itself and offers Keep meanwhile.
+  | { status: 'preparing'; waiting?: boolean }
+  | { status: 'review'; prepared: PreparedBitcoinSpeedUp; rate: number }
+  // wallet-api refused the rate asked for (rateRefusal): only the rate field and the refusal, nothing prepared.
+  | { status: 'rate'; rate: number }
+  | { status: 'sending'; prepared: PreparedBitcoinSpeedUp; rate: number }
+  // A submit that may be tried again: Try again, or keep the transaction as it is.
+  | { status: 'submit-failed'; failure: SubmitFailure; message: string };
+
+// The refusal of a prepare at `rate` that another rate may avoid, as the sentence the rate step shows above the field
+// (every code of the two prepare routes is classified in the pull request text); undefined for a refusal that does not
+// depend on the rate, which ends the review. PsbtTooLarge depends on the rate only for a payment (more coins for a
+// higher fee); for an incoming transaction it is the size of that transaction (childInputs).
+export function rateRefusal(
+  error: unknown,
+  direction: BitcoinSpeedUpTarget['direction'],
+  rate: string,
+  // The review of a sale's payment (passkey-sale.ts): a sentence that names the payment names the sale.
+  sale = false,
+  // `rate` is the lowest rate wallet-api named (`min` of FeeRateTooLow): the rates below it, down to the one asked for,
+  // are too low, so no sentence advises a lower rate.
+  atMin = false,
+): { text: string; values?: Record<string, string> } | undefined {
+  const code = passkeyErrorCode(error);
+  const min = lowestReplacementRate(error);
+  if (code === 'FeeRateTooLow')
+    return min === undefined ? { text: SPEED_UP_RATE_TOO_LOW } : { text: SPEED_UP_RATE_MIN };
+  if (code === 'FeeRateOutOfRange') return { text: PASSKEY_ERROR_FEE_RATE };
+  const texts: Record<string, string> = {
+    ParentFeeSufficient: SPEED_UP_RATE_PAID,
+    InsufficientFunds: atMin ? SPEED_UP_RATE_FUNDS_AT_MIN : SPEED_UP_RATE_FUNDS,
+    SpeedUpSendsEverything: sale ? SALE_SPEED_UP_RATE_EVERYTHING : SPEED_UP_RATE_EVERYTHING,
+    OutputBelowCost: SPEED_UP_RATE_TOO_SMALL,
+    ...(direction === 'outgoing'
+      ? { PsbtTooLarge: atMin ? SPEED_UP_RATE_TOO_LARGE_AT_MIN : SPEED_UP_RATE_TOO_LARGE }
+      : {}),
+  };
+  return code !== undefined && Object.prototype.hasOwnProperty.call(texts, code)
+    ? { text: texts[code], values: { rate } }
+    : undefined;
+}
+
+interface Context {
+  addresses: string[];
+  fees: WalletBitcoinFees;
+  currency?: WalletCurrency;
+}
+
+// The review of Speed up (wallet-api's bitcoinSpeedUp), opened only by the click on the page's button. It prepares a
+// speed-up at the fast rate (never below what a replacement must pay), which @dfx.swiss/wallet checks on this device,
+// and shows what is paid now, the new rate and fee, the recipient and amount (read from the checked transaction) and
+// what stays in the wallet. A changed rate prepares anew. Speed up signs only through BitcoinSend.speedUp, the
+// confirmation point of sending and cancelling, with the fee shown as maxFee: the confirmation prepares again (wallet-api
+// supersedes the shown preview with it), and only the same speed-up is confirmed, so the device never signs more than
+// shown.
+// Between that confirmation and the signature the BitcoinSend of the page (wallet-client.ts, gatedSend) runs the gate of
+// every transaction (passkey-transaction-gate.ts, wallet-api's transactionPasskeyConfirmation), exactly as for a payment
+// and a cancellation: the session's passkey, or an e-mail session's wallet password (emailTransactionGate); no prompt of
+// its own, none for a prepare (the review's prepares and the waits never ask), and a declined or failed confirmation
+// releases the speed-up and signs nothing (its text ends the review). The
+// wallet lock is held from the click to the end of the submit. Keep, leaving the page and a closed review release every
+// prepare. A submit without an outcome keeps the signed speed-up and submits that same one again. Nothing is stored.
+export default function PasskeySpeedUp({
+  target,
+  send,
+  t,
+  locale,
+  online,
+  onClose,
+  onSent,
+  onRefused,
+  onEnded,
+  sale = false,
+}: {
+  target: BitcoinSpeedUpTarget;
+  // The send of a passkey or of an e-mail session (wallet-client.ts WalletBitcoinSend), as for Cancel payment.
+  send: BitcoinSend<WalletSubmitConfirmation>;
+  t: Translate;
+  locale: string;
+  online: boolean;
+  onClose: () => void;
+  onSent: () => void;
+  onRefused: () => void;
+  // The review ended with a refusal that no rate and no second try changes: the page shows the sentence in its place
+  // (CONTRIBUTING.md, "Navigation: the way back": no Close at the bottom).
+  onEnded: (message: string, values?: Record<string, string>) => void;
+  // The payment pays a DFX sale (passkey-sale.ts): the review names no recipient.
+  sale?: boolean;
+}): JSX.Element {
+  const [step, setStep] = useState<Step>({ status: 'preparing' });
+  const [entry, setEntry] = useState('');
+  const [entryError, setEntryError] = useState(false);
+  const [highFeeChecked, setHighFeeChecked] = useState(false);
+  const [note, setNote] = useState<Note>();
+  // An incoming payment's hint (SPEED_UP_INCOMING_HINT): shown from the first prepared child of this review on.
+  const [hintProven, setHintProven] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const highFeeId = useId();
+  const separator = decimalSeparator(locale);
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  const onSentRef = useRef(onSent);
+  onSentRef.current = onSent;
+  const onRefusedRef = useRef(onRefused);
+  onRefusedRef.current = onRefused;
+  const onEndedRef = useRef(onEnded);
+  onEndedRef.current = onEnded;
+  const alive = useRef(true);
+  const context = useRef<Context | undefined>(undefined);
+  // The shown preview, released when it is left, replaced or confirmed. A new prepare starts only from a shown review
+  // or an answer, never while another one runs, so an answer is always that of the latest prepare.
+  const preview = useRef<PreparedBitcoinSpeedUp | undefined>(undefined);
+  // The last lowest rate wallet-api named (`min` of FeeRateTooLow), as the field would send it: a refusal at exactly that
+  // rate says no lower rate helps (rateRefusal `atMin`).
+  const namedMin = useRef<number | undefined>(undefined);
+
+  // wallet-api's newest word on the bounds of a custom fee rate during this review: the `feeRateLimits` of the newest
+  // prepare it answered, or the `min` and `max` of its newest FeeRateOutOfRange, whichever came last (a prepare without
+  // limits keeps the earlier word). They come before the bounds of GET fees read when the review opened (the maximum is
+  // a multiple of the live fast estimate and moves), in every step: the figures, the rate-only step after a refusal,
+  // Apply's range check and the decisions at the highest rate.
+  const limits = useRef<{ min: number; max: number } | undefined>(undefined);
+
+  // The rates the field accepts now (speedUpRateBounds). Asked only once the review's context is read.
+  function fieldBounds(): { min: number; max: number } {
+    return speedUpRateBounds(limits.current, (context.current as Context).fees);
+  }
+
+  // The highest rate the field accepts. Asked only about a prepare's refusal, so the review's context is read.
+  function maxRate(): number {
+    return fieldBounds().max;
+  }
+
+  function release(prepareId: string): Promise<void> {
+    return sendRef.current.cancel(prepareId).catch(() => undefined);
+  }
+
+  async function releasePreview(): Promise<void> {
+    const shown = preview.current;
+    preview.current = undefined;
+    if (shown) await release(shown.prepare.prepareId);
+  }
+
+  // A refusal: at `rate` (a prepare) one that depends on the rate keeps the review open with the rate field; a submit
+  // that may be tried again offers Try again; every other one ends the review, and the page shows its sentence.
+  function failed(error: unknown, rate?: number): void {
+    const code = passkeyErrorCode(error);
+    // FeeRateOutOfRange names wallet-api's bounds as of this request: the field takes them, so its hint, its range check
+    // and the sentence "within the limits shown" follow them (one without a usable pair keeps the field as it is).
+    const named = refusedRateBounds(error);
+    if (named) limits.current = named;
+    if (code !== undefined && SPEED_UP_STALE_CODES.includes(code)) onRefusedRef.current();
+    const failure = submitFailure(error);
+    if (failure) {
+      if (failure.code === 'submit-unknown' || failure.refusal?.retryable === true) {
+        setStep({
+          status: 'submit-failed',
+          failure,
+          message: failure.code === 'submit-unknown' ? SPEED_UP_MAY_BE_SENT : refusedText(error),
+        });
+      } else {
+        onEndedRef.current(refusedText(error));
+      }
+      return;
+    }
+    if (rate !== undefined && isWaitRefusal(error)) {
+      // Still asked to wait after the bounded tries of prepare (or at the confirmation's own prepare): the sentence above
+      // the rate field, which stays, so Apply asks again without reopening the review (as Try again of the send review).
+      setEntry(feeRateText(rate, separator));
+      setNote({ text: speedUpErrorMessage(error) });
+      setStep({ status: 'rate', rate });
+      return;
+    }
+    const min = lowestReplacementRate(error);
+    if (rate !== undefined) {
+      // No rate the field accepts is enough: the review ends instead of asking for a rate it would refuse. A refusal
+      // that names no lowest rate counts as 0 here.
+      const max = maxRate();
+      const lowest = sendableFeeRate(min ?? 0);
+      if (lowest > max) {
+        onEndedRef.current(SPEED_UP_RATE_ABOVE_MAX, {
+          requested: feeRateText(rate, separator),
+          rate: feeRateText(lowest, separator),
+          max: feeRateText(max, separator),
+        });
+        return;
+      }
+      // ParentFeeSufficient at the highest rate the field accepts: every rate up to it is refused the same way.
+      if (code === 'ParentFeeSufficient' && rate >= max) {
+        onEndedRef.current(SPEED_UP_RATE_PAID_AT_MAX, { max: feeRateText(max, separator) });
+        return;
+      }
+      const refusal = rateRefusal(
+        error,
+        target.direction,
+        feeRateText(rate, separator),
+        sale,
+        namedMin.current === rate,
+      );
+      if (refusal) {
+        const asked = min === undefined ? rate : sendableFeeRate(min);
+        setEntry(feeRateText(asked, separator));
+        setNote(
+          min === undefined
+            ? refusal
+            : { ...refusal, values: { requested: feeRateText(rate, separator), rate: feeRateText(asked, separator) } },
+        );
+        setStep({ status: 'rate', rate: asked });
+        return;
+      }
+    }
+    onEndedRef.current(speedUpErrorMessage(error));
+  }
+
+  // Prepares the speed-up at `rate` and shows it, with `shownNote` once it is shown. A FeeRateTooLow of wallet-api
+  // prepares once more at the lowest rate it names: silently for the app's suggestion (`suggested`), with a note that
+  // names it for a rate the customer applied. Only once: a second FeeRateTooLow is shown as the refusal it is. A refusal
+  // that only asks to wait (isWaitRefusal) prepares again after SPEED_UP_WAIT_MS, at most SPEED_UP_WAIT_RETRIES times
+  // (`attempt` counts them, also across the prepare at the lowest rate); nothing after Keep or after the page was left.
+  async function prepare(rate: number, suggested: boolean, shownNote?: Note, raise = true, attempt = 0): Promise<void> {
+    const ctx = context.current as Context;
+    setStep({ status: 'preparing', waiting: attempt > 0 });
+    setNote(undefined);
+    await releasePreview();
+    try {
+      const prepared = await sendRef.current.prepareSpeedUp(target, {
+        feeRateSatPerVb: rate,
+        addresses: ctx.addresses,
+      });
+      if (!alive.current) {
+        // The page was left meanwhile: the answer is released, not shown.
+        await release(prepared.prepare.prepareId);
+        return;
+      }
+      preview.current = prepared;
+      setHintProven(true);
+      if (prepared.prepare.feeRateLimits) limits.current = prepared.prepare.feeRateLimits;
+      setEntry(feeRateText(rate, separator));
+      setHighFeeChecked(false);
+      setNote(shownNote);
+      setStep({ status: 'review', prepared, rate });
+    } catch (error) {
+      if (!alive.current) return;
+      if (attempt < SPEED_UP_WAIT_RETRIES && isWaitRefusal(error)) {
+        setStep({ status: 'preparing', waiting: true });
+        await new Promise((resolve) => setTimeout(resolve, SPEED_UP_WAIT_MS));
+        // Keep closes the review and leaving the page unmounts it: either way nothing is asked after the pause.
+        if (!alive.current) return;
+        await prepare(rate, suggested, shownNote, raise, attempt + 1);
+        return;
+      }
+      const min = lowestReplacementRate(error);
+      if (min !== undefined) {
+        const lowest = sendableFeeRate(min);
+        namedMin.current = lowest;
+        if (raise && min > rate && lowest <= maxRate()) {
+          await prepare(
+            lowest,
+            false,
+            suggested
+              ? shownNote
+              : {
+                  text: SPEED_UP_RATE_RAISED,
+                  values: { requested: feeRateText(rate, separator), rate: feeRateText(lowest, separator) },
+                },
+            false,
+            attempt,
+          );
+          return;
+        }
+      }
+      failed(error, rate);
+    }
+  }
+
+  useEffect(() => {
+    alive.current = true;
+    (async () => {
+      const [account, fees, currency] = await Promise.all([
+        sendRef.current.receiveAccount(),
+        sendRef.current.fees(),
+        FeatureFlags.walletFiatValues ? speedUpCurrency() : Promise.resolve(undefined),
+      ]);
+      if (!alive.current) return;
+      context.current = {
+        addresses: account.addresses.map((row) => row.address).slice(0, MAX_ADDRESSES),
+        fees,
+        currency,
+      };
+      await prepare(sendableFeeRate(fees.rates.fast), true);
+    })().catch((error: unknown) => {
+      if (alive.current) failed(error);
+    });
+    return () => {
+      alive.current = false;
+      // Leaving the page or closing the review releases the shown preview.
+      void releasePreview();
+    };
+  }, [target.direction, target.txid]);
+
+  useEffect(() => {
+    heading.current?.focus();
+  }, [step.status]);
+
+  function keep(): void {
+    void releasePreview();
+    onClose();
+  }
+
+  function apply(): void {
+    const rate = applicableCustomFeeRate(entry, fieldBounds(), separator);
+    if (rate === undefined) {
+      setEntryError(true);
+      return;
+    }
+    void prepare(rate, false);
+  }
+
+  async function confirm(shown: PreparedBitcoinSpeedUp, rate: number): Promise<void> {
+    // From the click to the end of the submit no lock wipes the key ring (passkey-guard.ts), as for a payment.
+    const hold = holdWalletLock();
+    const ctx = context.current as Context;
+    setStep({ status: 'sending', prepared: shown, rate });
+    setNote(undefined);
+    let changed = false;
+    try {
+      // The shown preview needs no release here: the confirmation's prepare supersedes it at wallet-api, which ends a
+      // prepared replacement or child of the same transaction first (endPreparedReplacements, endPreparedChildren). It
+      // is released when the review ends, as on Keep or when the page is left.
+      await sendRef.current.speedUp(
+        target,
+        (next) => {
+          if (!alive.current) return false;
+          if (sameSpeedUp(next, shown, ctx.currency)) return true;
+          changed = true;
+          return false;
+        },
+        { feeRateSatPerVb: rate, addresses: ctx.addresses, maxFee: shown.prepare.fee },
+      );
+      if (alive.current) onSentRef.current();
+    } catch (error) {
+      if (!alive.current) return;
+      const code = passkeyErrorCode(error);
+      if ((code === 'send-cancelled' && changed) || code === 'speed-up-mismatch') {
+        // Declined on this device because the new prepare is not the shown one, or refused by the device's check (a fee
+        // above the shown one, `maxFee`, or a real mismatch); either way it is released and nothing was signed. Prepare
+        // once more at the same rate: what the device accepts is shown with its new figures and signed only after the
+        // customer confirms them (with `maxFee` the newly shown fee); a real mismatch is refused again and named.
+        // Without waiting (the tries are used up), so a click and its confirmation stay within wallet-api's budget.
+        await prepare(rate, false, { text: SPEED_UP_CHANGED }, true, SPEED_UP_WAIT_RETRIES);
+        return;
+      }
+      if (code === 'send-cancelled') {
+        // The figures were the shown ones, so the decline came from the confirmation: an e-mail session's password
+        // prompt closed without a password (passkey-confirm-request.ts, the e-mail gate of wallet-client.ts). Nothing was
+        // signed and the speed-up is released; the review ends with the prompt's own sentence, as a declined passkey
+        // ends it with the passkey's. The general text of `send-cancelled` says the payment was cancelled, which is
+        // false here.
+        onEndedRef.current(PASSKEY_CONFIRM_CANCELLED);
+        return;
+      }
+      failed(error, rate);
+    } finally {
+      hold();
+    }
+  }
+
+  async function retry(failure: SubmitFailure): Promise<void> {
+    const hold = holdWalletLock();
+    setStep({ status: 'sending', prepared: failure.prepared, rate: failure.prepared.feeRate });
+    try {
+      // The same signed speed-up with its confirmation; a refused confirmation after a lost answer asks wallet-api for the
+      // outcome first (retryKeptPayment, as Cancel payment).
+      await retryKeptPayment(sendRef.current, failure);
+      if (alive.current) onSentRef.current();
+    } catch (error) {
+      if (alive.current) failed(error);
+    } finally {
+      hold();
+    }
+  }
+
+  const button =
+    'min-h-[44px] w-full rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
+  const shown = step.status === 'review' || step.status === 'sending' ? step : undefined;
+  const outgoing = target.direction === 'outgoing';
+  // The review of a sale's payment is the review of the sale (passkey-sale.ts).
+  const title = !outgoing ? SPEED_UP_TITLE_INCOMING : sale ? SALE_SPEED_UP_REVIEW_TITLE : SPEED_UP_TITLE_OUTGOING;
+
+  return (
+    <section
+      className="mt-6 rounded-[16px] border border-dfxGray-500 p-4"
+      aria-labelledby="passkey-speed-up-title"
+      data-testid="passkey-speed-up"
+    >
+      <h2 id="passkey-speed-up-title" ref={heading} tabIndex={-1} className="text-[20px] font-bold focus:outline-none">
+        {t(title)}
+      </h2>
+      {note && (
+        <p role="status" className="pt-3 text-dfxGray-800">
+          {t(note.text, note.values)}
+        </p>
+      )}
+      {/* The owner's hint stands in every step of the incoming review from its first prepared child on; with the figures
+          it stands below their text. */}
+      {!outgoing && !shown && hintProven && <IncomingHint t={t} spaced />}
+      {step.status === 'preparing' && (
+        <p role="status" className="py-3 text-dfxGray-700">
+          {t(SPEED_UP_PREPARING)}
+        </p>
+      )}
+      {step.status === 'preparing' && step.waiting && (
+        // While it waits to ask wallet-api again, the customer may stop: nothing is asked after Keep.
+        <div className="grid gap-2">
+          <button type="button" className={`${button} border border-dfxGray-500`} onClick={keep}>
+            {t(SPEED_UP_KEEP)}
+          </button>
+        </div>
+      )}
+      {step.status === 'submit-failed' && (
+        <>
+          <p role="alert" className="py-3 text-dfxRed-150">
+            {t(step.message)}
+          </p>
+          {/* The two choices of a decision: submit the same speed-up again, or keep the transaction as it is. */}
+          <div className="grid gap-2">
+            <button
+              type="button"
+              className={`${button} bg-dfxBlue-800 text-white`}
+              onClick={() => void retry(step.failure)}
+            >
+              {t(SPEED_UP_RETRY)}
+            </button>
+            <button type="button" className={`${button} border border-dfxGray-500`} onClick={keep}>
+              {t(SPEED_UP_KEEP)}
+            </button>
+          </div>
+        </>
+      )}
+      {step.status === 'rate' && (
+        <>
+          <RateField
+            entry={entry}
+            entryError={entryError}
+            applied={false}
+            sending={false}
+            bounds={fieldBounds()}
+            separator={separator}
+            button={button}
+            t={t}
+            onEntry={(value) => {
+              setEntry(customFeeEntry(value));
+              setEntryError(false);
+            }}
+            onApply={apply}
+          />
+          <div className="mt-4 grid gap-2">
+            <button type="button" className={`${button} border border-dfxGray-500`} onClick={keep}>
+              {t(SPEED_UP_KEEP)}
+            </button>
+          </div>
+        </>
+      )}
+      {shown && (
+        <SpeedUpFigures
+          prepared={shown.prepared}
+          sale={sale}
+          rate={shown.rate}
+          sending={step.status === 'sending'}
+          online={online}
+          entry={entry}
+          entryError={entryError}
+          highFeeChecked={highFeeChecked}
+          highFeeId={highFeeId}
+          context={context.current as Context}
+          bounds={fieldBounds()}
+          separator={separator}
+          locale={locale}
+          button={button}
+          t={t}
+          onEntry={(value) => {
+            setEntry(customFeeEntry(value));
+            setEntryError(false);
+          }}
+          onApply={apply}
+          onHighFee={setHighFeeChecked}
+          onConfirm={() => void confirm(shown.prepared, shown.rate)}
+          onKeep={keep}
+        />
+      )}
+    </section>
+  );
+}
+
+function SpeedUpFigures({
+  prepared,
+  sale,
+  rate,
+  sending,
+  online,
+  entry,
+  entryError,
+  highFeeChecked,
+  highFeeId,
+  context,
+  bounds,
+  separator,
+  locale,
+  button,
+  t,
+  onEntry,
+  onApply,
+  onHighFee,
+  onConfirm,
+  onKeep,
+}: {
+  prepared: PreparedBitcoinSpeedUp;
+  sale: boolean;
+  rate: number;
+  sending: boolean;
+  online: boolean;
+  entry: string;
+  entryError: boolean;
+  highFeeChecked: boolean;
+  highFeeId: string;
+  context: Context;
+  // The rates the field accepts (fieldBounds: wallet-api's newest word on them).
+  bounds: { min: number; max: number };
+  separator: string;
+  locale: string;
+  button: string;
+  t: Translate;
+  onEntry: (value: string) => void;
+  onApply: () => void;
+  onHighFee: (checked: boolean) => void;
+  onConfirm: () => void;
+  onKeep: () => void;
+}): JSX.Element {
+  const p = prepared.prepare;
+  const outgoing = prepared.direction === 'outgoing';
+  const rateText = (value: number) => t('{{rate}} sat/vB', { rate: feeRateText(value, separator) });
+  // wallet-api's values in the display currency, only while it sent some (switch walletFiatValues, which alone reads a
+  // display currency) and they are the checked sats at one price (speedUpFiat): display only. Only the new total fee
+  // and the amount carry a value; the additional fee and what stays have none of wallet-api's.
+  const fiat = speedUpFiat(prepared, context.currency);
+  const money = (value: string) => formatFiatValue(value, context.currency as WalletCurrency, locale);
+  const applied = applicableCustomFeeRate(entry, bounds, separator) === rate;
+  const highFee = highFeeReasons({ amount: p.amount, fee: p.fee }, rate, context.fees);
+  const blocked = !online || !applied || (highFee.length > 0 && !highFeeChecked);
+  // `address`: the value is an address that may break anywhere; an amount or a rate never breaks inside.
+  // The rows of shownFigures, the same list the confirmation compares (sameSpeedUp).
+  const rows = shownFigures(prepared, context.currency, sale).map((figure) => ({
+    label: figure.label,
+    value:
+      figure.kind === 'rate'
+        ? rateText(Number(figure.value))
+        : figure.kind === 'btc'
+          ? formatBtc(figure.value)
+          : figure.value,
+    extra: figure.fiat !== undefined ? money(figure.fiat) : undefined,
+    address: figure.kind === 'address',
+  }));
+
+  return (
+    <>
+      <p className="py-3 text-dfxGray-800">
+        {t(!outgoing ? SPEED_UP_BODY_INCOMING : sale ? SALE_SPEED_UP_REVIEW_BODY : SPEED_UP_BODY_OUTGOING)}
+      </p>
+      {!outgoing && <IncomingHint t={t} />}
+      <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
+        {rows.map((row) => (
+          <div
+            key={row.label}
+            className="flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3 last:border-b-0"
+          >
+            <dt className="text-dfxGray-800">{t(row.label)}</dt>
+            <dd className={`min-w-0 text-right font-semibold ${row.address ? 'break-all' : 'whitespace-nowrap'}`}>
+              {row.value}
+              {row.extra && <span className="block text-sm font-normal text-dfxGray-800">{row.extra}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {fiat?.testValue && <p className="pt-1 text-sm text-dfxGray-800">{t(TEST_VALUE_HINT)}</p>}
+      <RateField
+        entry={entry}
+        entryError={entryError}
+        applied={applied}
+        sending={sending}
+        bounds={bounds}
+        separator={separator}
+        button={button}
+        t={t}
+        onEntry={onEntry}
+        onApply={onApply}
+      />
+      {highFee.length > 0 && (
+        <div className="mt-3 rounded-[12px] bg-dfxGray-300 px-3 py-2" data-testid="passkey-speed-up-high-fee">
+          <strong className="block">{t(HIGH_FEE_TITLE)}</strong>
+          {highFee.includes('share') && <p>{t(HIGH_FEE_SHARE_TEXT)}</p>}
+          {highFee.includes('rate') && <p>{t(HIGH_FEE_RATE_TEXT)}</p>}
+          <label htmlFor={highFeeId} className="mt-2 flex items-start gap-2">
+            <input
+              id={highFeeId}
+              type="checkbox"
+              checked={highFeeChecked}
+              disabled={sending}
+              onChange={(event) => onHighFee(event.target.checked)}
+            />
+            <span>{t(HIGH_FEE_CONFIRM)}</span>
+          </label>
+        </div>
+      )}
+      {!online && (
+        <p role="status" className="pt-3 text-dfxGray-800">
+          {t(SPEED_UP_OFFLINE)}
+        </p>
+      )}
+      {sending ? (
+        <p role="status" className="py-3 text-dfxGray-700">
+          {t(SPEED_UP_SENDING)}
+        </p>
+      ) : (
+        <div className="mt-4 grid gap-2">
+          <button
+            type="button"
+            className={`${button} bg-dfxBlue-800 text-white`}
+            disabled={blocked}
+            onClick={onConfirm}
+          >
+            {t(SPEED_UP_CONFIRM)}
+          </button>
+          <button type="button" className={`${button} border border-dfxGray-500`} onClick={onKeep}>
+            {t(SPEED_UP_KEEP)}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+// The owner's hint on the incoming review: an unconfirmed incoming amount can already be sent on.
+// `spaced`: away from the heading in the steps without figures; below the figures' text as it always stood.
+function IncomingHint({ t, spaced = false }: { t: Translate; spaced?: boolean }): JSX.Element {
+  return (
+    <p
+      className={`${spaced ? 'my-3' : 'mb-3'} rounded-[12px] bg-dfxGray-300 px-3 py-2`}
+      data-testid="passkey-speed-up-hint"
+    >
+      {t(SPEED_UP_INCOMING_HINT)}
+    </p>
+  );
+}
+
+// The rate field of the review: the rate, Apply (a new prepare), wallet-api's bounds, the refusal of a rate outside them
+// and the hint while the typed rate is not the prepared one.
+function RateField({
+  entry,
+  entryError,
+  applied,
+  sending,
+  bounds,
+  separator,
+  button,
+  t,
+  onEntry,
+  onApply,
+}: {
+  entry: string;
+  entryError: boolean;
+  applied: boolean;
+  sending: boolean;
+  bounds: { min: number; max: number };
+  separator: string;
+  button: string;
+  t: Translate;
+  onEntry: (value: string) => void;
+  onApply: () => void;
+}): JSX.Element {
+  return (
+    <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
+      <label htmlFor="passkey-speed-up-rate" className="col-span-2 text-sm text-dfxGray-800">
+        {t('Fee rate (sat/vB)')}
+      </label>
+      <input
+        id="passkey-speed-up-rate"
+        inputMode="decimal"
+        className="min-h-[44px] rounded-lg border border-dfxGray-500 px-3"
+        value={entry}
+        disabled={sending}
+        aria-invalid={entryError}
+        onChange={(event) => onEntry(event.target.value)}
+      />
+      <button
+        type="button"
+        className={`${button} w-auto border border-dfxGray-500`}
+        disabled={sending}
+        onClick={onApply}
+      >
+        {t(SPEED_UP_APPLY)}
+      </button>
+      <p className="col-span-2 text-sm text-dfxGray-800">
+        {t('{{min}} to {{max}} sat/vB', {
+          min: feeRateText(bounds.min, separator),
+          max: feeRateText(bounds.max, separator),
+        })}
+      </p>
+      {entryError && (
+        <p role="alert" className="col-span-2 text-sm text-dfxRed-150">
+          {t(CUSTOM_FEE_RANGE_ERROR, {
+            min: feeRateText(bounds.min, separator),
+            max: feeRateText(bounds.max, separator),
+          })}
+        </p>
+      )}
+      {!entryError && !applied && <p className="col-span-2 text-sm text-dfxGray-800">{t(CUSTOM_APPLY_HINT)}</p>}
+    </div>
+  );
+}

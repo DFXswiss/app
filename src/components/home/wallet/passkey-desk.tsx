@@ -35,8 +35,9 @@ import {
   type WalletDisplay,
   type WalletDisplayHistory,
 } from './passkey-offline';
-import { historyWithPayments, outgoingOfHistoryRow, shownOutgoing } from './passkey-outgoing';
+import { historyWithPayments, outgoingOfHistoryRow, pendingBitcoinRow, shownOutgoing } from './passkey-outgoing';
 import { useLiveVersion } from './passkey-live';
+import { followWalletConfig } from './passkey-speed-up-state';
 import {
   DEFAULT_PERIOD,
   chartCacheKey,
@@ -534,7 +535,7 @@ export default function PasskeyDesk({
   const sheetOrigin = useRef<HTMLElement | null>(null);
   const sheetGeneration = useRef(0);
   // The sheet generation whose passkey list may still change the last-passkey warning; cleared by a refusal.
-  const revokeList = useRef<number>();
+  const revokeList = useRef<number | undefined>(undefined);
   const wordsGeneration = useRef(0);
   const wordsKeys = useRef<KeyRing | undefined>(undefined);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -789,11 +790,18 @@ export default function PasskeyDesk({
     background: boolean,
   ): Promise<void> {
     const api = walletApiRef.current;
-    const config = await api.getConfig();
+    // wallet-api's switch bitcoinSpeedUp decides what is offered: a failed read of the newest load switches the offer
+    // off, as without the feature; an older load answering late leaves it as it is. No read changes how shown rows are
+    // read (passkey-speed-up-state.ts).
+    const config = await api.getConfig().catch((error: unknown) => {
+      if (newest() && isLive(session)) followWalletConfig(undefined);
+      throw error;
+    });
     // The passkey gate of the next payment follows wallet-api's transactionPasskeyConfirmation of this answer, without a
     // request of its own (passkey-transaction-gate.ts).
     rememberWalletConfig(session.token, config);
     if (!newest() || !isLive(session)) return;
+    followWalletConfig(config);
     const enabled = enabledFamilies(config);
     setFamilies(enabled);
     setOpaqueIds(opaqueTxLinks(config));
@@ -1058,6 +1066,8 @@ export default function PasskeyDesk({
   // or the next focus loads again). During the first load of a session or a reload it waits for that load to end
   // (liveRefresh), so that load still shows its own failure.
   const live = useLiveVersion();
+  // wallet-api's bitcoinSpeedUp changes nothing the desk renders: the hand-off of a pending entry reads it on the click
+  // (pendingBitcoinRow), and the history reads every row by its own fields.
   const liveSeen = useRef(live);
   useEffect(() => {
     if (liveSeen.current === live) return;
@@ -1999,7 +2009,16 @@ export default function PasskeyDesk({
             entry?.chainTxIds?.map((chain) => chain.txId),
           )
         : undefined;
-    const page = payment ? txPageId(payment, opaqueIds) : undefined;
+    // wallet-api's bitcoinSpeedUp: a pending incoming or self entry opens its Bitcoin page too (Speed up is there).
+    const pending =
+      !payment && entry !== undefined && businessPending(entry.state)
+        ? pendingBitcoinRow(
+            account?.history,
+            entry.chainTxIds?.map((chain) => chain.txId),
+          )
+        : undefined;
+    const handed = payment ?? pending;
+    const page = handed ? txPageId(handed, opaqueIds) : undefined;
     if (page) openPayment(page);
     else navigate(walletTxPath(id));
   };

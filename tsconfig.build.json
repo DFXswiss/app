@@ -10,6 +10,7 @@
     "**/*.test.tsx",
     "**/__tests__/**",
     "src/setupTests.ts",
+    "src/test-support/**",
     "**/*.stories.tsx"
   ]
 }

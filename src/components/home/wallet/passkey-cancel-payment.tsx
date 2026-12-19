@@ -1,6 +1,6 @@
 import type { WalletSubmitConfirmation } from '@dfx.swiss/core';
 import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { formatBtc } from './passkey-bitcoin';
 import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
 import { checkCancelFee } from './passkey-send-review';
@@ -12,6 +12,7 @@ import {
   SALE_CANCEL_REVIEW_BODY,
   SALE_CANCEL_REVIEW_TITLE,
 } from './passkey-sale';
+import { speedUpReadAsOff } from './passkey-speed-up-state';
 import { retryKeptPayment } from './passkey-submit';
 
 export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
@@ -33,6 +34,9 @@ export const CANCEL_NEW_FEE_LABEL = 'New network fee';
 // wallet-api sends with the prepared cancellation (`replaced`, SEC-276); wallet-api's own figure (`originalFee`) is never
 // shown.
 export const CANCEL_PAID_FEE_LABEL = 'Network fee paid so far';
+// PaymentSpedUp where the page cannot request the live version (liveVersionOf, below): true, and it says what follows.
+export const CANCEL_SPED_UP_HERE =
+  'A faster version of this transaction takes its place. This payment cannot be cancelled here now.';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
@@ -59,7 +63,33 @@ const CANCEL_CODES = [
   'PaymentHasDescendants',
   'CancelNotAffordable',
   'PaymentCancelled',
+  // wallet-api#172: the payment was sped up meanwhile; the page's data names an older version.
+  'PaymentSpedUp',
 ];
+
+// The live version of the payment a refusal names (`replacedBy` of PaymentSpedUp, also on the refusal or cause the SDK
+// attaches): the page's data is out of date, so the page reads wallet-api again and offers Cancel payment for the live
+// version (its row's `currentTxid`, else this txid). With wallet-api's switch bitcoinSpeedUp on, the rows name the live
+// version (`currentTxid`), so the next click requests it. With the switch off they do not, and only a wallet-api whose
+// error filter passes `replacedBy` through names it (the contract of DFXswiss/wallet-api#204; develop's `codedBody`
+// drops it): before that every click requests the payment's own txid and is refused again, so the page says
+// that it cannot be cancelled here now (CANCEL_SPED_UP_HERE), only while the last config read said the switch is off.
+// After a failed config read the switch may be on: the page says only what takes its place, and the reload the refusal
+// starts names the live version when wallet-api's switch is on.
+const TXID = /^[0-9a-fA-F]{64}$/;
+
+export function liveVersionOf(error: unknown): string | undefined {
+  const parts = error as {
+    replacedBy?: unknown;
+    refusal?: { replacedBy?: unknown };
+    cause?: { replacedBy?: unknown };
+  } | null;
+  // Only a txid (64 hex characters) is taken: it is requested on the next click.
+  const named = [parts, parts?.refusal, parts?.cause].find(
+    (part) => typeof part?.replacedBy === 'string' && TXID.test(part.replacedBy),
+  );
+  return named?.replacedBy as string | undefined;
+}
 
 // `sale`: the payment pays a DFX sale, so the texts speak of the sale (passkey-sale.ts).
 function refusedText(error: unknown, sale: boolean): string {
@@ -110,8 +140,9 @@ export default function PasskeyCancelPayment({
   onClose: () => void;
   onSent: () => void;
   // wallet-api refused the cancellation for the payment's state (one of CANCEL_CODES, for example PaymentConfirmed):
-  // the page reads wallet-api's answer again, so its status agrees with the refusal.
-  onRefused: () => void;
+  // the page reads wallet-api's answer again, so its status agrees with the refusal. `replacedBy`: the live version the
+  // refusal names, which the next Cancel payment requests unless the answer read again names a newer one.
+  onRefused: (replacedBy?: string) => void;
 }): JSX.Element {
   const [step, setStep] = useState<Step>({ status: 'preparing' });
   const heading = useRef<HTMLHeadingElement>(null);
@@ -122,11 +153,12 @@ export default function PasskeyCancelPayment({
   const onRefusedRef = useRef(onRefused);
   onRefusedRef.current = onRefused;
   // The answer to the SDK's confirm callback while the review is shown.
-  const decision = useRef<(confirmed: boolean) => void>();
+  const decision = useRef<((confirmed: boolean) => void) | undefined>(undefined);
 
   function failed(error: unknown): void {
     const code = passkeyErrorCode(error);
-    if (code !== undefined && CANCEL_CODES.includes(code)) onRefusedRef.current();
+    const live = liveVersionOf(error);
+    if ((code !== undefined && CANCEL_CODES.includes(code)) || live !== undefined) onRefusedRef.current(live);
     const failure = submitFailure(error);
     if (failure) {
       setStep({
@@ -137,7 +169,11 @@ export default function PasskeyCancelPayment({
       });
       return;
     }
-    setStep({ status: 'error', message: passkeyErrorMessage(error) });
+    // PaymentSpedUp without a live version named while the last config read said the switch is off: the page cannot
+    // request the live version (above), so the sentence says that the payment cannot be cancelled here now, not only
+    // what takes its place. After a failed read the switch may be on: the reload names the live version then.
+    const deadEnd = code === 'PaymentSpedUp' && live === undefined && speedUpReadAsOff();
+    setStep({ status: 'error', message: deadEnd ? CANCEL_SPED_UP_HERE : passkeyErrorMessage(error) });
   }
 
   useEffect(() => {

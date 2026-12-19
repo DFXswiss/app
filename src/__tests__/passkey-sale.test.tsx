@@ -55,12 +55,18 @@ import {
   SALE_CANCELLATION_TEXTS,
   SALE_CANCELLING,
   SALE_CONFIRMED,
+  SALE_CONFIRMED_WITHOUT_SPEED_UP,
   SALE_OUTGOING_TITLES,
   SALE_PAYOUT_ACCOUNT,
   SALE_PROCEEDS,
   SALE_PROCEEDS_ABOUT,
   SALE_ROW_TITLE,
   SALE_SOLD,
+  SALE_SPEED_UP_RATE_EVERYTHING,
+  SALE_SPEED_UP_REVIEW_BODY,
+  SALE_SPEED_UP_REVIEW_TITLE,
+  SALE_SPEED_UP_TEXTS,
+  SALE_SPEEDING_UP,
   SALE_STATES,
   SALE_TITLE,
   SALE_UNCONFIRMED,
@@ -186,24 +192,27 @@ describe('the transaction page of a sale', () => {
   it.each([
     ['a PRF session', false],
     ['a password session', true],
-  ])('shows an unconfirmed sale as a sale of BTC for EUR with %s: no recipient, proceeds «about»', async (_, password) => {
-    open(password);
-    await renderPage();
-    expect(heading()).toHaveTextContent(SALE_TITLE);
-    expect(fact('Status')).toHaveTextContent(SALE_OUTGOING_TITLES.broadcast);
-    expect(fact('Status')).toHaveClass('text-[#8A5A00]');
-    expect(fact(SALE_SOLD)).toHaveTextContent('0.00026 BTC');
-    expect(fact('Network fee')).toHaveTextContent('0.00000043 BTC');
-    expect(fact('Total')).toHaveTextContent('0.00026043 BTC');
-    expect(fact(SALE_PROCEEDS)).toHaveTextContent('about 10.53 EUR');
-    expect(fact(SALE_PAYOUT_ACCOUNT)).toHaveTextContent('CH…2957');
-    expect(screen.getByTestId('passkey-sale-proceeds')).toHaveTextContent('≈ +10.53 EUR');
-    expect(fact('Transaction ID')).toHaveTextContent(TXID);
-    expectNoPaymentWords();
-    // Decision: an unconfirmed sale may be cancelled, named as what it does.
-    expect(screen.getByTestId('passkey-sale-cancel-hint')).toHaveTextContent(SALE_CANCEL_HINT);
-    expect(screen.getByRole('button', { name: SALE_CANCEL })).toBeInTheDocument();
-  });
+  ])(
+    'shows an unconfirmed sale as a sale of BTC for EUR with %s: no recipient, proceeds «about»',
+    async (_, password) => {
+      open(password);
+      await renderPage();
+      expect(heading()).toHaveTextContent(SALE_TITLE);
+      expect(fact('Status')).toHaveTextContent(SALE_OUTGOING_TITLES.broadcast);
+      expect(fact('Status')).toHaveClass('text-[#8A5A00]');
+      expect(fact(SALE_SOLD)).toHaveTextContent('0.00026 BTC');
+      expect(fact('Network fee')).toHaveTextContent('0.00000043 BTC');
+      expect(fact('Total')).toHaveTextContent('0.00026043 BTC');
+      expect(fact(SALE_PROCEEDS)).toHaveTextContent('about 10.53 EUR');
+      expect(fact(SALE_PAYOUT_ACCOUNT)).toHaveTextContent('CH…2957');
+      expect(screen.getByTestId('passkey-sale-proceeds')).toHaveTextContent('≈ +10.53 EUR');
+      expect(fact('Transaction ID')).toHaveTextContent(TXID);
+      expectNoPaymentWords();
+      // Decision: an unconfirmed sale may be cancelled, named as what it does.
+      expect(screen.getByTestId('passkey-sale-cancel-hint')).toHaveTextContent(SALE_CANCEL_HINT);
+      expect(screen.getByRole('button', { name: SALE_CANCEL })).toBeInTheDocument();
+    },
+  );
 
   it('shows a sale wallet-api still sends (not in the chain view yet) as a sale being sent to DFX', async () => {
     const queued = payment({ status: 'queued', broadcastAt: null, cancellable: false });
@@ -510,7 +519,9 @@ describe('the history list of a sale', () => {
 
 describe('the sale the Sell page names', () => {
   it('names the payout currency, the quoted proceeds in cents and the masked payout account', () => {
-    expect(saleRequest({ currency: 'EUR', estimatedAmount: 10.5312, iban: 'CH93 0076 2011 6238 5295 7' })).toEqual(SALE);
+    expect(saleRequest({ currency: 'EUR', estimatedAmount: 10.5312, iban: 'CH93 0076 2011 6238 5295 7' })).toEqual(
+      SALE,
+    );
     expect(saleRequest({ currency: 'chf', estimatedAmount: 1000 })).toEqual({
       currency: 'CHF',
       amount: '1000.00',
@@ -571,6 +582,13 @@ describe('the texts of a sale', () => {
     ...Object.values(SALE_CANCELLATION_TEXTS),
     SALE_CANCEL_EXPIRED,
     SALE_CANCEL_NOT_SENT,
+    // A sale sped up.
+    SALE_SPEEDING_UP,
+    SALE_CONFIRMED_WITHOUT_SPEED_UP,
+    ...Object.values(SALE_SPEED_UP_TEXTS),
+    SALE_SPEED_UP_RATE_EVERYTHING,
+    SALE_SPEED_UP_REVIEW_TITLE,
+    SALE_SPEED_UP_REVIEW_BODY,
   ];
 
   it.each([
