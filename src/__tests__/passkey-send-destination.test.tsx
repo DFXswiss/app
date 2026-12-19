@@ -33,7 +33,7 @@ jest.mock('../components/home/wallet/passkey-scanned-destination', () => ({
 
 import type { WalletDestination } from '@dfx.swiss/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { shortMiddle } from '../components/home/wallet/passkey-bitcoin';
 import {
   SEND_FALLBACK_HINT,
@@ -49,6 +49,8 @@ import {
   PasskeySendPanel,
   type SendFees,
 } from '../components/home/wallet/passkey-transfer';
+import { useLightningBack } from '../components/home/wallet/passkey-send-back';
+import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import { FeatureFlags } from '../config/feature-flags';
 
 // The cases reach the amount step in sats only (switch walletBtcAmount off); the last block runs with it on.
@@ -783,5 +785,56 @@ describe('send page with the destination check and the amount in BTC (switch wal
         expect.any(Function),
       ),
     );
+  });
+});
+
+// The Back of the page header while the Lightning view shows: the view takes it over (passkey-send-back.ts), so a
+// payment it holds open is ended by the view before the camera opens; a view that took nothing over goes back to the
+// camera as before.
+describe('the page header Back of the Lightning view', () => {
+  function TakesBack({ back }: { back: () => void }): JSX.Element {
+    useLightningBack(back);
+    return <div data-testid="lightning-view">view</div>;
+  }
+
+  async function renderInPage(lightning: Lightning): Promise<void> {
+    const checkDestination: Check = jest.fn().mockResolvedValue(invoice);
+    render(
+      <PasskeyWalletPage title="Send" onBack={jest.fn()}>
+        <PasskeySendPanel
+          loadFees={async () => FEES}
+          send={jest.fn()}
+          onDone={jest.fn()}
+          network="regtest"
+          checkDestination={checkDestination}
+          lightning={lightning}
+        />
+      </PasskeyWalletPage>,
+    );
+    await act(async () => undefined);
+    typeDestination(INVOICE, 'Address or invoice');
+    await screen.findByTestId('lightning-view');
+  }
+
+  function headerBack(): void {
+    fireEvent.click(screen.getAllByRole('button', { name: 'Back' })[0]);
+  }
+
+  it('runs the Back of the view, which decides when the camera opens', async () => {
+    const viewBack = jest.fn();
+    await renderInPage(() => <TakesBack back={viewBack} />);
+
+    headerBack();
+
+    expect(viewBack).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('lightning-view')).toBeInTheDocument();
+  });
+
+  it('goes back to the camera when the view took nothing over', async () => {
+    await renderInPage((destination, back) => lightningView(destination, back));
+
+    headerBack();
+
+    await waitFor(() => expect(screen.queryByTestId('lightning-view')).not.toBeInTheDocument());
   });
 });

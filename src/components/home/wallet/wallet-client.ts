@@ -34,6 +34,7 @@ import {
   type BitcoinSendKeyOptions,
   type ConfirmableBitcoinPayment,
   type OpenedImportedWallet,
+  type PreparedSparkConfirmation,
   type TransactionConfirmer,
   type SparkLnurlPayRequest,
 } from '@dfx.swiss/wallet';
@@ -696,11 +697,16 @@ export function createWalletClient() {
   // payment: the package begins the confirmation of the send before the user is asked, the confirming click asks the
   // wallet password through the prompt of passkey-confirm-password.tsx, the password is checked against the seed's
   // password slot on this device (a wrong one asks again with the refusal shown; a cancelled prompt ends the send
-  // unsigned), and its key signs the challenge bound to the send. On 409 ConfirmationKeyMissing at the begin the account
-  // signs in again (signInForConfirmationKey), once per send, and the begin runs again; the password just entered then
-  // confirms the send without a second prompt.
+  // unsigned), and its key signs the challenge bound to the send. On 409 ConfirmationKeyMissing at the begin nothing is
+  // asked: the begin answers a confirmation whose confirming click signs the account in again
+  // (signInForConfirmationKey) and runs the begin again; the password entered for that sign-in then confirms the send
+  // without a second prompt. A refresh of the challenge while the confirm step shows runs the begin again and asks
+  // nothing either: the password is asked only by the confirming click (CONTRIBUTING.md, the passkey confirmation of a
+  // Lightning payment).
   function sparkEmailConfirmer(session: OpenPasskey, email: { address?: string }, wallet: PasswordWallet) {
-    return async (send: Parameters<ReturnType<typeof emailSparkSendConfirmer>>[0]) => {
+    return async (
+      send: Parameters<ReturnType<typeof emailSparkSendConfirmer>>[0],
+    ): Promise<PreparedSparkConfirmation | undefined> => {
       // A password entered for this send already (the sign-in below), used once without asking again.
       let known: string | undefined;
       const askPassword = async (): Promise<string> => {
@@ -726,8 +732,17 @@ export function createWalletClient() {
         return await confirmer(send);
       } catch (error) {
         if (!isConfirmationKeyMissing(error)) throw error;
-        known = await signInForConfirmationKey(session, email);
-        return confirmer(send);
+        return {
+          // It holds no challenge that could run out: the begin in the click fetches a new one.
+          expiresAt: Number.POSITIVE_INFINITY,
+          confirm: async () => {
+            known = await signInForConfirmationKey(session, email);
+            const prepared = await confirmer(send);
+            // wallet-api switched the confirmation off meanwhile: the send stands as wallet-api refused it.
+            if (!prepared) throw error;
+            return prepared.confirm();
+          },
+        };
       }
     };
   }

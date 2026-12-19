@@ -11,10 +11,11 @@ import { DangerNotice } from './passkey-transfer';
 
 // The Lightning payments of the account that have not ended yet, as wallet-api lists them (`sends.open` of
 // useSparkWallet, read from GET /v1/wallet/spark/sends when the session starts and with every refresh). Owner decision
-// of 2026-12-11: this list is the source of truth for an unfinished payment; the app keeps nothing about a payment in
-// the browser beyond the memory of the running page. What can be done with a row is what the package answers for it
-// (`sparkSendResume`): a signed send is only followed, an unsigned one with a request id is taken up again, and one
-// without a request id can only be declined or left to expire. wallet-api declines only a prepared send. A row the
+// of 2026-12-11: this list is the source of truth for an unfinished payment. The device keeps of a payment only the
+// package's record of what the user started on this device (`sendRecords` of wallet-client.ts; CONTRIBUTING.md, "The
+// device never stores wallet data", item 4): a row is taken up only with that record. What can be done with a row is
+// what the package answers for it (`sparkSendResume`): a signed send is only followed, an unsigned one with a request
+// id and a record of this device is taken up again, and every other one can only be declined or left to expire. wallet-api declines only a prepared send. A row the
 // package marks `deviceSigned` (this device signed a package of that payment before) is decline-only with a warning
 // that the earlier payment may still complete.
 

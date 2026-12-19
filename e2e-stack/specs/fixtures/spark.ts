@@ -23,7 +23,7 @@ import { isolateFromExternalHosts } from './index';
 import { expectDesk, installPrfAuthenticator, registerWallet, type VirtualPasskeyDevice } from './passkey-wallet';
 import { fakeCameraArgs } from './qr-camera';
 import { type LnurlServer, standInLnurlServer } from './third-party';
-import { walletAccountOfCredential, walletApiGet, walletDb } from './wallet-api';
+import { walletAccountOfCredential, walletApiGet, walletApiPost, walletDb } from './wallet-api';
 
 /** The wallet-api of the DEV build, whose sync service runs the Spark simulator. */
 export const SPARK_ENV = 'dev';
@@ -45,6 +45,19 @@ export async function sparkConfig(): Promise<{
   const answer = await walletApiGet('/v1/wallet/config', SPARK_ENV);
   if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${SPARK_ENV}: HTTP ${answer.status}`);
   return answer.body as { families?: Record<string, unknown>; features?: Record<string, unknown> };
+}
+
+/**
+ * Whether wallet-api in DEV has its LNURL lookup on (`walletLookups.lnurl`, which `GET /v1/wallet/config` does not
+ * name): its lookup route refuses before the session is checked, with 403 `LookupDisabled` (or `WalletFamilyDisabled`)
+ * while it is off, and asks for the session (401) while it is on. The request carries no session and creates nothing.
+ */
+export async function sparkLookupsOn(): Promise<boolean> {
+  const answer = await walletApiPost('/v1/wallet/lnurl/lookups', {}, SPARK_ENV);
+  if (answer.status === 401) return true;
+  const code = (answer.body as { code?: unknown } | null)?.code;
+  if (answer.status === 403 && (code === 'LookupDisabled' || code === 'WalletFamilyDisabled')) return false;
+  throw new Error(`POST /v1/wallet/lnurl/lookups of wallet-api ${SPARK_ENV}: HTTP ${answer.status} ${String(code)}`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

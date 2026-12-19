@@ -1,7 +1,17 @@
 import type { WalletDestination } from '@dfx.swiss/core';
 import type { KeyRing } from '@dfx.swiss/wallet';
 import BigNumber from 'bignumber.js';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type JSX } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+  type JSX,
+} from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ADDRESS_COPIED, COPY_REFUSED_TILE, TXID_COPIED, useCopyFeedback, type CopyFeedback } from './passkey-copy';
 import { QrBasic } from '../../payment/qr-code';
@@ -52,6 +62,7 @@ import {
   submitFailureCode,
 } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
+import { LightningBackContext } from './passkey-send-back';
 import { useSendPageStep } from './passkey-wallet-page';
 import { formatFiatValue, reviewFiat, useFiatValue, type PrepareFiat, type SendFiat } from './passkey-fiat-value';
 import { TEST_VALUE_HINT } from './passkey-wallet-card';
@@ -1947,6 +1958,12 @@ export function PasskeySendPanel({
 
   const goToScanRef = useRef(goToScan);
   const backToAmountRef = useRef(backToAmount);
+  // The Back of the Lightning view while it shows (passkey-send-back.ts): it ends a payment the view holds open before
+  // it goes back to the camera. Without it the header goes back to the camera.
+  const lightningBackRef = useRef<(() => void) | undefined>(undefined);
+  const registerLightningBack = useCallback((back: (() => void) | undefined) => {
+    lightningBackRef.current = back;
+  }, []);
 
   useEffect(() => {
     if (stage === 'amount' || stage === 'preparing') amountInputRef.current?.focus();
@@ -1990,9 +2007,11 @@ export function PasskeySendPanel({
   useLayoutEffect(() => {
     if (!setSendBack) return undefined;
     const handler =
-      stage === 'amount' || stage === 'preparing' || stage === 'lightning'
-        ? () => goToScanRef.current()
-        : stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed'
+      stage === 'lightning'
+        ? () => (lightningBackRef.current ?? goToScanRef.current)()
+        : stage === 'amount' || stage === 'preparing'
+          ? () => goToScanRef.current()
+          : stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed'
           ? () => backToAmountRef.current()
           : undefined;
     setSendBack(handler);
@@ -2916,7 +2935,9 @@ export function PasskeySendPanel({
     return (
       <SendStageFrame scrollRef={scrollRef} className={`${flow} min-h-0 gap-3`} testId="passkey-send-lightning">
         {/* The stage is only entered with the view (see the initial stage and resolveDestination). */}
-        {(lightning as NonNullable<typeof lightning>)(handover, goToScan)}
+        <LightningBackContext.Provider value={registerLightningBack}>
+          {(lightning as NonNullable<typeof lightning>)(handover, goToScan)}
+        </LightningBackContext.Provider>
       </SendStageFrame>
     );
   }

@@ -786,8 +786,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   mainnet). The package checks the network for the build (`sparkNetworkOf`) and refuses one it does not know or does
   not allow there; the wallet then builds no session and sends nothing. The SSP and the Spark operators are the pins
   of the package for that network; the wallet takes neither from a server.
-  Paying a Lightning invoice or a Spark address from the send page needs this switch and the spark family too; without
-  them the page shows such a destination as unsupported and starts nothing.
+  Paying a Lightning invoice or a Spark address from the send page also needs wallet-api's destination check (below);
+  without the spark family the page shows such a destination as unsupported and starts nothing.
 - The passkey confirmation of a Lightning payment has no switch of its own here: it follows wallet-api's
   `transactionPasskeyConfirmation` (`features.transactionPasskeyConfirmation` of `GET /v1/wallet/config`), the same
   feature that asks the passkey for a Bitcoin payment through the package's `TransactionConfirmer` (`gatedSend` of
@@ -1596,9 +1596,11 @@ challenge, and signs the unsigned payment. It returns the signed payment.
 Spark is allowed in the wallet only through wallet-api and its sync service, behind wallet-api's spark family (owner
 decision of 2026-12-11; the app has no switch of its own for it): its network traffic runs through wallet-api and its sync service, not from the device (see the
 wallet client rule below). wallet-api may store the
-Spark address and return destination checks and prices from its database. LNURL and Lightning-address lookups go
-through wallet-api, which answers from its database; only its sync service resolves them. The one request of the
-device itself is the direct check of scan to pay (owner decision D1 of 17.12.; see the wallet client rule below).
+Spark address and return destination checks and prices from its database. The LNURL lookup of a DFX payment link goes
+through wallet-api, which answers from its database; only its sync service resolves it. The requests of the device
+itself are the two exceptions of scan to pay (owner decisions D1 and D2 of 17.12.; see the wallet client rule below):
+the direct check of a DFX payment link, and the pay request and invoice of a Lightning address or an LNURL-pay of a
+third-party server, which the device fetches from the scanned server itself.
 A pull request that moves the seed or the private key off the device is incomplete; the one exception follows.
 
 Imported seeds are the one exception, approved by the owner on 2026-12-07 for measure M-03 part B (encrypted seed
@@ -1708,6 +1710,19 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    - The app-shell cache of [Installable app](#installable-app) (Cache Storage `dfx-app-shell-<build>` and
      `dfx-app-static`, switch `pwaAppShell`): the files of the app's own build only, never an API answer. Required,
      because the web app must start without internet.
+   - The records of the Lightning payments started on this device (`sendRecords` of the Spark session,
+     `wallet-client.ts`; the IndexedDB store `dfx-wallet` of `createDefaultKeyValueStore`, as `@dfx.swiss/wallet`
+     writes it: the index `spark-send-records` of the Spark identities with records, and per identity
+     `spark-send-records:<identity>` one record per request id): the request as the device bound it to what was
+     scanned (the scanned or typed text, the destination, the lookup id or the invoice the device fetched itself, the
+     confirmed amount), the time of the user's last activity with it, and once the device signed a package of it the
+     time of that signature and the send id. Required, because a payment that is taken up again (after a reload, from
+     the list of unfinished payments) may be paid only as what the user scanned on this device, never as the row
+     wallet-api lists, and a payment this device signed must never be signed again; wallet-api cannot hold this for
+     the device, since the binding is what the device checks wallet-api's answers against. A record goes when its send
+     is final, declined or refused, at the sign-out, at "Use another passkey" and when the passkey is blocked
+     (`forgetSparkPayments`), an unsigned record of a send wallet-api no longer lists after a day, and every record at
+     the latest 7 days after the last activity; not at the idle lock (the same wallet takes it up after the unlock).
    - The display cache of the wallet offline (item 5).
    - The browser history of the wallet: the wallet paths (for example `/wallet/receive`), the history state
      `walletParent`, and `/wallet/tx/<id>` with the opaque id wallet-api gives the history entry, which does not reveal
@@ -1833,9 +1848,10 @@ only from the operator, and a missing or unknown mode shows no faucet and a gene
 "EXPERIMENTAL – no value".
 
 Spark is allowed in the wallet only through wallet-api and its sync service (owner decision of 2026-12-11; it replaces
-the earlier rule that Spark is not allowed in the wallet). The app imports no Breez package and the wallet reaches no
-other host: the device only signs, every Spark and Lightning request goes to wallet-api (`/v1/wallet/spark/*`), and
-only its sync service talks to the Spark operators and Breez. Spark stays behind wallet-api's spark family
+the earlier rule that Spark is not allowed in the wallet). The app imports no Breez package: the device only signs, every Spark
+and Lightning request goes to wallet-api (`/v1/wallet/spark/*`), and only its sync service talks to the Spark
+operators and Breez. The wallet reaches no other host but for the device's own requests of scan to pay named below
+(owner decisions D1 and D2 of 17.12.). Spark stays behind wallet-api's spark family
 (`walletFamilies.spark` of wallet-api). Spark code in the wallet files is not exempt from the check below.
 
 A fourth named exception, the device's own requests of scan to pay, was decided by the owner on 2026-12-17 (D1 and

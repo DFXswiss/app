@@ -345,8 +345,8 @@ function canUseKeys(open: OpenPasskey): open is OpenPasskey & { keys: KeyRing } 
   return open.keys !== undefined;
 }
 
-// The app offers exactly the families GET /v1/wallet/config enables; none is assumed. Spark also needs the app's own
-// spark family of wallet-api (the app has no switch of its own for it): off, the wallet shows nothing of it.
+// The app offers exactly the families GET /v1/wallet/config enables; none is assumed. Spark follows wallet-api's spark
+// family alone (the app has no switch of its own for it): off, the wallet shows nothing of it.
 export function enabledFamilies(config: WalletConfig): ReceiveFamily[] {
   return RECEIVE_FAMILIES.filter((family) => config.families[family] === true);
 }
@@ -2008,8 +2008,8 @@ export default function PasskeyDesk({
       </>
     );
   }
-  // The Spark session of the open wallet lives around both views, so it survives a change of page; with the switch
-  // the spark family off the scope only renders the view.
+  // The Spark session of the open wallet lives around both views, so it survives a change of page; with wallet-api's
+  // spark family off the scope only renders the view.
   const withSpark = (view: JSX.Element): JSX.Element => (
     <PasskeySparkScope open={open} config={walletConfig} checkRef={sparkCheckRef}>
       {view}

@@ -31,8 +31,8 @@ import { createWalletClient, type SparkSessionConfig } from './wallet-client';
 declare global {
   interface Window {
     // Handbook and visual gate only (never in a production build): a Spark session of the shape the package's hook
-    // takes, shown instead of the device's own. It cannot switch Spark on: the spark family
-    // of wallet-api's config still decide whether anything of Spark renders.
+    // takes, shown instead of the device's own. It cannot switch Spark on: the spark family of wallet-api's config
+    // still decides whether anything of Spark renders.
     __dfxHandbookSpark?: SparkWalletSession;
     // The same for the device's own requests of scan to pay (owner decision D2): scripted answers, never a request.
     __dfxHandbookSparkLnurl?: SparkLnurlDevice;
@@ -210,8 +210,8 @@ function SparkLink({
   return null;
 }
 
-// Wraps the desk. With the switch off, the family off or a wallet without keys it only renders its children: no
-// session is built, no Spark request is sent and the signer module is not loaded.
+// Wraps the desk. With wallet-api's spark family off (or its config not there yet) or a wallet without keys it only
+// renders its children: no session is built, no Spark request is sent and the signer module is not loaded.
 export function PasskeySparkScope({
   open,
   config,

@@ -108,6 +108,7 @@ import PasskeySparkSend, {
   preparedShown,
   SPARK_SEND_RENEWED,
   SPARK_SEND_UNKNOWN,
+  SPARK_SEND_EARLIER,
   SPARK_AMOUNT_OTHER,
   SPARK_FEE_BINDING,
   SPARK_NEW_OFFER,
@@ -1981,5 +1982,20 @@ describe('PasskeySparkSend: scan to pay of a third-party server, fetched by the 
     expect(sparkSendOfShown({ lnurlInvoice: { bolt11: 'lnbcrt1other' } }, deviceShown)).toBe(false);
     expect(sparkSendOfShown({ lookupId: '' }, deviceShown)).toBe(false);
     expect(sparkSendOfShown(undefined, deviceShown)).toBe(false);
+  });
+});
+
+// A send of an earlier scanned code that is still on its way (signed, being published) when the view of another code
+// opens: it is neither declined nor cleared, the view waits for it and shows nothing of it.
+describe('PasskeySparkSend: a send of an earlier code on its way', () => {
+  it('waits for it without declining or clearing it, and shows nothing of it', async () => {
+    const other = `lnbcrt100u1p${'z'.repeat(120)}`;
+    await show(spark({ stage: 'signing', request: { destination: other } } as Sending), invoice);
+
+    expect(screen.getByTestId('passkey-spark-send-earlier')).toHaveTextContent(SPARK_SEND_EARLIER);
+    expect(screen.queryByText(other)).not.toBeInTheDocument();
+    expect(actions.declineSend).not.toHaveBeenCalled();
+    // Only the clean start of the view, which the package ignores while the send is under way.
+    expect(actions.resetSend).toHaveBeenCalledTimes(1);
   });
 });

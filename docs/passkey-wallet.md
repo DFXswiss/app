@@ -497,7 +497,7 @@ Lightning gibt es nur, wenn wallet-api die Familie `spark` in seiner Konfigurati
 (`GET /v1/wallet/config`); die App hat dafür keinen eigenen Schalter. Ist sie aus, zeigt die Wallet nichts davon, baut
 keine Spark-Sitzung auf, schickt keine Anfrage an `/v1/wallet/spark/*` und lädt das Signiermodul nicht.
 
-Sind beide an, öffnet die Wallet nach dem Entsperren eine Spark-Sitzung und schliesst sie beim Sperren, beim Abmelden
+Ist sie an, öffnet die Wallet nach dem Entsperren eine Spark-Sitzung und schliesst sie beim Sperren, beim Abmelden
 und beim Verlassen der Wallet. Das Gerät signiert nur; Guthaben, Rechnungen und die Spark-Adresse kommen von
 wallet-api, im Netz, das wallet-api nennt (`sparkNetwork`). Auf der Startseite steht unter den Aktionen die Zeile
 **Lightning (Spark)** mit dem Guthaben in Sats und darunter **Updated** mit dem Zeitpunkt, zu dem wallet-api das
@@ -697,9 +697,9 @@ Anfrage an diese Route.
   und noch einmal **On-chain, not Lightning** mit dem Grund. Einen Grund, den die App nicht kennt, zeigt sie als
   **The wallet cannot pay the Lightning part of this code.**
 
-![Betrag einer Ersatzzahlung an die Bitcoin-Adresse eines Codes, mit «On-chain, not Lightning» und dem Grund](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-fallback-amount-chromium-darwin.png)
+![Betrag einer Ersatzzahlung an die Bitcoin-Adresse eines Codes, mit «On-chain, not Lightning» und dem Grund](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-fallback-amount-chromium-linux.png)
 
-![Prüfung derselben Zahlung mit Netzwerkgebühr und dem Hinweis «On-chain, not Lightning»](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-fallback-review-chromium-darwin.png)
+![Prüfung derselben Zahlung mit Netzwerkgebühr und dem Hinweis «On-chain, not Lightning»](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-fallback-review-chromium-linux.png)
 
 - Nennt wallet-api eine Lightning-Rechnung oder eine Spark-Adresse, öffnet sich die Lightning-Zahlung. Dasselbe gilt
   für ein LNURL-pay, eine Lightning-Adresse, einen OpenCryptoPay-Zahlungslink und einen BIP-21-Link mit
@@ -781,8 +781,13 @@ zu ihr, statt noch einmal zu bezahlen.
 
 Welche Lightning-Zahlungen noch nicht zu Ende sind, sagt allein wallet-api (Entscheid vom 11.12.2026): Die Wallet
 liest die Liste der offenen Zahlungen des Kontos (`GET /v1/wallet/spark/sends`) beim Start der Spark-Sitzung und mit
-jeder Aktualisierung. Im Browser hält die App dazu nichts fest, weder im `sessionStorage` noch im `localStorage`; nach
-einem Neuladen, in einem anderen Tab und auf einem anderen Gerät steht dasselbe. Nennt die Liste eine offene Zahlung,
+jeder Aktualisierung; nach einem Neuladen, in einem anderen Tab und auf einem anderen Gerät steht dasselbe. Auf dem
+Gerät hält die App dazu nur, was das Wallet-Paket von einer hier begonnenen Zahlung festhält (IndexedDB `dfx-wallet`,
+`spark-send-records:<Identität>`): was gescannt oder eingegeben wurde, Ziel und bestätigter Betrag, die letzte
+Aktivität und, sobald dieses Gerät ein Paket signiert hat, wann und für welche Zahlung (CONTRIBUTING.md, «The device
+never stores wallet data», Punkt 4). Nur mit diesem Datensatz lässt sich eine Zahlung hier fortsetzen. Er geht, wenn die
+Zahlung zu Ende, abgelehnt oder zurückgewiesen ist, beim Abmelden, bei «Use another passkey», wenn der Passkey gesperrt
+wird, und spätestens sieben Tage nach der letzten Aktivität. Nennt die Liste eine offene Zahlung,
 steht auf der Startseite unter der Zeile **Lightning (Spark)** und auf der Kameraseite von **Send** der Hinweis
 **A Lightning payment is unfinished** mit **Show**. **Show** öffnet **Unfinished Lightning payments** mit einer Karte
 je Zahlung (Ziel, Betrag wie eingegeben, Beginn) und genau dem, was das Wallet-Paket für diese Zeile vorsieht:
@@ -792,8 +797,13 @@ je Zahlung (Ziel, Betrag wie eingegeben, Beginn) und genau dem, was das Wallet-P
 - Eine noch nicht signierte Zahlung mit Anfragekennung: **This payment was started but not confirmed yet.** mit
   **Continue this payment**. Sie wird mit derselben Anfragekennung wieder aufgenommen, sodass wallet-api dieselbe
   Zahlung beantwortet und nie eine zweite anlegt, und du bestätigst Betrag, Gebühr und Gesamtbetrag erneut.
-- Eine noch nicht signierte Zahlung ohne Anfragekennung: **This payment cannot be continued here. It can only be
-  declined or left to expire.**
+- Eine noch nicht signierte Zahlung, zu der dieses Gerät keinen Datensatz hält (auf einem anderen Gerät oder in einem
+  gelöschten Browserprofil begonnen, oder ohne Anfragekennung): **This payment cannot be continued here: this device
+  does not hold the code it was started with. Decline it, or scan the code again to pay.** mit **Decline this payment**
+  und **Scan the code again**.
+- Eine Zahlung, von der dieses Gerät schon ein Paket signiert hat, die wallet-api aber noch als nicht signiert nennt:
+  **This device already signed this payment, and it may still complete. Do not pay it again. Scan the code again only
+  if you want to make a new payment: the earlier one may still complete as well.** Sie wird nie erneut signiert.
 
 **Decline this payment** steht nur bei einer vorbereiteten, nicht signierten Zahlung: wallet-api lehnt nur eine
 vorbereitete ab, eine erst angefragte nicht. Lehnt wallet-api das Ablehnen ab oder lässt sich die Liste nicht lesen,

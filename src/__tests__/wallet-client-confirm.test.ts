@@ -405,27 +405,59 @@ describe('the payment confirmation of an e-mail session', () => {
     expect(currentConfirmationRequest()).toBeUndefined();
   });
 
-  // The same for a Lightning send: the begin of its confirmation answers 409 before the user is asked; the account signs
-  // in again, the begin runs again, and the click confirms with the password just entered, without a second prompt.
-  it('signs the account in again on ConfirmationKeyMissing at the begin of a Lightning send and confirms with that password', async () => {
+  // The same for a Lightning send, but only in the click: the begin of its confirmation answers 409 before the user is
+  // asked, and nothing is asked then, nor at a refresh of the challenge while the confirm step shows. The confirming click
+  // signs the account in again, the begin runs again, and the password just entered confirms, without a second prompt.
+  it('asks nothing on ConfirmationKeyMissing at the begin of a Lightning send or its refresh, and signs in again in the click', async () => {
+    type Prepared = { expiresAt: number; confirm: () => Promise<unknown> };
     mockSparkRun
       .mockRejectedValueOnce(KEY_MISSING)
-      .mockImplementation(async (input: RunInput) => ({ prepared: true, password: await input.askPassword() }));
+      .mockRejectedValueOnce(KEY_MISSING)
+      .mockImplementation(async (input: RunInput) => ({
+        expiresAt: 1,
+        confirm: async () => ({ ...CONFIRMATION, password: await input.askPassword() }),
+      }));
     const signedIn = loginSucceeds();
     createWalletClient().sparkSession(emailSession(), { families: { spark: true }, sparkNetwork: 'regtest' });
-    const gate = (mockSparkCreated.mock.calls[0][0] as { confirmTransaction: (send: unknown) => Promise<unknown> })
+    const gate = (mockSparkCreated.mock.calls[0][0] as { confirmTransaction: (send: unknown) => Promise<Prepared> })
       .confirmTransaction;
-    const result = gate({ id: 's-1' });
+    // The begin, before the payment is shown: a confirmation for the click, and no prompt.
+    const prepared = await gate({ id: 's-1' });
+    await settle();
+    expect(prepared.expiresAt).toBeGreaterThan(Date.now());
+    expect(currentConfirmationRequest()).toBeUndefined();
+    // The refresh of the challenge while the confirm step shows: no prompt either.
+    const refreshed = await gate({ id: 's-1' });
+    await settle();
+    expect(currentConfirmationRequest()).toBeUndefined();
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockSparkRun).toHaveBeenCalledTimes(2);
+    // The confirming click: the prompt of the sign-in, then the confirmation with that password.
+    const result = refreshed.confirm();
     await settle();
     expect(currentConfirmationRequest()).toEqual(expect.objectContaining({ askAddress: false, error: undefined }));
     answerConfirmationPassword({ password: 'correct horse battery' });
-    await expect(result).resolves.toEqual({ prepared: true, password: 'correct horse battery' });
+    await expect(result).resolves.toEqual({ ...CONFIRMATION, password: 'correct horse battery' });
     expect(mockLogin).toHaveBeenCalledWith({ email: 'person@example.com', password: 'correct horse battery' });
     expect(signedIn.keys.wipe).toHaveBeenCalled();
     expect(signedIn.wallet.lock).toHaveBeenCalled();
     expect(mockApiLogout).toHaveBeenCalledWith('second-token');
-    expect(mockSparkRun).toHaveBeenCalledTimes(2);
+    expect(mockSparkRun).toHaveBeenCalledTimes(3);
     expect(currentConfirmationRequest()).toBeUndefined();
+  });
+
+  it('keeps the refusal of the begin when wallet-api switched the confirmation off before the click', async () => {
+    type Prepared = { confirm: () => Promise<unknown> };
+    mockSparkRun.mockRejectedValueOnce(KEY_MISSING).mockResolvedValueOnce(undefined);
+    loginSucceeds();
+    createWalletClient().sparkSession(emailSession(), { families: { spark: true }, sparkNetwork: 'regtest' });
+    const gate = (mockSparkCreated.mock.calls[0][0] as { confirmTransaction: (send: unknown) => Promise<Prepared> })
+      .confirmTransaction;
+    const prepared = await gate({ id: 's-1' });
+    const result = prepared.confirm();
+    await settle();
+    answerConfirmationPassword({ password: 'correct horse battery' });
+    await expect(result).rejects.toBe(KEY_MISSING);
   });
 
   it('passes on every other refusal of the begin of a Lightning send without a sign-in', async () => {

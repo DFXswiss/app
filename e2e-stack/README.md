@@ -370,8 +370,9 @@ describes `faucet`). The harness adds no service for it. A Lightning address or 
 route of the browser (`specs/fixtures/third-party.ts`), as the harness answers every external host. The spec is part of
 the default project, so every run of the suite runs it; alone:
 `npm run e2e:stack -- specs/spark-lightning.spec.ts`. Each case reads wallet-api's switches in DEV and is skipped with
-the reason while one it needs is off (`destinationCheck` for every payment started from a scan). What it leaves out is
-in the reality declaration of `docs/test-architecture.md`.
+the reason while one it needs is off (`destinationCheck` for every payment started from a scan, the LNURL lookup for a
+Lightning address or an LNURL-pay); the case of a DFX payment link runs in both positions of the lookup. What it leaves
+out is in the reality declaration of `docs/test-architecture.md`.
 
 ### The Waystone acceptance on DEV (opt-in only)
 

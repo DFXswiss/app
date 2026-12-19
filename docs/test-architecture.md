@@ -1484,7 +1484,9 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   issues BOLT11 invoices with the description hash of its metadata, signed by a test key of that file; the device
   sends its own requests to it as to a real server. Each case reads wallet-api's switches in DEV and is skipped with the
   reason while one it needs is off (the spark family for every case, `destinationCheck` for every case that starts a
-  payment from a scan). A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
+  payment from a scan, the LNURL lookup `walletLookups.lnurl` for the Lightning address and the LNURL-pay, which
+  `GET /v1/wallet/config` does not name and the case reads from the refusal of the lookup route,
+  `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
   sats and in CHF, paid by the faucet, shown paid by itself, with balance and history; payments started from a QR image
   in front of the camera to a BOLT11 invoice, BIP-21 with `lightning=` and a Spark address of a second wallet, each
   shown paid on that wallet's screen, and to a Lightning address and an LNURL-pay whose invoice the device fetched
@@ -1494,9 +1496,12 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   signing rounds, the cryptographic check of the device's transfer signature (the simulator checks its shape only), a
   real Lightning network or service provider, Breez, mainnet, nor how the app ends when a real third-party server's
   CORS refuses the device's request (Chromium applies no CORS check to the answer of a route, so that case is not
-  here; `src/__tests__/passkey-spark-device-lnurl.test.tsx` covers the sentence). A DFX payment link paid over
-  Lightning and a payment link without Lightning are not here either: both run through wallet-api's LNURL lookup
-  (`walletLookups.lnurl`), and the DFX API of the harness issues no Lightning invoice for a payment link.
+  here; `src/__tests__/passkey-spark-device-lnurl.test.tsx` covers the sentence). A DFX payment link (OpenCryptoPay)
+  scanned from the camera runs with what the harness answers today: while the lookup is off, wallet-api's destination
+  check refuses it and nothing is looked up or created; while it is on, the lookup ends without an offer and nothing is
+  signed. A DFX payment link paid over Lightning is not here: the DFX API of the harness issues no Lightning invoice
+  for a payment link (that needs a change of the private DFX API for its local environment); the lookup view of a paid
+  link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
 - **`e2e-stack/specs/passkey-transaction-confirmation.spec.ts`: the passkey confirmation against the harness's
   wallet-api.** The cases run against the harness's wallet-api of the DEV and the STG build and skip, with the reason,
   unless they find `transactionPasskeyConfirmation` in the position they need. What they replace or plant: the

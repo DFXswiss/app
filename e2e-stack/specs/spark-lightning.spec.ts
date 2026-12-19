@@ -6,9 +6,12 @@
  * money is play money in its own ledger.
  *
  * Spark is on exactly when wallet-api's config has the spark family on: the app has no switch of its own for it. Every
- * case reads wallet-api in DEV first and follows what it finds: without the spark family nothing here runs, and the
- * cases that scan a code to pay need wallet-api's destination check (`features.destinationCheck`); while it is off they
- * are skipped with that reason, as the send page then takes every scanned text as a Bitcoin address.
+ * case reads wallet-api in DEV first and follows what it finds: without the spark family nothing here runs; the cases
+ * that scan a code to pay need wallet-api's destination check (`features.destinationCheck`), as the send page otherwise
+ * takes every scanned text as a Bitcoin address; the cases of a Lightning address or an LNURL-pay need its LNURL lookup
+ * (`walletLookups.lnurl`), without which its destination check refuses such a code; the passkey confirmation needs
+ * `transactionPasskeyConfirmation` and the e-mail account `emailPasswordLogin`. While one of them is off, the case is
+ * skipped with that reason; the payment link case runs in both positions of the lookup.
  *
  * Owns no route: everything happens on /wallet, which auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -17,19 +20,24 @@
  * wallet-api's rows):
  * 1. receive by a Lightning invoice in sats and one in CHF, which the simulator's faucet pays (the visitor describes
  *    them `faucet`), until the screen says paid by itself; the Lightning balance in sats and CHF and the history;
- * 2. send by a QR code rendered as an image and played as the camera: a BOLT11 invoice of R, a Lightning address and a
- *    plain LNURL-pay of a third-party LNURL server (the device fetches their invoice itself; a stand-in of the browser,
- *    fixtures/third-party.ts), BIP-21 with `lightning=`, R's Spark address; a plain Bitcoin address is labelled
- *    on-chain;
+ * 2. send by a QR code rendered as an image and played as the camera: a BOLT11 invoice of R, BIP-21 with
+ *    `lightning=`, R's Spark address; a plain Bitcoin address is labelled on-chain;
  * 3. the passkey confirmation of a Lightning send (wallet-api feature `transactionPasskeyConfirmation`, the DFX
  *    TransactionConfirmer of the session): the right passkey pays; a wrong key is refused and nothing is signed;
  * 4. an e-mail account confirms its Lightning send with its wallet password (no passkey on the device);
  * 5. unfinished payments: taken up only with the record this device holds; without it the row can only be declined;
- * 6. the refusals: an expired invoice and an LNURL of a host the wallet does not pay.
+ * 6. the refusal of an invoice that expired before it was scanned;
+ * 7. a third-party LNURL server (a stand-in of the browser, fixtures/third-party.ts): a Lightning address and a plain
+ *    LNURL-pay, whose invoice the device fetches itself and pays exactly; an LNURL-pay over plain http is refused and
+ *    never asked;
+ * 8. a DFX payment link (OpenCryptoPay) scanned from the camera: what the harness answers today. While the lookup is
+ *    off, wallet-api's destination check refuses it and nothing is looked up or created; while it is on, the lookup ends
+ *    without an offer, because the DFX API of the harness issues no Lightning invoice for a payment link, and nothing is
+ *    signed.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
- * - a DFX payment link paid over Lightning, and a payment link without Lightning: they run through wallet-api's LNURL
- *   lookup (`walletLookups.lnurl`), and the DFX API of the harness issues no Lightning invoice for a payment link;
+ * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
+ *   (it needs a change of the private DFX API for its local environment);
  * - a third-party server whose CORS refuses the device's request: the harness runs no third-party server, and Chromium
  *   applies no CORS check to the answer of the browser's stand-in;
  * - real Spark leaves, leaf swaps, the cryptographic check of the device's transfer signature, a real Lightning
@@ -38,7 +46,7 @@
 
 import type { Browser, Locator } from '@playwright/test';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
-import { allowHostedNames } from './fixtures/hosted-wallet';
+import { allowHostedNames, HOSTED } from './fixtures/hosted-wallet';
 import { expectDesk, installPrfAuthenticator, loginWallet, registerWallet } from './fixtures/passkey-wallet';
 import { receiverAddress } from './fixtures/regtest';
 import {
@@ -65,6 +73,7 @@ import {
   sparkBalance,
   sparkBrowserArgs,
   sparkConfig,
+  sparkLookupsOn,
   sparkOrigin,
   sparkPayments,
   sparkSendEnd,
@@ -117,6 +126,23 @@ async function followDestinationCheck(): Promise<void> {
   const on = (await sparkConfig()).features?.destinationCheck === true;
   test.info().annotations.push({ type: 'switch', description: `wallet-api:destinationCheck=${on ? 'on' : 'off'}` });
   test.skip(!on, `wallet-api in ${SPARK_ENV} has its destination check off: no payment starts from a scan`);
+}
+
+/**
+ * Skips the case while wallet-api in DEV has its LNURL lookup off: its destination check then refuses a Lightning address
+ * and an LNURL-pay. Records the position on the case.
+ */
+async function followLookups(): Promise<void> {
+  const on = await sparkLookupsOn();
+  test.info().annotations.push({ type: 'switch', description: `wallet-api:walletLookups.lnurl=${on ? 'on' : 'off'}` });
+  test.skip(!on, `wallet-api in ${SPARK_ENV} has its LNURL lookup off: a Lightning address or an LNURL-pay is refused`);
+}
+
+/** Skips the case while wallet-api in DEV has `feature` off. Records the position on the case. */
+async function followFeature(feature: string): Promise<void> {
+  const on = await walletApiFeature(feature, SPARK_ENV);
+  test.info().annotations.push({ type: 'switch', description: `wallet-api:${feature}=${on ? 'on' : 'off'}` });
+  test.skip(!on, `wallet-api in ${SPARK_ENV} has ${feature} off`);
 }
 
 test.describe.configure({ mode: 'default' });
@@ -199,7 +225,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     expect(listed).toContain(String(fiatSats));
   });
 
-  test('2. send by a scanned QR image: BOLT11, Lightning address, plain LNURL-pay, BIP-21, Spark address; on-chain', async () => {
+  test('2. send by a scanned QR image: BOLT11, BIP-21 with lightning=, Spark address; a Bitcoin address is on-chain', async () => {
     test.setTimeout(900_000);
     await followDestinationCheck();
     const page = a.page;
@@ -213,27 +239,6 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     expect(b.end.outcome).toBe('published');
     await expectReceivePaid(bolt11.receive);
     await leaveReceive(r.page);
-    await backToDesk(page);
-
-    // The Lightning address of a third-party server: the device asks it itself and pays exactly its invoice.
-    const shopBefore = a.lnurlServer.invoices.filter((entry) => entry.name === 'shop').length;
-    const la = await payScanned(a, `shop@${MERCHANT_HOST}`, 1_200);
-    expect(la.offer.amount).toBe(1_200);
-    expect(la.end.outcome).toBe('published');
-    const shop = a.lnurlServer.invoices.filter((entry) => entry.name === 'shop');
-    expect(shop).toHaveLength(shopBefore + 1);
-    expect(shop[shop.length - 1].sats).toBe(1_200);
-    expect(a.lnurlServer.requests.filter((seen) => seen.path === '/.well-known/lnurlp/shop')).not.toHaveLength(0);
-    await backToDesk(page);
-
-    // A plain LNURL-pay of the same third-party server.
-    const plainBefore = a.lnurlServer.invoices.filter((entry) => entry.name === 'plain').length;
-    const lnurl = await payScanned(a, lnurlEncode(`https://${MERCHANT_HOST}/lnurlp/plain`), 2_100);
-    expect(lnurl.offer.amount).toBe(2_100);
-    expect(lnurl.end.outcome).toBe('published');
-    const plain = a.lnurlServer.invoices.filter((entry) => entry.name === 'plain');
-    expect(plain).toHaveLength(plainBefore + 1);
-    expect(plain[plain.length - 1].sats).toBe(2_100);
     await backToDesk(page);
 
     // BIP-21 with an address and a BOLT11 of R in lightning=: Lightning is paid, the on-chain address is not.
@@ -260,8 +265,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await backToDesk(page);
 
     const sends = await sparkSendsSince(a.accountId, sendsBefore);
-    expect(sends.map((send) => send.status)).toEqual(Array(5).fill('published'));
-    expect(sends.map((send) => send.amount_sat)).toEqual(['1000', '1200', '2100', '1300', '1500']);
+    expect(sends.map((send) => send.status)).toEqual(Array(3).fill('published'));
+    expect(sends.map((send) => send.amount_sat)).toEqual(['1000', '1300', '1500']);
 
     // A plain Bitcoin address: the on-chain send of the wallet, labelled as not Lightning.
     await showOnCamera(await receiverAddress());
@@ -272,7 +277,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       'Bitcoin (on-chain) This payment goes to the Bitcoin network, not over Lightning.',
     );
     await expect(page.getByTestId('passkey-send-amount')).toBeVisible();
-    expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(5);
+    expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(3);
     await backToDesk(page);
   });
 
@@ -280,7 +285,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     test.setTimeout(600_000);
     await followDestinationCheck();
     const page = a.page;
-    expect(await walletApiFeature('transactionPasskeyConfirmation', SPARK_ENV)).toBe(true);
+    await followFeature('transactionPasskeyConfirmation');
     if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(page, 10_000);
     const [passkeyA] = await a.device.passkeys();
     const assertions = async (): Promise<number> =>
@@ -345,7 +350,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
   test('4. an e-mail account confirms its Lightning send with its wallet password', async () => {
     test.setTimeout(600_000);
     await followDestinationCheck();
-    expect(await walletApiFeature('emailPasswordLogin', SPARK_ENV)).toBe(true);
+    await followFeature('emailPasswordLogin');
     const password = 'correct horse battery';
     const context = await browser.newContext();
     extra.push({ close: () => context.close() });
@@ -468,7 +473,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await backToDesk(page);
   });
 
-  test('6. refusals: an expired invoice, and an LNURL of a host the wallet does not pay', async () => {
+  test('6. refuses an invoice that expired before it was scanned, and creates nothing', async () => {
     test.setTimeout(600_000);
     await followDestinationCheck();
     const page = a.page;
@@ -483,9 +488,45 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     expect(expiredEnd.text).toMatch(/expired/i);
     await expect(page.getByTestId(/^passkey-spark-(send|merchant)-confirm$/)).toHaveCount(0);
     await backToDesk(page);
+    expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(0);
+  });
 
-    // An LNURL-pay over plain http of a host that is no listed DFX API: the wallet does not pay that server, and the
-    // browser never asks it.
+  test('7. a third-party LNURL server: Lightning address and LNURL-pay paid with the invoice the device fetched; plain http refused', async () => {
+    test.setTimeout(900_000);
+    await followDestinationCheck();
+    await followLookups();
+    const page = a.page;
+    if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(page, 10_000);
+    const sendsBefore = (await sparkSends(a.accountId)).length;
+
+    // The Lightning address of a third-party server: the device asks it itself and pays exactly its invoice.
+    const shopBefore = a.lnurlServer.invoices.filter((entry) => entry.name === 'shop').length;
+    const la = await payScanned(a, `shop@${MERCHANT_HOST}`, 1_200);
+    expect(la.offer.amount).toBe(1_200);
+    expect(la.end.outcome).toBe('published');
+    const shop = a.lnurlServer.invoices.filter((entry) => entry.name === 'shop');
+    expect(shop).toHaveLength(shopBefore + 1);
+    expect(shop[shop.length - 1].sats).toBe(1_200);
+    expect(a.lnurlServer.requests.filter((seen) => seen.path === '/.well-known/lnurlp/shop')).not.toHaveLength(0);
+    await backToDesk(page);
+
+    // A plain LNURL-pay of the same third-party server.
+    const plainBefore = a.lnurlServer.invoices.filter((entry) => entry.name === 'plain').length;
+    const lnurl = await payScanned(a, lnurlEncode(`https://${MERCHANT_HOST}/lnurlp/plain`), 2_100);
+    expect(lnurl.offer.amount).toBe(2_100);
+    expect(lnurl.end.outcome).toBe('published');
+    const plain = a.lnurlServer.invoices.filter((entry) => entry.name === 'plain');
+    expect(plain).toHaveLength(plainBefore + 1);
+    expect(plain[plain.length - 1].sats).toBe(2_100);
+    await backToDesk(page);
+
+    const sends = await sparkSendsSince(a.accountId, sendsBefore);
+    expect(sends.map((send) => [send.status, send.amount_sat])).toEqual([
+      ['published', '1200'],
+      ['published', '2100'],
+    ]);
+
+    // An LNURL-pay over plain http: the wallet does not pay such a server, and the browser never asks it.
     const asked = a.lnurlServer.requests.length;
     await showOnCamera(lnurlEncode(`http://${MERCHANT_HOST}/lnurlp/plain`));
     await scan(page);
@@ -493,8 +534,41 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     expect(host.text).toContain('leads to a server the wallet does not pay');
     expect(a.lnurlServer.requests.slice(asked)).toHaveLength(0);
     await backToDesk(page);
+    expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(2);
+  });
 
-    // Neither left a send in wallet-api.
+  test('8. a DFX payment link scanned from the camera: refused while the lookup is off, no offer while it is on; nothing signed', async () => {
+    test.setTimeout(600_000);
+    await followDestinationCheck();
+    const lookupsOn = await sparkLookupsOn();
+    test.info().annotations.push({
+      type: 'switch',
+      description: `wallet-api:walletLookups.lnurl=${lookupsOn ? 'on' : 'off'}`,
+    });
+    const page = a.page;
+    const sendsBefore = (await sparkSends(a.accountId)).length;
+    const since = a.requests.length;
+
+    // The OpenCryptoPay code of a payment link of the DFX API in DEV, as a merchant's sticker shows it.
+    const link = lnurlEncode(`https://${HOSTED[SPARK_ENV].apiHost}/v1/lnurlp/pl_e2e_spark_link`);
+    await showOnCamera(`https://${HOSTED[SPARK_ENV].appHost}/pl?lightning=${link}`);
+    await scan(page);
+    const end = await scanEnd(page, 180_000);
+    const checks = statuses(a.requests, since, /^\/v1\/wallet\/destination$/);
+    const lookups = statuses(a.requests, since, /^\/v1\/wallet\/lnurl\/lookups/);
+    if (!lookupsOn) {
+      // wallet-api's destination check refuses the code (400 DestinationUnsupported) and the send page says so; no
+      // lookup is asked for.
+      expect(checks).toEqual([400]);
+      expect(end.view).toBe('alert');
+      expect(lookups).toHaveLength(0);
+    } else {
+      // The lookup of the link ends without an offer: no Lightning invoice of the payment link.
+      expect(checks).toEqual([200]);
+      expect(end.view).toMatch(/^passkey-spark-lookup-(failed|error)$/);
+    }
+    await expect(page.getByTestId(/^passkey-spark-(send|merchant)-confirm$/)).toHaveCount(0);
+    await backToDesk(page);
     expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(0);
   });
 });
