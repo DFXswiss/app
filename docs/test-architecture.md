@@ -1780,6 +1780,13 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   payments, which real failure would refuse a registration in production, or the silent reopen after a confirmation
   setting that changed, which needs wallet-api's `transactionPasskeyConfirmation` to change during a session; the unit
   tests of `passkey-waystone.tsx` cover that path.
+  The case runs on the DEV build in both switch sets and follows what decides whether the app offers Waystone: the
+  build environment of the run (recorded as `build`; the harness builds with the name of its switch set, and the app
+  offers Waystone only from a `dev` or `test` build, `waystoneEnvironmentAllowed`) and wallet-api's `waystoneRegtest`
+  in `wallet-api-dev-waystone` (recorded as `wallet-api:waystoneRegtest`). Where either keeps Waystone away (a run of
+  the set `prd`, or the feature off) it registers a new wallet on the DEV host and proves that the desk shows no
+  Waystone section, that the page asks `/v1/wallet/waystone/regtest/live/` for nothing and that wallet-api stores no
+  address, and ends; the registration above runs only where both offer it.
 - **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
   and `https://dev-app.dfx.swiss` (relying party: the page host) and with the STG and DEV builds on
@@ -3197,8 +3204,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-tx-links.spec.ts`, `passkey-spark-identity-proof.spec.ts`,
   `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
   `passkey-load-reload-pages.spec.ts`, `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`,
-  `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts` and `offline-start.spec.ts`, and the password
-  wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`. Of these only
+  `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts` and `offline-start.spec.ts`, the password
+  wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`, and, on the DEV build in both sets,
+  `passkey-waystone-registration.spec.ts` (with the set `prd` the DEV build is built with `prd`, from which the app
+  offers no Waystone; the case then proves that, below). Of these only
   `passkey-reload-pages.spec.ts` and the PRF wallet case of `offline-start.spec.ts` (each waits until the worker of the
   pair's build, `featurePair()`: DEV with the switch set test, STG with prd, controls the page and reloads offline
   under it) and the app-shell case of `passkey-offline-kept.spec.ts` (PW-XI-003, a start while the browser is offline,

@@ -27,16 +27,28 @@
  * waystone-dev.acceptance.ts pays and confirms it on the deployed DEV), payments, and the silent reopen after a
  * confirmation setting that changed (the harness cannot change wallet-api's transactionPasskeyConfirmation; unit tests).
  *
+ * Where Waystone is not offered, the case proves that and ends (CONTRIBUTING.md, "The switch set of a run"; it never
+ * skips). The app offers it only from a build whose environment is DEV or test, on the DEV host
+ * (waystoneEnvironmentAllowed of src/util/waystone-wallet.ts), and only while wallet-api's feature `waystoneRegtest`
+ * (WAYSTONE_FEATURE) reads true in the config the wallet loads. The case follows both: the build environment of the run
+ * (followBuildEnvironment, recorded as `build`; the harness builds with the name of its switch set, so a run of the
+ * `prd` set builds the DEV app with `prd`) and the feature of wallet-api in DEV in the shared Waystone mode
+ * (followWalletApiFeature, recorded as `wallet-api:waystoneRegtest`). Where either keeps Waystone away, a new wallet on
+ * the DEV host shows no Waystone section, asks wallet-api's live Waystone routes for nothing, and wallet-api stores no
+ * address for it.
+ *
  * Owns no route: /wallet is claimed by auth.spec.ts (registry/auth-account.ts).
  */
 
 import type { Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { followBuildEnvironment, followWalletApiFeature } from './fixtures/feature-switches';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { installPrfAuthenticator, loginWallet, registerWallet } from './fixtures/passkey-wallet';
 import {
   resetWalletLink,
   walletAccountOfCredential,
+  walletApiDevWaystoneFeatures,
   waystoneAddresses,
   waystoneGrants,
   whileWalletApiDevWaystone,
@@ -52,6 +64,13 @@ const LIVE = '/v1/wallet/waystone/regtest/live/';
 const REQUEST_FAILED = 'The DFX server did not answer. Please try again in a moment.';
 const NETWORK_NAME = 'Official public test network of waystone.info';
 const GRANT_PENDING = '10000 sats are being prepared for this wallet.';
+/** The build environments from which the app offers Waystone on the DEV host (waystoneEnvironmentAllowed). */
+const WAYSTONE_BUILDS: readonly string[] = ['dev', 'test'];
+/**
+ * How long the desk is watched where Waystone is not offered: where it is, the section starts its first registration
+ * right after the desk opens, well within this time.
+ */
+const NOT_OFFERED_WATCH_MS = 20_000;
 
 /** The page's requests to wallet-api's live Waystone routes, with the status of each answer. */
 function recordLive(page: Page): { path: string; method: string; status: () => number | undefined }[] {
@@ -83,8 +102,26 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
     const registrations = () => live.filter((call) => call.path === 'address' && call.method === 'POST');
     const section = page.getByTestId('waystone');
 
-    await whileWalletApiDevWaystone(() =>
-      withWaystoneNetworkUp(async () => {
+    await whileWalletApiDevWaystone(async () => {
+      // Whether the app offers Waystone here: its build environment and wallet-api's feature, both recorded.
+      const buildAllows = WAYSTONE_BUILDS.includes(followBuildEnvironment());
+      const featureOn = followWalletApiFeature(await walletApiDevWaystoneFeatures(), 'waystoneRegtest');
+      if (!buildAllows || !featureOn) {
+        // Not offered: a new wallet on the DEV host opens its desk without a Waystone section, asks wallet-api's live
+        // Waystone routes for nothing, and wallet-api stores no address for it.
+        await openWalletAt(page, ORIGIN);
+        await registerWallet(page, 'E2E Waystone registration');
+        const account = await walletAccountOfCredential(await device.onlyCredentialId(), 'dev');
+        expect(account, 'wallet-api in DEV keeps the new passkey').toBeDefined();
+        await page.waitForTimeout(NOT_OFFERED_WATCH_MS);
+        await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+        await expect(section).toHaveCount(0);
+        expect(live.map((call) => `${call.method} ${call.path}`)).toEqual([]);
+        expect(await waystoneAddresses(account!.wallet_account_id)).toEqual([]);
+        return;
+      }
+
+      await withWaystoneNetworkUp(async () => {
         let accountId = '';
 
         await whileWaystoneAddressRefused(async () => {
@@ -155,7 +192,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
 
         // Only the account and the registration were asked: no payment, no faucet.
         expect(live.filter((call) => !['account', 'address'].includes(call.path))).toEqual([]);
-      }),
-    );
+      });
+    });
   });
 });

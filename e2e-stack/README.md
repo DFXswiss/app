@@ -229,7 +229,10 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-offline-password.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`,
 `specs/passkey-spark-identity-proof.spec.ts`, `specs/passkey-transaction-confirmation.spec.ts` and the password wallet cases of `specs/passkey-last-passkey.spec.ts`
 and `specs/passkey-exit.spec.ts`; the DEV pair in both sets for `specs/passkey-business-history.spec.ts`,
-`specs/passkey-business-history-cases.spec.ts` and the link case of `specs/passkey-fiat-balances.spec.ts`; the
+`specs/passkey-business-history-cases.spec.ts`, the link case of `specs/passkey-fiat-balances.spec.ts` and
+`specs/passkey-waystone-registration.spec.ts`, which runs its registration only where the build environment of the run
+(`dev` or `test`) and wallet-api's `waystoneRegtest` offer Waystone, and otherwise proves that the DEV host shows no
+Waystone section and asks its live routes for nothing (with the set `prd` the DEV build is built with `prd`); the
 password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
 
 | Service                              | What it is                                                                                                                                              |

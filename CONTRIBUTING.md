@@ -3939,7 +3939,10 @@ pair of the switch set of the run, `featurePair()`, DEV with the set `test` and 
 `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts`, `offline-start.spec.ts`, `passkey-email.spec.ts`,
 `passkey-transaction-confirmation.spec.ts` and the password wallet cases of `passkey-last-passkey.spec.ts` and
 `passkey-exit.spec.ts`; the DEV build in both sets for `passkey-business-history.spec.ts`,
-`passkey-business-history-cases.spec.ts` and the link case of `passkey-fiat-balances.spec.ts`;
+`passkey-business-history-cases.spec.ts`, the link case of `passkey-fiat-balances.spec.ts` and
+`passkey-waystone-registration.spec.ts`, which runs its registration only where the build environment of the run
+(`dev` or `test`) and wallet-api's `waystoneRegtest` offer Waystone, and otherwise proves that the DEV host shows no
+Waystone section and asks its live routes for nothing (with the set `prd` the DEV build is built with `prd`);
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

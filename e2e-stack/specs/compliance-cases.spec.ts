@@ -458,8 +458,8 @@ test.describe('Compliance area (cases)', () => {
   });
 
   // Follows complianceBankTxStaffAssign (followSwitch, recorded on the case) and never skips: while it is on Compliance
-  // assigns the credit to the suggested route; while it is off Compliance sees the credit with its suggestion but no
-  // assignment, sends no assignment, and the credit stays pending.
+  // assigns the credit to the suggested route; while it is off Compliance sees the credit without the suggestion and
+  // without an assignment, sends no assignment, and the credit stays pending.
   test('/compliance/bank-tx/unassigned suggests the route of the sender IBAN and Compliance assigns it', async ({
     page,
   }) => {

@@ -65,7 +65,12 @@ export async function walletApiGet(
   path: string,
   env: WalletApiEnv = 'loc',
 ): Promise<{ status: number; body: unknown }> {
-  const response = await fetch(`${SERVICES[env].api}${path}`);
+  return getAnswer(`${SERVICES[env].api}${path}`);
+}
+
+/** A GET of `url` with its status and its body, parsed where it is JSON. */
+async function getAnswer(url: string): Promise<{ status: number; body: unknown }> {
+  const response = await fetch(url);
   const text = await response.text();
   let body: unknown = text;
   try {
@@ -78,10 +83,24 @@ export async function walletApiGet(
 
 /** The features a wallet-api really runs with: `features` of its GET /v1/wallet/config. */
 export async function walletApiFeatures(env: WalletApiEnv = 'loc'): Promise<Readonly<Record<string, boolean>>> {
-  const config = await walletApiGet('/v1/wallet/config', env);
+  return featuresOf(await walletApiGet('/v1/wallet/config', env), `wallet-api ${env}`);
+}
+
+/** wallet-api in DEV in the shared Waystone mode (wallet-api-dev-waystone, compose.yml). */
+const WALLET_API_DEV_WAYSTONE = process.env.E2E_WALLET_API_DEV_WAYSTONE_URL ?? 'http://wallet-api-dev-waystone:3000';
+
+/**
+ * The features wallet-api in DEV in the shared Waystone mode really runs with: `features` of its GET /v1/wallet/config,
+ * the config the app loads while whileWalletApiDevWaystone points wallet-link-dev to that process.
+ */
+export async function walletApiDevWaystoneFeatures(): Promise<Readonly<Record<string, boolean>>> {
+  return featuresOf(await getAnswer(`${WALLET_API_DEV_WAYSTONE}/v1/wallet/config`), 'wallet-api dev (Waystone mode)');
+}
+
+function featuresOf(config: { status: number; body: unknown }, name: string): Readonly<Record<string, boolean>> {
   const features = (config.body as { features?: unknown } | undefined)?.features;
   if (config.status !== 200 || features === null || typeof features !== 'object') {
-    throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${config.status}, no features`);
+    throw new Error(`GET /v1/wallet/config of ${name}: HTTP ${config.status}, no features`);
   }
   return Object.freeze({ ...(features as Record<string, boolean>) });
 }

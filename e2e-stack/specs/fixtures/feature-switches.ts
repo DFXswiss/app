@@ -81,6 +81,22 @@ export function followSwitch(name: string): boolean {
   return on;
 }
 
+/** The annotation type of the build environment a case followed (followBuildEnvironment). */
+export const BUILD_ANNOTATION = 'build';
+
+/**
+ * The build environment of every app build of the run, `REACT_APP_FEATURE_ENV` (FEATURE_ENVIRONMENT in the app): the
+ * harness builds with the name of its switch set (images/frontend/Dockerfile, images/frontend-pages/Dockerfile).
+ * Recorded on the running case (annotation `build`, `REACT_APP_FEATURE_ENV=<env>`) for a case whose outcome the app
+ * decides by its build environment, as it records the position of a switch; the case derives that outcome from it with
+ * the app's own rule, never from a copied value.
+ */
+export function followBuildEnvironment(): SwitchSet {
+  const env = switchSet();
+  test.info().annotations.push({ type: BUILD_ANNOTATION, description: `REACT_APP_FEATURE_ENV=${env}` });
+  return env;
+}
+
 /**
  * Runs every page of `context` as a build whose switch set holds `walletPasskeyOnOpen` off runs it: the runtime
  * switch-off `window.__dfxWalletPasskeyOnOpenOff`, set before the first load of each page, which only a development
