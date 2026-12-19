@@ -70,8 +70,10 @@ export const WAYSTONE_NOTES = [
 /**
  * How long the section waits after one read of the account ends before it reads again, while the page is visible.
  * wallet-api admits 600 account reads per wallet account in a sliding hour (WAYSTONE_LIVE_READS_PER_HOUR,
- * DFXswiss/wallet-api src/waystone/waystone-regtest.limiter.ts) and refuses more with 429 and `retryAfter`: 15 s are at
- * most 240 reads an hour, which leaves room for a second window of the same wallet and the reads of a payment.
+ * DFXswiss/wallet-api src/waystone/waystone-regtest.limiter.ts) and refuses more with 429 (a refused read does not
+ * count): 15 s are at most 240 reads an hour, which leaves room for a second window of the same wallet and the reads of
+ * a payment. That 429 names its wait only in the `Retry-After` header, which the clients do not pass on, so it reaches
+ * the section without `retryAfter`; the interval alone keeps the section within the budget.
  */
 export const WAYSTONE_POLL_MS = 15_000;
 
@@ -790,7 +792,8 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
     // The newest refusal says whether the network is down: another refusal ends an earlier node-down view.
     setNodeDown(result.code === 'waystone-node-unavailable');
     if (WAYSTONE_STOPPING_CODES.has(result.code)) return stop(target, result.code);
-    // wallet-api said when it admits the next request: the poll waits at least that long (Try again stays the user's).
+    // Where the refusal names `retryAfter` in wallet-api's error body (as the adapter passes it on), the poll waits at
+    // least that long (Try again stays the user's).
     const { retryAfter } = result;
     if (typeof retryAfter === 'number' && Number.isFinite(retryAfter) && retryAfter > 0) {
       pollNotBefore.current = Date.now() + Math.min(retryAfter * 1000, WAYSTONE_RETRY_AFTER_MAX_MS);
@@ -801,8 +804,7 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
   // `legacy`: the first read of an open, where an account that still holds an earlier disposable address is no refusal
   // (the package answers it as another address) but the cue to register the stable address first.
   async function read(target: WaystoneWallet, legacy = false): Promise<WaystoneAccount | 'legacy' | undefined> {
-    // One read at a time, and none for a wallet the session no longer uses (left, locked, stopped).
-    if (reading.current === target || live.current !== target) return undefined;
+    if (reading.current === target) return undefined;
     reading.current = target;
     let result: Awaited<ReturnType<WaystoneWallet['account']>>;
     try {
@@ -923,14 +925,15 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
   // The wait of wallet-api is read when the timer fires, not when it was set: a read in between (the one after a payment,
   // Try again) may have set a later one, or cleared it with an answer. While it holds, the timer only checks it again,
   // at most WAYSTONE_POLL_MS later, so a cleared wait is noticed within one interval and no long timer is left behind.
-  // Hidden, locked, left or stopped, the wait ends and nothing is read.
+  // A hidden page reads nothing (its event ends the wait; a timer that fires before it only checks again). Locked, left
+  // or stopped, the wait ends and nothing is read.
   useEffect(() => {
     if (!wallet || phase.step !== 'ready' || !visible) return;
     let ended = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = (wait: number) => {
       timer = setTimeout(() => {
-        if (ended || document.visibilityState === 'hidden') return;
+        if (document.visibilityState === 'hidden') return schedule(WAYSTONE_POLL_MS);
         const blocked = pollNotBefore.current - Date.now();
         if (blocked > 0) return schedule(Math.min(blocked, WAYSTONE_POLL_MS));
         const next = () => {

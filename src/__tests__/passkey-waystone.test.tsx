@@ -1558,7 +1558,7 @@ describe('the account reads within wallet-api budget', () => {
     expect(reads()).toBe(start + 2);
   });
 
-  it('waits for retryAfter also after a refused registration, and Try again stays the user', async () => {
+  it("reads nothing by itself after a refused registration, and Try again stays the user's", async () => {
     jest.useFakeTimers();
     wallet.address.mockResolvedValueOnce(refused('waystone-request-failed', 60));
     await renderSection();
@@ -1582,6 +1582,20 @@ describe('the account reads within wallet-api budget', () => {
     await advance(WAYSTONE_POLL_MS - 1);
     expect(reads()).toBe(start);
     await advance(1);
+    expect(reads()).toBe(start + 1);
+  });
+
+  it('reads nothing when the timer fires on a hidden page before its event, and goes on once it is visible', async () => {
+    const start = await readyWithFakeTimers();
+    // Hidden, but the event has not reached the section yet.
+    visibility = 'hidden';
+    await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start);
+    await advance(3 * WAYSTONE_POLL_MS);
+    expect(reads()).toBe(start);
+    // Visible again, still without an event: the next check reads.
+    visibility = 'visible';
+    await advance(WAYSTONE_POLL_MS);
     expect(reads()).toBe(start + 1);
   });
 
@@ -1619,10 +1633,23 @@ describe('the account reads within wallet-api budget', () => {
     });
     reopenWith({ ...SESSION, token: 'token-2' });
     await flush();
-    await act(async () => finish(ok(account({ mode: 'isolated' }))));
+    expect(screen.getByTestId('waystone-balance')).toHaveTextContent('10000 sats');
+    // The left wallet answers an account that would change what is shown: another balance and the network down.
+    await act(async () =>
+      finish(
+        ok(
+          account({
+            utxos: [{ txid: TX_A, vout: 0, amountSats: 77_777, height: 101, confirmations: 3 }],
+            node: { status: 'unavailable', height: null },
+          }),
+        ),
+      ),
+    );
     await flush();
-    // The answer of the left wallet changed nothing, and that wallet is read no more.
-    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+    // It changed nothing, and that wallet is read no more.
+    expect(screen.getByTestId('waystone-balance')).toHaveTextContent('10000 sats');
+    expect(screen.queryByTestId('waystone-node-unavailable')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
     const laterStart = later.account.mock.calls.length;
     await advance(WAYSTONE_POLL_MS);
     expect(first.account).toHaveBeenCalledTimes(start + 1);
