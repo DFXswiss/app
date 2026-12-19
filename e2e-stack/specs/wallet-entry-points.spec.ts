@@ -5,16 +5,18 @@
  * `?feature=Passkey`. With it off the app behaves as before the switch: a normal visitor sees no entry, the internal
  * way stays (a direct link to /wallet, and the entries with `?feature=Passkey`).
  *
- * Every case runs in both positions of the switch, except the case of a password account. Real tests: the real
- * frontend (built with the test switch set test.json, where the switch is on), front-api, wallet-api with its own
- * Postgres and a Chromium virtual authenticator with the PRF extension (fixtures/passkey-wallet.ts). Each case starts
- * where a visitor starts and uses the entry point the visitor has in that position; most create a wallet from there
- * with a real WebAuthn ceremony, checked on the screen and in wallet-api's table of passkeys. The cases of the
- * returning customer (also with a dismissed prompt) create the wallet on /wallet opened directly first and then sign in
- * again through the passkey tile of /login. The case of a password account runs once, with the switch as the test
- * switch set holds it, on the build of the password pair with a passkey without PRF (fixtures/password-wallet.ts), and
- * follows the password wallet as that fixture does; that build is the DEV build, so the file sets the browser's
- * resolver rules for the hosted names (HOSTED_RESOLVER_ARGS of fixtures/hosted-wallet.ts). The position off is
+ * Every case runs in both positions of the switch, except two that run once: the case of a password account and "with
+ * the switch off a normal visitor sees no entry point". Real tests: the real frontend (built with the test switch set
+ * test.json, where the switch is on), front-api, wallet-api with its own Postgres and a Chromium virtual authenticator
+ * with the PRF extension (fixtures/passkey-wallet.ts). Each case starts where a visitor starts and uses the entry point
+ * the visitor has in that position; most create a wallet from there with a real WebAuthn ceremony, checked on the
+ * screen and in wallet-api's table of passkeys. The cases of the returning customer (also with a dismissed prompt)
+ * create the wallet on /wallet opened directly first and then sign in again through the passkey tile of /login. The
+ * case of a password account runs with the switch as the test switch set holds it, on the build of the password pair
+ * with a passkey without PRF (fixtures/password-wallet.ts), and follows the password wallet as that fixture does. That
+ * build is the harness's DEV build: the API and public URL of DEV, but the switches of test.json like every build of
+ * the harness (images/frontend/Dockerfile), so tilePromptOn() holds for it too; it calls the hosted names, so the file
+ * sets the browser's resolver rules for them (HOSTED_RESOLVER_ARGS of fixtures/hosted-wallet.ts). The position off is
  * switched off by each case itself with the runtime override `window.__dfxWalletEntryPointsOff`, which only a
  * development build and a build of the test switch set read (src/hooks/feature-flag.hook.ts). The passkey tile cases
  * follow the switch `walletPasskeyTilePrompt` as the test switch set holds it, and one case switches it off with

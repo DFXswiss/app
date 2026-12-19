@@ -1174,8 +1174,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   switch set): a green run does not prove a build whose file holds the switch off; the unit tests of
   `src/__tests__/home-screen.test.tsx` (the tile sends no request), `src/__tests__/connect-passkey.test.tsx` (the
   wallet reads none) and `src/__tests__/passkey-login-start.test.ts` (the accessor) cover that position of the file.
-  The full-stack cases make the prompt fail with `device.setUserVerified(false)`, a refused user verification of the
-  virtual authenticator (`NotAllowedError`), not a real cancelled dialog. In the unit tests
+  In the full-stack cases the prompt fails in two ways, both refusals of the virtual authenticator
+  (`NotAllowedError`), not a real cancelled dialog: the cases of a returning customer whose prompt is refused
+  (PW-LG-007, PW-LG-022, through `signedOutReturningCustomer`) call `device.setUserVerified(false)`, and in the first
+  tile case the authenticator holds no passkey of the site. In the unit tests
   (`src/__tests__/connect-passkey.test.tsx`) the request reaches the screen as a replaced router state, also together
   with `loginReturn`, which the app never passes on `/wallet`.
 - **`e2e/passkey-login.spec.ts`: unknown credential.**
