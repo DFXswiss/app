@@ -1,4 +1,5 @@
 import { test, expect, Page, Route } from './visual/fixtures';
+import { realunitStaffCapabilities } from './visual/realunit-staff';
 
 /**
  * Visual regression for every RealUnit workspace function and scenario:
@@ -9,7 +10,8 @@ import { test, expect, Page, Route } from './visual/fixtures';
  * received transactions (list, empty, error, detail, missing), and the holder
  * account (CHF, REALU, missing).
  *
- * Auth is a synthetic Admin JWT. RealUnit reads are mocked. A green run does
+ * Auth is a synthetic Admin JWT; the mocked GET /v2/user grants the Admin's RealUnit staff capabilities, which the
+ * route gate of /realunit needs. RealUnit reads are mocked. A green run does
  * not prove the live API returns these fields.
  */
 
@@ -370,6 +372,7 @@ async function installDashboardRoutes(page: Page): Promise<void> {
         addresses: [],
         kyc: { level: 50, status: 'Completed' },
         language: { id: 1, name: 'English', symbol: 'EN' },
+        capabilities: realunitStaffCapabilities('Admin'),
       });
     }
     await route.continue();

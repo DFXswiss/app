@@ -176,6 +176,7 @@ import { createRef, type JSX } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { UserRejectedRequestError } from 'viem';
 import ConnectMetaMask from '../components/home/wallet/connect-metamask';
+import { FeatureFlags } from '../config/feature-flags';
 import ConnectPhantom from '../components/home/wallet/connect-phantom';
 import ConnectTronLinkTrx from '../components/home/wallet/connect-tronlink-trx';
 import ConnectTrustSol from '../components/home/wallet/connect-trust-sol';
@@ -263,6 +264,15 @@ describe('MetaMask and other injected EVM wallets', () => {
   }
 
   let provider: { request: jest.Mock; on: jest.Mock; isMetaMask: boolean };
+
+  // these cases cover the earlier MetaMask screen; connect-injected.test.tsx covers the screen of walletLoginResilience
+  const resilience = FeatureFlags.walletLoginResilience;
+  beforeAll(() => {
+    FeatureFlags.walletLoginResilience = false;
+  });
+  afterAll(() => {
+    FeatureFlags.walletLoginResilience = resilience;
+  });
 
   function answer(method: string, handler: () => Promise<unknown>) {
     const previous = provider.request.getMockImplementation();

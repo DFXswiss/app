@@ -90,6 +90,7 @@ import { queryRows, waitForRow } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, ensurePersonalDataComplete, trackRow } from './fixtures/factories';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
+  bitcoinReceiveAddress,
   expectDesk,
   loginWallet,
   openReceiveAddress,
@@ -327,7 +328,9 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
       });
     });
 
-    // The visitor's order: the quote, then the confirmation of the transfer.
+    // The visitor's order: the quote, then the confirmation of the transfer. The reloaded Receive page asks for the
+    // family again while Spark is on as well; Bank purchase buys to the Bitcoin address.
+    await bitcoinReceiveAddress(walletPage(page, 'Receive'));
     await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
     const buy = walletPage(page, 'Buy');
     await expect(buy.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 60_000 });

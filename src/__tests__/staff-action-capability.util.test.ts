@@ -23,6 +23,7 @@ const NO_ACCOUNT_PERMISSIONS = {
   canManageRiskStatus: false,
   editableUserDataFields: [],
   editableOrganizationFields: [],
+  canShowResetRecommendation: false,
 };
 
 describe('staffSessionCapabilities', () => {
@@ -90,6 +91,7 @@ describe('staffAccountPermissions', () => {
         canManageRiskStatus: true,
         editableUserDataFields: ['location', 'mail', 'firstname'],
         editableOrganizationFields: ['zip', 'name'],
+        canShowResetRecommendation: true,
       }),
     ).toEqual({
       canManageAccountAccess: true,
@@ -100,6 +102,7 @@ describe('staffAccountPermissions', () => {
       canManageRiskStatus: true,
       editableUserDataFields: ['mail', 'firstname', 'location'],
       editableOrganizationFields: ['name', 'zip'],
+      canShowResetRecommendation: true,
     });
   });
 

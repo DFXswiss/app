@@ -107,7 +107,18 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 import ConnectTronLinkTrx from '../components/home/wallet/connect-tronlink-trx';
 import ConnectTrustTrx from '../components/home/wallet/connect-trust-trx';
+import { FeatureFlags } from '../config/feature-flags';
 import { WalletType } from '../contexts/wallet.context';
+
+// These cases pin the login arguments of the earlier path; connect-base.test.tsx covers the bounded path of the switch
+// walletLoginResilience, which hands the login its steps as one more argument.
+const resilience = FeatureFlags.walletLoginResilience;
+beforeAll(() => {
+  FeatureFlags.walletLoginResilience = false;
+});
+afterAll(() => {
+  FeatureFlags.walletLoginResilience = resilience;
+});
 
 describe.each([
   {
