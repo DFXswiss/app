@@ -860,6 +860,76 @@ Während die eigene Anfrage dieses Tabs für eine bestätigte Zahlung läuft, bl
 die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Ein Swap wird mit der
 Passkey-Wallet nicht bezahlt.
 
+## Waystone (nur DEV)
+
+Waystone ist ein Netzwerk der Wallet selbst, nur auf DEV (auf dev-app.dfx.swiss selbst, mit dem DEV-Build oder dem
+Test-Build, den der Full-Stack-Harness dort gegen wallet-api von DEV ausliefert), nie lokal, auf STG oder in Produktion,
+und nur, solange der Schalter `waystoneRegtest` von wallet-api an ist. So hat es der Owner am
+2026-12-18 entschieden: kein eigenes Experiment und keine Offline-Demo mehr, sondern das gemeinsame Netz von
+waystone.info als normales Netzwerk der Wallet. Die frühere Seite /wallet/waystone mit dem Eintrag **Experiments** in den
+Einstellungen, ihrem P2MR-Experiment, der Live-Wallet mit Wegwerf-Schlüsseln und der Offline-Demo gibt es nicht mehr;
+die Adresse antwortet wie jede unbekannte Seite.
+
+Auf der Startseite steht unter den Guthaben ein Abschnitt **Waystone**. Er liest zuerst das Konto bei wallet-api. Erst
+wenn die Antwort den gemeinsamen Modus nennt (`mode: 'shared'`), registriert er die feste Waystone-Adresse der Wallet und
+zeigt den Namen **Official public test network of waystone.info** (deutsch **Offizielles öffentliches Testnetz von
+waystone.info**). Vorher heisst er nur **Waystone**; in jedem anderen Modus, ohne Modus und ohne Internet zeigt die
+Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
+
+- **Schlüssel:** Die Adresse kommt aus dem Schlüsselbund der entsperrten Wallet (`WaystoneSharedWallet` von
+  `@dfx.swiss/wallet`, DFXswiss/packages#387). Sie bleibt nach Navigation, Neuladen und Wiederherstellung gleich. Die
+  App sieht keinen Schlüssel, und es gibt keinen Rückfall auf Wegwerf-Schlüssel und keine Schlüsselwahl.
+- **Registrierung:** bei jeder Registrierung, Anmeldung, Entsperrung und jedem Neuladen. Ein neues Konto bekommt von
+  wallet-api einmal 10'000 Test-Sats als echte Zahlung auf der Kette (DFXswiss/wallet-api#224). Die Wallet zeigt nur
+  ihren Zustand (**Starting test coins**) und zählt sie erst, wenn sie als Coin des Kontos dasteht. Hält das Konto noch
+  eine frühere Wegwerf-Adresse, wird zuerst die feste Adresse registriert; eine feste Adresse ersetzt wallet-api nie.
+  Führt wallet-api für das Konto schon eine andere feste Adresse (409 `WaystoneStableAddressLocked`), hört Waystone mit
+  diesem Satz auf, statt endlos „Try again“ anzubieten. Scheitert ein Lesen oder die Registrierung vorübergehend, führt
+  **Try again** den ganzen Start erneut aus (Lesen, Registrierung derselben Adresse, Lesen), bis Waystone bereit ist;
+  danach liest die Wallet das Konto alle paar Sekunden, solange die Seite sichtbar ist. Eine erneute Registrierung
+  derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.
+- **Guthaben und Verlauf:** Das Guthaben ist die Summe der Coins (bestätigt, darunter der noch nicht bestätigte Teil).
+  Dazu kommen die Coins, die empfangenen Beträge (**Received**, auch nach dem Ausgeben) und die eigenen Zahlungen mit
+  ihrem Status. Links gehen nur zum Explorer https://waystone.info/.
+- **Empfangen und Senden:** **Receive** zeigt QR-Code, Adresse, **Copy** und **Share**. **Send** nimmt den Empfänger
+  getippt, eingefügt oder gescannt, dann den Betrag. Das Paket prüft die vorbereitete Zahlung, die Wallet zeigt sie
+  mit Betrag, Netzwerkgebühr, Summe, Wechselgeld und Transaktions-ID, und **Confirm and send** bestätigt sie mit der
+  gewohnten Zahlungsbestätigung (Passkey, beim E-Mail-Konto das Passwort) für `BitcoinRegtest`, bevor etwas signiert
+  wird. Die Ausnahme für Wegwerf-Schlüssel gilt hier nicht. Wird die Prüfung abgebrochen oder nicht bestätigt, wird
+  nichts gesendet; die Coins der vorbereiteten Zahlung bleiben bei wallet-api aber bis zu 10 Minuten reserviert (so
+  lange gilt eine Vorbereitung), und die Wallet sagt das. Eine gesendete Zahlung belegt ihre Coins, bis ihr Block da
+  ist; eine neue Zahlung, die keine freien Coins findet, nennt beide Fälle. Lässt die Zahlungsbestätigung eine Zahlung
+  ohne Bestätigung durch, die das Paket mit dem beim Öffnen geladenen Stand doch verlangt (die Einstellung hat sich
+  geändert), wird nichts gesendet: Die Wallet vergisst den gemerkten Stand und liest die Konfiguration von wallet-api
+  neu; sobald wallet-api sie geliefert hat, öffnet sie Waystone für dieselbe Sitzung an Ort und Stelle damit neu, und
+  das offene Fenster bleibt mit dem Hinweis stehen. Scheitert das Lesen, bleibt alles, wie es ist, und die nächste
+  Zahlung fragt erneut. Die Zahlung wird nicht von selbst wiederholt, der Nutzer sendet sie erneut.
+- **Abnahme:** `e2e-stack/specs/waystone-dev.acceptance.ts` prüft das alles mit zwei echten Wallets auf DEV, nur
+  auf ausdrücklichen Aufruf (siehe `e2e-stack/README.md`, „The Waystone acceptance on DEV“).
+- **Von den normalen Seiten aus:** Auf **Receive** und **Send** der Wallet steht neben Bitcoin **Waystone**, sobald
+  Waystone für diese Sitzung im gemeinsamen Modus geprüft ist, und nur mit Internet. Hat die Startseite das noch nicht
+  getan (die Seite direkt geöffnet oder neu geladen), prüft die Seite es selbst; scheitert das vorübergehend, versucht
+  sie es nach 5, 15 und 45 Sekunden noch höchstens dreimal, für jede Sitzung neu gezählt, und hört beim Verlassen der
+  Seite auf. Es öffnet dasselbe Waystone-Fenster auf der Seite selbst; Schliessen führt auf die Seite zurück.
+- **Kein Faucet:** Test-Coins gibt es nur vom Betreiber des Netzes; sie haben keinen Wert.
+
+Bis das Paket mit `WaystoneSharedWallet` veröffentlicht und gepinnt ist, zeigt die Wallet auch auf DEV nichts davon.
+
+Offen bleiben ausdrücklich: das Pinnen der veröffentlichten Beta von DFXswiss/packages#387 mit dem benannten Import und
+den Typen des Pakets, und eine echte visuelle Abdeckung der Waystone-Zustände. Der visuelle Gate läuft auf localhost,
+wo Waystone wegen der strengen Prüfung auf den DEV-Host nie erscheint, auch nach dem Pinnen nicht; eine Ausnahme für
+die Baselines gibt es nicht. Bis eine richtige Abdeckung steht, sind die Zustände im Katalog als nicht erreichbar
+geführt und durch die Unit-Tests von `passkey-waystone.tsx` abgedeckt.
+
+CONTRIBUTING.md beschreibt an drei Stellen noch die alte Seite: die Ausnahme der Zahlungsbestätigung für die
+Live-Wallet mit Wegwerf-Schlüsseln, den Absatz zu Waystone in der Wallet-Client-Regel (Seite, Demo, fünf Aufrufe mit
+Faucet, isolierter Modus) und den Explorer auf 127.0.0.1 bei den Wegen aus der Wallet. Eine vierte Stelle nennt
+`isWalletFeatureEnabled` „von `passkey-wallet-features.ts`“; der eine Leser der Schalter steht jetzt in
+`passkey-wallet-feature-switch.ts` (ohne Importe, damit der Waystone-Adapter ihn laden darf), und
+`passkey-wallet-features.ts` reicht ihn unverändert weiter. Der Owner hat untersagt,
+CONTRIBUTING.md in dieser Änderung anzupassen; massgeblich für Waystone ist der Stand hier und im Code
+(`src/util/waystone-wallet.ts`, `src/components/home/wallet/passkey-waystone.tsx`).
+
 ## Kaufen und Verkaufen in der Wallet
 
 Diese Seiten stehen hinter dem Schalter `walletTradePages` (sein Wert je Umgebung steht in `src/config/features/`).

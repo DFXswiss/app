@@ -33,16 +33,12 @@ export const ALLOWED_EXITS: Record<string, string> = {
   'passkey-tx-detail.tsx href={explorer}': 'external block explorer',
   // A chain transaction of a history entry opens on the same public block explorer (businessExplorerTxUrl).
   'passkey-business-detail.tsx href={explorer}': 'external block explorer',
-  // The live regtest wallet of the Waystone experiment (wallet-api switch waystoneRegtest, never in production) links a
-  // payment's transaction and block on the regtest block explorer that wallet-api names: another site in a new tab, not
-  // the main app. passkey-waystone-live.tsx builds the link only from an explorerUrl of exactly
-  // http://127.0.0.1:<port>/ in the isolated mode or exactly https://waystone.info/ in the shared mode of DEV (the
-  // public experimental Waystone network), as wallet-api's account answer names the mode, and a txid or block hash of
-  // 64 hexadecimal characters, so it never names a path of the app.
-  'passkey-waystone-live.tsx href={txLink}':
-    'regtest block explorer of wallet-api on 127.0.0.1, or https://waystone.info/ explorer of the experimental Waystone network',
-  'passkey-waystone-live.tsx href={blockLink}':
-    'regtest block explorer of wallet-api on 127.0.0.1, or https://waystone.info/ explorer of the experimental Waystone network',
+  // The Waystone network of the main wallet (wallet-api switch waystoneRegtest, DEV only) links a payment, a coin and the
+  // welcome grant on the explorer of waystone.info: another site in a new tab, not the main app. waystoneExplorerLink
+  // (util/waystone-wallet.ts) builds the link only in the shared mode, only where wallet-api names exactly
+  // https://waystone.info/, and only for a txid of 64 hexadecimal characters, so it never names a path of the app.
+  // ExplorerLink renders the href it is given; every caller passes waystoneExplorerLink(account, 'tx', …).
+  'passkey-waystone.tsx href={url}': 'https://waystone.info/ explorer of the official public test network',
   // The exit guide of "Open your wallet outside DFX" opens on docs.dfx.swiss in a new tab: another site, not the main
   // app (passkeyExitGuideUrl in passkey-help-links.ts builds only https://docs.dfx.swiss/<language>/wallet-exit.html).
   'passkey-exit-sheet.tsx href={guideUrl}': 'external guide on docs.dfx.swiss',
@@ -217,20 +213,22 @@ describe('the passkey wallet has no way into the main app', () => {
     expect(desk).toContain(
       "if (!FeatureFlags.walletTradePages) { if (origin === 'tile') navigate(LEGACY_TRADE_PATHS[target]); else navigate(LEGACY_TRADE_PATHS[target], { replace: true }); return; }",
     );
-    // The explorer links of the live Waystone wallet: in the shared mode only exactly https://waystone.info/, in the
-    // isolated mode only exactly http://127.0.0.1:<port>/, without a known mode none; and only a txid or block hash of
-    // 64 hexadecimal characters.
-    const live = readFileSync(join(WALLET_DIR, 'passkey-waystone-live.tsx'), 'utf8').replace(/\s+/g, ' ');
-    expect(live).toContain('const EXPLORER_URL = /^http:\\/\\/127\\.0\\.0\\.1:\\d{1,5}\\/$/;');
-    expect(live).toContain("const WAYSTONE_EXPLORER_URL = 'https://waystone.info/';");
-    expect(live).toContain('const HASH = /^[0-9a-f]{64}$/i;');
-    expect(live).toContain(
-      "const url = account?.explorerUrl; if (!url) return undefined; const mode = waystoneLiveMode(account); if (mode === 'shared') return url === WAYSTONE_EXPLORER_URL ? url : undefined; if (mode === 'isolated') return EXPLORER_URL.test(url) ? url : undefined; return undefined;",
+    // The explorer links of the Waystone network: only in the shared mode, only exactly https://waystone.info/, and only
+    // a txid of 64 hexadecimal characters.
+    const adapter = readFileSync(join(WALLET_DIR, '../../../util/waystone-wallet.ts'), 'utf8').replace(/\s+/g, ' ');
+    expect(adapter).toContain("export const WAYSTONE_EXPLORER_URL = 'https://waystone.info/';");
+    expect(adapter).toContain('const HASH = /^[0-9a-f]{64}$/i;');
+    expect(adapter).toContain(
+      "if (waystoneMode(account) !== 'shared' || account?.explorerUrl !== WAYSTONE_EXPLORER_URL) return undefined; if (!hash || !HASH.test(hash)) return undefined; return `${WAYSTONE_EXPLORER_URL}${kind}/${hash}`;",
     );
-    expect(live).toContain("return mode === 'isolated' || mode === 'shared' ? mode : undefined;");
-    expect(live).toContain('const explorer = waystoneExplorer(account);');
-    expect(live).toContain('const txLink = explorer && row.txid && HASH.test(row.txid) ? `');
-    expect(live).toContain('const blockLink = explorer && row.blockHash && HASH.test(row.blockHash) ? `');
+    const waystone = readFileSync(join(WALLET_DIR, 'passkey-waystone.tsx'), 'utf8').replace(/\s+/g, ' ');
+    const links = [...waystone.matchAll(/<ExplorerLink url=\{([^}]+)\}/g)].map((match) => match[1]);
+    expect(links).toEqual([
+      "waystoneExplorerLink(account, 'tx', payment.txid)",
+      "waystoneExplorerLink(account, 'tx', grant.txid)",
+      "waystoneExplorerLink(account, 'tx', utxo.txid)",
+      "waystoneExplorerLink(account, 'tx', row.txid)",
+    ]);
   });
 
   // Mutation proof: each form of a way out that the check must catch, in a file of its own.

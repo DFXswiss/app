@@ -13,7 +13,7 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { WalletBlockchains, WalletType, supportsBlockchain, useWalletContext } from '../../../contexts/wallet.context';
 import { useWeb3 } from '../../../hooks/web3.hook';
 import { pinInjectedWallet, pinnedInjectedWallet, unpinInjectedWallet } from '../../../hooks/wallets/injected-provider';
-import { getChainId, personalSign, requestAccounts } from '../../../hooks/wallets/injected-rpc';
+import { getChainId, personalSign, reconfirmAccounts, requestAccounts } from '../../../hooks/wallets/injected-rpc';
 import { PENDING_WALLET_REQUEST_HINT } from '../../../util/pending-wallet-request';
 import { InjectedWallet, discoverInjectedWallets } from '../../../util/wallet-login/injected-wallets';
 import { DriftWatch, watchWalletDrift } from '../../../util/wallet-login/wallet-drift';
@@ -112,6 +112,9 @@ export function errorText(error: WalletLoginError): string | undefined {
 
     case WalletLoginErrorKind.NO_ACCOUNT:
       return '{{wallet}} shared no account. Unlock {{wallet}} and try again.';
+
+    case WalletLoginErrorKind.UNAUTHORIZED:
+      return '{{wallet}} has not allowed DFX to use your account on {{network}}. Connect {{wallet}} again and confirm your account, then sign the message.';
 
     default:
       return undefined;
@@ -217,7 +220,9 @@ export default function ConnectInjected({
     return chain ?? WalletBlockchains[wallet]?.[0];
   }
 
-  async function start(choice?: InjectedWallet): Promise<void> {
+  // `reconfirm`: the wallet refused a request as not authorized (MetaMask 13 adds a network without the site's account),
+  // and the visitor chose to confirm the account in the wallet again before the attempt goes on
+  async function start(choice?: InjectedWallet, { reconfirm = false } = {}): Promise<void> {
     // never two attempts at once: a new one ends the one before, whose late answers are then ignored
     endCurrent(WalletLoginErrorKind.CANCELLED);
 
@@ -262,7 +267,11 @@ export default function ConnectInjected({
       const provider = selected.provider;
       drift = watchWalletDrift(provider, (kind) => attempt.fail(kind));
 
-      const accounts = await attempt.run(WalletLoginPhase.PERMISSION, () => requestAccounts(provider));
+      // A connected wallet answers eth_requestAccounts without asking; only wallet_requestPermissions opens its window
+      // again, so the visitor can confirm the account for every network of the site, the newly added one included.
+      const accounts = await attempt.run(WalletLoginPhase.PERMISSION, () =>
+        reconfirm ? reconfirmAccounts(provider) : requestAccounts(provider),
+      );
       const address = accounts?.[0];
       if (!address) throw new WalletLoginError(WalletLoginErrorKind.NO_ACCOUNT, WalletLoginPhase.PERMISSION);
       drift.setAccount(address);
@@ -368,6 +377,13 @@ export default function ConnectInjected({
     }
     retries.current += 1;
     start(retried);
+  }
+
+  // The wallet did not authorize the request: the visitor confirms the account in the wallet again, and a new attempt
+  // with the same wallet asks for one new signature. Only the visitor's click starts it, never the screen itself.
+  function reconnect(): void {
+    retries.current += 1;
+    start(contextRef.current.wallet, { reconfirm: true });
   }
 
   // The visitor closed the open request of `stale`, or goes on knowingly: the wallet may then hold two. The decision
@@ -499,6 +515,13 @@ export default function ConnectInjected({
               <StyledButton
                 label={translate('general/actions', 'Try again')}
                 onClick={() => retry(view.error)}
+                width={StyledButtonWidth.MIN}
+              />
+            )}
+            {view.error.kind === WalletLoginErrorKind.UNAUTHORIZED && (
+              <StyledButton
+                label={translate('screens/home', 'Connect {{wallet}} again', params)}
+                onClick={reconnect}
                 width={StyledButtonWidth.MIN}
               />
             )}

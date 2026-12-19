@@ -16,7 +16,6 @@ const claims: RouteClaim[] = [
   { path: '/wallet/new', spec: 'auth.spec.ts' },
   { path: '/wallet/tx/:txid', spec: 'auth.spec.ts' },
   { path: '/wallet/hardware', spec: 'auth.spec.ts' },
-  { path: '/wallet/waystone', spec: 'auth.spec.ts' },
   { path: '/wallet/support', spec: 'wallet-support.spec.ts' },
   { path: '/wallet/support/new', spec: 'wallet-support.spec.ts' },
   { path: '/wallet/support/ticket', spec: 'wallet-support.spec.ts' },
