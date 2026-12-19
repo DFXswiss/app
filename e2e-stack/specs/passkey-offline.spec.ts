@@ -154,7 +154,9 @@ test.describe('Passkey wallet offline view with wallet-api', () => {
   // a finished load (expectSynced); after it, each of three drops of the connection shows the last synced state and
   // each return loads from wallet-api again and ends it. No Reload data between the drops: each return already loads
   // (and wallet-api allows 10 balance-history reads a minute per account), and the copy of the session stays until a
-  // newer load replaces it.
+  // newer load replaces it. That no request leaves the page offline is checked at the first drop, which follows a
+  // finished load; a later drop may meet the requests of the load its return started, which go out and fail
+  // (passkey-offline-read-only.spec.ts checks what the offline view itself sends).
   test('the offline view follows a finished load, also when the first answer was slow, through three drops of the connection', async ({
     page,
     context,
@@ -181,7 +183,7 @@ test.describe('Passkey wallet offline view with wallet-api', () => {
       await context.setOffline(true);
       await expect(notice, `the offline view after drop ${drop}`).toBeVisible({ timeout: 30_000 });
       await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
-      expect(requests(), `no request to wallet-api while offline (drop ${drop})`).toBe(0);
+      if (drop === 1) expect(requests(), 'no request to wallet-api while offline after a finished load').toBe(0);
       await context.setOffline(false);
       await expect(notice, `the offline view ends after return ${drop}`).toHaveCount(0, { timeout: 30_000 });
       await expect.poll(requests, { timeout: 30_000 }).toBeGreaterThan(0);
