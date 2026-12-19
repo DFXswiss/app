@@ -751,7 +751,12 @@ export default function PasskeyDesk({
   // never swaps the desk, or a sheet the visitor opened on it, for the offline view by itself; a load the visitor asked
   // for (the first load, Reload data, Try again, the reload after a send or back online) decides it. A successful one
   // still ends the offline view.
-  async function loadWallet(session: OpenPasskey, attempt = 0, withFiat = false, background = false): Promise<void> {
+  async function loadWallet(
+    session: OpenPasskey,
+    attempt: number,
+    withFiat: boolean,
+    background: boolean,
+  ): Promise<void> {
     clearAccountTimer();
     const load = ++accountLoad.current;
     const newest = () => load === accountLoad.current;
@@ -901,7 +906,7 @@ export default function PasskeyDesk({
     setHistoryReload((count) => count + 1);
     await foregroundLoad(async () => {
       try {
-        await loadWallet(session, 0, true);
+        await loadWallet(session, 0, true, false);
       } catch (caught) {
         markChartFailed(session);
         throw caught;
@@ -1025,7 +1030,7 @@ export default function PasskeyDesk({
     // Another session never sees the balances of the one before; its config answer says again whether they are offered.
     setFiatOffered(false);
     resetFiat();
-    foregroundLoad(() => loadWallet(session, 0, true)).catch((caught) => {
+    foregroundLoad(() => loadWallet(session, 0, true, false)).catch((caught) => {
       if (markChartFailed(session)) displayToast(translate('screens/home', walletAnswerText(caught)));
     });
     if (session.keys && !addressSyncStarted.has(session.keys)) {

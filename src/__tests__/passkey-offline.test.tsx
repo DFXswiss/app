@@ -107,7 +107,7 @@ import { MemoryRouter, useLocation, useNavigate, type Location, type NavigateFun
 import { FeatureFlags } from '../config/feature-flags';
 import { RECEIVE_MISMATCH } from '../components/home/wallet/passkey-bitcoin';
 import { clearChartCache } from '../components/home/wallet/passkey-chart';
-import PasskeyDesk, { PasskeyOfflineDesk } from '../components/home/wallet/passkey-desk';
+import PasskeyDesk, { ACCOUNT_RETRY_MS, PasskeyOfflineDesk } from '../components/home/wallet/passkey-desk';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import {
   DISPLAY_VERSION,
@@ -804,6 +804,38 @@ describe('PasskeyDesk offline', () => {
     await click('Reload data', sheet);
     await waitFor(() => expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine()));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  // The retries a live load starts while wallet-api syncs (`complete: false`) are background loads as well.
+  it('keeps the desk and its open Settings when the retry of a live load cannot reach wallet-api', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+    await click('Settings');
+    const sheet = screen.getByRole('dialog', { name: 'Settings' });
+    mockGetAccount.mockImplementation(() => Promise.resolve(accountAnswer({ complete: false })));
+    const accounts = mockGetAccount.mock.calls.length;
+    jest.useFakeTimers();
+    try {
+      await act(async () => publishLiveVersion());
+      for (let round = 0; round < 10 && mockGetAccount.mock.calls.length === accounts; round++) {
+        await act(async () => undefined);
+      }
+      expect(mockGetAccount.mock.calls.length).toBe(accounts + 1);
+      await act(async () => undefined);
+
+      rejectWalletApi();
+      const loads = mockGetConfig.mock.calls.length;
+      await act(async () => {
+        jest.advanceTimersByTime(ACCOUNT_RETRY_MS);
+      });
+      for (let round = 0; round < 10; round++) await act(async () => undefined);
+      expect(mockGetConfig.mock.calls.length).toBe(loads + 1);
+      expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: 'Settings' })).toBe(sheet);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('ends the offline view when a live load reaches wallet-api again', async () => {
