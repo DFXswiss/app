@@ -262,7 +262,9 @@ jobs:
   # Build and test, the required check: the type check and Jest in its scope (light), or the whole Jest suite and
   # build:dev and widget:dev in the same job (full), so the packages are installed once. Measured on GitHub-hosted runners (25 successful PR CI runs and 10 DEV CI/CD runs of
   # 2026-12-18/19, job pages of each run): checkout up to 19 s, npm ci up to 87 s, Jest up to 222 s for the whole suite,
-  # build:dev up to 129 s, widget:dev up to 115 s. The limit is a guard, not a target.
+  # build:dev up to 129 s, widget:dev up to 115 s. The limit is a guard, not a target: 9 minutes for the light checks and
+  # the push of main (each well under 5 minutes), 15 for the full run by hand, whose parts in sequence reach about 590 s
+  # at those maxima. The full run is started by hand only and counts against no automatic budget.
   build:
     name: Build and test
     # CI start rule (CONTRIBUTING.md): the gate of the job lint.
@@ -272,7 +274,7 @@ jobs:
       contents: read
       statuses: read
       actions: read
-    timeout-minutes: 9
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.base == '' && 15 || 9 }}
     steps:
       # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
       # branch, and a pull_request run that is no release pull request when compared case-sensitively (GitHub's

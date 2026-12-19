@@ -2680,7 +2680,8 @@ starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
 release gate: `resolve` 2 and `evaluate` 7; `scripts/checks/ci-start-rule.test.mjs`
 sums `timeout-minutes` along every chain of `needs` of a workflow a pull
 request or a comment starts). PR CI
-is two jobs, `Lint and Markdown format` and `Build and test` (9 each), each with one install; both are required
+is two jobs, `Lint and Markdown format` and `Build and test` (9 each; `Build and test` 15 in the full run by hand,
+whose whole Jest suite and two builds run in sequence), each with one install; both are required
 checks, so there is no summary job. The heavy
 suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploy workflows of
 DEV and STG lint and build in one job `Lint and build` (9), then the deploy job publishes both builds (3; on STG it
