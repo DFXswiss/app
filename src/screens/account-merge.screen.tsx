@@ -40,7 +40,7 @@ type FinalState =
 type View =
   | { kind: 'Loading' }
   | { kind: 'LoadFailed'; message: string }
-  | { kind: 'Open'; preview: AccountMergePreview }
+  | { kind: 'Open'; preview: AccountMergePreview; code: string }
   | { kind: 'Merged'; result: AccountMergeConfirmation }
   | { kind: 'RejectedNow' }
   | { kind: 'Final'; state: FinalState };
@@ -63,10 +63,10 @@ function sameOriginUrl(value: string | null): URL | undefined {
   }
 }
 
-function previewView(preview: AccountMergePreview): View {
+function previewView(preview: AccountMergePreview, code: string): View {
   switch (preview.status) {
     case AccountMergeStatus.OPEN:
-      return { kind: 'Open', preview };
+      return { kind: 'Open', preview, code };
 
     case AccountMergeStatus.COMPLETED:
     case AccountMergeStatus.REJECTED:
@@ -122,7 +122,7 @@ export default function AccountMergeScreen(): JSX.Element {
 
     getMergePreview(otp)
       .then((preview) => {
-        if (!isStale) setView(previewView(preview));
+        if (!isStale) setView(previewView(preview, otp));
       })
       .catch((error: ApiError) => {
         if (isStale) return;
@@ -283,7 +283,7 @@ export default function AccountMergeScreen(): JSX.Element {
         return <ErrorHint message={view.message} />;
 
       case 'Open': {
-        const { preview } = view;
+        const { preview, code } = view;
         const reason = reasonText(preview.reason);
         // Without a listed address the request adds another account, so the buttons name no address.
         const hasAddresses = !!preview.addresses?.length;
@@ -325,7 +325,7 @@ export default function AccountMergeScreen(): JSX.Element {
 
               <StyledButton
                 label={translate('screens/kyc', 'Reject request')}
-                onClick={() => otp && run('reject', otp)}
+                onClick={() => run('reject', code)}
                 width={StyledButtonWidth.FULL}
                 isLoading={running === 'reject'}
                 disabled={!!running}
@@ -358,7 +358,7 @@ export default function AccountMergeScreen(): JSX.Element {
               label={
                 hasAddresses ? translate('screens/kyc', 'Add wallet address') : translate('general/actions', 'Confirm')
               }
-              onClick={() => otp && run('confirm', otp)}
+              onClick={() => run('confirm', code)}
               width={StyledButtonWidth.FULL}
               isLoading={running === 'confirm'}
               disabled={!!running}
@@ -369,7 +369,7 @@ export default function AccountMergeScreen(): JSX.Element {
                   ? translate('screens/kyc', 'Reject wallet address')
                   : translate('general/actions', 'Reject')
               }
-              onClick={() => otp && run('reject', otp)}
+              onClick={() => run('reject', code)}
               width={StyledButtonWidth.FULL}
               color={StyledButtonColor.STURDY_WHITE}
               isLoading={running === 'reject'}

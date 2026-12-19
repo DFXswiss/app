@@ -1169,7 +1169,9 @@ test.describe('Sell + Swap e2e', () => {
       expect(nativeTarget.pathname).toBe('/sell');
       expect(nativeTarget.searchParams.get('dfx-trade-reset')).toBe('1');
       expect(nativeTarget.searchParams.has('session')).toBe(false);
-      expect(Array.from(nativeTarget.searchParams.entries()).filter(([key]) => key !== 'dfx-trade-reset')).toEqual([
+      expect(
+        Array.from(nativeTarget.searchParams.entries()).filter(([key]) => key !== 'dfx-trade-reset'),
+      ).toEqual([
         ['feature', 'trade-tabs'],
         ['scope', 'orders'],
         ['ref', 'campaign'],
@@ -1187,7 +1189,9 @@ test.describe('Sell + Swap e2e', () => {
       const modifier: 'Meta' | 'Control' = process.platform === 'darwin' ? 'Meta' : 'Control';
       const [tab] = await Promise.all([
         page.context().waitForEvent('page'),
-        nativeMode === 'modifier' ? sellLink.click({ modifiers: [modifier] }) : sellLink.click({ button: 'middle' }),
+        nativeMode === 'modifier'
+          ? sellLink.click({ modifiers: [modifier] })
+          : sellLink.click({ button: 'middle' }),
       ]);
 
       try {
@@ -1658,7 +1662,9 @@ test.describe('Sell + Swap e2e', () => {
     await page.keyboard.press('Escape');
   });
 
-  test('/sell currency dropdown only offers sellable fiats', async ({ page }) => {
+  test('/sell currency dropdown only offers sellable fiats', async ({
+    page,
+  }) => {
     const user = await createUser({
       walletIndex: nextWalletIndex(),
       tag: 'sell-fiat',
@@ -1735,7 +1741,10 @@ test.describe('Sell + Swap e2e', () => {
     const apiDetail = paymentInfos.last
       ? `PUT paymentInfos HTTP ${paymentInfos.last.status}: ${paymentInfos.last.body}`
       : 'no PUT paymentInfos response captured';
-    expect(outcome.kind, `expected payment_info panel (${outcome.detail}); ${apiDetail}`).toBe('payment_info');
+    expect(
+      outcome.kind,
+      `expected payment_info panel (${outcome.detail}); ${apiDetail}`,
+    ).toBe('payment_info');
 
     const completeBtn = page.getByRole('button', {
       name: /Click here once you have issued the transaction/i,
@@ -1752,9 +1761,9 @@ test.describe('Sell + Swap e2e', () => {
     // When the complete CTA is the visible panel path, click through and assert success hard.
     if (await completeBtn.isVisible()) {
       await completeBtn.click();
-      await expect(page.getByText('Nice! You are all set! Give us a minute to handle your transaction.')).toBeVisible({
-        timeout: 15000,
-      });
+      await expect(
+        page.getByText('Nice! You are all set! Give us a minute to handle your transaction.'),
+      ).toBeVisible({ timeout: 15000 });
     }
   });
 
@@ -1793,9 +1802,7 @@ test.describe('Sell + Swap e2e', () => {
     await expect(page.getByText(/Transaction failed\. Click Retry/)).toBeVisible({ timeout: 15000 });
   });
 
-  test('/sell: adding the chain cancelled in the wallet keeps the user on the form without an error', async ({
-    page,
-  }) => {
+  test('/sell: adding the chain cancelled in the wallet keeps the user on the form without an error', async ({ page }) => {
     test.setTimeout(120000);
     // the wallet does not know the chain (4902), so the app asks to add it, which the user cancels
     const calls = await openSellWithInjectedWallet(
@@ -1930,10 +1937,7 @@ test.describe('Sell + Swap e2e', () => {
     // createUser always sets a mail, so ContactData is already complete and /link ends on "no matching account"
     // (the /link cases in kyc.spec.ts); its Back runs the same return as the OK after the merge mail was sent.
     await expect(page.getByText('No matching account was found.', { exact: true })).toBeVisible({ timeout: 20000 });
-    await page
-      .getByRole('button', { name: 'Back', exact: true })
-      .filter({ hasText: /^Back$/ })
-      .click();
+    await page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: /^Back$/ }).click();
 
     await page.waitForURL((url) => normPath(url.pathname) === '/sell', { timeout: 15000 });
     await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
@@ -2165,9 +2169,9 @@ test.describe('Sell + Swap e2e', () => {
     const form = page.locator('form').first();
     await expect(form).toBeVisible();
     await form.evaluate((el) => (el as HTMLFormElement).requestSubmit());
-    await expect(page.getByText('Nice! You are all set! Give us a minute to handle your transaction.')).toBeVisible({
-      timeout: 15000,
-    });
+    await expect(
+      page.getByText('Nice! You are all set! Give us a minute to handle your transaction.'),
+    ).toBeVisible({ timeout: 15000 });
     // The stack host is no test host of the app (util/test-network), so the completion offers no simulation.
     await expect(page.getByTestId('test-simulation')).toHaveCount(0);
   });
@@ -2237,9 +2241,7 @@ test.describe('Sell + Swap e2e', () => {
     expect(debit.creditDebitIndicator).toBe('DBIT');
   });
 
-  test('/sell on a test host: Simulate payout shows the refusal when no payout awaits its booking', async ({
-    page,
-  }) => {
+  test('/sell on a test host: Simulate payout shows the refusal when no payout awaits its booking', async ({ page }) => {
     test.setTimeout(120000);
     await ensurePasskeyPage();
     await setupSellFullUiFlow(page, 'sell-simulate-payout-none', '', PASSKEY_PAGE_ORIGIN);
@@ -2248,12 +2250,9 @@ test.describe('Sell + Swap e2e', () => {
     await page.getByRole('button', { name: /Click here once you have issued the transaction/i }).click();
     const simulation = page.getByTestId('test-simulation');
     await simulation.getByRole('button', { name: 'Simulate payout' }).click();
-    await expect(simulation.getByRole('alert')).toContainText(
-      /No released payout of Sell \d+ awaits its bank booking/,
-      {
-        timeout: 15000,
-      },
-    );
+    await expect(simulation.getByRole('alert')).toContainText(/No released payout of Sell \d+ awaits its bank booking/, {
+      timeout: 15000,
+    });
     await expect(simulation.getByRole('button', { name: 'Simulate payout' })).toBeVisible();
   });
 
@@ -2405,7 +2404,9 @@ test.describe('Sell + Swap e2e', () => {
     expect(route.type).toBe('Sell');
   });
 
-  test('/sell/info with valid query params: renders Transaction Details / Payment Information', async ({ page }) => {
+  test('/sell/info with valid query params: renders Transaction Details / Payment Information', async ({
+    page,
+  }) => {
     test.setTimeout(75000);
     const { paymentInfos } = await setupSellInfoUiFlow(page, 'sell-info-panel');
 
@@ -2413,13 +2414,18 @@ test.describe('Sell + Swap e2e', () => {
     const apiDetail = paymentInfos.last
       ? `PUT paymentInfos HTTP ${paymentInfos.last.status}: ${paymentInfos.last.body}`
       : 'no PUT paymentInfos response captured';
-    expect(outcome.kind, `expected payment_info panel (${outcome.detail}); ${apiDetail}`).toBe('payment_info');
+    expect(
+      outcome.kind,
+      `expected payment_info panel (${outcome.detail}); ${apiDetail}`,
+    ).toBe('payment_info');
 
     // Both "Transaction Details" and the "Payment Information" heading can be visible at once
     // (they are not mutually exclusive sections of the same successful panel) — `.first()` keeps
     // this a single-element assertion regardless of how many of the two are present.
     const txDetails = page.getByText('Transaction Details', { exact: true });
-    await expect(txDetails.or(page.getByRole('heading', { name: 'Payment Information' })).first()).toBeVisible();
+    await expect(
+      txDetails.or(page.getByRole('heading', { name: 'Payment Information' })).first(),
+    ).toBeVisible();
   });
 
   test('/sell/info: amount below minimum shows the minimum instead of a spinner and Close redirects once to the plain URI', async ({
@@ -2771,7 +2777,10 @@ test.describe('Sell + Swap e2e', () => {
     const apiDetail = paymentInfos.last
       ? `PUT paymentInfos HTTP ${paymentInfos.last.status}: ${paymentInfos.last.body}`
       : 'no PUT paymentInfos response captured';
-    expect(outcome.kind, `expected payment_info panel (${outcome.detail}); ${apiDetail}`).toBe('payment_info');
+    expect(
+      outcome.kind,
+      `expected payment_info panel (${outcome.detail}); ${apiDetail}`,
+    ).toBe('payment_info');
 
     const completeBtn = page.getByRole('button', {
       name: /Click here once you have issued the transaction/i,
@@ -2788,9 +2797,9 @@ test.describe('Sell + Swap e2e', () => {
     // When the complete CTA is the visible panel path, click through and assert success hard.
     if (await completeBtn.isVisible()) {
       await completeBtn.click();
-      await expect(page.getByText('Nice! You are all set! Give us a minute to handle your transaction.')).toBeVisible({
-        timeout: 15000,
-      });
+      await expect(
+        page.getByText('Nice! You are all set! Give us a minute to handle your transaction.'),
+      ).toBeVisible({ timeout: 15000 });
     }
   });
 
@@ -2924,9 +2933,9 @@ test.describe('Sell + Swap e2e', () => {
     const form = page.locator('form').first();
     await expect(form).toBeVisible();
     await form.evaluate((el) => (el as HTMLFormElement).requestSubmit());
-    await expect(page.getByText('Nice! You are all set! Give us a minute to handle your transaction.')).toBeVisible({
-      timeout: 15000,
-    });
+    await expect(
+      page.getByText('Nice! You are all set! Give us a minute to handle your transaction.'),
+    ).toBeVisible({ timeout: 15000 });
   });
 
   test('/swap: native form submit does not complete after spend is cleared', async ({ page }) => {
@@ -2990,7 +2999,11 @@ test.describe('Sell + Swap e2e', () => {
       /* bank account may still succeed without complete personal data */
     });
 
-    await gotoWithSession(page, `/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1`, user.jwt);
+    await gotoWithSession(
+      page,
+      `/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1`,
+      user.jwt,
+    );
 
     // The redirect follows the API's "Ident data incomplete" answer to the quote.
 
@@ -3001,12 +3014,7 @@ test.describe('Sell + Swap e2e', () => {
       .poll(
         async () => {
           if (normPath(new URL(page.url()).pathname) === '/profile') return 'profile';
-          if (
-            await page
-              .getByRole('button', { name: 'Enter user data' })
-              .isVisible()
-              .catch(() => false)
-          ) {
+          if (await page.getByRole('button', { name: 'Enter user data' }).isVisible().catch(() => false)) {
             return 'cta';
           }
           return 'pending';
@@ -3021,9 +3029,9 @@ test.describe('Sell + Swap e2e', () => {
     if (normPath(new URL(page.url()).pathname) !== '/profile') {
       await expect(page.getByRole('button', { name: 'Enter user data' })).toBeVisible();
       // Whichever way it goes, the account must not be handed a panel to pay into.
-      await expect(page.getByRole('button', { name: /Click here once you have issued the transaction/i })).toHaveCount(
-        0,
-      );
+      await expect(
+        page.getByRole('button', { name: /Click here once you have issued the transaction/i }),
+      ).toHaveCount(0);
     }
   });
 
