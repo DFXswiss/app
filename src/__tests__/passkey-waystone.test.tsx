@@ -39,10 +39,16 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 jest.mock('../components/payment/qr-code', () => ({
   QrBasic: ({ data }: { data: string }) => <div data-testid="qr">{data}</div>,
 }));
-jest.mock('../components/home/wallet/passkey-copy', () => ({
-  ...jest.requireActual('../components/home/wallet/passkey-copy'),
-  useCopyFeedback: () => ({ copy: mockCopy, feedback: undefined, reset: jest.fn() }),
-}));
+// The copy feedback is a stand-in, except in the tests of the copy line, which use the wallet's own hook.
+const mockRealCopy = { on: false };
+jest.mock('../components/home/wallet/passkey-copy', () => {
+  const actual = jest.requireActual('../components/home/wallet/passkey-copy');
+  return {
+    ...actual,
+    useCopyFeedback: () =>
+      mockRealCopy.on ? actual.useCopyFeedback() : { copy: mockCopy, feedback: undefined, reset: jest.fn() },
+  };
+});
 // The recipient field of the wallet has its own tests; here it hands on what the test types, after the section's check.
 jest.mock('../components/home/wallet/passkey-transfer', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-transfer'),
@@ -227,6 +233,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   jest.useRealTimers();
+  mockRealCopy.on = false;
   act(() => setWaystoneReady(undefined));
   visibility = 'visible';
   mockAllowed.mockReturnValue(true);
@@ -538,7 +545,48 @@ describe('refusals', () => {
   });
 });
 
+// A clipboard whose write stays pending until the test settles it: written, or refused (and the copy by selection
+// refused too), so the copy line is checked while the write runs and after it, without waiting for a timer.
+function heldClipboard(): { writeText: jest.Mock; settle: (written: boolean) => void } {
+  let settle!: (written: boolean) => void;
+  const writeText = jest.fn(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        settle = (written) => (written ? resolve() : reject(new Error('refused')));
+      }),
+  );
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  Object.defineProperty(document, 'execCommand', { configurable: true, value: jest.fn(() => false) });
+  return { writeText, settle: (written) => settle(written) };
+}
+
+afterEach(() => {
+  Reflect.deleteProperty(navigator, 'clipboard');
+  Reflect.deleteProperty(document, 'execCommand');
+});
+
 describe('Receive', () => {
+  it.each([
+    ['copied', true, 'Address copied', 'text-dfxBlue-800'],
+    ['refused', false, 'Clipboard is not available.', 'text-dfxRed-100'],
+  ] as const)('says under the address whether it was %s', async (_case, written, text, colour) => {
+    mockRealCopy.on = true;
+    const clipboard = heldClipboard();
+    await renderSection();
+    fireEvent.click(screen.getByRole('button', { name: 'Receive' }));
+    const sheet = screen.getByRole('dialog', { name: 'Receive on Waystone' });
+    const status = within(sheet).getByTestId('waystone-receive-copy-status');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Copy' }));
+    expect(clipboard.writeText).toHaveBeenCalledWith(OWN);
+    // While the write runs the line says nothing.
+    expect(status).toBeEmptyDOMElement();
+    await act(async () => clipboard.settle(written));
+    await flush();
+    expect(status).toHaveTextContent(text);
+    expect(status).toHaveClass(colour);
+    expect(status).toHaveAttribute('aria-live', 'polite');
+  });
+
   it('shows the stable address with its QR code, copy and share', async () => {
     const share = jest.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'share', { configurable: true, value: share });
@@ -619,6 +667,52 @@ describe('Send', () => {
     expect(mockCopy).toHaveBeenCalledWith(TX_C, 'Transaction ID copied');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('says it checks the payment while the package prepares it, and takes no second Continue', async () => {
+    type Sent = Awaited<ReturnType<WaystoneWallet['send']>>;
+    let finish!: (value: Sent) => void;
+    wallet.send = jest.fn(
+      () =>
+        new Promise<Sent>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    expect(within(sheet).getByTestId('waystone-send')).toHaveAttribute('data-stage', 'checking');
+    const checking = within(sheet).getByRole('button', { name: 'Checking the payment …' });
+    expect(checking).toBeDisabled();
+    fireEvent.click(checking);
+    expect(wallet.send).toHaveBeenCalledTimes(1);
+    await act(async () => finish(refused('waystone-live-insufficient-funds')));
+    await flush();
+    expect(within(sheet).getByTestId('waystone-send')).toHaveAttribute('data-stage', 'amount');
+    expect(within(sheet).getByRole('button', { name: 'Continue' })).toBeEnabled();
+    expect(within(sheet).queryByRole('button', { name: 'Checking the payment …' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['copied', true, 'Transaction ID copied', 'text-dfxBlue-800'],
+    ['refused', false, 'Clipboard is not available.', 'text-dfxRed-100'],
+  ] as const)('says in the sent result whether the transaction ID was %s', async (_case, written, text, colour) => {
+    mockRealCopy.on = true;
+    const clipboard = heldClipboard();
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    expect(within(sheet).getByRole('heading', { name: 'The payment is pending.' })).toBeInTheDocument();
+    const status = within(sheet).getByTestId('waystone-sent-copy-status');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Copy' }));
+    expect(clipboard.writeText).toHaveBeenCalledWith(TX_C);
+    expect(status).toBeEmptyDOMElement();
+    await act(async () => clipboard.settle(written));
+    await flush();
+    expect(status).toHaveTextContent(text);
+    expect(status).toHaveClass(colour);
   });
 
   it('hands the gate answer to the package unchanged', async () => {
