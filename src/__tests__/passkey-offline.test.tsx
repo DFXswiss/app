@@ -126,6 +126,7 @@ import {
   useOnline,
   type WalletDisplay,
 } from '../components/home/wallet/passkey-offline';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { clearPortfolioCache } from '../components/home/wallet/passkey-portfolio';
 import {
   getDeskSend,
@@ -777,6 +778,46 @@ describe('PasskeyDesk offline', () => {
     expect(copy?.history?.list).toBe('bitcoin');
     await reloadUnreachable(copy);
     expect(screen.getByTestId('passkey-offline-desk')).toHaveTextContent('0.00015 BTC');
+  });
+
+  // A background load shows no failure (CONTRIBUTING.md, walletLiveUpdates): the load of a live event that cannot reach
+  // wallet-api keeps the desk and a Settings sheet the visitor opened; Reload data in it then shows the offline view
+  // (e2e-stack/specs/passkey-offline-read-only.spec.ts, the case where wallet-api cannot be reached).
+  it('keeps the desk and its open Settings when a live load cannot reach wallet-api; Reload data shows the offline view', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+    await click('Settings');
+    const sheet = screen.getByRole('dialog', { name: 'Settings' });
+    rejectWalletApi();
+    const loads = mockGetConfig.mock.calls.length;
+
+    await act(async () => publishLiveVersion());
+    await waitFor(() => expect(mockGetConfig.mock.calls.length).toBe(loads + 1));
+    await act(async () => undefined);
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBe(sheet);
+
+    // Help holds Reload data while the switch walletSettingsGroups groups the sheet.
+    const help = within(sheet).queryByRole('button', { name: 'Help', exact: true });
+    if (help?.getAttribute('aria-expanded') === 'false') await click('Help', sheet);
+    await click('Reload data', sheet);
+    await waitFor(() => expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine()));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('ends the offline view when a live load reaches wallet-api again', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+    mockGetConfig.mockRejectedValue(new Error('Failed to fetch'));
+    setOnline(false);
+    setOnline(true);
+    await waitFor(() => expect(screen.getByTestId('passkey-offline')).toBeInTheDocument());
+
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    await act(async () => publishLiveVersion());
+    await waitFor(() => expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument());
   });
 
   it('writes the copy again once a reload loads, also after a failed one', async () => {
