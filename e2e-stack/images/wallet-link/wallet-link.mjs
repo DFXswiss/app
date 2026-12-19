@@ -6,7 +6,9 @@
 // and the browser gets front-api's own answer for an unreachable wallet-api. `{"reachable": true}` restores it.
 // Upstream switch: `PUT /wallet-api {"upstream": "alternate"}` passes the requests to WALLET_LINK_ALTERNATE instead,
 // another wallet-api process with another configuration on the same database (wallet-link-dev:
-// wallet-api-dev-unlinked, compose.yml); `{"upstream": "primary"}` restores it. Both fields may come together.
+// wallet-api-dev-unlinked, compose.yml); `{"upstream": "waystone"}` passes them to WALLET_LINK_WAYSTONE (wallet-link-dev:
+// wallet-api-dev-waystone, the same image in the shared Waystone mode); `{"upstream": "primary"}` restores it. Both
+// fields may come together.
 // The harness runs its tests one at a time within a shard (playwright.config.ts, workers: 1), so a test that
 // switches the link cannot disturb another one; it switches it back in a `finally`.
 import http from 'node:http';
@@ -15,6 +17,9 @@ const LISTEN_PORT = Number(process.env.WALLET_LINK_PORT ?? 3000);
 const CONTROL_PORT = Number(process.env.WALLET_LINK_CONTROL_PORT ?? 3999);
 const WALLET_API = new URL(process.env.WALLET_LINK_UPSTREAM ?? 'http://wallet-api:3000');
 const ALTERNATE = process.env.WALLET_LINK_ALTERNATE ? new URL(process.env.WALLET_LINK_ALTERNATE) : undefined;
+const WAYSTONE = process.env.WALLET_LINK_WAYSTONE ? new URL(process.env.WALLET_LINK_WAYSTONE) : undefined;
+// The named upstreams besides `primary`, and the variable each one needs.
+const UPSTREAMS = { alternate: [ALTERNATE, 'WALLET_LINK_ALTERNATE'], waystone: [WAYSTONE, 'WALLET_LINK_WAYSTONE'] };
 // Nothing listens here (port 9, discard, is not served in this container): a refused connection.
 const UNREACHABLE = new URL('http://127.0.0.1:9');
 
@@ -34,7 +39,7 @@ function refused(res) {
 
 http
   .createServer((req, res) => {
-    const target = upstreamName === 'alternate' ? ALTERNATE : WALLET_API;
+    const target = upstreamName === 'primary' ? WALLET_API : UPSTREAMS[upstreamName][0];
     const upstream = walletApiReachable ? target : UNREACHABLE;
     if (walletApiReachable) counts.forwarded += 1;
     const proxied = http.request(
@@ -78,7 +83,8 @@ function json(res, status, body) {
   res.end(text);
 }
 
-// Control: GET /health, GET /wallet-api, PUT /wallet-api {"reachable"?: boolean, "upstream"?: "primary"|"alternate"}.
+// Control: GET /health, GET /wallet-api,
+// PUT /wallet-api {"reachable"?: boolean, "upstream"?: "primary"|"alternate"|"waystone"}.
 http
   .createServer(async (req, res) => {
     const path = new URL(req.url ?? '/', 'http://wallet-link').pathname;
@@ -100,11 +106,11 @@ http
       if (reachable !== undefined && typeof reachable !== 'boolean') {
         return json(res, 400, { error: 'reachable must be true or false' });
       }
-      if (upstream !== undefined && upstream !== 'primary' && upstream !== 'alternate') {
-        return json(res, 400, { error: 'upstream must be primary or alternate' });
+      if (upstream !== undefined && upstream !== 'primary' && !Object.hasOwn(UPSTREAMS, upstream)) {
+        return json(res, 400, { error: 'upstream must be primary, alternate or waystone' });
       }
-      if (upstream === 'alternate' && !ALTERNATE) {
-        return json(res, 409, { error: 'this link has no alternate upstream (WALLET_LINK_ALTERNATE)' });
+      if (upstream !== undefined && upstream !== 'primary' && !UPSTREAMS[upstream][0]) {
+        return json(res, 409, { error: `this link has no ${upstream} upstream (${UPSTREAMS[upstream][1]})` });
       }
       if (reachable !== undefined) walletApiReachable = reachable;
       if (upstream !== undefined) upstreamName = upstream;

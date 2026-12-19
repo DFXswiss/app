@@ -293,12 +293,15 @@ for service in wallet-api-stg wallet-api-dev; do
 done
 # The second wallet-api process in DEV, without the DFX link key (compose.yml, wallet-api-dev-unlinked), on the schema
 # wallet-api-dev has just migrated.
-compose up -d --no-deps wallet-api-dev-unlinked
-if ! wait_for_healthy wallet-api-dev-unlinked 340; then
-  log_error "wallet-api-dev-unlinked failed to become healthy. Recent logs:"
-  service_logs --tail=200 wallet-api-dev-unlinked || true
-  exit 1
-fi
+# The third one, in the shared Waystone mode (compose.yml, wallet-api-dev-waystone), on the same schema.
+compose up -d --no-deps wallet-api-dev-unlinked wallet-api-dev-waystone
+for service in wallet-api-dev-unlinked wallet-api-dev-waystone; do
+  if ! wait_for_healthy "$service" 340; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    service_logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
 
 log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-dev)..."
 if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link wallet-link-dev; then

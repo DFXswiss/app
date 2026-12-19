@@ -884,10 +884,13 @@ Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
   ihren Zustand (**Starting test coins**) und zählt sie erst, wenn sie als Coin des Kontos dasteht. Hält das Konto noch
   eine frühere Wegwerf-Adresse, wird zuerst die feste Adresse registriert; eine feste Adresse ersetzt wallet-api nie.
   Führt wallet-api für das Konto schon eine andere feste Adresse (409 `WaystoneStableAddressLocked`), hört Waystone mit
-  diesem Satz auf, statt endlos „Try again“ anzubieten. Scheitert ein Lesen oder die Registrierung vorübergehend, führt
-  **Try again** den ganzen Start erneut aus (Lesen, Registrierung derselben Adresse, Lesen), bis Waystone bereit ist;
-  danach liest die Wallet das Konto alle paar Sekunden, solange die Seite sichtbar ist. Eine erneute Registrierung
-  derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.
+  diesem Satz auf, statt endlos „Try again“ anzubieten. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
+  schon beim ersten Öffnen, bleibt der Hinweis mit **Try again** stehen, und die Wallet führt den ganzen Start (Lesen,
+  Registrierung derselben Adresse, Lesen) im Takt des Lesens von selbst erneut aus, solange die Seite sichtbar ist und
+  nicht vor der Wartezeit, die wallet-api nennt; **Try again** tut dasselbe sofort. Dabei wird nur gelesen und
+  registriert, nie etwas vorbereitet, signiert oder gesendet. Ist Waystone bereit, liest die Wallet das Konto alle paar
+  Sekunden. Die Prüfung einer direkt geöffneten Receive- oder Send-Seite versucht es weiterhin höchstens einige Male.
+  Eine erneute Registrierung derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.
 - **Guthaben und Verlauf:** Das Guthaben ist die Summe der Coins (bestätigt, darunter der noch nicht bestätigte Teil).
   Dazu kommen die Coins, die empfangenen Beträge (**Received**, auch nach dem Ausgeben) und die eigenen Zahlungen mit
   ihrem Status. Links gehen nur zum Explorer https://waystone.info/.

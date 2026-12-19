@@ -304,10 +304,115 @@ export async function whileWalletApiDevUnlinked<T>(run: () => Promise<T>): Promi
 }
 
 /**
+ * Runs `run` while the link between front-api-dev and wallet-api in DEV passes every request to the wallet-api process
+ * in DEV in the shared Waystone mode (wallet-api-dev-waystone, compose.yml), the same image on the same database and
+ * session secret; always switches back to wallet-api-dev.
+ */
+export async function whileWalletApiDevWaystone<T>(run: () => Promise<T>): Promise<T> {
+  await control(`${SERVICES.dev.linkControl}/wallet-api`, { upstream: 'waystone' });
+  try {
+    return await run();
+  } finally {
+    await control(`${SERVICES.dev.linkControl}/wallet-api`, { upstream: 'primary' });
+  }
+}
+
+/** The block height the starting condition of the Waystone network names (any height; nothing reads blocks here). */
+const WAYSTONE_NETWORK_HEIGHT = 200;
+
+type WaystoneNodeStateRow = { status: string; height: number | null; reason: string | null; checked_at: Date };
+
+/**
+ * Runs `run` with the starting condition of a Waystone network that is up: the one row of `waystone_node_state` in
+ * wallet-api's database in DEV says `ok`, checked now. In production the sync service writes that row from the node it
+ * reads; the harness has no Waystone node and runs no sync service in the shared mode, so nothing else writes it here.
+ * wallet-api admits a registration only while the row is younger than 60 s (NODE_STATE_MAX_AGE_SECONDS of wallet-api
+ * src/waystone/live/live.service.ts), so `run` gets `networkUp`, which writes it again with the time of now; a case calls
+ * it right before each visitor action that registers. It is the visitor's starting condition, never an outcome: the
+ * address, the grant and everything else the registration writes come from wallet-api. The row as it was before (or its
+ * absence) is put back in a `finally`.
+ */
+export async function withWaystoneNetworkUp<T>(run: (networkUp: () => Promise<void>) => Promise<T>): Promise<T> {
+  const [before] = await walletDb<WaystoneNodeStateRow>(
+    `SELECT "status", "height", "reason", "checked_at" FROM "waystone_node_state" WHERE "id" = 1`,
+    [],
+    'dev',
+  );
+  const networkUp = async () => {
+    await walletDb(
+      `INSERT INTO "waystone_node_state" ("id", "status", "height", "reason", "checked_at")
+       VALUES (1, 'ok', $1, NULL, now())
+       ON CONFLICT ("id") DO UPDATE SET "status" = 'ok', "height" = $1, "reason" = NULL, "checked_at" = now()`,
+      [WAYSTONE_NETWORK_HEIGHT],
+      'dev',
+    );
+  };
+  await networkUp();
+  try {
+    return await run(networkUp);
+  } finally {
+    if (before) {
+      await walletDb(
+        `UPDATE "waystone_node_state" SET "status" = $1, "height" = $2, "reason" = $3, "checked_at" = $4 WHERE "id" = 1`,
+        [before.status, before.height, before.reason, before.checked_at],
+        'dev',
+      );
+    } else {
+      await walletDb(`DELETE FROM "waystone_node_state" WHERE "id" = 1`, [], 'dev');
+    }
+  }
+}
+
+/**
+ * Runs `run` while wallet-api's database in DEV refuses every new Waystone live address: a `CHECK (false) NOT VALID`
+ * constraint on `waystone_live_address`, as the diagnostic case of passkey-wallet.spec.ts does on `passkey_diagnostic`.
+ * The registration's transaction fails, so wallet-api answers 500 and writes neither the address nor a grant. The
+ * constraint is dropped in a `finally`.
+ */
+export async function whileWaystoneAddressRefused<T>(run: () => Promise<T>): Promise<T> {
+  await walletDb(
+    `ALTER TABLE "waystone_live_address" ADD CONSTRAINT "e2e_refuse_waystone_address" CHECK (false) NOT VALID`,
+    [],
+    'dev',
+  );
+  try {
+    return await run();
+  } finally {
+    await walletDb(
+      `ALTER TABLE "waystone_live_address" DROP CONSTRAINT IF EXISTS "e2e_refuse_waystone_address"`,
+      [],
+      'dev',
+    );
+  }
+}
+
+/** The Waystone live address rows of a wallet account in DEV: what the registration wrote. */
+export async function waystoneAddresses(
+  walletAccountId: string,
+): Promise<{ address: string; stable: boolean; key_type: string }[]> {
+  return walletDb(
+    `SELECT "address", "stable", "key_type" FROM "waystone_live_address" WHERE "wallet_account_id" = $1`,
+    [walletAccountId],
+    'dev',
+  );
+}
+
+/** The welcome grant rows of a wallet account in DEV: what the registration wrote. */
+export async function waystoneGrants(
+  walletAccountId: string,
+): Promise<{ address: string; status: string; amount_sats: string }[]> {
+  return walletDb(
+    `SELECT "address", "status", "amount_sats" FROM "waystone_grant" WHERE "wallet_account_id" = $1`,
+    [walletAccountId],
+    'dev',
+  );
+}
+
+/**
  * Puts the link of `env` back into its normal state: wallet-api reachable and the requests passed to its own wallet-api
  * (upstream `primary`). For the beforeEach of a case, so that a case that was ended before its own clean-up (a timeout
- * inside whileWalletApiUnreachable or whileWalletApiDevUnlinked) leaves no later case on an unreachable or the
- * unlinked wallet-api.
+ * inside whileWalletApiUnreachable, whileWalletApiDevUnlinked or whileWalletApiDevWaystone) leaves no later case on an
+ * unreachable, the unlinked or the Waystone wallet-api.
  */
 export async function resetWalletLink(env: WalletApiEnv = 'loc'): Promise<void> {
   await control(`${SERVICES[env].linkControl}/wallet-api`, { reachable: true, upstream: 'primary' });

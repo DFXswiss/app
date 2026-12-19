@@ -1972,18 +1972,93 @@ describe('the account reads within wallet-api budget', () => {
     expect(reads()).toBe(start + 2);
   });
 
-  it("reads nothing by itself after a refused registration, and Try again stays the user's", async () => {
+  it("repeats a refused first registration only after wallet-api's wait, then reads as usual", async () => {
     jest.useFakeTimers();
     wallet.address.mockResolvedValueOnce(refused('waystone-request-failed', 60));
     await renderSection();
     expect(screen.getByRole('alert')).toHaveTextContent('Please try again in 60 seconds.');
-    // Not ready: nothing is read by itself.
+    expect(screen.getByTestId('waystone-retry')).toBeInTheDocument();
+    // Not before wallet-api's wait: nothing is read or registered.
+    await advance(60_000 - 1);
+    expect(reads()).toBe(1);
+    expect(wallet.address).toHaveBeenCalledTimes(1);
+    // Then the start runs again by itself: read, the same registration, read; ready without Try again.
+    await advance(1);
+    expect(wallet.address).toHaveBeenCalledTimes(2);
+    expect(reads()).toBe(3);
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // Ready: only reads from now on.
+    await advance(WAYSTONE_POLL_MS);
+    expect(reads()).toBe(4);
+    expect(wallet.address).toHaveBeenCalledTimes(2);
+    expect(wallet.send).not.toHaveBeenCalled();
+  });
+
+  it('repeats a refused first start every interval while it keeps failing, keeping the refusal and Try again', async () => {
+    jest.useFakeTimers();
+    wallet.address.mockResolvedValue(refused('waystone-request-failed'));
+    await renderSection();
+    const alert = screen.getByRole('alert');
+    const retry = screen.getByTestId('waystone-retry');
+    for (let round = 2; round <= 4; round += 1) {
+      await advance(WAYSTONE_POLL_MS);
+      expect(wallet.address).toHaveBeenCalledTimes(round);
+      expect(screen.getByRole('alert')).toBe(alert);
+      expect(screen.getByTestId('waystone-retry')).toBe(retry);
+    }
+    // One start at a time: Try again while none runs starts one, and the next interval counts from its end.
+    fireEvent.click(retry);
+    await flush();
+    expect(wallet.address).toHaveBeenCalledTimes(5);
+    expect(wallet.send).not.toHaveBeenCalled();
+  });
+
+  it('repeats a first read refused because the network is down, and is ready once it answers', async () => {
+    jest.useFakeTimers();
+    wallet.account.mockResolvedValueOnce(refused('waystone-node-unavailable')).mockResolvedValue(ok(account()));
+    await renderSection();
+    expect(screen.getByTestId('waystone-node-unavailable')).toBeInTheDocument();
+    expect(wallet.address).not.toHaveBeenCalled();
+    await advance(WAYSTONE_POLL_MS);
+    expect(wallet.address).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('waystone-node-unavailable')).not.toBeInTheDocument();
+    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+  });
+
+  it('repeats nothing after a refusal that stops Waystone', async () => {
+    jest.useFakeTimers();
+    wallet.address.mockResolvedValueOnce(refused('waystone-stable-address-locked'));
+    await renderSection();
+    expect(screen.getByTestId('waystone-stopped')).toBeInTheDocument();
     await advance(10 * WAYSTONE_POLL_MS);
     expect(reads()).toBe(1);
-    fireEvent.click(screen.getByTestId('waystone-retry'));
-    await flush();
+    expect(wallet.address).toHaveBeenCalledTimes(1);
+  });
+
+  it('repeats no refused first start while the page is hidden, and waits the whole interval once it is visible', async () => {
+    jest.useFakeTimers();
+    wallet.address.mockResolvedValueOnce(refused('waystone-request-failed'));
+    await renderSection();
+    hide(true);
+    await advance(HOUR_MS);
+    expect(wallet.address).toHaveBeenCalledTimes(1);
+    hide(false);
+    await advance(WAYSTONE_POLL_MS - 1);
+    expect(wallet.address).toHaveBeenCalledTimes(1);
+    await advance(1);
     expect(wallet.address).toHaveBeenCalledTimes(2);
-    expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
+  });
+
+  it('repeats no refused first start of a wallet that was left', async () => {
+    jest.useFakeTimers();
+    wallet.address.mockResolvedValueOnce(refused('waystone-request-failed'));
+    const view = await renderSection();
+    view.unmount();
+    expect(wallet.dispose).toHaveBeenCalledTimes(1);
+    await advance(10 * WAYSTONE_POLL_MS);
+    expect(wallet.address).toHaveBeenCalledTimes(1);
+    expect(reads()).toBe(1);
   });
 
   it('reads nothing while the page is hidden, and waits the whole interval once it is visible again', async () => {
