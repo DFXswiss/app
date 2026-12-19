@@ -116,6 +116,58 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   29: 'Support',
   30: 'RealUnit',
   31: 'Marketing',
+  // 9400 to 9432: the approval by an admin (describe 'approval by an admin'): the waiting key of another account that an
+  // admin approves on the admin page (9400, admin 9401), an admin's own key (9402), the wait on the helper path (9403)
+  // and after a WebAuthn registration (9405), both approved by the admin 9404, the wait after a helper registration
+  // (9406), a key without approval while the switch is off (9407), /hardware-key/add through the helper (9408) and in
+  // the browser (9409), the mixed keys: an approved WebAuthn key next to a waiting helper key (9410) and an approved
+  // helper key next to a new browser credential (9411), the admin page: a key that the admin 9404 approved meanwhile
+  // (9412, admin 9413), a waiting browser key (9414, admin 9415) and a refusal without its own text (9416, admin 9417),
+  // the registration of an account whose only key is revoked, without the helper (9418), /hardware-key/add through the
+  // helper whose status read fails (9419), the end of the wait after a signed sign-in of the new YubiKey by the
+  // approval (9420) and by the revocation (9421) of the admin 9404, a YubiKey that is no key of an account with an
+  // approved WebAuthn key and a waiting helper key (9422), the admin page whose admin's proof no longer counts at the
+  // decision (9423, admin 9424), a revoked helper key of an account with an approved WebAuthn key and a waiting
+  // helper key (9425), the own Pending helper key of such an account, activated on /hardware-key/add (9426), a helper
+  // key of the account approved by the admin 9404 between the refused challenge and the keys (9427), the cancelled
+  // touch of a waiting WebAuthn credential next to an approved one, without the helper, and its sign-in once the admin
+  // 9404 approved it (9428), a revoked helper key of an account with an approved WebAuthn key and no active helper key
+  // (9429), a cancelled touch of an account with an approved WebAuthn credential only (9430), a YubiKey that is no
+  // key of an account whose only active key waits (status Approval, 9431), and the wait of an outdated helper's browser
+  // registration, which looks again without the helper and leads to the touch once the admin 9404 approved it (9432)
+  9400: 'Compliance',
+  9401: 'Admin',
+  9402: 'Admin',
+  9403: 'Compliance',
+  9404: 'Admin',
+  9405: 'Compliance',
+  9406: 'Compliance',
+  9407: 'Compliance',
+  9408: 'Compliance',
+  9409: 'Compliance',
+  9410: 'Compliance',
+  9411: 'Compliance',
+  9412: 'Compliance',
+  9413: 'Admin',
+  9414: 'Compliance',
+  9415: 'Admin',
+  9416: 'Compliance',
+  9417: 'Admin',
+  9418: 'Compliance',
+  9419: 'Compliance',
+  9420: 'Compliance',
+  9421: 'Compliance',
+  9422: 'Compliance',
+  9423: 'Compliance',
+  9424: 'Admin',
+  9425: 'Compliance',
+  9426: 'Compliance',
+  9427: 'Compliance',
+  9428: 'Compliance',
+  9429: 'Compliance',
+  9430: 'Compliance',
+  9431: 'Compliance',
+  9432: 'Compliance',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;

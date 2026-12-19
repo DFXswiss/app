@@ -146,12 +146,19 @@ function useStepContent(add: HardwareKeyAdd): StepContent | undefined {
     case 'added':
       return {
         title: t('Your YubiKey is added'),
-        text:
-          add.mode === 'webauthn'
-            ? t('The new YubiKey is a key of your account now and counts at once. You are signed in with it.')
-            : t(
-                'The new YubiKey is a key of your account now and counts at once. Sign in with it on the staff sign-in.',
-              ),
+        // only while the API's approval switch is on: the new YubiKey counts after an admin approved it. A status without
+        // an answer leaves open whether it counts at once: the text says neither
+        text: add.approvalPending
+          ? t(
+              'The new YubiKey is a key of your account now. It waits for approval by an admin and counts only after a DFX administrator approved it.',
+            )
+          : add.approvalUnknown
+            ? t('The new YubiKey is a key of your account now. Sign in with it on the staff sign-in.')
+            : add.mode === 'webauthn'
+              ? t('The new YubiKey is a key of your account now and counts at once. You are signed in with it.')
+              : t(
+                  'The new YubiKey is a key of your account now and counts at once. Sign in with it on the staff sign-in.',
+                ),
         details: t(
           'If you lost your old YubiKey, ask a DFX administrator to revoke it. Adding a new one does not revoke the old one.',
         ),

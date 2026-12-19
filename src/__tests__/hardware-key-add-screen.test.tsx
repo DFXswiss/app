@@ -113,8 +113,12 @@ const apiError = (statusCode: number, code?: string, message?: string) =>
   Object.assign(new Error('api'), { statusCode, code, message });
 const helperError = (kind: 'unreachable' | 'refused' | 'denied' | 'invalid') => new HardwareKeyHelperError(kind, kind);
 
+// replaces the token of the mounted page, as the SDK's context does when the session changes
+let replaceToken: (token?: string) => void = () => undefined;
+
 function Harness({ initialToken, isLoggedIn }: { initialToken?: string; isLoggedIn: boolean }) {
   const [token, setToken] = useState(initialToken);
+  replaceToken = setToken;
   return (
     <mockAuthContext.Provider value={{ token, setToken, isLoggedIn }}>
       <HardwareKeyAddScreen />
@@ -172,6 +176,8 @@ beforeEach(() => {
     expiry: '2026-12-12T12:00:00.000Z',
   });
   mockApi.enroll.mockResolvedValue({ id: 3, fingerprint: 'SHA256:new', status: 'Active', path: 'Piv' });
+  // the API's approval switch off: the status after a helper registration names no approval
+  mockApi.getStatus.mockResolvedValue({ required: true, approvalRequired: false, nextStep: 'Login', paths: ['Piv'] });
   mockApi.createWebAuthnRegistrationOptions.mockResolvedValue({ challenge: 'wr1', rp: { id: 'app.dfx.swiss' } });
   mockApi.registerWebAuthn.mockResolvedValue({
     key: { id: 4, status: 'Active', path: 'WebAuthn' },
@@ -781,6 +787,138 @@ describe('HardwareKeyAddScreen', () => {
       expect(await heading('Your YubiKey is added')).toBeInTheDocument();
       expect(mockApi.enroll).toHaveBeenCalledTimes(1);
       expect(mockHelper.signWithHelper).toHaveBeenCalledWith('enroll me', ENROLLMENT_NAMESPACE);
+    });
+  });
+
+  // The API's approval switch: the app has none of its own and follows the status (approvalRequired) and the WebAuthn
+  // registration answered with the stored key and without a token.
+  describe('approval of the new YubiKey by an admin', () => {
+    const WAITS =
+      'The new YubiKey is a key of your account now. It waits for approval by an admin and counts only after a DFX administrator approved it.';
+
+    it('with the helper: says that the new YubiKey waits for the approval while the API requires it', async () => {
+      mockApi.getStatus.mockResolvedValue({
+        required: true,
+        approvalRequired: true,
+        nextStep: 'Login',
+        paths: ['Piv'],
+      });
+      renderPage();
+
+      await click('Add this YubiKey');
+      expect(await heading('Your YubiKey is added')).toBeInTheDocument();
+      expect(screen.getByText(WAITS)).toBeVisible();
+      expect(
+        screen.queryByText(
+          'The new YubiKey is a key of your account now and counts at once. Sign in with it on the staff sign-in.',
+        ),
+      ).not.toBeInTheDocument();
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(1);
+
+      await click('Continue');
+      expect(mockNavigate).toHaveBeenCalledWith('/hardware-key');
+    });
+
+    it('with the helper: a status without an answer says neither that the key counts at once nor that it waits', async () => {
+      mockApi.getStatus.mockRejectedValue(apiError(500));
+      renderPage();
+
+      await click('Add this YubiKey');
+      expect(await heading('Your YubiKey is added')).toBeInTheDocument();
+      expect(
+        screen.getByText('The new YubiKey is a key of your account now. Sign in with it on the staff sign-in.'),
+      ).toBeVisible();
+      expect(
+        screen.queryByText(
+          'The new YubiKey is a key of your account now and counts at once. Sign in with it on the staff sign-in.',
+        ),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText(WAITS)).not.toBeInTheDocument();
+
+      await click('Continue');
+      expect(mockNavigate).toHaveBeenCalledWith('/hardware-key');
+    });
+
+    it('ignores the status answer of a registration that a newer attempt replaced', async () => {
+      const answer = deferred<unknown>();
+      mockApi.getStatus.mockReturnValueOnce(answer.promise);
+      const token = pendingToken();
+      const { rerender } = renderPage(token);
+      await click('Add this YubiKey');
+      await waitFor(() => expect(mockApi.getStatus).toHaveBeenCalledTimes(1));
+      expect(await heading('Adding your YubiKey')).toBeInTheDocument();
+
+      // the wallet starts over while the status read is out (new app params: wallet.context sets isInitialized to
+      // false and back to true), so the page asks the helper again: a newer attempt
+      mockIsInitialized = false;
+      rerender(<Harness initialToken={token} isLoggedIn />);
+      mockIsInitialized = true;
+      rerender(<Harness initialToken={token} isLoggedIn />);
+      expect(await heading('Add a further YubiKey')).toBeInTheDocument();
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(2);
+
+      // the replaced status read answers late: it moves nothing
+      await act(async () =>
+        answer.resolve({ required: true, approvalRequired: false, nextStep: 'Login', paths: ['Piv'] }),
+      );
+      expect(screen.getByRole('heading', { name: 'Add a further YubiKey' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Your YubiKey is added' })).not.toBeInTheDocument();
+      expect(buttons()).toEqual(['Add this YubiKey', 'To the staff sign-in']);
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'the sign-in runs out',
+        () => jwt({ role: 'Account', hardwareKeyUser: 7, exp: inSeconds(-60) }),
+        'Please sign in again',
+      ],
+      ['the staff role goes', () => jwt({ role: 'User', exp: inSeconds(600) }), 'This page is for staff accounts'],
+    ])('ignores the status answer of a registration when %s while it is out', async (_, nextToken, expectedHeading) => {
+      const answer = deferred<unknown>();
+      mockApi.getStatus.mockReturnValueOnce(answer.promise);
+      renderPage();
+      await click('Add this YubiKey');
+      await waitFor(() => expect(mockApi.getStatus).toHaveBeenCalledTimes(1));
+      expect(await heading('Adding your YubiKey')).toBeInTheDocument();
+
+      // the session changes while the status read is out
+      act(() => replaceToken(nextToken()));
+      expect(await heading(expectedHeading)).toBeInTheDocument();
+
+      // the status read of the ended attempt answers late: it moves nothing
+      await act(async () =>
+        answer.resolve({ required: true, approvalRequired: false, nextStep: 'Login', paths: ['Piv'] }),
+      );
+      expect(screen.getByRole('heading', { name: expectedHeading })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Your YubiKey is added' })).not.toBeInTheDocument();
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('without the helper: a registration answered without a token is added and waits, without a sign-in', async () => {
+      withoutHelper();
+      mockApi.registerWebAuthn.mockResolvedValueOnce({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+      renderPage();
+
+      await click('Add this YubiKey');
+      expect(await heading('Your YubiKey is added')).toBeInTheDocument();
+      expect(screen.getByText(WAITS)).toBeVisible();
+      expect(mockSetToken).not.toHaveBeenCalled();
+    });
+
+    it('without the helper: keeps the hint of an outdated helper off the result', async () => {
+      mockHelper.getHelperStatus.mockResolvedValue(OUTDATED_HELPER);
+      mockApi.registerWebAuthn.mockResolvedValueOnce({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+      renderPage();
+
+      await click('Add this YubiKey');
+      expect(await screen.findByTestId('hardware-key-helper-outdated')).toBeInTheDocument();
+      await click('Add this YubiKey');
+      expect(await heading('Your YubiKey is added')).toBeInTheDocument();
+      expect(screen.getByText(WAITS)).toBeVisible();
+      expect(screen.queryByTestId('hardware-key-helper-outdated')).not.toBeInTheDocument();
     });
   });
 });

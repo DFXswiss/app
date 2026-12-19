@@ -1,6 +1,8 @@
 // The admin page of the staff YubiKeys: lists, approve / reject / revoke with a confirmation that names person and
 // key, failed loads and saves, and late answers of an older load.
 
+import type { JSX } from 'react';
+
 let mockIsLoggedIn = true;
 const mockAdminGuard = jest.fn();
 const mockLayoutOptions = jest.fn();
@@ -335,5 +337,145 @@ describe('AdminHardwareKeysScreen', () => {
     });
     expect(screen.getByText('SHA256:pending')).toBeInTheDocument();
     expect(screen.queryByText('The hardware keys could not be loaded.')).not.toBeInTheDocument();
+  });
+
+  // The approval of the active keys (stored whatever the position of the API's approval switch)
+  describe('approval of active keys', () => {
+    const approvedKey: StaffHardwareKey = {
+      ...unusedKey,
+      approved: true,
+      approvedAt: '2026-12-10T09:00:00.000Z',
+      approvedBy: 900,
+    };
+    const approvedWithoutDetails: StaffHardwareKey = {
+      ...unusedKey,
+      id: 5,
+      fingerprint: 'SHA256:bare',
+      approved: true,
+    };
+    const waitingWebAuthn: StaffHardwareKey = { ...activeKey, approved: false };
+    const waitingPiv: StaffHardwareKey = { ...unusedKey, id: 6, fingerprint: 'SHA256:waitingpiv', approved: false };
+
+    const rowOf = (region: HTMLElement, fingerprint: string) =>
+      within(within(region).getByText(fingerprint).closest('tr') as HTMLElement);
+
+    it('shows who approved a key and when, which key waits, and nothing for an API without the approval', async () => {
+      answerLists(
+        [],
+        [approvedKey, approvedWithoutDetails, waitingWebAuthn, { ...activeKey, id: 7, fingerprint: 'SHA256:old' }],
+      );
+      render(<AdminHardwareKeysScreen />);
+      const active = await section('Active keys');
+
+      expect(within(active).getByRole('columnheader', { name: 'Approval' })).toBeInTheDocument();
+      const approved = rowOf(active, 'SHA256:unused');
+      expect(approved.getByText('Approved')).toBeInTheDocument();
+      expect(approved.getByText('by #900')).toBeInTheDocument();
+      expect(approved.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+
+      const bare = rowOf(active, 'SHA256:bare');
+      expect(bare.getByText('Approved')).toBeInTheDocument();
+      expect(bare.getAllByText('-').length).toBeGreaterThanOrEqual(2);
+
+      const waiting = rowOf(active, 'SHA256:active');
+      expect(waiting.getByText('Not approved yet')).toBeInTheDocument();
+      // the cell does not use the words of the list of Pending keys
+      expect(waiting.queryByText('Waiting for approval')).not.toBeInTheDocument();
+      expect(waiting.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+      expect(waiting.getByRole('button', { name: 'Revoke' })).toBeInTheDocument();
+
+      // an API that sends no approval: no state and no action
+      const old = rowOf(active, 'SHA256:old');
+      expect(old.queryByText('Not approved yet')).not.toBeInTheDocument();
+      expect(old.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+      // the pending list has no approval column
+      expect(
+        within(await section('Waiting for approval')).queryByRole('columnheader', { name: 'Approval' }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('spans the empty active list over the approval column as well', async () => {
+      answerLists([], []);
+      render(<AdminHardwareKeysScreen />);
+      const cell = await screen.findByText('No YubiKey is active.');
+      expect(cell).toHaveAttribute('colspan', '9');
+      expect(screen.getByText('No YubiKey is waiting for approval.')).toHaveAttribute('colspan', '7');
+    });
+
+    it('approves an active WebAuthn key after a confirmation of the registration in person or by phone', async () => {
+      answerLists([], [waitingWebAuthn]);
+      render(<AdminHardwareKeysScreen />);
+      fireEvent.click(rowOf(await section('Active keys'), 'SHA256:active').getByRole('button', { name: 'Approve' }));
+
+      const dialog = screen.getByRole('dialog', { name: 'Approve this YubiKey?' });
+      expect(dialog).toHaveAttribute('data-destructive', 'false');
+      expect(
+        within(dialog).getByText(
+          /^Only approve when #103 has confirmed to you in person or by phone that they registered this YubiKey in their browser on .+\. From then on, this YubiKey opens the staff area for #103\.$/,
+        ),
+      ).toBeInTheDocument();
+
+      answerLists([], [{ ...waitingWebAuthn, approved: true, approvedBy: 900 }]);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm: Approve' }));
+      await waitFor(() => expect(mockAdmin.approveKey).toHaveBeenCalledWith(3));
+      expect(await screen.findByText('by #900')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('approves an active PIV key after the code check with ssh-keygen', async () => {
+      answerLists([], [waitingPiv]);
+      render(<AdminHardwareKeysScreen />);
+      fireEvent.click(
+        rowOf(await section('Active keys'), 'SHA256:waitingpiv').getByRole('button', { name: 'Approve' }),
+      );
+
+      const dialog = screen.getByRole('dialog', { name: 'Approve this YubiKey?' });
+      expect(within(dialog).getByText(/ssh-keygen -lf shows it .*: SHA256:waitingpiv\./)).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm: Approve' }));
+      await waitFor(() => expect(mockAdmin.approveKey).toHaveBeenCalledWith(6));
+    });
+
+    it.each([
+      [
+        'HardwareKeySelfApproval',
+        403,
+        'You cannot approve a YubiKey of your own account. Another administrator has to approve it.',
+      ],
+      [
+        'HardwareKeyProofRequired',
+        403,
+        'Your sign-in no longer counts for this change: your YubiKey no longer opens the staff area. Sign out, sign in again with a YubiKey that counts and try again.',
+      ],
+      [
+        'HardwareKeyStatusConflict',
+        409,
+        'The YubiKey is no longer in a state for this change, for example another administrator approved or revoked it meanwhile. The lists show the current state.',
+      ],
+      ['SomethingElse', 400, 'The change could not be saved. The lists show the current state; please try again.'],
+    ])('names the refusal %s plainly and reloads the lists', async (code, statusCode, text) => {
+      answerLists([], [waitingWebAuthn]);
+      mockAdmin.approveKey.mockRejectedValue({ statusCode, code, message: 'api' });
+      render(<AdminHardwareKeysScreen />);
+      fireEvent.click(rowOf(await section('Active keys'), 'SHA256:active').getByRole('button', { name: 'Approve' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm: Approve' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(text);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(mockAdmin.getKeys).toHaveBeenCalledTimes(4);
+    });
+
+    it('clears the refusal with the next change that goes through', async () => {
+      answerLists([], [waitingWebAuthn]);
+      mockAdmin.approveKey.mockRejectedValueOnce({ statusCode: 403, code: 'HardwareKeySelfApproval' });
+      render(<AdminHardwareKeysScreen />);
+      fireEvent.click(rowOf(await section('Active keys'), 'SHA256:active').getByRole('button', { name: 'Approve' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm: Approve' }));
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      fireEvent.click(rowOf(await section('Active keys'), 'SHA256:active').getByRole('button', { name: 'Revoke' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm: Revoke' }));
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    });
   });
 });

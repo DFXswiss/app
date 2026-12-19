@@ -3786,7 +3786,7 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
   `e2e-stack/public-log-services.txt` only (public code, no private data); a
   service that is not listed is not published. The logs of the private API
   processes
-  (`api`, `api-webauthn`, `api-switch-off`, `api-dev-login`)
+  (`api`, `api-webauthn`, `api-switch-off`, `api-approval`, `api-dev-login`)
   and of its database (`db`) and the build output of the API image are never
   published, neither in an artifact nor in a job log.
 

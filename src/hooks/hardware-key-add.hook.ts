@@ -58,6 +58,12 @@ interface AddState {
   // challenge): the page took the WebAuthn path, and its screens ask to set the helper up again. "Try again" asks the
   // helper again
   helperOutdated?: boolean;
+  // 'added' while the API's approval switch is on: the new YubiKey counts only after an admin approved it (the app has
+  // no switch of its own; the WebAuthn registration answers the stored key without a token, the status approvalRequired)
+  approvalPending?: boolean;
+  // 'added' through the helper while the status read after the registration got no answer: the page cannot tell whether
+  // the new YubiKey counts at once or waits for an admin, so it says neither
+  approvalUnknown?: boolean;
 }
 
 export interface HardwareKeyAdd extends AddState {
@@ -199,6 +205,8 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
   useEffect(() => {
     if (!isInitialized) return;
     if (!isLoggedIn || !hasToken) return void navigateRef.current('/login', { setRedirect: true });
+    // a session that ran out or lost its staff role ends the running attempt, so its late answer moves nothing
+    if (expired || !staff) attempt.current++;
     if (expired) return setState({ step: 'session-expired' });
     if (!staff) return setState({ step: 'error', errorKind: 'not-staff' });
     probe(false);
@@ -242,7 +250,16 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
           attestationIntermediate: attestation.attestationIntermediate,
         }),
       );
-      setState({ step: 'added', mode: 'helper' });
+      // the key is stored: whether it waits for an approval says the API's switch in the status. Without an answer the
+      // page says neither that it counts at once nor that it waits; the staff sign-in shows the wait itself
+      const approval = await guard(apiRef.current.getStatus()).then(
+        (status) => ({ approvalPending: status.approvalRequired === true }),
+        (e) => {
+          if (e === STALE) throw e;
+          return { approvalUnknown: true };
+        },
+      );
+      setState({ step: 'added', mode: 'helper', ...approval });
     } catch (e) {
       // an outdated helper cannot register its YubiKey: the browser adds it with one touch, after a new click (the
       // touch needs the gesture of the person); every other refusal keeps its own screen
@@ -254,12 +271,13 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
     }
   }, [fail, startAttempt]);
 
-  // the WebAuthn registration signs the session in at once: its answer carries the proven role token. An outdated helper
-  // stays named on the screens of this touch
+  // the WebAuthn registration signs the session in at once: its answer carries the proven role token. While the API's
+  // approval switch is on, the answer carries no token: the YubiKey waits for an admin and the session stays. An outdated
+  // helper stays named on the screens of this touch
   const addWithWebAuthn = useCallback(async () => {
     const guard = startAttempt();
-    const webAuthnStep = (step: HardwareKeyAddStep) =>
-      setState((prev) => ({ step, mode: 'webauthn', helperOutdated: prev.helperOutdated }));
+    const webAuthnStep = (step: HardwareKeyAddStep, approvalPending?: boolean) =>
+      setState((prev) => ({ step, mode: 'webauthn', helperOutdated: prev.helperOutdated, approvalPending }));
     webAuthnStep('touch');
     try {
       const options = await guard(apiRef.current.createWebAuthnRegistrationOptions());
@@ -268,6 +286,8 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
       const { accessToken } = await guard(
         apiRef.current.registerWebAuthn({ challenge: options.challenge, ...credential }),
       );
+      // no token: the API's approval switch is on, the YubiKey is stored and waits for an admin; the session stays
+      if (!accessToken) return webAuthnStep('added', true);
       setAuthTokenRef.current(accessToken);
       webAuthnStep('added');
     } catch (e) {
