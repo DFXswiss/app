@@ -8,7 +8,9 @@
     "passkey-pull-refresh.spec.ts",
     "wallet-entry.spec.ts",
     "passkey-imports.spec.ts",
-    "passkey-email.spec.ts"
+    "passkey-email.spec.ts",
+    "passkey-new-entry.spec.ts",
+    "passkey-waystone.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -19,14 +21,93 @@
     "/wallet/send/address": "send-camera",
     "/wallet/sell": "trade-sell-dfx-error",
     "/wallet/ultra": "ultra-intro",
+    "/wallet/new": "new-entry-welcome",
     "/wallet/tx/:txid": "tx-received"
   },
   "states": [
     {
+      "id": "new-entry-welcome",
+      "source": "src/components/home/wallet/passkey-welcome.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-welcome",
+      "description": "/wallet/new: the welcome step of a new wallet at once, with Log in with existing wallet"
+    },
+    {
+      "id": "new-entry-welcome-phone",
+      "source": "src/components/home/wallet/passkey-welcome.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-welcome-phone",
+      "description": "/wallet/new: the welcome step of a new wallet at once, with Log in with existing wallet (phone)"
+    },
+    {
+      "id": "new-entry-open",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-open",
+      "description": "/wallet/new while a wallet is open on this device: Open my wallet or Create a new wallet"
+    },
+    {
+      "id": "new-entry-open-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-open-phone",
+      "description": "/wallet/new while a wallet is open on this device: Open my wallet or Create a new wallet (phone)"
+    },
+    {
+      "id": "new-entry-confirm",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-confirm",
+      "description": "/wallet/new: the confirmation that signs the wallet of this device out before a new wallet"
+    },
+    {
+      "id": "new-entry-confirm-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-confirm-phone",
+      "description": "/wallet/new: the confirmation that signs the wallet of this device out before a new wallet (phone)"
+    },
+    {
+      "id": "new-entry-kept",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-kept",
+      "description": "/wallet/new with a kept wallet of this device (offline view or a reload's password step): There is already a wallet on this device"
+    },
+    {
+      "id": "new-entry-kept-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-kept-phone",
+      "description": "/wallet/new with a kept wallet of this device (offline view or a reload's password step): There is already a wallet on this device (phone)"
+    },
+    {
+      "id": "new-entry-payment-running",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-payment-running",
+      "description": "/wallet/new: the confirmation refuses to sign out while a payment of the wallet is still being sent"
+    },
+    {
+      "id": "new-entry-payment-running-phone",
+      "source": "src/components/home/wallet/passkey-new-entry.tsx",
+      "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-payment-running-phone",
+      "description": "/wallet/new: the confirmation refuses to sign out while a payment of the wallet is still being sent (phone)"
+    },
+    {
       "id": "entry-tile",
-      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-tiles",
       "description": "The passkey tile on /login"
+    },
+    {
+      "id": "entry-tile-phone",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-tiles-phone",
+      "description": "The passkey tile on /login (phone)"
+    },
+    {
+      "id": "entry-tile-fr",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-tiles-fr",
+      "description": "The passkey tile on /login in French"
+    },
+    {
+      "id": "entry-tile-fr-phone",
+      "source": "src/components/home/wallet/passkey-glyph.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-tiles-fr-phone",
+      "description": "The passkey tile on /login in French (phone)"
     },
     {
       "id": "entry-loading",
@@ -68,7 +149,7 @@
       "id": "login-available",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-available",
-      "description": "Login form ready, with Back to DFX at the top left"
+      "description": "Login form ready: Log in and Create a new wallet, with Back to DFX at the top left"
     },
     {
       "id": "login-blocked",
@@ -356,13 +437,13 @@
       "id": "login-revoked",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-revoked",
-      "description": "Login form after the passkey was blocked"
+      "description": "Login form after the passkey was blocked, with Create a new wallet"
     },
     {
       "id": "login-another",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-another",
-      "description": "Login form after Use another passkey"
+      "description": "Login form after Use another passkey, with Create a new wallet"
     },
     {
       "id": "login-locked-idle",
@@ -741,6 +822,24 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "unreachable": "The receive page derives the address from the unlocked key ring; it fails only for a locked ring, and a locked ring never opens the wallet pages.",
       "description": "Receive page with a derivation error"
+    },
+    {
+      "id": "receive-lightning-address",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet package pins a Lightning address domain only for production and Develop (LIGHTNING_ADDRESS_DOMAINS), and wallet-api keeps its feature lightningAddress off in both until the address server is live there; Staging and local runs have no domain, so the address is always off and the choice never shows.",
+      "description": "Spark family: choice between the Spark address and the registered Lightning address"
+    },
+    {
+      "id": "receive-lightning-address-pending",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet package pins a Lightning address domain only for production and Develop (LIGHTNING_ADDRESS_DOMAINS), and wallet-api keeps its feature lightningAddress off in both until the address server is live there; Staging and local runs have no domain, so the address is always off and the note never shows.",
+      "description": "Spark family: the Lightning address is being set up"
+    },
+    {
+      "id": "receive-lightning-address-failed",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet package pins a Lightning address domain only for production and Develop (LIGHTNING_ADDRESS_DOMAINS), and wallet-api keeps its feature lightningAddress off in both until the address server is live there; Staging and local runs have no domain, so the address is always off and the note never shows.",
+      "description": "Spark family: the Lightning address is not available right now"
     },
     {
       "id": "send-unavailable",
@@ -2930,7 +3029,7 @@
       "id": "email-start",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-start",
-      "description": "The /wallet start screen with Use e-mail and password while wallet-api offers it"
+      "description": "The /wallet start screen with Create a new wallet and Use e-mail and password while wallet-api offers it"
     },
     {
       "id": "email-welcome",
@@ -2943,6 +3042,204 @@
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-password-change-address",
       "description": "The password change of a reopened e-mail account, which asks for its address"
+    },
+    {
+      "id": "waystone-section-loading",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-loading",
+      "description": "/wallet with Waystone on: the neutral heading Waystone while the account is read, no network name"
+    },
+    {
+      "id": "waystone-section-shared",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-shared",
+      "description": "/wallet in the shared mode: Official public test network of waystone.info, the balance from the coins, the confirmed welcome grant, Receive, Send, coins, received transfers and payments with explorer links"
+    },
+    {
+      "id": "waystone-section-grant-pending",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-grant-pending",
+      "description": "/wallet in the shared mode with the welcome grant being prepared: its state only, a balance of 0 sats"
+    },
+    {
+      "id": "waystone-section-grant-failed",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-grant-failed",
+      "description": "/wallet in the shared mode with a welcome grant that could not be sent: its state and wallet-api's reason, a balance of 0 sats"
+    },
+    {
+      "id": "waystone-section-node-unavailable",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-node-unavailable",
+      "description": "/wallet in the shared mode while the Waystone network cannot be reached: the note and Try again, Send closed"
+    },
+    {
+      "id": "waystone-section-error",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-error",
+      "description": "/wallet after a refused read of the account: the sentence of its code and Try again"
+    },
+    {
+      "id": "waystone-section-stopped",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-stopped",
+      "description": "/wallet where wallet-api keeps another stable address (409): Waystone stopped with its reason, no Try again"
+    },
+    {
+      "id": "waystone-desk-receive",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-receive",
+      "description": "Receive on Waystone: QR code, address and Copy (desktop)"
+    },
+    {
+      "id": "waystone-desk-send-recipient",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-recipient",
+      "description": "Send on Waystone: the recipient entered by hand (desktop)"
+    },
+    {
+      "id": "waystone-desk-send-amount",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-amount",
+      "description": "Send on Waystone: the amount with the confirmed balance (desktop)"
+    },
+    {
+      "id": "waystone-desk-send-review",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-review",
+      "description": "Send on Waystone: the review of the checked payment with amount, network fee, total, change and txid, Confirm and send (Cancel below the visible part) (desktop)"
+    },
+    {
+      "id": "waystone-desk-send-confirming",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-confirming",
+      "description": "Send on Waystone: waiting for the wallet's confirmation (desktop)"
+    },
+    {
+      "id": "waystone-desk-send-done",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-done",
+      "description": "Send on Waystone: the payment is pending, with its txid (desktop)"
+    },
+    {
+      "id": "waystone-desk-send-error",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-error",
+      "description": "Send on Waystone: wallet-api refuses the prepared payment for too little balance (WaystoneInsufficientFunds), its sentence at the amount, nothing sent (desktop)"
+    },
+    {
+      "id": "waystone-desk-choice",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-choice",
+      "description": "/wallet/receive in the shared mode: Waystone next to the Bitcoin of the wallet, Bitcoin current (desktop)"
+    },
+    {
+      "id": "waystone-desk-choice-receive",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-choice-receive",
+      "description": "/wallet/receive with Waystone chosen: its Receive sheet open on the page itself (desktop)"
+    },
+    {
+      "id": "waystone-desk-page-sheet-loading",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-page-sheet-loading",
+      "description": "The Waystone sheet of /wallet/send while its wallet loads: Loading Waystone … (desktop)"
+    },
+    {
+      "id": "waystone-desk-page-sheet-error",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-page-sheet-error",
+      "description": "The Waystone sheet of /wallet/send after a refused read: the sentence of its code and Try again (desktop)"
+    },
+    {
+      "id": "waystone-desk-page-sheet-stopped",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-page-sheet-stopped",
+      "description": "The Waystone sheet of /wallet/send after Waystone stopped while it was open: the reason (desktop)"
+    },
+    {
+      "id": "waystone-desk-page-sheet-not-offered",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-page-sheet-not-offered",
+      "description": "The Waystone sheet of /wallet/send where Waystone is no longer offered (another mode): Waystone is not available in this environment. (desktop)"
+    },
+    {
+      "id": "waystone-phone-receive",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-receive",
+      "description": "Receive on Waystone: QR code, address and Copy (phone)"
+    },
+    {
+      "id": "waystone-phone-send-recipient",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-send-recipient",
+      "description": "Send on Waystone: the recipient entered by hand (phone)"
+    },
+    {
+      "id": "waystone-phone-send-amount",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-send-amount",
+      "description": "Send on Waystone: the amount with the confirmed balance (phone)"
+    },
+    {
+      "id": "waystone-phone-send-review",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-send-review",
+      "description": "Send on Waystone: the review of the checked payment with amount, network fee, total, change and txid, Confirm and send and Cancel (phone)"
+    },
+    {
+      "id": "waystone-phone-send-confirming",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-send-confirming",
+      "description": "Send on Waystone: waiting for the wallet's confirmation (phone)"
+    },
+    {
+      "id": "waystone-phone-send-done",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-send-done",
+      "description": "Send on Waystone: the payment is pending, with its txid (phone)"
+    },
+    {
+      "id": "waystone-phone-send-error",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-send-error",
+      "description": "Send on Waystone: wallet-api refuses the prepared payment for too little balance (WaystoneInsufficientFunds), its sentence at the amount, nothing sent (phone)"
+    },
+    {
+      "id": "waystone-phone-choice",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-choice",
+      "description": "/wallet/receive in the shared mode: Waystone next to the Bitcoin of the wallet, Bitcoin current (phone)"
+    },
+    {
+      "id": "waystone-phone-choice-receive",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-choice-receive",
+      "description": "/wallet/receive with Waystone chosen: its Receive sheet open on the page itself (phone)"
+    },
+    {
+      "id": "waystone-phone-page-sheet-loading",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-page-sheet-loading",
+      "description": "The Waystone sheet of /wallet/send while its wallet loads: Loading Waystone … (phone)"
+    },
+    {
+      "id": "waystone-phone-page-sheet-error",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-page-sheet-error",
+      "description": "The Waystone sheet of /wallet/send after a refused read: the sentence of its code and Try again (phone)"
+    },
+    {
+      "id": "waystone-phone-page-sheet-stopped",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-page-sheet-stopped",
+      "description": "The Waystone sheet of /wallet/send after Waystone stopped while it was open: the reason (phone)"
+    },
+    {
+      "id": "waystone-phone-page-sheet-not-offered",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-page-sheet-not-offered",
+      "description": "The Waystone sheet of /wallet/send where Waystone is no longer offered (another mode): Waystone is not available in this environment. (phone)"
     }
   ]
 }

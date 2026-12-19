@@ -52,6 +52,7 @@ services:
       # specs/passkey-imports-password.spec.ts, specs/passkey-custom-fee.spec.ts,
       # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
       # specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-tx-links.spec.ts,
+      # specs/passkey-spark-identity-proof.spec.ts (also the STG build),
       # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
       # specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts,
       # specs/passkey-business-history.spec.ts, specs/passkey-business-history-cases.spec.ts,
@@ -86,7 +87,8 @@ services:
       # passkey-wallets-recognition.spec.ts, passkey-password-once.spec.ts, passkey-password-manager.spec.ts,
       # passkey-imports-password.spec.ts, passkey-custom-fee.spec.ts, passkey-custom-fee-entry.spec.ts,
       # passkey-fiat-values.spec.ts, passkey-fiat-values-bound.spec.ts, passkey-cancel.spec.ts,
-      # passkey-tx-links.spec.ts, passkey-password-wallet.spec.ts, passkey-password-functions.spec.ts,
+      # passkey-tx-links.spec.ts, passkey-spark-identity-proof.spec.ts, passkey-password-wallet.spec.ts,
+      # passkey-password-functions.spec.ts,
       # passkey-reload-pages.spec.ts, passkey-load-reload-pages.spec.ts, passkey-business-history.spec.ts,
       # passkey-business-history-cases.spec.ts, passkey-btc-amount.spec.ts, passkey-fiat-values-cases.spec.ts,
       # passkey-custom-fee-cases.spec.ts, passkey-cancel-cases.spec.ts, passkey-open.spec.ts,
@@ -98,7 +100,8 @@ services:
       E2E_WALLET_LINK_DEV_CONTROL_URL: ${E2E_WALLET_LINK_DEV_CONTROL_URL:-http://wallet-link-dev:3999}
       E2E_WALLET_SYNC_DEV_URL: ${E2E_WALLET_SYNC_DEV_URL:-http://wallet-sync-dev:3001}
       E2E_WALLET_PG_DEV_URL: ${E2E_WALLET_PG_DEV_URL:-postgres://wallet:wallet@wallet-db-dev:5432/wallet}
-      # wallet-api in STG, whose feature switches passkey-transaction-confirmation.spec.ts reads (GET /v1/wallet/config).
+      # wallet-api in STG, whose feature switches passkey-transaction-confirmation.spec.ts and whose families
+      # passkey-spark-identity-proof.spec.ts read (GET /v1/wallet/config).
       E2E_WALLET_API_STG_URL: ${E2E_WALLET_API_STG_URL:-http://wallet-api-stg:3000}
       E2E_BITCOIND_RPC_URL: ${E2E_BITCOIND_RPC_URL:-http://bitcoind:18443}
       # Matches -rpcauth of the bitcoind service in compose.yml. Regtest play money, not a real credential.

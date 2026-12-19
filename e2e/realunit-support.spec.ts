@@ -1,4 +1,5 @@
 import { test, expect, Page, Route } from './visual/fixtures';
+import { realunitStaffCapabilities } from './visual/realunit-staff';
 
 /**
  * E2E Visual Regression Tests: RealUnit staff Support dashboards
@@ -283,6 +284,7 @@ async function installSupportRoutes(page: Page): Promise<void> {
         addresses: [],
         kyc: { level: 50, status: 'Completed' },
         language: { id: 1, name: 'English', symbol: 'EN' },
+        capabilities: realunitStaffCapabilities('Admin'),
       });
     }
     await route.continue();

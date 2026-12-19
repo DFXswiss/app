@@ -8,7 +8,9 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts), which checks
  * that each of them opens the unlock form. This file covers what happens after the unlock.
  *
- * Covered: registration and login with the passkey, no way into the main app before and after the unlock, a payment
+ * Covered: registration and login with the passkey (the login card of the switch walletLoginCreate creates the wallet
+ * without a passkey prompt before Create wallet, the same way for a PRF and a password account, with the single Log in
+ * after Sign out of the tab), no way into the main app before and after the unlock, a payment
  * shown live through wallet-api's event stream without a page reload while the app switch walletLiveUpdates and
  * wallet-api's feature liveUpdates are on (no stream while one is off), Receive (unconfirmed and confirmed in the
  * history and on the transaction page; while wallet-api's feature `portfolioHistory` is on the total and the chart of
@@ -708,10 +710,16 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
-    // "Back to DFX" leaves the wallet for the start page of the main app (address / and its Buy tile).
+    // "Back to DFX" leaves the wallet for the root of the main app, which follows rootLoginRedirect: the login card at
+    // /login, or with the switch off the start page (address / and its Buy tile).
     await page.getByRole('button', { name: 'Back to DFX', exact: true }).click();
-    await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/');
-    await expect(page.locator('img[src*="/images/app/kaufen_"]')).toHaveCount(1, { timeout: 30_000 });
+    if (testSwitch('rootLoginRedirect')) {
+      await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/login');
+      await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 30_000 });
+    } else {
+      await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/');
+      await expect(page.locator('img[src*="/images/app/kaufen_"]')).toHaveCount(1, { timeout: 30_000 });
+    }
     await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
 
     await openWallet(page);
@@ -2187,6 +2195,69 @@ test.describe('Passkey wallet with wallet-api', () => {
     // The card offers the new wallet in the M-14 wording.
     await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
   });
+
+  // #2225, switch walletLoginCreate: the login card offers a new wallet before any passkey prompt opens; Back of the
+  // welcome step returns to the card, and the passkey is created only by Create wallet. The card is the same for a PRF
+  // and a password account: after Sign out this tab shows the single Log in, after a reload both again, and Log in
+  // asks for the passkey in one step.
+  const PASSWORD_LOGIN_CARD = 'correct horse battery login card';
+  for (const kind of ['PRF', 'password'] as const) {
+    test(`the login card offers a new wallet the same way for a ${kind} account`, async ({ page }) => {
+      test.setTimeout(240_000);
+      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E login card password switched off', 'loc'))) return;
+      const device = await installPrfAuthenticator(page, { prf: kind === 'PRF' });
+      const requests = recordWalletRequests(page);
+      const ceremonies = () => requests.filter((request) => /\/v1\/wallet\/(register|authenticate)\//.test(request));
+      const create = page.getByRole('button', { name: 'Create a new wallet' });
+      await openWallet(page);
+      await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
+      if (!switchOn('walletLoginCreate')) {
+        await expect(create).toHaveCount(0);
+        return;
+      }
+
+      await create.click();
+      await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+      // the Back of the welcome step: the icon button of the flow frame, named by its label only
+      await page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true }).click();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible();
+      await create.click();
+      await page.getByLabel('Wallet name').fill(`E2E login card ${kind}`);
+      expect(ceremonies()).toEqual([]);
+      expect(await device.passkeys()).toHaveLength(0);
+      await page.getByRole('button', { name: 'Create wallet' }).click();
+      if (kind === 'password') {
+        await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
+        await page.getByLabel('Password', { exact: true }).fill(PASSWORD_LOGIN_CARD);
+        await page.getByLabel('Confirm password').fill(PASSWORD_LOGIN_CARD);
+        await page.getByRole('checkbox').uncheck();
+        await page.getByRole('button', { name: 'Set password' }).click();
+      }
+      await expectDesk(page);
+      expect(await device.passkeys()).toHaveLength(1);
+      expect(ceremonies().some((request) => request.includes('/v1/wallet/register/'))).toBe(true);
+
+      // Sign out of this tab: the card waits for this wallet's own factor and offers only Log in.
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await openSettingsGroup(page, 'Help');
+      await page.getByRole('button', { name: 'Sign out' }).click();
+      await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
+      await expect(create).toHaveCount(0);
+
+      // A reload keeps no sign-out: the card is the same as before for either account type.
+      await page.reload();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
+      await expect(create).toBeVisible();
+      const signIns = countPasskeySignIns(page);
+      await page.getByRole('button', { name: 'Log in', exact: true }).click();
+      if (kind === 'PRF') await expectDesk(page);
+      else await expect(page.getByLabel('Password', { exact: true })).toBeVisible({ timeout: 30_000 });
+      expect(signIns()).toBe(1);
+      expect(await device.passkeys()).toHaveLength(1);
+    });
+  }
 });
 
 // An invitation link (?invite=<wallet name>) on the passkey wallet: the app hands the invite to the DFX API, which

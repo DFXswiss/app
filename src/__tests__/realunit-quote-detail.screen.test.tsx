@@ -1,13 +1,12 @@
-// Component tests for RealunitQuoteDetailScreen: loading/error/not-found, display, and
-// role-gated confirm-payment / deactivate actions.
+// Component tests for RealunitQuoteDetailScreen: loading/error/not-found, display, and the confirm-payment action the
+// API grants (capability canConfirmRealUnitPayment of GET /v2/user) next to the deactivate action.
 
-let mockRole: string | undefined = 'Admin';
+let mockCanConfirmPayment = true;
 const mockNavigate = jest.fn();
 const mockFetchQuotes = jest.fn();
 const mockResetQuotes = jest.fn();
 const mockConfirmPayment = jest.fn();
 const mockDeactivateQuote = jest.fn();
-const mockUseRealunitQuotesGuard = jest.fn();
 
 let mockParams: { id?: string } = { id: '1' };
 let mockContext: {
@@ -20,16 +19,16 @@ let mockContext: {
   deactivateQuote: typeof mockDeactivateQuote;
 };
 
-jest.mock('@dfx.swiss/react', () => ({
-  UserRole: {
-    ADMIN: 'Admin',
-    REALUNIT: 'RealUnit',
-    COMPLIANCE: 'Compliance',
-    SUPPORT: 'Support',
-    MARKETING: 'Marketing',
-    USER: 'User',
-  },
-  useAuthContext: () => ({ session: mockRole ? { role: mockRole } : undefined }),
+jest.mock('src/hooks/realunit-access.hook', () => ({
+  useRealunitAccess: () => ({
+    state: 'ready',
+    capabilities: {
+      dashboard: { available: true },
+      quotes: { available: true },
+      canConfirmPayment: mockCanConfirmPayment,
+      canGrantManualPrize: false,
+    },
+  }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -71,10 +70,6 @@ jest.mock('src/components/overlay/confirmation-overlay', () => ({
       </button>
     </div>
   ),
-}));
-
-jest.mock('src/hooks/guard.hook', () => ({
-  useRealunitQuotesGuard: (...args: unknown[]) => mockUseRealunitQuotesGuard(...args),
 }));
 
 jest.mock('src/contexts/settings.context', () => ({
@@ -127,16 +122,11 @@ function setContext(overrides: Partial<typeof mockContext> = {}) {
 describe('RealunitQuoteDetailScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockRole = 'Admin';
+    mockCanConfirmPayment = true;
     mockParams = { id: '1' };
     mockConfirmPayment.mockResolvedValue(undefined);
     mockDeactivateQuote.mockResolvedValue(undefined);
     setContext();
-  });
-
-  it('calls the quotes guard on render', () => {
-    render(<RealunitQuoteDetailScreen />);
-    expect(mockUseRealunitQuotesGuard).toHaveBeenCalledWith();
   });
 
   it('shows the loading spinner when quotes are loading and empty', () => {
@@ -195,36 +185,30 @@ describe('RealunitQuoteDetailScreen', () => {
     expect(screen.getByText('-')).toBeInTheDocument();
   });
 
-  it('shows Confirm Payment for ADMIN when WaitingForPayment and not deactivated', () => {
-    mockRole = 'Admin';
+  it('shows Confirm Payment when the API grants it, the quote waits for payment and is not deactivated', () => {
     render(<RealunitQuoteDetailScreen />);
     expect(screen.getByRole('button', { name: 'Confirm Payment Received' })).toBeInTheDocument();
   });
 
-  // The payment confirmation follows REALUNIT_DASHBOARD_ROLES: RealUnit's own role is not among them.
-  it('shows Confirm Payment for COMPLIANCE and hides it for REALUNIT', () => {
-    mockRole = 'Compliance';
-    const { unmount } = render(<RealunitQuoteDetailScreen />);
-    expect(screen.getByRole('button', { name: 'Confirm Payment Received' })).toBeInTheDocument();
-    unmount();
-
-    mockRole = 'RealUnit';
-    render(<RealunitQuoteDetailScreen />);
-    expect(screen.queryByRole('button', { name: 'Confirm Payment Received' })).not.toBeInTheDocument();
-  });
-
-  it('hides Confirm Payment for SUPPORT even when WaitingForPayment and not deactivated', () => {
-    mockRole = 'Support';
+  // The RealUnit role, Support and every session the API does not grant canConfirmRealUnitPayment: the quote and its
+  // deactivation stay, the payment confirmation is not offered (the API refuses it on confirm-payment as well).
+  it('hides Confirm Payment without the capability and still offers Deactivate', () => {
+    mockCanConfirmPayment = false;
     render(<RealunitQuoteDetailScreen />);
     expect(screen.queryByRole('button', { name: 'Confirm Payment Received' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Deactivate Quote' })).toBeInTheDocument();
   });
 
-  it('hides Confirm Payment when session is missing, and still shows Deactivate for an active Buy', () => {
-    mockRole = undefined;
+  it('lets a session without the payment capability deactivate a quote', async () => {
+    mockCanConfirmPayment = false;
+    mockDeactivateQuote.mockResolvedValue(undefined);
     render(<RealunitQuoteDetailScreen />);
-    expect(screen.queryByRole('button', { name: 'Confirm Payment Received' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Deactivate Quote' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate Quote' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() => expect(mockDeactivateQuote).toHaveBeenCalledWith(1));
+    expect(mockConfirmPayment).not.toHaveBeenCalled();
   });
 
   it('hides Confirm Payment when deactivatedAt is set', () => {

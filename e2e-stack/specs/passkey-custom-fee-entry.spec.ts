@@ -53,6 +53,7 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiFeature,
   walletDb,
 } from './fixtures/wallet-api';
 
@@ -114,7 +115,8 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     const confirm = review.getByRole('button', { name: 'Confirm and send' });
     const notice = page.getByTestId('passkey-send-review-error');
     // The rate of the preselected choice (Fast with walletUltraFee, else Normal): the one payment prepared so far.
-    const preselected = preselectedFee(await reviewRates(review));
+    const feeRates = await reviewRates(review);
+    const preselected = preselectedFee(feeRates);
     // The switch walletCustomFee and wallet-api's feature customFeeRate: while either is off, customFeeOn proves that
     // the review takes no custom rate, and the case ends there.
     if (!(await customFeeOn(review, accountId))) return;
@@ -125,14 +127,22 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     const custom = review.getByRole('button', { name: /^Custom/ });
     const inline = review.getByTestId('passkey-custom-fee-error');
     // wallet-api's bounds as the open field names them ("0.1 to 15 sat/vB"): the lowest is the relay minimum of Bitcoin
-    // Core since 29.1, 0.1 sat/vB (#2015, #2097); the highest is read from the screen instead of assuming wallet-api's
-    // rule (customBounds).
+    // Core since 29.1, 0.1 sat/vB (#2015, #2097); the highest is read from the screen (customBounds).
     const { min, max, text: boundsText } = await customBounds(review);
     expect(min, 'the lowest custom rate is the relay minimum 0.1 sat/vB').toBe(0.1);
     expect(boundsText).toBe(`0.1 to ${max} sat/vB`);
-    // The texts below are made of the digits of a two-digit rate inside the bounds (15, or the highest rate when it is
-    // lower; the bounds reach at least 10), so read as their digits they would name a rate wallet-api prepares.
-    expect(max, 'the bounds hold a two-digit rate').toBeGreaterThanOrEqual(10);
+    // The highest is wallet-api's rule: with its feature nextBlockFee on 1000 whatever Fast is; otherwise five times Fast
+    // in steps of 0.1, at least 10 and at most 1000 (customFeeRateLimits of wallet-api). Fast is wallet-api's rate in
+    // steps of 0.1 (DFXswiss/wallet-api#168), read whole by reviewRates. The feature is read from wallet-api's
+    // GET /v1/wallet/config, not from the Ultra option: Ultra shows only while wallet-api has a next-block rate (a
+    // mempool histogram), and the wide bound holds without one.
+    const nextBlockFee = await walletApiFeature('nextBlockFee', ENV);
+    expect(max, 'the highest custom rate follows wallet-api').toBe(
+      nextBlockFee ? 1000 : Math.round(Math.min(1000, Math.max(10, 5 * feeRates.fast)) * 10) / 10,
+    );
+    expect(max, 'the digits of １５ and 1 5 lie inside the bounds').toBeGreaterThanOrEqual(15);
+    // The texts below are made of the digits of a two-digit rate inside the bounds (15), so read as their digits they
+    // would name a rate wallet-api prepares.
     const inside = String(Math.floor(Math.min(max, 15)));
     const [first, second] = inside;
     const fullWidth = [...inside].map((digit) => String.fromCharCode(0xff10 + Number(digit))).join('');
@@ -172,7 +182,8 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       expect(prepares, `no prepare for ${text}`).toBe(before);
     }
     // Only the payment at the preselected rate that opened the review was prepared, nothing at a rate made of the
-    // digits.
+    // digits. wallet-api stores the rate as double precision (20.1 as "20.1"); compared as numbers, the exact rate of
+    // the preselected choice, whatever form the option writes it in.
     expect((await preparedRates()).map(Number)).toEqual([preselected.rate]);
 
     // A rate below 1 sat/vB and above the relay minimum: 0.5 is prepared at 0.5 and is confirmable.
