@@ -719,6 +719,19 @@ services:
       # opens the sealed credentials with the private key of the test key pair of this run (scripts/up.sh).
       SYNC_DFX_API_URL: http://front-api-dev:3000
       SYNC_DFX_CREDENTIAL_KEY: ${E2E_SYNC_DFX_CREDENTIAL_KEY:-}
+      # Spark and the Lightning address are on in DEV (wallet-api src/config/environments/dev.ts), so the sync service
+      # needs its Spark backend. Outside prd that is wallet-api's in-process Spark simulator, as on deployed DEV
+      # (wallet-api docs/sync-service.md, "Spark simulator"): no Breez key (SPARK_BREEZ_API_KEY is refused there), no SDK,
+      # nothing of it reaches a network. Its play-money ledger is a file below the container's /tmp, fresh every run.
+      SPARK_BACKEND: simulator
+      SPARK_STORAGE: /tmp/spark-simulator
+      # The address domain of the Lightning addresses and the LNURL server's private address it must resolve to in this
+      # container (the host entry below). The simulator keeps the addresses in its ledger and calls no LNURL server, so
+      # nothing ever answers or is asked on that address; `.invalid` never resolves outside this container.
+      SPARK_LIGHTNING_ADDRESS_DOMAIN: ln.dev-app.e2e.invalid
+      SPARK_LNURL_SERVER_ADDRESS: 10.255.255.1
+    extra_hosts:
+      - "ln.dev-app.e2e.invalid:10.255.255.1"
     depends_on:
       wallet-api-dev:
         condition: service_healthy

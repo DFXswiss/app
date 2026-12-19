@@ -126,6 +126,60 @@ test('every front-api service starts with the selected FEATURE_ENV, not a fixed 
   assert.match(compose, /\n {2}front-api-dev:\n(?:.*\n){0,4} {4}environment:\n {6}<<: \*front-api-hosted-env\n/);
 });
 
+// The other start-up configuration of the harness that follows a switch of a service it runs (in this file because the
+// workflow runs it as the check of the harness's start configuration): wallet-api switched Spark and the Lightning
+// address on in DEV (DFXswiss/wallet-api#216), and run 50381241895 stopped in every shard at wallet-sync-dev with
+// `SPARK_BREEZ_API_KEY is required`. The sync service in DEV runs wallet-api's Spark simulator, never the Breez SDK.
+function serviceBlock(compose, name) {
+  const start = compose.indexOf(`\n  ${name}:\n`);
+  assert.ok(start > -1, `compose.yml has the service ${name}`);
+  const rest = compose.slice(start + 1);
+  const end = rest.slice(1).search(/\n {2}\S/);
+  return end === -1 ? rest : rest.slice(0, end + 1);
+}
+
+const PRIVATE_IPV4 =
+  /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})$/;
+
+test('wallet-sync-dev runs the Spark simulator with its own storage and no Breez key', () => {
+  const compose = read('e2e-stack/compose.yml');
+  const block = serviceBlock(compose, 'wallet-sync-dev');
+
+  assert.match(block, /\n {6}ENVIRONMENT: dev\n/);
+  assert.match(block, /\n {6}SPARK_BACKEND: simulator\n/);
+  const storage = block.match(/\n {6}SPARK_STORAGE: (\S+)\n/)?.[1];
+  assert.ok(storage, 'wallet-sync-dev sets SPARK_STORAGE');
+  assert.doesNotMatch(storage, /^postgres/, 'the ledger is not the database of wallet-api or of the sync service');
+  // No Breez key anywhere in the harness: outside prd wallet-api refuses one, and a real one would reach mainnet Spark.
+  const breezKey = /^\s*(-\s*)?SPARK_BREEZ_API_KEY\s*[:=]/m;
+  assert.equal(breezKey.test(compose), false, 'compose.yml sets no SPARK_BREEZ_API_KEY');
+  for (const file of fs.readdirSync(new URL('e2e-stack/env/', root))) {
+    assert.equal(breezKey.test(read(`e2e-stack/env/${file}`)), false, `env/${file} sets no SPARK_BREEZ_API_KEY`);
+  }
+});
+
+test('the Lightning address domain of wallet-sync-dev resolves only in its container, to a private address', () => {
+  const block = serviceBlock(read('e2e-stack/compose.yml'), 'wallet-sync-dev');
+  const domain = block.match(/\n {6}SPARK_LIGHTNING_ADDRESS_DOMAIN: (\S+)\n/)?.[1];
+  const address = block.match(/\n {6}SPARK_LNURL_SERVER_ADDRESS: (\S+)\n/)?.[1];
+
+  assert.ok(domain && address, 'wallet-sync-dev sets the domain and the LNURL server address');
+  assert.match(domain, /\.invalid$/, 'a reserved name that never resolves outside the container');
+  assert.match(address, PRIVATE_IPV4);
+  assert.ok(
+    block.includes(`\n    extra_hosts:\n      - "${domain}:${address}"\n`),
+    'the host entry maps the domain there',
+  );
+});
+
+test('only wallet-sync-dev configures Spark: the STG and loc sync services run with Spark off', () => {
+  const compose = read('e2e-stack/compose.yml');
+
+  for (const name of ['wallet-sync', 'wallet-sync-stg']) {
+    assert.doesNotMatch(serviceBlock(compose, name), /SPARK_/, `${name} sets no Spark variable`);
+  }
+});
+
 test('up.sh chooses the set from the front-api image once it is known and records it for every compose call', () => {
   const up = read('e2e-stack/scripts/up.sh');
   const imageKnown = up.lastIndexOf('export E2E_FRONT_API_IMAGE=');
