@@ -8,6 +8,15 @@ import { expect, Page, Route, test } from './visual/fixtures';
  * text. With walletLoginResilience (on in the test switch set) both error screens of the connection also
  * offer "Try again" next to Back. On the sell form, a transaction the user cancels in the wallet keeps
  * the form without an error, while a transaction the wallet fails still shows "Transaction failed".
+ * A login whose deadline runs out while the wallet still holds a request (#2225) names that request: a network change
+ * or a signature left open in MetaMask, and a signature left open in Phantom, a wallet of the common connect path
+ * whose text does not name the wallet. These variants install the browser clock and run it 121 seconds past the
+ * 120-second deadline; the wallet doubles never answer the open request. A green run does not prove how long a real
+ * wallet keeps a request open. The timeouts with a retry to a real login run in the full-stack harness
+ * (e2e-stack/specs/wallet-login.spec.ts, e2e-stack/specs/trezor-suite.spec.ts).
+ * A DFX API that cannot be reached while the browser is online is named as such, never as an offline browser, and a
+ * signature request of the page before a reload is named before a new one is sent (#2225); the full-stack harness runs
+ * both against the real API (e2e-stack/specs/wallet-login.spec.ts).
  * Every connection sends a wallet login record (walletLoginMetrics) to POST /v1/telemetry/wallet-login,
  * which the 501 of unmatched calls answers; the app ignores every answer of that request.
  *
@@ -25,6 +34,7 @@ import { expect, Page, Route, test } from './visual/fixtures';
  *   - GET /v1/language, /v1/fiat, /v1/asset, /v1/bankAccount, /v1/country
  *   - GET /v1/setting/infoBanner  (no banner)
  *   - POST /v1/log/clientError    (recorded, answered 201)
+ *   - GET /v1/auth/signMessage    (a synthetic challenge for the wallet's address; the signature variants)
  *
  * The sell variants log in through the injected MetaMask, which signs any message with a fixed
  * signature, and the sign-in returns a synthetic unsigned JWT (`alg: none`, role User, Ethereum
@@ -198,6 +208,15 @@ async function installRoutes(page: Page, reports: string[]): Promise<void> {
 
     if (method === 'GET' && path === '/v1/setting/infoBanner') {
       return json(route, {});
+    }
+
+    // the timeout variants reach the signature: the challenge for the wallet's address
+    if (method === 'GET' && path === '/v1/auth/signMessage') {
+      const address = new URL(request.url()).searchParams.get('address') ?? '';
+      return json(route, {
+        message: `By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_address._Your_ID:_${address}`,
+        blockchains: [],
+      });
     }
 
     if (method === 'POST' && path === '/v1/log/clientError') {
@@ -397,6 +416,92 @@ async function injectWallet(page: Page, rejection: typeof CANCEL | typeof FAILUR
   }, rejection);
 }
 
+// A MetaMask whose account is not authorized on the current network: every signature is refused at once with 4100.
+async function injectWalletRefusingSignature(page: Page, chainId: string): Promise<void> {
+  await page.addInitScript(
+    ({ address, chainId }) => {
+      (window as unknown as { ethereum: unknown }).ethereum = {
+        isMetaMask: true,
+        request: ({ method }: { method: string }) => {
+          if (method === 'personal_sign') {
+            return Promise.reject({
+              code: 4100,
+              message: 'The requested account and/or method has not been authorized by the user.',
+            });
+          }
+          if (method === 'eth_accounts' || method === 'eth_requestAccounts') return Promise.resolve([address]);
+          if (method === 'eth_chainId') return Promise.resolve(chainId);
+          if (method === 'net_version') return Promise.resolve(String(parseInt(chainId, 16)));
+          return Promise.reject({ code: 4200, message: `Unsupported method ${method}` });
+        },
+        on: () => undefined,
+        removeListener: () => undefined,
+      };
+    },
+    { address: SELL_ADDRESS, chainId },
+  );
+}
+
+// An injected MetaMask on `chainId` that grants the account at once and leaves the request `open` unanswered for good:
+// the network change (wallet_switchEthereumChain) or the signature (personal_sign).
+async function injectWalletLeavingOpen(
+  page: Page,
+  open: 'wallet_switchEthereumChain' | 'personal_sign',
+  chainId: string,
+): Promise<void> {
+  await page.addInitScript(
+    ({ address, open, chainId }) => {
+      (window as unknown as { ethereum: unknown }).ethereum = {
+        isMetaMask: true,
+        request: ({ method }: { method: string }) => {
+          if (method === open) return new Promise(() => undefined);
+          if (method === 'eth_accounts' || method === 'eth_requestAccounts') return Promise.resolve([address]);
+          if (method === 'eth_chainId') return Promise.resolve(chainId);
+          if (method === 'net_version') return Promise.resolve(String(parseInt(chainId, 16)));
+          return Promise.reject({ code: 4200, message: `Unsupported method ${method}` });
+        },
+        on: () => undefined,
+        removeListener: () => undefined,
+      };
+    },
+    { address: SELL_ADDRESS, open, chainId },
+  );
+}
+
+// A Phantom that connects at once and leaves the signature request unanswered for good; Phantom signs in through the
+// common connect path (ConnectBase), whose timeout text does not name the wallet.
+async function injectPhantomLeavingSignatureOpen(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const key = '11111111111111111111111111111112';
+    const bytes = new Uint8Array(32);
+    bytes[31] = 1;
+    const publicKey = { toBase58: () => key, toBytes: () => bytes, toString: () => key };
+    (window as unknown as { phantom: unknown }).phantom = {
+      solana: {
+        isPhantom: true,
+        isConnected: false,
+        publicKey: null,
+        connect() {
+          (this as { publicKey: unknown; isConnected: boolean }).publicKey = publicKey;
+          (this as { isConnected: boolean }).isConnected = true;
+          return Promise.resolve({ publicKey });
+        },
+        signMessage: () => new Promise(() => undefined),
+        disconnect: () => Promise.resolve(),
+        on: () => undefined,
+        off: () => undefined,
+        removeListener: () => undefined,
+      },
+    };
+  });
+}
+
+// Runs the browser clock past the 120 s deadline of the waiting phase (DEFAULT_WALLET_LOGIN_DEADLINES).
+async function passDeadline(page: Page): Promise<void> {
+  await page.clock.fastForward(121_000);
+  await restPointer(page);
+}
+
 async function openMetaMask(page: Page): Promise<void> {
   await page.goto('/login?blockchain=Ethereum&lang=en');
   await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click({ timeout: 15_000 });
@@ -458,6 +563,158 @@ test.describe('Cancel in the wallet', () => {
 
     await page.waitForTimeout(500);
     await expect(page).toHaveScreenshot('wallet-cancel-05-pending-request.png', {
+      fullPage: true,
+    });
+  });
+
+  // #2225: a deadline that runs out names the request still open in the wallet (walletLoginResilience, on in the test
+  // switch set). The browser clock runs past the deadline; no API answer is involved in the timeout itself.
+  test('a network change left open past its deadline asks to confirm or reject it', async ({ page }) => {
+    await installRoutes(page, []);
+    await injectWalletLeavingOpen(page, 'wallet_switchEthereumChain', '0x89');
+    await page.clock.install();
+
+    await openMetaMask(page);
+    await expect(page.getByText(/Please confirm the switch to .+ in MetaMask\./)).toBeVisible({ timeout: 15_000 });
+    await passDeadline(page);
+
+    await expect(
+      page.getByText(
+        'MetaMask did not answer in time. Open MetaMask and confirm or reject the network change, then try again.',
+      ),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page).toHaveScreenshot('wallet-cancel-06-network-change-timeout.png', {
+      fullPage: true,
+    });
+  });
+
+  test('a signature left open past its deadline asks to confirm or reject it', async ({ page }) => {
+    await installRoutes(page, []);
+    await injectWalletLeavingOpen(page, 'personal_sign', '0x1');
+    await page.clock.install();
+
+    await openMetaMask(page);
+    await expect(page.getByText('Please sign the message in MetaMask.')).toBeVisible({ timeout: 15_000 });
+    await passDeadline(page);
+
+    await expect(
+      page.getByText(
+        'MetaMask did not answer in time. Open MetaMask and confirm or reject the signature request, then try again.',
+      ),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page).toHaveScreenshot('wallet-cancel-07-signature-timeout.png', {
+      fullPage: true,
+    });
+  });
+
+  test('a signature left open in a wallet of the common connect path asks to confirm or reject it', async ({
+    page,
+  }) => {
+    await installRoutes(page, []);
+    await injectPhantomLeavingSignatureOpen(page);
+    await page.clock.install();
+
+    await page.goto('/login/wallet?lang=en');
+    await page.locator('[data-dfx-tile="phantom-sol"]').click({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible({ timeout: 15_000 });
+    await passDeadline(page);
+
+    await expect(
+      page.getByText(
+        'Your wallet did not answer in time. Confirm or reject the signature request in your wallet, then try again.',
+      ),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+    await expect(page).toHaveScreenshot('wallet-cancel-08-signature-timeout-common.png', {
+      fullPage: true,
+    });
+  });
+
+  // #2225, API blocked during login: the DFX API fails at the network level while the browser is online. The screen
+  // names DFX, not the visitor's internet connection, and offers Try again.
+  test('a DFX API that cannot be reached is named as such, not as an offline browser', async ({ page }) => {
+    await installRoutes(page, []);
+    await page.route('**/v1/auth/signMessage*', (route: Route) => route.abort('connectionfailed'));
+    await injectWalletLeavingOpen(page, 'personal_sign', '0x1');
+
+    await openMetaMask(page);
+
+    await expect(page.getByText('DFX cannot be reached right now. Please try again in a moment.')).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByText(/offline|internet connection/i)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page).toHaveScreenshot('wallet-cancel-09-dfx-unreachable.png', {
+      fullPage: true,
+    });
+  });
+
+  // #2225, test 6B: a signature request left open survives a reload in the wallet; the reloaded page names it and sends a
+  // new one only after Continue.
+  test('a signature request of the page before a reload is named before a new one is sent', async ({ page }) => {
+    await installRoutes(page, []);
+    await injectWalletLeavingOpen(page, 'personal_sign', '0x1');
+
+    await openMetaMask(page);
+    await expect(page.getByText('Please sign the message in MetaMask.')).toBeVisible({ timeout: 15_000 });
+    await page.reload();
+    await openMetaMask(page);
+
+    await expect(page.getByText('Signature request still open')).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.getByText(
+        'Before the page was reloaded, a signature request was sent to MetaMask. It may still be open there. Close it in MetaMask, then continue here.',
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
+    await expect(page).toHaveScreenshot('wallet-cancel-10-signature-open-after-reload.png', {
+      fullPage: true,
+    });
+  });
+
+  // #2225: a signature request this page stopped waiting for (Cancel) is still open in the wallet; choosing the wallet
+  // again names it before a second one is sent.
+  test('a signature request left open by Cancel is named before a new one is sent', async ({ page }) => {
+    await installRoutes(page, []);
+    await injectWalletLeavingOpen(page, 'personal_sign', '0x1');
+
+    await openMetaMask(page);
+    await expect(page.getByText('Please sign the message in MetaMask.')).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.locator('[data-dfx-tile="metamask"]').click({ timeout: 15_000 });
+    await restPointer(page);
+
+    await expect(page.getByText('Signature request still open')).toBeVisible({ timeout: 15_000 });
+    await expect(
+      page.getByText(
+        'A signature request sent to MetaMask earlier was not answered yet. It may still be open there. Close it in MetaMask, then continue here.',
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
+    await expect(page.getByText('Back', { exact: true })).toBeVisible();
+    await expect(page).toHaveScreenshot('wallet-cancel-11-signature-still-open.png', {
+      fullPage: true,
+    });
+  });
+
+  // #2225 follow-up: MetaMask 13 refuses the signature on a network it has just added (4100, no window). The screen
+  // explains it and offers to confirm the account in the wallet again, never the raw text of the wallet.
+  test('a signature the wallet has not authorized is explained, with Connect again', async ({ page }) => {
+    await installRoutes(page, []);
+    await injectWalletRefusingSignature(page, '0x1');
+
+    await openMetaMask(page);
+
+    await expect(
+      page.getByText(
+        'MetaMask has not allowed DFX to use your account on Ethereum. Connect MetaMask again and confirm your account, then sign the message.',
+      ),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Connect MetaMask again' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(page).toHaveScreenshot('wallet-cancel-12-signature-not-authorized.png', {
       fullPage: true,
     });
   });

@@ -5,6 +5,9 @@
  *
  * The browser drives the real frontend through the real front-api and the real API; the injected wallet stands in for
  * the wallet extension, an external provider (fixtures/injected-wallet.ts).
+ *
+ * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600014 and 8600016–8600021 to
+ * wallet-login.spec.ts; 8600015 is kept for the swap case of #2261.
  */
 
 import type { Page, Request } from '@playwright/test';
@@ -32,8 +35,8 @@ test.describe('wallet login metrics', () => {
     test.setTimeout(90000);
 
     // Dedicated index: a fresh address, so the address can be looked for in the record.
-    const wallet = testWallet(61);
-    await injectWallet(
+    const wallet = testWallet(8600004);
+    const calls = await injectWallet(
       page,
       walletAnswers(wallet, { connected: () => true, requestAccounts: () => ({ result: [wallet.address] }) }),
     );
@@ -54,7 +57,11 @@ test.describe('wallet login metrics', () => {
     const response = await answered;
     expect(response.status()).toBe(204);
     expect(response.headers()['x-front-api']).toBe('local');
+    // #2225, login metrics: one login is one record, also once the account has loaded, and the screen did not start
+    // the login over after the sign-in (one account request)
+    await page.waitForTimeout(3000);
     expect(sent).toHaveLength(1);
+    expect(calls.filter((method) => method === 'eth_requestAccounts')).toHaveLength(1);
 
     const body = sent[0].postData() ?? '';
     const record = JSON.parse(body);
@@ -78,7 +85,7 @@ test.describe('wallet login metrics', () => {
   test('a cancelled browser wallet login is counted as rejected and still answered locally', async ({ page }) => {
     test.setTimeout(90000);
 
-    const wallet = testWallet(62);
+    const wallet = testWallet(8600005);
     await injectWallet(
       page,
       walletAnswers(wallet, {

@@ -400,6 +400,12 @@ function HomeScreenContent(): JSX.Element {
     currentPage?.id === 'login' && connectTo == null ? 'Choose how to continue' : 'Choose a wallet to continue',
   );
 
+  // walletLoginResilience: the browser wallet screen counts its attempt as a success only once the session applies, and
+  // shows "Loading your account …" while the user loads after its sign-in. The spinner of the user load must not
+  // unmount it then: its clean-up would count the attempt as cancelled, and the screen mounted again would start the
+  // login over and count a second attempt (#2225, login metrics).
+  const keepsWalletLogin = FeatureFlags.walletLoginResilience && connectTo?.type === WalletType.META_MASK;
+
   const connectContent = connectTo ? (
     <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
       <ConnectWrapper
@@ -430,7 +436,10 @@ function HomeScreenContent(): JSX.Element {
 
   return (
     <>
-      {!isInitialized || (isUserLoading && !loginSuccessful) || !currentPage || waitingForSession ? (
+      {!isInitialized ||
+      (isUserLoading && !loginSuccessful && !keepsWalletLogin) ||
+      !currentPage ||
+      waitingForSession ? (
         <div className="mt-4">
           <StyledLoadingSpinner size={SpinnerSize.LG} />
         </div>

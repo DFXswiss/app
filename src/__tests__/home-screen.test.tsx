@@ -529,6 +529,62 @@ describe('HomeScreen', () => {
     expect(screen.queryByText('loading')).not.toBeInTheDocument();
   });
 
+  // #2225, login metrics: the browser wallet screen waits for the session itself and must not be unmounted by the user
+  // load after its sign-in, before it reported the login (walletLoginResilience)
+  it('keeps the browser wallet screen mounted while the user loads before its login is reported', () => {
+    const resilience = FeatureFlags.walletLoginResilience;
+    FeatureFlags.walletLoginResilience = true;
+    try {
+      const { container } = setup('/connect');
+      clickImage(container, 'mm.jpg');
+      const wrapper = screen.getByText('wallet:MetaMask');
+
+      mockState.isUserLoading = true;
+      redraw();
+
+      expect(screen.getByText('wallet:MetaMask')).toBe(wrapper);
+      expect(mockWrapperMounts).toBe(1);
+      expect(screen.queryByText('loading')).not.toBeInTheDocument();
+    } finally {
+      FeatureFlags.walletLoginResilience = resilience;
+    }
+  });
+
+  it('shows the spinner of the user load over the browser wallet screen with walletLoginResilience off', () => {
+    const resilience = FeatureFlags.walletLoginResilience;
+    FeatureFlags.walletLoginResilience = false;
+    try {
+      const { container } = setup('/connect');
+      clickImage(container, 'mm.jpg');
+      expect(screen.getByText('wallet:MetaMask')).toBeInTheDocument();
+
+      mockState.isUserLoading = true;
+      redraw();
+
+      expect(screen.getByText('loading')).toBeInTheDocument();
+      expect(screen.queryByText('wallet:MetaMask')).not.toBeInTheDocument();
+    } finally {
+      FeatureFlags.walletLoginResilience = resilience;
+    }
+  });
+
+  it('shows the spinner of the user load over another wallet before its login is reported', () => {
+    const resilience = FeatureFlags.walletLoginResilience;
+    FeatureFlags.walletLoginResilience = true;
+    try {
+      const { container } = setup('/connect');
+      clickImage(container, 'phantom.jpg');
+      expect(screen.getByText('wallet:PhantomSol')).toBeInTheDocument();
+
+      mockState.isUserLoading = true;
+      redraw();
+
+      expect(screen.getByText('loading')).toBeInTheDocument();
+    } finally {
+      FeatureFlags.walletLoginResilience = resilience;
+    }
+  });
+
   it('shows the spinner and leaves the way back to the header when no page is selected', () => {
     mockState.appParams.mode = undefined;
     setup('/buy');

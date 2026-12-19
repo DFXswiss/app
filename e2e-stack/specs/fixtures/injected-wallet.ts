@@ -50,12 +50,18 @@ export interface AnnouncedWallet {
   name: string;
   rdns: string;
   answer: (method: string, params: unknown[]) => WalletAnswer | Promise<WalletAnswer>;
+  /**
+   * The flags of a second object of the same wallet on `window.ethereum`, as Rabby injects it next to the provider it
+   * announces (#2225, test 1); its requests reach the same answers and are recorded as `legacy:<method>`.
+   */
+  legacyFlags?: Record<string, boolean>;
 }
 
 /**
  * Installs injected EIP-1193 wallets that announce themselves by EIP-6963 (`eip6963:announceProvider` on every
- * `eip6963:requestProvider`), in the given order, each with its own provider and answers; no `window.ethereum`. They
- * stand in for several wallet extensions of one browser. Returns the methods each wallet was asked, by uuid, in order.
+ * `eip6963:requestProvider`), in the given order, each with its own provider and answers; `window.ethereum` only for a
+ * wallet with `legacyFlags`. They stand in for several wallet extensions of one browser. Returns the methods each
+ * wallet was asked, by uuid, in order.
  */
 export async function injectAnnouncedWallets(
   page: Page,
@@ -66,26 +72,33 @@ export async function injectAnnouncedWallets(
     calls[wallet.uuid] = [];
     await page.exposeFunction(`e2eAnnounced_${wallet.uuid}`, async (method: string, params: unknown[]) => {
       calls[wallet.uuid].push(method);
-      return wallet.answer(method, params ?? []);
+      return wallet.answer(method.replace(/^legacy:/, ''), params ?? []);
     });
   }
   await page.addInitScript(
-    (infos: { uuid: string; name: string; rdns: string }[]) => {
-      const providers = infos.map((info) => {
+    (infos: { uuid: string; name: string; rdns: string; legacyFlags?: Record<string, boolean> }[]) => {
+      const providerOf = (uuid: string, prefix: string, flags: Record<string, boolean> = {}) => {
         const answerFor = (window as unknown as Record<string, (m: string, p: unknown[]) => Promise<WalletAnswer>>)[
-          `e2eAnnounced_${info.uuid}`
+          `e2eAnnounced_${uuid}`
         ];
         return {
-          info: { ...info, icon: 'data:image/svg+xml;base64,PHN2Zy8+' },
-          provider: {
-            request: async ({ method, params }: { method: string; params?: unknown[] }) => {
-              const reply = await answerFor(method, params ?? []);
-              if ('error' in reply) throw reply.error;
-              return reply.result;
-            },
-            on: () => undefined,
-            removeListener: () => undefined,
+          ...flags,
+          request: async ({ method, params }: { method: string; params?: unknown[] }) => {
+            const reply = await answerFor(`${prefix}${method}`, params ?? []);
+            if ('error' in reply) throw reply.error;
+            return reply.result;
           },
+          on: () => undefined,
+          removeListener: () => undefined,
+        };
+      };
+      const providers = infos.map(({ legacyFlags, ...info }) => {
+        if (legacyFlags) {
+          (window as unknown as { ethereum: unknown }).ethereum = providerOf(info.uuid, 'legacy:', legacyFlags);
+        }
+        return {
+          info: { ...info, icon: 'data:image/svg+xml;base64,PHN2Zy8+' },
+          provider: providerOf(info.uuid, ''),
         };
       });
       const announce = () =>
@@ -95,7 +108,7 @@ export async function injectAnnouncedWallets(
       window.addEventListener('eip6963:requestProvider', announce);
       announce();
     },
-    wallets.map(({ uuid, name, rdns }) => ({ uuid, name, rdns })),
+    wallets.map(({ uuid, name, rdns, legacyFlags }) => ({ uuid, name, rdns, legacyFlags })),
   );
   return calls;
 }
