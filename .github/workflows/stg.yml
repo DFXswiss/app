@@ -18,30 +18,23 @@ concurrency:
 env:
   NODE_VERSION: '24.x'
 
-# Default CI budget (CONTRIBUTING.md, "Default CI budget"): one job checks and builds the push, so the packages are
-# installed once, and the deploy job publishes its two builds. The push of staging is the only automatic
-# run of its commit besides auto-release-pr.yaml and the release pull request's `Release source branch`: PR CI does not
-# run on it, and the release pull request shows the checks of this run. The deploy waits, as before, for lint, the
-# tests and both builds. Jest runs the tests of the push's change (scripts/checks/push-test-scope.sh; the change passed
-# the light checks on its pull request's head, and the whole suite runs on every push to main); a run by hand runs the
-# whole suite. Measured on GitHub-hosted runners (job pages of 25 PR CI and 10 DEV CI/CD runs of 2026-12-18/19):
-# checkout up to 19 s, npm ci up to 87 s, eslint up to 33 s, the app build up to 129 s, the widget build up to 115 s,
-# the deploy job up to 37 s. The limits are guards, not targets.
+# Default CI budget (CONTRIBUTING.md, "Default CI budget"): one job lints and builds the push, so the packages are
+# installed once (without install scripts, which a browser build and eslint do not need), and the deploy job publishes
+# its two builds only when both builds and eslint passed. The push of staging is the only automatic run of its commit
+# besides auto-release-pr.yaml and the release pull request's `Release source branch`: PR CI does not run on it, and the
+# release pull request shows the checks of this run. Jest does not run here: the change passed Jest in its scope on its
+# pull request's head, and the full PR CI run on the head of the release into main (required by the release gate) runs
+# the whole suite and both builds. Measured on GitHub-hosted runners (job pages of 25 PR CI and 10 DEV CI/CD runs of
+# 2026-12-18/19): checkout up to 19 s, npm ci without scripts up to 34 s, eslint up to 33 s, the app build up to 129 s,
+# the widget build up to 115 s, the DEV deploy job up to 37 s. The limits are guards, not targets.
 jobs:
   build:
-    name: Build and test
+    name: Lint and build
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 9
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Determine test scope
-        id: scope
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-        run: bash scripts/checks/push-test-scope.sh
 
       - name: Use Node.js ${{ env.NODE_VERSION }}
         uses: actions/setup-node@v4
@@ -49,24 +42,12 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
+      # No install scripts: eslint and the browser builds use no native module.
       - name: Install packages
-        run: npm ci
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Run linter
         run: npm run lint
-
-      - name: Run tests
-        env:
-          MODE: ${{ steps.scope.outputs.mode }}
-          FILES: ${{ steps.scope.outputs.files }}
-        run: |
-          set -euo pipefail
-          case "$MODE" in
-            full) CI=true npm test ;;
-            # Word-splitting of $FILES is intentional: one path per Jest argument.
-            changed) CI=true npm test -- --findRelatedTests $FILES --passWithNoTests ;;
-            *) echo "::error::Unknown scope mode: '$MODE'."; exit 1 ;;
-          esac
 
       - name: Build code
         env:

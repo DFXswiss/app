@@ -416,7 +416,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual.yml': '369c1f3f6dd42203065f5ba0adb3feda309839e7860345d5287662225a5ce7be',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': 'f2023da2b9c1784c652a5daef6271d10b396ebb25cf2cd8c8fed06e76bb37572',
-  'release-gate-main.yml': '52c45d574c811cc9ec4780fd0abe1a5c9a17ceaf6e63a3e302e22c616d101a6c',
+  'release-gate-main.yml': 'c2534841e3f38e4d159d645e44f85d33fda144b9233103f5aaced8707b16a9e1',
 };
 export const normaliseFile = (text) =>
   `${String(text)
@@ -1138,7 +1138,14 @@ export const ALLOWED_TRIGGERS = {
     pull_request: { branches: ['main'], types: ['opened', 'synchronize', 'reopened', 'edited'] },
     issue_comment: { types: ['created', 'edited', 'deleted'] },
     workflow_run: {
-      workflows: ['Full-stack E2E', 'Visual regression', 'CodeQL Advanced', 'PR Review Bot', 'Handbook Build Check'],
+      workflows: [
+        'Full-stack E2E',
+        'Visual regression',
+        'CodeQL Advanced',
+        'PR Review Bot',
+        'Handbook Build Check',
+        'PR CI',
+      ],
       types: ['completed'],
     },
     schedule: [{ cron: '4,19,34,49 * * * *' }],
@@ -1829,8 +1836,14 @@ const grantsStatuses = (permissions) =>
   permissions === 'write-all' ||
   (typeof permissions === 'object' && permissions !== null && permissions.statuses === 'write');
 
-// The heavy suites the release gate requires: every heavy suite but RELEASE_GATE_NOT_REQUIRED.
-export const releaseGateHeavy = () => Object.keys(HEAVY).filter((file) => !(file in RELEASE_GATE_NOT_REQUIRED));
+// The suites the release gate requires: every heavy suite but RELEASE_GATE_NOT_REQUIRED, and the full run of the light
+// workflow (pr.yml by hand without base, run name `PR CI full`), which holds the work the automatic runs leave out by
+// the Default CI budget (CONTRIBUTING.md).
+export const RELEASE_GATE_FULL_RUNS = ['pr.yml'];
+export const releaseGateHeavy = () => [
+  ...Object.keys(HEAVY).filter((file) => !(file in RELEASE_GATE_NOT_REQUIRED)),
+  ...RELEASE_GATE_FULL_RUNS,
+];
 // A run that a pull request or a comment on one starts finishes in under 10 minutes (CONTRIBUTING.md, "Unit tests"):
 // for each of these events, the timeout-minutes of the jobs along every chain of `needs` sum to at most 9. A job without
 // timeout-minutes has GitHub's 360; an expression is taken for that event, and one that gives no number counts as
@@ -3304,8 +3317,8 @@ export const MUTATIONS = [
   [
     'F01 lint without the stale step',
     'pr.yml',
-    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      # The tests of the CI tooling`,
-    '      - name: Checkout\n        uses: actions/checkout@v4\n\n      # The tests of the CI tooling',
+    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n        with:\n          fetch-depth: 2\n\n      # The mode of this run`,
+    '      - name: Checkout\n        uses: actions/checkout@v4\n        with:\n          fetch-depth: 2\n\n      # The mode of this run',
     ['c'],
   ],
   [
@@ -3332,8 +3345,8 @@ export const MUTATIONS = [
   [
     'F05 the stale step after the checkout',
     'pr.yml',
-    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      # The tests of the CI tooling`,
-    `      - name: Checkout\n        uses: actions/checkout@v4\n\n${STALE_YAML}      # The tests of the CI tooling`,
+    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n        with:\n          fetch-depth: 2\n\n      # The mode of this run`,
+    `      - name: Checkout\n        uses: actions/checkout@v4\n\n${STALE_YAML}      # The mode of this run`,
     ['c'],
   ],
   [
@@ -3386,13 +3399,7 @@ export const MUTATIONS = [
     "heavy='full-stack-e2e.yml ",
     ['l', 'z'],
   ],
-  [
-    'G07 release gate not started again by a heavy suite',
-    'release-gate-main.yml',
-    ', Handbook Build Check]',
-    ']',
-    ['l', 't', 'z'],
-  ],
+  ['G07 release gate not started again by a heavy suite', 'release-gate-main.yml', ', PR CI]', ']', ['l', 't', 'z']],
   [
     'G08 release gate sets another status',
     'release-gate-main.yml',
@@ -3806,7 +3813,13 @@ test('(f) a light workflow starts only on a push of main and by hand', () => {
     light(lightGood.replace('  push:\n    branches: [main]\n', '')).join('\n'),
     /\(f\) light workflow lacks push/,
   );
-  for (const branches of ['[develop, staging, main]', '[develop]', '[staging, main]', '[main, feature]', '[main, main]']) {
+  for (const branches of [
+    '[develop, staging, main]',
+    '[develop]',
+    '[staging, main]',
+    '[main, feature]',
+    '[main, main]',
+  ]) {
     assert.match(
       light(lightGood.replace('branches: [main]', `branches: ${branches}`)).join('\n'),
       /\(f\) push must list exactly the branches/,

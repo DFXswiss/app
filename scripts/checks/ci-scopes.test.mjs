@@ -1,11 +1,11 @@
-// The scope scripts of the Default CI budget (CONTRIBUTING.md, "Default CI budget"), run in bash on real git
-// histories (a bare origin with develop, staging and main, cloned shallow as GitHub's checkout does):
-// - scripts/checks/ci-tooling-scope.sh: PR CI runs the release gate tests and the PRD deploy test when the change touches
-//   .github/, scripts/, package.json or package-lock.json, and whenever the change list cannot be read;
-// - scripts/checks/push-test-scope.sh: a push of develop or staging runs the related Jest tests and the fs tests, and
-//   the whole suite for a run by hand and whenever the change list cannot be read;
-// - scripts/checks/main-tree-built.sh: a push of main skips its builds only for a merge whose tree equals its second
-//   parent on staging with a successful check run `Build and test`; every other case builds.
+// The scripts of the Default CI budget (CONTRIBUTING.md, "Default CI budget"), run in bash on real git histories (a
+// bare origin with develop, staging and main) and with stubs of `gh api` and `npx`:
+// - scripts/checks/light-mode.sh: the Hub's dispatch (with base) is light, a dispatch without base and every other
+//   event full; a push of main is light only with release evidence;
+// - scripts/checks/release-evidence.sh: evidence only for a release merge whose tree equals its second parent on
+//   staging, whose newest `release gate` status by GitHub Actions is success; every other case, an error included, none;
+// - scripts/checks/type-check.sh: a type error outside test files fails, one in a test file does not (as in the app
+//   build), and a failure of tsc without a file error fails.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -15,58 +15,25 @@ import test from 'node:test';
 
 const root = new URL('../../', import.meta.url);
 const script = (name) => new URL(`scripts/checks/${name}`, root).pathname;
-const ZERO = '0'.repeat(40);
 
 const git = (cwd, ...args) => {
   const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
   if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr}`);
   return result.stdout.trim();
 };
-const write = (dir, file, content) => {
-  fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-  fs.writeFileSync(path.join(dir, file), content);
-};
 const commit = (dir, files, message) => {
-  for (const [file, content] of Object.entries(files)) write(dir, file, content);
+  for (const [file, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), content);
+  }
   git(dir, 'add', '-A');
   git(dir, 'commit', '--quiet', '-m', message);
   return git(dir, 'rev-parse', 'HEAD');
 };
 
-// A bare origin whose develop holds a base commit, and a seed clone to make further commits.
-function repo() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-scopes-'));
-  const bare = path.join(dir, 'origin.git');
-  const seed = path.join(dir, 'seed');
-  git(dir, 'init', '--quiet', '--bare', bare);
-  git(dir, 'init', '--quiet', '-b', 'develop', seed);
-  git(seed, 'config', 'user.email', 'test@example.invalid');
-  git(seed, 'config', 'user.name', 'test');
-  const base = commit(
-    seed,
-    {
-      'src/a.ts': 'export const a = 1;\n',
-      'docs/guide.md': '# guide\n',
-      'scripts/checks/jest-fs-tests.txt': '# fs tests\n\nsrc/__tests__/reads.test.ts\n',
-    },
-    'base',
-  );
-  git(seed, 'remote', 'add', 'origin', bare);
-  git(seed, 'push', '--quiet', 'origin', 'develop', 'develop:staging', 'develop:main');
-  return { dir, bare, seed, base };
-}
-// A shallow checkout of a ref at depth 1, as actions/checkout makes it.
-function checkout(r, ref) {
-  const work = fs.mkdtempSync(path.join(r.dir, 'work-'));
-  git(work, 'init', '--quiet');
-  git(work, 'remote', 'add', 'origin', `file://${r.bare}`);
-  git(work, 'fetch', '--quiet', '--depth=1', 'origin', ref);
-  git(work, 'checkout', '--quiet', 'FETCH_HEAD');
-  return work;
-}
-// Runs a script in a checkout; returns its outputs (key=value lines of GITHUB_OUTPUT) and stdout.
+// Runs a script; returns its exit status, its outputs (key=value lines of GITHUB_OUTPUT) and its text.
 function run(name, cwd, env) {
-  const out = path.join(cwd, '.github-output');
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ci-out-')), 'output');
   fs.writeFileSync(out, '');
   const result = spawnSync('bash', [script(name)], {
     cwd,
@@ -80,140 +47,104 @@ function run(name, cwd, env) {
       .filter(Boolean)
       .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
   );
-  return { status: result.status, outputs, stdout: result.stdout + result.stderr };
-}
-// A push of develop: one commit with the files, pushed; returns the checkout of the new head and the commit before.
-function pushed(files) {
-  const r = repo();
-  const after = commit(r.seed, files, 'change');
-  git(r.seed, 'push', '--quiet', 'origin', 'develop');
-  return { r, work: checkout(r, after), before: r.base, after };
+  return { status: result.status, outputs, text: result.stdout + result.stderr };
 }
 
-test('ci-tooling-scope: a push that touches only src/ or docs/ skips the long tooling tests', () => {
-  const { work, before } = pushed({ 'src/a.ts': 'export const a = 2;\n', 'docs/guide.md': '# new\n' });
-  const { status, outputs } = run('ci-tooling-scope.sh', work, { EVENT_NAME: 'push', BEFORE: before });
-  assert.equal(status, 0);
-  assert.equal(outputs.run, 'false');
-});
-
-for (const file of ['.github/workflows/pr.yml', 'scripts/release-ancestry.sh', 'package.json', 'package-lock.json']) {
-  test(`ci-tooling-scope: a push that touches ${file} runs the tooling tests`, () => {
-    const { work, before } = pushed({ 'src/a.ts': 'export const a = 2;\n', [file]: 'x\n' });
-    assert.equal(run('ci-tooling-scope.sh', work, { EVENT_NAME: 'push', BEFORE: before }).outputs.run, 'true');
-  });
-}
-
-test('ci-tooling-scope: an unreadable change list runs the tooling tests (fail closed)', () => {
-  const { work } = pushed({ 'src/a.ts': 'export const a = 2;\n' });
-  for (const before of ['', ZERO, 'not-a-sha', 'f'.repeat(40)]) {
-    assert.equal(run('ci-tooling-scope.sh', work, { EVENT_NAME: 'push', BEFORE: before }).outputs.run, 'true', before);
-  }
-  assert.equal(run('ci-tooling-scope.sh', work, { EVENT_NAME: 'schedule' }).outputs.run, 'true');
-});
-
-test('ci-tooling-scope: a dispatch compares with its base and runs without a readable base', () => {
-  const r = repo();
-  git(r.seed, 'checkout', '--quiet', '-b', 'feature');
-  const src = commit(r.seed, { 'src/a.ts': 'export const a = 3;\n' }, 'src');
-  git(r.seed, 'push', '--quiet', 'origin', 'feature');
-  const work = checkout(r, src);
-  assert.equal(run('ci-tooling-scope.sh', work, { EVENT_NAME: 'workflow_dispatch', BASE: 'develop' }).outputs.run, 'false');
-  for (const base of ['', 'missing-branch', 'bad base;']) {
-    assert.equal(run('ci-tooling-scope.sh', work, { EVENT_NAME: 'workflow_dispatch', BASE: base }).outputs.run, 'true', base);
-  }
-  const tool = commit(r.seed, { 'scripts/checks/x.mjs': '// x\n' }, 'tool');
-  git(r.seed, 'push', '--quiet', 'origin', 'feature');
-  assert.equal(
-    run('ci-tooling-scope.sh', checkout(r, tool), { EVENT_NAME: 'workflow_dispatch', BASE: 'develop' }).outputs.run,
-    'true',
-  );
-});
-
-test('push-test-scope: a push runs the tests related to its src/ and functions/ files and the fs tests', () => {
-  const { work, before } = pushed({ 'src/a.ts': 'export const a = 2;\n', 'functions/f.js': 'x\n', 'docs/guide.md': '# x\n' });
-  const { status, outputs } = run('push-test-scope.sh', work, { EVENT_NAME: 'push', BEFORE: before });
-  assert.equal(status, 0);
-  assert.equal(outputs.mode, 'changed');
-  assert.deepEqual(outputs.files.split(' ').sort(), ['functions/f.js', 'src/__tests__/reads.test.ts', 'src/a.ts']);
-});
-
-test('push-test-scope: a push without source files still runs the fs tests', () => {
-  const { work, before } = pushed({ 'package.json': '{}\n' });
-  const { outputs } = run('push-test-scope.sh', work, { EVENT_NAME: 'push', BEFORE: before });
-  assert.equal(outputs.mode, 'changed');
-  assert.equal(outputs.files, 'src/__tests__/reads.test.ts');
-});
-
-test('push-test-scope: a run by hand, an unreadable change list and an unsafe path run the whole suite', () => {
-  const { work, before } = pushed({ 'src/a.ts': 'export const a = 2;\n' });
-  assert.equal(run('push-test-scope.sh', work, { EVENT_NAME: 'workflow_dispatch', BEFORE: before }).outputs.mode, 'full');
-  for (const value of ['', ZERO, 'f'.repeat(40)]) {
-    assert.equal(run('push-test-scope.sh', work, { EVENT_NAME: 'push', BEFORE: value }).outputs.mode, 'full', value);
-  }
-  const unsafe = pushed({ 'src/a b.ts': 'x\n' });
-  assert.equal(
-    run('push-test-scope.sh', unsafe.work, { EVENT_NAME: 'push', BEFORE: unsafe.before }).outputs.mode,
-    'full',
-  );
-});
-
-test('push-test-scope: an fs list without a test fails the step', () => {
-  const { work, before } = pushed({ 'src/a.ts': 'export const a = 2;\n', 'scripts/checks/jest-fs-tests.txt': '# none\n' });
-  assert.notEqual(run('push-test-scope.sh', work, { EVENT_NAME: 'push', BEFORE: before }).status, 0);
-});
-
-// The release merge of staging into main: main gets a merge commit whose second parent is staging's head.
-function release({ divergeTree = false, onStaging = true } = {}) {
-  const r = repo();
-  git(r.seed, 'checkout', '--quiet', '-b', 'staging', 'origin/staging');
-  const staged = commit(r.seed, { 'src/a.ts': 'export const a = 5;\n' }, 'staged');
-  if (onStaging) git(r.seed, 'push', '--quiet', 'origin', 'staging');
-  git(r.seed, 'checkout', '--quiet', '-b', 'main', 'origin/main');
-  git(r.seed, 'merge', '--quiet', '--no-ff', '-m', 'release', staged);
-  if (divergeTree) {
-    write(r.seed, 'src/extra.ts', 'x\n');
-    git(r.seed, 'add', '-A');
-    git(r.seed, 'commit', '--quiet', '--amend', '-m', 'release with more');
-  }
-  const head = git(r.seed, 'rev-parse', 'HEAD');
-  git(r.seed, 'push', '--quiet', 'origin', 'main');
-  const work = fs.mkdtempSync(path.join(r.dir, 'main-'));
-  git(work, 'init', '--quiet');
-  git(work, 'remote', 'add', 'origin', `file://${r.bare}`);
-  git(work, 'fetch', '--quiet', '--depth=2', 'origin', head);
-  git(work, 'checkout', '--quiet', 'FETCH_HEAD');
-  return { r, work, staged };
-}
-// A stub of `gh api` that answers the count of successful check runs, or fails.
-function api(dir, answer) {
-  const stub = path.join(dir, 'gh-api');
+// A stub of `gh api` that prints `answer` (the result of its --jq filter), or fails when answer is null.
+function api(answer) {
+  const stub = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gh-')), 'gh-api');
   fs.writeFileSync(stub, answer === null ? '#!/bin/sh\nexit 1\n' : `#!/bin/sh\necho '${answer}'\n`, { mode: 0o755 });
   return stub;
 }
 
-test('main-tree-built: a release merge of a staging commit with a successful Build and test skips the builds', () => {
-  const { r, work } = release();
-  const { status, outputs } = run('main-tree-built.sh', work, { REPO: 'o/r', GH_API: api(r.dir, '1') });
-  assert.equal(status, 0);
-  assert.equal(outputs.built, 'true');
+// A release of staging into main as a checkout of main at depth 2, as the lint job makes it.
+function release({ divergeTree = false, onStaging = true, merge = true } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-release-'));
+  const bare = path.join(dir, 'origin.git');
+  const seed = path.join(dir, 'seed');
+  git(dir, 'init', '--quiet', '--bare', bare);
+  git(dir, 'init', '--quiet', '-b', 'main', seed);
+  git(seed, 'config', 'user.email', 'test@example.invalid');
+  git(seed, 'config', 'user.name', 'test');
+  commit(seed, { 'src/a.ts': 'export const a = 1;\n' }, 'base');
+  git(seed, 'remote', 'add', 'origin', bare);
+  git(seed, 'push', '--quiet', 'origin', 'main', 'main:staging');
+  git(seed, 'checkout', '--quiet', '-b', 'staging');
+  const staged = commit(seed, { 'src/a.ts': 'export const a = 5;\n' }, 'staged');
+  if (onStaging) git(seed, 'push', '--quiet', 'origin', 'staging');
+  git(seed, 'checkout', '--quiet', 'main');
+  if (merge) git(seed, 'merge', '--quiet', '--no-ff', '-m', 'release', staged);
+  else commit(seed, { 'src/a.ts': 'export const a = 5;\n' }, 'direct');
+  if (divergeTree) {
+    fs.writeFileSync(path.join(seed, 'src/extra.ts'), 'x\n');
+    git(seed, 'add', '-A');
+    git(seed, 'commit', '--quiet', '--amend', '-m', 'release with more');
+  }
+  const head = git(seed, 'rev-parse', 'HEAD');
+  git(seed, 'push', '--quiet', 'origin', 'main');
+  const work = path.join(dir, 'work');
+  fs.mkdirSync(work);
+  git(work, 'init', '--quiet');
+  git(work, 'remote', 'add', 'origin', `file://${bare}`);
+  git(work, 'fetch', '--quiet', '--depth=2', 'origin', head);
+  git(work, 'checkout', '--quiet', 'FETCH_HEAD');
+  return work;
+}
+const evidence = (work, answer) => run('release-evidence.sh', work, { REPO: 'o/r', GH_API: api(answer) }).outputs;
+
+test('release-evidence: a release merge of a staging commit whose release gate passed is evidence', () => {
+  assert.equal(evidence(release(), 'success').evidence, 'true');
 });
 
-test('main-tree-built: without a successful Build and test, or when it cannot be read, main builds', () => {
-  const { r, work } = release();
-  assert.equal(run('main-tree-built.sh', work, { REPO: 'o/r', GH_API: api(r.dir, '0') }).outputs.built, 'false');
-  assert.equal(run('main-tree-built.sh', work, { REPO: 'o/r', GH_API: api(r.dir, null) }).outputs.built, 'false');
-  assert.equal(run('main-tree-built.sh', work, { REPO: 'o/r', GH_API: api(r.dir, 'oops') }).outputs.built, 'false');
+test('release-evidence: another state, a foreign or missing status, or an unreadable API is no evidence', () => {
+  const work = release();
+  for (const answer of ['pending', 'failure', 'error', 'foreign', 'none', '', null]) {
+    assert.equal(evidence(work, answer).evidence, 'false', String(answer));
+  }
 });
 
-test('main-tree-built: another tree than staging, a parent off staging or no merge builds', () => {
-  const diverged = release({ divergeTree: true });
-  assert.equal(
-    run('main-tree-built.sh', diverged.work, { REPO: 'o/r', GH_API: api(diverged.r.dir, '1') }).outputs.built,
-    'false',
-  );
-  const off = release({ onStaging: false });
-  assert.equal(run('main-tree-built.sh', off.work, { REPO: 'o/r', GH_API: api(off.r.dir, '1') }).outputs.built, 'false');
-  const { work, r } = pushed({ 'src/a.ts': 'export const a = 2;\n' });
-  assert.equal(run('main-tree-built.sh', work, { REPO: 'o/r', GH_API: api(r.dir, '1') }).outputs.built, 'false');
+test('release-evidence: another tree, a parent off staging or no merge is no evidence', () => {
+  assert.equal(evidence(release({ divergeTree: true }), 'success').evidence, 'false');
+  assert.equal(evidence(release({ onStaging: false }), 'success').evidence, 'false');
+  assert.equal(evidence(release({ merge: false }), 'success').evidence, 'false');
+});
+
+test('light-mode: the Hub dispatch is light, a dispatch without base and other events are full', () => {
+  const work = release();
+  const mode = (env) => run('light-mode.sh', work, env).outputs;
+  assert.deepEqual(mode({ EVENT_NAME: 'workflow_dispatch', BASE: 'develop' }), { full: 'false', evidence: 'false' });
+  assert.deepEqual(mode({ EVENT_NAME: 'workflow_dispatch', BASE: '' }), { full: 'true', evidence: 'false' });
+  assert.deepEqual(mode({ EVENT_NAME: 'push', REF: 'refs/heads/develop' }), { full: 'true', evidence: 'false' });
+  assert.deepEqual(mode({ EVENT_NAME: 'schedule' }), { full: 'true', evidence: 'false' });
+});
+
+test('light-mode: a push of main is light only with release evidence', () => {
+  const work = release();
+  const push = (answer) =>
+    run('light-mode.sh', work, { EVENT_NAME: 'push', REF: 'refs/heads/main', REPO: 'o/r', GH_API: api(answer) })
+      .outputs;
+  assert.deepEqual(push('success'), { full: 'false', evidence: 'true' });
+  assert.deepEqual(push('pending'), { full: 'true', evidence: 'false' });
+  assert.deepEqual(push(null), { full: 'true', evidence: 'false' });
+});
+
+// A stub of `npx` for type-check.sh that prints the given tsc output and exits with the given code.
+function typeCheck(output, code) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'npx-'));
+  fs.writeFileSync(path.join(dir, 'tsc.out'), output);
+  fs.writeFileSync(path.join(dir, 'npx'), `#!/bin/sh\ncat '${dir}/tsc.out'\nexit ${code}\n`, { mode: 0o755 });
+  return run('type-check.sh', dir, { PATH: `${dir}:${process.env.PATH}` }).status;
+}
+
+test('type-check: errors only in test files pass, any other error or a failure without a file error fails', () => {
+  assert.equal(typeCheck('', 0), 0);
+  const inTests = [
+    "src/util/__tests__/x.test.ts(1,1): error TS2304: Cannot find name 'expect'.",
+    "src/a.spec.tsx(2,3): error TS2708: Cannot use namespace 'jest' as a value.",
+    "src/setupTests.ts(4,1): error TS2304: Cannot find name 'jest'.",
+  ].join('\n');
+  assert.equal(typeCheck(`${inTests}\n`, 2), 0);
+  assert.equal(typeCheck(`${inTests}\nsrc/app.tsx(9,9): error TS2322: Type 'string' is not assignable.\n`, 2), 1);
+  assert.equal(typeCheck("src/testing/helper.ts(1,1): error TS2322: Type 'x' is not assignable.\n", 2), 1);
+  assert.equal(typeCheck('error TS5058: The specified path does not exist.\n', 1), 1);
 });
