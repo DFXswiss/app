@@ -229,7 +229,9 @@ test.describe('Passkey wallet entry points', () => {
       // click is the choice of the passkey sign-in, so /wallet opens the passkey prompt without its login card and
       // Log in. This device holds no passkey of the site yet: the virtual authenticator refuses the prompt
       // (NotAllowedError), so the login card shows with its own Log in, as for a prompt a browser blocked; its Log in
-      // leads to the choice, and the visitor creates a wallet from it. Off, the login card shows at once.
+      // leads to the choice, and the visitor creates a wallet from it. Off, the login card shows at once. Each login()
+      // asks wallet-api for its challenge (authenticate/begin) before the prompt, and the registration uses
+      // register/begin, so the tile's prompt is sign-in 1 and the Log in's sign-in 2.
       test('the passkey login tile of /login opens /wallet as walletPasskeyTilePrompt says and a wallet is created there', async ({
         page,
       }) => {
@@ -250,6 +252,7 @@ test.describe('Passkey wallet entry points', () => {
         // The name the visitor reads on the tile.
         await expect(tile.locator('.dfx-wallet-auth-choice-label strong')).toHaveText(/^Passkey$/);
         await expect(tile).toHaveAccessibleName(/^Passkey$/);
+        const signIns = countPasskeySignIns(page);
         await tile.click();
 
         // A link like the other entries: the wallet opens on its own page, never as a sign-in in place on /login.
@@ -258,8 +261,10 @@ test.describe('Passkey wallet entry points', () => {
         await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
         await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
         await expect(page.getByText('Do you already have a DFX wallet?')).toHaveCount(0);
+        expect(signIns(), 'one passkey prompt, opened by the tile').toBe(1);
         await page.getByRole('button', { name: 'Log in' }).click();
         await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30000 });
+        expect(signIns(), 'the second prompt came from Log in').toBe(2);
         await page.getByRole('button', { name: 'Create a new wallet' }).click();
         await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
         await page.getByRole('button', { name: 'Create wallet' }).click();
@@ -304,7 +309,8 @@ test.describe('Passkey wallet entry points', () => {
       // PW-LG-007: a returning customer's device refuses the prompt the tile asks for (NotAllowedError, as a cancelled
       // browser dialog or a prompt Safari blocked for want of a gesture). The login form shows with its own Log in, no
       // choice and no error, and no second prompt opens by itself. With walletPasskeyTilePrompt off the tile opens the
-      // login form and no prompt.
+      // login form and no prompt. This case drives NotAllowedError only: the harness keeps navigator.userActivation
+      // active (passkey-virtual-authenticator.ts), so the expired activation ('user-activation-missing') is not driven.
       test('a refused prompt of the passkey login tile of /login ends on the login form and opens no second prompt', async ({
         page,
       }) => {

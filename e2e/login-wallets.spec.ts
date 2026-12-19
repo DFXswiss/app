@@ -228,9 +228,14 @@ test.describe('Login wallet selection', () => {
   test('opens the passkey prompt on /wallet from the Passkey tile of /login and keeps the query', async ({ page }) => {
     await stubPasskeyPlatform(page);
     await installRoutes(page);
-    // The device's prompt stays open; wallet-api hands out its challenge.
+    // The device's prompt stays open and is counted; wallet-api hands out its challenge.
     await page.addInitScript(() => {
-      navigator.credentials.get = (() => new Promise(() => undefined)) as CredentialsContainer['get'];
+      const counted = window as unknown as { __passkeyPrompts?: number };
+      counted.__passkeyPrompts = 0;
+      navigator.credentials.get = (() => {
+        counted.__passkeyPrompts = (counted.__passkeyPrompts ?? 0) + 1;
+        return new Promise(() => undefined);
+      }) as CredentialsContainer['get'];
     });
     await page.route('**/v1/wallet/authenticate/begin', (route) =>
       fulfillJson(route, {
@@ -252,6 +257,10 @@ test.describe('Login wallet selection', () => {
     await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toHaveCount(0);
+    // The prompt itself opened, once, without a click on Log in.
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __passkeyPrompts?: number }).__passkeyPrompts))
+      .toBe(1);
     // No screenshot: this view is the baseline passkey-login-preparing-ceremony.png of passkey-login.spec.ts.
   });
 
