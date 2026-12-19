@@ -127,6 +127,8 @@ import {
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
+import PasskeyWaystone, { PasskeyWaystoneChoice } from './passkey-waystone';
+import type { WaystoneSheet } from './passkey-waystone-entry';
 import { businessPending, linkDfxAccountAtLogin, type BusinessEntry } from './passkey-business';
 import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
@@ -1834,6 +1836,14 @@ export default function PasskeyDesk({
     );
   }
 
+  // Waystone next to Bitcoin on the primary Receive and Send pages (DEV, shared mode, passkey-waystone.tsx): online only,
+  // like the section, and its sheet opens on the page itself. Nothing shows for every other wallet, page or environment.
+  // An arrow function after the early return of a desk without an open wallet, so `open` is the open session here.
+  const waystoneChoice = (sheet: WaystoneSheet): JSX.Element | null =>
+    online ? (
+      <PasskeyWaystoneChoice open={open} walletApi={walletApi} sheet={sheet} bitcoinLabel={t(bitcoinLabel(network))} />
+    ) : null;
+
   function subpage(current: WalletSubpage): JSX.Element {
     if (current === 'ultra') return <PasskeyUltra />;
     if (isTradePage(current)) return tradePage(current);
@@ -1841,6 +1851,7 @@ export default function PasskeyDesk({
       return (
         <>
           {pageAlert()}
+          {current === 'receive' && waystoneChoice('receive')}
           <PasskeyReceivePanel
             scrollRef={scrollRef}
             families={shownFamilies}
@@ -1872,6 +1883,7 @@ export default function PasskeyDesk({
     return (
       <>
         {pageAlert()}
+        {current === 'send' && waystoneChoice('send')}
         <PasskeySendPanel
           scrollRef={scrollRef}
           loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
@@ -2045,6 +2057,11 @@ export default function PasskeyDesk({
             startDfx({ action, currency }, 'tile');
           }}
         />
+      )}
+      {/* Waystone, the official public test network of waystone.info (DEV only, wallet-api switch waystoneRegtest):
+          passkey-waystone.tsx shows nothing where util/waystone-wallet.ts opens no Waystone wallet. Online only. */}
+      {online && (
+        <PasskeyWaystone key={open.token} open={open} walletApi={walletApi} busy={busy || submissionPending} />
       )}
       {expanded && !assetListShown && (
         <section id="passkey-wallet-details" className="mt-6">

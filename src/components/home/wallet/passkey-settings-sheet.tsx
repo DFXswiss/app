@@ -2,13 +2,11 @@ import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import { WAYSTONE_FEATURE, waystoneAvailable } from '../../../util/waystone-experiment';
 import type { BusinessHistoryClient } from './passkey-business';
 import { PasskeyCoinTrackingExport } from './passkey-business-history';
 import { passkeySupportUrl } from './passkey-help-links';
 import { WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 import PasskeySheet from './passkey-sheet';
-import { useWalletFeature } from './passkey-wallet-features';
 
 interface PasskeySettingsSheetProps {
   busy: boolean;
@@ -58,15 +56,7 @@ const icons = {
   ultra: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
   hardware: 'M7 3h10v18H7zM10 7h4M12 17h.01',
   support: 'M12 3a9 9 0 110 18 9 9 0 010-18zM9.5 9.5a2.5 2.5 0 114 2c-1 .6-1.5 1.2-1.5 2.5M12 17h.01',
-  experiment: 'M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3M7.5 15h9',
 };
-
-// The Waystone experiment (wallet-api's switch waystoneRegtest, util/waystone-experiment.ts): its group shows only while
-// the switch reads on, and the switch is read only where this app version can offer the experiment, its offline demo or
-// the live wallet.
-function WaystoneGroup({ children }: { children: ReactNode }): JSX.Element | null {
-  return useWalletFeature(WAYSTONE_FEATURE) ? <>{children}</> : null;
-}
 
 function Icon({ path, danger = false }: { path: string; danger?: boolean }): JSX.Element {
   return (
@@ -347,22 +337,6 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
             </button>
           )}
         </SettingsGroup>
-      )}
-      {/* The experiment needs no key of the wallet, so every account (passkey, password, e-mail) gets the entry alike. */}
-      {waystoneAvailable() && (
-        <WaystoneGroup>
-          <h3 className={group}>{t('Experiments')}</h3>
-          <div className={card}>
-            <button className={row} disabled={props.busy} onClick={() => navigate('/wallet/waystone')}>
-              <Icon path={icons.experiment} />
-              <span className={text}>
-                {t('Waystone experiment (regtest)')}
-                <small className={sub}>{t('P2MR test with a disposable key, no real coins')}</small>
-              </span>
-              <Chevron />
-            </button>
-          </div>
-        </WaystoneGroup>
       )}
       {/* Owner order of 2026-12-15: everything that takes the wallet's data out sits under Export, which starts closed
           each time the sheet opens, in both positions of walletSettingsGroups: the recovery phrase, the way out of DFX
