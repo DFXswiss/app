@@ -193,6 +193,8 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
       const network = page.getByRole('group', { name: 'Network' });
       await expect(network).toBeVisible();
+      // The shot waits for the last part of the page, the receive panel of the wallet's Bitcoin, not only the choice.
+      await expect(page.getByTestId('passkey-receive-qr')).toBeVisible();
       await shootSheet(page, `passkey-waystone-${size}-choice.png`);
 
       await network.getByRole('button', { name: 'Waystone' }).click();
@@ -208,6 +210,8 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
       await deskAction(page, 'Send').click();
       await expect(page).toHaveURL(/\/wallet\/send(\?|$)/);
+      // The page behind the sheet is in every shot: wait for its last part, the action row, before the first one.
+      await expect(page.getByRole('button', { name: 'Paste', exact: true })).toBeVisible();
       const sendChoice = page.getByRole('group', { name: 'Network' }).getByRole('button', { name: 'Waystone' });
       const sheet = page.getByRole('dialog', { name: 'Send on Waystone' });
       const states: [string, Partial<WaystoneFixture>, (dialog: Locator) => Promise<void>][] = [
@@ -247,7 +251,9 @@ for (const size of Object.keys(SIZES) as Size[]) {
         // A stop ends the session's ready mark, and the page offers Waystone only once its own check verified the
         // session again: wallet-api answers as before, and the choice is back before the next state.
         Object.assign(routes.fixture, { account: 'ok', address: 'ok', mode: 'shared' });
-        await page.keyboard.press('Escape');
+        // Closed by pointer, not by Escape: a key would give the chip, and the next sheet, a keyboard focus ring that
+        // depends on the order of the states.
+        await sheet.getByRole('button', { name: 'Close', exact: true }).click();
         await expect(sheet).toHaveCount(0);
         await expect(sendChoice).toBeVisible();
       }
