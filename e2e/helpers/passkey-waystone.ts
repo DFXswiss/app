@@ -37,24 +37,30 @@ export const DEV_ORIGIN = 'https://dev-app.dfx.swiss';
 /** The gate's dev server (playwright.config.ts, webServer). */
 const LOCAL_ORIGIN = 'http://localhost:3001';
 
-// How often a GET of a static asset of the dev server is tried again after its connection broke (ECONNRESET under the
-// load of the gate's runner, seen for a lazy chunk in /static/js/). Only these reads: they change nothing on the server.
-const STATIC_ASSET_RETRIES = 2;
+// How often a read (GET or HEAD) of the dev server is tried again after its connection broke. Playwright's fetch reuses
+// idle keep-alive connections, and the dev server closes an idle one after a few seconds: a read sent on a connection the
+// server is just closing ends in ECONNRESET (seen in the gate for a lazy chunk in /static/js/ and for the passkey card's
+// /images/berge.jpg, release #2236 visual shard 8). A browser repeats such a read by itself; a read changes nothing on the
+// dev server, so it is tried again here as well. Only ECONNRESET is tried again (Playwright's maxRetries), never another
+// error and never a request that is no read.
+const READ_RETRIES = 2;
 
-/** A read of a static asset the dev server builds (the bundle and its lazy chunks, media, the manifest). */
-function isStaticAssetGet(method: string, path: string): boolean {
-  return (
-    method === 'GET' && (path.startsWith('/static/') || /^\/[^/]+\.(?:js|css|json|ico|png|svg|webmanifest)$/.test(path))
-  );
+/** A request that only reads from the dev server and may be sent again. */
+function isRead(method: string): boolean {
+  return method === 'GET' || method === 'HEAD';
 }
 
 /**
  * Serves the page of the DEV host from the gate's own dev server: every request to DEV_ORIGIN is fetched from
- * localhost:3001 with the same path and query and answered with that response. Only the dev server is reached: the app's
- * API calls go to their own address, which the specs answer, never to this origin. A GET of a static asset is tried up
- * to STATIC_ASSET_RETRIES more times when its connection broke; nothing else is tried again, and the timeouts are
- * Playwright's own. No redirect is followed, and a redirect answer fails the request, so the page never leaves
- * localhost through it. The dev server's live-reload socket on the DEV host is answered in the page and never connected.
+ * localhost:3001 with the same path and query and answered with that response. Every request of that origin needs this
+ * route: the DEV host is never reached, so only the dev server can answer it. Only the dev server is reached: the app's
+ * API calls go to their own address, which the specs answer, never to this origin. A read is tried up to READ_RETRIES
+ * more times when its connection was reset; nothing else is tried again, and the timeouts are Playwright's own. No
+ * redirect is followed, and a redirect answer fails the request, so the page never leaves localhost through it. A read
+ * the page started can still run when the test ends (the passkey card's background picture, which no step waits for):
+ * the spec removes the page's routes with `page.unrouteAll({ behavior: 'ignoreErrors' })` after each test, so the close
+ * of its context does not throw that read's fetch or fulfill into the finished test. The dev server's live-reload
+ * socket on the DEV host is answered in the page and never connected.
  */
 export async function serveDevHost(page: Page): Promise<void> {
   await page.route(
@@ -70,7 +76,7 @@ export async function serveDevHost(page: Page): Promise<void> {
         url: `${LOCAL_ORIGIN}${url.pathname}${url.search}`,
         headers,
         maxRedirects: 0,
-        maxRetries: isStaticAssetGet(request.method(), url.pathname) ? STATIC_ASSET_RETRIES : 0,
+        maxRetries: isRead(request.method()) ? READ_RETRIES : 0,
       });
       // A redirect names its target in Location; a 304 of a cached asset names none and is answered as it is.
       if (response.headers().location !== undefined) {
