@@ -37,12 +37,12 @@ import { useNavigation } from './navigation.hook';
 // comes first: when it answers, the whole proof - and, for an account without any active key, the registration of its
 // first YubiKey - runs without a touch, a prompt or a click. Only when the helper does not answer does the gate fall back
 // to WebAuthn in the browser: one button, one touch; an account whose keys are on the helper path only adds its YubiKey
-// for this browser there. No screen waits for a proof with another key. Only while the API's approval switch is on
-// (status approvalRequired, nextStep Approval, refusal HardwareKeyApprovalPending; the app has no switch of its own) does
-// a key without the approval of an admin wait for it on its own screen, which looks again by itself. Through the helper the
-// sign-in adds no further YubiKey to an account that has a key (owner decision 2026-12-12), also not for an account
-// whose keys are WebAuthn credentials only: that happens on /hardware-key/add. Only the account's own Pending key is
-// still registered here, which activates it.
+// for this browser there. No screen waits for a proof with another key. Only while the API's approval switch
+// (hardwareKeyAdminApproval) is on (status approvalRequired, nextStep Approval, refusal HardwareKeyApprovalPending; the
+// app has no switch of its own) does a key without the approval of an admin wait for it on its own screen, which looks
+// again by itself. Through the helper the sign-in adds no further YubiKey to an account that has a key (owner decision
+// 2026-12-12), also not for an account whose keys are WebAuthn credentials only: that happens on /hardware-key/add.
+// Only the account's own Pending key is still registered here, which activates it.
 export type HardwareKeyGateStep =
   | 'checking' // asking the API whether this session needs a hardware-key proof
   | 'open' // no proof needed (or proven): the staff screen shows
@@ -136,6 +136,18 @@ const REGISTRATION_REFUSAL_CODES: string[] = [
 ];
 
 const codeOf = (error: unknown): string | undefined => (error as { code?: string } | undefined)?.code;
+
+const HARDWARE_KEY_ERROR_CODES: string[] = Object.values(HardwareKeyErrorCode);
+
+// A request of the API that got no answer: no answer at all (no code; a run-out sign-in, 401, is an answer), or a
+// server error that names no refusal of a key. Such a request may or may not have gone through.
+const isLostAnswer = (error: unknown): boolean => {
+  const apiError = error as Partial<ApiError> | undefined;
+  const code = apiError?.code;
+  return code
+    ? Number(apiError?.statusCode) >= 500 && !HARDWARE_KEY_ERROR_CODES.includes(code)
+    : apiError?.statusCode !== 401;
+};
 
 // The keys of the account list a WebAuthn credential that is active and not approved by an admin yet.
 const credentialWaits = (keys: HardwareKey[]): boolean =>
@@ -510,9 +522,11 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   );
 
   // challenge -> signature -> verification; a challenge that ran out between request and answer is asked for once more.
-  // The account's own Pending key is registered once and signs in right after: its own registration activates it,
-  // without an admin decision. A YubiKey that is no key of the account (HardwareKeyNotRegistered) is never added here
-  // (owner decision 2026-12-12): the wrong-key screen names /hardware-key/add, where a further YubiKey is added.
+  // The account's own Pending key is registered once: its own registration activates it. While the API's approval switch
+  // is off it signs in right after; while it is on the activated key waits for the approval of an admin (the sign-in
+  // after the registration is refused with HardwareKeyApprovalPending: the waiting screen). A YubiKey that is no key of
+  // the account (HardwareKeyNotRegistered) is never added here (owner decision 2026-12-12): the wrong-key screen names
+  // /hardware-key/add, where a further YubiKey is added.
   const loginWithHelper = useCallback(
     async (guard: Guard, helper: HardwareKeyHelperStatus): Promise<void> => {
       let added = false;
@@ -624,7 +638,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       // path, as the browser's wait does, and keeps the flag of the outdated helper (the waiting screen shows no hint;
       // it returns on the next browser screen of the step). The helper path would sign in again, ask for another
       // registration challenge that the helper refuses and fall back again on every look; only "Check again" (not
-      // quiet) asks the helper again.
+      // quiet) asks the helper again. Such a re-check that gets no answer (no answer of the API, or a server error, of
+      // the status read or the login options) keeps the wait, which looks again by itself: a connection error of the
+      // outdated helper's step would wait for a click (see interval below).
       const withoutHelper = quiet && stepRef.current === 'approval-pending' && helperOutdatedRef.current === true;
 
       try {
@@ -740,6 +756,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           throw e;
         }
       } catch (e) {
+        // the re-check by itself of the outdated helper's wait got no answer: the wait stays and looks again
+        if (withoutHelper && isLostAnswer(e)) return;
         fail(e, 'run');
       }
     },
@@ -863,7 +881,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   // an outdated helper stays outdated until it is set up again: a re-check by itself would only ask the API for another
   // registration challenge, so every screen of that step, its connection error included, waits for the click on its
   // button ("Check again", "Try again"). The wait for an approval looks again in every case: with an outdated helper its
-  // re-check by itself leaves the helper path out (see run), so it signs nothing and asks for no challenge of the helper
+  // re-check by itself leaves the helper path out (see run), so it signs nothing and asks for no challenge of the
+  // helper, and such a re-check that gets no answer keeps the wait instead of that connection error
   const waitsForApproval = state.step === 'approval-pending';
   const interval =
     !waitsForApproval && ((isError && state.errorKind !== 'network') || waitsForTouch || state.helperOutdated)

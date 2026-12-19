@@ -58,8 +58,9 @@ interface AddState {
   // challenge): the page took the WebAuthn path, and its screens ask to set the helper up again. "Try again" asks the
   // helper again
   helperOutdated?: boolean;
-  // 'added' while the API's approval switch is on: the new YubiKey counts only after an admin approved it (the app has
-  // no switch of its own; the WebAuthn registration answers the stored key without a token, the status approvalRequired)
+  // 'added' while the API's approval switch (hardwareKeyAdminApproval) is on: the new YubiKey counts only after an
+  // admin approved it (the app has no switch of its own; the WebAuthn registration answers the stored key without a
+  // token, the status approvalRequired)
   approvalPending?: boolean;
   // 'added' through the helper while the status read after the registration got no answer: the page cannot tell whether
   // the new YubiKey counts at once or waits for an admin, so it says neither

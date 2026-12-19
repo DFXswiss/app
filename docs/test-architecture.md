@@ -2746,7 +2746,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   switch `hardwareKeyAdminApproval` off (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), so no
   registration there waits for an approval;
   every planted key carries an approval as its starting state. Describe 'approval by an admin' covers the switch, on
-  `api-approval` (the one process without the off override) unless named otherwise, with the wallets 9400 to 9432
+  `api-approval` (the one process without the off override) unless named otherwise, with the wallets 9400 to 9433
   (`HARDWARE_KEY_STAFF_WALLETS` in `specs/fixtures/test-data.ts`, one per account of a case). `useApprovalApi`
   (`specs/fixtures/hardware-key-approval.ts`) sends the page's API requests (`http://localhost:3000`, except
   `/v1/wallet`) there instead of front-api. A green run therefore does not prove the approval routes (the status with
@@ -2802,6 +2802,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     your YubiKey" never); after another admin approved the key, the next re-check by itself shows the touch screen with
     the hint, still without a request to the helper, and the touch signs in (one login row, the role token names the
     key);
+  - the same wait of an outdated helper after the browser registration, but the helper is quit (the stand-in helper's
+    mode `down`) and "Check again" is pressed: the gate asks the helper, finds none, and the status read still names
+    the wait (`nextStep: Approval`), so the waiting screen stays; that check forgets the outdated helper, so after
+    another admin approved the key the next re-check by itself shows the touch screen without the hint to set the
+    helper up again, and the touch signs in (one login row, no helper signature, the role token names the key);
   - the first YubiKey added through the helper: registered (enrollment signature only), the login challenge refused
     with `HardwareKeyApprovalPending`, the wait, no login row;
   - `/hardware-key/add` through the helper: "added", with the text that the new YubiKey waits for an admin, stored

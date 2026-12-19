@@ -284,7 +284,8 @@ async function staffWithWebAuthn(page: Page, walletIndex: HardwareKeyStaffWallet
 /**
  * A staff session on a computer whose helper answers but cannot register a YubiKey (it does not sign in the registration
  * namespace), with the
- * stand-in YubiKey for the WebAuthn path and the API process with the WebAuthn origin.
+ * stand-in YubiKey for the WebAuthn path and the API process with the WebAuthn origin. helper is the state of the
+ * stand-in helper: a case quits it with mode 'down'.
  */
 async function staffWithOutdatedHelper(
   page: Page,
@@ -293,11 +294,12 @@ async function staffWithOutdatedHelper(
 ) {
   const session = await loginStaff(walletIndex);
   const refused: string[] = [];
-  const signed = await serveFakeHelper(page, { key: createFakeHardwareKey(), mode }, refused);
+  const helper: FakeHelperState = { key: createFakeHardwareKey(), mode };
+  const signed = await serveFakeHelper(page, helper, refused);
   const webAuthn = await serveFakeWebAuthn(page, new FakeYubiKey());
   await useWebAuthnApi(page);
   await ensurePasskeyPage();
-  return { ...session, signed, refused, webAuthn };
+  return { ...session, signed, refused, webAuthn, helper };
 }
 
 const HELPER_OUTDATED_HINT =
@@ -2378,6 +2380,61 @@ test.describe('Staff hardware-key login', () => {
       await expect.poll(() => loginCount(stored.id)).toBe(1);
       expect(await accountLoginCount(staff.account)).toBe(1);
       expect(staff.signed).toEqual([]);
+      expect(tokenClaims((await authToken(page)) as string)).toEqual(
+        expect.objectContaining({ role: 'Compliance', hardwareKey: stored.id }),
+      );
+    });
+
+    // as above, but the person quits the outdated helper during the wait and presses "Check again": the gate asks the
+    // helper, finds none, and the status still names the wait (Approval). That check forgets the outdated helper: once
+    // another admin approved the key, the touch of the browser names no outdated helper, and the touch signs in
+    test('with the switch on and an outdated helper, "Check again" without the helper during the wait forgets the outdated helper: the touch after the approval shows no hint and signs in', async ({
+      page,
+    }) => {
+      // the approval of the other admin (up to 60 seconds) and the re-check after it
+      test.setTimeout(180000);
+      const staff = await staffWithOutdatedHelper(page, 9433, 'refuse-enrollment');
+      await useApprovalApi(page);
+
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveText(HELPER_OUTDATED_HINT);
+      const registration = page.waitForResponse((r) =>
+        new URL(r.url()).pathname.endsWith('/auth/hardwareKey/webAuthn/registration'),
+      );
+      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+
+      const answer = await registration;
+      expect(answer.ok()).toBe(true);
+      expect(((await answer.json()) as { accessToken?: string }).accessToken).toBeUndefined();
+      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible({ timeout: 15000 });
+      const stored = await webAuthnKeyOf(staff.account, staff.webAuthn.key);
+      if (!stored) throw new Error('the registration stored no key');
+      expect(stored.status).toBe('Active');
+      expect((await approvalOf(stored.id))?.approvedAt).toBeNull();
+
+      // the helper is quit; "Check again" asks for it, finds none, and the status still names the wait
+      staff.helper.mode = 'down';
+      const statusRead = page.waitForResponse(
+        (r) => new URL(r.url()).pathname.endsWith('/auth/hardwareKey/status') && r.request().method() === 'GET',
+      );
+      await page.getByRole('button', { name: 'Check again' }).click();
+      expect((await statusRead).ok()).toBe(true);
+      await expect(page.getByRole('heading', { name: WAITS })).toBeVisible();
+
+      // another admin approves the key; the next re-check by itself shows the touch of the browser without the hint
+      await approveAsOtherAdmin(stored.id);
+      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 35000 });
+      await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
+      expect(staff.webAuthn.asserted).toEqual([]);
+
+      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+
+      await expectComplianceDashboard(page);
+      expect(staff.webAuthn.asserted).toEqual([staff.webAuthn.key.id]);
+      await expect.poll(() => loginCount(stored.id)).toBe(1);
+      expect(staff.signed).toEqual([]);
+      expect(staff.refused).toEqual(['enrollment@api.dfx.swiss']);
       expect(tokenClaims((await authToken(page)) as string)).toEqual(
         expect.objectContaining({ role: 'Compliance', hardwareKey: stored.id }),
       );

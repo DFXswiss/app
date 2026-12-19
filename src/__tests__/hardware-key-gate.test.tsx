@@ -2130,7 +2130,8 @@ describe('HardwareKeyGate', () => {
     const WAITS_TEXT =
       'Your YubiKey is registered, but it opens the staff area only after a DFX administrator approved it. Ask an administrator to approve it. This page checks again by itself.';
     const approvalPending = () => apiError(403, 'HardwareKeyApprovalPending');
-    const waiting = status({ approvalRequired: true, nextStep: 'Approval' });
+    // as the API gives it: nextStep Approval lists no path, since no key of the account counts yet
+    const waiting = status({ approvalRequired: true, nextStep: 'Approval', paths: [] });
     const approved = status({ approvalRequired: true });
     // the helper's YubiKey as a key of the account that is active and waits for the approval of an admin
     const waitingHelperKey = { id: 3, status: 'Active', path: 'Piv', fingerprint: FINGERPRINT, approved: false };
@@ -3179,6 +3180,97 @@ describe('HardwareKeyGate', () => {
       await poll();
       expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
       expect(screen.queryByTestId('hardware-key-helper-outdated')).not.toBeInTheDocument();
+    });
+
+    // A re-check by itself of the wait an outdated helper's step reached that gets no answer keeps the wait, which looks
+    // again by itself: a connection error of that step would wait for a click.
+    it.each([
+      ['no answer', () => new TypeError('Failed to fetch')],
+      ['a server error', () => apiError(503, 'ServiceUnavailable')],
+    ])(
+      'a status read of the outdated helper wait with %s keeps the wait; it reaches the touch once approved',
+      async (_name, error) => {
+        jest.useFakeTimers();
+        withOutdatedHelper();
+        mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
+        mockApi.registerWebAuthn.mockImplementationOnce(() => {
+          mockApi.getStatus.mockResolvedValue(waiting);
+          return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+        });
+        renderGate();
+
+        await click('Add this YubiKey');
+        expect(await heading(WAITS)).toBeInTheDocument();
+        const probes = mockHelper.getHelperStatus.mock.calls.length;
+        const reads = mockApi.getStatus.mock.calls.length;
+
+        mockApi.getStatus.mockRejectedValueOnce(error());
+        await poll();
+        await waitFor(() => expect(mockApi.getStatus).toHaveBeenCalledTimes(reads + 1));
+        expect(screen.getByRole('heading', { name: WAITS })).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'Connection problem' })).not.toBeInTheDocument();
+
+        // the admin approved the browser credential: the next look by itself reaches the touch screen
+        mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
+        await poll();
+        expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+        expect(mockApi.getStatus).toHaveBeenCalledTimes(reads + 2);
+        expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(probes);
+        expect(mockWebAuthn.get).not.toHaveBeenCalled();
+      },
+    );
+
+    it('login options of the outdated helper wait with a server error keep the wait; it reaches the touch once approved', async () => {
+      jest.useFakeTimers();
+      withOutdatedHelper();
+      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['Piv'] }));
+      mockApi.verifyLogin.mockRejectedValue(apiError(403, 'HardwareKeyPending'));
+      mockApi.createWebAuthnLoginOptions.mockRejectedValue(approvalPending());
+      renderGate();
+
+      expect(await heading(WAITS)).toBeInTheDocument();
+      expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1);
+      const probes = mockHelper.getHelperStatus.mock.calls.length;
+
+      mockApi.createWebAuthnLoginOptions.mockRejectedValueOnce(apiError(500));
+      await poll();
+      await waitFor(() => expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(2));
+      expect(screen.getByRole('heading', { name: WAITS })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Connection problem' })).not.toBeInTheDocument();
+
+      // the admin approved the browser credential: the status names its path, and the next look reaches the touch
+      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['Piv', 'WebAuthn'] }));
+      await poll();
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(probes);
+      expect(mockHelper.signWithHelper).toHaveBeenCalledTimes(1);
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+    });
+
+    // an answer of the API is no lost answer: the re-check of that wait shows its screen as before
+    it.each([
+      ['a run-out sign-in', () => apiError(401), 'Please sign in again'],
+      [
+        'a refusal of WebAuthn',
+        () => apiError(503, 'HardwareKeyWebAuthnUnavailable'),
+        'This browser cannot use your YubiKey',
+      ],
+    ])('a status read of the outdated helper wait answered with %s shows its screen', async (_name, error, title) => {
+      jest.useFakeTimers();
+      withOutdatedHelper();
+      mockApi.getStatus.mockResolvedValue({ ...noKey, approvalRequired: true });
+      mockApi.registerWebAuthn.mockImplementationOnce(() => {
+        mockApi.getStatus.mockResolvedValue(waiting);
+        return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+      });
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading(WAITS)).toBeInTheDocument();
+
+      mockApi.getStatus.mockRejectedValueOnce(error());
+      await poll();
+      expect(await heading(title)).toBeInTheDocument();
     });
 
     // An approved PIV key of the account counts, the outdated helper holds the account's own Pending key, and a browser

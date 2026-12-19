@@ -88,10 +88,11 @@ function ApprovalCell({ staffKey }: { staffKey: StaffHardwareKey }): JSX.Element
 }
 
 // Administration of the staff YubiKeys: revoke active keys (staff add their keys themselves), approve the active keys
-// that no admin approved yet (they sign in only after the approval while the API's approval switch is on; an approval
-// before the switch is on is kept), and approve or reject the keys in status Pending (no registration writes that
-// status; such a key waits for an admin decision). The API refuses the approval of a key of the admin's own account. The
-// session itself carries a hardware-key proof (the route is behind the gate).
+// that no admin approved yet (they sign in only after the approval while the API's approval switch
+// (hardwareKeyAdminApproval) is on; an approval before the switch is on is kept), and approve or reject the keys in
+// status Pending (no registration writes that status; such a key waits for an admin decision). The API refuses the
+// approval of a key of the admin's own account. The session itself carries a hardware-key proof (the route is behind
+// the gate).
 export default function AdminHardwareKeysScreen(): JSX.Element {
   useAdminGuard();
   const { translate } = useSettingsContext();

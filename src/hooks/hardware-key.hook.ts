@@ -39,7 +39,8 @@ export enum HardwareKeyErrorCode {
   CLIENT_DATA_INVALID = 'HardwareKeyClientDataInvalid', // WebAuthn: another origin, RP ID or challenge
   COUNTER_REGRESSION = 'HardwareKeyCounterRegression', // WebAuthn: the signature counter did not grow
   WEBAUTHN_UNAVAILABLE = 'HardwareKeyWebAuthnUnavailable', // WebAuthn is not configured for this API
-  // the API's approval switch is on and the key has no approval of an admin yet: it signs in only after the approval
+  // the API's approval switch (hardwareKeyAdminApproval) is on and the key has no approval of an admin yet: it signs in
+  // only after the approval
   APPROVAL_PENDING = 'HardwareKeyApprovalPending',
   SELF_APPROVAL = 'HardwareKeySelfApproval', // an admin cannot approve a key of their own account
 }
@@ -61,8 +62,9 @@ export enum HardwareKeyNextStep {
 
 export interface HardwareKeyStatus {
   required: boolean;
-  // the API's approval switch: a key signs in only after an admin approved it. The app has no switch of its own for it;
-  // an API without the switch does not send the field
+  // the API's approval switch `hardwareKeyAdminApproval` (DFXswiss/backend, src/config/environments/<env>.ts, one
+  // position per environment): while it is on, a key signs in only after an admin approved it. The app has no switch of
+  // its own for it; an API without the switch does not send the field
   approvalRequired?: boolean;
   keyState: HardwareKeyState;
   fingerprint?: string;
