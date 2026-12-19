@@ -14,8 +14,11 @@ const mockCurrencies = [
   { id: 1, name: 'CHF', sellable: true },
   { id: 2, name: 'EUR', sellable: true },
 ];
-const mockFiatCurrencies = [{ name: 'EUR' }, { name: 'CHF' }];
-const mockPrefCurrency = { name: 'CHF' };
+const mockFiatCurrencies = [
+  { name: 'EUR', personalIbanAvailable: true },
+  { name: 'CHF', personalIbanAvailable: true },
+];
+const mockPrefCurrency = { name: 'CHF', personalIbanAvailable: true };
 const mockAssetsMap = new Map([['Bitcoin', mockAssets]]);
 const mockUser = { accountId: 1, kyc: { level: 0 } };
 const mockGetAssets = () => mockAssets;
@@ -557,7 +560,12 @@ describe('isEstimateQuoteError', () => {
 
   it('refuses no error and the refusals that verification does not lift', () => {
     expect(isEstimateQuoteError(undefined)).toBe(false);
-    for (const error of ['NationalityNotAllowed', 'IbanCurrencyMismatch', 'PaymentMethodNotAllowed', 'TradingNotAllowed']) {
+    for (const error of [
+      'NationalityNotAllowed',
+      'IbanCurrencyMismatch',
+      'PaymentMethodNotAllowed',
+      'TradingNotAllowed',
+    ]) {
       expect(isEstimateQuoteError(error as never)).toBe(false);
     }
   });

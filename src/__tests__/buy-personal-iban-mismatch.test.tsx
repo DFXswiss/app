@@ -22,20 +22,22 @@ const mockAssets = [
 ];
 const mockAssetsMap = new Map([['Ethereum', mockAssets]]);
 const mockGetAssets = () => mockAssets;
-const mockGetAsset = (list: any[], name: string) =>
-  (list ?? []).find((a: any) => a.name === name) ?? list?.[0];
+const mockGetAsset = (list: any[], name: string) => (list ?? []).find((a: any) => a.name === name) ?? list?.[0];
 const mockIsSameAsset = () => false;
 const mockGetCurrency = (list: any[], name: string) => (list ?? []).find((c: any) => c.name === name);
 const mockGetDefaultCurrency = (list: any[]) => list?.[0];
 const mockCurrencies = [
-  { name: 'EUR', sellable: true },
-  { name: 'CHF', sellable: true },
-  { name: 'USD', sellable: true },
-  { name: 'GBP', sellable: true },
+  { name: 'EUR', sellable: true, personalIbanAvailable: true },
+  { name: 'CHF', sellable: true, personalIbanAvailable: true },
+  { name: 'USD', sellable: true, personalIbanAvailable: false },
+  { name: 'GBP', sellable: true, personalIbanAvailable: false },
 ];
-let mockFiatCurrencies: { name: string }[] | undefined = [{ name: 'EUR' }, { name: 'CHF' }];
+let mockFiatCurrencies: { name: string; personalIbanAvailable?: boolean }[] | undefined = [
+  { name: 'EUR', personalIbanAvailable: true },
+  { name: 'CHF', personalIbanAvailable: true },
+];
 // Stable reference: buy.screen currency-selection effect depends on prefCurrency by identity.
-const mockPrefCurrency = { name: 'CHF' };
+const mockPrefCurrency = { name: 'CHF', personalIbanAvailable: true };
 
 jest.mock('@dfx.swiss/react', () => {
   const buyInterface = {
@@ -105,9 +107,7 @@ jest.mock('@dfx.swiss/react', () => {
       const user = mockUser();
       return {
         user:
-          user === undefined || user.accountId !== undefined
-            ? user
-            : { ...user, accountId: mockCustomerIdentity() },
+          user === undefined || user.accountId !== undefined ? user : { ...user, accountId: mockCustomerIdentity() },
         isUserLoading: mockIsUserLoading(),
       };
     },
@@ -142,11 +142,7 @@ jest.mock('@dfx.swiss/react-components', () => {
     IconColor: { BLUE: 'blue' },
     SpinnerSize: { SM: 'sm', LG: 'lg' },
     StyledButton: ({ label, onClick, isLoading }: any) => (
-      <button
-        type="button"
-        onClick={onClick}
-        data-is-loading={isLoading ? 'true' : 'false'}
-      >
+      <button type="button" onClick={onClick} data-is-loading={isLoading ? 'true' : 'false'}>
         {label}
       </button>
     ),
@@ -195,11 +191,7 @@ jest.mock('@dfx.swiss/react-components', () => {
 });
 
 jest.mock('src/components/payment/payment-info-buy', () => ({
-  PaymentInformationContent: ({
-    info,
-    showBank,
-    personalIbanProviderSwitch,
-  }: any) => (
+  PaymentInformationContent: ({ info, showBank, personalIbanProviderSwitch }: any) => (
     <div data-testid="payment-info" data-show-bank={showBank ? 'true' : 'false'}>
       <span>{info.iban}</span>
       <span>{info.name}</span>
@@ -207,15 +199,9 @@ jest.mock('src/components/payment/payment-info-buy', () => ({
         <button
           type="button"
           aria-label={
-            personalIbanProviderSwitch.target === 'Yapeal'
-              ? 'Show legacy Yapeal IBAN'
-              : 'Show Bank Frick IBAN'
+            personalIbanProviderSwitch.target === 'Yapeal' ? 'Show legacy Yapeal IBAN' : 'Show Bank Frick IBAN'
           }
-          onClick={() =>
-            personalIbanProviderSwitch.onSwitch(
-              personalIbanProviderSwitch.target,
-            )
-          }
+          onClick={() => personalIbanProviderSwitch.onSwitch(personalIbanProviderSwitch.target)}
         >
           switch provider
         </button>
@@ -265,10 +251,7 @@ jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     translate: (_ns: string, key: string, params?: Record<string, string>) => {
       if (!params) return key;
-      return Object.entries(params).reduce(
-        (result, [name, value]) => result.replace(`{{${name}}}`, value),
-        key,
-      );
+      return Object.entries(params).reduce((result, [name, value]) => result.replace(`{{${name}}}`, value), key);
     },
     translateError: (key: string) => key,
     currency: mockPrefCurrency,
@@ -395,7 +378,7 @@ function chfOffer() {
   return {
     id: 1,
     amount: 300,
-    currency: { name: 'CHF' },
+    currency: { name: 'CHF', personalIbanAvailable: true },
     estimatedAmount: 0.01,
     asset: { name: 'BTC', uniqueName: 'Bitcoin' },
     minVolume: 1,
@@ -414,7 +397,7 @@ function usdOffer() {
   return {
     id: 4,
     amount: 300,
-    currency: { name: 'USD' },
+    currency: { name: 'USD', personalIbanAvailable: true },
     estimatedAmount: 0.01,
     asset: { name: 'BTC', uniqueName: 'Bitcoin' },
     minVolume: 1,
@@ -452,7 +435,7 @@ function frickOffer(overrides: Record<string, unknown> = {}) {
   return {
     id: 2,
     amount: 300,
-    currency: { name: 'EUR' },
+    currency: { name: 'EUR', personalIbanAvailable: true },
     estimatedAmount: 0.01,
     asset: { name: 'BTC', uniqueName: 'Bitcoin' },
     minVolume: 1,
@@ -496,7 +479,7 @@ function yapealChfOffer() {
 }
 
 function frickChfOffer() {
-  return frickOffer({ currency: { name: 'CHF' } });
+  return frickOffer({ currency: { name: 'CHF', personalIbanAvailable: true } });
 }
 
 describe('BuyScreen personal IBAN mismatch and error handling', () => {
@@ -504,7 +487,10 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockFiatCurrencies = [{ name: 'EUR' }, { name: 'CHF' }];
+    mockFiatCurrencies = [
+      { name: 'EUR', personalIbanAvailable: true },
+      { name: 'CHF', personalIbanAvailable: true },
+    ];
     mockPersonalIban.mockReturnValue('Frick');
     mockRequestedPersonalIban.mockReturnValue('Frick');
     mockHasAuthenticatedCustomer.mockReturnValue(true);
@@ -544,8 +530,8 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
   }
 
   it('omits personalIbanProvider and requires continue acknowledgement before payment details (A2)', async () => {
-    // USD is in the Bank Frick set but hidden unless the active fiat list contains it. The
-    // default mock list is EUR and CHF, so a USD request stays inapplicable.
+    // The default mock fiat list offers a personal IBAN for EUR and CHF only
+    // (personalIbanAvailable), so a USD request stays inapplicable.
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'USD' }));
     mockReceiveFor.mockResolvedValue(usdOffer());
 
@@ -572,7 +558,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     mockPersonalIban.mockReturnValue('Frick');
     mockRequestedPersonalIban.mockReturnValue('Frick');
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
-    mockReceiveFor.mockResolvedValue(frickOffer({ currency: { name: 'CHF' } }));
+    mockReceiveFor.mockResolvedValue(frickOffer({ currency: { name: 'CHF', personalIbanAvailable: true } }));
 
     render(<BuyScreen />);
 
@@ -586,7 +572,8 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     expect(screen.getByTestId('payment-info')).toHaveAttribute('data-show-bank', 'true');
   });
 
-  it('keeps CHF as a Frick currency while the fiat list has not loaded', async () => {
+  // The app assumes no personal-IBAN currency of its own (see buy-info-personal-iban-mismatch.test.tsx).
+  it('sends no personal-IBAN selector while the fiat list has not loaded', async () => {
     mockFiatCurrencies = undefined;
     mockPersonalIban.mockReturnValue('Frick');
     mockRequestedPersonalIban.mockReturnValue('Frick');
@@ -597,16 +584,55 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
 
     await waitFor(() => expect(mockReceiveFor).toHaveBeenCalled());
     await settle();
-    expect(mockReceiveFor.mock.calls[0][0].personalIbanProvider).toBe('Frick');
+    expect(mockReceiveFor.mock.calls[0][0]).not.toHaveProperty('personalIbanProvider');
+  });
+
+  it('names no currency in the mismatch hint when the API offers a personal IBAN for none', async () => {
+    mockFiatCurrencies = [
+      { name: 'EUR', personalIbanAvailable: false },
+      { name: 'CHF', personalIbanAvailable: false },
+    ];
+    mockPersonalIban.mockReturnValue('Frick');
+    mockRequestedPersonalIban.mockReturnValue('Frick');
+    mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
+    mockReceiveFor.mockResolvedValue(chfOffer());
+
+    render(<BuyScreen />);
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('Your requested personal IBAN is currently not available, so it was not used for this offer.'),
+      ).toBeInTheDocument(),
+    );
+    await settle();
+    expect(mockReceiveFor.mock.calls[0][0]).not.toHaveProperty('personalIbanProvider');
     expect(screen.queryByText(MISMATCH_HINT)).not.toBeInTheDocument();
   });
 
+  it('sends no personal-IBAN selector for a currency an older API does not flag', async () => {
+    mockFiatCurrencies = [{ name: 'EUR' }, { name: 'CHF' }];
+    mockPersonalIban.mockReturnValue('Frick');
+    mockRequestedPersonalIban.mockReturnValue('Frick');
+    mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
+    mockReceiveFor.mockResolvedValue(frickOffer({ currency: { name: 'CHF' } }));
+
+    render(<BuyScreen />);
+
+    await waitFor(() => expect(mockReceiveFor).toHaveBeenCalled());
+    await settle();
+    expect(mockReceiveFor.mock.calls[0][0]).not.toHaveProperty('personalIbanProvider');
+  });
+
   it('requests a Frick personal IBAN directly for USD when the active fiat list includes USD', async () => {
-    mockFiatCurrencies = [{ name: 'EUR' }, { name: 'CHF' }, { name: 'USD' }];
+    mockFiatCurrencies = [
+      { name: 'EUR', personalIbanAvailable: true },
+      { name: 'CHF', personalIbanAvailable: true },
+      { name: 'USD', personalIbanAvailable: true },
+    ];
     mockPersonalIban.mockReturnValue('Frick');
     mockRequestedPersonalIban.mockReturnValue('Frick');
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'USD' }));
-    mockReceiveFor.mockResolvedValue(frickOffer({ currency: { name: 'USD' } }));
+    mockReceiveFor.mockResolvedValue(frickOffer({ currency: { name: 'USD', personalIbanAvailable: true } }));
 
     render(<BuyScreen />);
 
@@ -621,7 +647,11 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
   });
 
   it('shows the template mismatch sentence for a non-Frick currency when USD is displayed', async () => {
-    mockFiatCurrencies = [{ name: 'EUR' }, { name: 'CHF' }, { name: 'USD' }];
+    mockFiatCurrencies = [
+      { name: 'EUR', personalIbanAvailable: true },
+      { name: 'CHF', personalIbanAvailable: true },
+      { name: 'USD', personalIbanAvailable: true },
+    ];
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'GBP' }));
     mockReceiveFor.mockResolvedValue(gbpOffer());
 
@@ -659,7 +689,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     expect(screen.getByTestId('payment-info')).toHaveAttribute('data-show-bank', 'false');
   });
 
-  it('shows the personal-IBAN promo for a currency hidden from the displayed Bank Frick set without a selector', async () => {
+  it('shows the personal-IBAN promo without a selector for a currency the API offers no personal IBAN for', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'USD' }));
@@ -671,6 +701,27 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     await settle();
     expect(screen.getByText('New: Personal IBAN in your own name!')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Generate personal IBAN' })).toBeInTheDocument();
+  });
+
+  // The promo needs the API's explicit answer: a currency without the flag (an older API) shows no promo.
+  it('shows no personal-IBAN promo for a currency the API does not flag', async () => {
+    const usd = mockCurrencies[2] as { personalIbanAvailable?: boolean };
+    delete usd.personalIbanAvailable;
+    try {
+      mockPersonalIban.mockReturnValue(undefined);
+      mockRequestedPersonalIban.mockReturnValue(undefined);
+      mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'USD' }));
+      mockReceiveFor.mockResolvedValue(usdOffer());
+
+      render(<BuyScreen />);
+
+      await waitFor(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+      await settle();
+      expect(screen.queryByText('New: Personal IBAN in your own name!')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Generate personal IBAN' })).not.toBeInTheDocument();
+    } finally {
+      usd.personalIbanAvailable = false;
+    }
   });
 
   it('does not delay a selector-free quote while wallet initialization is unsettled', async () => {
@@ -685,9 +736,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
 
     await waitFor(() => expect(mockReceiveFor).toHaveBeenCalledTimes(2));
     await settle();
-    expect(mockReceiveFor.mock.calls[0][0]).not.toHaveProperty(
-      'personalIbanProvider',
-    );
+    expect(mockReceiveFor.mock.calls[0][0]).not.toHaveProperty('personalIbanProvider');
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
 
     mockHasAuthenticatedCustomer.mockReturnValue(true);
@@ -779,9 +828,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     const pendingQuote = new Promise<ReturnType<typeof chfOffer>>((resolve) => {
       resolveQuote = resolve;
     });
-    mockReceiveFor
-      .mockImplementationOnce(() => pendingQuote)
-      .mockImplementation(() => new Promise(() => undefined));
+    mockReceiveFor.mockImplementationOnce(() => pendingQuote).mockImplementation(() => new Promise(() => undefined));
 
     render(<BuyScreen />);
 
@@ -811,9 +858,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     const pendingExactPrice = new Promise<ReturnType<typeof chfOffer>>((resolve) => {
       resolveExactPrice = resolve;
     });
-    mockReceiveFor
-      .mockResolvedValueOnce(chfOffer())
-      .mockImplementationOnce(() => pendingExactPrice);
+    mockReceiveFor.mockResolvedValueOnce(chfOffer()).mockImplementationOnce(() => pendingExactPrice);
 
     render(<BuyScreen />);
 
@@ -835,26 +880,23 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
   });
 
   it('treats EUR with non-BANK payment methods as a personal-IBAN mismatch (payment-method half)', () => {
-    expect(isPersonalIbanApplicable('EUR', FiatPaymentMethod.INSTANT)).toBe(false);
-    expect(isPersonalIbanApplicable('EUR', FiatPaymentMethod.CARD)).toBe(false);
-    expect(isPersonalIbanApplicable('EUR', FiatPaymentMethod.BANK)).toBe(true);
+    expect(isPersonalIbanApplicable('EUR', FiatPaymentMethod.INSTANT, ['EUR', 'CHF'])).toBe(false);
+    expect(isPersonalIbanApplicable('EUR', FiatPaymentMethod.CARD, ['EUR', 'CHF'])).toBe(false);
+    expect(isPersonalIbanApplicable('EUR', FiatPaymentMethod.BANK, ['EUR', 'CHF'])).toBe(true);
   });
 
   it('retries a transient personal-IBAN issuance failure and reaches payment details (B3)', async () => {
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'EUR' }));
-    mockReceiveFor
-      .mockRejectedValueOnce({ message: 'PersonalIbanIssuanceFailed' })
-      .mockResolvedValue(frickOffer());
+    mockReceiveFor.mockRejectedValueOnce({ message: 'PersonalIbanIssuanceFailed' }).mockResolvedValue(frickOffer());
 
     render(<BuyScreen />);
 
-    await waitFor(
-      () =>
-        expect(
-          screen.getByText(
-            'We could not issue your personal IBAN. Please try again later or contact support if the problem persists.',
-          ),
-        ).toBeInTheDocument(),
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          'We could not issue your personal IBAN. Please try again later or contact support if the problem persists.',
+        ),
+      ).toBeInTheDocument(),
     );
     await settle();
     expect(mockReceiveFor.mock.calls[0][0].personalIbanProvider).toBe('Frick');
@@ -894,13 +936,9 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
 
     render(<BuyScreen />);
 
-    await waitFor(
-      () => expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('PaymentMethodNotAllowed'),
-    );
+    await waitFor(() => expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('PaymentMethodNotAllowed'));
     await settle();
-    expect(
-      screen.queryByText('Personal IBANs require the bank transfer payment method.'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Personal IBANs require the bank transfer payment method.')).not.toBeInTheDocument();
   });
 
   it('routes personal-IBAN KycRequired through QuoteErrorHint with feature explanation (A3/B3)', async () => {
@@ -914,9 +952,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     await settle();
     expect(mockReceiveFor.mock.calls[0][0].personalIbanProvider).toBe('Frick');
     expect(screen.getByTestId('quote-error-code')).toHaveTextContent('KycRequired');
-    expect(screen.getByTestId('quote-error-message')).toHaveTextContent(
-      'Personal IBANs require KYC level 50.',
-    );
+    expect(screen.getByTestId('quote-error-message')).toHaveTextContent('Personal IBANs require KYC level 50.');
     // Must not dead-end on ErrorHint + Retry only.
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
@@ -944,9 +980,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     });
 
     await waitFor(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
-    expect(mockReceiveFor.mock.calls.some(([request]) => request.personalIbanProvider === undefined)).toBe(
-      true,
-    );
+    expect(mockReceiveFor.mock.calls.some(([request]) => request.personalIbanProvider === undefined)).toBe(true);
     expect(screen.getByTestId('payment-info')).toHaveTextContent('CH9300762011623852957');
     expect(screen.getByTestId('payment-info')).toHaveTextContent('DFX AG');
     expect(screen.getByTestId('payment-info')).not.toHaveTextContent('LI-REJECTED-PERSONAL');
@@ -968,9 +1002,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     expect(screen.getByTestId('payment-info')).toHaveAttribute('data-show-bank', 'true');
     expect(screen.queryByText(VERIFY_HINT)).not.toBeInTheDocument();
     expect(screen.queryByText(CONTINUE_WITHOUT)).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: 'Request and use personal IBAN' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Request and use personal IBAN' })).not.toBeInTheDocument();
     expect(
       screen.queryByText(
         'Bank Frick will assign you a unique IBAN for transfers. The account behind it belongs to DFX AG. This cannot be undone. Do you want to request and use it?',
@@ -988,9 +1020,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
 
     render(<BuyScreen />);
 
-    expect(
-      screen.queryByRole('button', { name: 'Request and use personal IBAN' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Request and use personal IBAN' })).not.toBeInTheDocument();
     expect(
       screen.queryByText(
         'Bank Frick will assign you a unique IBAN for transfers. The account behind it belongs to DFX AG. This cannot be undone. Do you want to request and use it?',
@@ -1003,9 +1033,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     await waitFor(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
     await settle();
 
-    expect(
-      screen.queryByRole('button', { name: 'Request and use personal IBAN' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Request and use personal IBAN' })).not.toBeInTheDocument();
     expect(
       screen.queryByText(
         'Bank Frick will assign you a unique IBAN for transfers. The account behind it belongs to DFX AG. This cannot be undone. Do you want to request and use it?',
@@ -1026,9 +1054,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
 
     await settle();
     expect(mockReceiveFor).not.toHaveBeenCalled();
-    expect(
-      screen.queryByRole('button', { name: 'Request and use personal IBAN' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Request and use personal IBAN' })).not.toBeInTheDocument();
     expect(
       screen.queryByText(
         'Bank Frick will assign you a unique IBAN for transfers. The account behind it belongs to DFX AG. This cannot be undone. Do you want to request and use it?',
@@ -1045,9 +1071,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     await waitFor(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
     await settle();
 
-    expect(
-      screen.queryByRole('button', { name: 'Request and use personal IBAN' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Request and use personal IBAN' })).not.toBeInTheDocument();
     expect(
       screen.queryByText(
         'Bank Frick will assign you a unique IBAN for transfers. The account behind it belongs to DFX AG. This cannot be undone. Do you want to request and use it?',
@@ -1120,7 +1144,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
   it('defaults an eligible legacy Yapeal holder to Frick on the first quote request', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
-    mockUser.mockReturnValue({ kyc: { level: 50 } });
+    mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } });
     mockGetPersonalIbans.mockResolvedValue([activeChfYapealRow]);
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
     mockReceiveFor.mockResolvedValue(frickChfOffer());
@@ -1132,6 +1156,23 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     expect(mockReceiveFor.mock.calls[0][0].personalIbanProvider).toBe('Frick');
   });
 
+  // The API decides the personal IBAN (capability canRequestPersonalIban), not the KYC level.
+  it('neither defaults a legacy Yapeal holder to Frick nor offers the Frick toggle when the API denies a personal IBAN', async () => {
+    mockPersonalIban.mockReturnValue(undefined);
+    mockRequestedPersonalIban.mockReturnValue(undefined);
+    mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: false } });
+    mockGetPersonalIbans.mockResolvedValue([activeChfYapealRow]);
+    mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
+    mockReceiveFor.mockResolvedValue(yapealChfOffer());
+
+    render(<BuyScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+    await settle();
+    expect(mockReceiveFor.mock.calls[0][0]).not.toHaveProperty('personalIbanProvider');
+    expect(screen.queryByRole('button', { name: 'Show Bank Frick IBAN' })).not.toBeInTheDocument();
+  });
+
   it('does not reuse a loaded user from the previous customer for the automatic Frick default', async () => {
     jest.useFakeTimers();
     try {
@@ -1139,15 +1180,11 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
       mockPersonalIban.mockReturnValue(undefined);
       mockRequestedPersonalIban.mockReturnValue(undefined);
       mockCustomerIdentity.mockImplementation(() => customerIdentity);
-      mockUser.mockReturnValue({ kyc: { level: 50 }, accountId: 1 });
+      mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true }, accountId: 1 });
       mockGetPersonalIbans.mockResolvedValue([activeChfYapealRow]);
       mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
       mockReceiveFor.mockImplementation((request: { personalIbanProvider?: string }) =>
-        Promise.resolve(
-          request.personalIbanProvider === 'Frick'
-            ? frickChfOffer()
-            : chfOffer(),
-        ),
+        Promise.resolve(request.personalIbanProvider === 'Frick' ? frickChfOffer() : chfOffer()),
       );
 
       const rendered = render(<BuyScreen />);
@@ -1171,9 +1208,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
       await settle();
 
       expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(requestCountBeforeSwap);
-      expect(mockReceiveFor.mock.calls[requestCountBeforeSwap][0]).not.toHaveProperty(
-        'personalIbanProvider',
-      );
+      expect(mockReceiveFor.mock.calls[requestCountBeforeSwap][0]).not.toHaveProperty('personalIbanProvider');
     } finally {
       jest.useRealTimers();
     }
@@ -1184,21 +1219,17 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
     mockCustomerIdentity.mockImplementation(() => customerIdentity);
-    mockUser.mockReturnValue({ kyc: { level: 50 } });
+    mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } });
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
 
-    const rowsDeferreds: ReturnType<
-      typeof createDeferred<(typeof activeChfYapealRow)[]>
-    >[] = [];
+    const rowsDeferreds: ReturnType<typeof createDeferred<(typeof activeChfYapealRow)[]>>[] = [];
     mockGetPersonalIbans.mockImplementation(() => {
       const deferred = createDeferred<(typeof activeChfYapealRow)[]>();
       rowsDeferreds.push(deferred);
       return deferred.promise;
     });
 
-    const receiveForDeferreds: ReturnType<
-      typeof createDeferred<ReturnType<typeof frickChfOffer>>
-    >[] = [];
+    const receiveForDeferreds: ReturnType<typeof createDeferred<ReturnType<typeof frickChfOffer>>>[] = [];
     mockReceiveFor.mockImplementation(() => {
       const deferred = createDeferred<ReturnType<typeof frickChfOffer>>();
       receiveForDeferreds.push(deferred);
@@ -1231,18 +1262,14 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     await act(async () => {
       rowsDeferreds[1].resolve([activeChfYapealRow]);
     });
-    await waitFor(() =>
-      expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(requestCountBeforeSwap),
-    );
-    expect(mockReceiveFor.mock.calls[requestCountBeforeSwap][0].personalIbanProvider).toBe(
-      'Frick',
-    );
+    await waitFor(() => expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(requestCountBeforeSwap));
+    expect(mockReceiveFor.mock.calls[requestCountBeforeSwap][0].personalIbanProvider).toBe('Frick');
   });
 
   it('uses currency and provider from the same debounced snapshot', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
-    mockUser.mockReturnValue({ kyc: { level: 50 } });
+    mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } });
     mockGetPersonalIbans.mockResolvedValue([activeChfYapealRow]);
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
     mockReceiveFor.mockImplementation((request: { currency: { name: string } }) =>
@@ -1261,9 +1288,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
       screen.getByTestId('select-currency-EUR').click();
     });
 
-    await waitFor(() =>
-      expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(requestCountBeforeCurrencyChange),
-    );
+    await waitFor(() => expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(requestCountBeforeCurrencyChange));
     await settle();
     const requestsAfterCurrencyChange = mockReceiveFor.mock.calls
       .slice(requestCountBeforeCurrencyChange)
@@ -1287,7 +1312,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
   it('continues with a normal quote when loading personal IBAN rows fails', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
-    mockUser.mockReturnValue({ kyc: { level: 50 } });
+    mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } });
     mockGetPersonalIbans.mockRejectedValue(new Error('row load failed'));
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
     mockReceiveFor.mockResolvedValue(chfOffer());
@@ -1296,27 +1321,21 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
 
     await waitFor(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
     expect(mockReceiveFor.mock.calls[0][0]).not.toHaveProperty('personalIbanProvider');
-    expect(
-      screen.queryByRole('button', { name: 'Show legacy Yapeal IBAN' }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: 'Show Bank Frick IBAN' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show legacy Yapeal IBAN' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show Bank Frick IBAN' })).not.toBeInTheDocument();
   });
 
   it('discards rows that resolve after the customer identity has changed', async () => {
     let customerIdentity = 1;
-    let resolveOldRows: (rows: typeof activeChfYapealRow[]) => void = () => undefined;
-    const oldRows = new Promise<typeof activeChfYapealRow[]>((resolve) => {
+    let resolveOldRows: (rows: (typeof activeChfYapealRow)[]) => void = () => undefined;
+    const oldRows = new Promise<(typeof activeChfYapealRow)[]>((resolve) => {
       resolveOldRows = resolve;
     });
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
     mockCustomerIdentity.mockImplementation(() => customerIdentity);
-    mockUser.mockReturnValue({ kyc: { level: 50 } });
-    mockGetPersonalIbans
-      .mockImplementationOnce(() => oldRows)
-      .mockResolvedValueOnce([]);
+    mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } });
+    mockGetPersonalIbans.mockImplementationOnce(() => oldRows).mockResolvedValueOnce([]);
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
     mockReceiveFor.mockResolvedValue(chfOffer());
 
@@ -1331,44 +1350,30 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     await waitFor(() => expect(mockGetPersonalIbans).toHaveBeenCalledTimes(2));
     await settle();
     await waitFor(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
-    expect(mockReceiveFor.mock.calls.every(([request]) => request.personalIbanProvider === undefined)).toBe(
-      true,
-    );
+    expect(mockReceiveFor.mock.calls.every(([request]) => request.personalIbanProvider === undefined)).toBe(true);
 
     await act(async () => {
       resolveOldRows([activeChfYapealRow]);
       await Promise.resolve();
     });
 
-    expect(mockReceiveFor.mock.calls.every(([request]) => request.personalIbanProvider === undefined)).toBe(
-      true,
-    );
-    expect(
-      screen.queryByRole('button', { name: 'Show legacy Yapeal IBAN' }),
-    ).not.toBeInTheDocument();
+    expect(mockReceiveFor.mock.calls.every(([request]) => request.personalIbanProvider === undefined)).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Show legacy Yapeal IBAN' })).not.toBeInTheDocument();
   });
 
   it('requests Yapeal on the next quote after the legacy-provider toggle is clicked', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
-    mockUser.mockReturnValue({ kyc: { level: 50 } });
+    mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } });
     mockGetPersonalIbans.mockResolvedValue([activeChfYapealRow]);
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
     mockReceiveFor.mockImplementation((request: { personalIbanProvider?: string }) =>
-      Promise.resolve(
-        request.personalIbanProvider === 'Yapeal'
-          ? yapealChfOffer()
-          : frickChfOffer(),
-      ),
+      Promise.resolve(request.personalIbanProvider === 'Yapeal' ? yapealChfOffer() : frickChfOffer()),
     );
 
     render(<BuyScreen />);
 
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }),
-      ).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeInTheDocument());
     await settle();
     const requestCountBeforeToggle = mockReceiveFor.mock.calls.length;
 
@@ -1376,61 +1381,39 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
       screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }).click();
     });
 
-    await waitFor(() =>
-      expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(requestCountBeforeToggle),
-    );
+    await waitFor(() => expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(requestCountBeforeToggle));
     await settle();
-    expect(mockReceiveFor.mock.calls[requestCountBeforeToggle][0].personalIbanProvider).toBe(
-      'Yapeal',
-    );
+    expect(mockReceiveFor.mock.calls[requestCountBeforeToggle][0].personalIbanProvider).toBe('Yapeal');
   });
 
   it('recovers from an unavailable toggled Yapeal provider without showing the Frick KYC hint', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
-    mockUser.mockReturnValue({ kyc: { level: 50 } });
+    mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } });
     mockGetPersonalIbans.mockResolvedValue([activeChfYapealRow]);
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
     mockReceiveFor.mockImplementation((request: { personalIbanProvider?: string }) => {
       if (request.personalIbanProvider === 'Yapeal') {
         return Promise.reject({ message: 'PersonalIbanProviderNotAvailable' });
       }
-      return Promise.resolve(
-        request.personalIbanProvider === 'Frick'
-          ? frickChfOffer()
-          : chfOffer(),
-      );
+      return Promise.resolve(request.personalIbanProvider === 'Frick' ? frickChfOffer() : chfOffer());
     });
 
     render(<BuyScreen />);
 
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }),
-      ).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeInTheDocument());
     await act(async () => {
       screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }).click();
     });
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Show available IBAN' }),
-      ).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show available IBAN' })).toBeInTheDocument());
     const requestCountBeforeRecovery = mockReceiveFor.mock.calls.length;
 
     await act(async () => {
       screen.getByRole('button', { name: 'Show available IBAN' }).click();
     });
 
-    await waitFor(() =>
-      expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(
-        requestCountBeforeRecovery,
-      ),
-    );
-    expect(mockReceiveFor.mock.calls[requestCountBeforeRecovery][0]).not.toHaveProperty(
-      'personalIbanProvider',
-    );
+    await waitFor(() => expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(requestCountBeforeRecovery));
+    expect(mockReceiveFor.mock.calls[requestCountBeforeRecovery][0]).not.toHaveProperty('personalIbanProvider');
     expect(screen.queryByText(FRICK_FALLBACK_HINT)).not.toBeInTheDocument();
   });
 
@@ -1446,32 +1429,22 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
 
     render(<BuyScreen />);
 
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Show available IBAN' }),
-      ).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show available IBAN' })).toBeInTheDocument());
     const requestCountBeforeRecovery = mockReceiveFor.mock.calls.length;
 
     await act(async () => {
       screen.getByRole('button', { name: 'Show available IBAN' }).click();
     });
 
-    await waitFor(() =>
-      expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(
-        requestCountBeforeRecovery,
-      ),
-    );
-    expect(mockReceiveFor.mock.calls[requestCountBeforeRecovery][0]).not.toHaveProperty(
-      'personalIbanProvider',
-    );
+    await waitFor(() => expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(requestCountBeforeRecovery));
+    expect(mockReceiveFor.mock.calls[requestCountBeforeRecovery][0]).not.toHaveProperty('personalIbanProvider');
     expect(screen.queryByText(FRICK_FALLBACK_HINT)).not.toBeInTheDocument();
   });
 
   it('falls back from an automatic Frick KycRequired response without showing the blocking KYC screen', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
-    mockUser.mockReturnValue({ kyc: { level: 50 } });
+    mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } });
     mockGetPersonalIbans.mockResolvedValue([activeChfYapealRow]);
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
     mockReceiveFor.mockImplementation((request: { personalIbanProvider?: string }) =>
@@ -1485,27 +1458,21 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     await waitFor(() => expect(screen.getByText(FRICK_FALLBACK_HINT)).toBeInTheDocument());
     await waitFor(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
     expect(mockReceiveFor.mock.calls[0][0].personalIbanProvider).toBe('Frick');
-    expect(
-      mockReceiveFor.mock.calls.some(
-        ([request]) => request.personalIbanProvider === undefined,
-      ),
-    ).toBe(true);
+    expect(mockReceiveFor.mock.calls.some(([request]) => request.personalIbanProvider === undefined)).toBe(true);
     expect(screen.queryByTestId('quote-error-hint')).not.toBeInTheDocument();
   });
 
   it('clears the automatic Frick fallback hint when the customer explicitly toggles back to Frick', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
-    mockUser.mockReturnValue({ kyc: { level: 50 } });
+    mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } });
     mockGetPersonalIbans.mockResolvedValue([activeChfYapealRow]);
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
     let frickRequestCount = 0;
     mockReceiveFor.mockImplementation((request: { personalIbanProvider?: string }) => {
       if (request.personalIbanProvider === 'Frick') {
         frickRequestCount += 1;
-        return frickRequestCount === 1
-          ? Promise.reject({ message: 'KycRequired' })
-          : Promise.resolve(frickChfOffer());
+        return frickRequestCount === 1 ? Promise.reject({ message: 'KycRequired' }) : Promise.resolve(frickChfOffer());
       }
       return Promise.resolve(yapealChfOffer());
     });
@@ -1513,22 +1480,14 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     render(<BuyScreen />);
 
     await waitFor(() => expect(screen.getByText(FRICK_FALLBACK_HINT)).toBeInTheDocument());
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Show Bank Frick IBAN' }),
-      ).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show Bank Frick IBAN' })).toBeInTheDocument());
 
     await act(async () => {
       screen.getByRole('button', { name: 'Show Bank Frick IBAN' }).click();
     });
 
     expect(screen.queryByText(FRICK_FALLBACK_HINT)).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }),
-      ).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeInTheDocument());
   });
 
   it('reloads rows and clears the provider override when the customer identity changes', async () => {
@@ -1536,10 +1495,8 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
     mockCustomerIdentity.mockImplementation(() => customerIdentity);
-    mockUser.mockReturnValue({ kyc: { level: 50 } });
-    mockGetPersonalIbans.mockImplementation(() =>
-      Promise.resolve(customerIdentity === 1 ? [activeChfYapealRow] : []),
-    );
+    mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } });
+    mockGetPersonalIbans.mockImplementation(() => Promise.resolve(customerIdentity === 1 ? [activeChfYapealRow] : []));
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
     mockReceiveFor.mockImplementation((request: { personalIbanProvider?: string }) => {
       if (request.personalIbanProvider === 'Frick') return Promise.resolve(frickChfOffer());
@@ -1549,19 +1506,11 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
 
     const rendered = render(<BuyScreen />);
 
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }),
-      ).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toBeInTheDocument());
     await act(async () => {
       screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }).click();
     });
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Show Bank Frick IBAN' }),
-      ).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show Bank Frick IBAN' })).toBeInTheDocument());
     await settle();
     const requestCountBeforeSwap = mockReceiveFor.mock.calls.length;
 
@@ -1570,18 +1519,10 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
 
     await waitFor(() => expect(mockGetPersonalIbans).toHaveBeenCalledTimes(2));
     await settle();
-    await waitFor(() =>
-      expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(requestCountBeforeSwap),
-    );
+    await waitFor(() => expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(requestCountBeforeSwap));
     await settle();
-    expect(mockReceiveFor.mock.calls[requestCountBeforeSwap][0]).not.toHaveProperty(
-      'personalIbanProvider',
-    );
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('button', { name: 'Show Bank Frick IBAN' }),
-      ).not.toBeInTheDocument(),
-    );
+    expect(mockReceiveFor.mock.calls[requestCountBeforeSwap][0]).not.toHaveProperty('personalIbanProvider');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Show Bank Frick IBAN' })).not.toBeInTheDocument());
   });
 
   it('fails open after the personal IBAN row timeout and discards a late row response', async () => {
@@ -1590,7 +1531,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     try {
       mockPersonalIban.mockReturnValue(undefined);
       mockRequestedPersonalIban.mockReturnValue(undefined);
-      mockUser.mockReturnValue({ kyc: { level: 50 } });
+      mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } });
       mockGetPersonalIbans.mockReturnValue(rowsDeferred.promise);
       mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
       mockReceiveFor.mockResolvedValue(chfOffer());
@@ -1605,28 +1546,16 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
       });
       await settle();
       expect(mockReceiveFor).toHaveBeenCalled();
-      expect(
-        mockReceiveFor.mock.calls.every(
-          ([request]) => request.personalIbanProvider === undefined,
-        ),
-      ).toBe(true);
+      expect(mockReceiveFor.mock.calls.every(([request]) => request.personalIbanProvider === undefined)).toBe(true);
 
       await act(async () => {
         rowsDeferred.resolve([activeChfYapealRow]);
         await Promise.resolve();
       });
       await settle();
-      expect(
-        mockReceiveFor.mock.calls.every(
-          ([request]) => request.personalIbanProvider === undefined,
-        ),
-      ).toBe(true);
-      expect(
-        screen.queryByRole('button', { name: 'Show legacy Yapeal IBAN' }),
-      ).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole('button', { name: 'Show Bank Frick IBAN' }),
-      ).not.toBeInTheDocument();
+      expect(mockReceiveFor.mock.calls.every(([request]) => request.personalIbanProvider === undefined)).toBe(true);
+      expect(screen.queryByRole('button', { name: 'Show legacy Yapeal IBAN' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Show Bank Frick IBAN' })).not.toBeInTheDocument();
     } finally {
       jest.useRealTimers();
     }
@@ -1635,7 +1564,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
   it('starts the automatic Frick quote when user loading changes from true to false', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
-    mockUser.mockReturnValue({ kyc: { level: 50 } });
+    mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } });
     mockIsUserLoading.mockReturnValue(true);
     mockGetPersonalIbans.mockResolvedValue([activeChfYapealRow]);
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
@@ -1664,7 +1593,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
   it('does not delay the first quote when the user context is already loaded', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
-    mockUser.mockReturnValue({ kyc: { level: 50 } });
+    mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } });
     mockIsUserLoading.mockReturnValue(false);
     mockGetPersonalIbans.mockResolvedValue([activeChfYapealRow]);
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
@@ -1690,7 +1619,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     try {
       mockPersonalIban.mockReturnValue(undefined);
       mockRequestedPersonalIban.mockReturnValue(undefined);
-      mockUser.mockReturnValue({ kyc: { level: 50 } });
+      mockUser.mockReturnValue({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } });
       mockIsUserLoading.mockReturnValue(true);
       mockGetPersonalIbans.mockResolvedValue([activeChfYapealRow]);
       mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
@@ -1707,9 +1636,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
       await settle();
 
       expect(mockReceiveFor).toHaveBeenCalled();
-      expect(mockReceiveFor.mock.calls[0][0]).not.toHaveProperty(
-        'personalIbanProvider',
-      );
+      expect(mockReceiveFor.mock.calls[0][0]).not.toHaveProperty('personalIbanProvider');
       await settle();
     } finally {
       jest.useRealTimers();
@@ -1718,10 +1645,13 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
 
   it('invalidates a fail-open quote before requesting the corrective Frick quote', async () => {
     jest.useFakeTimers();
-    const userLoadDeferred = createDeferred<{ kyc: { level: number } }>();
+    const userLoadDeferred = createDeferred<{ kyc: { level: number }; capabilities?: object }>();
     const quoteDeferreds: ReturnType<typeof createDeferred<ReturnType<typeof chfOffer>>>[] = [];
     try {
-      let currentUser = { kyc: { level: 50 } };
+      let currentUser: { kyc: { level: number }; capabilities?: object } = {
+        kyc: { level: 50 },
+        capabilities: { canRequestPersonalIban: true },
+      };
       let isUserLoading = true;
       mockPersonalIban.mockReturnValue(undefined);
       mockRequestedPersonalIban.mockReturnValue(undefined);
@@ -1761,7 +1691,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
       expect(screen.getByText('Old selector-less quote')).toBeInTheDocument();
 
       await act(async () => {
-        userLoadDeferred.resolve({ kyc: { level: 50 } });
+        userLoadDeferred.resolve({ kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true } });
         currentUser = await userLoadDeferred.promise;
         isUserLoading = false;
         rendered.rerender(<BuyScreen />);
@@ -1806,9 +1736,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     const staleQuote = createDeferred<ReturnType<typeof frickChfOffer>>();
     mockCustomerIdentity.mockImplementation(() => customerIdentity);
     mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'CHF' }));
-    mockReceiveFor
-      .mockReturnValueOnce(staleQuote.promise)
-      .mockResolvedValue(frickChfOffer());
+    mockReceiveFor.mockReturnValueOnce(staleQuote.promise).mockResolvedValue(frickChfOffer());
 
     const rendered = render(<BuyScreen />);
     await waitFor(() => expect(mockReceiveFor).toHaveBeenCalledTimes(1));
@@ -1846,7 +1774,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     await act(async () => {
       staleQuote.resolve(
         frickOffer({
-          currency: { name: 'CHF' },
+          currency: { name: 'CHF', personalIbanAvailable: true },
           name: 'Stale customer',
           iban: 'LI-ST-ALE',
         }),
@@ -1872,9 +1800,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
 
     const rendered = render(<BuyScreen />);
     await waitFor(() =>
-      expect(
-        screen.getByText('The requested personal IBAN provider is not recognized.'),
-      ).toBeInTheDocument(),
+      expect(screen.getByText('The requested personal IBAN provider is not recognized.')).toBeInTheDocument(),
     );
     await act(async () => {
       screen.getByRole('button', { name: CONTINUE_WITHOUT }).click();
@@ -1886,9 +1812,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     rendered.rerender(<BuyScreen />);
 
     await waitFor(() =>
-      expect(
-        screen.getByText('The requested personal IBAN provider is not recognized.'),
-      ).toBeInTheDocument(),
+      expect(screen.getByText('The requested personal IBAN provider is not recognized.')).toBeInTheDocument(),
     );
     expect(screen.getByRole('button', { name: CONTINUE_WITHOUT })).toBeInTheDocument();
     expect(mockReceiveFor).toHaveBeenCalledTimes(requestCountBeforeSwap);
@@ -1930,9 +1854,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     };
     const approximateDeferred = createDeferred<typeof approximateQuote>();
     const exactDeferred = createDeferred<typeof exactQuote>();
-    mockReceiveFor
-      .mockReturnValueOnce(approximateDeferred.promise)
-      .mockReturnValueOnce(exactDeferred.promise);
+    mockReceiveFor.mockReturnValueOnce(approximateDeferred.promise).mockReturnValueOnce(exactDeferred.promise);
     mockConfirmFor.mockResolvedValue(undefined);
 
     render(<BuyScreen />);
@@ -1953,9 +1875,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     await act(async () => {
       exactDeferred.resolve(exactQuote);
     });
-    await waitFor(() =>
-      expect(screen.getByTestId('payment-info')).toHaveTextContent('CH-EXACT-QUOTE'),
-    );
+    await waitFor(() => expect(screen.getByTestId('payment-info')).toHaveTextContent('CH-EXACT-QUOTE'));
 
     await act(async () => {
       screen.getByRole('button', { name: TRANSFER_BUTTON }).click();
@@ -1967,7 +1887,10 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
   });
 
   it('keeps the confirmed payment information after a user-context re-quote completes', async () => {
-    let currentUser = { kyc: { level: 50 } };
+    let currentUser: { kyc: { level: number }; capabilities?: object } = {
+      kyc: { level: 50 },
+      capabilities: { canRequestPersonalIban: true },
+    };
     mockPersonalIban.mockReturnValue(undefined);
     mockRequestedPersonalIban.mockReturnValue(undefined);
     mockUser.mockImplementation(() => currentUser);
@@ -2016,9 +1939,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     await act(async () => {
       exactQuoteADeferred.resolve(exactQuoteA);
     });
-    await waitFor(() =>
-      expect(screen.getByTestId('payment-info')).toHaveTextContent('LI-QUOTE-A-FINAL'),
-    );
+    await waitFor(() => expect(screen.getByTestId('payment-info')).toHaveTextContent('LI-QUOTE-A-FINAL'));
 
     await act(async () => {
       screen.getByRole('button', { name: TRANSFER_BUTTON }).click();
@@ -2084,9 +2005,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     mockConfirmFor.mockReturnValue(confirmationDeferred.promise);
 
     render(<BuyScreen />);
-    await waitFor(() =>
-      expect(screen.getByTestId('payment-info')).toHaveTextContent('CH-QUOTE-A-EXACT'),
-    );
+    await waitFor(() => expect(screen.getByTestId('payment-info')).toHaveTextContent('CH-QUOTE-A-EXACT'));
     expect(mockReceiveFor).toHaveBeenCalledTimes(2);
 
     await act(async () => {
@@ -2112,10 +2031,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
 
     expect(screen.queryByTestId('buy-completion')).not.toBeInTheDocument();
     expect(screen.getByTestId('payment-info')).toHaveTextContent('CH-QUOTE-B-EXACT');
-    expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toHaveAttribute(
-      'data-is-loading',
-      'false',
-    );
+    expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toHaveAttribute('data-is-loading', 'false');
   });
 
   it('does not carry completion state into a quote for another customer identity', async () => {
@@ -2157,17 +2073,12 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     mockConfirmFor.mockReturnValue(confirmationDeferred.promise);
 
     render(<BuyScreen />);
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toBeInTheDocument());
 
     await act(async () => {
       screen.getByRole('button', { name: TRANSFER_BUTTON }).click();
     });
-    expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toHaveAttribute(
-      'data-is-loading',
-      'true',
-    );
+    expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toHaveAttribute('data-is-loading', 'true');
 
     await act(async () => {
       confirmationDeferred.reject({ message: 'Confirmation failed' });
@@ -2180,13 +2091,8 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     await act(async () => {
       screen.getByRole('button', { name: 'Retry' }).click();
     });
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toBeInTheDocument(),
-    );
-    expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toHaveAttribute(
-      'data-is-loading',
-      'false',
-    );
+    await waitFor(() => expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toHaveAttribute('data-is-loading', 'false');
   });
 
   it('ignores a successful confirmation from the previous customer identity', async () => {
@@ -2221,10 +2127,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
 
     expect(screen.queryByTestId('buy-completion')).not.toBeInTheDocument();
     expect(screen.getByTestId('payment-info')).toHaveTextContent('LI-SECOND-CUSTOMER');
-    expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toHaveAttribute(
-      'data-is-loading',
-      'false',
-    );
+    expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toHaveAttribute('data-is-loading', 'false');
   });
 
   it('ignores a successful confirmation from a stale quote generation after a live form edit', async () => {
@@ -2243,10 +2146,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     await act(async () => {
       screen.getByRole('button', { name: TRANSFER_BUTTON }).click();
     });
-    expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toHaveAttribute(
-      'data-is-loading',
-      'true',
-    );
+    expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toHaveAttribute('data-is-loading', 'true');
 
     const receiveForCallsBeforeEdit = mockReceiveFor.mock.calls.length;
     mockReceiveFor.mockResolvedValue({ ...chfOffer(), id: 9, iban: 'CH00-QUOTE-TWO' });
@@ -2254,15 +2154,10 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     await act(async () => {
       fireEvent.change(screen.getByTestId('input-amount'), { target: { value: '350' } });
     });
-    await waitFor(() =>
-      expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(receiveForCallsBeforeEdit),
-    );
+    await waitFor(() => expect(mockReceiveFor.mock.calls.length).toBeGreaterThan(receiveForCallsBeforeEdit));
     await settle();
     expect(screen.getByTestId('payment-info')).toHaveTextContent('CH00-QUOTE-TWO');
-    expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toHaveAttribute(
-      'data-is-loading',
-      'false',
-    );
+    expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toHaveAttribute('data-is-loading', 'false');
 
     await act(async () => {
       confirmationDeferred.resolve(undefined);
@@ -2281,9 +2176,7 @@ describe('BuyScreen personal IBAN mismatch and error handling', () => {
     mockConfirmFor.mockReturnValue(confirmationDeferred.promise);
 
     const rendered = render(<BuyScreen />);
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByRole('button', { name: TRANSFER_BUTTON })).toBeInTheDocument());
 
     await act(async () => {
       screen.getByRole('button', { name: TRANSFER_BUTTON }).click();

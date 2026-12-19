@@ -41,6 +41,8 @@ const COLLECTION_IBAN_TOGGLE_PAYMENT_INFOS = {
   remittanceInfo: 'A1B2-C3D4-E5F6',
   sepaInstant: false,
   isPersonalIban: true,
+  // the collection account the API names next to the personal IBAN (the app holds no IBAN of its own)
+  collectionAccount: { iban: 'LI75088110105923K000E', bic: 'BFRILI22XXX', bank: 'Bank Frick', sepaInstant: false },
 };
 
 test.describe('Buy Process - UI Flow', () => {
@@ -309,6 +311,12 @@ test.describe('Buy Process - UI Flow', () => {
           remittanceInfo: 'A1B2-C3D4-E5F6',
           sepaInstant: false,
           isPersonalIban: true,
+          collectionAccount: {
+            iban: 'LI32088110105923K000C',
+            bic: 'BFRILI22XXX',
+            bank: 'Bank Frick',
+            sepaInstant: false,
+          },
         },
       });
     });
@@ -371,6 +379,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 1,
             name: 'CHF',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -381,6 +390,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 2,
             name: 'EUR',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -391,6 +401,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 3,
             name: 'USD',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -446,6 +457,12 @@ test.describe('Buy Process - UI Flow', () => {
           remittanceInfo: 'A1B2-C3D4-E5F6',
           sepaInstant: false,
           isPersonalIban: true,
+          collectionAccount: {
+            iban: 'LI31088110105923K000U',
+            bic: 'BFRILI22XXX',
+            bank: 'Bank Frick',
+            sepaInstant: false,
+          },
         },
       });
     });
@@ -515,6 +532,12 @@ test.describe('Buy Process - UI Flow', () => {
           paymentRequest: '<svg>QR bill</svg>',
           sepaInstant: false,
           isPersonalIban: true,
+          collectionAccount: {
+            iban: 'LI32088110105923K000C',
+            bic: 'BFRILI22XXX',
+            bank: 'Bank Frick',
+            sepaInstant: false,
+          },
         },
       });
     });
@@ -546,9 +569,8 @@ test.describe('Buy Process - UI Flow', () => {
     await expect(paymentDetails).toHaveScreenshot('buy-chf-collection-iban-qr-fail-closed.png');
   });
 
-  // GBP is outside FRICK_CURRENCIES (EUR, CHF, USD), so the mismatch hint still names only EUR
-  // and CHF, and the request carries no provider. These tests use GBP rather than the hidden-USD
-  // state (USD is in the Frick set and only hidden when the active fiat list omits it). Fully
+  // The fiat list offers a personal IBAN for EUR and CHF only (personalIbanAvailable), so the
+  // mismatch hint names only EUR and CHF for GBP, and the request carries no provider. Fully
   // static quote, no upstream forwarding, same reasoning as the collection-IBAN toggle test
   // above: independent of local KYC state, price rules and Bank Frick issuance.
   test('shows the updated mismatch hint for a non-Frick currency', async ({ page, request }) => {
@@ -564,6 +586,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 1,
             name: 'CHF',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -574,6 +597,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 2,
             name: 'EUR',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -590,6 +614,7 @@ test.describe('Buy Process - UI Flow', () => {
             cardSellable: false,
             instantBuyable: false,
             instantSellable: false,
+            personalIbanAvailable: false,
           },
         ],
       });
@@ -656,8 +681,8 @@ test.describe('Buy Process - UI Flow', () => {
     // No full-page baseline: the selector would show a currency the product does not offer.
   });
 
-  // The displayed Frick set includes USD, so the same GBP offer uses the currency template.
-  // The live fiat list hides USD until the display flag is on. This fixture injects it.
+  // The fiat list offers a personal IBAN for USD too (personalIbanAvailable), so the same GBP
+  // offer uses the currency template, naming the currencies in the order of the list.
   test('shows the mismatch sentence naming USD when USD is displayed', async ({ page, request }) => {
     const token = await getToken(request);
     let receivedProvider: unknown;
@@ -670,6 +695,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 1,
             name: 'CHF',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -680,6 +706,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 2,
             name: 'EUR',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -690,6 +717,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 3,
             name: 'USD',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -706,6 +734,7 @@ test.describe('Buy Process - UI Flow', () => {
             cardSellable: false,
             instantBuyable: false,
             instantSellable: false,
+            personalIbanAvailable: false,
           },
         ],
       });
@@ -764,7 +793,7 @@ test.describe('Buy Process - UI Flow', () => {
 
     await expect(
       page.getByText(
-        'Your requested personal IBAN is only available for EUR, CHF, USD bank transfers, so it was not used for this offer.',
+        'Your requested personal IBAN is only available for CHF, EUR, USD bank transfers, so it was not used for this offer.',
       ),
     ).toBeVisible({ timeout: 15000 });
     await expect.poll(() => receivedProvider).toBeUndefined();
@@ -784,6 +813,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 1,
             name: 'CHF',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -794,6 +824,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 2,
             name: 'EUR',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -804,6 +835,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 3,
             name: 'USD',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -832,7 +864,7 @@ test.describe('Buy Process - UI Flow', () => {
     );
 
     await expect(
-      page.getByText('Bank Frick personal IBANs are currently only available for EUR, CHF, USD.'),
+      page.getByText('Bank Frick personal IBANs are currently only available for CHF, EUR, USD.'),
     ).toBeVisible({ timeout: 15000 });
 
     await expect(page).toHaveScreenshot('buy-usd-list-currency-error-page.png', {
@@ -844,10 +876,9 @@ test.describe('Buy Process - UI Flow', () => {
   // Same GBP scenario as the mismatch-hint test above, but with no requested selector at all
   // (no `personal-iban` URL param): the mismatch hint and the promo banner are mutually exclusive
   // render branches (the promo requires no selector), so this test proves the promo positively
-  // instead of only proving the mismatch hint's absence. GBP is outside the Frick set, so the
-  // mismatch sentence still names only EUR and CHF and the request carries no provider. These
-  // tests use GBP rather than the hidden-USD state (USD is in the Frick set and only hidden when
-  // the active fiat list omits it).
+  // instead of only proving the mismatch hint's absence. The fiat list offers no personal IBAN
+  // for GBP (personalIbanAvailable), so the mismatch sentence names only EUR and CHF and the
+  // request carries no provider.
   test('shows the personal-IBAN promo for a non-Frick currency without a selector', async ({ page, request }) => {
     const token = await getToken(request);
 
@@ -860,6 +891,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 1,
             name: 'CHF',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -870,6 +902,7 @@ test.describe('Buy Process - UI Flow', () => {
           {
             id: 2,
             name: 'EUR',
+            personalIbanAvailable: true,
             buyable: true,
             sellable: true,
             cardBuyable: false,
@@ -886,6 +919,7 @@ test.describe('Buy Process - UI Flow', () => {
             cardSellable: false,
             instantBuyable: false,
             instantSellable: false,
+            personalIbanAvailable: false,
           },
         ],
       });
@@ -964,9 +998,9 @@ test.describe('Buy Process - UI Flow', () => {
     const token = await getToken(request);
     let receivedProvider: unknown;
 
-    // Pin kyc.level to 50 on the real account's /v2/user response, same pattern as
-    // e2e/support-issue-receiver-iban.spec.ts (installReceiveIbanRoutes / USER_V2_RE): no
-    // server-side account mutation, only the HTTP response this page sees is rewritten.
+    // Pin kyc.level to 50 and the capability canRequestPersonalIban on the real account's /v2/user
+    // response, same pattern as e2e/support-issue-receiver-iban.spec.ts (installReceiveIbanRoutes /
+    // USER_V2_RE): no server-side account mutation, only the HTTP response this page sees is rewritten.
     await page.route(/\/v2\/user(?:\?|$)/, async (route) => {
       if (route.request().method() !== 'GET') {
         await route.continue();
@@ -974,7 +1008,14 @@ test.describe('Buy Process - UI Flow', () => {
       }
       const response = await route.fetch();
       const user = await response.json();
-      await route.fulfill({ response, json: { ...user, kyc: { ...user.kyc, level: 50 } } });
+      await route.fulfill({
+        response,
+        json: {
+          ...user,
+          kyc: { ...user.kyc, level: 50 },
+          capabilities: { ...user.capabilities, canRequestPersonalIban: true },
+        },
+      });
     });
 
     await page.route('**/v1/buy/personalIban', async (route) => {
@@ -1037,6 +1078,7 @@ test.describe('Buy Process - UI Flow', () => {
       remittanceInfo: 'A1B2-C3D4-E5F6',
       sepaInstant: false,
       isPersonalIban: true,
+      collectionAccount: { iban: 'LI32088110105923K000C', bic: 'BFRILI22XXX', bank: 'Bank Frick', sepaInstant: false },
     };
 
     const yapealResponse = {
@@ -1193,6 +1235,7 @@ test.describe('Buy Process - UI Flow', () => {
       remittanceInfo: 'A1B2-C3D4-E5F6',
       sepaInstant: false,
       isPersonalIban: true,
+      collectionAccount: { iban: 'LI32088110105923K000C', bic: 'BFRILI22XXX', bank: 'Bank Frick', sepaInstant: false },
     };
     const availableResponse = {
       id: 24,
@@ -1318,7 +1361,14 @@ test.describe('Buy Process - UI Flow', () => {
       }
       const response = await route.fetch();
       const user = await response.json();
-      await route.fulfill({ response, json: { ...user, kyc: { ...user.kyc, level: 50 } } });
+      await route.fulfill({
+        response,
+        json: {
+          ...user,
+          kyc: { ...user.kyc, level: 50 },
+          capabilities: { ...user.capabilities, canRequestPersonalIban: true },
+        },
+      });
     });
 
     await page.route('**/v1/buy/personalIban', async (route) => {
@@ -1442,6 +1492,8 @@ test.describe('Buy Process - UI Flow', () => {
         json: {
           ...COLLECTION_IBAN_TOGGLE_PAYMENT_INFOS,
           paymentRequest,
+          // the API's own payload of the collection account (the app rebuilds none)
+          collectionPaymentRequest: paymentRequest.replace('LI21088100002324013AA', 'LI75088110105923K000E'),
         },
       });
     });
@@ -1490,11 +1542,11 @@ test.describe('Buy Process - UI Flow', () => {
     await expect(paymentDetails).toHaveScreenshot('buy-collection-iban-qr-collection.png');
   });
 
-  // Fail-closed state the collection-IBAN rewrite produces when the payload's remittance line
-  // does not match the quote's reference — no QR is rendered, the manual-entry hint shows, and
+  // Fail-closed state when the API sends no payload for the collection account (as it does when it
+  // cannot build one) — no QR is rendered, the manual-entry hint shows, and
   // the baseline documents it, together with the combined state where the invoice call also
   // rejects with the stored-detail error.
-  test('should fail closed on the QR tab when the GiroCode does not carry the remittance info', async ({
+  test('should fail closed on the QR tab when the API sends no collection payment request', async ({
     page,
     request,
   }) => {

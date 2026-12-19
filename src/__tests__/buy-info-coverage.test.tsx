@@ -9,8 +9,11 @@ let mockPersonalIbanApplicable = true;
 let mockPersonalIbanErrorText: string | undefined;
 
 const mockAssets = [{ name: 'BTC', uniqueName: 'Bitcoin', category: 'Public' }];
-const mockCurrencies = [{ name: 'EUR', sellable: true }];
-const mockFiatCurrencies = [{ name: 'EUR' }, { name: 'CHF' }];
+const mockCurrencies = [{ name: 'EUR', sellable: true, personalIbanAvailable: true }];
+const mockFiatCurrencies = [
+  { name: 'EUR', personalIbanAvailable: true },
+  { name: 'CHF', personalIbanAvailable: true },
+];
 
 jest.mock('@dfx.swiss/react', () => ({
   FiatPaymentMethod: { BANK: 'Bank', INSTANT: 'Instant', CARD: 'Card' },
@@ -45,7 +48,7 @@ jest.mock('@dfx.swiss/react', () => ({
     receiveFor: (...args: unknown[]) => mockReceiveFor(...args),
   }),
   useFiat: () => ({
-    getCurrency: (currencies: { name: string }[], name: string) =>
+    getCurrency: (currencies: { name: string; personalIbanAvailable?: boolean }[], name: string) =>
       currencies.find((currency) => currency.name === name),
   }),
   useFiatContext: () => ({ currencies: mockFiatCurrencies }),
@@ -125,7 +128,8 @@ jest.mock('src/util/personal-iban', () => ({
     providerOverride?: string;
     personalIban?: string;
   }) => providerOverride ?? personalIban,
-  displayedFrickCurrencies: (names: string[] | undefined) => names ?? ['EUR', 'CHF'],
+  canRequestPersonalIban: () => true,
+  personalIbanCurrencies: () => ['EUR', 'CHF'],
   getPersonalIbanErrorMessage: () => mockPersonalIbanErrorText,
   getPersonalIbanKycMessage: () => 'Personal IBAN requires KYC',
   getYapealAlternative: () => undefined,
@@ -157,7 +161,7 @@ function offer(overrides: Record<string, unknown> = {}) {
   return {
     id: 88001,
     amount: 100,
-    currency: { name: 'EUR' },
+    currency: { name: 'EUR', personalIbanAvailable: true },
     estimatedAmount: 0.01,
     asset: { name: 'BTC', uniqueName: 'Bitcoin', category: 'Public' },
     minVolume: 10,
