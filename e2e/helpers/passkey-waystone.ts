@@ -37,21 +37,44 @@ export const DEV_ORIGIN = 'https://dev-app.dfx.swiss';
 /** The gate's dev server (playwright.config.ts, webServer). */
 const LOCAL_ORIGIN = 'http://localhost:3001';
 
+// How often a GET of a static asset of the dev server is tried again after its connection broke (ECONNRESET under the
+// load of the gate's runner, seen for a lazy chunk in /static/js/). Only these reads: they change nothing on the server.
+const STATIC_ASSET_RETRIES = 2;
+
+/** A read of a static asset the dev server builds (the bundle and its lazy chunks, media, the manifest). */
+function isStaticAssetGet(method: string, path: string): boolean {
+  return (
+    method === 'GET' && (path.startsWith('/static/') || /^\/[^/]+\.(?:js|css|json|ico|png|svg|webmanifest)$/.test(path))
+  );
+}
+
 /**
  * Serves the page of the DEV host from the gate's own dev server: every request to DEV_ORIGIN is fetched from
- * localhost:3001 with the same path and query and answered with that response. The dev server's live-reload socket on the
- * DEV host is answered in the page and never connected.
+ * localhost:3001 with the same path and query and answered with that response. Only the dev server is reached: the app's
+ * API calls go to their own address, which the specs answer, never to this origin. A GET of a static asset is tried up
+ * to STATIC_ASSET_RETRIES more times when its connection broke; nothing else is tried again, and the timeouts are
+ * Playwright's own. No redirect is followed, and a redirect answer fails the request, so the page never leaves
+ * localhost through it. The dev server's live-reload socket on the DEV host is answered in the page and never connected.
  */
 export async function serveDevHost(page: Page): Promise<void> {
   await page.route(
     (url) => url.origin === DEV_ORIGIN,
     async (route) => {
-      const url = new URL(route.request().url());
-      const headers = { ...route.request().headers() };
+      const request = route.request();
+      const url = new URL(request.url());
+      const headers = { ...request.headers() };
       delete headers.host;
       delete headers.origin;
       delete headers.referer;
-      const response = await route.fetch({ url: `${LOCAL_ORIGIN}${url.pathname}${url.search}`, headers });
+      const response = await route.fetch({
+        url: `${LOCAL_ORIGIN}${url.pathname}${url.search}`,
+        headers,
+        maxRedirects: 0,
+        maxRetries: isStaticAssetGet(request.method(), url.pathname) ? STATIC_ASSET_RETRIES : 0,
+      });
+      if (response.status() >= 300 && response.status() < 400) {
+        throw new Error(`the dev server redirected ${url.pathname}; the DEV host serves only the local dev server`);
+      }
       await route.fulfill({ response });
     },
   );
