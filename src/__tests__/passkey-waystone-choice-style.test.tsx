@@ -52,9 +52,7 @@ afterEach(() => {
 
 describe('the look of the Waystone network choice', () => {
   it('draws the choice and its sheet in the wallet font, both chips with a centred label', async () => {
-    render(
-      <PasskeyWaystoneChoice open={SESSION} walletApi={{}} sheet="send" bitcoinLabel="Bitcoin Regtest" />,
-    );
+    render(<PasskeyWaystoneChoice open={SESSION} walletApi={{}} sheet="send" bitcoinLabel="Bitcoin Regtest" />);
     const group = screen.getByRole('group', { name: 'Network' });
     // A Receive or Send page is outside the font scope of /wallet: the group sets the wallet font for itself and its sheet.
     expect(group).toHaveClass('[font-family:var(--passkey-font)]');
