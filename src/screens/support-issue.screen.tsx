@@ -44,7 +44,8 @@ import { useSettingsContext } from '../contexts/settings.context';
 import { useKycLevelGuard, useUserGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
-import { blankedAddress, toBase64 } from '../util/utils';
+import { SUPPORT_MESSAGE_MAX_LENGTH, useSupportTicket } from '../hooks/support-ticket.hook';
+import { blankedAddress } from '../util/utils';
 import { TransactionList } from './transaction.screen';
 
 const IssueReasons: { [t in SupportIssueType]: SupportIssueReason[] } = {
@@ -136,12 +137,8 @@ export default function SupportIssueScreen(): JSX.Element {
   const { checkReceiveIban } = useBank();
   const { bankAccounts } = useBankAccountContext();
   const [urlParams] = useSearchParams();
-  const {
-    createSupportIssue,
-    loadSupportIssue,
-    isLoading: isIssueLoading,
-    supportIssue: existingIssue,
-  } = useSupportChatContext();
+  const { loadSupportIssue, isLoading: isIssueLoading, supportIssue: existingIssue } = useSupportChatContext();
+  const { createTicket } = useSupportTicket();
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string>();
@@ -318,13 +315,11 @@ export default function SupportIssueScreen(): JSX.Element {
     setIsLoading(true);
 
     try {
-      const request: CreateSupportIssue = {
+      const request: Omit<CreateSupportIssue, 'file' | 'fileName'> = {
         type: data.type,
         name: data.name,
         reason: data.reason ?? SupportIssueReason.OTHER,
         message: data.message,
-        file: data.file && (await toBase64(data.file)),
-        fileName: data.file?.name,
       };
 
       if (data.type === SupportIssueType.TRANSACTION_ISSUE) {
@@ -355,11 +350,10 @@ export default function SupportIssueScreen(): JSX.Element {
         };
       }
 
-      await createSupportIssue(request, data.file)
+      // The shared hook reads the file as well: every failure of the request, its file included, ends here.
+      await createTicket(request, data.file)
         .then((response) => startChat(response))
         .catch((e: ApiError) => setError(e.message ?? 'Unknown error'));
-    } catch (e) {
-      setError((e as ApiError).message ?? 'Unknown error');
     } finally {
       setIsLoading(false);
     }
@@ -384,8 +378,8 @@ export default function SupportIssueScreen(): JSX.Element {
     // on a half-typed IBAN would be wrong and would make the form jump.
     if (isReceiverIbanFocused) return undefined;
     if ('status' in result) return ReceiverIbanHints[result.status];
-    if ('unavailable' in result) return ReceiverIbanCheckUnavailable;
-    return undefined;
+    // The only other result: the check could not run.
+    return ReceiverIbanCheckUnavailable;
   }
 
   const receiverIbanHint = getReceiverIbanHint();
@@ -413,7 +407,10 @@ export default function SupportIssueScreen(): JSX.Element {
     name: Validations.Required,
     transaction: Validations.Required,
     reason: Validations.Required,
-    message: [Validations.Required, Validations.Custom((message) => message.length <= 4000 || 'message_length')],
+    message: [
+      Validations.Required,
+      Validations.Custom((message) => message.length <= SUPPORT_MESSAGE_MAX_LENGTH || 'message_length'),
+    ],
     limit: Validations.Required,
     investmentDate: Validations.Required,
     fundOrigin: Validations.Required,

@@ -177,7 +177,8 @@ jest.mock('../components/home/wallet/connect-passkey', () => ({
 
 import { Suspense, createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { ConnectWrapper, walletTrade } from '../components/home/connect-wrapper';
+import { ConnectWrapper, walletSupport, walletTrade } from '../components/home/connect-wrapper';
+import { WalletSupport } from '../components/home/wallet-support';
 import { WalletTrade } from '../components/home/wallet-trade';
 import { setInviteSwitches } from '../util/invite-switches';
 import { WalletType } from '../contexts/wallet.context';
@@ -414,6 +415,17 @@ require(path);`,
     const form = walletTrade('sell', { blockchain: 'BitcoinRegtest', onDone, onBusy });
     expect(form.type).toBe(WalletTrade);
     expect(form.props).toEqual({ kind: 'sell', blockchain: 'BitcoinRegtest', onDone, onBusy });
+  });
+
+  it('hands the support pages to the passkey connector for /wallet/support and below', async () => {
+    renderConnect(WalletType.PASSKEY);
+
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ support: walletSupport }));
+    const actions = { account: 'a', open: jest.fn(), replace: jest.fn(), renewSignIn: jest.fn() };
+    const pages = walletSupport('support-new', actions);
+    expect(pages.type).toBe(WalletSupport);
+    expect(pages.props).toEqual({ page: 'support-new', actions });
   });
 
   it('hands the invite to the passkey connector for a link to another browser', async () => {

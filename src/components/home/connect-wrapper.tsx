@@ -7,7 +7,9 @@ import { isInviteDelivered } from '../../util/invite-delivery';
 import { isPendingInviteOn } from '../../util/invite-switches';
 import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
+import { WalletSupport } from './wallet-support';
 import { WalletTrade, type WalletTradeKind } from './wallet-trade';
+import type { SupportPage, WalletSupportActions } from './wallet/passkey-desk';
 import './passkey-fonts.css';
 import './wallet-transfer.css';
 
@@ -34,6 +36,12 @@ export function walletTrade(
   { blockchain, onDone, onBusy }: { blockchain: string; onDone: () => void; onBusy: (busy: boolean) => void },
 ): JSX.Element {
   return <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} />;
+}
+
+// The support pages of the passkey wallet, handed to the wallet from here, outside the wallet folder: they run on the
+// DFX API (the support exception of the wallet client rule).
+export function walletSupport(page: SupportPage, actions: WalletSupportActions): JSX.Element {
+  return <WalletSupport page={page} actions={actions} />;
 }
 
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
@@ -107,7 +115,14 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
     case WalletType.PASSKEY:
       if (isEmbedded) return <PasskeyFrameNote invite={invite} />;
       return (
-        <ConnectPasskey {...props} scrollRef={scrollRef} invitation={invitation} invite={invite} trade={walletTrade} />
+        <ConnectPasskey
+          {...props}
+          scrollRef={scrollRef}
+          invitation={invitation}
+          invite={invite}
+          trade={walletTrade}
+          support={walletSupport}
+        />
       );
   }
 }

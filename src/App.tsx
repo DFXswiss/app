@@ -237,6 +237,23 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // Support tickets of the wallet's DFX account. With the switch `walletSupport` off they answer like an
+        // unknown path.
+        path: 'wallet/support',
+        loader: () => featureRoute('walletSupport'),
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/support/new',
+        loader: () => featureRoute('walletSupport'),
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/support/ticket',
+        loader: () => featureRoute('walletSupport'),
+        element: <HomeScreen />,
+      },
+      {
         // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
         path: 'wallet/tx/:txid',
         element: <HomeScreen />,

@@ -58,6 +58,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletLoginMetrics', // with walletLoginResilience: one privacy-safe outcome record per login attempt to POST /v1/telemetry/wallet-login; off means no request
   'walletNewEntry', // passkey wallet: /wallet/new (optionally ?invite=) opens the welcome step of a new wallet without a login first; off means no route
   'walletLoginCreate', // passkey login: "Create a new wallet" under Log in on the login card unless this tab was locked for inactivity or by another tab or the wallet was signed out (a lock without a reason keeps it); off means only Log in
+  'walletSupport', // passkey wallet: support tickets on /wallet/support (list, new ticket, chat) from Settings; off means 404, no entry and no request
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

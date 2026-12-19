@@ -206,6 +206,8 @@ import PasskeyDesk, {
   ADDRESS_REUSE_HINT,
   enabledFamilies,
   followPortfolio,
+  type SupportPage,
+  type WalletSupportActions,
 } from '../components/home/wallet/passkey-desk';
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
@@ -254,6 +256,8 @@ beforeEach(() => {
   FeatureFlags.walletSeedImport = true;
   // The home's reload button and pull to reload: the block "the reload of the home" switches them on.
   FeatureFlags.walletPullToRefresh = false;
+  // The wallet's support pages: the block "support pages" switches them on; without them the settings keep the FAQ row.
+  FeatureFlags.walletSupport = false;
 });
 afterAll(() => {
   Object.assign(FeatureFlags, configuredFlags);
@@ -2238,6 +2242,8 @@ describe('PasskeyDesk', () => {
       open();
       await renderDesk({}, '/wallet/sell');
       expect(within(page('Sell')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      // Buy and sell keep the 16px inset inside the page padding.
+      expect(screen.getByTestId('passkey-trade-dfx')).toHaveClass('px-4');
       expect(mockTradeCalls).not.toHaveBeenCalled();
       await click('Try again', page('Sell'));
       expect(mockNavigate).toHaveBeenLastCalledWith('/sell', { replace: true });
@@ -2297,6 +2303,217 @@ describe('PasskeyDesk', () => {
       expect(within(settings).queryByRole('button', { name: 'DFX Ultra' })).not.toBeInTheDocument();
       await click('Export', settings);
       expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
+    });
+  });
+
+  // The support pages (switch walletSupport): their content comes from outside the wallet folder (connect-wrapper.tsx in
+  // the app); the desk frames it, signs in on arrival like a trade page and gives it its actions.
+  describe('support pages', () => {
+    const original = FeatureFlags.walletSupport;
+    const mockSupportCalls = jest.fn();
+    function mockSupport(current: SupportPage, actions: WalletSupportActions): JSX.Element {
+      mockSupportCalls(current, actions);
+      return (
+        <div data-testid={`support-${current}`}>
+          <button type="button" onClick={() => actions.open('support-new')}>
+            New ticket
+          </button>
+          <button type="button" onClick={() => actions.replace('support-ticket', true)}>
+            Sent
+          </button>
+          <button type="button" onClick={() => actions.replace('support', false)}>
+            No ticket
+          </button>
+          <button type="button" onClick={() => void actions.renewSignIn()}>
+            Renew
+          </button>
+        </div>
+      );
+    }
+    function lastActions() {
+      return mockSupportCalls.mock.calls[mockSupportCalls.mock.calls.length - 1][1];
+    }
+
+    beforeEach(() => {
+      FeatureFlags.walletSupport = true;
+      mockSupportCalls.mockReset();
+    });
+
+    afterEach(() => {
+      FeatureFlags.walletSupport = original;
+    });
+
+    it('opens the support from the settings, signs in, and Back opens the settings again', async () => {
+      const session = open(ring(), { accountId: 'account-1' });
+      await renderDesk({ support: mockSupport });
+      await click('Settings');
+      await click(/Contact support/, screen.getByRole('dialog', { name: 'Settings' }));
+
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet/support', { state: { walletParent: '/wallet' } });
+      expect(pathname()).toBe('/wallet/support');
+      expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+      // The page signs in with the wallet's login address on arrival, like a trade page, before it shows anything.
+      expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
+      const support = page('Support');
+      expect(within(support).getByTestId('support-support')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1, name: 'Support' })).toHaveFocus();
+      expect(document.title).toBe('Support · DFX Wallet');
+      expect(lastActions().account).toBe('account-1');
+      expect(screen.queryByRole('navigation', { name: 'Actions' })).not.toBeInTheDocument();
+
+      await click('Back', support);
+      expect(mockNavigate).toHaveBeenLastCalledWith(-1);
+      expect(pathname()).toBe('/wallet');
+      expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    });
+
+    it('returns the list reached by a link to the wallet home in place, without the settings', async () => {
+      mockOwnSession = true;
+      open();
+      await renderDesk({ support: mockSupport }, '/wallet/support');
+      expect(mockConnect).not.toHaveBeenCalled();
+      expect(screen.getByTestId('support-support')).toBeInTheDocument();
+
+      await click('Back', page('Support'));
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet', { replace: true });
+      expect(pathname()).toBe('/wallet');
+      expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+    });
+
+    it('forgets that the settings opened the support once the visitor leaves it another way', async () => {
+      open();
+      await renderDesk({ support: mockSupport });
+      await click('Settings');
+      await click(/Contact support/, screen.getByRole('dialog', { name: 'Settings' }));
+      await browse('/wallet/receive');
+      await browse('/wallet');
+      await browse('/wallet/support');
+      await click('Back', page('Support'));
+      expect(pathname()).toBe('/wallet');
+      expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+    });
+
+    it('opens a support page one step deeper, puts the chat in the place of the form and the list in the place of the chat', async () => {
+      mockOwnSession = true;
+      open();
+      await renderDesk({ support: mockSupport }, '/wallet/support');
+      await click('New ticket', page('Support'));
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet/support/new', {
+        state: { walletParent: '/wallet/support' },
+      });
+      expect(page('Create ticket')).toBeInTheDocument();
+      expect(screen.getByTestId('support-support-new')).toBeInTheDocument();
+
+      await click('Sent', page('Create ticket'));
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet/support/ticket', {
+        replace: true,
+        state: { walletParent: '/wallet/support' },
+      });
+      expect(page('Support ticket')).toBeInTheDocument();
+      // The chat took the place of the form: Back returns to the list.
+      await click('Back', page('Support ticket'));
+      expect(mockNavigate).toHaveBeenLastCalledWith(-1);
+      expect(pathname()).toBe('/wallet/support');
+
+      await browse('/wallet/support/ticket');
+      await click('No ticket', page('Support ticket'));
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet/support', { replace: true, state: undefined });
+      expect(pathname()).toBe('/wallet/support');
+    });
+
+    it('signs in once over the wallet own session for all support pages, and again on the renewal the support asks for', async () => {
+      const session = open();
+      await renderDesk({ support: mockSupport }, '/wallet/support/new');
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      await browse('/wallet/support');
+      await browse('/wallet/support/ticket');
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+
+      await click('Renew', page('Support ticket'));
+      expect(mockConnect).toHaveBeenLastCalledWith(session.keys, false, true);
+    });
+
+    it('shows the retry after a failed sign-in, and the next support page signs in on arrival', async () => {
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected')).mockRejectedValueOnce(new Error('again'));
+      open();
+      await renderDesk({ support: mockSupport }, '/wallet/support');
+      expect(within(page('Support')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      // A support page reaches the screen edges and keeps the design's 20px.
+      expect(screen.getByTestId('passkey-trade-dfx')).toHaveClass('px-5');
+      expect(mockSupportCalls).not.toHaveBeenCalled();
+      await browse('/wallet/support/new');
+      expect(mockConnect).toHaveBeenCalledTimes(2);
+      expect(within(page('Create ticket')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+
+      await click('Try again', page('Create ticket'));
+      expect(mockConnect).toHaveBeenCalledTimes(3);
+      expect(screen.getByTestId('support-support-new')).toBeInTheDocument();
+      // A support page stays where it is after its sign-in.
+      expect(pathname()).toBe('/wallet/support/new');
+    });
+
+    it('leads to the wallet home when the visitor keeps the DFX session of another account', async () => {
+      const { DfxReplaceNotConfirmed } = jest.requireMock('../components/home/wallet/passkey-dfx-account');
+      mockConnect.mockRejectedValueOnce(new DfxReplaceNotConfirmed());
+      open();
+      await renderDesk({ support: mockSupport }, '/wallet/support/new');
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet', { replace: true });
+      expect(pathname()).toBe('/wallet');
+      expect(mockSupportCalls).not.toHaveBeenCalled();
+    });
+
+    it('says that a passkey without keys cannot open the support', async () => {
+      open(ring(), { keys: undefined });
+      await renderDesk({ support: mockSupport }, '/wallet/support');
+      expect(screen.getByTestId('passkey-trade-locked')).toHaveClass('px-5');
+      expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    // The hand-off of the switch walletTradePages belongs to buy and sell only: the support pages show their content in
+    // both positions and stay where they are after their sign-in.
+    it('shows the support with the switch walletTradePages off, after one sign-in and without a hand-off', async () => {
+      FeatureFlags.walletTradePages = false;
+      open();
+      await renderDesk({ support: mockSupport }, '/wallet/support');
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(pathname()).toBe('/wallet/support');
+      expect(screen.getByTestId('support-support')).toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      // Over the wallet's own session no page signs in again.
+      await browse('/wallet/support/new');
+      expect(screen.getByTestId('support-support-new')).toBeInTheDocument();
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+    });
+
+    // The feature needs no key and no factor: a password wallet and an e-mail account get it like a PRF wallet.
+    it.each([
+      ['a password wallet', { password: {} }],
+      ['an e-mail account', { password: {}, email: 'name@example.com' }],
+    ])('opens the support of %s from its settings', async (_kind, patch) => {
+      const session = open(ring(), { accountId: 'account-2', ...(patch as Partial<OpenPasskey>) });
+      await renderDesk({ support: mockSupport });
+      await click('Settings');
+      await click(/Contact support/, screen.getByRole('dialog', { name: 'Settings' }));
+      expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
+      expect(screen.getByTestId('support-support')).toBeInTheDocument();
+      expect(lastActions().account).toBe('account-2');
+    });
+
+    it('frames nothing when the app hands no support pages', async () => {
+      mockOwnSession = true;
+      open();
+      await renderDesk({}, '/wallet/support');
+      expect(page('Support')).toBeInTheDocument();
+      expect(mockSupportCalls).not.toHaveBeenCalled();
+    });
+
+    it('has no support entry in the settings while the switch is off', async () => {
+      FeatureFlags.walletSupport = false;
+      open();
+      await renderDesk({ support: mockSupport });
+      await click('Settings');
+      const settings = screen.getByRole('dialog', { name: 'Settings' });
+      expect(within(settings).queryByRole('button', { name: /Contact support/ })).not.toBeInTheDocument();
     });
   });
 

@@ -181,19 +181,45 @@ export interface WalletTradeActions {
 }
 export type WalletTradeSlot = (page: TradePage, actions: WalletTradeActions) => JSX.Element;
 
+// The support pages (/wallet/support, /new, /ticket, switch walletSupport) come from outside the wallet folder as well
+// (`support`), because they run on the DFX API; like a trade page each signs in with the wallet's own login address on
+// arrival and shows its content only over that session.
+export type SupportPage = 'support' | 'support-new' | 'support-ticket';
+export interface WalletSupportActions {
+  // The open wallet account: what the support pages keep in the page's memory belongs to it.
+  account: string;
+  // Opens a support page one step deeper; Back returns.
+  open: (page: SupportPage) => void;
+  // Puts a support page in the place of this one; `keepParent` keeps the way back of this one (the chat after the form
+  // returns to the list).
+  replace: (page: SupportPage, keepParent: boolean) => void;
+  // Signs in to DFX again with the wallet's login address, also over its own session (after the merge of its account).
+  renewSignIn: () => Promise<void>;
+}
+export type WalletSupportSlot = (page: SupportPage, actions: WalletSupportActions) => JSX.Element;
+
 // Where a sign-in for a trade page started: the bank tile pushes the page after it; the page itself (a reload, a deep
 // link, browser history) stays where it is.
 type DfxOrigin = 'tile' | 'page';
 
-// What a DFX sign-in of the desk opens: a trade page, or the order page of a fiat balance action, which is a wallet
-// page (WALLET_FIAT_BALANCE) opened from the desk like a tile.
-type DfxTarget = TradePage | FiatPendingAction;
+// What a DFX sign-in of the desk opens: a trade or support page, or the order page of a fiat balance action, which is a
+// wallet page (WALLET_FIAT_BALANCE) opened from the desk like a tile.
+type DfxTarget = TradePage | SupportPage | FiatPendingAction;
 
 // The app's own buy and sell screens: the tiles' target only while the switch walletTradePages is off.
 const LEGACY_TRADE_PATHS: Record<TradePage, '/buy' | '/sell'> = { buy: '/buy', sell: '/sell' };
 
 function isTradePage(page: WalletPage): page is TradePage {
   return page === 'buy' || page === 'sell';
+}
+
+function isSupportPage(page: WalletPage): page is SupportPage {
+  return page === 'support' || page === 'support-new' || page === 'support-ticket';
+}
+
+// A page that shows its content only over the wallet's own DFX session and signs in on arrival.
+function isDfxPage(page: WalletPage): page is TradePage | SupportPage {
+  return isTradePage(page) || isSupportPage(page);
 }
 
 export const DFX_CONNECTING = 'Connecting to your DFX account…';
@@ -330,6 +356,8 @@ export interface PasskeyDeskProps {
   returnTo?: string;
   // The DFX buy or sell form of /wallet/buy and /wallet/sell (connect-wrapper.tsx). Without it those pages stay empty.
   trade?: WalletTradeSlot;
+  // The support pages of /wallet/support (connect-wrapper.tsx). Without it those pages stay empty.
+  support?: WalletSupportSlot;
   onCancel: () => void;
   onHome?: () => void;
   onRevoked: () => void;
@@ -433,6 +461,7 @@ export default function PasskeyDesk({
   receiveError,
   send: handbookSend,
   trade,
+  support,
 }: PasskeyDeskProps): JSX.Element {
   const { translate, locale, language } = useSettingsContext();
   const { navigate } = useNavigation();
@@ -554,6 +583,10 @@ export default function PasskeyDesk({
   const [tradeBusy, setTradeBusy] = useState(false);
   // The trade page whose form held the wallet during this visit of it: it shows that payment's result until it is left.
   const [tradeRun, setTradeRun] = useState<WalletPage>();
+  // The support pages were opened from the settings (in this page's memory only): Back from the list opens the
+  // settings again. `reopenSettings` carries that to the wallet home.
+  const supportFromSettings = useRef(false);
+  const reopenSettings = useRef(false);
   // the open passkey whose DFX sign-in carried a pending invitation (every DFX sign-in sends it)
   const invitationAttempt = useRef<string | undefined>(undefined);
   // The question before the wallet's DFX sign-in replaces the live DFX session of another account (connectDfx): shown
@@ -702,6 +735,9 @@ export default function PasskeyDesk({
     answerReplace(false);
     closeSheet();
     setTradeRun(undefined);
+    if (!isSupportPage(page)) supportFromSettings.current = false;
+    if (page === 'home' && reopenSettings.current) openSheet('settings');
+    reopenSettings.current = false;
   }, [page]);
 
   function isLive(session: OpenPasskey): boolean {
@@ -952,10 +988,14 @@ export default function PasskeyDesk({
         // this sign-in carries a pending invitation too: a failed one is not followed by a second for the invitation
         invitationAttempt.current = session.token;
         if (!(await connectDfx(session))) {
-          // Cancel opens nothing. A trade page that signs in on its own (only a trade page has the origin page) leads
-          // back to its parent instead of waiting for a sign-in that does not come; a page left meanwhile is not left
-          // twice.
-          if (origin === 'page' && isCurrent()) leavePage(target as TradePage);
+          // Cancel opens nothing. A trade page that signs in on its own (only a trade or support page has the origin
+          // page) leads back to its parent instead of waiting for a sign-in that does not come; a support page leads to
+          // the wallet home, since every support page would ask again. A page left meanwhile is not left twice.
+          if (origin === 'page' && isCurrent()) {
+            const page = target as TradePage | SupportPage;
+            if (isSupportPage(page)) navigate(WALLET_PATHS.home, { replace: true });
+            else leavePage(page);
+          }
           return;
         }
         if (!isCurrent()) return;
@@ -983,6 +1023,8 @@ export default function PasskeyDesk({
           navigate({ pathname: WALLET_FIAT_BALANCE, search: fiatOrderSearch(target.action, target.currency) });
           return;
         }
+        // A support page signs in only on arrival and stays where it is.
+        if (isSupportPage(target)) return;
         // Switch walletTradePages off (src/config/features/): the earlier hand-off to the app's /buy and /sell; a tile
         // pushes it, a wallet page replaces itself with it.
         if (!FeatureFlags.walletTradePages) {
@@ -1133,12 +1175,12 @@ export default function PasskeyDesk({
   // startDfx reads: the replacement renders before busy=true does. An own session ends the attempt, so a session that
   // later stops being the wallet's own on the same page (expired, another account signed in) gets a new sign-in.
   useEffect(() => {
-    if (!isTradePage(page)) {
+    if (!isDfxPage(page)) {
       pageAttempt.current = undefined;
       return;
     }
-    // With the switch off a page always hands off, also over the wallet's own session.
-    if (ownDfx && FeatureFlags.walletTradePages) {
+    // With the switch off a trade page always hands off, also over the wallet's own session.
+    if (ownDfx && (isSupportPage(page) || FeatureFlags.walletTradePages)) {
       pageAttempt.current = undefined;
       return;
     }
@@ -1680,8 +1722,16 @@ export default function PasskeyDesk({
     navigate(WALLET_PATHS[next], { state });
   };
   const leavePage = (current: WalletSubpage) => {
+    // The support list opened from the settings leads back to the settings, open again over the wallet home.
+    if (current === 'support' && supportFromSettings.current) reopenSettings.current = true;
     if (openedFromParent(location.state, current)) navigate(-1);
     else navigate(WALLET_PATHS[WALLET_PARENT[current]], { replace: true });
+  };
+  // Support of the settings (switch walletSupport): the list of the support tickets, a page of the wallet.
+  const openSupport = () => {
+    closeSheet();
+    openPage('support');
+    supportFromSettings.current = true;
   };
 
   function onAction(action: WalletAction): void {
@@ -1790,12 +1840,30 @@ export default function PasskeyDesk({
     );
   }
 
-  // /wallet/buy and /wallet/sell: the DFX form once the DFX session is the wallet's own, until then the sign-in. No
-  // blockchain address is shown here; the form gets none to show either (see WalletTradeSlot).
-  function tradePage(current: TradePage): JSX.Element {
+  // The content of a support page from outside the wallet folder (`support`), with what it may do in the wallet.
+  function supportContent(current: SupportPage, session: OpenPasskey & { keys: KeyRing }): JSX.Element {
+    if (!support) return <></>;
+    return support(current, {
+      // A session that does not name its account (kept by an earlier version of the app) is one of its own.
+      account: session.accountId ?? session.token,
+      open: openPage,
+      replace: (next, keepParent) =>
+        navigate(WALLET_PATHS[next], { replace: true, state: keepParent ? location.state : undefined }),
+      renewSignIn: () => dfxAccount.connect(session.keys, false, true),
+    });
+  }
+
+  // /wallet/buy and /wallet/sell, and the support pages: the DFX form or the support once the DFX session is the
+  // wallet's own, until then the sign-in. No blockchain address is shown here; the form gets none to show either (see
+  // WalletTradeSlot).
+  function dfxPage(current: TradePage | SupportPage): JSX.Element {
     // ownDfx needs the open wallet's keys; `open` is checked again because this hoisted function is not narrowed.
+    if (ownDfx && open && canUseKeys(open) && isSupportPage(current)) return supportContent(current, open);
+    // A support page reaches the screen edges (wallet-transfer.css) and keeps its content 20px from them, as the design;
+    // buy and sell stay inside the page padding with 16px.
+    const inset = isSupportPage(current) ? 'px-5' : 'px-4';
     // With the switch walletTradePages off the page shows no form: it hands off to /buy or /sell after its sign-in.
-    if (ownDfx && open && FeatureFlags.walletTradePages) {
+    if (ownDfx && open && isTradePage(current) && FeatureFlags.walletTradePages) {
       return trade ? (
         trade(current, {
           blockchain: bitcoinBlockchain(open.bitcoinNetwork),
@@ -1809,7 +1877,7 @@ export default function PasskeyDesk({
     // A passkey without keys cannot sign in to DFX: the page says so instead of waiting.
     if (!open || !canUseKeys(open)) {
       return (
-        <p role="alert" className="px-4 pt-4 text-dfxRed-150" data-testid="passkey-trade-locked">
+        <p role="alert" className={`${inset} pt-4 text-dfxRed-150`} data-testid="passkey-trade-locked">
           {t(PASSKEY_LOCKED)}
         </p>
       );
@@ -1828,7 +1896,7 @@ export default function PasskeyDesk({
       );
     }
     return (
-      <div className="grid gap-4 px-4 pt-4" data-testid="passkey-trade-dfx">
+      <div className={`grid gap-4 ${inset} pt-4`} data-testid="passkey-trade-dfx">
         <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
           <strong className="mb-1 block text-base font-semibold leading-[24px]">{t('DFX could not be reached')}</strong>
           <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">
@@ -1857,7 +1925,7 @@ export default function PasskeyDesk({
 
   function subpage(current: WalletSubpage): JSX.Element {
     if (current === 'ultra') return <PasskeyUltra />;
-    if (isTradePage(current)) return tradePage(current);
+    if (isDfxPage(current)) return dfxPage(current);
     if (current === 'receive' || current === 'receive-address') {
       return (
         <>
@@ -1954,10 +2022,16 @@ export default function PasskeyDesk({
     const sendBusy = isTradePage(current)
       ? submissionPending || tradeBusy
       : (current === 'send' || current === 'send-address') && sendProgress?.status === 'submitting';
+    // A support page fills the screen like Receive: its content scrolls, its main button or input line stays visible.
+    const supportStage = isSupportPage(current);
     return (
       <main
         className={`relative text-left text-dfxBlue-800 max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)] ${
-          receiveStage ? 'passkey-receive-main' : 'mx-auto w-full max-w-[560px] pb-10'
+          receiveStage
+            ? 'passkey-receive-main'
+            : supportStage
+              ? 'passkey-support-main'
+              : 'mx-auto w-full max-w-[560px] pb-10'
         }`}
       >
         <PasskeyWalletPage
@@ -1965,7 +2039,7 @@ export default function PasskeyDesk({
           title={t(WALLET_TITLES[current])}
           heading={receiveStage ? t('Receive') : undefined}
           busy={busy || sendBusy}
-          fit={receiveStage}
+          fit={receiveStage || supportStage}
           onBack={() => leavePage(current)}
         >
           {subpage(current)}
@@ -2257,6 +2331,8 @@ export default function PasskeyDesk({
                 }
               : undefined
           }
+          // The switch walletSupport decides whether the row exists at all; off, the support pages answer 404.
+          onSupport={FeatureFlags.walletSupport ? openSupport : undefined}
           onRevoke={openRevoke}
           // The X at the top left, Escape and a click beside the sheet close the sheet; they do not leave the wallet.
           onClose={requestCloseSheet}

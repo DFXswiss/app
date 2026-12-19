@@ -111,8 +111,12 @@ jest.mock('@dfx.swiss/react', () => {
     useBank: () => ({ checkReceiveIban: mockCheckReceiveIban }),
     useBankAccountContext: () => ({ bankAccounts: undefined }),
     useSessionContext: () => mockUseSessionContext(),
+    // A new ticket goes through the SDK's plain request (support-ticket.hook.ts), answered with the ticket.
+    useSupportChat: () => ({
+      createIssue: (request: unknown) =>
+        Promise.resolve(mockCreateSupportIssue(request)).then((uid: unknown) => ({ uid })),
+    }),
     useSupportChatContext: () => ({
-      createSupportIssue: mockCreateSupportIssue,
       loadSupportIssue: jest.fn().mockResolvedValue(undefined),
       isLoading: false,
       supportIssue: undefined,

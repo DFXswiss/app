@@ -6,7 +6,7 @@ import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import PasskeyDesk, { PasskeyOfflineDesk, type WalletTradeSlot } from './passkey-desk';
+import PasskeyDesk, { PasskeyOfflineDesk, type WalletSupportSlot, type WalletTradeSlot } from './passkey-desk';
 import {
   dropWalletDisplay,
   getWalletDisplay,
@@ -239,10 +239,16 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // `invitation`: the page came through an invitation link that the passkey wallet still has to carry; `invite`: the
 // invitation the page came with, for a link to another browser (both read by the caller, outside the wallet folder).
 // `trade`: the DFX buy and sell form of /wallet/buy and /wallet/sell, handed on to the desk (see WalletTradeSlot).
+// `support`: the support pages of /wallet/support, handed on to the desk the same way (see WalletSupportSlot).
 export default function ConnectPasskey(
-  props: ConnectProps & { invitation?: boolean; invite?: string; trade?: WalletTradeSlot },
+  props: ConnectProps & {
+    invitation?: boolean;
+    invite?: string;
+    trade?: WalletTradeSlot;
+    support?: WalletSupportSlot;
+  },
 ): JSX.Element {
-  const { onCancel, scrollRef, invitation, invite, trade, loginReturn } = props;
+  const { onCancel, scrollRef, invitation, invite, trade, support, loginReturn } = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
@@ -1239,6 +1245,7 @@ export default function ConnectPasskey(
           invitation={invitation}
           returnTo={onWalletPage ? undefined : loginReturn}
           trade={trade}
+          support={support}
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}
         />
