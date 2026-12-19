@@ -207,6 +207,7 @@ describe('exactFeatureFlags', () => {
       walletAssetIcons: false,
       walletOnchainIcon: false,
       walletSettingsGroups: true,
+      walletPasskeyTilePrompt: true,
       rootLoginRedirect: false,
     };
 
@@ -254,6 +255,7 @@ describe('checkedFeatureFlags', () => {
       walletAssetIcons: true,
       walletOnchainIcon: true,
       walletSettingsGroups: false,
+      walletPasskeyTilePrompt: false,
       rootLoginRedirect: true,
       walletLoginResilience: true,
       walletLoginMetrics: false,
@@ -300,6 +302,7 @@ describe('checkedFeatureFlags', () => {
       walletAssetIcons: true,
       walletOnchainIcon: true,
       walletSettingsGroups: false,
+      walletPasskeyTilePrompt: false,
       rootLoginRedirect: true,
       walletLoginResilience: true,
       walletLoginMetrics: false,

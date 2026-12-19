@@ -36,6 +36,7 @@
   "walletPullToRefresh": true,
   "walletAssetIcons": true,
   "walletOnchainIcon": true,
+  "walletPasskeyTilePrompt": true,
   "rootLoginRedirect": true,
   "walletLoginResilience": true,
   "walletLoginMetrics": true,

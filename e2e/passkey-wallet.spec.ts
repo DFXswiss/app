@@ -138,8 +138,8 @@ test.describe('Passkey wallet', () => {
     await expect(receive.getByRole('button', { name: /Receive Bitcoin to my address/ })).toHaveCount(0);
     await expect(receive.getByRole('button', { name: /Buy with a bank transfer/ })).toHaveCount(0);
 
-    // Back returns to /wallet. The desk was opened on /login, so Back replaces the page instead of
-    // walking history back to the login screen.
+    // Back returns to /wallet. The desk was opened on /wallet directly (openDesk), so Receive records /wallet as its
+    // parent (walletParent) and Back walks history back to that /wallet entry (leavePage of passkey-desk.tsx).
     await receive.getByRole('button', { name: 'Back' }).click();
     await expect(page).toHaveURL(/\/wallet\?feature=Passkey(?:&|$)/);
     await expect(page.getByRole('button', { name: 'Receive', exact: true })).toBeFocused();
@@ -147,7 +147,8 @@ test.describe('Passkey wallet', () => {
 
   test('opens the camera from Send and keeps browser history with the wallet', async ({ page }) => {
     await registerUnlockedDesk(page);
-    // The registration starts on /login. Use the Receive page's Back control to enter /wallet.
+    // The registration starts on /wallet, opened directly (openDesk). Receive and its Back (opened from its parent,
+    // so Back walks history back) leave the history on that /wallet entry before Send.
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
     await walletPage(page, RECEIVE_PAGE).getByRole('button', { name: 'Back' }).click();
     await expect(page).toHaveURL(/\/wallet\?feature=Passkey(?:&|$)/);
