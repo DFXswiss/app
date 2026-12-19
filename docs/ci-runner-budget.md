@@ -74,10 +74,13 @@ with its base, so the same head alone does not guarantee identical inputs.
   conditions of [The gate](../CONTRIBUTING.md#the-gate) has no run of the listed workflow created since its Review 1
   comment, or the platform reports the guard configuration as unreadable, report it as a blocker of that head's light
   checks. A missing run adds no runner time.
-- PR CI runs on pushes to `develop`, `staging` and `main`, and on `opened`, `synchronize` and `reopened` for the two
-  release pairs. [Release source branch](../.github/workflows/release-source-branch.yml) also checks edits, label
-  changes and readiness. A `staging` push starts [STG CI/CD](../.github/workflows/stg.yml) and Auto Release PR
-  alongside PR CI. Updating a release PR alone does not deploy its target branch.
+- PR CI runs on pushes to `main` and on a dispatch; it has no `pull_request` trigger. A push to `develop` or `staging`
+  starts only its deploy workflow ([DEV CI/CD](../.github/workflows/dev.yml), [STG CI/CD](../.github/workflows/stg.yml))
+  and Auto Release PR, and the release PR it moves runs
+  [Release source branch](../.github/workflows/release-source-branch.yml), which also checks edits, label changes and
+  readiness, and fails when the merge has another tree than the head. The release PR shows the checks of the push run
+  of its head (see [Default CI budget](../CONTRIBUTING.md#default-ci-budget)). The measurement above predates this.
+  Updating a release PR alone does not deploy its target branch.
 - The [release gate](../.github/workflows/release-gate-main.yml) judges `staging` → `main`. Its PR events,
   qualifying comments, scheduled sweep and selected completed workflows are separate from the PR CI job
   `Release gate tests`. Default-branch triggers appear under `develop` even when they evaluate a release into `main`.

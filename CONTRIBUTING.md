@@ -969,8 +969,7 @@ Review 1 comment:
 
 The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that
 `auto-release-pr.yaml` opens from this repository's own branches. By the rule of this repository they get no review
-comments, so they keep the light checks automatically (and `Release source branch` and, for the release pull request
-into `main`, the statuses of the release gate `release gate`), and nothing else. The release gate also runs
+comments, so they keep their checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else. The release gate also runs
 on a release record comment (see [Test and review protocol](#test-and-review-protocol)) on a pull request titled
 `Release: staging -> main`, for seconds and without a checkout, and its job checks through the API that the pull request
 is the release pull request before it sets anything.
@@ -995,6 +994,29 @@ time does not count.
 Choose automatic checks by the risk of the change, the value of early feedback and the runner time they cost.
 Prioritize fast checks that catch consequential failures and avoid duplicate work. Move all work beyond the budget to
 manually triggered workflows. Required checks remain required even when run manually.
+
+How each automatic event stays within the budget (how to count: [docs/ci-runner-budget.md](docs/ci-runner-budget.md)):
+
+- **A push to `develop` or `staging`** runs its deploy workflow (`dev.yml`, `stg.yml`) and `auto-release-pr.yaml`, and
+  the release pull request whose head it moved runs `Release source branch`. PR CI does not run on it. The deploy
+  workflow checks and builds the push in one job `Build and test` (one install: eslint, Jest, the app and the widget
+  build) and deploys after it, as before only when all of it passed. Jest runs the tests related to the files the push
+  changed under `src/` and `functions/` and every test that reads files through fs
+  (`scripts/checks/push-test-scope.sh`); the change passed the light checks on its pull request's head, with the whole
+  suite where its scope asked for it, and the whole suite runs on every push to `main`. A run by hand
+  (`gh workflow run dev.yml --ref develop`) and a push whose change list cannot be read run the whole suite.
+- **A release pull request** runs no PR CI: it shows the checks of the push run of its head. `Release source branch`
+  fails it when the merge GitHub would make has another tree than the head, so those checks cover exactly what it merges.
+- **A push to `main`** runs PR CI with the whole Jest suite. Its two builds are skipped only when the pushed commit is a
+  merge whose tree equals its second parent, that parent is on `staging` and carries a successful `Build and test`
+  (`scripts/checks/main-tree-built.sh`); every other case builds.
+- **A pull request into `develop`** gets PR CI from the Hub after Review 1: two jobs, `Lint and Markdown format` and
+  `Build and test` (Jest in its scope, the app and the widget build), one install each. The release gate tests and the
+  PRD deploy test run when the change touches `.github/`, `scripts/`, `package.json` or `package-lock.json`, or its
+  change list cannot be read (`scripts/checks/ci-tooling-scope.sh`); `scripts/checks/ci-scopes.test.mjs` tests the three
+  scope scripts.
+- **A full suite by hand:** `gh workflow run pr.yml --ref <branch> -f head=$(git rev-parse origin/<branch>)` without
+  `base` runs every light check with the whole Jest suite on that branch's head.
 
 #### The gate
 
@@ -1078,14 +1100,14 @@ other.
 
 | Workflow                                                                                                          | Kind      | On a pull request                                                                                                                                                                                                                                                                                                     |
 | ----------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the Hub after Review 1, or by a person; `pull_request` only for the release pull requests                                                                                                                                                                                                               |
+| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the Hub after Review 1, or by a person; no `pull_request` trigger (a release pull request shows the checks of the push run of its head)                                                                                                                                                                 |
 | `light-cancel-pr-ci.yml` (`cancel light PR CI`)                                                                   | canceller | `push` of any other branch and a closed pull request; cancels the light run of that branch, its job is always skipped (no runner)                                                                                                                                                                                     |
 | `heavy-cancel-*.yml` (one per heavy suite)                                                                        | canceller | `push` of any branch but `develop`, `staging` and `main`, and a closed pull request; cancels the heavy run of that branch, its job is always skipped (no runner)                                                                                                                                                      |
 | `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                                                                                                                                                        |
 | `release-gate-main.yml` (`release gate`)                                                                          | control   | only the release pull request into `main`, a release record comment on a pull request titled `Release: staging -> main`, a heavy suite started by hand on `staging` that completed, a sweep every 15 minutes, and by hand; sets the commit statuses `release gate` and `release gate / <item>` (no checkout, seconds) |
 | `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                                                                                                   |
 | `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                                                                                                              |
-| `dev.yml`, `stg.yml`                                                                                              | deploy    | never; `push` of their branch                                                                                                                                                                                                                                                                                         |
+| `dev.yml`, `stg.yml`                                                                                              | deploy    | never; `push` of their branch (one job `Build and test`, then the deploy); their checks are the checks of the release pull request of that head                                                                                                                                                                       |
 | `prd.yml`, `handbook-deploy.yaml`                                                                                 | deploy    | never; disabled on GitHub, start on no push (see [Production rollout](#production-rollout))                                                                                                                                                                                                                           |
 
 The former `ci-on-ready.yaml` (a notice on ready for review) is removed: it took a runner on a pull request and had
@@ -1097,19 +1119,16 @@ nothing left to say.
 **Light checks** (`.github/workflows/pr.yml`, PR CI; each normally under 5 minutes, without service container,
 database, browser or Docker):
 
-| Job                        | What it runs                                                                                                                                                                                                                                                                              |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, PRD deploy by hand, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the Jest test scope, the CI workflow table (2m15s in run 48532946977, 2m8s in run 48525661446) |
-| `Unit tests`               | Jest, related tests or the whole suite (whole suite: 4m31s in run 48532946977 with npm ci 1m34s and Jest 2m33s, 4m29s in run 48525661446; close to the 5-minute line)                                                                                                                     |
-| `Build app`                | `build:dev` (3m4s and 3m9s in the same runs)                                                                                                                                                                                                                                              |
-| `Build widget`             | `widget:dev` (2m18s and 2m12s in the same runs)                                                                                                                                                                                                                                           |
-| `Release gate tests`       | `scripts/checks/release-gate.test.mjs`: the scripts of the release gate into `main` against a stub of the GitHub API, with the mutation proof (23s for the file, 3s of it the mutation proof, in a 4-CPU work VM)                                                                         |
-| `Build and test`           | summary of the four parts above (the required check)                                                                                                                                                                                                                                      |
+| Job                        | What it runs                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the CI budget scopes, the Jest test scope, the CI workflow table; the PRD deploy by hand and the release gate tests (`scripts/checks/release-gate.test.mjs`) when the change touches `.github/`, `scripts/`, `package.json` or `package-lock.json` (measured up to 33 s and 83 s) |
+| `Build and test`           | the required check: Jest, related tests or the whole suite (up to 222 s for the whole suite), then `build:dev` (up to 129 s) and `widget:dev` (up to 115 s) in the same job, one install (up to 87 s); on a push to `main` the builds only when STG CI/CD has not built that tree                                                                                                                                                                        |
 
-They run on a dispatch for the tip of its branch, on the `opened`, `synchronize` and `reopened` of a release pull
-request, and on every push to `develop`, `staging` and `main`. `labeled` and `ready_for_review` start nothing. A
-`pull_request` run of any other pull request into `staging` or `main` has all jobs skipped (no runner); such a pull
-request is not allowed, and the Hub starts nothing for it. GitHub's expressions compare strings case-insensitively, so
+They run on a dispatch for the tip of its branch and on every push to `main`; a push of `develop` or `staging` is
+checked by its deploy workflow, and a release pull request shows the checks of that push run (see
+[Default CI budget](#default-ci-budget)). `labeled` and `ready_for_review` start nothing. PR CI has no `pull_request`
+trigger; a pull request into `staging` or `main` that is no release pull request is not allowed, and the Hub starts
+nothing for it. GitHub's expressions compare strings case-insensitively, so
 a branch of this repository named `Develop` into `staging` (or `Staging` into `main`) passes the job condition. On every
 `pull_request` run the first step of every light job therefore compares head branch, base branch and head repository
 again in bash, case-sensitively (exactly `develop` into `staging` or `staging` into `main`, head in this repository),

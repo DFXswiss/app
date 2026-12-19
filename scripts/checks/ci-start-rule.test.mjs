@@ -41,10 +41,11 @@ const root = new URL('../../', import.meta.url);
 const workflowsDir = new URL('.github/workflows/', root);
 
 // Light: format, lint, type check, build and unit tests without service container, database, browser or Docker,
-// normally under about 5 minutes. They start on a dispatch of the Hub after Review 1 (or of a person), on a release pull
-// request and on pushes of develop, staging and main.
+// normally under about 5 minutes. They start on a dispatch of the Hub after Review 1 (or of a person) and on a push of
+// main (Default CI budget: a push of develop or staging is checked by its deploy workflow, and a release pull request
+// shows the checks of the push run of its head).
 export const LIGHT = {
-  'pr.yml': ['lint', 'test', 'build-app', 'build-widget', 'release-gate', 'build'],
+  'pr.yml': ['lint', 'build'],
 };
 
 // Control: no build and no test.
@@ -152,8 +153,8 @@ export const cancelTriggers = () => ({
 
 // Deploy: build and publish an environment on a push of its branch; they keep their own serialization.
 export const DEPLOY = {
-  'dev.yml': ['verify', 'build-app', 'build-widget', 'deploy'],
-  'stg.yml': ['verify', 'build-app', 'build-widget', 'deploy'],
+  'dev.yml': ['build', 'deploy'],
+  'stg.yml': ['build', 'deploy'],
   'prd.yml': ['verify', 'build-app', 'build-widget', 'deploy'],
   'handbook-deploy.yaml': ['build-and-deploy'],
 };
@@ -378,6 +379,8 @@ export const PINNED_CONCURRENCY = {
 // dispatch inputs.
 export const LIGHT_EVENTS = ['pull_request', 'push', 'workflow_dispatch', 'workflow_call'];
 export const PUSH_BRANCHES = ['develop', 'staging', 'main'];
+// The push branches of the light workflow: main only (Default CI budget, CONTRIBUTING.md).
+export const LIGHT_PUSH_BRANCHES = ['main'];
 export const RELEASE_BASES = ['staging', 'main'];
 export const LIGHT_PR_TYPES = ['opened', 'synchronize', 'reopened'];
 export const DISPATCH_INPUTS = ['pr', 'head', 'base'];
@@ -412,7 +415,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual-update.yml': '8bd5e68e84db457934493e3ae6488a6a2d66d8faf4c6e5076ab94fc282c9f933',
   'heavy-cancel-visual.yml': '369c1f3f6dd42203065f5ba0adb3feda309839e7860345d5287662225a5ce7be',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
-  'release-source-branch.yml': '94efea4e2a69b3f666a00f6aa25cd6ae11ea7ebcef2f6f7641b7ecb9ff5438b4',
+  'release-source-branch.yml': 'f2023da2b9c1784c652a5daef6271d10b396ebb25cf2cd8c8fed06e76bb37572',
   'release-gate-main.yml': '52c45d574c811cc9ec4780fd0abe1a5c9a17ceaf6e63a3e302e22c616d101a6c',
 };
 export const normaliseFile = (text) =>
@@ -448,10 +451,10 @@ export function triggers(workflow) {
 // commit cancels ends as cancelled instead of a red check. `always() && (gate)` ran the summary on a cancelled run as
 // well and made it end `failure` (run 48552670124), so it is refused.
 export const SUMMARY_JOBS = {
-  'pr.yml': ['build'],
+  'pr.yml': [],
 };
 // The needs of each summary job, exactly; the part jobs need nothing.
-export const LIGHT_SUMMARY_NEEDS = { 'pr.yml': { build: ['test', 'build-app', 'build-widget', 'release-gate'] } };
+export const LIGHT_SUMMARY_NEEDS = { 'pr.yml': {} };
 
 // A job condition passes the light gate when it is exactly the gate (an ordinary light job), or exactly
 // `!cancelled() && (gate)` (a summary job of SUMMARY_JOBS).
@@ -1122,8 +1125,7 @@ export const ALLOWED_TRIGGERS = {
     pull_request: { types: ['closed'] },
   },
   'pr.yml': {
-    pull_request: { branches: ['staging', 'main'], types: ['opened', 'synchronize', 'reopened'] },
-    push: { branches: ['develop', 'staging', 'main'] },
+    push: { branches: ['main'] },
     workflow_dispatch: true,
   },
   'release-source-branch.yml': {
@@ -1280,7 +1282,7 @@ export const RULE_ITEM_SENTENCES = [
   'A newer commit cancels everything of the older one at once.',
   'The limits of this (skip instructions in a commit message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all listed under [The gate](#the-gate) and [What runs where](#what-runs-where).',
   'The deploy workflows keep their serialization.',
-  'By the rule of this repository they get no review comments, so they keep the light checks automatically (and `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`), and nothing else.',
+  'By the rule of this repository they get no review comments, so they keep their checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else.',
   "A bot's association counts for nothing: no bot but `dfx-agent[bot]` posts a Review 1 comment that counts.",
 ];
 export const DOC_SENTENCES = [
@@ -1593,9 +1595,9 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
       const exact =
         Array.isArray(branches) &&
         branches.length === listed.size &&
-        listed.size === PUSH_BRANCHES.length &&
-        PUSH_BRANCHES.every((b) => listed.has(b));
-      if (!exact) fail('f', `push must list exactly the branches ${PUSH_BRANCHES.join(', ')}`);
+        listed.size === LIGHT_PUSH_BRANCHES.length &&
+        LIGHT_PUSH_BRANCHES.every((b) => listed.has(b));
+      if (!exact) fail('f', `push must list exactly the branches ${LIGHT_PUSH_BRANCHES.join(', ')}`);
       for (const key of Object.keys(push ?? {})) {
         if (!['branches', 'paths', 'paths-ignore'].includes(key)) fail('f', `push has ${key}`);
       }
@@ -2553,22 +2555,22 @@ export const MUTATIONS = [
   [
     'M01 PR CI on pull requests into develop',
     'pr.yml',
-    'branches: [staging, main]\n    types',
-    'branches: [develop, staging, main]\n    types',
+    '  push:\n    branches: [main]',
+    '  pull_request:\n    branches: [develop]\n  push:\n    branches: [main]',
     ['j'],
   ],
   [
     'M02 PR CI pull_request without branch filter',
     'pr.yml',
-    '    branches: [staging, main]\n    types: [opened, synchronize, reopened]',
-    '    types: [opened, synchronize, reopened]',
+    '  push:\n    branches: [main]',
+    '  pull_request:\n    types: [opened, synchronize, reopened]\n  push:\n    branches: [main]',
     ['j'],
   ],
   [
     'M03 PR CI on labeled',
     'pr.yml',
-    'types: [opened, synchronize, reopened]',
-    'types: [opened, synchronize, reopened, labeled]',
+    '  push:\n    branches: [main]',
+    '  pull_request:\n    branches: [staging, main]\n    types: [opened, synchronize, reopened, labeled]\n  push:\n    branches: [main]',
     ['f'],
   ],
   [
@@ -2576,16 +2578,22 @@ export const MUTATIONS = [
     'pr.yml',
     `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    # Guard`,
     "    if: github.event_name != 'pull_request' || !github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci')\n    runs-on: ubuntu-latest\n    # Guard",
-    ['c', 'j', 'k'],
+    ['c'],
   ],
   [
     'M05 PR CI skips a stale dispatch instead of failing',
     'pr.yml',
     `(${DISPATCH_CLAUSE})\n    runs-on: ubuntu-latest\n    # Guard`,
     "(github.event_name == 'workflow_dispatch' && inputs.head == github.sha)\n    runs-on: ubuntu-latest\n    # Guard",
-    ['c', 'j'],
+    ['c'],
   ],
-  ['M06 PR CI summary with always()', 'pr.yml', 'if: ${{ !cancelled() && (', 'if: ${{ always() && (', ['c', 'j']],
+  [
+    'M06 PR CI build job with always()',
+    'pr.yml',
+    `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    permissions`,
+    `    if: \${{ always() && (${LIGHT_GATE}) }}\n    runs-on: ubuntu-latest\n    permissions`,
+    ['c'],
+  ],
   [
     'M07 PR CI group per workflow and ref',
     'pr.yml',
@@ -2596,15 +2604,15 @@ export const MUTATIONS = [
   [
     'M08 PR CI release gate without the head repository',
     'pr.yml',
-    `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n`,
-    `    if: ${LIGHT_GATE.replace(' && github.event.pull_request.head.repo.full_name == github.repository', '')}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n`,
-    ['c', 'j', 'k'],
+    `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    permissions`,
+    `    if: ${LIGHT_GATE.replace(' && github.event.pull_request.head.repo.full_name == github.repository', '')}\n    runs-on: ubuntu-latest\n    permissions`,
+    ['c'],
   ],
   [
     'M09 PR CI on issue_comment',
     'pr.yml',
-    '  push:\n    branches: [develop, staging, main]',
-    '  issue_comment:\n    types: [created]\n  push:\n    branches: [develop, staging, main]',
+    '  push:\n    branches: [main]',
+    '  issue_comment:\n    types: [created]\n  push:\n    branches: [main]',
     ['f'],
   ],
   [
@@ -2782,15 +2790,15 @@ export const MUTATIONS = [
   [
     'B06 summary stale step with continue-on-error',
     'pr.yml',
-    `${STALE_YAML}      - name: Every part passed`,
-    `${STALE_YAML.replace('      - name: Stop unless this run may start\n', '      - name: Stop unless this run may start\n        continue-on-error: true\n')}      - name: Every part passed`,
+    `${STALE_YAML}      # Full history (fetch-depth: 0)`,
+    `${STALE_YAML.replace('      - name: Stop unless this run may start\n', '      - name: Stop unless this run may start\n        continue-on-error: true\n')}      # Full history (fetch-depth: 0)`,
     ['c'],
   ],
   [
-    'B07 Unit tests job with continue-on-error',
+    'B07 Build and test job with continue-on-error',
     'pr.yml',
-    '  test:\n    name: Unit tests\n',
-    '  test:\n    name: Unit tests\n    continue-on-error: true\n',
+    '  build:\n    name: Build and test\n',
+    '  build:\n    name: Build and test\n    continue-on-error: true\n',
     ['c'],
   ],
   [
@@ -2816,10 +2824,10 @@ export const MUTATIONS = [
     ['c'],
   ],
   [
-    'S03 Build app job with continue-on-error',
+    'S03 lint job with continue-on-error',
     'pr.yml',
-    '  build-app:\n    name: Build app\n',
-    '  build-app:\n    name: Build app\n    continue-on-error: true\n',
+    '  lint:\n    name: Lint and Markdown format\n',
+    '  lint:\n    name: Lint and Markdown format\n    continue-on-error: true\n',
     ['c'],
   ],
   [
@@ -2832,15 +2840,15 @@ export const MUTATIONS = [
   [
     'S04b a later step on failure()',
     'pr.yml',
-    '      - name: Build widget\n        run: npm run widget:dev',
-    '      - name: Build widget\n        if: failure()\n        run: npm run widget:dev',
+    '      - name: Run linter\n        run: npm run lint',
+    '      - name: Run linter\n        if: failure()\n        run: npm run lint',
     ['c'],
   ],
   [
     'S04c a later step on !cancelled()',
     'pr.yml',
-    '      - name: Every part passed\n',
-    '      - name: Every part passed\n        if: ${{ !cancelled() }}\n',
+    '      - name: Run tests\n',
+    '      - name: Run tests\n        if: ${{ !cancelled() }}\n',
     ['c'],
   ],
   // Later steps judged as after a failed step: success() and any case of the status function names.
@@ -2854,15 +2862,15 @@ export const MUTATIONS = [
   [
     'R02 a later step on !success()',
     'pr.yml',
-    '      - name: Build widget\n        run: npm run widget:dev',
-    '      - name: Build widget\n        if: ${{ !success() }}\n        run: npm run widget:dev',
+    '      - name: Run linter\n        run: npm run lint',
+    '      - name: Run linter\n        if: ${{ !success() }}\n        run: npm run lint',
     ['c'],
   ],
   [
     'R03 a later step on Always()',
     'pr.yml',
-    '      - name: Every part passed\n',
-    '      - name: Every part passed\n        if: Always()\n',
+    '      - name: Run tests\n',
+    '      - name: Run tests\n        if: Always()\n',
     ['c'],
   ],
   // Coercion and format(): GitHub runs each of these after a failed step.
@@ -3010,10 +3018,10 @@ export const MUTATIONS = [
     ['c'],
   ],
   [
-    'V05 Unit tests job env PATH',
+    'V05 Build and test job env PATH',
     'pr.yml',
-    '    name: Unit tests\n',
-    '    name: Unit tests\n    env:\n      PATH: /tmp\n',
+    '    name: Build and test\n',
+    '    name: Build and test\n    env:\n      PATH: /tmp\n',
     ['c'],
   ],
   [
@@ -3031,10 +3039,10 @@ export const MUTATIONS = [
     ['c'],
   ],
   [
-    'V08 Build widget job env BASH_FUNC',
+    'V08 lint job env BASH_FUNC',
     'pr.yml',
-    '    name: Build widget\n',
-    "    name: Build widget\n    env:\n      BASH_FUNC_exit%%: '() { :; }'\n",
+    '    name: Lint and Markdown format\n',
+    "    name: Lint and Markdown format\n    env:\n      BASH_FUNC_exit%%: '() { :; }'\n",
     ['c'],
   ],
   // Text before or after the one `${{ }}` (not trimmed), and unbalanced parentheses.
@@ -3082,10 +3090,10 @@ export const MUTATIONS = [
     ['b'],
   ],
   [
-    'W03 a docker action in the Build widget job',
+    'W03 a docker action in the lint job',
     'pr.yml',
-    '      - name: Build widget\n        run: npm run widget:dev',
-    '      - name: Image\n        uses: docker://alpine:3\n      - name: Build widget\n        run: npm run widget:dev',
+    '      - name: Run linter\n        run: npm run lint',
+    '      - name: Image\n        uses: docker://alpine:3\n      - name: Run linter\n        run: npm run lint',
     ['b'],
   ],
   ['W04 checkout at another ref', 'pr.yml', 'uses: actions/checkout@v4', 'uses: actions/checkout@main', ['b']],
@@ -3114,8 +3122,8 @@ export const MUTATIONS = [
   [
     'Y04 summary first step exits 0',
     'pr.yml',
-    `${STALE_YAML}      - name: Every part passed`,
-    `${STALE_YAML.replace(/ {10}exit 1\n\n$/, '          exit 0\n\n')}      - name: Every part passed`,
+    `${STALE_YAML}      # Full history (fetch-depth: 0)`,
+    `${STALE_YAML.replace(/ {10}exit 1\n\n$/, '          exit 0\n\n')}      # Full history (fetch-depth: 0)`,
     ['c'],
   ],
   [
@@ -3128,8 +3136,8 @@ export const MUTATIONS = [
   [
     'Y06 summary job on another runner',
     'pr.yml',
-    '    runs-on: ubuntu-latest\n    timeout-minutes: 1\n',
-    '    runs-on: [self-hosted, linux]\n    timeout-minutes: 1\n',
+    '    runs-on: ubuntu-latest\n    permissions',
+    '    runs-on: [self-hosted, linux]\n    permissions',
     ['c'],
   ],
   // (q) Padded or block-scalar job conditions, raw before normalize().
@@ -3143,8 +3151,8 @@ export const MUTATIONS = [
   [
     'Q02 summary condition " ${{ ... }}"',
     'pr.yml',
-    `    if: \${{ !cancelled() && (${LIGHT_GATE}) }}\n`,
-    `    if: " \${{ !cancelled() && (${LIGHT_GATE}) }}"\n`,
+    `    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    permissions`,
+    `    if: " \${{ ${LIGHT_GATE} }}"\n    runs-on: ubuntu-latest\n    permissions`,
     ['q'],
   ],
   [
@@ -3210,27 +3218,6 @@ export const MUTATIONS = [
     'pr.yml',
     '  lint:\n    name: Lint and Markdown format\n',
     '  lint:\n    name: Lint and Markdown format\n    needs: [test]\n',
-    ['c'],
-  ],
-  [
-    'K02 summary job without Build widget in needs',
-    'pr.yml',
-    '    needs: [test, build-app, build-widget, release-gate]',
-    '    needs: [test, build-app, release-gate]',
-    ['c'],
-  ],
-  [
-    'K03 summary job needs lint too',
-    'pr.yml',
-    '    needs: [test, build-app, build-widget, release-gate]',
-    '    needs: [lint, test, build-app, build-widget, release-gate]',
-    ['c'],
-  ],
-  [
-    'K04 summary job without the release gate tests in needs',
-    'pr.yml',
-    '    needs: [test, build-app, build-widget, release-gate]',
-    '    needs: [test, build-app, build-widget]',
     ['c'],
   ],
   // (z) One byte changed in each pinned control workflow (a doubled space after the first `name:`).
@@ -3302,51 +3289,51 @@ export const MUTATIONS = [
   [
     'M65 PR CI on check_run',
     'pr.yml',
-    '  push:\n    branches: [develop, staging, main]',
-    '  check_run:\n  push:\n    branches: [develop, staging, main]',
+    '  push:\n    branches: [main]',
+    '  check_run:\n  push:\n    branches: [main]',
     ['f', 't'],
   ],
   [
     'M66 PR CI on merge_group',
     'pr.yml',
-    '  push:\n    branches: [develop, staging, main]',
-    '  merge_group:\n  push:\n    branches: [develop, staging, main]',
+    '  push:\n    branches: [main]',
+    '  merge_group:\n  push:\n    branches: [main]',
     ['f', 't'],
   ],
   // D3: a stale dispatch fails closed in the first step of every light job.
   [
     'F01 lint without the stale step',
     'pr.yml',
-    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js`,
-    '      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js',
+    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      # The tests of the CI tooling`,
+    '      - name: Checkout\n        uses: actions/checkout@v4\n\n      # The tests of the CI tooling',
     ['c'],
   ],
   [
     'F02 summary without the stale step',
     'pr.yml',
-    `${STALE_YAML}      - name: Every part passed`,
-    '      - name: Every part passed',
+    `${STALE_YAML}      # Full history (fetch-depth: 0)`,
+    '      # Full history (fetch-depth: 0)',
     ['c'],
   ],
   [
     'F03 the stale step passes',
     'pr.yml',
-    '          exit 1\n\n      - name: Every part passed',
-    '          exit 0\n\n      - name: Every part passed',
+    '          exit 1\n\n      # Full history (fetch-depth: 0)',
+    '          exit 0\n\n      # Full history (fetch-depth: 0)',
     ['c'],
   ],
   [
     'F04 the stale step only on push',
     'pr.yml',
-    `${STALE_YAML}      - name: Every part passed`,
-    `${STALE_YAML.replace("event_name == 'workflow_dispatch'", "event_name == 'push'")}      - name: Every part passed`,
+    `${STALE_YAML}      # Full history (fetch-depth: 0)`,
+    `${STALE_YAML.replace("event_name == 'workflow_dispatch'", "event_name == 'push'")}      # Full history (fetch-depth: 0)`,
     ['c'],
   ],
   [
     'F05 the stale step after the checkout',
     'pr.yml',
-    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      - name: Use Node.js`,
-    `      - name: Checkout\n        uses: actions/checkout@v4\n\n${STALE_YAML}      - name: Use Node.js`,
+    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n\n      # The tests of the CI tooling`,
+    `      - name: Checkout\n        uses: actions/checkout@v4\n\n${STALE_YAML}      # The tests of the CI tooling`,
     ['c'],
   ],
   [
@@ -3566,7 +3553,7 @@ export const NEW_WORKFLOWS = [
     'N3 a workflow on workflow_run of PR CI',
     'after-ci.yml',
     'on:\n  workflow_run:\n    workflows: [PR CI]\n    types: [completed]\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n',
-    ['a', 'e', 'j', 'k'],
+    ['a', 'e'],
   ],
   [
     'N4 a notice on ready_for_review',
@@ -3611,11 +3598,8 @@ const lightJob = (id) =>
   `  ${id}:\n    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n${STALE_YAML}      - run: npm test\n`;
 const lightGood = [
   'on:',
-  '  pull_request:',
-  '    branches: [staging, main]',
-  '    types: [opened, synchronize, reopened]',
   '  push:',
-  '    branches: [develop, staging, main]',
+  '    branches: [main]',
   '  workflow_dispatch:',
   '    inputs:',
   '      pr:',
@@ -3763,16 +3747,13 @@ test('(c) a later light step with a plain if: success() passes; one that can run
   );
 });
 
-test('(c) the light gate, and for the summary exactly !cancelled() && (gate), on every light job', () => {
-  const withSummary = (condition) =>
-    `${lightGood}${['test', 'build-app', 'build-widget', 'release-gate'].map(lightJob).join('')}  build:\n    needs: [test, build-app, build-widget, release-gate]\n    if: ${condition}\n    runs-on: ubuntu-latest\n    timeout-minutes: 1\n    steps:\n${STALE_YAML}      - run: echo\n`;
-  assert.deepEqual(light(withSummary(`\${{ !cancelled() && (${LIGHT_GATE}) }}`)), []);
-  assert.match(
-    light(withSummary(`\${{ always() && (${LIGHT_GATE}) }}`)).join('\n'),
-    /\(c\) summary job build must have exactly/,
-  );
-  assert.match(light(withSummary(LIGHT_GATE)).join('\n'), /\(c\) summary job build must have exactly/);
-  assert.match(light(withSummary('${{ !cancelled() }}')).join('\n'), /\(c\) summary job build must have exactly/);
+test('(c) the light gate on every light job; PR CI has no summary job', () => {
+  // A second job with `!cancelled() && (gate)` is no summary any more (SUMMARY_JOBS lists none), so it lacks the gate.
+  const withBuild = (condition) =>
+    `${lightGood}  build:\n    if: ${condition}\n    runs-on: ubuntu-latest\n    timeout-minutes: 9\n    steps:\n${STALE_YAML}      - run: echo\n`;
+  assert.deepEqual(light(withBuild(LIGHT_GATE)), []);
+  assert.match(light(withBuild(`\${{ !cancelled() && (${LIGHT_GATE}) }}`)).join('\n'), /\(c\) job build lacks/);
+  assert.match(light(withBuild(`\${{ always() && (${LIGHT_GATE}) }}`)).join('\n'), /\(c\) job build lacks/);
   assert.match(
     light(lightGood.replace(`if: ${LIGHT_GATE}`, `if: \${{ !cancelled() && (${LIGHT_GATE}) }}`)).join('\n'),
     /\(c\) job lint lacks/,
@@ -3814,7 +3795,7 @@ test('(e) schedule or workflow_run outside control, and labels other than ci, fa
   assert.deepEqual(labelNames("github.event.label.name == 'ci' && 'e2e' != github.event.label.name"), ['ci', 'e2e']);
 });
 
-test('(f) a light workflow starts only on a release pull request, push of develop/staging/main and by hand', () => {
+test('(f) a light workflow starts only on a push of main and by hand', () => {
   // workflow_call passes (f); the trigger allowlist (t) of pr.yml has no workflow_call, so only (t) fails.
   assert.deepEqual(rulesOf(light(lightGood.replace('  push:\n', '  workflow_call:\n  push:\n'))), ['t']);
   assert.match(
@@ -3822,30 +3803,18 @@ test('(f) a light workflow starts only on a release pull request, push of develo
     /\(f\) light workflow lacks workflow_dispatch/,
   );
   assert.match(
-    light(lightGood.replace('  push:\n    branches: [develop, staging, main]\n', '')).join('\n'),
+    light(lightGood.replace('  push:\n    branches: [main]\n', '')).join('\n'),
     /\(f\) light workflow lacks push/,
   );
-  for (const branches of [
-    '[main]',
-    '[develop]',
-    '[develop, staging]',
-    '[develop, staging, main, feature]',
-    '[develop, develop, main]',
-  ]) {
+  for (const branches of ['[develop, staging, main]', '[develop]', '[staging, main]', '[main, feature]', '[main, main]']) {
     assert.match(
-      light(lightGood.replace('branches: [develop, staging, main]', `branches: ${branches}`)).join('\n'),
+      light(lightGood.replace('branches: [main]', `branches: ${branches}`)).join('\n'),
       /\(f\) push must list exactly the branches/,
       branches,
     );
   }
-  assert.deepEqual(
-    light(lightGood.replace('branches: [develop, staging, main]', 'branches: [main, develop, staging]')),
-    [],
-  );
   assert.match(
-    light(
-      lightGood.replace('branches: [develop, staging, main]', 'branches: [develop, staging, main]\n    tags: [v*]'),
-    ).join('\n'),
+    light(lightGood.replace('branches: [main]', 'branches: [main]\n    tags: [v*]')).join('\n'),
     /\(f\) push has tags/,
   );
   assert.match(
@@ -3853,7 +3822,7 @@ test('(f) a light workflow starts only on a release pull request, push of develo
     /\(f\) workflow_dispatch must have exactly the inputs/,
   );
   assert.match(
-    light(lightGood.replace('  pull_request:', '  pull_request_target:')).join('\n'),
+    light(lightGood.replace('  push:\n', '  pull_request_target:\n    types: [opened]\n  push:\n')).join('\n'),
     /\(f\) light workflow starts on pull_request_target/,
   );
   assert.match(
