@@ -8,7 +8,10 @@ import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags
 // no bookmark and no typed /wallet can open a passkey prompt. ConnectPasskey reads it once when it mounts on /wallet
 // and takes it out of the history entry in the same commit, before any prompt can start. A reload, Back or Forward
 // after that finds no request. One that comes earlier, while the wallet screen is still loading (its code, the
-// session), keeps the request in the history entry; the prompt then opens once after it, since none had opened before.
+// session), keeps the request in the history entry, and so does a Back before that and a later Forward: the prompt
+// then opens once on the next load of the screen, since none had opened before. That is intended (the request has not
+// been used); a browser that refuses this prompt without a gesture ends it on the login card with its own Log in
+// (ConnectPasskey), never in a loop. Read only while the switch is on, on both sides (passkeyTilePromptOn).
 export const PASSKEY_LOGIN_START = { passkeyLogin: true } as const;
 
 // Whether a history state is the hand-off of the Passkey tile: its flag `passkeyLogin` is exactly true. Other keys of

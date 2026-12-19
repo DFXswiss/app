@@ -343,9 +343,12 @@ and `window.__dfxWalletPasskeyTilePromptOff` (`passkeyTilePromptOn` in
   `src/components/home/wallet/passkey-login-start.ts`). The wallet reads the request once and takes it out of the
   history entry before a prompt can start; every other view of the sign-in (an open or restored wallet, the password
   step, an e-mail account of this tab, the offline view, another tab, the platform views) ends it without a prompt. A
-  reload, Back or Forward before the wallet screen mounted (its code or the session still loading) keeps the request,
-  and the prompt then opens once after it. When the switch is off and no fresh sign-in target waits, the tile is a
-  plain link to `/wallet` as before: the login card with Log in. With a fresh sign-in target of `LOGIN_RETURN_PATHS`
+  prompt of this start that the browser refuses with `NotAllowedError` (a dismissal, or Safari without a user gesture)
+  ends on the login card with its own Log in, not on the choice of a dismissed Log in; Log in, `loginReturn` and every
+  other error keep their views. A reload, Back or Forward before the wallet screen mounted (its code or the session
+  still loading) keeps the request, and the prompt then opens once after it. When the switch is off, the wallet reads
+  no request either (`passkeyTilePromptOn` on both sides), and with no fresh sign-in target waiting the tile is a plain
+  link to `/wallet` as before: the login card with Log in. With a fresh sign-in target of `LOGIN_RETURN_PATHS`
   (at most 30 minutes old, not consumed or replaced) the tile, like DFX Bitcoin Wallet of the wallet selection
   (`walletType` passkey), signs in on `/login` itself with its prompt at once (`loginReturn`, #2183, #2189), in either
   position of this switch. The two automatic starts of `connect-passkey.tsx` exclude each other: the request is read
