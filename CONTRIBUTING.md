@@ -1355,13 +1355,11 @@ state of `develop` that is being tested for Production. The check
 `Release source branch` runs only for the release pull request from this
 repository's `develop`.
 
-The release pull request `develop` -> `staging` runs PR CI on its own
-`pull_request` run (the only pull requests that do without a Review 1 comment,
-see [CI start rule](#ci-start-rule)): Jest runs `--findRelatedTests` on the
-changed files under `src/` and `functions/` unless a full-run trigger applies,
-and lint, Markdown format, `build:dev` and `widget:dev` run in full. While
-GitHub holds that run for approval, its head carries the checks of the push run
-of PR CI on `develop`. The full-stack E2E of `staging` is
+The release pull request `develop` -> `staging` runs no PR CI: it shows the
+checks of the push run of its head (DEV CI/CD for `develop`, STG CI/CD for
+`staging`), and `Release source branch` fails it when the tree of the merge
+differs from the tree of its head (see [Default CI budget](#default-ci-budget)).
+The full-stack E2E of `staging` is
 started by hand with `-f branch=staging` (see [Tests on demand](#tests-on-demand)).
 
 The Pages project `dfx-app-stg` and its custom domain must exist before the first
@@ -2408,8 +2406,8 @@ lifecycle: `.github/pr-guard.json`, whose lifecycle sets no automatic Ready (`au
 `workflow_approval` and `held_run_drain` are off (`enabled` false), because nothing approves or drains held fork runs
 any more since the guard is gone; `workflow_approval.workflows` keeps its list.
 
-This is a **public** repository. GitHub-hosted runners execute PR CI (Jest,
-`build:dev`, `widget:dev`) and, on demand only, the heavy suites (handbook
+This is a **public** repository. GitHub-hosted runners execute PR CI (Jest; `build:dev`
+and `widget:dev` in the full run) and, on demand only, the heavy suites (handbook
 smoke, full-stack E2E, visual regression and CodeQL).
 A38 does not replace those GitHub checks. The trusted `.github/pr-guard.json`
 sets `"public_ci_on_github": true`, so a pull request needs no author local-CI
@@ -3724,8 +3722,9 @@ real HTTP between them, driven by Playwright in Chromium.
 
 ### Tests on demand
 
-Pull request CI runs only the light checks (lint, Markdown format, unit tests,
-the app and widget builds), each job with a limit of 9 minutes or less (see
+Pull request CI runs only the light checks (lint, Markdown format, the type check
+and Jest in its scope; the app and widget builds only in the full run `PR CI full`,
+see [Default CI budget](#default-ci-budget)), each job with a limit of 9 minutes or less (see
 [CI start rule](#ci-start-rule)). The heavy suites run only when started by
 hand (`workflow_dispatch`). They never start on a pull request, a push, a label,
 ready for review, `workflow_run` or a schedule. They create no required check on
