@@ -1143,6 +1143,34 @@ describe('imported wallets sheet (M-03 part B)', () => {
     }
   });
 
+  it('brings the open remove question into view again when the balances and history arrive above it', async () => {
+    const scrollIntoView = jest.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const balance = later<unknown>();
+      await openSavings(fakeImports({ account: jest.fn(() => balance.promise) }));
+      // The receive address is there, the balances and history are not yet.
+      expect(screen.queryByText('a'.repeat(12))).toBeNull();
+      fireEvent.click(screen.getByText('Remove wallet'));
+      const question = screen.getByText('To add this wallet again later, you need its recovery words. Remove it now?');
+      const block = question.parentElement as HTMLElement;
+      scrollIntoView.mockClear();
+      await act(async () =>
+        balance.resolve({
+          balance: { total: 1000 },
+          history: [{ txid: 'a'.repeat(64), netAmount: 6000, confirmed: true }],
+        }),
+      );
+      expect(screen.getByText('a'.repeat(12))).toBeTruthy();
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+      expect(scrollIntoView.mock.instances.at(-1)).toBe(block);
+      expect(screen.getByText(question.textContent as string)).toBe(question);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('names the refusals of a payment before anything was signed', async () => {
     for (const [code, text] of [
       ['InsufficientFunds', 'The amount and the network fee are more than the balance of this wallet.'],
