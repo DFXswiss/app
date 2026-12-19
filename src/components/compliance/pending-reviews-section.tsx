@@ -5,8 +5,7 @@ import { useCompliance } from 'src/hooks/compliance.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { formatSwissDate } from 'src/util/utils';
 import { CollapsibleSection } from './collapsible-section';
-import { Feature } from 'src/config/feature-flags';
-import { isReviewTabEnabled, reviewTabs } from './compliance-review-configs';
+import { reviewTabs } from './compliance-review-configs';
 
 // Steps without an own review tab — inserted between the last KYC-flow step
 // and DfxApproval in the overview order. AdditionalDocuments is not listed: that step is retired
@@ -15,20 +14,20 @@ const EXTRA_STEPS_BEFORE_APPROVAL = ['NameChange', 'AddressChange'];
 
 // Canonical ordered list of pending-review rows, each with the review-screen tab its items open.
 // Derived from `reviewTabs` so the dashboard overview and the review-screen tabs stay in sync. All
-// rows are always shown (even with count 0) in this stable order.
+// rows are always shown (even with count 0) in this stable order, except the row of a step the API switches itself
+// (onlyWithStep), which shows only when the API's summary names that step.
 interface ReviewRow {
   type: PendingReviewType;
   name: string;
   tabKey: string;
-  // the feature switch of the row's tab; switched off, the row is not shown
-  feature?: Feature;
+  onlyWithStep?: boolean;
 }
 
 const ORDERED_REVIEW_ROWS: ReviewRow[] = [
   { type: PendingReviewType.BANK_DATA, name: 'BankData', tabKey: 'bankDataReview' },
   ...reviewTabs
     .filter((t) => t.group === 'kyc' && t.stepName !== 'DfxApproval')
-    .map((t) => ({ type: PendingReviewType.KYC_STEP, name: t.stepName, tabKey: t.key, feature: t.feature })),
+    .map((t) => ({ type: PendingReviewType.KYC_STEP, name: t.stepName, tabKey: t.key, onlyWithStep: t.onlyWithStep })),
   ...EXTRA_STEPS_BEFORE_APPROVAL.map((name) => ({ type: PendingReviewType.KYC_STEP, name, tabKey: 'stammdaten' })),
   { type: PendingReviewType.KYC_STEP, name: 'DfxApproval', tabKey: 'freigabe' },
 ];
@@ -47,7 +46,9 @@ export function PendingReviewsSection({ entries }: Props): JSX.Element | null {
   const [expanded, setExpanded] = useState<Record<string, ExpandState>>({});
 
   const entriesByKey = new Map(entries.map((e) => [`${e.type}:${e.name}`, e]));
-  const rows: (ReviewRow & PendingReviewSummaryEntry)[] = ORDERED_REVIEW_ROWS.filter(isReviewTabEnabled).map((row) => ({
+  const rows: (ReviewRow & PendingReviewSummaryEntry)[] = ORDERED_REVIEW_ROWS.filter(
+    (row) => !row.onlyWithStep || entriesByKey.has(`${row.type}:${row.name}`),
+  ).map((row) => ({
     ...row,
     ...(entriesByKey.get(`${row.type}:${row.name}`) ?? { manualReview: 0, internalReview: 0 }),
   }));

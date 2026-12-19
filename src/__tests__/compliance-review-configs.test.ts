@@ -1,8 +1,7 @@
 // The review tab configuration of the compliance screen: every condition of a check item in both outcomes, the
-// feature switch of a tab, and the tab of the tax self-certification (KYC step TaxResidence).
+// tabs shown only with their step, and the tab of the tax self-certification (KYC step TaxResidence).
 
-import { CheckItemConfig, isReviewTabEnabled, reviewTabs } from 'src/components/compliance/compliance-review-configs';
-import { FeatureFlags } from 'src/config/feature-flags';
+import { CheckItemConfig, reviewTabs } from 'src/components/compliance/compliance-review-configs';
 import { UserDataDetail } from 'src/hooks/compliance.hook';
 
 const items = (key: string): CheckItemConfig[] => {
@@ -44,28 +43,19 @@ describe('review tabs', () => {
     }
   });
 
-  it('show a tab without a feature switch always, and one with a switch only while it is on', () => {
-    const initial = FeatureFlags.kycTaxResidence;
-    try {
-      expect(isReviewTabEnabled({})).toBe(true);
-      FeatureFlags.kycTaxResidence = true;
-      expect(isReviewTabEnabled({ feature: 'kycTaxResidence' })).toBe(true);
-      FeatureFlags.kycTaxResidence = false;
-      expect(isReviewTabEnabled({ feature: 'kycTaxResidence' })).toBe(false);
-    } finally {
-      FeatureFlags.kycTaxResidence = initial;
-    }
+  it('mark only the tax residence tab as shown only with its step (the API switches the step itself)', () => {
+    expect(reviewTabs.filter((t) => t.onlyWithStep).map((t) => t.key)).toEqual(['taxResidence']);
   });
 });
 
 describe('the tax residence tab', () => {
   const tab = reviewTabs.find((t) => t.key === 'taxResidence');
 
-  it('reviews the step TaxResidence behind the switch kycTaxResidence, after the beneficial owners', () => {
+  it('reviews the step TaxResidence only for a user who has it, after the beneficial owners', () => {
     expect(tab).toMatchObject({
       stepName: 'TaxResidence',
       group: 'kyc',
-      feature: 'kycTaxResidence',
+      onlyWithStep: true,
       showResult: false,
     });
     const keys = reviewTabs.map((t) => t.key);

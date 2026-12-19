@@ -141,7 +141,6 @@ jest.mock('src/hooks/tx-helper.hook', () => ({
 
 import { act, cleanup, render, screen } from '@testing-library/react';
 import SellInfoScreen from 'src/screens/sell-info.screen';
-import { FeatureFlags } from 'src/config/feature-flags';
 
 const completionText = 'Nice! You are all set! Give us a minute to handle your transaction.';
 const confirmLabel = 'Complete transaction in your wallet';
@@ -517,23 +516,16 @@ describe('SellInfoScreen', () => {
     expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
   });
 
-  describe('the quote error TaxResidenceRequired (switch kycTaxResidence)', () => {
-    const initial = FeatureFlags.kycTaxResidence;
-    afterEach(() => {
-      FeatureFlags.kycTaxResidence = initial;
-    });
-
-    it('offers no payment for it while the switch is on', async () => {
-      FeatureFlags.kycTaxResidence = true;
+  describe('the quote error TaxResidenceRequired (sent only while the API switch kycTaxResidence is on)', () => {
+    it('offers no payment for it when the API sends it', async () => {
       mockReceiveFor.mockResolvedValue(quote(1, { error: 'TaxResidenceRequired' }));
       await renderScreen();
       expect(mockReceiveFor).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
     });
 
-    it('leaves it alone while the switch is off, as before the switch existed', async () => {
-      FeatureFlags.kycTaxResidence = false;
-      mockReceiveFor.mockResolvedValue(quote(1, { error: 'TaxResidenceRequired' }));
+    it('offers the payment when the API does not send it', async () => {
+      mockReceiveFor.mockResolvedValue(quote(1));
       await renderScreen();
       expect(mockReceiveFor).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId('payment-info')).toBeInTheDocument();

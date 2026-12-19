@@ -8,12 +8,7 @@ import {
   ComplianceReviewFreigabeSaveParams,
 } from 'src/components/compliance/freigabe-panel';
 import { ComplianceReviewPanel } from 'src/components/compliance/compliance-review-panel';
-import {
-  ReviewCheckTab,
-  ReviewTabConfig,
-  isReviewTabEnabled,
-  reviewTabs,
-} from 'src/components/compliance/compliance-review-configs';
+import { ReviewCheckTab, ReviewTabConfig, reviewTabs } from 'src/components/compliance/compliance-review-configs';
 import { FilePreviewPanel } from 'src/components/compliance/file-preview-panel';
 import { StammdatenPanel } from 'src/components/compliance/stammdaten-panel';
 import { BankDataReviewPanel } from 'src/components/compliance/bank-data-panel';
@@ -527,12 +522,13 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
   // An account-type tab also shows when the account has its step, so a step opened on another
   // account type (e.g. Statutes on a personal account) can still be reviewed and rejected
+  // A tab of a step the API switches itself (onlyWithStep) shows only when the account has that step
   const accountType = String(data.userData.accountType ?? '');
-  const visibleTabs = reviewTabs.filter(
-    (t) =>
-      isReviewTabEnabled(t) &&
-      (!t.accountTypes || t.accountTypes.includes(accountType) || data.kycSteps.some((s) => s.name === t.stepName)),
-  );
+  const visibleTabs = reviewTabs.filter((t) => {
+    const hasStep = data.kycSteps.some((s) => s.name === t.stepName);
+    if (t.onlyWithStep) return hasStep;
+    return !t.accountTypes || t.accountTypes.includes(accountType) || hasStep;
+  });
 
   const effectiveTab = activeTab && visibleTabs.some((t) => t.key === activeTab) ? activeTab : visibleTabs[0].key;
   if (effectiveTab && effectiveTab !== activeTab) setActiveTab(effectiveTab);

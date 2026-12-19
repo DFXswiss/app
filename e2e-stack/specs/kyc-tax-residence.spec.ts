@@ -4,8 +4,9 @@
  * and stores the self-certification, and staff see it in the review tab Steuerlicher Wohnsitz. A quote of a customer without
  * the self-certification is refused with TaxResidenceRequired, and its hint leads into the step.
  *
- * Needs an API with the step (DFXswiss/backend#6927; its `loc` configuration has the switch `kycTaxResidence` on) and
- * the app switch `kycTaxResidence`, which the test switch set has on. Starting states written by SQL
+ * Needs an API with the step (DFXswiss/backend#6927) and its switch `kycTaxResidence` on, which its `loc`
+ * configuration, the harness's, has. The app has no switch of its own for the feature: it shows the step, the quote
+ * hint and the review tab whenever the API hands out the step or sends the error. Starting states written by SQL
  * (docs/test-architecture.md): the open step, the account type and date of birth of the account, the organization row
  * of an organization account, and the setting `taxResidenceCutOffDate` of the gate. The country settings are the ones
  * the API's migration seeds (Switzerland issues no TIN, Austria requires one in the format 99-999/9999), except in the
@@ -30,7 +31,6 @@ import {
   waitForMatchingRow,
   withDb,
 } from './fixtures';
-import { testSwitches } from './fixtures/feature-switches';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -120,8 +120,6 @@ async function createOrganizationCustomer(tag: string): Promise<{ userDataId: nu
 }
 
 test.describe('KYC step TaxResidence', () => {
-  test.skip(!testSwitches().kycTaxResidence, 'the switch kycTaxResidence is off in the test switch set');
-
   test.afterAll(async () => {
     await cleanupCreatedData();
   });
@@ -175,6 +173,20 @@ test.describe('KYC step TaxResidence', () => {
     await gotoWithSession(page, `/compliance/user/${user.userDataId}/kyc?tab=taxResidence`, staff.jwt);
     await expect(page.getByText('Selbstauskunft')).toBeVisible({ timeout: 20000 });
     await expect(page.getByText(AUSTRIAN_TIN)).toBeVisible();
+  });
+
+  test('staff see no tab Steuerlicher Wohnsitz for an account without the step, also when the URL names it', async ({
+    page,
+  }) => {
+    // the app follows the API: an account the API handed no TaxResidence step has no tab, as with the API switch off
+    const user = await createUser({ country: 'CH', tag: 'tax-residence-none' });
+    await setPersonalAccount(user.userDataId, null);
+
+    const staff = await loginAs('Compliance');
+    await gotoWithSession(page, `/compliance/user/${user.userDataId}/kyc?tab=taxResidence`, staff.jwt);
+    await expect(page.getByRole('button', { name: /^Stammdaten/ })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: /^Steuerlicher Wohnsitz/ })).toHaveCount(0);
+    await expect(page.getByText('Selbstauskunft')).toHaveCount(0);
   });
 
   test('an individual with a stored date of birth is not asked for it', async ({ page }) => {

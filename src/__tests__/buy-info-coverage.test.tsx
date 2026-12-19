@@ -141,7 +141,6 @@ jest.mock('src/util/personal-iban', () => ({
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import BuyInfoScreen from 'src/screens/buy-info.screen';
-import { FeatureFlags } from 'src/config/feature-flags';
 
 function appParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -263,14 +262,8 @@ describe('BuyInfoScreen remaining coverage', () => {
     expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
   });
 
-  describe('the quote error TaxResidenceRequired (switch kycTaxResidence)', () => {
-    const initial = FeatureFlags.kycTaxResidence;
-    afterEach(() => {
-      FeatureFlags.kycTaxResidence = initial;
-    });
-
-    it('keeps it on the quote-error path while the switch is on', async () => {
-      FeatureFlags.kycTaxResidence = true;
+  describe('the quote error TaxResidenceRequired (sent only while the API switch kycTaxResidence is on)', () => {
+    it('keeps it on the quote-error path when the API sends it', async () => {
       mockReceiveFor.mockResolvedValue(offer({ isValid: false, error: 'TaxResidenceRequired' }));
 
       render(<BuyInfoScreen />);
@@ -279,14 +272,14 @@ describe('BuyInfoScreen remaining coverage', () => {
       expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
     });
 
-    it('leaves it alone while the switch is off, as before the switch existed', async () => {
-      FeatureFlags.kycTaxResidence = false;
-      mockReceiveFor.mockResolvedValue(offer({ isValid: false, error: 'TaxResidenceRequired' }));
+    it('shows the payment and no hint when the API does not send it', async () => {
+      mockReceiveFor.mockResolvedValue(offer());
 
       render(<BuyInfoScreen />);
 
-      await waitFor(() => expect(mockReceiveFor).toHaveBeenCalled());
-      await waitFor(() => expect(screen.queryByTestId('quote-error-hint')).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+      expect(screen.queryByTestId('quote-error-hint')).not.toBeInTheDocument();
+      expect(mockReceiveFor).toHaveBeenCalledTimes(1);
     });
   });
 

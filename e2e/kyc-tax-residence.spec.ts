@@ -2,8 +2,8 @@ import { CHF, ETH, USDC, quoteFixture, type TradeMode } from './helpers/handbook
 import { expect, Locator, Page, Route, test } from './visual/fixtures';
 
 /**
- * Visual variants of the KYC step TaxResidence (tax self-certification, crypto AEOI / CARF), switch kycTaxResidence
- * (on in the test switch set): the form of an individual with the date of birth asked, a foreign country with its TIN
+ * Visual variants of the KYC step TaxResidence (tax self-certification, crypto AEOI / CARF), which the app shows
+ * whenever the API hands it out (the API's switch kycTaxResidence decides; the app has none): the form of an individual with the date of birth asked, a foreign country with its TIN
  * and the API's format finding for that row, the classification and a controlling person of a passive entity, the findings of a refused
  * submission, the hint when the step is not available, the criterion of an active entity and of an excluded person,
  * the quote hint TaxResidenceRequired with "Declare tax residence" on buy, sell and swap, the staff review tab

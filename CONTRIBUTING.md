@@ -703,19 +703,6 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
   from each, and checks that with the switch off a visitor without the flag sees no entry. The switch gates these four
   entries and nothing else.
-- `kycTaxResidence` (the KYC step `TaxResidence`, the tax self-certification of the crypto AEOI / CARF, DFXswiss/backend#6927):
-  when it is on, the KYC screen shows the form of the step the API hands out (tax residences whose TIN follows the
-  level the country list gives per person type, `tinRequirement` in `src/util/tax-residence.ts`: Required a TIN,
-  Optional a TIN or the tick "no TIN received", which the API sends to manual review, NotIssued neither; the date of birth where the API asks it, the classification and controlling persons of an
-  organization, the confirmation) and asks `GET` and `PUT /v2/kyc/data/tax/:id`; a quote with the error
-  `TaxResidenceRequired` shows its hint with "Declare tax residence", which starts the step; the compliance review
-  has the tab Steuerlicher Wohnsitz with the submitted self-certification, and the Pending Reviews overview its row. When it
-  is off, the step shows nothing, like a step this app does not know, and sends no request; the quote error is left
-  alone, as before the switch existed; the tab and the row are not shown. The step only appears when the API hands
-  it out, which the API's own switch `kycTaxResidence` decides. `src/__tests__/kyc-screen-steps-changes.test.tsx`,
-  `src/__tests__/quote-error-hint.test.tsx`, `src/__tests__/api-error.test.ts`, `src/__tests__/order.hook.test.ts`, the quote tests of the buy, sell and
-  swap screens, `src/__tests__/compliance-review-screen.test.tsx`, `src/__tests__/compliance-review-configs.test.ts`
-  and `src/__tests__/pending-reviews-section.test.tsx` test both positions.
 - `walletLiveUpdates` (live updates of the open passkey wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
   loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
@@ -833,6 +820,9 @@ that state is `features` of `GET /v1/wallet/config`, read with `isWalletFeatureE
 `src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's features, where only a switch
 the answer names itself as `true` is on and an absent switch (an older wallet-api) counts as off. Unit tests set that answer themselves and cover both positions; the
 full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/specs/fixtures/wallet-api.ts` does.
+Where a switch of the DFX API decides what the API hands out (a KYC step, an error, review entries), that data is the
+state the app follows: the app shows the feature wherever the data carries it and asks nothing else, and unit tests
+cover API data with and without the feature.
 
 - wallet-api `transactionPasskeyConfirmation` (the passkey confirmation of every transaction, the owner's order of
   2026-12-15; see [Password wallets are equal to PRF wallets](#password-wallets-are-equal-to-prf-wallets) for a
@@ -888,6 +878,27 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
     `src/__tests__/passkey-cancel-payment.test.tsx` the payment flows, and
     `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it against wallet-api in the harness in the position
     the harness's wallet-api has.
+- backend `kycTaxResidence` (the KYC step `TaxResidence`, the tax self-certification of the crypto AEOI / CARF,
+  DFXswiss/backend#6927). The app has no switch for it and asks the API nothing to learn the switch's state: it follows
+  what the API returns. While the backend's switch is off, the API hands out no step `TaxResidence`, sends no error
+  `TaxResidenceRequired` and reports no such review entries, so the app shows nothing of the feature and sends none
+  of its requests.
+  - KYC screen: the step `TaxResidence` the API hands out shows its form (tax residences whose TIN follows the level
+    the country list gives per person type, `tinRequirement` in `src/util/tax-residence.ts`: Required a TIN, Optional a
+    TIN or the tick "no TIN received", which the API sends to manual review, NotIssued neither; the date of birth where
+    the API asks it, the classification and controlling persons of an organization, the confirmation) and asks `GET`
+    and `PUT /v2/kyc/data/tax/:id`.
+  - Quotes: the error `TaxResidenceRequired` (quote answer or error message, `getKycErrorFromMessage`) shows its hint
+    with "Declare tax residence", which starts the step, on buy, sell and swap.
+  - Compliance: the review tab Steuerlicher Wohnsitz with the submitted self-certification shows only for an account
+    that has a `TaxResidence` step (`onlyWithStep` in `compliance-review-configs.ts`), also when the URL names the tab;
+    the Pending Reviews overview shows its row only when the API's summary names the step.
+  - `src/__tests__/kyc-screen-steps-changes.test.tsx`, `src/__tests__/quote-error-hint.test.tsx`,
+    `src/__tests__/api-error.test.ts`, `src/__tests__/order.hook.test.ts`, the quote tests of the buy, buy-info,
+    sell, sell-info and swap screens, `src/__tests__/compliance-review-screen.test.tsx`,
+    `src/__tests__/compliance-review-configs.test.ts` and `src/__tests__/pending-reviews-section.test.tsx` test API
+    data with and without the feature; `e2e-stack/specs/kyc-tax-residence.spec.ts` runs it against the harness's API,
+    whose `loc` configuration has the switch on.
 
 ### Branches and environments
 

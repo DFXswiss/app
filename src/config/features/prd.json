@@ -32,7 +32,6 @@
   "complianceBankTxStaffAssign": true,
   "walletEntryPoints": true,
   "walletLiveUpdates": true,
-  "kycTaxResidence": false,
   "buyPriceEstimate": false,
   "walletPullToRefresh": false,
   "walletAssetIcons": false,

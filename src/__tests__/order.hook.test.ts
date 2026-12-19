@@ -49,7 +49,6 @@ jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate
 jest.mock('src/hooks/tx-helper.hook', () => ({ useTxHelper: () => ({ getBalances: mockGetBalances }) }));
 
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { FeatureFlags } from 'src/config/feature-flags';
 import { OrderFormData, OrderType, Side, useOrder } from 'src/hooks/order.hook';
 
 const BTC = { id: 1, name: 'BTC', blockchain: 'Bitcoin' } as any;
@@ -87,8 +86,6 @@ const quote = (paymentInfo: Record<string, unknown> = {}) =>
     },
   }) as any;
 
-const initialSwitch = FeatureFlags.kycTaxResidence;
-
 beforeEach(() => {
   jest.clearAllMocks();
   mockCurrencies = [
@@ -98,10 +95,6 @@ beforeEach(() => {
   mockSession = { address: '0xabc' };
   mockAvailableBlockchains = ['Bitcoin', 'Ethereum', 'Solana'];
   mockGetBalances.mockResolvedValue([{ asset: BTC, amount: 1 }]);
-});
-
-afterEach(() => {
-  FeatureFlags.kycTaxResidence = initialSwitch;
 });
 
 describe('order types', () => {
@@ -371,8 +364,8 @@ describe('quotes', () => {
       await waitFor(() => expect(view.result.current.kycError).toBe(error));
     });
 
-    it('hands TaxResidenceRequired to the hint while the switch kycTaxResidence is on', async () => {
-      FeatureFlags.kycTaxResidence = true;
+    // the API sends TaxResidenceRequired only while its switch kycTaxResidence is on
+    it('hands TaxResidenceRequired to the hint when the API sends it', async () => {
       const { fetch, run, view } = setup();
       fetch.mockResolvedValue(quote({ error: 'TaxResidenceRequired' }));
       run(order());
@@ -380,10 +373,9 @@ describe('quotes', () => {
       await waitFor(() => expect(view.result.current.kycError).toBe('TaxResidenceRequired'));
     });
 
-    it('leaves TaxResidenceRequired alone while the switch is off, as before the switch existed', async () => {
-      FeatureFlags.kycTaxResidence = false;
+    it('hands no KYC error to the hint when the API sends none', async () => {
       const { fetch, run, view } = setup();
-      fetch.mockResolvedValue(quote({ error: 'TaxResidenceRequired' }));
+      fetch.mockResolvedValue(quote());
       run(order());
 
       await waitFor(() => expect(view.result.current.paymentInfo).toBeDefined());

@@ -8,7 +8,6 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 import { TransactionError } from '@dfx.swiss/react';
-import { FeatureFlags } from '../config/feature-flags';
 import { getKycErrorFromMessage } from '../util/api-error';
 
 describe('getKycErrorFromMessage', () => {
@@ -24,21 +23,14 @@ describe('getKycErrorFromMessage', () => {
     expect(getKycErrorFromMessage('KYC required')).toBe(TransactionError.KYC_REQUIRED);
   });
 
-  describe('TaxResidenceRequired (switch kycTaxResidence)', () => {
-    const initial = FeatureFlags.kycTaxResidence;
-    afterEach(() => {
-      FeatureFlags.kycTaxResidence = initial;
-    });
-
-    it('maps TaxResidenceRequired to TAX_RESIDENCE_REQUIRED while the switch is on', () => {
-      FeatureFlags.kycTaxResidence = true;
+  describe('TaxResidenceRequired (sent only while the API switch kycTaxResidence is on)', () => {
+    it('maps TaxResidenceRequired to TAX_RESIDENCE_REQUIRED whenever the API sends it', () => {
       expect(getKycErrorFromMessage('TaxResidenceRequired')).toBe(TransactionError.TAX_RESIDENCE_REQUIRED);
     });
 
-    it('leaves TaxResidenceRequired unmapped while the switch is off, so the screen shows the message as before', () => {
-      FeatureFlags.kycTaxResidence = false;
-      expect(getKycErrorFromMessage('TaxResidenceRequired')).toBeUndefined();
+    it('maps nothing to TAX_RESIDENCE_REQUIRED when the API does not send it', () => {
       expect(getKycErrorFromMessage('KycRequired')).toBe(TransactionError.KYC_REQUIRED);
+      expect(getKycErrorFromMessage('Some other error')).toBeUndefined();
     });
   });
 

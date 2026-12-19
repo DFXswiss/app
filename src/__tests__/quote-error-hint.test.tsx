@@ -105,7 +105,6 @@ jest.mock('../hooks/report-displayed-error.hook', () => ({
 
 import { QuoteErrorHint } from '../components/quote-error-hint';
 import { TransactionError, TransactionType, KycStepName } from '@dfx.swiss/react';
-import { FeatureFlags } from '../config/feature-flags';
 
 describe('QuoteErrorHint', () => {
   beforeEach(() => {
@@ -162,14 +161,8 @@ describe('QuoteErrorHint', () => {
     });
   });
 
-  describe('TAX_RESIDENCE_REQUIRED error (switch kycTaxResidence)', () => {
-    const initial = FeatureFlags.kycTaxResidence;
-    afterEach(() => {
-      FeatureFlags.kycTaxResidence = initial;
-    });
-
+  describe('TAX_RESIDENCE_REQUIRED error (sent only while the API switch kycTaxResidence is on)', () => {
     it('asks for the tax self-certification and leads into the step', () => {
-      FeatureFlags.kycTaxResidence = true;
       render(<QuoteErrorHint type={TransactionType.SELL} error={TransactionError.TAX_RESIDENCE_REQUIRED} />);
 
       expect(screen.getByTestId('styled-info-text').textContent).toBe(
@@ -182,13 +175,13 @@ describe('QuoteErrorHint', () => {
       expect(mockStart).not.toHaveBeenCalled();
     });
 
-    it('shows nothing while the switch is off, as before the switch existed', () => {
-      FeatureFlags.kycTaxResidence = false;
-      const { container } = render(
-        <QuoteErrorHint type={TransactionType.BUY} error={TransactionError.TAX_RESIDENCE_REQUIRED} />,
-      );
+    it('shows nothing of it for another error of the API', () => {
+      render(<QuoteErrorHint type={TransactionType.BUY} error={TransactionError.EMAIL_REQUIRED} />);
 
-      expect(container).toBeEmptyDOMElement();
+      expect(screen.queryByText(/tax self-certification/)).not.toBeInTheDocument();
+      expect(screen.queryByText('Declare tax residence')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('styled-button'));
+      expect(mockStartStep).not.toHaveBeenCalledWith(KycStepName.TAX_RESIDENCE);
     });
   });
 

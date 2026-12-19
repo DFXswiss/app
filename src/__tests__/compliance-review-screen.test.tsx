@@ -10,7 +10,6 @@ import { act, fireEvent, render, RenderResult, screen, waitFor } from '@testing-
 import { ComplianceReviewFreigabeSaveParams } from 'src/components/compliance/freigabe-panel';
 import { AmlCheckUpdate } from 'src/components/compliance/aml-check-panel';
 import { reviewTabs } from 'src/components/compliance/compliance-review-configs';
-import { FeatureFlags } from 'src/config/feature-flags';
 import {
   BankDataInfo,
   ComplianceUserData,
@@ -988,20 +987,15 @@ describe('save handlers', () => {
   });
 });
 
-describe('tax residence tab (switch kycTaxResidence)', () => {
-  const initial = FeatureFlags.kycTaxResidence;
+// The API hands the step TaxResidence out only while its switch kycTaxResidence is on; the tab follows the step.
+describe('tax residence tab (shown only for a user who has the step)', () => {
   const result = JSON.stringify({
     accountType: 'Personal',
     taxResidences: [{ country: { id: 1, symbol: 'CH' } }],
     confirmed: true,
   });
 
-  afterEach(() => {
-    FeatureFlags.kycTaxResidence = initial;
-  });
-
   it('shows the submitted self-certification above the review of the step', async () => {
-    FeatureFlags.kycTaxResidence = true;
     mockTabParam = 'taxResidence';
     await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
 
@@ -1011,21 +1005,24 @@ describe('tax residence tab (switch kycTaxResidence)', () => {
   });
 
   it('shows the self-certification only on its own tab', async () => {
-    FeatureFlags.kycTaxResidence = true;
     mockTabParam = 'residencePermit';
     await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
 
     expect(screen.queryByText('Selbstauskunft')).not.toBeInTheDocument();
   });
 
-  it('has no tab while the switch is off, also when the URL names it', async () => {
-    FeatureFlags.kycTaxResidence = false;
-    mockTabParam = 'taxResidence';
-    await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
+  it.each(['Personal', 'Organization'])(
+    'has no tab for a %s user without the step, also when the URL names it, and requests nothing more',
+    async (accountType) => {
+      mockTabParam = 'taxResidence';
+      await renderLoaded(mockData({ accountType, kycSteps: [mockStep('Ident', 'Completed', 1)] }));
 
-    expect(screen.queryByRole('button', { name: /^Steuerlicher Wohnsitz/ })).not.toBeInTheDocument();
-    expect(screen.queryByText('Selbstauskunft')).not.toBeInTheDocument();
-  });
+      expect(screen.queryByRole('button', { name: /^Steuerlicher Wohnsitz/ })).not.toBeInTheDocument();
+      expect(screen.queryByText('Selbstauskunft')).not.toBeInTheDocument();
+      expect(mockGetUserData).toHaveBeenCalledTimes(1);
+      expect(mockGetKycFile).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('bank data actions', () => {

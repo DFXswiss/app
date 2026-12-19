@@ -7,7 +7,6 @@ import {
   StyledInfoText,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { FeatureFlags } from '../config/feature-flags';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
@@ -68,13 +67,11 @@ export function QuoteErrorHint({
         return translate('screens/kyc', 'To trade, please enter your email address.');
 
       case TransactionError.TAX_RESIDENCE_REQUIRED:
-        // switched off, no hint, as before the switch existed
-        return FeatureFlags.kycTaxResidence
-          ? translate(
-              'screens/kyc',
-              'To trade, please declare the countries in which you are resident for tax purposes (tax self-certification).',
-            )
-          : undefined;
+        // the API sends it only while its switch kycTaxResidence is on
+        return translate(
+          'screens/kyc',
+          'To trade, please declare the countries in which you are resident for tax purposes (tax self-certification).',
+        );
 
       case TransactionError.KYC_DATA_REQUIRED:
         return '';

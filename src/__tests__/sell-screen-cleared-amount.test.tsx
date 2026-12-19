@@ -476,7 +476,6 @@ import SellScreen, {
   WALLET_SELL_FAILED,
   WALLET_SELL_UNAVAILABLE,
 } from 'src/screens/sell.screen';
-import { FeatureFlags } from 'src/config/feature-flags';
 import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { PASSKEY_ERROR_FUNDS } from 'src/components/home/wallet/passkey-error-text';
 import { retryKeptPayment } from 'src/components/home/wallet/passkey-submit';
@@ -1036,20 +1035,12 @@ describe('SellScreen', () => {
     },
   );
 
-  describe('the quote error TaxResidenceRequired (switch kycTaxResidence)', () => {
-    const initial = FeatureFlags.kycTaxResidence;
-    afterEach(() => {
-      FeatureFlags.kycTaxResidence = initial;
-    });
-
+  describe('the quote error TaxResidenceRequired (sent only while the API switch kycTaxResidence is on)', () => {
     it.each([
-      [true, 1],
-      [false, 0],
-    ])('routes it through QuoteErrorHint only while the switch is on (%s)', async (on, hints) => {
-      FeatureFlags.kycTaxResidence = on;
-      mockReceiveFor.mockImplementation((req: any) =>
-        Promise.resolve({ ...quoteFor(req), error: 'TaxResidenceRequired' }),
-      );
+      ['TaxResidenceRequired', 1],
+      [undefined, 0],
+    ])('routes it through QuoteErrorHint only when the API sends it (%s)', async (error, hints) => {
+      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error }));
       render(<SellScreen />);
       await flushQuote();
       expect(screen.queryAllByTestId('quote-error')).toHaveLength(hints);

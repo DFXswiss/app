@@ -77,7 +77,6 @@ import { useForm, useWatch } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import { FaHandshake } from 'react-icons/fa';
 import { useLocation } from 'react-router-dom';
-import { FeatureFlags } from 'src/config/feature-flags';
 import { DefaultFileTypes } from 'src/config/file-types';
 import { Urls } from 'src/config/urls';
 import { useAppHandlingContext } from 'src/contexts/app-handling.context';
@@ -842,8 +841,8 @@ function KycEdit(props: EditProps): JSX.Element {
       return <OperationalActivity {...props} />;
 
     case KycStepName.TAX_RESIDENCE:
-      // switched off, the step shows nothing, as a step this app does not know
-      return FeatureFlags.kycTaxResidence ? <KycTaxResidence {...props} /> : <></>;
+      // the API hands the step out only while its switch kycTaxResidence is on
+      return <KycTaxResidence {...props} />;
 
     case KycStepName.IDENT:
       if (props.step.type === KycStepType.MANUAL) {

@@ -36,7 +36,6 @@ jest.mock('src/components/compliance/collapsible-section', () => ({
 import { PendingReviewSummaryEntry, PendingReviewType } from '@dfx.swiss/react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PendingReviewsSection } from 'src/components/compliance/pending-reviews-section';
-import { FeatureFlags } from 'src/config/feature-flags';
 
 function entry(
   type: PendingReviewType,
@@ -137,24 +136,33 @@ describe('PendingReviewsSection', () => {
     expect(mockNavigate).toHaveBeenCalledWith(`compliance/user/7/kyc?tab=${tab}`);
   });
 
+  // The API reports TaxResidence entries only while its switch kycTaxResidence is on; the row follows the data.
   it.each([
-    [true, 1],
-    [false, 0],
-  ])('shows the TaxResidence row only while the switch kycTaxResidence is on (%s)', (on, rows) => {
-    const initial = FeatureFlags.kycTaxResidence;
-    FeatureFlags.kycTaxResidence = on;
-    try {
-      render(<PendingReviewsSection entries={[entry(PendingReviewType.KYC_STEP, 'TaxResidence', 3)]} />);
+    [[entry(PendingReviewType.KYC_STEP, 'TaxResidence', 3)], 1, 3],
+    [[entry(PendingReviewType.KYC_STEP, 'TaxResidence', 0)], 1, 0],
+    [[entry(PendingReviewType.KYC_STEP, 'Ident', 2)], 0, 2],
+    [[], 0, 0],
+  ])('shows the TaxResidence row only when the API reports it (%#)', (entries, rows, total) => {
+    render(<PendingReviewsSection entries={entries} />);
 
-      const names = screen
-        .getAllByRole('row')
-        .slice(1)
-        .map((row) => within(row).getAllByRole('cell')[1].textContent);
-      expect(names.filter((name) => name === 'TaxResidence')).toHaveLength(rows);
-      expect(screen.getByRole('heading')).toHaveTextContent(`Pending Reviews (${3 * rows})`);
-    } finally {
-      FeatureFlags.kycTaxResidence = initial;
-    }
+    const names = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell')[1].textContent);
+    expect(names.filter((name) => name === 'TaxResidence')).toHaveLength(rows);
+    expect(screen.getByRole('heading')).toHaveTextContent(`Pending Reviews (${total})`);
+    expect(mockGetPendingReviewItems).not.toHaveBeenCalled();
+  });
+
+  it('routes TaxResidence items to the taxResidence tab', async () => {
+    mockGetPendingReviewItems.mockResolvedValue([{ id: 1, userDataId: 7, date: '2026-09-12' }]);
+    render(<PendingReviewsSection entries={[entry(PendingReviewType.KYC_STEP, 'TaxResidence', 1)]} />);
+
+    fireEvent.click(rowOf('TaxResidence'));
+    fireEvent.click(await screen.findByText('7'));
+
+    expect(mockGetPendingReviewItems).toHaveBeenCalledWith('KycStep', 'ManualReview', 'TaxResidence');
+    expect(mockNavigate).toHaveBeenCalledWith('compliance/user/7/kyc?tab=taxResidence');
   });
 
   it('ignores an entry the ordered row list does not know', () => {

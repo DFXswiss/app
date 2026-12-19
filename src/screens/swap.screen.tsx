@@ -1,4 +1,3 @@
-import { FeatureFlags } from 'src/config/feature-flags';
 import {
   ApiError,
   Asset,
@@ -558,12 +557,7 @@ export default function SwapScreen(): JSX.Element {
       case TransactionError.TRADING_NOT_ALLOWED:
       case TransactionError.RECOMMENDATION_REQUIRED:
       case TransactionError.EMAIL_REQUIRED:
-        setKycError(swap.error);
-        return;
-
       case TransactionError.TAX_RESIDENCE_REQUIRED:
-        // switched off, the error is left alone, as before the switch existed
-        if (!FeatureFlags.kycTaxResidence) break;
         setKycError(swap.error);
         return;
     }

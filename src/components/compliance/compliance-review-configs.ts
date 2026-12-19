@@ -1,4 +1,3 @@
-import { Feature, FeatureFlags } from 'src/config/feature-flags';
 import { UserDataDetail } from 'src/hooks/compliance.hook';
 
 export type ReviewCheckTab =
@@ -54,16 +53,13 @@ export interface ReviewTabConfig {
   rejectionReasons: string[];
   isCustomPanel?: boolean;
   accountTypes?: string[];
-  // the feature switch of the tab; switched off, the tab and its overview row are not shown
-  feature?: Feature;
+  // a step the API switches on and off itself (its switch lives only in the backend): the tab shows only for a user
+  // who has the step, and the Pending Reviews overview shows its row only when the API's summary names the step
+  onlyWithStep?: boolean;
 }
 
 function isOrganizationAccount(userData: UserDataDetail): boolean {
   return userData.accountType === 'Organization';
-}
-
-export function isReviewTabEnabled(tab: { feature?: Feature }): boolean {
-  return !tab.feature || FeatureFlags[tab.feature];
 }
 
 export const reviewTabs: ReviewTabConfig[] = [
@@ -379,7 +375,8 @@ export const reviewTabs: ReviewTabConfig[] = [
     key: 'taxResidence',
     label: 'Steuerlicher Wohnsitz',
     group: 'kyc',
-    feature: 'kycTaxResidence',
+    // the API hands the step out only while its switch kycTaxResidence is on
+    onlyWithStep: true,
     stepName: 'TaxResidence',
     fileTypes: [],
     showResult: false,

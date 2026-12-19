@@ -418,7 +418,6 @@ jest.mock('../hooks/navigation.hook', () => ({
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import BuyScreen, { WALLET_BUY_UNAVAILABLE } from 'src/screens/buy.screen';
-import { FeatureFlags } from 'src/config/feature-flags';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -1221,22 +1220,14 @@ describe('BuyScreen cleared amount protection', () => {
     },
   );
 
-  describe('the quote error TaxResidenceRequired (switch kycTaxResidence)', () => {
-    const initial = FeatureFlags.kycTaxResidence;
-    afterEach(() => {
-      FeatureFlags.kycTaxResidence = initial;
-    });
-
+  describe('the quote error TaxResidenceRequired (sent only while the API switch kycTaxResidence is on)', () => {
     it.each([
-      [true, 1],
-      [false, 0],
-    ])('routes it through QuoteErrorHint only while the switch is on (%s)', async (on, hints) => {
-      FeatureFlags.kycTaxResidence = on;
+      ['TaxResidenceRequired', 1],
+      [undefined, 0],
+    ])('routes it through QuoteErrorHint only when the API sends it (%s)', async (error, hints) => {
       mockPersonalIban.mockReturnValue(undefined);
       mockUseAppParams.mockReturnValue(baseAppParams());
-      mockReceiveFor.mockImplementation((req: any) =>
-        Promise.resolve({ ...quoteFor(req), error: 'TaxResidenceRequired' }),
-      );
+      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error }));
       render(<BuyScreen />);
       await settle(() => expect(mockReceiveFor).toHaveBeenCalled());
       await settle(() => expect(screen.queryAllByTestId('quote-error')).toHaveLength(hints));

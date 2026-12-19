@@ -349,7 +349,6 @@ jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => mockNavigati
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import KycScreen from '../screens/kyc.screen';
-import { FeatureFlags } from '../config/feature-flags';
 
 jest.setTimeout(30000);
 
@@ -547,14 +546,9 @@ describe('KycScreen change-step cancellation', () => {
   });
 });
 
-describe('KycScreen tax residence (switch kycTaxResidence)', () => {
-  const initial = FeatureFlags.kycTaxResidence;
-  afterEach(() => {
-    FeatureFlags.kycTaxResidence = initial;
-  });
-
-  it('shows the step with its session and cancellation while the switch is on', async () => {
-    FeatureFlags.kycTaxResidence = true;
+// The API hands the step TaxResidence out only while its switch kycTaxResidence is on; the screen follows the step.
+describe('KycScreen tax residence', () => {
+  it('shows the step with its session and cancellation when the API hands it out', async () => {
     await renderStep('TaxResidence', { cancelable: true });
 
     expect(screen.getByTestId('tax-residence-step')).toHaveTextContent('TESTCODE:step-url');
@@ -562,24 +556,11 @@ describe('KycScreen tax residence (switch kycTaxResidence)', () => {
     await waitFor(() => expect(mockCancelStep).toHaveBeenCalledWith('TESTCODE', 'step-url'));
   });
 
-  it('shows nothing of the step while the switch is off, as for a step this app does not know', async () => {
-    FeatureFlags.kycTaxResidence = false;
-    mockCancelable.splice(0, mockCancelable.length);
-    const current = kycSession('TaxResidence');
-    mockStartStep.mockResolvedValue(current);
-    mockGetKycInfo.mockResolvedValue(current);
-    render(
-      <MemoryRouter initialEntries={['/kyc?code=TESTCODE&step=TaxResidence']}>
-        <Routes>
-          <Route path="/kyc" element={<KycScreen />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-    await waitFor(() => expect(mockStartStep).toHaveBeenCalledWith('TESTCODE', 'TaxResidence', undefined, undefined));
-    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+  it('shows nothing of the step when the API hands out another one', async () => {
+    await renderStep('PhoneChange');
 
     expect(screen.queryByTestId('tax-residence-step')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('kyc-form')).not.toBeInTheDocument();
+    expect(mockStartStep).not.toHaveBeenCalledWith('TESTCODE', 'TaxResidence', undefined, undefined);
   });
 });
 

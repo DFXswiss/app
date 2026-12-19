@@ -371,7 +371,6 @@ jest.mock('../hooks/tx-helper.hook', () => ({
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
 import SwapScreen from 'src/screens/swap.screen';
-import { FeatureFlags } from 'src/config/feature-flags';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -1652,20 +1651,12 @@ describe('SwapScreen', () => {
     expect(screen.getByTestId('quote-error')).toHaveTextContent(error);
   });
 
-  describe('the quote error TaxResidenceRequired (switch kycTaxResidence)', () => {
-    const initial = FeatureFlags.kycTaxResidence;
-    afterEach(() => {
-      FeatureFlags.kycTaxResidence = initial;
-    });
-
+  describe('the quote error TaxResidenceRequired (sent only while the API switch kycTaxResidence is on)', () => {
     it.each([
-      [true, 1],
-      [false, 0],
-    ])('routes it through QuoteErrorHint only while the switch is on (%s)', async (on, hints) => {
-      FeatureFlags.kycTaxResidence = on;
-      mockReceiveFor.mockImplementation((req: any) =>
-        Promise.resolve({ ...quoteFor(req), error: 'TaxResidenceRequired' }),
-      );
+      ['TaxResidenceRequired', 1],
+      [undefined, 0],
+    ])('routes it through QuoteErrorHint only when the API sends it (%s)', async (error, hints) => {
+      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error }));
       render(<SwapScreen />);
       await flushQuote();
       expect(screen.queryAllByTestId('quote-error')).toHaveLength(hints);
