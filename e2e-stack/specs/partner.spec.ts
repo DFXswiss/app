@@ -1,5 +1,5 @@
 /**
- * /partner/onboarding-fee — Partner key-account managers assign an onboarding fee of any whole CHF
+ * /partner/onboarding-fee — the VipPartner dashboard: VipPartner key-account managers assign an onboarding fee of any whole CHF
  * amount to a customer wallet and remove it again. The amount is typed into the free amount input;
  * the dialog offers no suggested amounts.
  *
@@ -9,7 +9,12 @@
  * on the account and its removal. A plain User, whom the API does not grant the capability, must be
  * redirected away from the route and has no menu entry.
  *
- * Admin and SuperAdmin inherit the Partner role for these endpoints (backend PR #6857). The API grants
+ * The API admits the role VipPartner (DFXswiss/backend #7049) and, through its role hierarchy, Admin and SuperAdmin;
+ * the legacy role value Partner and a plain User get no capability, no menu entry and are sent away from the route.
+ * Only an exact VipPartner gets the first name, surname and organization name of its customers, which the overview
+ * shows in the collapsed row; the staff roles get the same list without names.
+ *
+ * Admin and SuperAdmin reach these endpoints above VipPartner (backend PR #6857, #7049). The API grants
  * them the capability without attribution (partnerOnboardingFeeAttributesToCaller false): the screen leaves out
  * the referral-code sentence, and the DB assertions prove that the customer's usedRef and status stay
  * as they were (an NA customer stays NA) while the fee is set and removed, both audited with the
@@ -65,6 +70,7 @@ import {
 } from './fixtures';
 import { cleanupCreatedData, createTransaction, createUser, trackRow } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
+import { recordCopiedTexts } from './fixtures/wallet-connect';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -168,8 +174,8 @@ test.describe('Partner onboarding fee', () => {
     }
   });
 
-  test('assigns and removes an onboarding fee through the Partner screen', async ({ page }) => {
-    const { jwt, userId } = await loginAs('Partner');
+  test('assigns and removes an onboarding fee through the VipPartner dashboard', async ({ page }) => {
+    const { jwt, userId } = await loginAs('VipPartner');
     const ref = await seedRef(userId);
 
     const customer = await createUser({
@@ -182,21 +188,21 @@ test.describe('Partner onboarding fee', () => {
     await queryRows(`UPDATE "user" SET status = 'NA' WHERE id = $1`, [customer.userId]);
     await queryRows(`UPDATE user_data SET status = 'NA' WHERE id = $1`, [customer.userDataId]);
 
-    // Enter through the real navigation, so the Partner menu entry is exercised too.
+    // Enter through the real navigation, so the VipPartner menu entry is exercised too.
     await openScreen(page, '/account', jwt);
     await openNavMenu(page);
     await page.getByText('Onboarding fee', { exact: true }).first().click();
 
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'the Partner menu entry must open /partner/onboarding-fee',
+        message: 'the VipPartner menu entry must open /partner/onboarding-fee',
         timeout: 15000,
       })
       .toBe(normPath('/partner/onboarding-fee'));
     await expect(page.getByRole('button', { name: /^(Logout|Login)$/ })).toBeHidden({ timeout: 10000 });
 
     await expectScreen(page);
-    // The API attributes a Partner's customers to the Partner's ref, so the screen says so.
+    // The API attributes a VipPartner's customers to the VipPartner's ref, so the screen says so.
     await expect(page.getByText(PARTNER_INTRO, { exact: true })).toBeVisible();
 
     const assign = await fillAssignByAddress(page, customer.address, '400');
@@ -298,7 +304,7 @@ test.describe('Partner onboarding fee', () => {
   });
 
   test('assigns a typed onboarding fee of any whole CHF amount', async ({ page }) => {
-    const { jwt, userId } = await loginAs('Partner');
+    const { jwt, userId } = await loginAs('VipPartner');
     const ref = await seedRef(userId);
 
     const customer = await createUser({
@@ -366,7 +372,7 @@ test.describe('Partner onboarding fee', () => {
   });
 
   test('refuses an amount outside the allowed range and assigns the upper bound', async ({ page }) => {
-    const { jwt, userId } = await loginAs('Partner');
+    const { jwt, userId } = await loginAs('VipPartner');
     const ref = await seedRef(userId);
 
     const customer = await createUser({
@@ -478,7 +484,7 @@ test.describe('Partner onboarding fee', () => {
   });
 
   test('refuses to assign a fee to a customer another key-account manager already owns', async ({ page }) => {
-    const { jwt, userId } = await loginAs('Partner');
+    const { jwt, userId } = await loginAs('VipPartner');
     await seedRef(userId);
 
     // A second key-account manager owns this ref; the customer already points at it.
@@ -538,7 +544,7 @@ test.describe('Partner onboarding fee', () => {
   });
 
   test('lists only the own customers and sets and removes their fee from the overview', async ({ page }) => {
-    const { jwt, userId } = await loginAs('Partner');
+    const { jwt, userId } = await loginAs('VipPartner');
     const ref = await seedRef(userId);
 
     const customer = await createUser({
@@ -557,6 +563,9 @@ test.describe('Partner onboarding fee', () => {
     const foreignCustomer = await createUser({ tag: 'partner-overview-foreign', kycLevel: 30 });
     await queryRows(`UPDATE "user" SET "usedRef" = $2 WHERE id = $1`, [foreignCustomer.userId, foreignRef]);
 
+    // The stack serves the app over plain http, where the browser offers no navigator.clipboard: the app copies through
+    // copy-to-clipboard, and the test records what that copies (set up before the page loads).
+    const copied = await recordCopiedTexts(page);
     await openScreen(page, '/partner/onboarding-fee', jwt);
     await expect(page.getByRole('heading', { name: 'Your customers', exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('heading', { name: 'Your commission', exact: true })).toBeVisible();
@@ -577,6 +586,15 @@ test.describe('Partner onboarding fee', () => {
     await expect(page.getByTestId('partner-customer')).toHaveCount(1);
     await expect(page.getByText(foreignCustomer.address)).toHaveCount(0);
 
+    // The row shows the address the API listed shortened in the middle, with the whole address as its tooltip, and its
+    // copy button puts the whole address on the clipboard.
+    const shortened = `${customer.address.slice(0, 8)}…${customer.address.slice(-6)}`;
+    await expect(item.getByText(shortened, { exact: true })).toBeVisible();
+    await expect(item.locator('p.font-mono').first()).toHaveAttribute('title', customer.address);
+    await item.getByRole('button', { name: 'Copy address', exact: true }).click();
+    await expect(item.getByRole('button', { name: 'Address copied', exact: true })).toBeVisible();
+    await expect.poll(() => copied, { timeout: 10000 }).toEqual([customer.address]);
+
     // The search finds the customer by a part of its address, in any case, and nothing for the foreign one.
     const search = page.getByRole('searchbox', { name: 'Search customers' });
     await search.fill(customer.address.slice(2, 12).toUpperCase());
@@ -593,6 +611,8 @@ test.describe('Partner onboarding fee', () => {
     await item.getByRole('button', { name: 'Show details', exact: true }).click();
     expect((await detailResponse).status()).toBe(200);
     await expect(item.getByText('No buys yet.', { exact: true })).toBeVisible({ timeout: 20000 });
+    // The details spell the whole address out.
+    await expect(item.locator('code').getByText(customer.address, { exact: true })).toBeVisible();
 
     // "Assign fee" of the row opens the dialog with the customer's address, shown in full and read-only, and its fee;
     // the partner changes the amount.
@@ -648,8 +668,107 @@ test.describe('Partner onboarding fee', () => {
     trackRow('support_log', log.id);
   });
 
+  // The names of the customer accounts reach an exact VipPartner only (DFXswiss/backend #7049): the API reads them from
+  // the customer's account, leaves a blank or missing value out, and the overview shows what it sent in the collapsed row,
+  // below the wallet address. Synthetic names, written by SQL as the starting state; the list is read through the API.
+  test('shows the names and organization of the own customers in their collapsed rows, on desktop and phone', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('VipPartner');
+    const ref = await seedRef(userId);
+
+    const LONG_ORGANIZATION = 'Synthetische Beispiel Holding und Beteiligungsverwaltungsgesellschaft AG';
+    async function customerWithNames(
+      tag: string,
+      names: { firstname: string | null; surname: string | null; organizationName: string | null },
+    ) {
+      const customer = await createUser({ tag, kycLevel: 30, language: 'EN' });
+      await queryRows(`UPDATE "user" SET "usedRef" = $2 WHERE id = $1`, [customer.userId, ref]);
+      await queryRows(`UPDATE user_data SET firstname = $2, surname = $3, "organizationName" = $4 WHERE id = $1`, [
+        customer.userDataId,
+        names.firstname,
+        names.surname,
+        names.organizationName,
+      ]);
+      return customer;
+    }
+    const full = await customerWithNames('vip-partner-names-full', {
+      firstname: 'Ada',
+      surname: 'Example',
+      organizationName: 'Example Test AG',
+    });
+    const partial = await customerWithNames('vip-partner-names-partial', {
+      firstname: 'Bea',
+      surname: '',
+      organizationName: null,
+    });
+    const absent = await customerWithNames('vip-partner-names-absent', {
+      firstname: null,
+      surname: null,
+      organizationName: null,
+    });
+    const long = await customerWithNames('vip-partner-names-long', {
+      firstname: null,
+      surname: null,
+      organizationName: LONG_ORGANIZATION,
+    });
+
+    const listRequests: string[] = [];
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith('/v1/partner/customer')) listRequests.push(pathname);
+    });
+    const listResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/partner/customers',
+    );
+    await openScreen(page, '/partner/onboarding-fee', jwt);
+    await expect(page.getByRole('heading', { name: 'Your customers', exact: true })).toBeVisible({ timeout: 20000 });
+
+    // The API sends the names it has, and leaves a blank or missing one out.
+    const list = (await (await listResponse).json()) as { customers: Record<string, unknown>[] };
+    const sent = (address: string) => list.customers.find((customer) => customer.address === address);
+    expect(sent(full.address)).toMatchObject({
+      firstname: 'Ada',
+      surname: 'Example',
+      organizationName: 'Example Test AG',
+    });
+    expect(sent(partial.address)).toMatchObject({ firstname: 'Bea' });
+    expect(sent(partial.address)).not.toHaveProperty('surname');
+    for (const key of ['firstname', 'surname', 'organizationName'])
+      expect(sent(absent.address)).not.toHaveProperty(key);
+
+    const row = (address: string) => page.getByTestId('partner-customer').filter({ hasText: address });
+    const names = (address: string) => row(address).getByTestId('vip-partner-customer-name').locator('p');
+    const expectNames = async (): Promise<void> => {
+      await expect(names(full.address)).toHaveText(['Ada Example', 'Example Test AG'], { timeout: 20000 });
+      await expect(names(partial.address)).toHaveText(['Bea']);
+      await expect(row(absent.address).getByTestId('vip-partner-customer-name')).toHaveCount(0);
+      await expect(row(absent.address)).toBeVisible();
+      await expect(names(long.address)).toHaveText([LONG_ORGANIZATION]);
+      // The row keeps its address, shortened as the compact row shows it (8 characters, an ellipsis, the last 6), its
+      // copy button and its actions next to the names.
+      const shortened = `${full.address.slice(0, 8)}…${full.address.slice(-6)}`;
+      await expect(row(full.address).getByText(shortened, { exact: true })).toBeVisible();
+      await expect(row(full.address).getByRole('button', { name: 'Copy address', exact: true })).toBeVisible();
+      await expect(row(full.address).getByRole('button', { name: 'Assign fee', exact: true })).toBeVisible();
+      // Nothing is wider than the page, also with the long organization name.
+      const overflow = await page.locator('.dfx-wallet-scroll').evaluate((node) => node.scrollWidth - node.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+    };
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expectNames();
+    // The phone cards show the same names.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectNames();
+
+    // The names come with the one list request: no request per customer, no details opened.
+    expect(listRequests).toEqual(['/v1/partner/customers']);
+  });
+
   test('shows a charged fee, the paid-out buy, the commission and further pages of customers', async ({ page }) => {
-    const { jwt, userId } = await loginAs('Partner');
+    const { jwt, userId } = await loginAs('VipPartner');
     const ref = await seedRef(userId);
 
     // More customers than one page holds, registered before the customer below so that it is listed first.
@@ -715,10 +834,7 @@ test.describe('Partner onboarding fee', () => {
 
     await page.reload();
     const item = page.getByTestId('partner-customer').filter({ hasText: customer.address });
-    await expect(item.getByText(new RegExp(`^CHF 600 on transaction ${buy.transactionId} \\(`))).toBeVisible({
-      timeout: 20000,
-    });
-    await expect(item.getByText('Charged', { exact: true })).toBeVisible();
+    await expect(item.getByText('Charged', { exact: true })).toBeVisible({ timeout: 20000 });
     // The cells of the row: buys, commission and bonus.
     await expect(item.getByText('EUR 4.75', { exact: true })).toBeVisible();
     await expect(item.getByText('CHF 12.50', { exact: true })).toBeVisible();
@@ -728,6 +844,8 @@ test.describe('Partner onboarding fee', () => {
     );
     await item.getByRole('button', { name: 'Show details', exact: true }).click();
     expect((await detailResponse).status()).toBe(200);
+    // The charge with its transaction is in the details of the row.
+    await expect(item.getByText(new RegExp(`^CHF 600 on transaction ${buy.transactionId} \\(`))).toBeVisible();
     await expect(item.getByText('Paid out', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(item.getByText('Onboarding fee charged', { exact: true })).toBeVisible();
     await expect(item.getByText('Commission: EUR 4.75', { exact: true })).toBeVisible();
@@ -771,7 +889,7 @@ test.describe('Partner onboarding fee', () => {
   test('lists the customers and commissions of every ref of the partner account and pages through them', async ({
     page,
   }) => {
-    const { jwt, userId } = await loginAs('Partner');
+    const { jwt, userId } = await loginAs('VipPartner');
     const ref = await seedRef(userId);
     const partnerAccount = await queryOne<{ userDataId: number }>(`SELECT "userDataId" FROM "user" WHERE id = $1`, [
       userId,
@@ -806,8 +924,11 @@ test.describe('Partner onboarding fee', () => {
         legacyCustomer.userDataId,
       ]);
 
-      // A paid-out buy of the legacy customer and 101 rewards of the legacy wallet from it: more than one page (100)
-      // of the commission list and of the customer's commission history. The reward jobs do not run in the stack.
+      // 101 rewards of the legacy wallet from the legacy customer's transactions: more than one page (100) of the
+      // commission list and of the customer's commission history. The API keeps one reward per source transaction
+      // (ref_reward."sourceTransactionId" is unique), so each reward has a transaction of its own: a paid-out buy and
+      // 100 further transactions of the customer, written by SQL like the rewards, because the reward jobs do not run
+      // in the stack. The customer's history follows the reward's transaction to the customer (source.user).
       const buy = await createTransaction({
         state: 'completed_buy',
         userId: legacyCustomer.userId,
@@ -816,11 +937,21 @@ test.describe('Partner onboarding fee', () => {
         amount: 1000,
         tag: 'partner-account-buy',
       });
+      const furtherTransactions = await queryRows<{ id: number }>(
+        `INSERT INTO transaction ("sourceType", type, uid, "amountInChf", assets, "amlCheck", "userId", "userDataId",
+                                  "eventDate", "outputDate")
+         SELECT 'BankTx', 'BuyCrypto', $1 || '-R' || n, 10, 'CHF', 'Pass', $2, $3, now(), now()
+         FROM generate_series(1, 100) AS n RETURNING id`,
+        [buy.uid, legacyCustomer.userId, legacyCustomer.userDataId],
+      );
+      for (const transaction of furtherTransactions) trackRow('transaction', transaction.id);
+      const sourceTransactionIds = [buy.transactionId, ...furtherTransactions.map((transaction) => transaction.id)];
       const rewards = await queryRows<{ id: number }>(
         `INSERT INTO ref_reward ("userId", status, "amountInChf", "amountInEur", "sourceTransactionId")
-         SELECT $1, 'Complete', 1, 1.05, $2 FROM generate_series(1, 101) RETURNING id`,
-        [legacyWallet.userId, buy.transactionId],
+         SELECT $1, 'Complete', 1, 1.05, source FROM unnest($2::int[]) AS source RETURNING id`,
+        [legacyWallet.userId, sourceTransactionIds],
       );
+      expect(rewards).toHaveLength(101);
       for (const reward of rewards) trackRow('ref_reward', reward.id);
 
       await openScreen(page, '/partner/onboarding-fee', jwt);
@@ -843,11 +974,7 @@ test.describe('Partner onboarding fee', () => {
       await expect(item(legacyCustomer.address).getByRole('button', { name: 'Assign fee', exact: true })).toHaveCount(
         0,
       );
-      await expect(
-        item(legacyCustomer.address).getByText('The onboarding fee of this customer is managed through its ref.', {
-          exact: true,
-        }),
-      ).toBeVisible();
+      await expect(item(legacyCustomer.address).getByText('Managed via ref', { exact: true })).toBeVisible();
 
       // The commission per ref: the legacy wallet's CHF rewards and, apart from them, its EUR credit.
       await expect(page.getByTestId('partner-ref-commission').filter({ hasText: `${legacyRef}:` })).toHaveText(
@@ -908,7 +1035,7 @@ test.describe('Partner onboarding fee', () => {
         completePersonalData: true,
         language: 'EN',
       });
-      // The same starting state as the Partner cases: an NA account with an NA user.
+      // The same starting state as the VipPartner cases: an NA account with an NA user.
       await queryRows(`UPDATE "user" SET status = 'NA' WHERE id = $1`, [customer.userId]);
       await queryRows(`UPDATE user_data SET status = 'NA' WHERE id = $1`, [customer.userDataId]);
       // The customer's referrer and status as the API must leave them: a staff caller neither becomes
@@ -1031,23 +1158,80 @@ test.describe('Partner onboarding fee', () => {
     });
   }
 
-  test('redirects a plain User away from the Partner screen and offers no menu entry', async ({ page }) => {
-    const { jwt } = await loginAs('User');
+  // A staff caller with a ref of its own: the API lists the customers on that ref (never account-wide) but sends no
+  // names, because it is no exact VipPartner (DFXswiss/backend #7049), and the page shows the row without names. The
+  // ref and a named customer on it are the starting state, written by SQL; the staff user's ref is put back afterwards.
+  for (const role of ['Admin', 'SuperAdmin'] as const) {
+    test(`lists the own customers of ${role} without their names`, async ({ page }) => {
+      const { jwt, userId } = await loginAs(role);
+      const previous = await queryOne<{ ref: string | null }>(`SELECT ref FROM "user" WHERE id = $1`, [userId]);
+      const ref = await freeRef();
+      await queryRows(`UPDATE "user" SET ref = $1 WHERE id = $2`, [ref, userId]);
+      try {
+        const customer = await createUser({ tag: `vip-partner-names-staff-${role.toLowerCase()}`, kycLevel: 30 });
+        await queryRows(`UPDATE "user" SET "usedRef" = $2 WHERE id = $1`, [customer.userId, ref]);
+        await queryRows(`UPDATE user_data SET firstname = $2, surname = $3, "organizationName" = $4 WHERE id = $1`, [
+          customer.userDataId,
+          'Ada',
+          'Example',
+          'Example Test AG',
+        ]);
 
-    // No entry in the menu: the API does not grant a plain User the capability.
-    await openScreen(page, '/account', jwt);
-    await openNavMenu(page);
-    await expect(page.locator('#dfx-navigation-menu').getByText('Settings', { exact: true })).toBeVisible();
-    await expect(onboardingFeeMenuEntry(page)).toHaveCount(0);
+        const listResponse = page.waitForResponse(
+          (response) =>
+            response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/partner/customers',
+        );
+        await openScreen(page, '/partner/onboarding-fee', jwt);
 
-    await gotoWithSession(page, '/partner/onboarding-fee', jwt);
-    await page.waitForLoadState('networkidle');
+        // The API lists the customer and leaves every name out.
+        const list = (await (await listResponse).json()) as { customers: Record<string, unknown>[] };
+        const sent = list.customers.find((entry) => entry.address === customer.address);
+        expect(sent).toBeDefined();
+        for (const key of ['firstname', 'surname', 'organizationName']) expect(sent).not.toHaveProperty(key);
 
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'User role must be sent through the root from /partner/onboarding-fee (usePartnerOnboardingFeeGuard)',
-        timeout: 15000,
-      })
-      .toBe(testSwitch('rootLoginRedirect') ? '/account' : '/');
-  });
+        // The page shows the row with its address and actions, and no names.
+        const row = page.getByTestId('partner-customer').filter({ hasText: customer.address });
+        await expect(row).toBeVisible({ timeout: 20000 });
+        await expect(row.getByRole('button', { name: 'Assign fee', exact: true })).toBeVisible();
+        await expect(page.getByTestId('vip-partner-customer-name')).toHaveCount(0);
+        await expect(page.getByText('Example Test AG')).toHaveCount(0);
+      } finally {
+        await queryRows(`UPDATE "user" SET ref = $1 WHERE id = $2`, [previous?.ref ?? null, userId]);
+      }
+    });
+  }
+
+  // A plain User and the legacy role value Partner: the API grants neither the dashboard capability, so neither gets the
+  // menu entry, both are sent away from the route, and the page asks the API for no customer data.
+  for (const role of ['User', 'Partner'] as const) {
+    test(`redirects a ${role === 'Partner' ? 'legacy Partner' : 'plain User'} away from the VipPartner dashboard and offers no menu entry`, async ({
+      page,
+    }) => {
+      const { jwt } = await loginAs(role);
+      const customerRequests: string[] = [];
+      page.on('request', (request) => {
+        const { pathname } = new URL(request.url());
+        if (pathname.startsWith('/v1/partner/')) customerRequests.push(`${request.method()} ${pathname}`);
+      });
+
+      // No entry in the menu: the API does not grant this role the capability.
+      await openScreen(page, '/account', jwt);
+      await openNavMenu(page);
+      await expect(page.locator('#dfx-navigation-menu').getByText('Settings', { exact: true })).toBeVisible();
+      await expect(onboardingFeeMenuEntry(page)).toHaveCount(0);
+
+      await gotoWithSession(page, '/partner/onboarding-fee', jwt);
+      await page.waitForLoadState('networkidle');
+
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: `${role === 'Partner' ? 'the legacy role Partner' : 'a plain User'} must be sent through the root from /partner/onboarding-fee (usePartnerOnboardingFeeGuard)`,
+          timeout: 15000,
+        })
+        .toBe(testSwitch('rootLoginRedirect') ? '/account' : '/');
+      // Nothing of the dashboard was requested: no customer list, no commission, no names.
+      expect(customerRequests).toEqual([]);
+      await expect(page.getByTestId('vip-partner-customer-name')).toHaveCount(0);
+    });
+  }
 });

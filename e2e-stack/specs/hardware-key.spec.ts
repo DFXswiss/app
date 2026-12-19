@@ -313,40 +313,6 @@ test.describe('Staff hardware-key login', () => {
     await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toHaveCount(0);
   });
 
-  // The position off of the app switch realUnitStaffRoleAccess, switched off by the case itself with the runtime
-  // override `window.__dfxRealUnitStaffRoleAccessOff` (read only by a development build and a build of the test switch
-  // set): the staff sign-in sends the RealUnit role through the root, not to the dashboard. The position on, as
-  // test.json holds it, is the RealUnit row of "first YubiKey of every staff role" below, which ends on /realunit.
-  test('/hardware-key sends the RealUnit role through the root while realUnitStaffRoleAccess is off', async ({
-    page,
-  }) => {
-    await page.addInitScript(() => {
-      (window as unknown as { __dfxRealUnitStaffRoleAccessOff?: boolean }).__dfxRealUnitStaffRoleAccessOff = true;
-    });
-    const staff = await staffWithKey(page, 78);
-    const visited: string[] = [];
-    page.on('framenavigated', (frame) => {
-      if (frame === page.mainFrame()) visited.push(normPath(new URL(frame.url()).pathname));
-    });
-
-    await gotoWithSession(page, '/hardware-key', staff.jwt);
-
-    if (ROOT_LOGIN_REDIRECT) {
-      await waitForPath(page, '/account', 'the RealUnit role has no staff area while the dashboard leaves it out');
-    } else {
-      await waitForPath(page, '/', 'the RealUnit role has no staff area while the dashboard leaves it out');
-    }
-    expect(staff.signed).toEqual(['login@api.dfx.swiss']);
-    await page.waitForTimeout(1000);
-    if (ROOT_LOGIN_REDIRECT) {
-      expect(normPath(new URL(page.url()).pathname)).toBe('/account');
-    } else {
-      expect(normPath(new URL(page.url()).pathname)).toBe('/');
-    }
-    // the guard of /realunit would send it through the root as well; the proof must not open the dashboard on the way
-    expect(visited.filter((path) => path.startsWith('/realunit'))).toEqual([]);
-  });
-
   test('the gate of a staff area signs in with the active key while the API requires the proof', async ({ page }) => {
     const staff = await staffWithKey(page, 81);
     // the api service runs the loc file, where the switch is on
@@ -1016,6 +982,11 @@ test.describe('Staff hardware-key login', () => {
       expect(staff.webAuthn.created).toEqual([staff.webAuthn.key.id]);
       expect(staff.webAuthn.asserted).toEqual([]);
 
+      // "Try again" is proven above; from here the page runs in real time again. The paused clock also freezes React's
+      // timers: after the touch the gate opens /compliance, a lazily loaded screen whose Suspense boundary reveals its
+      // content only after a timer (React's fallback throttle), so with the clock still paused the dashboard never
+      // shows (release run 50355202890, shard 7: the path was /compliance, "Database search" never appeared).
+      await page.clock.resume();
       await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
 
       await expectComplianceDashboard(page);
@@ -1641,12 +1612,12 @@ test.describe('Staff hardware-key login', () => {
   // of its role, also after a reload. A customer on the same stack is never sent there.
   test.describe('first YubiKey of every staff role', () => {
     // the first page of each role after the proof from the home page (STAFF_HOME in src/screens/hardware-key.screen.tsx;
-    // SuperAdmin has none and stays on the home page; the RealUnit role gets the RealUnit dashboard, as the app switch
-    // realUnitStaffRoleAccess is on in test.json; its position off is the case "/hardware-key sends the RealUnit role
-    // through the root while realUnitStaffRoleAccess is off" above)
+    // SuperAdmin and the RealUnit role have none there and land on the RealUnit dashboard, which the e2e API grants both
+    // in their capabilities of GET /v2/user; the landing of a role the API does not grant it is listed as unproven in
+    // docs/test-architecture.md, because the e2e API keeps its deploy-time switch realUnitStaffRoleAccess on)
     const ROLES: { role: string; helper: HardwareKeyStaffWallet; webAuthn: HardwareKeyStaffWallet; home: string }[] = [
       { role: 'Admin', helper: 20, webAuthn: 26, home: '/sitemap' },
-      { role: 'SuperAdmin', helper: 21, webAuthn: 27, home: '/' },
+      { role: 'SuperAdmin', helper: 21, webAuthn: 27, home: '/realunit' },
       { role: 'Compliance', helper: 22, webAuthn: 28, home: '/compliance' },
       { role: 'Support', helper: 23, webAuthn: 29, home: '/support/dashboard' },
       { role: 'RealUnit', helper: 24, webAuthn: 30, home: '/realunit' },

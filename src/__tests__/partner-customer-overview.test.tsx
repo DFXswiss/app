@@ -24,6 +24,12 @@ jest.mock('src/hooks/partner-customer.hook', () => ({
   }),
 }));
 
+const mockCopy = jest.fn();
+
+jest.mock('src/hooks/clipboard.hook', () => ({
+  useClipboard: () => ({ copy: mockCopy, isCopying: false }),
+}));
+
 jest.mock('src/components/error-hint', () => ({
   ErrorHint: ({ message }: { message: string }) => <p data-testid="error-hint">{message}</p>,
 }));
@@ -44,9 +50,11 @@ jest.mock('src/contexts/settings.context', () => ({
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
+  ADDRESS_COPIED_MS,
   PARTNER_CUSTOMER_PAGE_SIZE,
   PARTNER_HISTORY_PAGE_SIZE,
   PartnerCustomerOverview,
+  shortAddress,
 } from 'src/components/partner/partner-customer-overview';
 import {
   PartnerCommissionState,
@@ -166,8 +174,14 @@ function renderOverview(props: Partial<Parameters<typeof PartnerCustomerOverview
   return { ...utils, onAssign, onRemove };
 }
 
+// The row of a customer by its full wallet address: shown whole, or shortened with the full address as its tooltip.
 function customerItem(address: string): HTMLElement {
-  return screen.getByText(address, { selector: 'p' }).closest('li') as HTMLElement;
+  const item = screen.getAllByTestId('partner-customer').find((row) => {
+    const shown = row.querySelector('p.font-mono');
+    return shown?.textContent === address || shown?.getAttribute('title') === address;
+  });
+  if (!item) throw new Error(`no row for ${address}`);
+  return item;
 }
 
 // The value of a cell of a customer row: the element after the cell's label (shown on a phone, read by a screen reader
@@ -176,10 +190,26 @@ function cellValue(item: HTMLElement, label: string): HTMLElement {
   return within(item).getByText(label, { selector: 'span' }).nextElementSibling as HTMLElement;
 }
 
-// The charges listed in the fee cell of a customer row, in the order shown.
+const emptyDetail: PartnerCustomerDetail = { address: '0xcharged', transactions: [], commissions: [] };
+
+// Opens the details of a customer row and waits for the answer of its request.
+async function openDetails(item: HTMLElement): Promise<HTMLElement> {
+  const toggle = within(item).getByRole('button', { name: 'Show details' });
+  fireEvent.click(toggle);
+  const panel = document.getElementById(toggle.getAttribute('aria-controls') as string) as HTMLElement;
+  await waitFor(() => expect(mockGetCustomer).toHaveBeenCalled());
+  await act(async () => undefined);
+  return panel;
+}
+
+// The charges listed in the open details of a customer row, in the order shown.
 function charges(item: HTMLElement): (string | null)[] {
   const list = within(item).queryByRole('list', { name: 'Charged' });
-  return list ? within(list).getAllByRole('listitem').map((charge) => charge.textContent) : [];
+  return list
+    ? within(list)
+        .getAllByRole('listitem')
+        .map((charge) => charge.textContent)
+    : [];
 }
 
 describe('PartnerCustomerOverview', () => {
@@ -188,6 +218,7 @@ describe('PartnerCustomerOverview', () => {
     mockGetCustomer.mockReset();
     mockGetCommission.mockReset();
     mockGetCommission.mockResolvedValue(summary);
+    mockCopy.mockReset();
   });
 
   it('shows the commission summary and the customers with the fee state the API reports', async () => {
@@ -199,10 +230,9 @@ describe('PartnerCustomerOverview', () => {
     expect(mockGetCustomers).toHaveBeenCalledWith(0, PARTNER_CUSTOMER_PAGE_SIZE);
 
     const chargedItem = customerItem('0xcharged');
-    expect(cellValue(chargedItem, 'Onboarding fee')).toHaveTextContent(
-      /^ChargedCHF 400CHF 400 on transaction 210 \(01\.12\.2026\)$/,
-    );
-    expect(charges(chargedItem)).toEqual(['CHF 400 on transaction 210 (01.12.2026)']);
+    // The row shows the state and the amount; the charge with its transaction is in the details.
+    expect(cellValue(chargedItem, 'Onboarding fee')).toHaveTextContent(/^ChargedCHF 400$/);
+    expect(charges(chargedItem)).toEqual([]);
     expect(cellValue(chargedItem, 'Buys')).toHaveTextContent(/^2$/);
     expect(cellValue(chargedItem, 'Commission')).toHaveTextContent(/^EUR 4\.75$/);
     expect(cellValue(chargedItem, 'Bonus')).toHaveTextContent(/^CHF 103\.12$/);
@@ -250,10 +280,24 @@ describe('PartnerCustomerOverview', () => {
 
     renderOverview();
 
-    expect(await screen.findByText('The onboarding fee was charged 2 times.')).toBeInTheDocument();
-    // A charge known by its count only shows the state alone.
-    expect(cellValue(customerItem('0xlegacy'), 'Onboarding fee')).toHaveTextContent(/^Charged$/);
-    expect(charges(customerItem('0xlegacy'))).toEqual([]);
+    // The row warns in a few words, always visible; the details say it in a sentence and list the charges.
+    const item = await waitFor(() => customerItem('0xcharged'));
+    expect(within(item).getByTestId('partner-customer-repeated-charge')).toHaveTextContent(/^Charged 2 times$/);
+    expect(cellValue(item, 'Onboarding fee')).toHaveTextContent(/^ChargedCHF 400Charged 2 times$/);
+    expect(screen.queryByText('The onboarding fee was charged 2 times.')).toBeNull();
+    mockGetCustomer.mockResolvedValue(emptyDetail);
+    await openDetails(item);
+    expect(within(item).getByText('The onboarding fee was charged 2 times.')).toBeInTheDocument();
+    expect(charges(item)).toEqual(['CHF 400 on transaction 210 (01.12.2026)']);
+
+    // A charge known by its count only shows the state alone, in the row and in the details.
+    const legacy = customerItem('0xlegacy');
+    expect(cellValue(legacy, 'Onboarding fee')).toHaveTextContent(/^Charged$/);
+    expect(within(legacy).queryByTestId('partner-customer-repeated-charge')).toBeNull();
+    mockGetCustomer.mockResolvedValue({ ...emptyDetail, address: '0xlegacy' });
+    const panel = await openDetails(legacy);
+    expect(charges(legacy)).toEqual([]);
+    expect(within(panel).getByText('Charged')).toBeInTheDocument();
   });
 
   it('shows a commission sum the API leaves out as unknown and the other sums normally', async () => {
@@ -297,17 +341,49 @@ describe('PartnerCustomerOverview', () => {
     renderOverview();
 
     const item = await waitFor(() => customerItem('0xreassigned'));
-    // The assigned fee B is not yet charged; the earlier fee A was, on its transaction.
-    expect(cellValue(item, 'Onboarding fee')).toHaveTextContent(
-      /^Assigned, not yet chargedCHF 800ChargedCHF 400 on transaction 210 \(01\.12\.2026\)$/,
-    );
+    // The assigned fee B is not yet charged; the earlier fee A was, on its transaction, which the details name.
+    expect(cellValue(item, 'Onboarding fee')).toHaveTextContent(/^Assigned, not yet chargedCHF 800Charged$/);
+    mockGetCustomer.mockResolvedValue({ ...emptyDetail, address: '0xreassigned' });
+    const panel = await openDetails(item);
+    expect(within(panel).getByText('Assigned, not yet charged')).toBeInTheDocument();
+    expect(within(panel).getByText('Charged')).toBeInTheDocument();
+    expect(charges(item)).toEqual(['CHF 400 on transaction 210 (01.12.2026)']);
     // One charge is no repeated charge.
     expect(within(item).queryByText(/was charged/)).toBeNull();
+    expect(within(item).queryByTestId('partner-customer-repeated-charge')).toBeNull();
     // A fee assigned without any earlier charge shows no charge.
     expect(cellValue(customerItem('0xassigned'), 'Onboarding fee')).toHaveTextContent(
       /^Assigned, not yet chargedCHF 800$/,
     );
     expect(charges(customerItem('0xassigned'))).toEqual([]);
+  });
+
+  it('shows a fee removed after it was charged as not assigned together with that charge', async () => {
+    const removedAfterCharge: PartnerCustomer = {
+      ...none,
+      address: '0xremoved',
+      onboardingFee: {
+        state: PartnerOnboardingFeeState.NOT_ASSIGNED,
+        chargeCount: 1,
+        charges: [{ transactionId: 210, date: DATE, amount: 400 }],
+      },
+    };
+    mockGetCustomers.mockResolvedValue({ total: 2, customers: [removedAfterCharge, none] });
+
+    renderOverview();
+
+    // No fee is assigned any more, but the customer paid one: the row names both, never "never charged" alone.
+    const item = await waitFor(() => customerItem('0xremoved'));
+    expect(cellValue(item, 'Onboarding fee')).toHaveTextContent(/^Not assignedCharged$/);
+    expect(within(item).queryByTestId('partner-customer-repeated-charge')).toBeNull();
+    // A customer that never paid shows the state alone.
+    expect(cellValue(customerItem('0xnone'), 'Onboarding fee')).toHaveTextContent(/^Not assigned$/);
+
+    mockGetCustomer.mockResolvedValue({ ...emptyDetail, address: '0xremoved' });
+    const panel = await openDetails(item);
+    expect(within(panel).getByText('Not assigned')).toBeInTheDocument();
+    expect(within(panel).getByText('Charged')).toBeInTheDocument();
+    expect(charges(item)).toEqual(['CHF 400 on transaction 210 (01.12.2026)']);
   });
 
   it('shows a fee assigned after an earlier charge whose transaction the API does not report', async () => {
@@ -350,7 +426,13 @@ describe('PartnerCustomerOverview', () => {
 
     const item = await waitFor(() => customerItem('0xchargedtwice'));
     expect(within(item).getByText('Charged')).toBeInTheDocument();
-    expect(charges(item)).toEqual(['CHF 400 on transaction 210 (01.12.2026)', 'CHF 800 on transaction 230 (05.12.2026)']);
+    expect(within(item).getByText('Charged 2 times')).toBeInTheDocument();
+    mockGetCustomer.mockResolvedValue({ ...emptyDetail, address: '0xchargedtwice' });
+    await openDetails(item);
+    expect(charges(item)).toEqual([
+      'CHF 400 on transaction 210 (01.12.2026)',
+      'CHF 800 on transaction 230 (05.12.2026)',
+    ]);
     expect(within(item).getByText('The onboarding fee was charged 2 times.')).toBeInTheDocument();
   });
 
@@ -377,8 +459,93 @@ describe('PartnerCustomerOverview', () => {
     expect(within(item).getByText('Assigned, not yet charged')).toBeInTheDocument();
     expect(within(item).getByText('CHF 900')).toBeInTheDocument();
     expect(within(item).getByText('Charged')).toBeInTheDocument();
-    expect(charges(item)).toEqual(['CHF 400 on transaction 210 (01.12.2026)', 'CHF 800 on transaction 230 (01.12.2026)']);
+    expect(within(item).getByText('Charged 2 times')).toBeInTheDocument();
+    mockGetCustomer.mockResolvedValue({ ...emptyDetail, address: '0xreassignedtwice' });
+    await openDetails(item);
+    expect(charges(item)).toEqual([
+      'CHF 400 on transaction 210 (01.12.2026)',
+      'CHF 800 on transaction 230 (01.12.2026)',
+    ]);
     expect(within(item).getByText('The onboarding fee was charged 2 times.')).toBeInTheDocument();
+  });
+
+  describe('a long wallet address', () => {
+    const LONG = '0x1234567890abcdef1234567890abcdef12345678';
+    const long: PartnerCustomer = { ...charged, address: LONG };
+
+    function longItem(): HTMLElement {
+      return screen.getAllByTestId('partner-customer')[0];
+    }
+
+    it('shortens it in the row, keeps it whole for a screen reader, the tooltip, the search and the details', async () => {
+      mockGetCustomers.mockResolvedValue({ total: 2, customers: [long, none] });
+      mockGetCommission.mockResolvedValue({
+        ...summary,
+        commissions: [{ ...summary.commissions[1], customerAddress: LONG }],
+      });
+
+      renderOverview();
+
+      const item = await waitFor(longItem);
+      const shown = within(item).getByText('0x123456…345678');
+      expect(shown).toHaveAttribute('aria-hidden', 'true');
+      expect(shown.parentElement).toHaveAttribute('title', LONG);
+      expect(shown.parentElement).toHaveClass('whitespace-nowrap');
+      expect(within(item).getByText(LONG, { selector: 'span' })).toHaveClass('sr-only');
+      expect(item).toHaveTextContent(LONG);
+      // The commission list shortens it the same way.
+      expect(await screen.findAllByText('0x123456…345678')).toHaveLength(2);
+
+      // The search compares the full address, also a part the row does not show.
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search customers' }), {
+        target: { value: '90ABCDEF1234567890' },
+      });
+      expect(screen.getAllByTestId('partner-customer')).toHaveLength(1);
+
+      mockGetCustomer.mockResolvedValue({ ...emptyDetail, address: LONG });
+      const panel = await openDetails(item);
+      expect(within(panel).getByText(LONG, { selector: 'code' })).toBeInTheDocument();
+    });
+
+    it('keeps a short address as it is', () => {
+      expect(shortAddress('0x12345678901234')).toBe('0x12345678901234');
+      expect(shortAddress('0x123456789012345')).toBe('0x123456…012345');
+    });
+
+    it('copies the full address from the row and from the details, and says so for a moment', async () => {
+      jest.useFakeTimers();
+      try {
+        mockGetCustomers.mockResolvedValue({ total: 1, customers: [long] });
+        mockGetCustomer.mockResolvedValue({ ...emptyDetail, address: LONG });
+
+        renderOverview();
+
+        const item = await waitFor(longItem);
+        fireEvent.click(within(item).getByRole('button', { name: 'Copy address' }));
+        expect(mockCopy).toHaveBeenCalledWith(LONG);
+        expect(within(item).getByRole('button', { name: 'Address copied' })).toHaveAttribute('title', 'Address copied');
+        // A polite live region announces it to a screen reader.
+        const status = screen.getByTestId('partner-copy-status');
+        expect(status).toHaveAttribute('aria-live', 'polite');
+        expect(status).toHaveTextContent(/^Address copied$/);
+
+        act(() => {
+          jest.advanceTimersByTime(ADDRESS_COPIED_MS);
+        });
+        expect(within(item).getByRole('button', { name: 'Copy address' })).toBeInTheDocument();
+        expect(status).toBeEmptyDOMElement();
+
+        fireEvent.click(within(item).getByRole('button', { name: 'Show details' }));
+        await act(async () => undefined);
+        const buttons = within(item).getAllByRole('button', { name: 'Copy address' });
+        expect(buttons).toHaveLength(2);
+        fireEvent.click(buttons[1]);
+        expect(mockCopy).toHaveBeenCalledTimes(2);
+        expect(within(item).getAllByRole('button', { name: 'Address copied' })).toHaveLength(2);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 
   it('hands the customer to the screen for assigning and the address for removing, and offers neither while saving', async () => {
@@ -897,6 +1064,16 @@ describe('PartnerCustomerOverview', () => {
       expect(within(customerItem('0xassigned')).queryByRole('button', { name: 'Remove fee' })).toBeNull();
       // The details stay available for a customer of another ref.
       expect(within(customerItem('0xassigned')).getByRole('button', { name: 'Show details' })).toBeEnabled();
+      // The row says it in a few words; the details give the reason in full.
+      expect(within(customerItem('0xassigned')).getByText('Managed via ref')).toBeInTheDocument();
+      expect(
+        within(customerItem('0xassigned')).queryByText(
+          'The onboarding fee of this customer is managed through its ref.',
+        ),
+      ).toBeNull();
+      expect(within(customerItem('0xcharged')).queryByText('Managed via ref')).toBeNull();
+      mockGetCustomer.mockResolvedValue({ ...emptyDetail, address: '0xassigned' });
+      await openDetails(customerItem('0xassigned'));
       expect(
         within(customerItem('0xassigned')).getByText('The onboarding fee of this customer is managed through its ref.'),
       ).toBeInTheDocument();

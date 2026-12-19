@@ -7,6 +7,7 @@ import HomeScreen, { getMode, SpecialMode } from '../screens/home.screen';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { WALLET_PATHS } from '../components/home/wallet/passkey-wallet-routes';
 import { appOrigin } from '../util/app-origin';
+import { FeatureFlags } from '../config/feature-flags';
 
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
@@ -292,6 +293,67 @@ describe('/wallet passkey entry', () => {
 
     fireEvent.click(screen.getByText('go /login'));
     expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+  });
+
+  // /wallet/new (switch walletNewEntry): each arrival starts the wallet screen fresh on its welcome step, while leaving
+  // it for /wallet (the existing-customer login, or the wallet just created there) keeps the same screen and its wallet.
+  describe('the new-wallet entry /wallet/new', () => {
+    const configured = FeatureFlags.walletNewEntry;
+
+    afterEach(() => {
+      FeatureFlags.walletNewEntry = configured;
+    });
+
+    it('is the wallet entry, with or without an invitation', () => {
+      FeatureFlags.walletNewEntry = true;
+      expect(getMode('/wallet/new')).toBe(SpecialMode.WALLET);
+      expect(getMode('/wallet/new/')).toBe(SpecialMode.WALLET);
+      for (const invite of [undefined, 'Synthetic Referrer 01']) {
+        mockParamsState.invite = invite;
+        const view = renderAt('/wallet/new');
+        expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+        expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
+        view.unmount();
+      }
+    });
+
+    it('starts the screen fresh on each arrival and keeps it when leaving for /wallet', () => {
+      FeatureFlags.walletNewEntry = true;
+      renderWithLinks('/wallet', ['/wallet/new', '/wallet', '/wallet/send']);
+      const first = screen.getByTestId('connect').getAttribute('data-mount');
+
+      fireEvent.click(screen.getByText('go /wallet/new'));
+      const arrival = screen.getByTestId('connect').getAttribute('data-mount');
+      expect(arrival).not.toBe(first);
+
+      // a wallet created or opened on /wallet/new stays: no remount on the way to /wallet and its pages
+      act(() => setOpenPasskey({ token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest' }));
+      fireEvent.click(screen.getByText('go /wallet'));
+      expect(screen.getByTestId('connect')).toHaveAttribute('data-mount', arrival);
+      fireEvent.click(screen.getByText('go /wallet/send'));
+      expect(screen.getByTestId('connect')).toHaveAttribute('data-mount', arrival);
+
+      // the next arrival is a fresh start again
+      fireEvent.click(screen.getByText('go /wallet/new'));
+      expect(screen.getByTestId('connect').getAttribute('data-mount')).not.toBe(arrival);
+    });
+
+    it('restarts on Cancel at /wallet/new as on every wallet page', () => {
+      FeatureFlags.walletNewEntry = true;
+      renderAt('/wallet/new');
+      const mount = screen.getByTestId('connect').getAttribute('data-mount');
+      fireEvent.click(screen.getByText('cancel-connect'));
+      expect(screen.getByTestId('connect').getAttribute('data-mount')).not.toBe(mount);
+      expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
+    });
+
+    it('starts no fresh screen on /wallet/new while the switch is off', () => {
+      FeatureFlags.walletNewEntry = false;
+      renderWithLinks('/wallet', ['/wallet/new']);
+      const mount = screen.getByTestId('connect').getAttribute('data-mount');
+      fireEvent.click(screen.getByText('go /wallet/new'));
+      expect(screen.getByTestId('connect')).toHaveAttribute('data-mount', mount);
+    });
   });
 
   // The wallet is a product of its own: Cancel starts it over, it never shows the main app's home grid.

@@ -41,7 +41,17 @@ jest.mock('../contexts/wallet.context', () => {
   const WalletBlockchains: Record<string, string[] | undefined> = { MetaMask: ['Ethereum', 'Polygon'] };
 
   return {
-    WalletType: { META_MASK: 'MetaMask', WALLET_CONNECT: 'WalletConnect', MAIL: 'Mail' },
+    WalletType: {
+      META_MASK: 'MetaMask',
+      WALLET_CONNECT: 'WalletConnect',
+      MAIL: 'Mail',
+      LEDGER_BTC: 'LedgerBtc',
+      LEDGER_ETH: 'LedgerEth',
+      TREZOR_BTC: 'TrezorBtc',
+      TREZOR_ETH: 'TrezorEth',
+      BITBOX_BTC: 'BitBoxBtc',
+      BITBOX_ETH: 'BitBoxEth',
+    },
     WalletBlockchains,
     supportsBlockchain: (wallet: string, blockchain: string) => {
       const chains = WalletBlockchains[wallet];
@@ -70,7 +80,7 @@ jest.mock('../components/home/sign-hint', () => ({
 
 import { Blockchain } from '@dfx.swiss/react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ComponentProps, createRef } from 'react';
+import { ComponentProps, createRef, type JSX } from 'react';
 import { BitcoinAddressType } from '../config/key-path';
 import { ConnectBase, USER_PACED_DEADLINE, boundedErrorText } from '../components/home/connect-base';
 // USER_PACED_WALLETS of connect-base.tsx: WalletConnect (and DFX Taro) get USER_PACED_DEADLINE for the account step
@@ -679,6 +689,53 @@ describe('ConnectBase with walletLoginResilience', () => {
     ).toBeInTheDocument();
   });
 
+  // the user picks the address of a hardware wallet on DFX's own screen, at their own pace (connect-ledger.tsx,
+  // connect-trezor.tsx, connect-bitbox.tsx): no deadline cuts that off, and Back still ends the attempt
+  it.each([['LedgerEth'], ['TrezorBtc'], ['BitBoxEth']])(
+    'lets the user choose the address of a hardware wallet without a deadline (%s), then bounds the rest',
+    async (hardware) => {
+      jest.useFakeTimers();
+      const chosen = deferred<{ address: string }>();
+      mockGetAccount.mockReturnValue(chosen.promise);
+      mockSignMessage.mockReturnValue(new Promise(() => undefined));
+      await renderReady({ wallet: hardware as WalletType });
+
+      act(() => {
+        content().connect();
+      });
+      await advance(USER_PACED_DEADLINE + 60_000);
+      expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
+
+      await act(async () => chosen.resolve({ address: '0xabc' }));
+      await advance(0);
+      expect(mockLogout).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('sign hint')).toBeInTheDocument();
+      // the signature on the device keeps its own deadline
+      await advance(120_000);
+      expect(
+        screen.getByText(
+          'error: Your wallet did not answer in time. Confirm or reject the signature request in your wallet, then try again.',
+        ),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it('ends the address choice of a hardware wallet with Back, and the address chosen afterwards signs nothing in', async () => {
+    const chosen = deferred<{ address: string }>();
+    mockGetAccount.mockReturnValue(chosen.promise);
+    await renderReady({ wallet: 'LedgerBtc' as WalletType });
+
+    act(() => {
+      content().connect();
+    });
+    act(() => content().back());
+    await act(async () => chosen.resolve({ address: 'bc1qabc' }));
+
+    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(mockLogout).not.toHaveBeenCalled();
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
   it('ends a logout that never answers by its deadline', async () => {
     jest.useFakeTimers();
     mockLogout.mockReturnValue(new Promise(() => undefined));
@@ -707,11 +764,43 @@ describe('ConnectBase with walletLoginResilience', () => {
     await advance(120_000);
     await advance(600_000);
 
+    // #2225: the text asks for an answer to the signature request that ran out of time
     expect(
-      screen.getByText('error: Your wallet did not answer in time. Check your wallet and try again.'),
+      screen.getByText(
+        'error: Your wallet did not answer in time. Confirm or reject the signature request in your wallet, then try again.',
+      ),
     ).toBeInTheDocument();
     expect(mockSignMessage).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText('sign hint')).toBeInTheDocument();
+    expect(screen.queryByText('sign hint')).not.toBeInTheDocument();
+    expect(screen.getByText(/^error:/).closest('.hidden')).toBeNull();
+  });
+
+  it('keeps the new signing hint when a timed-out signature arrives during a retry', async () => {
+    jest.useFakeTimers();
+    const first = deferred<string>();
+    const retry = deferred<string>();
+    mockSignMessage.mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
+    await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+    await advance(0);
+    await advance(120_000);
+    expect(screen.queryByText('sign hint')).not.toBeInTheDocument();
+
+    act(() => {
+      content().connect();
+    });
+    await advance(0);
+    expect(mockSignMessage).toHaveBeenCalledTimes(2);
+    await act(async () => first.resolve('late'));
+    expect(screen.getByText('sign hint')).toBeInTheDocument();
+    expect(mockOnLogin).not.toHaveBeenCalled();
+    await act(async () => retry.resolve('current'));
+    await advance(0);
+    expect(screen.queryByText('sign hint')).not.toBeInTheDocument();
+    expect(mockOnLogin).toHaveBeenCalledTimes(1);
   });
 
   it('cancels a waiting signature with Cancel: back to the selection, the late signature signs nothing in', async () => {
@@ -825,6 +914,20 @@ describe('ConnectBase with walletLoginResilience', () => {
     ).toBeInTheDocument();
   });
 
+  it('says DFX cannot be reached, not offline, when a DFX request reaches no server while the browser is online', async () => {
+    loginRunsSteps(() => Promise.reject({ statusCode: 0, message: 'Network error' }));
+    await renderReady();
+
+    act(() => {
+      content().connect();
+    });
+
+    expect(
+      await screen.findByText('error: DFX cannot be reached right now. Please try again in a moment.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/offline/)).not.toBeInTheDocument();
+  });
+
   it('keeps the wallet-specific answers: a rejection goes back, a switch of the wallet switches, a text shows', async () => {
     mockGetAccount.mockRejectedValueOnce(new UserRejectedError());
     await renderReady();
@@ -876,6 +979,10 @@ describe('boundedErrorText', () => {
 
   it('explains a deadline by the side that did not answer, the loss of the network and an expiry, nothing else', () => {
     expect(text(WalletLoginErrorKind.TIMEOUT, WalletLoginPhase.SIGNING)).toContain('Your wallet did not answer');
+    expect(text(WalletLoginErrorKind.TIMEOUT, WalletLoginPhase.SIGNING)).toContain('signature request');
+    expect(text(WalletLoginErrorKind.TIMEOUT, WalletLoginPhase.PERMISSION)).toBe(
+      'Your wallet did not answer in time. Check your wallet and try again.',
+    );
     expect(text(WalletLoginErrorKind.TIMEOUT, WalletLoginPhase.AUTH)).toContain('DFX did not answer');
     expect(text(WalletLoginErrorKind.OFFLINE, WalletLoginPhase.AUTH)).toContain('offline');
     expect(text(WalletLoginErrorKind.EXPIRED, WalletLoginPhase.AUTH)).toContain('expired');

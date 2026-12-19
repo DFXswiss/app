@@ -230,6 +230,13 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // The direct entry for a new wallet (with or without ?invite=): the welcome step at once, no passkey prompt
+        // before Create wallet. With the switch `walletNewEntry` off it answers like an unknown path.
+        path: 'wallet/new',
+        loader: () => featureRoute('walletNewEntry'),
+        element: <HomeScreen />,
+      },
+      {
         // One passkey wallet history entry. HomeScreen keeps the unlock flow on this URL after a reload.
         path: 'wallet/tx/:txid',
         element: <HomeScreen />,

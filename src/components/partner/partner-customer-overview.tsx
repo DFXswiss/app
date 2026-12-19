@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type JSX } from 'react';
-import { MdExpandMore, MdSearch } from 'react-icons/md';
+import { MdCheck, MdContentCopy, MdExpandMore, MdSearch, MdWarning } from 'react-icons/md';
 import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
+import { useClipboard } from 'src/hooks/clipboard.hook';
 import {
   PartnerCommission,
   PartnerCommissionState,
@@ -16,10 +17,34 @@ import {
 } from 'src/hooks/partner-customer.hook';
 import { ONBOARDING_FEE_API_OFF, formatChf, onboardingFeeFailureMessage } from 'src/util/onboarding-fee.util';
 import { formatCurrency, formatSwissDate } from 'src/util/utils';
-import { CARD, INPUT, LINK_BUTTON, ROW_ICON_BUTTON, ROW_PRIMARY_BUTTON, ROW_SECONDARY_BUTTON } from './partner-ui';
+import {
+  CARD,
+  INPUT,
+  LINK_BUTTON,
+  ROW_COPY_BUTTON,
+  ROW_ICON_BUTTON,
+  ROW_PRIMARY_BUTTON,
+  ROW_SECONDARY_BUTTON,
+} from './partner-ui';
+import { VipPartnerCustomerName } from './vip-partner-customer-name';
 
 // Customers one page loads; "Show more" loads the next page.
 export const PARTNER_CUSTOMER_PAGE_SIZE = 20;
+
+// How long a copy button shows that the address is on the clipboard.
+export const ADDRESS_COPIED_MS = 2000;
+
+// The characters a shortened wallet address keeps at its start and its end: enough to tell two addresses apart at a
+// glance (the prefix of the chain, such as 0x or bc1q, and six characters after it, and the last six).
+const ADDRESS_HEAD = 8;
+const ADDRESS_TAIL = 6;
+
+// A wallet address shortened in the middle for a compact row, or the address itself when it is short already. The
+// row keeps the full address for a screen reader, the search, the copy button and the details.
+export function shortAddress(address: string): string {
+  if (address.length <= ADDRESS_HEAD + ADDRESS_TAIL + 2) return address;
+  return `${address.slice(0, ADDRESS_HEAD)}…${address.slice(-ADDRESS_TAIL)}`;
+}
 
 // The loaded entries followed by those of the next page that are not loaded yet. The lists are newest first and
 // paged by offset, so an entry booked between two pages pushes the last loaded entry into the next page again.
@@ -48,6 +73,9 @@ interface PartnerCustomerOverviewProps {
   // The customer of the row, so the assign dialog starts with its address and the fee it has.
   onAssign: (customer: PartnerCustomer) => void;
   onRemove: (address: string) => void;
+  // True only for a VipPartner session: then each row shows the name and organization the API sent. Any other caller
+  // of the same endpoints (a staff role, the legacy Partner) sees no names, whatever the answer holds.
+  showCustomerNames?: boolean;
 }
 
 const FEE_STATE_LABELS: Record<PartnerOnboardingFeeState, string> = {
@@ -62,14 +90,22 @@ const FEE_STATE_BADGES: Record<PartnerOnboardingFeeState, string> = {
   [PartnerOnboardingFeeState.CHARGED]: 'bg-dfxGreen-50 text-dfxGreen-300',
 };
 
-// One grid for the column headings and every row from the md breakpoint on: a table on a desktop, a compact card on a
-// phone, from the same markup, so nothing is rendered twice. Every row is a grid of its own, so no column may size to
-// its content: the actions take a fixed width, and the columns line up from row to row and with the headings.
+// One grid for the column headings and every row from the lg breakpoint on: a table on a desktop, a compact card on a
+// phone or tablet, from the same markup, so nothing is rendered twice. Every row is a grid of its own, so no column may
+// size to its content: the actions take a fixed width, and the columns line up from row to row and with the headings.
+// The table starts at lg, where the number columns keep room for their headings; below it the cards show. The actions
+// wrap inside their column, so a longer label (German, French, Italian) takes a second line instead of covering the
+// columns before it. The customer column holds the shortened address with its copy button and the longest ref label
+// (German "Empfehlungscode: …") on one line each, down to the smallest table width.
 const ROW_GRID =
-  'md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.8fr)_minmax(0,0.5fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_17rem] md:gap-x-4';
+  'lg:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,0.5fr)_minmax(0,1fr)_minmax(0,1fr)_17rem] lg:gap-x-4';
 
 // The label of a cell: above the value on a phone, read by a screen reader only next to the column headings.
-const CELL_LABEL = 'text-xs font-medium text-dfxGray-800 md:sr-only';
+const CELL_LABEL = 'text-xs font-medium text-dfxGray-800 lg:sr-only';
+
+// A number of a row: its digits aligned from row to row, its currency in a quieter colour. Currency and digits each
+// stay whole; a cell too narrow for both puts the digits on a second line instead of running into the next cell.
+const FIGURE = 'text-sm tabular-nums';
 
 const TRANSACTION_STATE_LABELS: Record<PartnerTransactionState, string> = {
   [PartnerTransactionState.PENDING]: 'Pending',
@@ -96,9 +132,13 @@ export function PartnerCustomerOverview({
   isSaving,
   onAssign,
   onRemove,
+  showCustomerNames = false,
 }: PartnerCustomerOverviewProps): JSX.Element {
   const { translate } = useSettingsContext();
   const { getCustomers, getCustomer, getCommission } = usePartnerCustomers();
+  const { copy } = useClipboard();
+  // The address whose copy button shows, for a moment, that it is on the clipboard.
+  const [copiedAddress, setCopiedAddress] = useState<string>();
 
   const [customers, setCustomers] = useState<PartnerCustomer[]>();
   const [total, setTotal] = useState(0);
@@ -182,6 +222,17 @@ export function PartnerCustomerOverview({
       attemptRef.current++;
     };
   }, [reloadKey, retryKey]);
+
+  useEffect(() => {
+    if (!copiedAddress) return;
+    const timer = setTimeout(() => setCopiedAddress(undefined), ADDRESS_COPIED_MS);
+    return () => clearTimeout(timer);
+  }, [copiedAddress]);
+
+  function copyAddress(address: string): void {
+    copy(address);
+    setCopiedAddress(address);
+  }
 
   // Only offered below a loaded list, which it extends.
   async function loadMore(loaded: PartnerCustomer[], offset: number): Promise<void> {
@@ -325,6 +376,17 @@ export function PartnerCustomerOverview({
     };
   }
 
+  // An amount of a row: the currency in a quieter colour before the digits; the line breaks only between the two.
+  function money(currency: string, amount?: number): JSX.Element {
+    if (amount == null) return <span className={FIGURE}>-</span>;
+    return (
+      <span className={FIGURE}>
+        <span className="whitespace-nowrap text-dfxGray-800">{currency}</span>{' '}
+        <span className="whitespace-nowrap">{formatCurrency(amount, 2, 2)}</span>
+      </span>
+    );
+  }
+
   function feeBadge(state: PartnerOnboardingFeeState): JSX.Element {
     return (
       <span
@@ -335,23 +397,92 @@ export function PartnerCustomerOverview({
     );
   }
 
-  // The fee of a customer: its state and amount, and every charge the API reports, so no amount the customer paid is
-  // left out. A fee assigned after earlier ones were charged shows those charges too, under their own state. The
-  // charges keep the order the API sends them, oldest first; the frontend does not re-order them. A charge known by
-  // its count only (no entry) shows the state alone.
+  // A wallet address on one line: shortened in the middle where it is long, with the full address for a screen reader
+  // and as the tooltip. The full address also stays in the text of the row, so a search of the page finds it.
+  function addressText(address: string, className: string, Tag: 'p' | 'span' = 'p'): JSX.Element {
+    const short = shortAddress(address);
+    if (short === address) return <Tag className={`font-mono ${className}`}>{address}</Tag>;
+    return (
+      <Tag className={`font-mono whitespace-nowrap ${className}`} title={address}>
+        <span aria-hidden="true">{short}</span>
+        <span className="sr-only">{address}</span>
+      </Tag>
+    );
+  }
+
+  function copyButton(address: string): JSX.Element {
+    const copied = copiedAddress === address;
+    const label = copied
+      ? translate('screens/partner', 'Address copied')
+      : translate('screens/partner', 'Copy address');
+    return (
+      <button
+        type="button"
+        className={ROW_COPY_BUTTON}
+        aria-label={label}
+        title={label}
+        onClick={() => copyAddress(address)}
+      >
+        {copied ? <MdCheck aria-hidden="true" /> : <MdContentCopy aria-hidden="true" />}
+      </button>
+    );
+  }
+
+  // The warning of a fee charged more than once, short enough for the row; the details say it in full.
+  function repeatedChargeWarning(chargeCount: number): JSX.Element {
+    return (
+      <span
+        data-testid="partner-customer-repeated-charge"
+        className="inline-flex w-fit items-center gap-1 whitespace-nowrap rounded-full bg-dfxRed-100/10 px-2 py-0.5 text-xs font-semibold text-dfxRed-100"
+      >
+        <MdWarning aria-hidden="true" />
+        {translate('screens/partner', 'Charged {{count}} times', { count: String(chargeCount) })}
+      </span>
+    );
+  }
+
+  // Whether charges exist that the current state does not name: a fee assigned after earlier charges, or a fee removed
+  // after it was charged. Charges stay when a fee changes, so such a customer is never shown as one who never paid.
+  function hasEarlierCharges({ state, chargeCount }: PartnerCustomer['onboardingFee']): boolean {
+    return state !== PartnerOnboardingFeeState.CHARGED && chargeCount > 0;
+  }
+
+  // The fee of a customer in its row: its state and amount, the Charged state of earlier charges the current state does
+  // not name, and a warning when the fee was charged more than once. The charges themselves are in the details.
   function renderFee(customer: PartnerCustomer): JSX.Element {
-    const { state, amount, chargeCount, charges } = customer.onboardingFee;
-    const earlierCharges = state === PartnerOnboardingFeeState.ASSIGNED && chargeCount > 0;
+    const { state, amount, chargeCount } = customer.onboardingFee;
+    const earlierCharges = hasEarlierCharges(customer.onboardingFee);
 
     return (
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {feeBadge(state)}
+        {amount != null && (
+          <span className="whitespace-nowrap text-sm font-semibold tabular-nums">{formatChf(amount)}</span>
+        )}
+        {earlierCharges && feeBadge(PartnerOnboardingFeeState.CHARGED)}
+        {chargeCount > 1 && repeatedChargeWarning(chargeCount)}
+      </div>
+    );
+  }
+
+  // The fee of a customer in full, in its details: state and amount, every charge the API reports, so no amount the
+  // customer paid is left out, the warning of a repeated charge in a sentence, and who manages the fee. A fee assigned
+  // after earlier ones were charged shows those charges too, under their own state. The charges keep the order the API
+  // sends them, oldest first; the frontend does not re-order them. A charge known by its count only (no entry) shows
+  // the state alone.
+  function renderFeeDetail(customer: PartnerCustomer, canManage: boolean): JSX.Element {
+    const { state, amount, chargeCount, charges } = customer.onboardingFee;
+    const earlierCharges = hasEarlierCharges(customer.onboardingFee);
+
+    return (
+      <div className="flex flex-col gap-1.5 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           {feeBadge(state)}
-          {amount != null && <span className="text-sm font-semibold tabular-nums">{formatChf(amount)}</span>}
+          {amount != null && <span className="font-semibold tabular-nums">{formatChf(amount)}</span>}
+          {earlierCharges && feeBadge(PartnerOnboardingFeeState.CHARGED)}
         </div>
-        {earlierCharges && feeBadge(PartnerOnboardingFeeState.CHARGED)}
         {!!charges.length && (
-          <ul aria-label={translate('screens/partner', 'Charged')} className="flex flex-col gap-0.5 text-xs">
+          <ul aria-label={translate('screens/partner', 'Charged')} className="flex flex-col gap-0.5 tabular-nums">
             {charges.map((charge, index) => (
               <li key={`${charge.transactionId}-${index}`} className="text-dfxGray-800">
                 {translate('screens/partner', '{{amount}} on transaction {{id}} ({{date}})', chargeParams(charge))}
@@ -360,10 +491,15 @@ export function PartnerCustomerOverview({
           </ul>
         )}
         {chargeCount > 1 && (
-          <p className="text-xs font-medium text-dfxRed-100">
+          <p className="font-medium text-dfxRed-100">
             {translate('screens/partner', 'The onboarding fee was charged {{count}} times.', {
               count: String(chargeCount),
             })}
+          </p>
+        )}
+        {!canManage && (
+          <p className="text-dfxGray-800">
+            {translate('screens/partner', 'The onboarding fee of this customer is managed through its ref.')}
           </p>
         )}
       </div>
@@ -379,9 +515,11 @@ export function PartnerCustomerOverview({
         {commissions.map((c) => (
           <li key={c.id} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2 text-dfxBlue-800 tabular-nums">
             <span>{formatSwissDate(c.date)}</span>
-            <span className="break-all">
-              {c.customerAddress ?? translate('screens/partner', 'Referral credit payout')}
-            </span>
+            {c.customerAddress ? (
+              addressText(c.customerAddress, '', 'span')
+            ) : (
+              <span>{translate('screens/partner', 'Referral credit payout')}</span>
+            )}
             <span>{chfText(c.amountChf)}</span>
             <span>{amountText(c.amount, c.asset)}</span>
             <span>{translate('screens/partner', COMMISSION_STATE_LABELS[c.state])}</span>
@@ -482,46 +620,55 @@ export function PartnerCustomerOverview({
       <li
         key={address}
         data-testid="partner-customer"
-        className={`grid grid-cols-3 gap-x-3 gap-y-3 p-4 md:items-center md:px-4 md:py-3 ${ROW_GRID}`}
+        className={`grid grid-cols-3 gap-x-3 gap-y-2 px-4 py-3 lg:items-center ${ROW_GRID}`}
       >
-        <div className="col-span-3 flex min-w-0 flex-col gap-0.5 md:col-span-1">
-          <p className="break-all font-mono text-sm font-medium text-dfxBlue-800">{address}</p>
-          <p className="text-xs text-dfxGray-800">
-            {translate('screens/partner', 'Registered on {{date}}', { date: formatSwissDate(customer.registered) })}
-          </p>
-          {customer.ref && (
-            <p className="text-xs text-dfxGray-800">
-              {translate('screens/partner', 'Ref: {{ref}}', { ref: customer.ref })}
+        <div className="col-span-3 flex min-w-0 flex-col lg:col-span-1">
+          <div className="flex min-w-0 items-center gap-1">
+            {addressText(address, 'min-w-0 truncate text-sm font-medium text-dfxBlue-800')}
+            {copyButton(address)}
+          </div>
+          {showCustomerNames && <VipPartnerCustomerName customer={customer} />}
+          <div className="flex flex-wrap gap-x-3 text-xs text-dfxGray-800">
+            {customer.ref && (
+              <p className="font-medium text-dfxBlue-800">
+                {translate('screens/partner', 'Ref: {{ref}}', { ref: customer.ref })}
+              </p>
+            )}
+            <p>
+              {translate('screens/partner', 'Registered on {{date}}', { date: formatSwissDate(customer.registered) })}
             </p>
-          )}
+          </div>
         </div>
 
-        <div className="col-span-3 flex flex-col gap-1 md:col-span-1">
+        <div className="col-span-3 flex flex-col gap-1 lg:col-span-1">
           <span className={CELL_LABEL}>{translate('screens/partner', 'Onboarding fee')}</span>
           {renderFee(customer)}
         </div>
 
-        <div className="flex flex-col gap-1 md:text-right">
+        <div className="flex flex-col gap-0.5 lg:text-right">
           <span className={CELL_LABEL}>{translate('screens/partner', 'Buys')}</span>
-          <span className="text-sm tabular-nums">{customer.transactionCount}</span>
+          <span className={FIGURE}>{customer.transactionCount}</span>
         </div>
 
-        <div className="flex flex-col gap-1 md:text-right">
+        <div data-testid="partner-customer-commission" className="flex flex-col gap-0.5 lg:text-right">
           <span className={CELL_LABEL}>{translate('screens/partner', 'Commission')}</span>
-          <span className="text-sm tabular-nums">{eurText(customer.commissionEur)}</span>
+          {money('EUR', customer.commissionEur)}
         </div>
 
-        <div className="flex flex-col gap-1 md:text-right">
+        <div data-testid="partner-customer-bonus" className="flex flex-col gap-0.5 lg:text-right">
           <span className={CELL_LABEL}>{translate('screens/partner', 'Bonus')}</span>
-          <span className="text-sm tabular-nums">{chfText(customer.bonusChf)}</span>
+          {money('CHF', customer.bonusChf)}
         </div>
 
-        <div className="col-span-3 flex flex-wrap items-center gap-2 md:col-span-1 md:flex-nowrap md:justify-end">
+        <div
+          data-testid="partner-customer-actions"
+          className="col-span-3 flex min-w-0 flex-wrap items-center gap-2 lg:col-span-1 lg:justify-end"
+        >
           {canManage ? (
             <>
               <button
                 type="button"
-                className={`${ROW_PRIMARY_BUTTON} flex-1 md:flex-none`}
+                className={`${ROW_PRIMARY_BUTTON} flex-1 lg:flex-none`}
                 onClick={() => onAssign(customer)}
                 disabled={isSaving}
               >
@@ -539,8 +686,9 @@ export function PartnerCustomerOverview({
               )}
             </>
           ) : (
-            <p className="flex-1 text-xs text-dfxGray-800 md:max-w-40">
-              {translate('screens/partner', 'The onboarding fee of this customer is managed through its ref.')}
+            // The reason in full is in the details; the row says it in a few words.
+            <p className="min-w-0 flex-1 text-xs text-dfxGray-800 lg:flex-none lg:text-right">
+              {translate('screens/partner', 'Managed via ref')}
             </p>
           )}
           <button
@@ -559,7 +707,24 @@ export function PartnerCustomerOverview({
         </div>
 
         {isOpen && (
-          <div id={detailId} className="col-span-3 border-t border-dfxGray-400 pt-3 md:col-span-6">
+          <div id={detailId} className="col-span-3 flex flex-col gap-3 border-t border-dfxGray-400 pt-3 lg:col-span-6">
+            <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+              <div className="flex min-w-0 flex-col gap-1">
+                <dt className="text-xs font-medium text-dfxGray-800">
+                  {translate('screens/partner', 'Wallet address')}
+                </dt>
+                <dd className="flex min-w-0 items-start gap-1">
+                  <code className="min-w-0 break-all font-mono text-dfxBlue-800">{address}</code>
+                  {copyButton(address)}
+                </dd>
+              </div>
+              <div className="flex min-w-0 flex-col gap-1">
+                <dt className="text-xs font-medium text-dfxGray-800">
+                  {translate('screens/partner', 'Onboarding fee')}
+                </dt>
+                <dd>{renderFeeDetail(customer, canManage)}</dd>
+              </div>
+            </dl>
             {detailErrors[address] && <ErrorHint message={detailErrors[address]} />}
             {details[address] && renderDetail(address, details[address], historyOffsets[address])}
           </div>
@@ -608,7 +773,7 @@ export function PartnerCustomerOverview({
           <div className={`${CARD} overflow-hidden`}>
             <div
               aria-hidden="true"
-              className={`hidden border-b border-dfxGray-400 bg-dfxGray-300 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-dfxGray-800 md:grid ${ROW_GRID}`}
+              className={`hidden border-b border-dfxGray-400 bg-dfxGray-300 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-dfxGray-800 lg:grid ${ROW_GRID}`}
             >
               <span>{translate('screens/partner', 'Customer')}</span>
               <span>{translate('screens/partner', 'Onboarding fee')}</span>
@@ -640,6 +805,10 @@ export function PartnerCustomerOverview({
 
   return (
     <div data-testid="partner-customer-overview" className="w-full flex flex-col gap-8">
+      {/* A screen reader hears that the address is on the clipboard; the button's new label alone is not announced. */}
+      <span data-testid="partner-copy-status" aria-live="polite" className="sr-only">
+        {copiedAddress ? translate('screens/partner', 'Address copied') : ''}
+      </span>
       <section aria-labelledby={`${searchId}-customers`} className="w-full flex flex-col gap-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h2 id={`${searchId}-customers`} className="text-dfxBlue-800 font-semibold text-lg">

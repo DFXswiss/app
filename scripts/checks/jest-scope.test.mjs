@@ -1,4 +1,4 @@
-// The test scope of the light job `Unit tests` (.github/workflows/pr.yml, step "Determine test scope") fails closed
+// The test scope of the light job `Build and test` (.github/workflows/pr.yml, step "Determine test scope") fails closed
 // (CONTRIBUTING.md, "Test and review protocol"; A38 test and review protocol, stage 1): a feature pull request runs every
 // light Jest test its change touches. Jest `--findRelatedTests` covers the changed files under src/ and functions/;
 // every other changed path runs the whole suite, unless it is one of the paths no Jest test reads (Markdown files at
@@ -20,8 +20,8 @@ const root = new URL('../../', import.meta.url);
 const PR_YML = fs.readFileSync(new URL('.github/workflows/pr.yml', root), 'utf8');
 
 export function scopeScript(text = PR_YML) {
-  const step = (parse(text).jobs.test.steps ?? []).find((s) => s.name === 'Determine test scope');
-  assert.ok(step && typeof step.run === 'string', 'pr.yml has the step "Determine test scope" in the job test');
+  const step = (parse(text).jobs.build.steps ?? []).find((s) => s.name === 'Determine test scope');
+  assert.ok(step && typeof step.run === 'string', 'pr.yml has the step "Determine test scope" in the job build');
   return step.run;
 }
 

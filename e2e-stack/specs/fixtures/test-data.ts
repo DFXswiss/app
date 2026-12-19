@@ -23,6 +23,8 @@ export const ROLE_WALLET_INDEX = {
   Partner: 7,
   Debug: 8,
   SuperAdmin: 9,
+  // The role of the onboarding-fee dashboard; `Partner` above is the legacy role value, which the API refuses there.
+  VipPartner: 10,
 } as const;
 
 /**

@@ -9,6 +9,7 @@ import { watchWalletDrift } from '../wallet-drift';
 import { WalletLoginAttempt, newAttemptId } from '../wallet-login-attempt';
 import {
   PENDING_REQUEST_CODE,
+  UNAUTHORIZED_CODE,
   WalletLoginError,
   WalletLoginErrorKind,
   toWalletLoginError,
@@ -18,6 +19,7 @@ import {
   WalletLoginMetricInput,
   browserOf,
   buildWalletLoginMetric,
+  recordedOutcome,
   sendWalletLoginMetric,
 } from '../wallet-login-metrics';
 import {
@@ -100,13 +102,45 @@ describe('toWalletLoginError', () => {
     expect(toWalletLoginError(e, P.PERMISSION, true).kind).toBe(K.PENDING);
   });
 
+  const MM_UNAUTHORIZED = 'The requested account and/or method has not been authorized by the user.';
+
+  it.each([
+    ['the code 4100 of MetaMask 13', { code: UNAUTHORIZED_CODE, message: MM_UNAUTHORIZED }],
+    ['the code 4100 without text', { code: UNAUTHORIZED_CODE }],
+    ['the text of MetaMask without code', new Error(MM_UNAUTHORIZED)],
+    ['the text with data appended by the transport', new Error(`${MM_UNAUTHORIZED}\n{"origin":"x"}`)],
+  ])('types %s in a wallet phase as unauthorized, with no plain retry (#2225 follow-up)', (_name, e) => {
+    const error = toWalletLoginError(e, P.SIGNING, true);
+    expect(error).toMatchObject({ kind: K.UNAUTHORIZED, phase: P.SIGNING, detail: undefined });
+    expect(error.isRetryable).toBe(false);
+    // the raw text of the wallet is never the message of the typed error
+    expect(error.message).toBe(K.UNAUTHORIZED);
+  });
+
+  it('keeps a 4100 of an API phase and an offline browser as before, and a rejection as a rejection', () => {
+    expect(toWalletLoginError({ code: UNAUTHORIZED_CODE }, P.AUTH, false).kind).toBe(K.OFFLINE);
+    expect(toWalletLoginError({ code: UNAUTHORIZED_CODE, message: 'x' }, P.AUTH, true).kind).toBe(K.UNKNOWN);
+    expect(toWalletLoginError({ code: USER_REJECTED_CODE, message: MM_UNAUTHORIZED }, P.SIGNING, true).kind).toBe(
+      K.REJECTED,
+    );
+    expect(toWalletLoginError({ code: 4900, message: 'Disconnected' }, P.SIGNING, true).kind).toBe(K.UNKNOWN);
+  });
+
   it('types a failure of an API phase while offline as offline, and of a wallet phase not', () => {
     expect(toWalletLoginError(new Error('x'), P.AUTH, false).kind).toBe(K.OFFLINE);
     expect(toWalletLoginError(new Error('x'), P.SIGNING, false).kind).toBe(K.UNKNOWN);
   });
 
-  it('types a request that reached no server (status 0) as offline', () => {
-    expect(toWalletLoginError({ statusCode: 0, message: 'Network error' }, P.CHALLENGE, true).kind).toBe(K.OFFLINE);
+  it('types a request that reached no server (status 0) of an online browser as unreachable, not offline (#2225)', () => {
+    const error = toWalletLoginError({ statusCode: 0, message: 'Network error' }, P.CHALLENGE, true);
+    expect(error.kind).toBe(K.UNREACHABLE);
+    expect(error.isRetryable).toBe(true);
+    expect(toWalletLoginError({ statusCode: 0, message: 'Network error' }, P.AUTH, true).kind).toBe(K.UNREACHABLE);
+  });
+
+  it('types a request that reached no server (status 0) of an offline browser as offline, also outside an API phase', () => {
+    expect(toWalletLoginError({ statusCode: 0, message: 'Network error' }, P.CHALLENGE, false).kind).toBe(K.OFFLINE);
+    expect(toWalletLoginError({ statusCode: 0, message: 'Network error' }, P.SIGNING, false).kind).toBe(K.OFFLINE);
   });
 
   it.each(['CHALLENGE_EXPIRED', 'CHALLENGE_INVALID'])('types the API code %s as expired', (code) => {
@@ -616,6 +650,26 @@ describe('the metrics record', () => {
     expect(metric).not.toHaveProperty('apiCode');
     expect(text).not.toMatch(/0x[0-9a-f]{8}|Mozilla|Invalid|Rabby Wallet/i);
     expect(buildWalletLoginMetric(input({ apiCode: 'INVALID_SIGNATURE' })).apiCode).toBe('INVALID_SIGNATURE');
+  });
+
+  it('records an unreachable DFX API as an API failure, the outcome front-api accepts, and keeps every other one', () => {
+    expect(buildWalletLoginMetric(input({ outcome: K.UNREACHABLE, phase: P.CHALLENGE }))).toMatchObject({
+      outcome: 'api',
+      phase: 'challenge',
+    });
+    expect(buildWalletLoginMetric(input({ outcome: K.UNREACHABLE })).apiCode).toBeUndefined();
+    expect(recordedOutcome(K.UNREACHABLE)).toBe(K.API);
+    for (const outcome of ['success', K.OFFLINE, K.PENDING, K.API, K.CANCELLED, K.UNKNOWN] as const) {
+      expect(recordedOutcome(outcome)).toBe(outcome);
+    }
+  });
+
+  it('records a request the wallet has not authorized as unknown, the outcome of version 1, at its phase', () => {
+    expect(recordedOutcome(K.UNAUTHORIZED)).toBe(K.UNKNOWN);
+    expect(buildWalletLoginMetric(input({ outcome: K.UNAUTHORIZED, phase: P.SIGNING }))).toMatchObject({
+      outcome: 'unknown',
+      phase: 'signing',
+    });
   });
 
   it.each([

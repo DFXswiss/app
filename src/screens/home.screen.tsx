@@ -17,10 +17,11 @@ import PasskeyFrameNote from 'src/components/home/passkey-frame-note';
 import { PasskeyGlyph } from 'src/components/home/wallet/passkey-glyph';
 import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { WalletChoice } from 'src/components/home/wallet/passkey-wallet-choice';
-import { isWalletPath } from 'src/components/home/wallet/passkey-wallet-routes';
+import { isWalletNewPath, isWalletPath } from 'src/components/home/wallet/passkey-wallet-routes';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { Service } from '../App';
+import { FeatureFlags } from '../config/feature-flags';
 import { ConnectWrapper } from '../components/home/connect-wrapper';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { useSettingsContext } from '../contexts/settings.context';
@@ -168,6 +169,13 @@ function HomeScreenContent(): JSX.Element {
   // Counts the restarts of the wallet on a wallet page: Cancel and Back start the passkey wallet over
   // instead of leaving it.
   const [walletStart, setWalletStart] = useState(0);
+  // Counts the arrivals on /wallet/new (switch walletNewEntry): each one starts the wallet screen fresh on its welcome
+  // step, while leaving it for /wallet (the existing-customer login, or the wallet just created) keeps the screen, so a
+  // wallet that opened there stays open and nothing of it is dropped.
+  const newEntryRef = useRef({ arrivals: 0, on: false });
+  const onNewEntry = FeatureFlags.walletNewEntry && isWalletNewPath(pathname);
+  if (onNewEntry && !newEntryRef.current.on) newEntryRef.current.arrivals += 1;
+  newEntryRef.current.on = onNewEntry;
 
   const currentPageId = pages.current?.page;
   const allowedTiles = pages.current?.allowedTiles;
@@ -382,11 +390,17 @@ function HomeScreenContent(): JSX.Element {
     currentPage?.id === 'login' && connectTo == null ? 'Choose how to continue' : 'Choose a wallet to continue',
   );
 
+  // walletLoginResilience: the browser wallet screen counts its attempt as a success only once the session applies, and
+  // shows "Loading your account …" while the user loads after its sign-in. The spinner of the user load must not
+  // unmount it then: its clean-up would count the attempt as cancelled, and the screen mounted again would start the
+  // login over and count a second attempt (#2225, login metrics).
+  const keepsWalletLogin = FeatureFlags.walletLoginResilience && connectTo?.type === WalletType.META_MASK;
+
   const connectContent = connectTo ? (
     <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
       <ConnectWrapper
         // On a wallet page Cancel remounts the wallet at its start; elsewhere the key stays the same.
-        key={walletOnly ? `wallet-${walletStart}` : undefined}
+        key={walletOnly ? `wallet-${walletStart}-${newEntryRef.current.arrivals}` : undefined}
         rootRef={rootRef}
         wallet={connectTo.type}
         blockchain={selectedBlockchain}
@@ -412,7 +426,10 @@ function HomeScreenContent(): JSX.Element {
 
   return (
     <>
-      {!isInitialized || (isUserLoading && !loginSuccessful) || !currentPage || waitingForSession ? (
+      {!isInitialized ||
+      (isUserLoading && !loginSuccessful && !keepsWalletLogin) ||
+      !currentPage ||
+      waitingForSession ? (
         <div className="mt-4">
           <StyledLoadingSpinner size={SpinnerSize.LG} />
         </div>

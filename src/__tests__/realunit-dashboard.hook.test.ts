@@ -98,6 +98,36 @@ describe('useRealunitSupport', () => {
     expect(messages).toEqual([{ id: 1, author: 'Alice', created: 'now' }]);
   });
 
+  it('reads the per-state counts and the clerk list from the scoped endpoints', async () => {
+    const { result } = renderHook(() => useRealunitSupport());
+
+    mockCall.mockResolvedValueOnce({ Created: 3, Completed: 1 });
+    await expect(result.current.getIssueCounts()).resolves.toEqual({ Created: 3, Completed: 1 });
+    expect(mockCall).toHaveBeenLastCalledWith({ url: 'realunit/support/counts', method: 'GET' });
+
+    mockCall.mockResolvedValueOnce(['Ada', 'Bob']);
+    await expect(result.current.getClerks()).resolves.toEqual(['Ada', 'Bob']);
+    expect(mockCall).toHaveBeenLastCalledWith({ url: 'realunit/support/clerks', method: 'GET' });
+  });
+
+  it('polls activity with an encoded since timestamp, and without one when none is given', async () => {
+    const { result } = renderHook(() => useRealunitSupport());
+
+    mockCall.mockResolvedValueOnce({ count: 2, latestAt: '2026-12-17T10:00:00.000Z' });
+    await expect(result.current.getIssueActivity(new Date('2026-12-17T09:30:00.000Z'))).resolves.toEqual({
+      count: 2,
+      latestAt: '2026-12-17T10:00:00.000Z',
+    });
+    expect(mockCall).toHaveBeenLastCalledWith({
+      url: 'realunit/support/activity?since=2026-12-17T09%3A30%3A00.000Z',
+      method: 'GET',
+    });
+
+    mockCall.mockResolvedValueOnce({ count: 0 });
+    await expect(result.current.getIssueActivity()).resolves.toEqual({ count: 0 });
+    expect(mockCall).toHaveBeenLastCalledWith({ url: 'realunit/support/activity', method: 'GET' });
+  });
+
   it('getMyClerk GETs realunit/support/clerk and trims the clerk name', async () => {
     mockCall.mockResolvedValue({ clerk: '  Ada  ' });
     const { result } = renderHook(() => useRealunitSupport());

@@ -6,7 +6,6 @@ import { FilePreviewPanel } from 'src/components/compliance/file-preview-panel';
 import { ErrorHint } from 'src/components/error-hint';
 import { InfoPanel, InfoRow, SupportMessageList } from 'src/components/support/info-panel';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useRealunitSupport } from 'src/hooks/realunit-support.hook';
@@ -22,8 +21,6 @@ import { reasonLabel, typeLabel } from 'src/util/support-helpers';
 import { saveBufferedFile, toBase64 } from 'src/util/utils';
 
 export default function RealunitSupportIssueScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { id } = useParams();
   const { translate } = useSettingsContext();
   const { getIssueData, updateIssue, createMessage, getIssueMessages, getFile, getClerks } = useRealunitSupport();
@@ -56,6 +53,11 @@ export default function RealunitSupportIssueScreen(): JSX.Element {
   const sendInFlight = useRef(false);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // empties the file input, so the same file can be chosen again; the input is gone once the screen left
+  function clearFileInput(): void {
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  }
 
   // File preview state
   const [filePreview, setFilePreview] = useState<{
@@ -201,7 +203,7 @@ export default function RealunitSupportIssueScreen(): JSX.Element {
 
       if (idRef.current === sendIssueId) {
         setSelectedFiles([]);
-        if (fileInputRef.current) fileInputRef.current.value = '';
+        clearFileInput();
         loadMessages();
       }
     } catch (e: unknown) {
@@ -401,7 +403,7 @@ export default function RealunitSupportIssueScreen(): JSX.Element {
                     className="text-dfxGray-700 hover:text-dfxRed-100"
                     onClick={() => {
                       setSelectedFiles((prev) => prev.filter((_, idx) => idx !== i));
-                      if (fileInputRef.current) fileInputRef.current.value = '';
+                      clearFileInput();
                     }}
                   >
                     &times;
@@ -450,10 +452,7 @@ export default function RealunitSupportIssueScreen(): JSX.Element {
               className="px-4 py-2 bg-dfxBlue-400 text-white rounded text-sm hover:bg-dfxBlue-800 transition-colors disabled:opacity-50"
               onClick={() => handleSendMessage()}
               disabled={
-                isSending ||
-                isLoadingAuthor ||
-                !messageAuthor ||
-                (!messageText.trim() && selectedFiles.length === 0)
+                isSending || isLoadingAuthor || !messageAuthor || (!messageText.trim() && selectedFiles.length === 0)
               }
             >
               {isSending ? '...' : 'Send'}

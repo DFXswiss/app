@@ -15,7 +15,8 @@ import { WalletBlockchains, WalletType, supportsBlockchain, useWalletContext } f
 import { AbortError } from '../../util/abort-error';
 import { WalletLoginAttempt } from '../../util/wallet-login/wallet-login-attempt';
 import { WalletLoginError, WalletLoginErrorKind } from '../../util/wallet-login/wallet-login-error';
-import { WALLET_PHASES, WalletLoginPhase, walletLoginDeadlines } from '../../util/wallet-login/wallet-login-phase';
+import { WalletLoginPhase, walletLoginDeadlines } from '../../util/wallet-login/wallet-login-phase';
+import { genericWalletTimeoutText } from '../../util/wallet-login/wallet-login-timeout-text';
 import { Account, ConnectContentProps, ConnectProps } from './connect-shared';
 import { InstallHint } from './install-hint';
 import { SignHint } from './sign-hint';
@@ -26,6 +27,18 @@ export const USER_PACED_DEADLINE = 600_000;
 
 // The wallets whose account step the user paces outside the app.
 export const USER_PACED_WALLETS: readonly WalletType[] = [WalletType.WALLET_CONNECT, WalletType.DFX_TARO];
+
+// The hardware wallets, whose account step ends with the user's choice of an address on DFX's own screen. No deadline
+// cuts that choice off (a timeout would leave the address list on screen with nothing waiting for it): the step stays
+// unbounded as before, and the user leaves it with Back, which ends the attempt, so its late answer changes nothing.
+export const ADDRESS_CHOICE_WALLETS: readonly WalletType[] = [
+  WalletType.LEDGER_BTC,
+  WalletType.LEDGER_ETH,
+  WalletType.TREZOR_BTC,
+  WalletType.TREZOR_ETH,
+  WalletType.BITBOX_BTC,
+  WalletType.BITBOX_ETH,
+];
 
 interface Props extends ConnectProps {
   isSupported: () => boolean | Promise<boolean>;
@@ -47,11 +60,11 @@ interface Props extends ConnectProps {
 export function boundedErrorText(error: WalletLoginError): string | undefined {
   switch (error.kind) {
     case WalletLoginErrorKind.TIMEOUT:
-      return WALLET_PHASES.includes(error.phase)
-        ? 'Your wallet did not answer in time. Check your wallet and try again.'
-        : 'DFX did not answer in time. Please try again.';
+      return genericWalletTimeoutText(error.phase);
     case WalletLoginErrorKind.OFFLINE:
       return 'You are offline. Check your internet connection and try again.';
+    case WalletLoginErrorKind.UNREACHABLE:
+      return 'DFX cannot be reached right now. Please try again in a moment.';
     case WalletLoginErrorKind.EXPIRED:
       return 'The sign-in request has expired. Please try again.';
     default:
@@ -89,7 +102,7 @@ export function ConnectBase({
   // session any more and still replaces it, until a sign-in succeeds
   const replacedSession = useRef(false);
   // walletLoginResilience: the attempt on screen; a new connect, a cancel or the closing screen ends it
-  const attemptRef = useRef<WalletLoginAttempt>();
+  const attemptRef = useRef<WalletLoginAttempt | undefined>(undefined);
 
   const deadlines = useMemo(() => {
     const configured = walletLoginDeadlines(process.env.REACT_APP_WALLET_LOGIN_DEADLINES);
@@ -157,7 +170,8 @@ export function ConnectBase({
         : task();
     const isCurrent = () => isMounted.current && (!attempt || attempt.isActive);
 
-    await step(WalletLoginPhase.PERMISSION, () => getAccount(wallet, usedChain, activeWallet === wallet))
+    const accountTask = () => getAccount(wallet, usedChain, activeWallet === wallet);
+    await (ADDRESS_CHOICE_WALLETS.includes(wallet) ? accountTask() : step(WalletLoginPhase.PERMISSION, accountTask))
       .then((a) => (isCurrent() ? doLogin({ ...a, blockchain: usedChain }, step, attempt) : undefined))
       .then(() => {
         if (!isCurrent()) return;
@@ -178,6 +192,8 @@ export function ConnectBase({
         setIsConnecting(false);
 
         if (text) {
+          // The signing deadline can expire while the extension still holds its promise.
+          setShowSignHint(false);
           setConnectError(text);
         } else if (e instanceof AbortError) {
           onCancel();
@@ -243,10 +259,11 @@ export function ConnectBase({
     index?: number,
     addressType?: BitcoinAddressType,
   ): Promise<string> {
+    const signingAttempt = attemptRef.current;
     if (isMounted.current) setShowSignHint(true);
 
     return signMessage(message, address, blockchain, accountIndex, index, addressType).finally(() => {
-      if (isMounted.current) setShowSignHint(false);
+      if (isMounted.current && attemptRef.current === signingAttempt) setShowSignHint(false);
     });
   }
 
