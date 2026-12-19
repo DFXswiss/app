@@ -63,8 +63,17 @@ function setVisibility(state: DocumentVisibilityState): void {
   document.dispatchEvent(new Event('visibilitychange'));
 }
 
+let onLine = true;
+
+// The browser loses or gets back its network: navigator.onLine and the window's event, as a browser sets them.
+function setOnline(state: boolean): void {
+  onLine = state;
+  window.dispatchEvent(new Event(state ? 'online' : 'offline'));
+}
+
 beforeAll(() => {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+  Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => onLine });
 });
 
 beforeEach(() => {
@@ -72,6 +81,7 @@ beforeEach(() => {
   jest.spyOn(Math, 'random').mockReturnValue(0);
   calls = [];
   visibility = 'visible';
+  onLine = true;
   mockOpenStream.mockReset();
   mockOpenStream.mockImplementation(
     (token: string, handlers: StreamCall['handlers']) =>
@@ -151,6 +161,24 @@ describe('startLiveUpdates without the stream', () => {
     expect(refreshes).toHaveBeenCalledTimes(2);
   });
 
+  // The offline view sends nothing (CONTRIBUTING.md, walletOfflineView).
+  it('loads nothing while the browser is offline, and once when it is online again', async () => {
+    stop = startLiveUpdates('token', false);
+    window.dispatchEvent(new Event('focus'));
+    setOnline(false);
+    await advance(LIVE_DEBOUNCE_MS);
+    window.dispatchEvent(new Event('focus'));
+    setVisibility('hidden');
+    setVisibility('visible');
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).not.toHaveBeenCalled();
+
+    setOnline(true);
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+    expect(mockOpenStream).not.toHaveBeenCalled();
+  });
+
   it('stops listening and drops a pending load when it stops', async () => {
     stop = startLiveUpdates('token', false);
     window.dispatchEvent(new Event('focus'));
@@ -213,6 +241,62 @@ describe('startLiveUpdates with the stream', () => {
 
     setVisibility('visible');
     expect(calls).toHaveLength(2);
+  });
+
+  // The offline view sends nothing (CONTRIBUTING.md, walletOfflineView): passkey-offline.spec.ts counts every request
+  // below /v1/wallet/ while the browser is offline.
+  it('closes the stream when the browser goes offline, sends nothing until it is online, then opens it with a load', async () => {
+    stop = startLiveUpdates('token', true);
+    const first = lastCall();
+    first.handlers.onOpen();
+    setOnline(false);
+    expect(first.handlers.signal.aborted).toBe(true);
+    window.dispatchEvent(new Event('focus'));
+    setVisibility('hidden');
+    setVisibility('visible');
+    await advance(LIVE_FALLBACK_POLL_MS * 2);
+    expect(calls).toHaveLength(1);
+    expect(refreshes).not.toHaveBeenCalled();
+
+    setOnline(true);
+    expect(calls).toHaveLength(2);
+    await advance(LIVE_DEBOUNCE_MS);
+    expect(refreshes).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens a stream the lost network broke only once the browser is online, with the first delay again', async () => {
+    stop = startLiveUpdates('token', true);
+    // Two failures first: the next delay would be 2 s.
+    for (let round = 0; round < 2; round++) {
+      await act(async () => {
+        lastCall().reject(new WalletStreamRefused(502, undefined));
+        await flush();
+      });
+      const count = calls.length;
+      while (calls.length === count) await advance(100);
+    }
+    expect(calls).toHaveLength(3);
+    // The network goes before the browser tells it: the stream breaks while navigator.onLine is false already.
+    onLine = false;
+    await act(async () => {
+      lastCall().reject(new TypeError('Failed to fetch'));
+      await flush();
+    });
+    await advance(LIVE_FALLBACK_POLL_MS * 2);
+    expect(calls).toHaveLength(3);
+    expect(refreshes).not.toHaveBeenCalled();
+
+    setOnline(true);
+    expect(calls).toHaveLength(4);
+    // A failure right after it waits the first delay again (half of 1 s with the jitter at 0).
+    await act(async () => {
+      lastCall().reject(new WalletStreamRefused(502, undefined));
+      await flush();
+    });
+    await advance(499);
+    expect(calls).toHaveLength(4);
+    await advance(1);
+    expect(calls).toHaveLength(5);
   });
 
   it('counts 45 s without a byte as a dead stream; every chunk, also the heartbeat, keeps it alive', async () => {

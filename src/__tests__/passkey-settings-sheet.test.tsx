@@ -25,8 +25,16 @@ jest.mock('../components/home/wallet/passkey-business', () => ({
   saveFile: (...args: unknown[]) => mockSaveFile(...args),
 }));
 
+// wallet-api's config, read by the one reader of wallet-api's switches.
+const mockWalletConfig = jest.fn();
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  ...jest.requireActual('../components/home/wallet/wallet-client'),
+  createWalletClient: () => ({ walletConfig: () => mockWalletConfig() }),
+}));
+
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { EXPORT_SCOPE_HINT } from '../components/home/wallet/passkey-business-history';
+import { resetWalletFeatures } from '../components/home/wallet/passkey-wallet-features';
 import PasskeySettingsSheet from '../components/home/wallet/passkey-settings-sheet';
 import { FeatureFlags } from '../config/feature-flags';
 
@@ -39,6 +47,8 @@ beforeEach(() => {
   FeatureFlags.walletSeedImport = true;
   FeatureFlags.hardwareWallets = true;
   mockNavigate.mockClear();
+  mockWalletConfig.mockReset();
+  resetWalletFeatures();
 });
 afterAll(() => {
   Object.assign(FeatureFlags, configuredFlags);
@@ -344,6 +354,89 @@ describe('PasskeySettingsSheet', () => {
       expect(screen.getByRole('button', { name: /Open your wallet outside DFX/ })).toBeVisible();
       expect(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeVisible();
       expect(screen.getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'false');
+    });
+  });
+
+  it.each([true, false])(
+    'shows no source code links and follows Support or Display with Security (walletSettingsGroups %s)',
+    (grouped) => {
+      FeatureFlags.walletSettingsGroups = grouped;
+      renderSheet({ onPassword: jest.fn() });
+      expect(screen.queryByRole('heading', { name: 'Open source' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Source code/ })).not.toBeInTheDocument();
+      const headings = screen.getAllByRole('heading', { level: 3 }).map((item) => item.textContent);
+      const security = headings.indexOf('Security');
+      expect(headings[security - 1]).toBe(grouped ? 'Support' : 'Display');
+    },
+  );
+
+  it('marks the current currency and changes it', () => {
+    const props = renderSheet();
+    const group = screen.getByRole('group', { name: 'Currency' });
+    const chf = within(group).getByRole('button', { name: 'CHF' });
+    expect(chf).toHaveAttribute('aria-pressed', 'true');
+    const other = within(group)
+      .getAllByRole('button')
+      .find((button) => button.textContent !== 'CHF') as HTMLElement;
+    expect(other).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(other);
+    expect(props.onCurrencyChange).toHaveBeenCalledWith(other.textContent);
+  });
+
+  it('opens the hardware wallets page from Security', () => {
+    renderSheet();
+    fireEvent.click(screen.getByRole('button', { name: 'Security' }));
+    fireEvent.click(screen.getByRole('button', { name: /Hardware wallets/ }));
+    expect(mockNavigate).toHaveBeenCalledWith('/wallet/hardware');
+  });
+
+  describe('the note of the last action', () => {
+    const scrollIntoView = jest.fn();
+    beforeAll(() => {
+      Element.prototype.scrollIntoView = scrollIntoView;
+    });
+    afterAll(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+    beforeEach(() => scrollIntoView.mockClear());
+
+    it('shows a failed action at the top and scrolls it into view', () => {
+      renderSheet({ note: 'Reloading failed.', noteKind: 'message' });
+      expect(screen.getByRole('alert')).toHaveTextContent('Reloading failed.');
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    });
+
+    it('shows a note without a kind as an alert too', () => {
+      renderSheet({ note: 'Something went wrong.' });
+      expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong.');
+    });
+
+    it.each([
+      ['refresh', 'Reload data', 'Data reloaded.'],
+      ['status', 'Check passkey status', 'Your passkey is active.'],
+      ['diagnostics', 'Record a diagnostic', 'Diagnostic recorded.'],
+    ] as const)('shows the result of %s in its own row, not as an alert', (noteKind, row, text) => {
+      renderSheet({ note: text, noteKind });
+      fireEvent.click(screen.getByRole('button', { name: 'Help' }));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(within(screen.getByRole('button', { name: row })).getByRole('status')).toHaveTextContent(text);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+  });
+
+  // Waystone is a network of the main wallet (passkey-waystone.tsx), no page of its own (owner decision of 2026-12-18):
+  // the settings have no Experiments group, no Waystone entry and no way to /wallet/waystone or an offline demo.
+  describe('no Waystone entry', () => {
+    it('shows no Experiments group and reads no config for it, also while the switch waystoneRegtest is on', async () => {
+      mockWalletConfig.mockResolvedValue({ families: {}, features: { waystoneRegtest: true } });
+      renderSheet();
+
+      await act(async () => undefined);
+      expect(screen.queryByRole('heading', { name: 'Experiments' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Waystone/ })).not.toBeInTheDocument();
+      expect(screen.queryByText(/offline demo/i)).not.toBeInTheDocument();
+      expect(mockWalletConfig).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalledWith('/wallet/waystone');
     });
   });
 

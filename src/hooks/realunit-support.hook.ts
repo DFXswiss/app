@@ -1,14 +1,10 @@
 import { useMemo } from 'react';
 import { useGuardedApi } from './guarded-api.hook';
-import {
-  SupportIssueInternalData,
-  SupportIssueListItem,
-  SupportMessageInfo,
-} from './support-dashboard.hook';
+import { SupportIssueInternalData, SupportIssueListItem, SupportMessageInfo } from './support-dashboard.hook';
 
 // RealUnit tenant support dashboard hook. Thin wrapper over the strictly customer-scoped `/v1/realunit/support/*`
-// endpoints (the DFX RoleGuard is never widened; scoping is enforced server-side and by useRealunitGuard on the
-// screens). Response shapes are identical to the DFX support dashboard, so the DFX support DTO interfaces are
+// endpoints (the DFX RoleGuard is never widened; scoping is enforced server-side, and the screens open only through
+// RealunitAccessGate on the API's capability). Response shapes are identical to the DFX support dashboard, so the DFX support DTO interfaces are
 // reused. `call` MUST come from useGuardedApi so the staff 2FA (TFA_REQUIRED) redirect works.
 export function useRealunitSupport() {
   const { call } = useGuardedApi();

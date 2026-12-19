@@ -129,7 +129,8 @@ interface SettingsGroupProps {
   // leaves and comes back with its entry, and every group is closed again when the sheet opens anew.
   // Undefined: a plain heading over the open group.
   toggle?: { open: boolean; onToggle: () => void };
-  // The class of the element that holds the entries (the card); without it the entries bring their own.
+  // The class of the element that holds the entries (the card); without it the entries bring their own. Every plain
+  // group (no toggle) passes one.
   className?: string;
   children: ReactNode;
 }
@@ -139,7 +140,7 @@ function SettingsGroup({ id, title, toggle, className, children }: SettingsGroup
     return (
       <>
         <h3 className={groupHeading}>{title}</h3>
-        {className ? <div className={className}>{children}</div> : children}
+        <div className={className}>{children}</div>
       </>
     );
   }
