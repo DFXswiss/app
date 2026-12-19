@@ -216,6 +216,9 @@ describe('wallet package codes', () => {
       'EncryptedSecretUnreadable',
       'SparkSighash',
       'SparkReceiveMismatch',
+      // SparkLnurlMismatchError takes the part of a scan-to-pay check that failed (for example `lnurl-offer`) under its
+      // fixed code `spark-lnurl-mismatch`.
+      'SparkLnurlMismatch',
     ];
     const codes = new Set<string>();
     for (const file of files) {

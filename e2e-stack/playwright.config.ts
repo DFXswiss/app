@@ -1,4 +1,4 @@
-import { defineConfig, devices } from '@playwright/test';
+import { defineConfig, devices, type PlaywrightTestProject } from '@playwright/test';
 import { waystoneDevOutputDir } from './specs/fixtures/waystone-dev-run';
 
 /**
@@ -37,6 +37,11 @@ const WAYSTONE_DEV_OUTPUT_DIR = WAYSTONE_DEV_ACCEPTANCE ? waystoneDevOutputDir(p
  */
 /** The Lightning cases on the local Spark network: only the project `spark` runs them. */
 const SPARK_SPECS = /spark-lightning\.spec\.ts/;
+/** The project `spark`, only in a run with E2E_SPARK=1 (typed here, so the projects list below keeps its literal types). */
+const SPARK_PROJECTS: PlaywrightTestProject[] =
+  process.env.E2E_SPARK === '1'
+    ? [{ name: 'spark', use: { ...devices['Desktop Chrome'] }, dependencies: ['setup'], testMatch: SPARK_SPECS }]
+    : [];
 
 export default defineConfig({
   testDir: './specs',
@@ -89,16 +94,7 @@ export default defineConfig({
     // spark/README.md). The project exists only when the stack was started with E2E_SPARK=1 (compose.spark.yml sets
     // it for the tests); the default run has no such project and never needs the network. Run it with
     // `E2E_SPARK=1 npm run e2e:stack -- --project=spark`.
-    ...(process.env.E2E_SPARK === '1'
-      ? [
-          {
-            name: 'spark',
-            use: { ...devices['Desktop Chrome'] },
-            dependencies: ['setup'],
-            testMatch: SPARK_SPECS,
-          },
-        ]
-      : []),
+    ...SPARK_PROJECTS,
     // The Waystone acceptance with two real wallets on DEV (specs/waystone-dev.acceptance.ts): it runs outside the
     // harness against the public DEV service, so it is no spec of the harness (*.spec.ts, which every project and the
     // route-coverage listing take) and only this project, which exists only on explicit opt-in and never in a default
@@ -115,9 +111,11 @@ export default defineConfig({
             use: {
               ...devices['Desktop Chrome'],
               baseURL: 'https://dev-app.dfx.swiss',
-              trace: 'off',
-              video: 'off',
-              screenshot: 'off',
+              // `as const`: inside the conditional spread the object gets no contextual type, and a plain string is no
+              // mode of Playwright's options (tsc refused this project on develop).
+              trace: 'off' as const,
+              video: 'off' as const,
+              screenshot: 'off' as const,
               ignoreHTTPSErrors: false,
             },
             outputDir: WAYSTONE_DEV_OUTPUT_DIR,
