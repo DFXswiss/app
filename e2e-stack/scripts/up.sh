@@ -39,8 +39,11 @@ if [[ -z "${E2E_WALLET_API_IMAGE:-}" || -z "${E2E_ELECTRS_IMAGE:-}" ]]; then
   wallet_api_repo="$(resolve_repo "${E2E_WALLET_API_REPO:-../wallet-api}" Dockerfile 'wallet-api' E2E_WALLET_API_REPO)"
 fi
 if [[ -z "${E2E_WALLET_API_IMAGE:-}" ]]; then
-  log_info "Building wallet-api image dfx-wallet-api:${E2E_PROJECT} from ${wallet_api_repo} ..."
-  docker build -t "dfx-wallet-api:${E2E_PROJECT}" "$wallet_api_repo"
+  # The `e2e` build target: the deployed image plus the test-only start command `sync-hermetic` (the Spark simulator)
+  # that wallet-sync-dev runs (compose.yml); the deployed image has no simulator entrypoint. CI builds the same target
+  # (.github/workflows/full-stack-e2e.yml).
+  log_info "Building wallet-api image dfx-wallet-api:${E2E_PROJECT} (target e2e) from ${wallet_api_repo} ..."
+  docker build --target e2e -t "dfx-wallet-api:${E2E_PROJECT}" "$wallet_api_repo"
   export E2E_WALLET_API_IMAGE="dfx-wallet-api:${E2E_PROJECT}"
 fi
 if [[ -z "${E2E_ELECTRS_IMAGE:-}" ]]; then
@@ -208,6 +211,7 @@ compose build wallet-link wallet-link-dev price-mock wallet-db proxy
 # specs/passkey-imports-password.spec.ts, specs/passkey-custom-fee.spec.ts,
 # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
 # specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-tx-links.spec.ts,
+# specs/passkey-spark-identity-proof.spec.ts (also the STG build),
 # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
 # specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts,
 # specs/passkey-business-history.spec.ts, specs/passkey-business-history-cases.spec.ts,
@@ -290,12 +294,15 @@ for service in wallet-api-stg wallet-api-dev; do
 done
 # The second wallet-api process in DEV, without the DFX link key (compose.yml, wallet-api-dev-unlinked), on the schema
 # wallet-api-dev has just migrated.
-compose up -d --no-deps wallet-api-dev-unlinked
-if ! wait_for_healthy wallet-api-dev-unlinked 340; then
-  log_error "wallet-api-dev-unlinked failed to become healthy. Recent logs:"
-  service_logs --tail=200 wallet-api-dev-unlinked || true
-  exit 1
-fi
+# The third one, in the shared Waystone mode (compose.yml, wallet-api-dev-waystone), on the same schema.
+compose up -d --no-deps wallet-api-dev-unlinked wallet-api-dev-waystone
+for service in wallet-api-dev-unlinked wallet-api-dev-waystone; do
+  if ! wait_for_healthy "$service" 340; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    service_logs --tail=200 "$service" || true
+    exit 1
+  fi
+done
 
 log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-dev)..."
 if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link wallet-link-dev; then

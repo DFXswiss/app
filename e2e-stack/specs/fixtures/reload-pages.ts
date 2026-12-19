@@ -16,6 +16,7 @@ import {
   countPasskeySignIns,
   expectDesk,
   installPrfAuthenticator,
+  bitcoinReceiveAddress,
   openReceiveAddress,
   registerWallet,
   reloadUntilShown,
@@ -96,7 +97,7 @@ export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
   {
     path: '/wallet/receive',
     shows: async (page) => {
-      await expect(walletPage(page, 'Receive').getByTestId('passkey-receive-address')).toBeVisible({ timeout: 30_000 });
+      await expect(await bitcoinReceiveAddress(walletPage(page, 'Receive'))).toBeVisible({ timeout: 30_000 });
     },
   },
   {

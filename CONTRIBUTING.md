@@ -198,10 +198,11 @@ be identical; a difference is a bug).
 - Enforced by the test "keeps the feature switches of Staging and Production identical" in
   `src/__tests__/feature-flags.test.ts`. It compares the whole key set and every value of the two files, names no
   switch (a new switch is compared without a change of the test) and fails with every differing switch and both values.
-  It runs in the job `Unit tests` of the light checks (`.github/workflows/pr.yml`): it is listed in
+  It runs in the job `Build and test` of the light checks (`.github/workflows/pr.yml`): it is listed in
   `scripts/checks/jest-fs-tests.txt`, so every reduced run of that job runs it, and every full run runs it with the
-  whole suite, also the push runs of PR CI on `develop`, `staging` and `main`. The whole suite runs as well in the job
-  `Lint and test` of the Develop and Staging deploy workflows (`dev.yml`, `stg.yml`) and in the deploy by hand (see
+  whole suite: the full run `PR CI full`, which the release gate requires on the head of every release into `main`. The
+  deploy workflows of Develop and Staging run no Jest ([Default CI budget](#default-ci-budget)); the whole suite runs
+  in the deploy by hand (see
   [When the PRD workflow cannot run](#when-the-prd-workflow-cannot-run)); `prd.yml` is disabled (see [Production
   rollout](#production-rollout)).
 
@@ -710,7 +711,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   and loads on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
   (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
   [Wallet client rule](#wallet-client-rule)). A background load keeps what the screens show until its answer is in and
-  shows no failure. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
+  shows no failure: one that cannot reach wallet-api does not start the offline view of `walletOfflineView` either,
+  so a sheet open on the desk stays (a load the visitor starts, such as Reload data, does), and one that succeeds ends
+  it. While the browser is offline none of this runs, so the offline view sends nothing: the stream
+  closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
@@ -966,8 +970,7 @@ Review 1 comment:
 
 The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that
 `auto-release-pr.yaml` opens from this repository's own branches. By the rule of this repository they get no review
-comments, so they keep the light checks automatically (and `Release source branch` and, for the release pull request
-into `main`, the statuses of the release gate `release gate`), and nothing else. The release gate also runs
+comments, so they keep their checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else. The release gate also runs
 on a release record comment (see [Test and review protocol](#test-and-review-protocol)) on a pull request titled
 `Release: staging -> main`, for seconds and without a checkout, and its job checks through the API that the pull request
 is the release pull request before it sets anything.
@@ -992,6 +995,31 @@ time does not count.
 Choose automatic checks by the risk of the change, the value of early feedback and the runner time they cost.
 Prioritize fast checks that catch consequential failures and avoid duplicate work. Move all work beyond the budget to
 manually triggered workflows. Required checks remain required even when run manually.
+
+How each automatic event stays within the budget (how to count: [docs/ci-runner-budget.md](docs/ci-runner-budget.md)):
+
+- **A pull request into `develop`** gets the light checks of PR CI from the Hub after Review 1: `Lint and Markdown
+format` (eslint and the checks that take seconds) and `Build and test` (the type check of the app build,
+  `scripts/checks/type-check.sh`, and Jest in its scope, the whole suite where the scope asks for it). It builds
+  nothing and runs neither the release gate tests nor the PRD deploy test.
+- **A push to `develop` or `staging`** runs its deploy workflow (`dev.yml`, `stg.yml`) and `auto-release-pr.yaml`, and
+  the release pull request whose head it moved runs `Release source branch`. PR CI does not run on it. The deploy
+  workflow lints and builds in one job `Lint and build` (one install without scripts) and deploys only when it passed.
+  Jest does not run there: the change passed Jest in its scope on its pull request's head.
+- **A release pull request** runs no PR CI: it shows the checks of the push run of its head. `Release source branch`
+  fails it when the merge GitHub would make has another tree than the head.
+- **The full run** of PR CI, started by hand without `base` (run name `PR CI full`), runs every light check, the whole
+  Jest suite, both builds, the release gate tests and the PRD deploy test:
+  `gh workflow run pr.yml --ref <branch> -f head=$(git rev-parse origin/<branch>)`. The release gate requires a
+  successful full run on exactly the head of the release pull request into `main`, like a heavy suite (see
+  [Test and review protocol](#test-and-review-protocol)); before that release the work it holds is required there. A
+  change of the CI tooling (`.github/`, `scripts/`) gets a full run on its branch by hand before its merge.
+- **A push to `main`** tests and builds nothing again: its `Build and test` passes only with evidence
+  (`scripts/checks/release-evidence.sh`): a release merge whose tree equals its second parent on `staging`, whose
+  newest `release gate` status by GitHub Actions is `success` or which has a successful `PR CI full` run, or a
+  successful `PR CI full` run on the pushed commit itself. Without it the job fails with the command of the full run
+  (`gh workflow run pr.yml --ref main -f head=<sha>`); once that run passed, a re-run of the failed job passes. Nothing
+  starts the full run automatically.
 
 #### The gate
 
@@ -1075,14 +1103,14 @@ other.
 
 | Workflow                                                                                                          | Kind      | On a pull request                                                                                                                                                                                                                                                                                                     |
 | ----------------------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the Hub after Review 1, or by a person; `pull_request` only for the release pull requests                                                                                                                                                                                                               |
+| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the Hub after Review 1, or by a person; no `pull_request` trigger (a release pull request shows the checks of the push run of its head)                                                                                                                                                                 |
 | `light-cancel-pr-ci.yml` (`cancel light PR CI`)                                                                   | canceller | `push` of any other branch and a closed pull request; cancels the light run of that branch, its job is always skipped (no runner)                                                                                                                                                                                     |
 | `heavy-cancel-*.yml` (one per heavy suite)                                                                        | canceller | `push` of any branch but `develop`, `staging` and `main`, and a closed pull request; cancels the heavy run of that branch, its job is always skipped (no runner)                                                                                                                                                      |
 | `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                                                                                                                                                        |
 | `release-gate-main.yml` (`release gate`)                                                                          | control   | only the release pull request into `main`, a release record comment on a pull request titled `Release: staging -> main`, a heavy suite started by hand on `staging` that completed, a sweep every 15 minutes, and by hand; sets the commit statuses `release gate` and `release gate / <item>` (no checkout, seconds) |
 | `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                                                                                                   |
 | `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                                                                                                              |
-| `dev.yml`, `stg.yml`                                                                                              | deploy    | never; `push` of their branch                                                                                                                                                                                                                                                                                         |
+| `dev.yml`, `stg.yml`                                                                                              | deploy    | never; `push` of their branch (one job `Lint and build`, then the deploy); their checks are the checks of the release pull request of that head                                                                                                                                                                       |
 | `prd.yml`, `handbook-deploy.yaml`                                                                                 | deploy    | never; disabled on GitHub, start on no push (see [Production rollout](#production-rollout))                                                                                                                                                                                                                           |
 
 The former `ci-on-ready.yaml` (a notice on ready for review) is removed: it took a runner on a pull request and had
@@ -1094,19 +1122,16 @@ nothing left to say.
 **Light checks** (`.github/workflows/pr.yml`, PR CI; each normally under 5 minutes, without service container,
 database, browser or Docker):
 
-| Job                        | What it runs                                                                                                                                                                                                                                                                              |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, PRD deploy by hand, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the Jest test scope, the CI workflow table (2m15s in run 48532946977, 2m8s in run 48525661446) |
-| `Unit tests`               | Jest, related tests or the whole suite (whole suite: 4m31s in run 48532946977 with npm ci 1m34s and Jest 2m33s, 4m29s in run 48525661446; close to the 5-minute line)                                                                                                                     |
-| `Build app`                | `build:dev` (3m4s and 3m9s in the same runs)                                                                                                                                                                                                                                              |
-| `Build widget`             | `widget:dev` (2m18s and 2m12s in the same runs)                                                                                                                                                                                                                                           |
-| `Release gate tests`       | `scripts/checks/release-gate.test.mjs`: the scripts of the release gate into `main` against a stub of the GitHub API, with the mutation proof (23s for the file, 3s of it the mutation proof, in a 4-CPU work VM)                                                                         |
-| `Build and test`           | summary of the four parts above (the required check)                                                                                                                                                                                                                                      |
+| Job                        | What it runs                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the CI budget scripts, the Jest test scope, the CI workflow table; in the full run also the PRD deploy by hand (up to 33 s) and the release gate tests (`scripts/checks/release-gate.test.mjs`, up to 83 s) |
+| `Build and test`           | the required check: the type check and Jest in its scope; in the full run the whole Jest suite (up to 222 s), `build:dev` (up to 129 s) and `widget:dev` (up to 115 s), one install (up to 87 s); on a push to `main` with release evidence nothing                                                                                                                                |
 
-They run on a dispatch for the tip of its branch, on the `opened`, `synchronize` and `reopened` of a release pull
-request, and on every push to `develop`, `staging` and `main`. `labeled` and `ready_for_review` start nothing. A
-`pull_request` run of any other pull request into `staging` or `main` has all jobs skipped (no runner); such a pull
-request is not allowed, and the Hub starts nothing for it. GitHub's expressions compare strings case-insensitively, so
+They run on a dispatch for the tip of its branch and on every push to `main`; a push of `develop` or `staging` is
+checked by its deploy workflow, and a release pull request shows the checks of that push run (see
+[Default CI budget](#default-ci-budget)). `labeled` and `ready_for_review` start nothing. PR CI has no `pull_request`
+trigger; a pull request into `staging` or `main` that is no release pull request is not allowed, and the Hub starts
+nothing for it. GitHub's expressions compare strings case-insensitively, so
 a branch of this repository named `Develop` into `staging` (or `Staging` into `main`) passes the job condition. On every
 `pull_request` run the first step of every light job therefore compares head branch, base branch and head repository
 again in bash, case-sensitively (exactly `develop` into `staging` or `staging` into `main`, head in this repository),
@@ -1173,10 +1198,10 @@ them without a runner of this repository.
 
 The runs that are no pull-request runs go on:
 
-- on a push to `develop`, `staging` or `main`: PR CI for that commit (Build and test within 9 minutes, Lint and
-  Markdown format about 2 minutes), the deploy of `develop` or `staging` (`dev.yml`, `stg.yml`: verify and the two
-  builds side by side with 6-minute limits, then a deploy with a 3-minute limit) and, for `develop` and `staging`,
-  `auto-release-pr.yaml` (under 30 seconds); `prd.yml`, the deploy of `main`, and `handbook-deploy.yaml`, the
+- on a push to `develop` or `staging`: the deploy of that branch (`dev.yml`, `stg.yml`: one job `Lint and build`
+  with a 9-minute limit, then a deploy with a 3-minute limit) and `auto-release-pr.yaml` (under 30 seconds); on a push
+  to `main`: PR CI for that commit, which tests and builds nothing again and passes only with the evidence of a full run
+  ([Default CI budget](#default-ci-budget)); `prd.yml`, the deploy of `main`, and `handbook-deploy.yaml`, the
   handbook deploy of `develop`, are disabled on GitHub and start on no push (see [Production rollout](#production-rollout));
 - the sweep of the release gate every 15 minutes (`4,19,34,49 * * * *`; seconds, it judges only the open release pull
   request `staging` -> `main`);
@@ -1207,17 +1232,16 @@ Review 1 comment for that head (and `ci` on a draft) or a light run a person sta
   ordinary pull request: every such job must carry exactly the release pull request condition (the light gate, or the
   release condition alone for `Release source branch`), exactly the conditions of the release gate's jobs, exactly
   the condition of a canceller, or `if: false`;
-- a light workflow has another trigger than `pull_request` with `branches: [staging, main]` and `types: [opened,
-synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and `workflow_dispatch` with the inputs
-  `pr`, `head` and `base`, or a light job lacks exactly the light gate, has `continue-on-error`, or does not start with
+- a light workflow has another trigger than `push` of exactly `main` and `workflow_dispatch` with the inputs `pr`,
+  `head` and `base` (no `pull_request`: see [Default CI budget](#default-ci-budget)), or a light job lacks exactly the light gate, has `continue-on-error`, or does not start with
   exactly the step that fails a dispatch whose branch moved and a `pull_request` run that is no release pull request
   when compared case-sensitively (exactly the keys `name`, `if`, `env` and `run`: no
   `continue-on-error`, `shell`, `timeout-minutes` or `working-directory` that could let it pass; its whole `run` text is
   pinned exactly, so an early `exit 0` on `GITHUB_ACTIONS` or `RUNNER_OS`, a conditional `exit 1` or a case-insensitive
   comparison fails; its behaviour is proven by running it with bash for `Develop`, `Staging`, a fork and the exact
   release pull requests, and the same for the first step of `Release source branch`), or a light
-  job runs on anything but exactly `ubuntu-latest`, or a light part job has `needs`, or the summary job needs anything
-  but exactly `test`, `build-app`, `build-widget` and `release-gate`, or when the light
+  job runs on anything but exactly `ubuntu-latest`, or a light job of a workflow without a summary job (PR CI has none: its two jobs `lint` and `build`
+  are both required checks) has `needs`, or when the light
   workflow or a light job has `defaults` (a `shell: 'true {0}'` there would neutralise that step), or the workflow `env`
   is not exactly `NODE_VERSION: '24.x'`, or a light job has an `env` of its own (an inherited `BASH_ENV`, `ENV`,
   `SHELLOPTS`, `BASHOPTS`, `BASH_FUNC_*` or `PATH` would change what bash runs), or has a later step
@@ -1232,7 +1256,7 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   `success()` (`success() && …`, also `success() && (…)`). Everything else is refused, for example `always() == 1`,
   `failure() == '1'`, `success() == 0`, `!success()`, `success() || true`, `always() && github.ref == '…'` and
   `cancelled()`. A cleanup step that needs a status function would be allowed only as an exactly pinned exception, and
-  there is none. The summary job `Build and test` carries exactly `!cancelled() && (light gate)` as its job condition;
+  there is none. PR CI has no summary job: `Build and test` is a job of its own with exactly the light gate;
 - an automatically started job starts a workflow (`gh workflow run`, the dispatch API or `gh run rerun`);
 - a stable control workflow differs from its pinned content: every canceller, `Release source branch` and the release
   gate are pinned as whole files by the SHA-256 of their normalised text (LF line ends, no
@@ -1331,13 +1355,11 @@ state of `develop` that is being tested for Production. The check
 `Release source branch` runs only for the release pull request from this
 repository's `develop`.
 
-The release pull request `develop` -> `staging` runs PR CI on its own
-`pull_request` run (the only pull requests that do without a Review 1 comment,
-see [CI start rule](#ci-start-rule)): Jest runs `--findRelatedTests` on the
-changed files under `src/` and `functions/` unless a full-run trigger applies,
-and lint, Markdown format, `build:dev` and `widget:dev` run in full. While
-GitHub holds that run for approval, its head carries the checks of the push run
-of PR CI on `develop`. The full-stack E2E of `staging` is
+The release pull request `develop` -> `staging` runs no PR CI: it shows the
+checks of the push run of its head (DEV CI/CD for `develop`, STG CI/CD for
+`staging`), and `Release source branch` fails it when the tree of the merge
+differs from the tree of its head (see [Default CI budget](#default-ci-budget)).
+The full-stack E2E of `staging` is
 started by hand with `-f branch=staging` (see [Tests on demand](#tests-on-demand)).
 
 The Pages project `dfx-app-stg` and its custom domain must exist before the first
@@ -2384,8 +2406,8 @@ lifecycle: `.github/pr-guard.json`, whose lifecycle sets no automatic Ready (`au
 `workflow_approval` and `held_run_drain` are off (`enabled` false), because nothing approves or drains held fork runs
 any more since the guard is gone; `workflow_approval.workflows` keeps its list.
 
-This is a **public** repository. GitHub-hosted runners execute PR CI (Jest,
-`build:dev`, `widget:dev`) and, on demand only, the heavy suites (handbook
+This is a **public** repository. GitHub-hosted runners execute PR CI (Jest; `build:dev`
+and `widget:dev` in the full run) and, on demand only, the heavy suites (handbook
 smoke, full-stack E2E, visual regression and CodeQL).
 A38 does not replace those GitHub checks. The trusted `.github/pr-guard.json`
 sets `"public_ci_on_github": true`, so a pull request needs no author local-CI
@@ -2433,8 +2455,8 @@ This repository follows the A38 test and review protocol of the core repositorie
 Review 1, and heavy suites only by hand. This is this repository's row of it.
 
 - **Stage 1, feature pull request into `develop`.** After the Review 1 comment of the head the light checks of PR CI
-  run (`Lint and Markdown format`, and `Build and test` with `Unit tests`, `Build app`, `Build widget` and
-  `Release gate tests`). `Unit tests` runs every Jest test the change touches, selected fail-closed by the step "Determine test scope" of `pr.yml`: Jest
+  run (`Lint and Markdown format`, and `Build and test`: the type check and Jest; the builds and the release gate tests
+  run in the full run, see [Default CI budget](#default-ci-budget)). `Build and test` runs every Jest test the change touches, selected fail-closed by the step "Determine test scope" of `pr.yml`: Jest
   `--findRelatedTests` on the changed files under `src/` and `functions/`, together with every test of
   `scripts/checks/jest-fs-tests.txt` (the tests that read files through fs, for example source files below `src/`,
   which Jest's module graph does not see; a missing, empty or unsafe list fails the job, and a change of the list runs
@@ -2448,9 +2470,12 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   `functions/` uses fs and is no test on that list, or the list names a file that does not exist or uses no fs. A
   touched test that is heavy (full-stack
   E2E, visual) stays by hand.
-- **Stage 2, release pull request `develop` -> `staging`.** Only its PR CI run, as before.
-- **Stage 3, release pull request `staging` -> `main`.** Before every merge, on exactly its head: the light checks of
-  its PR CI run; every heavy suite, each started by hand by a person on `staging` while `staging` is at that head:
+- **Stage 2, release pull request `develop` -> `staging`.** Only the checks of the push run of its head (DEV CI/CD)
+  and `Release source branch` ([Default CI budget](#default-ci-budget)).
+- **Stage 3, release pull request `staging` -> `main`.** Before every merge, on exactly its head: the full PR CI run
+  (`PR CI full`: every light check, the whole Jest suite, both builds and the long CI tooling tests, which the automatic
+  runs leave out by the [Default CI budget](#default-ci-budget)) and every heavy suite, each started by hand by a person
+  on `staging` while `staging` is at that head:
 
   ```sh
   gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref staging -f branch=staging
@@ -2458,6 +2483,7 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   gh workflow run codeql.yml --repo DFXswiss/app --ref staging
   gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref staging -f pr_number=<release pull request> -f base_ref=main
   gh workflow run handbook-check.yaml --repo DFXswiss/app --ref staging
+  gh workflow run pr.yml --repo DFXswiss/app --ref staging -f head=$(git rev-parse origin/staging)
   ```
 
   the release review (one review run of the diff between `main` and the head, posted on the release pull request
@@ -2546,10 +2572,9 @@ pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at 
   required check of `main` is the status `release gate`, never a job (no job of any workflow is named like one of the
   gate's statuses): a pull request into `main` that is no release pull request never gets the status and stays
   unmergeable. `scripts/checks/release-gate.test.mjs` runs its scripts against a stub
-  of the GitHub API and proves each condition with a mutation. The light checks of stage 3 are the required checks
-  `Lint and Markdown format` and `Build and test` of `main` beside it; `Build and test` alone would not do, since it is
-  skipped, and so counts as passed, on a pull request into `main` that is no release pull request, while the missing
-  status keeps such a pull request out. Until an admin of the repository sets the settings below, the person who
+  of the GitHub API and proves each condition with a mutation. The light checks of stage 3 are the full PR CI run on the head (`PR CI full`), which the
+  gate requires as an item; PR CI runs on no pull request, so only the status `release gate` keeps a pull request into
+  `main` that is no release pull request out. Until an admin of the repository sets the settings below, the person who
   merges checks all of it on the head.
 
 - **Forged statuses.** Any account that can push a branch to this repository can add a workflow on that branch (with a
@@ -2643,35 +2668,28 @@ comments exist, until the Hub releases them itself. When the job runs for a pull
 Hub passes the input `base`), Jest runs `--findRelatedTests` on changed files under `src/`
 and `functions/`. A PR with no such files and no full-run trigger records
 `mode=none` and skips the suite without failing. The whole Jest suite runs for
-pushes, PRs into `main`, a `workflow_dispatch` without `base`, unsafe path
+the full run (a `workflow_dispatch` without `base`, `PR CI full`), unsafe path
 characters, test/build infrastructure, and deleting or renaming files under
-`src/` or `functions/`; no label changes the scope. Lint, Markdown formatting
-(`format:md:check`), `build:dev` and `widget:dev` always run in full when the
-job runs. A standard PR into `develop` must finish CI in under 10 minutes
+`src/` or `functions/`; no label changes the scope. A push of `main` runs no Jest
+and no build: it passes only with the evidence of a full run. Lint and Markdown formatting
+(`format:md:check`) always run in full when the job runs; `build:dev` and `widget:dev` run in the full run, and the
+light checks run the type check (`scripts/checks/type-check.sh`) instead. A standard PR into `develop` must finish CI in under 10 minutes
 wall-clock. In fact every run that a pull request or a pull-request comment
 starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
 9 or less, and jobs that run one after another share those 9 minutes (the
 release gate: `resolve` 2 and `evaluate` 7; `scripts/checks/ci-start-rule.test.mjs`
 sums `timeout-minutes` along every chain of `needs` of a workflow a pull
-request or a comment starts). Build
-and test is four jobs that run side by side, each on its own runner: Unit
-tests, Build app and Build widget (7 each) and Release gate tests (8). The required check
-`Build and test` is the summary job after them (1); it passes only when all
-four succeeded, so a failed, cancelled or skipped part fails it. Its condition is
-`!cancelled()` together with the light gate of the CI start rule: it runs after a
-failed part (and fails), but when the run itself is cancelled, for example by a
-newer commit, it ends cancelled instead of leaving a red check (`always()` did
-that, run 48552670124); `scripts/checks/ci-start-rule.test.mjs` requires exactly
-this condition. The heavy
-suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploy workflows are
-built the same way: lint and test, the app build and the widget build run side
-by side (6 each), then the deploy job publishes both builds (3 for DEV, STG and
-PRD; on STG and PRD it also runs the smoke test, which waits at most 75
-seconds). The jobs of a DEV, STG or PRD run therefore take at most 9 minutes
-together; from the measured times such a run takes 3.5 to 7.5. `prd.yml` is disabled on GitHub and starts on no
-push (see [Production rollout](#production-rollout)). The limits are guards, not targets: in the PR CI
-runs 48532946977 and 48525661446 (whole Jest suite) Unit tests, the slowest part, took 4m31s (`npm ci` 1m34s, Jest
-2m33s) and 4m29s, Build app 3m4s and 3m9s, and Build widget 2m18s and 2m12s. Waiting counts too: the limits bound the jobs at 9 minutes and leave
+request or a comment starts). PR CI
+is two jobs, `Lint and Markdown format` and `Build and test` (9 each; `Build and test` 15 in the full run by hand,
+whose whole Jest suite and two builds run in sequence), each with one install; both are required
+checks, so there is no summary job. The heavy
+suites run only on demand (see [Tests on demand](#tests-on-demand)). The deploy workflows of
+DEV and STG lint and build in one job `Lint and build` (9), then the deploy job publishes both builds (3; on STG it
+also runs the smoke test, which waits at most 75 seconds). `prd.yml` keeps lint and test, the app build and the widget
+build side by side (6 each), then its deploy (3). `prd.yml` is disabled on GitHub and starts on no
+push (see [Production rollout](#production-rollout)). The limits are guards, not targets: measured on GitHub-hosted runners (job pages of 25 PR CI and 10
+DEV CI/CD runs of 2026-12-18/19), `npm ci` took up to 87 s, the whole Jest suite up to 222 s, `build:dev` up to 129 s
+and `widget:dev` up to 115 s. Waiting counts too: the limits bound the jobs at 9 minutes and leave
 the tenth for the jobs to get their runners. A run never queues behind another run unless it
 must: light runs (per head branch, and per release pull request) and all deploys
 (DEV, STG, PRD and the handbook) cancel the older run of the same branch or pull
@@ -2970,7 +2988,8 @@ that holds the open wallet of the entry writes the time of that activity to the 
 `dfx.wallet.reload.active.v1` (at most every 30 seconds, `RELOAD_ACTIVE_STEP_MS`; only a time, no secret, shared by
 every tab); a sign-in writes it too, a restore does not. Every page with an open wallet session, with or without a
 kept entry and with `walletReload` on or off, sends wallet-api the activity signal (`POST wallet/session/activity`) once
-when a sign-in opens the wallet and then on activity, at most every 30 seconds; a restore sends none. It is the only
+when a sign-in opens the wallet and then on activity while the browser is online, at most every 30 seconds (the
+offline view sends nothing); a restore sends none. It is the only
 request besides the sign-in that wallet-api counts as use of the session. A
 hidden, closed, discarded, frozen or crashed tab writes and sends nothing, so an entry whose user was last active at T is
 idle at T + 15 minutes, whatever pages stayed open. A restore, the start of the app and the offline view treat an entry
@@ -3704,9 +3723,10 @@ real HTTP between them, driven by Playwright in Chromium.
 
 ### Tests on demand
 
-Pull request CI runs only the light checks (lint, Markdown format, unit tests,
-the app and widget builds), each job with a limit of 9 minutes or less (see
-[CI start rule](#ci-start-rule)). The heavy suites run only when started by
+Pull request CI runs only the light checks (lint, Markdown format, the type check
+and Jest in its scope; the app and widget builds only in the full run `PR CI full`,
+see [Default CI budget](#default-ci-budget)), each job with a limit of 9 minutes or less
+(`Build and test` 15 in the full run started by hand; see [CI start rule](#ci-start-rule)). The heavy suites run only when started by
 hand (`workflow_dispatch`). They never start on a pull request, a push, a label,
 ready for review, `workflow_run` or a schedule. They create no required check on
 a pull request, no commit status and no deployment. Start them on the branch you

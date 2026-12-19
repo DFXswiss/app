@@ -884,10 +884,14 @@ Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
   ihren Zustand (**Starting test coins**) und zählt sie erst, wenn sie als Coin des Kontos dasteht. Hält das Konto noch
   eine frühere Wegwerf-Adresse, wird zuerst die feste Adresse registriert; eine feste Adresse ersetzt wallet-api nie.
   Führt wallet-api für das Konto schon eine andere feste Adresse (409 `WaystoneStableAddressLocked`), hört Waystone mit
-  diesem Satz auf, statt endlos „Try again“ anzubieten. Scheitert ein Lesen oder die Registrierung vorübergehend, führt
-  **Try again** den ganzen Start erneut aus (Lesen, Registrierung derselben Adresse, Lesen), bis Waystone bereit ist;
-  danach liest die Wallet das Konto alle paar Sekunden, solange die Seite sichtbar ist. Eine erneute Registrierung
-  derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.
+  diesem Satz auf, statt endlos „Try again“ anzubieten. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
+  schon beim ersten Öffnen, bleibt der Hinweis mit **Try again** stehen, und die Wallet führt den ganzen Start (Lesen,
+  Registrierung derselben Adresse, Lesen) von selbst erneut aus, solange die Seite sichtbar ist und nicht vor der
+  Wartezeit, die wallet-api nennt: nach 15 s, 30 s, 1 min, 2 min und danach alle 5 min, damit die Registrierungen das
+  Schreibbudget von wallet-api für Zahlungen nicht aufbrauchen; **Try again** tut dasselbe sofort. Dabei wird nur gelesen und
+  registriert, nie etwas vorbereitet, signiert oder gesendet. Ist Waystone bereit, liest die Wallet das Konto alle paar
+  Sekunden. Die Prüfung einer direkt geöffneten Receive- oder Send-Seite versucht es weiterhin höchstens einige Male.
+  Eine erneute Registrierung derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.
 - **Guthaben und Verlauf:** Das Guthaben ist die Summe der Coins (bestätigt, darunter der noch nicht bestätigte Teil).
   Dazu kommen die Coins, die empfangenen Beträge (**Received**, auch nach dem Ausgeben) und die eigenen Zahlungen mit
   ihrem Status. Links gehen nur zum Explorer https://waystone.info/.
@@ -913,13 +917,21 @@ Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
   Seite auf. Es öffnet dasselbe Waystone-Fenster auf der Seite selbst; Schliessen führt auf die Seite zurück.
 - **Kein Faucet:** Test-Coins gibt es nur vom Betreiber des Netzes; sie haben keinen Wert.
 
-Bis das Paket mit `WaystoneSharedWallet` veröffentlicht und gepinnt ist, zeigt die Wallet auch auf DEV nichts davon.
+Die App pinnt `@dfx.swiss/wallet` 1.2.0-beta.7; `WaystoneSharedWallet` kam mit 1.2.0-beta.6 (DFXswiss/packages#387),
+und nimmt die Klasse und ihre Typen über den benannten Import.
 
-Offen bleiben ausdrücklich: das Pinnen der veröffentlichten Beta von DFXswiss/packages#387 mit dem benannten Import und
-den Typen des Pakets, und eine echte visuelle Abdeckung der Waystone-Zustände. Der visuelle Gate läuft auf localhost,
-wo Waystone wegen der strengen Prüfung auf den DEV-Host nie erscheint, auch nach dem Pinnen nicht; eine Ausnahme für
-die Baselines gibt es nicht. Bis eine richtige Abdeckung steht, sind die Zustände im Katalog als nicht erreichbar
-geführt und durch die Unit-Tests von `passkey-waystone.tsx` abgedeckt.
+**Visuelle Abdeckung:** Der visuelle Gate läuft auf localhost, wo Waystone wegen der strengen Prüfung auf den DEV-Host
+nie erscheint; eine Ausnahme für die Baselines gibt es nicht. `e2e/passkey-waystone.spec.ts` öffnet die Seite deshalb
+unter `https://dev-app.dfx.swiss` und beantwortet jede Anfrage an diesen Host im Test aus dem eigenen Dev-Server des
+Gates (`e2e/helpers/passkey-waystone.ts`, `serveDevHost`): Die App läuft mit ihrem Test-Build unter dem DEV-Hostnamen,
+die Prüfung bleibt unverändert, und keine Anfrage erreicht eine bereitgestellte Umgebung. Die Antworten von wallet-api
+baut der Test aus der Adresse, die das Gerät registriert; eine Zahlung prüft und signiert das Paket auf dem Gerät.
+Dafür importiert der Test-Helper `@dfx.swiss/waystone` (P2MR-Baum, Adresse und Transaktion, wie wallet-api sie baut):
+eine bewusste Ausnahme von der Regel, dass die App dieses Paket nie importiert und nicht in `package.json` führt. Sie
+gilt nur für Testcode, der an Stelle von wallet-api antwortet, nicht für die App; das Paket kommt als Abhängigkeit von
+`@dfx.swiss/wallet` aus der Lock-Datei und bleibt ausserhalb von `package.json`. Der Katalog
+`e2e/visual/passkey-catalog.json` führt jeden der 33 Zustände mit seiner Baseline (sieben des Abschnitts, die Fenster
+und die Netzwahl je auf Desktop und Telefon), das Handbuch die Gruppe «Passkey-Wallet: Waystone (nur DEV)».
 
 CONTRIBUTING.md beschreibt an drei Stellen noch die alte Seite: die Ausnahme der Zahlungsbestätigung für die
 Live-Wallet mit Wegwerf-Schlüsseln, den Absatz zu Waystone in der Wallet-Client-Regel (Seite, Demo, fünf Aufrufe mit

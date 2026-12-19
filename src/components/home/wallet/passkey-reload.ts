@@ -303,13 +303,14 @@ function noteOpened(): void {
 // Activity of the user on this page (ACTIVITY_EVENTS), only while the page is visible: the signal of the open session,
 // and, for the entry this page kept or restored while it has its marker and is not idle yet, the time of this activity
 // (at most once per RELOAD_ACTIVE_STEP_MS, by the time written last, which every tab shares). A hidden page writes and
-// sends nothing. An entry that is idle already is not revived: wallet-api ended its secret, and the next restore
-// removes it.
+// sends nothing. While the browser is offline the signal is not sent (the offline view sends nothing, CONTRIBUTING.md
+// `walletOfflineView`); the time of the activity is still written, and the next activity online signals. An entry that
+// is idle already is not revived: wallet-api ended its secret, and the next restore removes it.
 function noteActivity(): void {
   if (document.hidden) return;
   const now = Date.now();
   const open = getOpenPasskey();
-  if (open) {
+  if (open && navigator.onLine !== false) {
     // A time ahead of now (a clock that was set back) signals at once.
     const since = signalled?.token === open.token ? now - signalled.at : RELOAD_ACTIVE_STEP_MS;
     if (since < 0 || since >= RELOAD_ACTIVE_STEP_MS) sendSignal(open.token, now);

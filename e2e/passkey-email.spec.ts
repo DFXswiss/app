@@ -227,12 +227,55 @@ async function sendToPrompt(page: Page): Promise<void> {
   await expect(page.getByRole('dialog', { name: 'Confirm the payment' })).toBeVisible();
 }
 
+// Whether the reload entry of the open session is stored as a reload opens it (passkey-reload.ts, Invariant C): the
+// entry in the wallet's IndexedDB store ('dfx-wallet', object store 'kv', key ['passkey-open-session', 'current']) with
+// the end that the reload marker in localStorage names. The sign-in sets the marker at once, but writes the entry in a
+// queued task after the settings show (keepOpenPasskey: it loads the device store, removes the display copy, then
+// writes); a reload before that write finds no entry and shows the start screen instead of the password step. Only
+// read here: opening the store creates nothing, so a missing store counts as no entry.
+function reloadEntryStored(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const marker = window.localStorage.getItem('dfx.wallet.reload.v1');
+        if (marker === null) return resolve(false);
+        const open = indexedDB.open('dfx-wallet');
+        open.onupgradeneeded = () => open.transaction?.abort();
+        open.onerror = () => resolve(false);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains('kv')) {
+            db.close();
+            return resolve(false);
+          }
+          const read = db.transaction('kv', 'readonly').objectStore('kv').get(['passkey-open-session', 'current']);
+          read.onsuccess = () => {
+            const entry = read.result as { expiresAt?: unknown } | undefined;
+            db.close();
+            resolve(entry !== undefined && String(entry.expiresAt) === marker);
+          };
+          read.onerror = () => {
+            db.close();
+            resolve(false);
+          };
+        };
+      }),
+  );
+}
+
+// A reload of the tab that holds the open e-mail account, once its reload entry is stored (reloadEntryStored): the
+// reload a person makes after the wallet was kept, not one that overtakes the keep.
+async function reloadKeptTab(page: Page): Promise<void> {
+  await expect.poll(() => reloadEntryStored(page)).toBe(true);
+  await page.reload();
+}
+
 // A reload of the open tab of an e-mail account without the device unlock, opened again with the password: the tab knows
 // no address. Only a reload of the same tab keeps the wallet (walletPasskeyOnOpen): a navigation to /wallet is a new
 // opening, which drops the kept entry. The reload keeps the page's address with `feature=Passkey`, which the wallet's own
 // links carry on (openSend expects `/wallet/send?feature=Passkey`).
 async function reloadAndUnlock(page: Page): Promise<void> {
-  await page.reload();
+  await reloadKeptTab(page);
   await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30000 });
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Unlock' }).click();
@@ -394,7 +437,7 @@ test.describe('Wallet with e-mail and password', () => {
   test('asks for the password of a reopened e-mail account after a reload', async ({ page }) => {
     await openEmail(page);
     await createAccount(page, false);
-    await page.reload();
+    await reloadKeptTab(page);
     await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30000 });
     await expect(page.getByText('Enter the password of your e-mail wallet.')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-email-reload-unlock.png', { fullPage: true });

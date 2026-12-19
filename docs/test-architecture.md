@@ -1684,6 +1684,25 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   answers 500 `InternalServerError`. A green run proves how the app behaves when wallet-api's database refuses the
   write (the general sentence, the code in the next diagnostic), not which real failure would cause a 500 in
   production.
+- **Waystone registration in the harness: wallet-api in DEV in the shared mode, without a node.**
+  `e2e-stack/specs/passkey-waystone-registration.spec.ts` opens a new passkey wallet on `https://dev-app.dfx.swiss` (the
+  DEV build, the only host where the app opens Waystone) against `wallet-api-dev-waystone`, the wallet-api image with
+  `ENVIRONMENT=dev` and `WAYSTONE_REGTEST_MODE=shared` on `wallet-db-dev`, reached through the upstream `waystone` of
+  `wallet-link-dev`. It proves the first opening's registration of the stable Waystone address after a refusal: the
+  refusal with Try again on the screen, the section repeating the registration by itself until wallet-api stores it,
+  then the official network name and the grant's state, exactly one stable address and one welcome grant row in
+  wallet-api's database, the same address in Receive, and the same address and single grant after a reload.
+  What is replaced: there is no Waystone node, submission queue or grant reserve, and no sync service runs in the shared
+  mode. The case writes the one row of `waystone_node_state` as `ok`, checked now, as the visitor's starting condition
+  (a network that is up), again every 15 s while the case runs because wallet-api admits a registration only while that
+  row is younger than 60 s, and puts the earlier row back afterwards; in production the sync service writes it from the
+  node every few seconds. The refusal is wallet-api's database refusing the insert, a `CHECK (false) NOT VALID` constraint on
+  `waystone_live_address` that the case adds and drops, so wallet-api answers 500. The address and the grant row are
+  wallet-api's own writes. A green run does not prove any node, sync, mining, submission or payout of the grant (it
+  stays `pending`; the opt-in acceptance `waystone-dev.acceptance.ts` pays and confirms it on the deployed DEV),
+  payments, which real failure would refuse a registration in production, or the silent reopen after a confirmation
+  setting that changed, which needs wallet-api's `transactionPasskeyConfirmation` to change during a session; the unit
+  tests of `passkey-waystone.tsx` cover that path.
 - **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
   and `https://dev-app.dfx.swiss` (relying party: the page host) and with the STG and DEV builds on
@@ -3049,7 +3068,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`,
   `passkey-custom-fee.spec.ts`, `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`,
   `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`,
-  `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
+  `passkey-spark-identity-proof.spec.ts` (also the STG build), `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
   `passkey-load-reload-pages.spec.ts`, `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`,
   `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts` and `offline-start.spec.ts`, and the password
   wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`. Of these only

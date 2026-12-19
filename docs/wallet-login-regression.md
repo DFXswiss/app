@@ -12,12 +12,12 @@ declaration of `docs/test-architecture.md`.
 
 ## Layers
 
-| Layer                     | Where                                                               | Runs                                                         | State on develop                                |
-| ------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------- |
-| Discovery controls (Jest) | `src/util/wallet-login/__tests__/injected-wallets-identity.test.ts` | PR CI, `Unit tests` (light checks)                           | pass                                            |
-| Browser controls          | `e2e/wallet-login/*.spec.ts` without `@strict`, project `controls`  | by hand: `scripts/wallet-login-regression/run.sh controls`   | pass, the fixed findings of #2225 included      |
-| Browser strict cases      | `e2e/wallet-login/*.spec.ts` with `@strict`, project `strict`       | by hand: `scripts/wallet-login-regression/run.sh strict`     | none: every finding of #2225 below is fixed     |
-| Real extensions (opt-in)  | `e2e/wallet-login/real-extensions.spec.ts`, project `extensions`    | by hand: `scripts/wallet-login-regression/run.sh extensions` | pass, the cases `#2225-F1a` and `#2225-F1b` too |
+| Layer                     | Where                                                               | Runs                                                                    | State on develop                                |
+| ------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------- |
+| Discovery controls (Jest) | `src/util/wallet-login/__tests__/injected-wallets-identity.test.ts` | PR CI, `Build and test` (light checks; in its scope or the whole suite) | pass                                            |
+| Browser controls          | `e2e/wallet-login/*.spec.ts` without `@strict`, project `controls`  | by hand: `scripts/wallet-login-regression/run.sh controls`              | pass, the fixed findings of #2225 included      |
+| Browser strict cases      | `e2e/wallet-login/*.spec.ts` with `@strict`, project `strict`       | by hand: `scripts/wallet-login-regression/run.sh strict`                | none: every finding of #2225 below is fixed     |
+| Real extensions (opt-in)  | `e2e/wallet-login/real-extensions.spec.ts`, project `extensions`    | by hand: `scripts/wallet-login-regression/run.sh extensions`            | pass, the cases `#2225-F1a` and `#2225-F1b` too |
 
 The browser layers are no part of PR CI, of `visual.yml` or of the full-stack run: like the other heavy suites they
 start only by hand (CONTRIBUTING.md, "CI start rule"). They are not in the Playwright project `local` either

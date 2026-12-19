@@ -468,7 +468,8 @@ export function createWalletClient() {
   // wallet (connect-passkey.tsx), for a seed mismatch as for every other reason.
   async function syncPasswordRing(session: OpenPasskey, wallet: PasswordWallet, keys: KeyRing): Promise<void> {
     try {
-      await auth.syncAddresses(session.token, keys);
+      // The account id signs the proof of the Spark identity a Spark address is stored with (only while Spark is on).
+      await auth.syncAddresses(session.token, keys, undefined, session.accountId);
     } catch (error) {
       keys.wipe();
       wallet.lock();
@@ -847,8 +848,10 @@ export function createWalletClient() {
       if (key) shareKeyWithWallets(session, key);
       return importedWallets(session.token, accountIdOf(session), key);
     },
-    // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived.
-    syncAddresses: (session: OpenPasskey, keys: KeyRing) => auth.syncAddresses(session.token, keys),
+    // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived. The session's
+    // account id goes along: a Spark address is stored only with the proof of its identity, which names the account.
+    syncAddresses: (session: OpenPasskey, keys: KeyRing) =>
+      auth.syncAddresses(session.token, keys, undefined, session.accountId),
     // confirmLast only after the sheet showed that this is the last passkey; while its switch lastPasskeyConfirmation
     // is on, wallet-api refuses the last passkey otherwise.
     revoke: (session: OpenPasskey, options: { confirmLast: boolean }) =>

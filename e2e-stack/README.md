@@ -225,9 +225,9 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-load-reload-pages.spec.ts`,
 `specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`,
 `specs/passkey-offline-kept.spec.ts`, `specs/passkey-offline-password.spec.ts`, the link case of
-`specs/passkey-fiat-balances.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts` and
-`specs/passkey-transaction-confirmation.spec.ts`, which also runs the STG build and reads its wallet-api through
-`E2E_WALLET_API_STG_URL`, and the password wallet cases of `specs/passkey-last-passkey.spec.ts` and
+`specs/passkey-fiat-balances.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`,
+`specs/passkey-spark-identity-proof.spec.ts` and `specs/passkey-transaction-confirmation.spec.ts`, which both also run
+the STG build and read its wallet-api through `E2E_WALLET_API_STG_URL`, and the password wallet cases of `specs/passkey-last-passkey.spec.ts` and
 `specs/passkey-exit.spec.ts`; the password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
 
 | Service                              | What it is                                                                                                                                              |
@@ -249,13 +249,17 @@ other and from `WALLET_SESSION_SECRET`, as wallet-api requires). The e-mail logi
 and no code is confirmed.
 
 **Spark in DEV.** wallet-api switches Spark and the Lightning address on in DEV (DFXswiss/wallet-api
-`src/config/environments/dev.ts`), so `wallet-sync-dev` starts the Spark part of its sync service. Outside prd that is
-wallet-api's in-process Spark simulator (wallet-api `docs/sync-service.md`, "Spark simulator"): `compose.yml` sets
-`SPARK_BACKEND=simulator` and a ledger directory below the container's `/tmp` (`SPARK_STORAGE`), and no Breez key,
-which wallet-api refuses outside prd. The Lightning address domain `ln.dev-app.e2e.invalid` resolves only in that
-container, through its host entry, to the private address in `SPARK_LNURL_SERVER_ADDRESS`; the simulator keeps the
-addresses in its ledger and asks no LNURL server, so nothing of Spark leaves the container. A wallet-api from before
-the simulator (DFXswiss/wallet-api#215) asks for `SPARK_BREEZ_API_KEY` instead and does not start in DEV.
+`src/config/environments/dev.ts`), so `wallet-sync-dev` starts the Spark part of its sync service. Every deployed DFX
+server, DEV and STG as well as PRD, runs Spark on mainnet with the Breez SDK; the simulator is not a backend of any
+deployed environment. Only this isolated harness, which has no route out and no key, runs wallet-api's in-process
+Spark simulator, which exists for isolated automated tests only: `scripts/up.sh` and the CI build
+(`.github/workflows/full-stack-e2e.yml`) build the wallet-api image with `--target e2e`, and `wallet-sync-dev` starts
+it with the test-only command `sync-hermetic` instead of the deployed `sync`. `compose.yml` gives it a ledger directory
+below the container's `/tmp` (`SPARK_STORAGE`) and no Breez key; no service of the harness sets `SPARK_BACKEND` or
+`SPARK_BREEZ_API_KEY`. The Lightning address domain `ln.dev-app.e2e.invalid` resolves only in that container, through
+its host entry, to the private address in `SPARK_LNURL_SERVER_ADDRESS`; the simulator keeps the addresses in its
+ledger and asks no LNURL server, so nothing of Spark leaves the container. A wallet-api without the `e2e` target and
+`sync-hermetic` (DFXswiss/wallet-api#227) does not build or start in this harness.
 `scripts/checks/e2e-stack-front-api-feature-env.test.mjs` checks this configuration.
 
 **The merged business history and the DFX link** (`specs/passkey-business-history.spec.ts`,
@@ -287,7 +291,20 @@ service belongs to it:
 
 `wallet-link` and `wallet-link-dev` take, besides the outage switch, `PUT /wallet-api {"upstream": "alternate"}` on their
 control port, which passes the requests to `WALLET_LINK_ALTERNATE` until `{"upstream": "primary"}`
-(`whileWalletApiDevUnlinked` of `specs/fixtures/wallet-api.ts`).
+(`whileWalletApiDevUnlinked` of `specs/fixtures/wallet-api.ts`). `wallet-link-dev` also takes `{"upstream": "waystone"}`,
+which passes them to `WALLET_LINK_WAYSTONE` (`whileWalletApiDevWaystone`):
+
+| Service                   | What it is                                                                                                                                                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wallet-api-dev-waystone` | a third wallet-api process in DEV on `wallet-db-dev`, with `WAYSTONE_REGTEST_MODE=shared`: the live Waystone routes answer in the shared mode, so a wallet registers its stable Waystone address and gets its welcome grant row; no node, queue or reserve key |
+
+`specs/passkey-waystone-registration.spec.ts` runs on it. The harness has no Waystone node and no sync service in the shared
+mode: nothing is mined, submitted or paid, and the grant stays `pending`. Before the visitor acts, the case writes the
+starting condition of a network that is up, the one row of `waystone_node_state` (`withWaystoneNetworkUp`), and puts the
+earlier row back afterwards; wallet-api admits a registration only while that row is younger than 60 s, so the fixture
+writes it again every 15 s while the case runs, as the sync service does in production. It makes wallet-api's database refuse the registration for a
+while with a constraint (`whileWaystoneAddressRefused`), as the diagnostic case does. Everything else, the stable address
+and the grant row included, is written by wallet-api.
 
 The tests container trusts that authority (`images/playwright/entrypoint.sh`), and the hosted spec maps only
 the four names onto `tls-edge` (`--host-resolver-rules`, `specs/fixtures/hosted-wallet.ts`): WebAuthn runs
@@ -335,11 +352,14 @@ refuses it with 409 `AccountSyncPending`; a test that is not about that state wa
 `waitForAccountSynced` before it sends.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
-starting state; it does not write wallet-api's tables. Two exceptions: the case with a failing price source deletes
+starting state; it does not write wallet-api's tables. Three exceptions: the case with a failing price source deletes
 points of the EUR price series so that the sync service asks for the series again, and then puts them back; the
 case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds a constraint to `passkey_diagnostic`
 for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
-the harness" in `docs/test-architecture.md`).
+the harness" in `docs/test-architecture.md`); and the Waystone registration case
+(`passkey-waystone-registration.spec.ts`) writes the row of a Waystone network that is up as its starting condition,
+puts the earlier row back, and adds a constraint to `waystone_live_address` for a while (see "Waystone registration in
+the harness" there).
 
 ### The Waystone acceptance on DEV (opt-in only)
 
@@ -405,9 +425,10 @@ the test or logged, and both browser contexts are closed at the end.
 The target is the constant DEV origin; no variable can point it at STG or PRD. The run checks the host after the first
 load and on every page it checks, and the shared mode right after each registration, before any payment.
 
-Until the package of DFXswiss/packages#387 is published and pinned, and the app with it is deployed to DEV, it is
-unexecuted: before that the wallet shows no Waystone network on DEV at all. Only a green run counts as the acceptance;
-a skipped or absent run proves nothing.
+The app pins the released `@dfx.swiss/wallet` 1.2.0-beta.7, which keeps `WaystoneSharedWallet` (first released in
+1.2.0-beta.6, DFXswiss/packages#387). Until
+the app with it is deployed to DEV, the acceptance is unexecuted. Only a green run counts as the acceptance; a skipped
+or absent run proves nothing.
 
 ## Frontend widget service
 

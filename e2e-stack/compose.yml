@@ -510,7 +510,8 @@ services:
   # specs/passkey-password-manager.spec.ts, specs/passkey-imports-password.spec.ts,
   # specs/passkey-custom-fee.spec.ts, specs/passkey-custom-fee-entry.spec.ts,
   # specs/passkey-fiat-values.spec.ts, specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts,
-  # specs/passkey-tx-links.spec.ts, specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
+  # specs/passkey-tx-links.spec.ts, specs/passkey-spark-identity-proof.spec.ts (also the STG build),
+  # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
   # specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts,
   # specs/passkey-business-history.spec.ts,
   # specs/passkey-business-history-cases.spec.ts, specs/passkey-offline-kept.spec.ts,
@@ -672,6 +673,42 @@ services:
       start_period: 20s
     restart: "no"
 
+  # A third process of wallet-api in DEV, the same image on the same database and secrets, with WAYSTONE_REGTEST_MODE=shared:
+  # the live Waystone routes answer in the shared mode, so the passkey wallet registers its stable Waystone address and,
+  # for a new account, its welcome grant (wallet-api src/waystone/live). No Waystone node, submission queue or grant
+  # reserve key exists in the harness, and no sync service runs in the shared mode: nothing is mined, paid or submitted.
+  # Only specs/passkey-waystone-registration.spec.ts points wallet-link-dev here (images/wallet-link, control `upstream`
+  # `waystone`), and back in a `finally`. The explorer URL is the one wallet-api accepts in the shared mode; it is only a
+  # link the app draws, nothing reaches it. It starts after wallet-api-dev, so its entrypoint finds every migration applied.
+  wallet-api-dev-waystone:
+    image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
+    networks:
+      - sandbox
+    environment:
+      ENVIRONMENT: dev
+      PORT: "3000"
+      DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db-dev:5432/wallet
+      MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-dev:5432/wallet
+      WALLET_SESSION_SECRET: e2e-wallet-dev-session-secret-not-for-production-use
+      WALLET_EMAIL_LOOKUP_SECRET: e2e-wallet-dev-email-lookup-secret-not-for-production-use
+      WALLET_EMAIL_VERIFIER_SECRET: e2e-wallet-dev-email-verifier-secret-not-for-production-use
+      PASSKEY_RP_ID: dev-app.dfx.swiss
+      PASSKEY_ORIGIN: https://dev-app.dfx.swiss
+      PASSKEY_LOCAL_ORIGIN: http://localhost:3003
+      WALLET_DFX_CREDENTIAL_PUBLIC_KEY: ${E2E_WALLET_DFX_CREDENTIAL_PUBLIC_KEY:-}
+      WAYSTONE_REGTEST_MODE: shared
+      WAYSTONE_REGTEST_EXPLORER_URL: https://waystone.info/
+    depends_on:
+      wallet-api-dev:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/v1/wallet/config', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: "no"
+
   # The link between front-api-dev and wallet-api-dev, as wallet-link is for the loc pair: every request passes
   # unchanged, and its control port switches the link off for the outage case of passkey-portfolio.spec.ts, which
   # runs on the DEV build because only wallet-api in DEV has the portfolio switches on.
@@ -685,6 +722,9 @@ services:
       # The second wallet-api process in DEV without the link key (wallet-api-dev-unlinked); the control port points the
       # link there for one case (images/wallet-link).
       WALLET_LINK_ALTERNATE: http://wallet-api-dev-unlinked:3000
+      # The wallet-api process in DEV in the shared Waystone mode (wallet-api-dev-waystone); the control port points the
+      # link there for the Waystone registration case (images/wallet-link).
+      WALLET_LINK_WAYSTONE: http://wallet-api-dev-waystone:3000
     depends_on:
       wallet-api-dev:
         condition: service_healthy
@@ -698,7 +738,7 @@ services:
   # The sync service of wallet-api-dev: same chain (electrs) and price mock as wallet-sync, its own database.
   wallet-sync-dev:
     image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
-    command: ["sync"]
+    command: ["sync-hermetic"]
     networks:
       - sandbox
     environment:
@@ -720,10 +760,11 @@ services:
       SYNC_DFX_API_URL: http://front-api-dev:3000
       SYNC_DFX_CREDENTIAL_KEY: ${E2E_SYNC_DFX_CREDENTIAL_KEY:-}
       # Spark and the Lightning address are on in DEV (wallet-api src/config/environments/dev.ts), so the sync service
-      # needs its Spark backend. Outside prd that is wallet-api's in-process Spark simulator, as on deployed DEV
-      # (wallet-api docs/sync-service.md, "Spark simulator"): no Breez key (SPARK_BREEZ_API_KEY is refused there), no SDK,
-      # nothing of it reaches a network. Its play-money ledger is a file below the container's /tmp, fresh every run.
-      SPARK_BACKEND: simulator
+      # needs its Spark backend. Every deployed DFX server (DEV, STG and PRD) runs Spark on mainnet with the Breez SDK;
+      # this isolated harness runs wallet-api's in-process Spark simulator instead, which exists for isolated automated
+      # tests only: the start command `sync-hermetic` of the image's `e2e` build target (scripts/up.sh builds it with
+      # `--target e2e`), never the deployed `sync`. No Breez key, no SDK, nothing of it reaches a network. Its play-money
+      # ledger is a file below the container's /tmp, fresh every run.
       SPARK_STORAGE: /tmp/spark-simulator
       # The address domain of the Lightning addresses and the LNURL server's private address it must resolve to in this
       # container (the host entry below). The simulator keeps the addresses in its ledger and calls no LNURL server, so

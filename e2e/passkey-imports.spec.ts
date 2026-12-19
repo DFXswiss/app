@@ -341,6 +341,10 @@ async function openSavings(page: Page): Promise<void> {
   await addSavings(page);
   await page.getByRole('button', { name: 'Savings' }).click();
   await expect(page.getByText(RECEIVE[1], { exact: true })).toBeVisible();
+  // The receive address shows as soon as the wallet is open; its balances, note and history come together after every
+  // account answer. Until then they are '…' and an empty history, and their arrival moves everything below them.
+  await expect(page.getByRole('list', { name: 'Balance' })).not.toContainText('…');
+  await expect(page.getByRole('list', { name: 'History' })).toBeVisible();
 }
 
 async function reviewPayment(page: Page): Promise<void> {
@@ -563,6 +567,9 @@ test.describe('imported wallets (M-03 part B)', () => {
     await expect(
       page.getByText('To add this wallet again later, you need its recovery words. Remove it now?'),
     ).toBeVisible();
+    // The question and both of its answers are in view, not below the end of the sheet.
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Remove wallet' }).last()).toBeInViewport({ ratio: 1 });
     await shot(page, 'passkey-imports-remove.png');
   });
 
