@@ -6,6 +6,7 @@ import { historyForm, historyRowUrl } from './history-form';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import {
   backToDesk,
+  bitcoinReceiveAddress,
   countPasskeySignIns,
   installPrfAuthenticator,
   openReceiveAddress,
@@ -537,6 +538,8 @@ export async function expectBuyOpen(page: Page, ownPages: boolean, timeoutMs = 6
 export async function openBuy(page: Page): Promise<boolean> {
   const ownPages = followTradePages();
   await page.getByRole('button', { name: 'Receive', exact: true }).click();
+  // Bank purchase buys to the Bitcoin address: with Spark on as well, the visitor chooses Bitcoin first.
+  await bitcoinReceiveAddress(walletPage(page, 'Receive'));
   await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
   await expectBuyOpen(page, ownPages);
   return ownPages;

@@ -107,6 +107,7 @@ import {
   backToDesk,
   countPasskeySignIns,
   expectDesk,
+  bitcoinReceiveAddress,
   installPrfAuthenticator,
   openReceiveAddress,
   openWallet,
@@ -306,11 +307,9 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
         }
         await expectOpenOn(next, '/wallet/receive', PAGES[1].shows);
         expect(signIns()).toBe(0);
-        await expect(walletPage(next, 'Receive').getByTestId('passkey-receive-address')).toHaveAttribute(
-          'aria-label',
-          address,
-          { timeout: 30_000 },
-        );
+        await expect(await bitcoinReceiveAddress(walletPage(next, 'Receive'))).toHaveAttribute('aria-label', address, {
+          timeout: 30_000,
+        });
       });
     }
   }

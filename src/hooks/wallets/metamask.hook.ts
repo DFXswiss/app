@@ -3,11 +3,14 @@ import BigNumber from 'bignumber.js';
 import { Buffer } from 'buffer';
 import { useMemo } from 'react';
 import { isMobile } from 'react-device-detect';
+import { FeatureFlags } from '../../config/feature-flags';
 import { AssetBalance } from '../../contexts/balance.context';
+import { PENDING_WALLET_REQUEST_HINT } from '../../util/pending-wallet-request';
 import { TranslatedError } from '../../util/translated-error';
 import { USER_REJECTED_CODE, UserRejectedError } from '../../util/user-rejection';
 import { timeout } from '../../util/utils';
 import { useWeb3 } from '../web3.hook';
+import { injectedProvider, pinnedInjectedWallet } from './injected-provider';
 import {
   callToken,
   checkAddress,
@@ -99,6 +102,9 @@ export interface MetaMaskInterface {
   signEip7702Authorization: (authData: Eip7702AuthorizationData) => Promise<SignedEip7702Authorization>;
 }
 
+// JSON-RPC 'resource unavailable', which MetaMask sends while a request of the same page is still open
+const PENDING_REQUEST_CODE = -32002;
+
 interface MetaMaskError {
   code: number;
   message: string;
@@ -107,11 +113,14 @@ interface MetaMaskError {
 export function useMetaMask(): MetaMaskInterface {
   const { toBlockchain, toChainHex, toChainObject } = useWeb3();
 
-  function ethereum() {
-    return (window as any).ethereum;
+  // the wallet the user chose for the login (switch walletLoginResilience), else window.ethereum
+  function ethereum(): any {
+    return injectedProvider();
   }
 
   function isInstalled(): boolean {
+    if (pinnedInjectedWallet()) return true;
+
     const eth = ethereum();
     return Boolean(eth && (eth.isMetaMask || eth.isRabby || eth.isCoinbaseWallet || eth.isTrust));
   }
@@ -167,6 +176,13 @@ export function useMetaMask(): MetaMaskInterface {
   }
 
   async function checkConnection(): Promise<void> {
+    // With walletLoginResilience a wallet that does not answer in time no longer reloads the page, which could repeat
+    // on every load; the connection request after it is asked all the same.
+    if (FeatureFlags.walletLoginResilience) {
+      await timeout(getAccount(), 1000).catch(() => undefined);
+      return;
+    }
+
     return timeout(getAccount(), 1000).catch((e) => e.message.includes('Timeout') && window.location.reload());
   }
 
@@ -477,8 +493,9 @@ export function useMetaMask(): MetaMaskInterface {
       case USER_REJECTED_CODE:
         throw new UserRejectedError();
 
-      case -32002:
-        throw new TranslatedError('There is already a request pending. Please confirm it in your MetaMask and retry.');
+      // a request of the same page is still open in the wallet
+      case PENDING_REQUEST_CODE:
+        throw new TranslatedError(PENDING_WALLET_REQUEST_HINT);
     }
 
     // a wallet may reject without any value

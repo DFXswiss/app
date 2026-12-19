@@ -138,11 +138,15 @@ export async function openWallet(page: Page, path = '/wallet'): Promise<void> {
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 }
 
-/** The unlocked wallet desk: Settings, Receive and Send. */
+/**
+ * The unlocked wallet desk: Settings, and Receive and Send in the desk's own Actions (a section of the desk, such as
+ * Waystone's on DEV, may have buttons of the same names).
+ */
 export async function expectDesk(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+  const actions = page.getByRole('navigation', { name: 'Actions' });
+  await expect(actions.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
+  await expect(actions.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
 }
 
 /**
@@ -308,13 +312,29 @@ export async function recoveryWords(page: Page): Promise<string> {
   return mnemonic;
 }
 
-/** Opens Receive from the desk and returns the receive address it shows. */
+/**
+ * The address paragraph of the Receive page `receive`, showing the Bitcoin address. With more than one family on in
+ * wallet-api (Bitcoin and Spark on the DEV pair), Receive asks which one first (`PasskeyReceivePanel`, no family
+ * preselected): the Bitcoin chooser is pressed as a visitor does. With a single family the address shows at once. The
+ * address is shown in groups; the paragraph carries the whole address as its accessible name.
+ */
+export async function bitcoinReceiveAddress(receive: Locator): Promise<Locator> {
+  const address = receive.getByTestId('passkey-receive-address');
+  const bitcoinChoice = receive.locator('button[aria-pressed]', { hasText: /^Bitcoin/ });
+  await expect(address.or(bitcoinChoice).first()).toBeVisible({ timeout: 30_000 });
+  if ((await bitcoinChoice.count()) > 0 && (await bitcoinChoice.getAttribute('aria-pressed')) !== 'true') {
+    await bitcoinChoice.click();
+    await expect(bitcoinChoice).toHaveAttribute('aria-pressed', 'true');
+  }
+  return address;
+}
+
+/** Opens Receive from the desk and returns the Bitcoin receive address it shows (bitcoinReceiveAddress). */
 export async function openReceiveAddress(page: Page): Promise<string> {
   await page.getByRole('button', { name: 'Receive', exact: true }).click();
   const receive = walletPage(page, 'Receive');
   await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
-  // The address is shown in groups; the paragraph carries the whole address as its accessible name.
-  const address = receive.getByTestId('passkey-receive-address');
+  const address = await bitcoinReceiveAddress(receive);
   await expect(address).toHaveAttribute('aria-label', /^bcrt1q[02-9ac-hj-np-z]{38,58}$/, { timeout: 30_000 });
   return (await address.getAttribute('aria-label')) ?? '';
 }

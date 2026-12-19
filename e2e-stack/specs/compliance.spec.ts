@@ -441,6 +441,24 @@ test.describe('Compliance area (overview)', () => {
     await expect(page.getByText('GenericIssue', { exact: true }).first()).toBeVisible();
   });
 
+  // A route id that is no number (a link built from an undefined id) used to reach the API as GET /v1/support/NaN.
+  test('/compliance/user/:id with a non-numeric id shows Invalid ID and sends no support request', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+    const supportPaths: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (/^\/v1\/support\/(NaN|undefined|abc)(\/|$)/.test(path)) supportPaths.push(path);
+    });
+
+    for (const id of ['NaN', 'undefined', 'abc']) {
+      await openScreen(page, `/compliance/user/${id}`, jwt);
+      await expect(page.getByText('Invalid ID', { exact: true })).toBeVisible({ timeout: 15000 });
+    }
+
+    expect(supportPaths, 'no support request may carry a non-numeric id').toEqual([]);
+  });
+
   test('/compliance/user/:id previews a real PNG and offers uploaded SVG bytes only for download (SEC-073)', async ({
     page,
   }) => {

@@ -31,13 +31,19 @@
  * the same wallet with the address and the password; a wrong password is refused with wallet-api's answer; a password
  * change replaces the password for the next sign-in.
  *
+ * The cases follow the switches the screens depend on: the history row of the payment reads «Received» while the merged
+ * history shows (app switch walletBusinessHistory and wallet-api's dfxHistory) and «Received Bitcoin» otherwise, and the
+ * settings groups Security, Export and Help are opened as a visitor does (openSettingsGroup), whatever the position of
+ * walletSettingsGroups.
+ *
  * What the tests plant: nothing in wallet-api. Each run uses a new address, so the cases do not depend on each other's
  * accounts. Outcomes are checked on the screen first, then in wallet-api's tables.
  */
 
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { regtestReceiveAddress } from './fixtures/bip84';
+import { BUSINESS_HISTORY_SWITCH, btc, followAppSwitch, historyRegion } from './fixtures/business-history';
 import { expectEmailRoutesRefused, emailLoginOn as followEmailLogin } from './fixtures/email-login';
 import { followWalletApiFeature } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, featurePair, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
@@ -46,6 +52,7 @@ import {
   expectDesk,
   openReceiveAddress,
   openSendAmount,
+  openSettingsGroup,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
@@ -122,15 +129,36 @@ async function logInWithEmail(page: Page, address: string, password: string): Pr
 /** Settings › Sign out: the e-mail step shows again, with the address this tab knows. */
 async function signOut(page: Page, address: string): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  // Help holds «Use another passkey» for a passkey account; opened, it shows that an e-mail account has none.
+  await openSettingsGroup(page, 'Help');
+  await expect(page.getByRole('button', { name: 'Reload data' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Use another passkey' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByLabel('E-mail address')).toHaveValue(address);
 }
 
+/**
+ * The row of a received payment of `sats` in the desk's history, settled. While the merged history shows (the app switch
+ * walletBusinessHistory and wallet-api's feature dfxHistory, both recorded on the case) it reads «Received»; otherwise
+ * the wallet shows its Bitcoin history, whose row reads «Received Bitcoin».
+ */
+async function receivedRow(page: Page, sats: number): Promise<{ row: Locator; merged: boolean }> {
+  const appOn = followAppSwitch(BUSINESS_HISTORY_SWITCH);
+  const dfxHistory = followWalletApiFeature(await walletApiFeatures(ENV), 'dfxHistory');
+  const merged = appOn && dfxHistory;
+  const row = historyRegion(page)
+    .getByRole('button')
+    .filter({ hasText: merged ? 'Received' : 'Received Bitcoin' })
+    .filter({ hasText: `+${btc(sats)}` })
+    .filter({ hasNotText: /Pending|Processing|Unconfirmed/ });
+  return { row, merged };
+}
+
 /** The recovery words of a password account: every warning ticked, the password, then the 12 words. */
 async function recoveryWordsWithPassword(page: Page, password: string): Promise<string> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Export');
   await page.getByRole('button', { name: 'Export recovery phrase' }).click();
   const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
   for (const box of await warnings.all()) await box.check();
@@ -196,14 +224,17 @@ test.describe('Wallet with e-mail and password', () => {
     );
     expect(rows[0].value).not.toContain(address);
 
-    // Receive: a payment on regtest shows in the history.
+    // Receive: a payment on regtest shows in the history, settled, with its amount.
     const receive = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     await payTo(receive, 200_000);
     await mineBlocks(1);
     await waitForChainTip(await blockCount(), 60_000, ENV);
-    const history = page.getByRole('region', { name: 'History' });
-    await reloadUntilShown(page, history.getByRole('button').filter({ hasText: 'Received Bitcoin' }).first());
+    const received = await receivedRow(page, 200_000);
+    await reloadUntilShown(page, received.row, 180_000);
+    await expect(received.row).toHaveCount(1);
+    // The merged history shows the payment in place of the Bitcoin history, never beside it.
+    if (received.merged) await expect(historyRegion(page).getByText('Received Bitcoin')).toHaveCount(0);
     await waitForAccountSynced(walletAccountId, 60_000, ENV);
 
     // The recovery words open with the password and derive the address the wallet showed.
@@ -275,6 +306,7 @@ test.describe('Wallet with e-mail and password', () => {
     await createEmailWallet(page, address, true);
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: 'Change password' }).click();
     const change = page.getByRole('dialog', { name: 'Change password' });
     await expect(change.getByText('Your current password confirms the change.')).toBeVisible();

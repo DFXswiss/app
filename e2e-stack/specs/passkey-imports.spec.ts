@@ -447,6 +447,9 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await expect(
       sheet.getByText('To add this wallet again later, you need its recovery words. Remove it now?'),
     ).toBeVisible();
+    // The question brings itself into view with both answers, before any click scrolls to them.
+    await expect(sheet.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 });
+    await expect(sheet.getByRole('button', { name: 'Remove wallet' })).toBeInViewport({ ratio: 1 });
     await sheet.getByRole('button', { name: 'Remove wallet' }).click();
     await expect(sheet.getByRole('button', { name: 'E2E to remove' })).toHaveCount(0, { timeout: 30_000 });
     await expect(sheet.getByRole('button', { name: 'Add existing wallet' })).toBeVisible();

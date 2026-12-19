@@ -156,20 +156,27 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     let min = 0.1;
     let max = 1000;
     if (followWalletApiFeature(await walletApiFeatures(ENV), 'customFeeRate')) {
-      // wallet-api's bounds: the relay minimum of 0.1 sat/vB to five times Fast, at least 10; with its feature
-      // nextBlockFee on 1000 whatever Fast is (read here, not from the Ultra option, which also follows walletUltraFee).
+      // wallet-api's bounds: the relay minimum of 0.1 sat/vB to five times Fast, at least 10 (its fallback rates give 15,
+      // the node's estimates of a long run 100); with its feature nextBlockFee on 1000 whatever Fast is (read here from
+      // wallet-api's GET /v1/wallet/config, not from the Ultra option: Ultra shows only while wallet-api has a next-block
+      // rate, a mempool histogram, the wide bound holds without one, and the option also follows walletUltraFee).
       await expect(boundsLine).toBeVisible({ timeout: 10_000 });
       [min, max] = ((await boundsLine.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
+      // Fast is wallet-api's rate in steps of 0.1 (DFXswiss/wallet-api#168), for example "Fast20.1 sat/vB": the pattern
+      // reads the whole rate with at most one decimal, never only the digits after the point; a rate it cannot read is
+      // NaN and fails.
       const fastText = (await review.getByRole('button', { name: /^Fast/ }).textContent()) ?? '';
-      const fast = Number(/(\d+(?:\.\d)?) sat\/vB/.exec(fastText)?.[1]);
-      expect(fast > 0, `Fast: ${fastText}`).toBe(true);
+      const fast = Number(/^\D*(\d+(?:\.\d)?) sat\/vB$/.exec(fastText.trim())?.[1]);
+      expect(Number.isFinite(fast) && fast >= 0.1, `Fast: ${fastText}`).toBe(true);
       const nextBlockFee = followWalletApiFeature(await walletApiFeatures(ENV), 'nextBlockFee');
       expect(min).toBe(0.1);
       expect(max).toBe(nextBlockFee ? 1000 : Math.round(Math.min(1000, Math.max(10, 5 * fast)) * 10) / 10);
+      // The lower bound is the relay minimum of Bitcoin Core since 29.1, 0.1 sat/vB (rates in steps of 0.1, #2015).
+      await expect(review.getByText(`0.1 to ${max} sat/vB`, { exact: true })).toBeVisible();
     } else {
       await expect(boundsLine).toHaveCount(0);
     }
-    expect(max, 'the digits of 1.5 lie inside the bounds').toBeGreaterThanOrEqual(15);
+    expect(max, 'the digits of １５ and 1 5 lie inside the bounds').toBeGreaterThanOrEqual(15);
 
     // Nothing, or only spaces: nothing to apply.
     for (const text of ['', '   ']) {
@@ -205,10 +212,11 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       expect(prepares, `no prepare for ${text}`).toBe(before);
     }
     // Only the payment at the preselected rate that opened the review was prepared, nothing at a rate made of the
-    // digits.
-    // Rates are steps of 0.1 (wallet-api#168): the preselected one is read with its decimal, compared as a number.
-    const preselected = Number(/(\d+(?:\.\d)?) sat\/vB/.exec(preselectedText)?.[1]);
-    expect(preselected > 0, `preselected: ${preselectedText}`).toBe(true);
+    // digits. wallet-api stores the rate as double precision (20.1 as "20.1"); compared as numbers, the exact rate of
+    // the preselected option, whatever form the option writes it in. Rates are steps of 0.1 (wallet-api#168): the
+    // pattern reads the whole rate with at most one decimal, and a rate it cannot read is NaN and fails.
+    const preselected = Number(/^\D*(\d+(?:\.\d)?) sat\/vB$/.exec(preselectedText.trim())?.[1]);
+    expect(Number.isFinite(preselected) && preselected >= 0.1, `preselected: ${preselectedText}`).toBe(true);
     expect((await preparedRates()).map(Number)).toEqual([preselected]);
 
     // The regression of this case: 1.5 is the rate 1.5 in steps of 0.1, never 15 (its digits). It is prepared as typed.

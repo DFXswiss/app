@@ -684,6 +684,23 @@ test.describe('Support dashboard (staff)', () => {
     await expect(page.getByRole('button', { name: /Transactions/ })).toBeVisible();
   });
 
+  // A route id that is no number (a link built from an undefined id) used to reach the API as GET /v1/support/NaN.
+  test('/support/user/:id with a non-numeric id shows Invalid ID and sends no support request', async ({ page }) => {
+    const { jwt } = await loginAs('Support');
+    const supportPaths: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (/^\/v1\/support\/(NaN|undefined)(\/|$)/.test(path)) supportPaths.push(path);
+    });
+
+    for (const id of ['NaN', 'undefined']) {
+      await openScreen(page, `/support/user/${id}`, jwt);
+      await expect(page.getByText('Invalid ID', { exact: true })).toBeVisible({ timeout: 15000 });
+    }
+
+    expect(supportPaths, 'no support request may carry a non-numeric id').toEqual([]);
+  });
+
   test('/notes creates a support_note via NoteComposer', async ({ page }) => {
     const { jwt } = await loginAs('Support');
     const subject = `E2E note subject ${Date.now()}`;

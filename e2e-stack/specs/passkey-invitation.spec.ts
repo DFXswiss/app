@@ -69,6 +69,8 @@ import {
 } from './fixtures/invitation';
 import { required } from './fixtures/index';
 import {
+  countPasskeySignIns,
+  expectDesk,
   installPrfAuthenticator,
   loginWallet,
   openSettingsGroup,
@@ -77,8 +79,9 @@ import {
   registerWallet,
 } from './fixtures/passkey-wallet';
 import { LOC_WALLET_API_URL, PASSWORD_ENV, passwordWalletOn, walletApiFeatureOn } from './fixtures/password-wallet';
-import { setWalletApiReachable } from './fixtures/wallet-api';
-import { PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
+import { setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
+import { expectUnknownPage } from './fixtures/switch-off';
+import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 const INVITE_KEY_FORMAT = /^[A-Za-z0-9_-]{43}$/;
 /** The personal password of the password wallet of PW-IN-007 (at least 10 characters). */
@@ -228,6 +231,45 @@ async function expectNoInvitationTaken(
   );
 }
 
+/** Opens /wallet/new: its welcome step shows at once, with no login card. */
+async function openNewEntry(page: Page, path: string): Promise<void> {
+  await ensurePasskeyPage();
+  await page.goto(`${PASSKEY_PAGE_ORIGIN}${path}${path.includes('?') ? '&' : '?'}lang=en`);
+  await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Log in', exact: true })).toHaveCount(0);
+}
+
+/**
+ * Follows the app switch walletNewEntry in the switch set of the run (followSwitch, recorded on the case). While it is
+ * off, /wallet/new is no route: it shows what the app shows for a path it does not know (featureRoute of src/App.tsx),
+ * no welcome step, and the page created no passkey; the case ends there.
+ */
+async function newEntryOn(page: Page, device: { createdCredentialIds(): readonly string[] }): Promise<boolean> {
+  if (followSwitch('walletNewEntry')) return true;
+  await ensurePasskeyPage();
+  await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, '/wallet/new');
+  await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveCount(0);
+  expect(device.createdCredentialIds()).toEqual([]);
+  return false;
+}
+
+/** Create wallet of the welcome step of /wallet/new: the desk opens on /wallet. */
+async function createFromNewEntry(page: Page, name: string): Promise<void> {
+  await page.getByLabel('Wallet name').fill(name);
+  await page.getByRole('button', { name: 'Create wallet' }).click();
+  await expectDesk(page);
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
+}
+
+/** The wallet-api sessions of the account that were signed out (revoked). */
+async function revokedWalletSessions(accountId: string): Promise<number> {
+  const [row] = await walletDb<{ revoked: string }>(
+    `SELECT count(*)::text AS revoked FROM wallet_session WHERE wallet_account_id = $1 AND revoked_at IS NOT NULL`,
+    [accountId],
+  );
+  return Number(row.revoked);
+}
+
 test.describe('Passkey wallet: the invitation of a link and the wallet sign-in', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true);
@@ -311,6 +353,109 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     expect(inviteRequests.filter((request) => request.method === 'POST')).toHaveLength(mode === 'pending' ? 1 : 0);
     expect(inviteRequests.length).toBe(before);
     expect(signIns).toHaveLength(1);
+  });
+
+  // /wallet/new (switch walletNewEntry, followed in the switch set of the run; off, the route is unknown, newEntryOn): the
+  // direct entry for a new wallet. The welcome step shows at once and nothing signs in or asks the authenticator before
+  // Create wallet; the wallet created there signs in to DFX on its own with the invitation of the link, and the account
+  // becomes the referrer's invitation.
+  test('/wallet/new: the wallet created from the direct entry signs in to DFX with the invitation of its link', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const { referrer, walletName } = await createInvitationWallet('passkey-new-entry-referrer');
+    const mode = await invitationMode(walletName);
+    const device = await installPrfAuthenticator(page);
+    const inviteRequests = recordInviteRequests(page);
+    const signIns = recordSignIns(page);
+    const passkeyLogins = countPasskeySignIns(page);
+    if (!(await newEntryOn(page, device))) {
+      expect(signIns).toEqual([]);
+      expect(passkeyLogins()).toBe(0);
+      return;
+    }
+
+    await openNewEntry(page, `/wallet/new?invite=${encodeURIComponent(walletName)}`);
+    // no passkey of any kind before Create wallet: neither a new one nor a login of an existing one
+    expect(device.createdCredentialIds()).toEqual([]);
+    expect(passkeyLogins()).toBe(0);
+    if (mode === 'off') {
+      await createFromNewEntry(page, 'E2E new entry wallet');
+      return expectNoInvitationTaken(page, signIns, inviteRequests, walletName);
+    }
+
+    let key: string | undefined;
+    if (mode === 'pending') {
+      key = await expectInviteKey(page);
+      expect(await inviteStatus(key)).toBe('Pending');
+    } else {
+      await expect.poll(() => storedInvite(page)).toBe(walletName);
+    }
+    expect(signIns).toEqual([]);
+
+    await createFromNewEntry(page, 'E2E new entry wallet');
+    expect(device.createdCredentialIds()).toHaveLength(1);
+    expect(passkeyLogins()).toBe(0);
+    await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
+    expect(signIns[0].wallet).toBe(walletName);
+    expect(signIns[0].inviteKey).toBe(key);
+    if (key !== undefined) await expect.poll(() => inviteStatus(key as string), { timeout: 30_000 }).toBe('Redeemed');
+    await expectWalletInvitation(await accountOf(signIns[0].address), referrer.userDataId);
+  });
+
+  // /wallet/new while a wallet is open on this device: nothing is replaced until the customer confirms. The confirmed
+  // "Sign out and create a new wallet" ends that wallet's wallet-api session and its own DFX session, keeps its passkey
+  // (the wallet is not deleted), and shows the welcome step of the next wallet. Follows walletNewEntry (newEntryOn).
+  test('/wallet/new: Sign out and create a new wallet ends the open wallet sessions only after the confirmation', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const { walletName } = await createInvitationWallet('passkey-new-entry-signout-referrer');
+    const mode = await invitationMode(walletName);
+    const device = await installPrfAuthenticator(page);
+    const signIns = recordSignIns(page);
+    if (!(await newEntryOn(page, device))) {
+      expect(signIns).toEqual([]);
+      return;
+    }
+
+    await openNewEntry(page, `/wallet/new?invite=${encodeURIComponent(walletName)}`);
+    await createFromNewEntry(page, 'E2E first wallet');
+    const [credentialId] = device.createdCredentialIds();
+    const account = required(await walletAccountOfCredential(credentialId), 'wallet-api account of the new passkey');
+    if (mode !== 'off') {
+      await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
+      await expect
+        .poll(() => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')))
+        .not.toBeNull();
+    }
+    const revokedBefore = await revokedWalletSessions(account.wallet_account_id);
+
+    // The visitor opens /wallet/new again in this tab (an in-app navigation, so the open wallet is not reloaded away).
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/wallet/new');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect(page.getByRole('heading', { name: 'Your wallet is open on this device' })).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('heading', { name: 'Your wallet is open on this device' })).toBeVisible();
+    expect(await revokedWalletSessions(account.wallet_account_id)).toBe(revokedBefore);
+
+    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await page.getByRole('button', { name: 'Sign out and create a new wallet' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible({ timeout: 30_000 });
+    await expect
+      .poll(() => revokedWalletSessions(account.wallet_account_id), { timeout: 30_000 })
+      .toBeGreaterThan(revokedBefore);
+    if (mode !== 'off') {
+      await expect.poll(() => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))).toBeNull();
+    }
+    // not deleted: the passkey stays valid for its wallet, and no new passkey was created
+    expect((await walletAccountOfCredential(credentialId))?.revoked_at).toBeNull();
+    expect(device.createdCredentialIds()).toEqual([credentialId]);
   });
 
   test('a key the DFX API does not know, or whose invite expired, is deleted and a new wallet signs in on its own no more', async ({

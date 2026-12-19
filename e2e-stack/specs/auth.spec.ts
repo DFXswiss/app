@@ -1,8 +1,8 @@
 /**
  * Auth / session area e2e — owns:
  *   /, /login, /login/mail, /login/wallet, /wallet, /wallet/receive, /wallet/receive/address,
- *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/ultra, /wallet/tx/:txid,
- *   /connect, /mail-login, /2fa, /account-merge
+ *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/ultra, /wallet/new, /wallet/tx/:txid,
+ *   /wallet/hardware, /connect, /mail-login, /2fa, /account-merge
  *
  * Browser drives the real frontend; Postgres proves login, 2FA, and merge side-effects.
  *
@@ -598,6 +598,12 @@ test.describe('Auth area e2e', () => {
   });
 
   test('/login?feature=Passkey shows the passkey tile beside crypto and mail', async ({ page }) => {
+    // The switch walletEntryPoints, where the switch set of the run holds it on, would show the tile without the flag;
+    // switched off (here at runtime, in a build that reads the override), only ?feature=Passkey can
+    // (src/hooks/feature-flag.hook.ts). The tile shows in either position, so the case asserts it either way.
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
+    });
     await page.goto('/login?feature=Passkey');
     await page.waitForLoadState('networkidle');
 
@@ -1227,6 +1233,51 @@ test.describe('Auth area e2e', () => {
     expect(sent).toEqual(['/v1/log/clientError']);
   });
 
+  test('an injected-wallet connect MetaMask reports as already pending shows and reports the pending-request hint', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    // MetaMask answers a second account request while the first is still open with code -32002; the data on the
+    // rejection is what web3 would otherwise append to the message
+    const wallet = testWallet(58);
+    await injectWallet(
+      page,
+      walletAnswers(wallet, {
+        connected: () => false,
+        requestAccounts: () => ({
+          error: {
+            code: -32002,
+            message: 'Already processing eth_requestAccounts. Please wait.',
+            data: { origin: 'http://localhost' },
+          },
+        }),
+      }),
+    );
+    const sent = recordAuthAndErrorReports(page);
+
+    await page.goto('/login?blockchain=Ethereum');
+    await page.waitForLoadState('networkidle');
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+
+    const report = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/v1/log/clientError'),
+      { timeout: 20000 },
+    );
+    await page.locator('[data-dfx-tile="metamask"]').click();
+
+    await expect(page.getByText('Connection failed!')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Please confirm or close the pending request in your wallet.')).toBeVisible();
+    await expect(page.getByText('Already processing eth_requestAccounts. Please wait.')).toHaveCount(0);
+    const response = await report;
+    expect(response.ok()).toBe(true);
+    expect(JSON.parse(response.request().postData() ?? '{}').message).toBe(
+      'Please confirm or close the pending request in your wallet.',
+    );
+    expect(sent).toEqual(['/v1/log/clientError']);
+  });
+
   test('a cancelled Phantom connection returns to the wallet selection without a report', async ({ page }) => {
     test.setTimeout(90000);
 
@@ -1283,6 +1334,84 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Connection failed!')).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('Phantom could not connect.')).toBeVisible();
     expect((await report).ok()).toBe(true);
+    expect(sent).toEqual(['/v1/log/clientError']);
+  });
+
+  test('a Phantom connect the wallet is still processing shows and reports the pending-request hint', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const report = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/v1/log/clientError'),
+      { timeout: 20000 },
+    );
+    // The extension rejects a second connect while the first one is still open in its popup
+    const sent = await openInjectedWallet(
+      page,
+      () => {
+        (window as unknown as { phantom: unknown }).phantom = {
+          solana: {
+            isPhantom: true,
+            isConnected: false,
+            publicKey: null,
+            connect: () => Promise.reject({ code: -32603, message: 'Already processing connect. Please wait.' }),
+            disconnect: () => Promise.resolve(),
+            on: () => undefined,
+            off: () => undefined,
+            removeListener: () => undefined,
+          },
+        };
+      },
+      'phantom-sol',
+    );
+
+    await expect(page.getByText('Connection failed!')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Please confirm or close the pending request in your wallet.')).toBeVisible();
+    await expect(page.getByText('Already processing connect. Please wait.')).toHaveCount(0);
+    const response = await report;
+    expect(response.ok()).toBe(true);
+    expect(JSON.parse(response.request().postData() ?? '{}').message).toBe(
+      'Please confirm or close the pending request in your wallet.',
+    );
+    expect(sent).toEqual(['/v1/log/clientError']);
+  });
+
+  test('an injected-wallet connect the wallet is still unlocking shows and reports the pending-request hint', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    const wallet = testWallet(57);
+    await injectWallet(
+      page,
+      walletAnswers(wallet, {
+        connected: () => false,
+        requestAccounts: () => ({ error: { code: -32603, message: 'Already processing unlock. Please wait.' } }),
+      }),
+    );
+    const sent = recordAuthAndErrorReports(page);
+
+    await page.goto('/login?blockchain=Ethereum');
+    await page.waitForLoadState('networkidle');
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+
+    const report = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/v1/log/clientError'),
+      { timeout: 20000 },
+    );
+    await page.locator('[data-dfx-tile="metamask"]').click();
+
+    await expect(page.getByText('Connection failed!')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Please confirm or close the pending request in your wallet.')).toBeVisible();
+    await expect(page.getByText('Already processing unlock. Please wait.')).toHaveCount(0);
+    const response = await report;
+    expect(response.ok()).toBe(true);
+    expect(JSON.parse(response.request().postData() ?? '{}').message).toBe(
+      'Please confirm or close the pending request in your wallet.',
+    );
     expect(sent).toEqual(['/v1/log/clientError']);
   });
 
@@ -1422,6 +1551,71 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
+  // /wallet/new (switch walletNewEntry, followed in the switch set of the run): the direct entry for a new wallet. With
+  // an invitation of a synthetic referrer it shows the welcome step at once, asks the authenticator nothing before Create
+  // wallet, keeps the invitation of its link as the DFX API's switches invitation and pendingInvite say
+  // (followInviteSwitches: with invitation off the app keeps nothing of it), and its switch leads to the login card of
+  // /wallet. While walletNewEntry is off the route shows what the app shows for a path it does not know and asks the
+  // authenticator nothing. Nothing is registered here: the registration and the invitation's sign-in run in the passkey
+  // wallet cases of this harness.
+  test('/wallet/new opens the welcome step of a new wallet without a passkey prompt and keeps the invitation', async ({
+    page,
+  }) => {
+    const { walletName } = await createInvitationWallet('wallet-new-referrer');
+    const invite = await followInviteSwitches();
+    await ensurePasskeyPage();
+    await installVirtualPasskey(page);
+    await page.addInitScript(() => {
+      const target = window as unknown as { __e2eWebAuthnCalls: number };
+      target.__e2eWebAuthnCalls = 0;
+      const credentials = navigator.credentials;
+      if (!credentials) return;
+      for (const method of ['create', 'get'] as const) {
+        const native = credentials[method].bind(credentials);
+        credentials[method] = ((options?: CredentialCreationOptions & CredentialRequestOptions) => {
+          if (options?.publicKey) target.__e2eWebAuthnCalls += 1;
+          return native(options);
+        }) as never;
+      }
+    });
+    const webAuthnCalls = () =>
+      page.evaluate(() => (window as unknown as { __e2eWebAuthnCalls: number }).__e2eWebAuthnCalls);
+
+    if (!followSwitch('walletNewEntry')) {
+      await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, '/wallet/new');
+      await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toHaveCount(0);
+      expect(await webAuthnCalls()).toBe(0);
+      return;
+    }
+
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/new?invite=${encodeURIComponent(walletName)}&lang=en`);
+
+    expect(normPath(new URL(page.url()).pathname)).toBe('/wallet/new');
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Create wallet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Log in', exact: true })).toHaveCount(0);
+    // the invitation of the link is kept on this device: as the invite itself, or as the key of the DFX API's pending
+    // invite; with the DFX API's switch invitation off the app reads no invite and keeps nothing of it
+    const kept = async () =>
+      (await storedInvite(page)) === walletName || /^[A-Za-z0-9_-]{43}$/.test((await storedInviteKey(page)) ?? '');
+    if (invite.invitation) {
+      await expect.poll(kept, { timeout: 20000 }).toBe(true);
+    } else {
+      expect(await kept()).toBe(false);
+    }
+
+    // a reload stays on the welcome step and still asks the authenticator nothing
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible({ timeout: 20000 });
+    expect(await webAuthnCalls()).toBe(0);
+
+    await page.getByRole('button', { name: 'Log in with existing wallet' }).click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
+    expect(await webAuthnCalls()).toBe(0);
+  });
+
   // /wallet/hardware (switch hardwareWallets). Before a passkey wallet is open the page offers the device selection and
   // sends the visitor to open the wallet first. Connecting a device needs wallet-api in this harness and the released
   // hardware signers; docs/hardware-wallets.md names what this case does not prove yet. While the switch is off the
@@ -1451,6 +1645,17 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
   });
 
+  // The old page /wallet/waystone is gone (owner decision of 2026-12-18): Waystone is a network of the main wallet
+  // (passkey-waystone.tsx), with no page, experiment or offline demo of its own. Its old address answers like any unknown
+  // path: the wallet's error page.
+  test('/wallet/waystone answers like an unknown path, with no Waystone page or offline demo', async ({ page }) => {
+    await page.goto('/wallet/waystone?lang=en');
+
+    await expect(page.getByText('Oh, sorry, something went wrong', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('heading', { name: /Waystone/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Run the offline demo' })).toHaveCount(0);
+  });
+
   test('Add to Home Screen on a wallet page installs an app that launches at /wallet', async () => {
     test.setTimeout(120000);
     await ensurePasskeyPage();
@@ -1477,6 +1682,11 @@ test.describe('Auth area e2e', () => {
   test('/?feature=Passkey: the home Wallet tile and the menu entry Wallet open the unlock form', async ({ page }) => {
     await ensurePasskeyPage();
     await installVirtualPasskey(page);
+    // The switch walletEntryPoints, where the set of the run holds it on, would show both entries without the flag;
+    // switched off, only ?feature=Passkey can. Neither entry opens on a test host by itself, so the page host decides nothing here.
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
+    });
 
     // The home Wallet tile (feature-tree tile `wallet`, link /wallet).
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/?feature=Passkey&lang=en`);
@@ -1731,6 +1941,12 @@ test.describe('Auth area e2e', () => {
   });
 
   test('/login/wallet?feature=Passkey offers the DFX Wallet tile, which opens /wallet', async ({ page }) => {
+    // The switch walletEntryPoints, where the set of the run holds it on, would show the tile without the flag; switched
+    // off, only ?feature=Passkey can, because the harness's page host frontend.e2e.test is no test host (a test host shows
+    // this tile anyway, openOnTestNetwork).
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
+    });
     await page.goto('/login/wallet?feature=Passkey');
     await page.waitForLoadState('networkidle');
 

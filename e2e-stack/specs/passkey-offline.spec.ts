@@ -7,7 +7,9 @@
  * Covered: a wallet that loaded from wallet-api goes offline (the browser context loses its network): the desk shows
  * the last synced state with "Last synchronized on <date time>", Receive and Send open nothing and no request leaves
  * the page; back online the desk loads again from wallet-api and the line is gone; Sign out from the offline view locks
- * the wallet, and no display copy is left in the browser's storage.
+ * the wallet, and no display copy is left in the browser's storage. The offline view shows the state of a finished load,
+ * so every case first waits for one (Reload data, «Data reloaded.»); a second case holds wallet-api's first account
+ * answer, so the desk shows before any load ended, and then drops the connection three times.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -27,7 +29,13 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { followSwitch } from './fixtures/feature-switches';
-import { expectDesk, installPrfAuthenticator, openWallet, registerWallet } from './fixtures/passkey-wallet';
+import {
+  expectDesk,
+  installPrfAuthenticator,
+  openSettingsGroup,
+  openWallet,
+  registerWallet,
+} from './fixtures/passkey-wallet';
 import { setPriceMockMode, setWalletApiReachable } from './fixtures/wallet-api';
 
 const OFFLINE_LINE = /^Last synchronized on .+/;
@@ -72,6 +80,22 @@ function countWalletRequests(page: Page): () => number {
   return () => requests;
 }
 
+/**
+ * Waits until a load of the open session from wallet-api has ended successfully, as a visitor sees it: Settings › Help ›
+ * Reload data answers «Data reloaded.» only after the desk's load finished (reloadWallet in passkey-desk.tsx), and the
+ * offline view shows the state of the last such load (`offlineDisplay`). The Total balance button is no such sign: it
+ * shows from the first render of the desk, before wallet-api answered (run 50501088152, shard 11: the connection
+ * dropped before the first load ended, so there was no last state to show and the offline view never came).
+ */
+async function expectSynced(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Help');
+  await page.getByRole('button', { name: 'Reload data' }).click();
+  await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+}
+
 test.describe('Passkey wallet offline view with wallet-api', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true);
@@ -90,8 +114,9 @@ test.describe('Passkey wallet offline view with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E offline wallet');
-    // The desk loaded from wallet-api: the history section and the total are there.
+    // The desk loaded from wallet-api: the history section and the total are there, and a load has ended.
     await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
+    await expectSynced(page);
 
     // Switch walletOfflineView off: the desk keeps no display copy and shows no offline view when the connection
     // drops; it has no route and no backend request of its own.
@@ -138,5 +163,63 @@ test.describe('Passkey wallet offline view with wallet-api', () => {
     await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     expect(await keptDisplayCopies(page)).toBe(0);
+  });
+
+  // The ready condition of run 50501088152, shard 11, made certain: the first account answer of wallet-api is held in
+  // the browser, so the desk shows its Total balance before any load ended, as on a slow runner. The offline view needs
+  // a finished load (expectSynced); after it, each of three drops of the connection shows the last synced state and
+  // each return loads from wallet-api again and ends it. No Reload data between the drops: each return already loads
+  // (and wallet-api allows 10 balance-history reads a minute per account), and the copy of the session stays until a
+  // newer load replaces it. That no request leaves the page offline is checked at the first drop, which follows a
+  // finished load; a later drop may meet the requests of the load its return started, which go out and fail
+  // (passkey-offline-read-only.spec.ts checks what the offline view itself sends).
+  test('the offline view follows a finished load, also when the first answer was slow, through three drops of the connection', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(240_000);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const accountRoute = '**/v1/wallet/bitcoin/*/account';
+    await page.route(accountRoute, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E offline wallet slow answer');
+    await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
+    release();
+    await page.unroute(accountRoute);
+    await expectSynced(page);
+
+    const notice = page.getByTestId('passkey-offline');
+    // Switch walletOfflineView off (followSwitch, recorded on the case): after the finished load the desk keeps no display
+    // copy, and no drop of the connection shows an offline view.
+    if (!followSwitch('walletOfflineView')) {
+      expect(await keptDisplayCopies(page)).toBe(0);
+      for (let drop = 1; drop <= 3; drop += 1) {
+        await context.setOffline(true);
+        await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+        await page.waitForTimeout(2_000);
+        await expect(notice, `no offline view after drop ${drop}`).toHaveCount(0);
+        await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
+        await context.setOffline(false);
+        await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+      }
+      expect(await keptDisplayCopies(page)).toBe(0);
+      return;
+    }
+    for (let drop = 1; drop <= 3; drop += 1) {
+      const requests = countWalletRequests(page);
+      await context.setOffline(true);
+      await expect(notice, `the offline view after drop ${drop}`).toBeVisible({ timeout: 30_000 });
+      await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
+      if (drop === 1) expect(requests(), 'no request to wallet-api while offline after a finished load').toBe(0);
+      await context.setOffline(false);
+      await expect(notice, `the offline view ends after return ${drop}`).toHaveCount(0, { timeout: 30_000 });
+      await expect.poll(requests, { timeout: 30_000 }).toBeGreaterThan(0);
+      await expectDesk(page);
+    }
   });
 });

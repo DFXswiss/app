@@ -1,17 +1,21 @@
 /**
  * RealUnit area screens.
  *
- * Quotes screens use useRealunitQuotesGuard (Admin | Compliance | Support).
- * All other RealUnit routes use useRealunitGuard (Admin | Compliance only); the RealUnit role is sent away from both
- * (REALUNIT_DASHBOARD_ROLES).
+ * Every RealUnit route opens through RealunitAccessGate on the capabilities the API returns in GET /v2/user
+ * (realUnitStaffDashboard, realUnitQuotes for the quotes screens); the payment confirmation of a quote and the manual
+ * prize of a relation follow canConfirmRealUnitPayment and canGrantRealUnitManualPrize. The app holds no role list or
+ * switch for them. Every case here runs against the real answers of the e2e API; its service switch
+ * realUnitStaffRoleAccess is a deploy-time setting and stays on, so the RealUnit role with that switch off is covered
+ * by the API's own tests, and the denial in this app by the plain User, Support and Marketing cases below.
  *
- * The e2e API runs ENVIRONMENT=loc, where the product switch `realUnit` is off (as on dev, stg and prd) and the
- * service switch `realUnitStaffDashboard` is on (as on dev, stg and prd): DFXswiss/backend mounts the RealUnit account
- * view, bank buy (with legal and client policy), receipt and customer referral controllers and the staff controllers
- * of the dashboard (admin quotes, transactions and holders, stats, support, compliance, the staff referral controller,
- * insiders, prize-wallet alerts, buy limit), but not RealUnitController (transfer, swap, pay, the public holders and
- * tokenInfo), which answers 404. The staff routes, reads and changes, serve DFX internal staff only: the RealUnit role and a
- * plain User get 403. See the RealUnit entries of
+ * The e2e API runs ENVIRONMENT=loc, where the product switch `realUnit` is off and the service switches
+ * `realUnitStaffDashboard` and `realUnitStaffRoleAccess` must be on (DFXswiss/backend#6979): DFXswiss/backend mounts
+ * the RealUnit account view, bank buy (with legal and client policy), receipt and customer referral controllers and
+ * the staff controllers of the dashboard (admin quotes, transactions and holders, stats, support, compliance, the staff
+ * referral controller, insiders, prize-wallet alerts, buy limit), but not RealUnitController (transfer, swap, pay, the
+ * public holders and tokenInfo), which answers 404. The staff routes, reads and changes, serve DFX internal staff and
+ * the RealUnit role; confirm-payment, manual-prize and payout retry refuse the RealUnit role with 403, and every staff
+ * route refuses a plain User with 403. See the RealUnit entries of
  * docs/test-architecture.md for what a green run does not prove.
  *
  * Subgraph-backed surfaces (admin holders / holder count / account history) answer 503 here, because the e2e API has
@@ -22,6 +26,7 @@ import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import {
   apiGet,
+  apiPost,
   apiPut,
   decryptPii,
   expect,
@@ -61,7 +66,8 @@ const REALUNIT_ROUTES = [
   '/realunit/referral/:id',
 ] as const;
 
-// Staff reads the dashboard screens call; each answers only DFX internal staff while realUnit is off.
+// Staff reads the dashboard screens call; while realUnit is off, each answers DFX internal staff and, while the API's
+// service switch realUnitStaffRoleAccess is on, the RealUnit role; a plain User is refused.
 const STAFF_READS = [
   'realunit/admin/quotes',
   'realunit/admin/transactions',
@@ -156,6 +162,30 @@ async function ensureStaffKycClearance(userDataId: number, roleLabel: string): P
   );
 }
 
+/**
+ * The JWT of the RealUnit role with its staff KYC clearance: the API gates the RealUnit role like the other staff roles
+ * (KycGatedRoles of DFXswiss/backend), so its staff routes answer it only once the clearance is synced. The clerk name
+ * of its staff actions is then 'E2E RealUnit Clearance'.
+ */
+async function clearedRealUnitJwt(): Promise<string> {
+  const { jwt, wallet } = await loginAs('RealUnit');
+  const userRow = await queryOne<{ userDataId: number }>('SELECT "userDataId" FROM "user" WHERE address = $1', [
+    wallet.address,
+  ]);
+  if (userRow?.userDataId == null) throw new Error(`RealUnit: no userDataId for RealUnit wallet ${wallet.address}`);
+  await ensureStaffKycClearance(userRow.userDataId, 'RealUnit');
+  return jwt;
+}
+
+/** Opens the navigation menu of the current page and returns it once an entry shows. */
+async function openNavigationMenu(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  // The nav element itself has no size (its content is positioned), so the menu is open once an entry shows.
+  const menu = page.locator('#dfx-navigation-menu');
+  await expect(menu.getByRole('button', { name: 'Logout' })).toBeVisible();
+  return menu;
+}
+
 // thead <th> cells map to ARIA role "cell" in this app, not "columnheader".
 function tableHeader(page: Page, label: string): Locator {
   return page.locator('thead').getByText(label, { exact: true });
@@ -193,10 +223,51 @@ test.describe('RealUnit area', () => {
     }
   });
 
-  // RealUnit's own staff do not reach the dashboard yet (REALUNIT_DASHBOARD_ROLES): every route sends the role away,
-  // and the menu has no RealUnit entry for it.
-  test('RealUnit role is denied all RealUnit routes and sees no RealUnit menu entry', async ({ page }) => {
-    const { jwt } = await loginAs('RealUnit');
+  // The real GET /v2/user of a plain User grants no RealUnit area: the menu offers no RealUnit entry. The menu hides the
+  // entry while that answer loads too, so the check waits for the answer of this session first.
+  test('plain User sees no RealUnit menu entry', async ({ page }) => {
+    const { jwt } = await loginAs('User');
+    const userAnswer = page.waitForResponse(
+      (response) => response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith('/v2/user'),
+    );
+
+    await gotoWithSession(page, '/', jwt);
+    expect((await userAnswer).status(), 'GET /v2/user of the plain User answered').toBe(200);
+    const menu = await openNavigationMenu(page);
+    await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(0);
+  });
+
+  // A Compliance account outside the seeded clearance list (createUser, as in kyc.spec.ts): the real API admits its role
+  // on the dashboard but holds it back for the staff KYC clearance (missingPrerequisite StaffKyc). The menu keeps the
+  // entry, and the dashboard leads to the identification instead of showing the screen.
+  test('a staff account without the staff KYC clearance is led from /realunit to /staff-kyc-required', async ({
+    page,
+  }) => {
+    // createUser with a role signs in again after the role update and proves the staff session (fixtures/factories.ts),
+    // so its jwt carries Compliance.
+    const { jwt } = await createUser({ tag: 'realunit-no-clearance', role: 'Compliance', kycLevel: 0, language: 'EN' });
+
+    await gotoWithSession(page, '/', jwt);
+    const menu = await openNavigationMenu(page);
+    await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(1);
+
+    await gotoWithSession(page, '/realunit', jwt);
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), {
+        message: 'the dashboard leads to the identification',
+        timeout: 20000,
+      })
+      .toBe('/staff-kyc-required');
+    await expect(page.getByText('Identification required', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Pending Transactions' })).toHaveCount(0);
+  });
+
+  // The e2e API grants the RealUnit role its staff areas (its service switch realUnitStaffRoleAccess is on): the role
+  // stays on every route, the menu offers the dashboard and the section tabs show.
+  test('RealUnit role reaches every RealUnit route and the menu entry when the API grants the capabilities', async ({
+    page,
+  }) => {
+    const jwt = await clearedRealUnitJwt();
 
     for (const route of REALUNIT_ROUTES) {
       const target = concretePath(route);
@@ -204,30 +275,31 @@ test.describe('RealUnit area', () => {
       await page.waitForLoadState('networkidle');
       await expect
         .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `RealUnit must be redirected away from ${target}`,
+          message: `RealUnit must be admitted to ${target}`,
           timeout: 15000,
         })
-        .not.toBe(normPath(target));
+        .toBe(normPath(target));
     }
 
-    await page.getByRole('button', { name: 'Open menu' }).click();
-    // The nav element itself has no size (its content is positioned), so the menu is open once an entry shows.
-    const menu = page.locator('#dfx-navigation-menu');
-    await expect(menu.getByRole('button', { name: 'Logout' })).toBeVisible();
-    await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(0);
+    await openScreen(page, '/realunit', jwt);
+    await expect(page.getByRole('link', { name: 'Pending Transactions' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Referrals' })).toBeVisible();
+
+    const menu = await openNavigationMenu(page);
+    await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(1);
   });
 
-  // Redirect-only coverage (above) proves the FRONTEND guards react to the role claim they decode from the JWT; it says
-  // nothing about the server. These calls prove the server's own RoleGuard: the staff reads answer Compliance and
-  // refuse the RealUnit role and a plain User with 403, independently of whatever the frontend does.
-  test('the RealUnit staff API answers Compliance and refuses the RealUnit role and a plain User', async () => {
-    const jwtOf = async (role: 'User' | 'RealUnit' | 'Compliance'): Promise<string> => (await loginAs(role)).jwt;
+  // Route coverage (above) proves the FRONTEND guards react to the role claim they decode from the JWT; it says
+  // nothing about the server. These calls prove the server's own RoleGuard: the staff reads answer Compliance and the
+  // RealUnit role (its service switch realUnitStaffRoleAccess is on in the e2e API) and refuse a plain User with 403,
+  // independently of whatever the frontend does.
+  test('the RealUnit staff API answers Compliance and the RealUnit role and refuses a plain User', async () => {
     const jwts = {
-      User: await jwtOf('User'),
-      RealUnit: await jwtOf('RealUnit'),
-      Compliance: await jwtOf('Compliance'),
+      User: (await loginAs('User')).jwt,
+      RealUnit: await clearedRealUnitJwt(),
+      Compliance: (await loginAs('Compliance')).jwt,
     };
-    const expected = { User: 403, RealUnit: 403, Compliance: 200 };
+    const expected = { User: 403, RealUnit: 200, Compliance: 200 };
 
     for (const path of STAFF_READS) {
       for (const role of ['User', 'RealUnit', 'Compliance'] as const) {
@@ -375,8 +447,104 @@ test.describe('RealUnit area', () => {
     return bindingId;
   }
 
-  // GET /v1/realunit/referral/admin/relations/:id answers Compliance with one relation and its payment reference, and
-  // refuses the RealUnit role and a plain User. The redemption list does not carry the reference: opening the row shows
+  /**
+   * SQL seed of an uncredited promo redemption in a manual review state: the starting state of the review and manual
+   * prize cases. `Pending` offers Approve and Reject, `Approved` the manual prize (realunit-referral-detail.screen.tsx).
+   */
+  async function seedUncreditedPromoRelation(reviewStatus: 'Pending' | 'Approved'): Promise<number> {
+    const guest = await createUser({ tag: 'ru-review' });
+    await queryOne(`UPDATE user_data SET "serviceProviders" = 'RealUnit' WHERE id = $1`, [guest.userDataId]);
+
+    const suffix = `${Date.now().toString(36)}${guest.userId}`.toUpperCase();
+    const promo = await queryOne<{ id: number }>(
+      `INSERT INTO real_unit_promo_code (code, "minBuyRealu", "redemptionCap", "redemptionCount", "validFrom", "validUntil")
+       VALUES ($1, 1, 1, 1, now() - interval '1 day', now() + interval '1 day')
+       RETURNING id`,
+      [`E2R${suffix}`.slice(0, 40)],
+    );
+    const promoId = required(promo?.id, 'seeded real_unit_promo_code must return an id');
+    trackRow('real_unit_promo_code', promoId);
+
+    const binding = await queryOne<{ id: number }>(
+      `INSERT INTO real_unit_code_binding ("userId", kind, "promoCodeId", "consumedAt", credited, "reviewStatus")
+       VALUES ($1, 'Promo', $2, now(), false, $3)
+       RETURNING id`,
+      [guest.userId, promoId, reviewStatus],
+    );
+    const bindingId = required(binding?.id, 'seeded real_unit_code_binding must return an id');
+    trackRow('real_unit_code_binding', bindingId);
+    return bindingId;
+  }
+
+  // The manual prize stays with Admin and Compliance: the screen offers it to Compliance and not to the RealUnit role,
+  // which still approves a pending relation through the screen; the API refuses the RealUnit role's manual prize and
+  // payout retry with 403 and leaves the relation unchanged.
+  test('the RealUnit role reviews a relation but gets no manual prize, which Compliance keeps', async ({ page }) => {
+    const approvedId = await seedUncreditedPromoRelation('Approved');
+    const compliance = (await loginAs('Compliance')).jwt;
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    await openScreen(page, `/realunit/promo/${approvedId}`, compliance);
+    await expect(page.getByRole('button', { name: 'Award manual prize' })).toBeVisible();
+
+    const realUnit = await clearedRealUnitJwt();
+    for (const [method, path] of [
+      ['POST', `realunit/referral/admin/relations/${approvedId}/manual-prize`],
+      ['PUT', `realunit/referral/admin/payouts/${IMPLAUSIBLE_ID}/retry`],
+    ] as const) {
+      let status: number | undefined;
+      const options = { jwt: realUnit, expectOk: false, onStatus: (s: number) => (status = s) };
+      if (method === 'POST') await apiPost(path, { reason: 'e2e refused' }, options);
+      else await apiPut(path, undefined, options);
+      expect(status, `${method} /v1/${path} as RealUnit`).toBe(403);
+    }
+    const untouched = await queryOne<{ credited: boolean; manualRewardedAt: string | Date | null }>(
+      `SELECT credited, "manualRewardedAt" FROM real_unit_code_binding WHERE id = $1`,
+      [approvedId],
+    );
+    expect(required(untouched, 'the seeded relation must still exist')).toEqual({
+      credited: false,
+      manualRewardedAt: null,
+    });
+
+    // The RealUnit role, which the e2e API admits (its service switch realUnitStaffRoleAccess; the app has no switch of
+    // its own here and renders the API's capabilities): it opens the relation without the manual prize and approves a
+    // pending one through the screen.
+    await openScreen(page, `/realunit/promo/${approvedId}`, realUnit);
+    await expect(page.getByRole('row').filter({ hasText: 'Credited' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Award manual prize' })).toHaveCount(0);
+
+    const pendingId = await seedUncreditedPromoRelation('Pending');
+    await openScreen(page, `/realunit/promo/${pendingId}`, realUnit);
+    await expect(page.getByRole('button', { name: 'Reject' })).toBeVisible();
+    const approved = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === `/v1/realunit/referral/admin/relations/${pendingId}/approve`,
+    );
+    await page.getByRole('button', { name: 'Approve' }).click();
+    await page.getByPlaceholder('Enter a reason').fill('e2e review by RealUnit staff');
+    await page.getByRole('button', { name: 'Approve' }).last().click();
+    expect((await approved).status(), 'PUT relations/:id/approve as RealUnit answered 200').toBe(200);
+
+    // Approved and uncredited now: the RealUnit role still gets no manual prize.
+    await expect(page.getByRole('button', { name: 'Reject' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Award manual prize' })).toHaveCount(0);
+    const row = required(
+      await queryOne<{ reviewStatus: string; reviewedAt: string | Date | null }>(
+        `SELECT "reviewStatus", "reviewedAt" FROM real_unit_code_binding WHERE id = $1`,
+        [pendingId],
+      ),
+      'the seeded relation must still exist',
+    );
+    expect(row.reviewStatus).toBe('Approved');
+    expect(row.reviewedAt, 'the review is stored').not.toBeNull();
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // GET /v1/realunit/referral/admin/relations/:id answers Compliance and the RealUnit role with one relation and its
+  // payment reference, and refuses a plain User. The redemption list does not carry the reference: opening the row shows
   // it on the detail, and searching the list for it finds nothing. An id that names no relation shows "Relation not
   // found". This proves the read and the screens against the real API; the relation itself is seeded (see above).
   test('Compliance opens a credited promo redemption from the list and sees its payment reference only on the detail', async ({
@@ -388,12 +556,12 @@ test.describe('RealUnit area', () => {
 
     const jwts = {
       User: (await loginAs('User')).jwt,
-      RealUnit: (await loginAs('RealUnit')).jwt,
+      RealUnit: await clearedRealUnitJwt(),
       Compliance: (await loginAs('Compliance')).jwt,
     };
     for (const [role, expected] of [
       ['User', 403],
-      ['RealUnit', 403],
+      ['RealUnit', 200],
       ['Compliance', 200],
     ] as const) {
       let status: number | undefined;
@@ -621,12 +789,12 @@ test.describe('RealUnit area', () => {
     ]);
   }
 
-  // Support and Compliance may deactivate (the cases below); the RealUnit role (while realUnit is off), Marketing and a
-  // plain User may not, and their refused request leaves neither a change nor an audit row.
-  test('the API refuses a quote deactivation by the RealUnit role, Marketing and a plain User', async () => {
+  // Support, Compliance and the RealUnit role may deactivate (the cases below); Marketing and a plain User may not, and
+  // their refused request leaves neither a change nor an audit row.
+  test('the API refuses a quote deactivation by Marketing and a plain User', async () => {
     const quoteId = await seedWaitingForPaymentBuyQuote();
 
-    for (const role of ['User', 'RealUnit', 'Marketing'] as const) {
+    for (const role of ['User', 'Marketing'] as const) {
       const { jwt } = await loginAs(role);
       let status: number | undefined;
       await apiPut(`realunit/admin/quotes/${quoteId}/deactivate`, undefined, {
@@ -673,7 +841,7 @@ test.describe('RealUnit area', () => {
     await ensureStaffKycClearance(userRow.userDataId, 'Support');
 
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
-    // useRealunitQuotesGuard lets Support in (unlike useRealunitGuard), so the screen stays on the quote's path.
+    // the API grants Support the quotes (realUnitQuotes) but not the dashboard, so the screen stays on the quote's path.
     await openScreen(page, `/realunit/quotes/${quoteId}`, jwt);
 
     await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
@@ -684,7 +852,41 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
-  test('Support is denied non-quotes RealUnit routes that use useRealunitGuard', async ({ page }) => {
+  // The payment confirmation stays with Admin and Compliance: the API refuses it to the RealUnit role without a change
+  // or an audit row, and its GET /v2/user carries no canConfirmRealUnitPayment. The RealUnit role opens the quote,
+  // sees Deactivate and not Confirm Payment, and deactivates the quote.
+  test('the RealUnit role gets no payment confirmation and deactivates a quote', async ({ page }) => {
+    const quoteId = await seedWaitingForPaymentBuyQuote();
+    const jwt = await clearedRealUnitJwt();
+
+    let status: number | undefined;
+    await apiPut(`realunit/admin/quotes/${quoteId}/confirm-payment`, undefined, {
+      jwt,
+      expectOk: false,
+      onStatus: (s) => (status = s),
+    });
+    expect(status, 'PUT admin/quotes/:id/confirm-payment as RealUnit').toBe(403);
+    const row = required(
+      await queryOne<{ status: string; deactivatedAt: string | Date | null }>(
+        `SELECT status, "deactivatedAt" FROM transaction_request WHERE id = $1`,
+        [quoteId],
+      ),
+      'the seeded quote must still exist',
+    );
+    expect(row).toEqual({ status: 'WaitingForPayment', deactivatedAt: null });
+    expect(await quoteAuditRows(quoteId), 'a refused confirmation writes no audit row').toEqual([]);
+
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    await openScreen(page, `/realunit/quotes/${quoteId}`, jwt);
+
+    await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toHaveCount(0);
+    await expectDeactivated(page, quoteId, 'E2E RealUnit Clearance');
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  test('Support is denied the RealUnit routes outside the quotes (no realUnitStaffDashboard)', async ({ page }) => {
     const { jwt, wallet } = await loginAs('Support');
     const userRow = await queryOne<{ userDataId: number }>('SELECT "userDataId" FROM "user" WHERE address = $1', [
       wallet.address,

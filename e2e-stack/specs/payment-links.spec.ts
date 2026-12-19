@@ -389,6 +389,8 @@ interface InAppWallet {
   chainId: string;
   /** the wallet's account (default PAYER, which the stand-in funds) */
   account?: string;
+  /** what eth_requestAccounts answers instead of the account (a request the wallet is still processing) */
+  accountAnswer?: () => WalletAnswer;
   /** what eth_sendTransaction answers, also later (a wallet dialog the visitor leaves open) */
   sendAnswer: () => WalletAnswer | Promise<WalletAnswer>;
   /** the transactions the page asked the wallet to send */
@@ -403,8 +405,9 @@ interface InAppWallet {
 async function injectInAppWallet(page: Page, wallet: InAppWallet): Promise<void> {
   await injectWallet(page, (method, params) => {
     switch (method) {
-      case 'eth_accounts':
       case 'eth_requestAccounts':
+        return wallet.accountAnswer?.() ?? { result: [wallet.account ?? PAYER] };
+      case 'eth_accounts':
         return { result: [wallet.account ?? PAYER] };
       case 'eth_chainId':
         return { result: wallet.chainId };
@@ -825,6 +828,59 @@ test.describe('Payment links: EVM payment to the own address of the quote', () =
       await expect(page.getByRole('button', { name: 'Pay', exact: true })).toBeVisible();
       await expect(walletError).toHaveCount(0);
       expect(wallet.sent).toHaveLength(1);
+    });
+
+    // A wallet rejects a second request while an earlier one is still open in it, with English text only: the page shows
+    // the hint to confirm or close that request instead of the wallet's text.
+    const PENDING_HINT = 'Please confirm or close the pending request in your wallet.';
+
+    test('shows the pending-request hint when the wallet is still processing the account request, without Pay', async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      const wallet: InAppWallet = {
+        chainId: '0x1',
+        sent: [],
+        accountAnswer: () => ({ error: { code: -32603, message: 'Already processing unlock. Please wait.' } }),
+        sendAnswer: () => ({ result: SENT_TX_HASH }),
+      };
+      const checks: string[] = [];
+      page.on('request', (request) => {
+        if (request.url().includes('/v1/lnurlp/wallet/')) checks.push(request.url());
+      });
+      await openPayPage(page, 'pl-inapp-pending-account', wallet, false);
+
+      await expect(page.getByText(PENDING_HINT, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText('Already processing unlock. Please wait.')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Pay', exact: true })).toHaveCount(0);
+      // without an account the page asks the API nothing for the wallet
+      expect(checks).toHaveLength(0);
+      expect(wallet.sent).toHaveLength(0);
+    });
+
+    test('shows the pending-request hint of a tap with Pay while the wallet is still processing a transfer', async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      const wallet: InAppWallet = {
+        chainId: '0x1',
+        sent: [],
+        sendAnswer: () => ({
+          error: { code: -32603, message: 'Already processing eth_sendTransaction. Please wait.' },
+        }),
+      };
+      const link = await openPayPage(page, 'pl-inapp-pending-send', wallet);
+      const pay = page.getByRole('button', { name: 'Pay', exact: true });
+
+      await pay.click();
+
+      await expect(page.getByText(PENDING_HINT, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText('Already processing eth_sendTransaction. Please wait.')).toHaveCount(0);
+      // nothing was sent: Pay stays for the next tap, and nothing is reported or held
+      await expect(pay).toBeEnabled();
+      expect(wallet.sent).toHaveLength(1);
+      expect(await heldReport(page)).toBeNull();
+      expect(await walletReportsOfPayment(link.paymentId)).toBe(0);
     });
 
     test('shows that a wallet without funds cannot pay, and offers Pay once the wallet switches to a funded account', async ({
@@ -1803,6 +1859,14 @@ test.describe('Payment links / routes / invoice', () => {
     // caller only while its owner is open to anonymous invoices, a setting DFX staff store in the account's
     // paymentLinksConfig (no customer endpoint writes it). Without it the API answers 404 for every route.
     await openToAnonymousInvoices(user.userDataId);
+    // A second owner's Lightning route that is not open to anonymous invoices, for step (c).
+    const hiddenUser = await createUser({
+      tag: 'pl-invoice-hidden',
+      language: 'EN',
+      kycLevel: 30,
+      completePersonalData: true,
+    });
+    const hidden = await createPaymentLink(hiddenUser.jwt, { tag: 'pl-invoice-hidden' });
 
     await page.goto('/invoice');
     await waitForPublicPath(page, '/invoice');
@@ -1836,6 +1900,16 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByText('not-a-real-recipient-e2e-xyz', { exact: false })).toBeVisible();
     // Fields re-disabled after failed validation.
     await expect(page.getByPlaceholder('Invoice ID')).toBeDisabled({ timeout: 10000 });
+
+    // (c) a real Lightning route without the opt-in is not recognized either, so the lookup does not
+    // reveal which route ids belong to Lightning merchants.
+    await recipient.fill(String(hidden.routeId));
+    await recipient.blur();
+    await expect(page.locator('strong', { hasText: new RegExp(`^${hidden.routeId}$`) })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByText(/DFX does not recognize a recipient with the name/i)).toBeVisible();
+    await expect(page.getByPlaceholder('Invoice ID')).toBeDisabled({ timeout: 10000 });
   });
 
   // A shared /invoice?recipient=… link puts the name into the hint. Tags in it must stay text: no
@@ -1863,15 +1937,15 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   // The way back at the top left (CONTRIBUTING.md, "Navigation: the way back"): /invoice clears its URL parameters when
-  // it opens and must replace its history entry, so the first click on Back leaves the page.
-  test('/invoice: opened directly, with or without a recipient, the first Back leads to the start page', async ({
-    page,
-  }) => {
+  // it opens and must replace its history entry, so the first click on Back leaves the page. With no page before it,
+  // Back leads to the root, which follows rootLoginRedirect: signed out, it goes on to /login, or stays at `/` when the
+  // switch is off (as the /stickers case of sepa-misc.spec.ts).
+  test('/invoice: opened directly, with or without a recipient, the first Back leads to the root', async ({ page }) => {
     for (const path of ['/invoice', `/invoice?recipient=${encodeURIComponent('unknown-recipient')}`]) {
       await page.goto(path);
       await waitForPublicPath(page, '/invoice');
       await page.getByRole('button', { name: 'Back' }).click();
-      await waitForPublicPath(page, '/');
+      await waitForPublicPath(page, rootLoginRedirect() ? '/login' : '/');
     }
   });
 

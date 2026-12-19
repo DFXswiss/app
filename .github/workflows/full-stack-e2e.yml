@@ -88,7 +88,9 @@ permissions:
 # One run per app target (the input app, else the input branch): a newer run of the same target cancels the
 # older one, and heavy-cancel-full-stack-e2e.yml cancels it without a runner on a push of that branch or when
 # its pull request is closed (CONTRIBUTING.md, "CI start rule"). Start it with the branch name as `app` so a
-# newer commit cancels it; a run for a pull request number, a tag or a SHA is not cancelled by a push. The switch set
+# newer commit cancels it; a run for a pull request number, a tag or a SHA is not cancelled by a push. A push of
+# develop, staging or main cancels nothing: a run for those branches (the input branch without `app`) goes on to
+# its end when a pull request is merged meanwhile. The switch set
 # is not part of the group: a run of the set prd for the same target cancels a running one of the set test and the
 # other way round, so start the two for different targets (for stage 3: `-f branch=staging` for the set test and
 # `-f branch=staging -f app=<head sha> -f switch_set=prd` for the set prd). Stage 3 needs both; the release gate
@@ -314,6 +316,8 @@ jobs:
             repository: wallet-api
             context: src
             file: src/Dockerfile
+            # The test-only build target with the start command `sync-hermetic` of wallet-sync-dev (e2e-stack/compose.yml).
+            target: e2e
             tag: dfx-wallet-api:e2e
           # A Rust build of several minutes when its Dockerfile changed; otherwise it comes from the cache.
           - image: electrs
@@ -349,6 +353,7 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
+          target: ${{ matrix.target || '' }}
           tags: ${{ matrix.tag }}
           build-args: ${{ matrix.repository == 'app' && format('E2E_SWITCH_SET={0}', inputs.switch_set) || '' }}
           outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.image }}.tar
