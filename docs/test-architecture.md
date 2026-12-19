@@ -3103,7 +3103,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`,
   `passkey-custom-fee.spec.ts`, `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`,
   `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`,
-  `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
+  `passkey-spark-identity-proof.spec.ts` (also the STG build), `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
   `passkey-load-reload-pages.spec.ts`, `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`,
   `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts` and `offline-start.spec.ts`, and the password
   wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`. Of these only

@@ -201,11 +201,12 @@ describe('wallet package codes', () => {
     };
     walk(root);
     // WalletError and every subclass with a code argument (for example ImportMnemonicError, which passes its code on),
-    // and the factories that build one (signerError of the Spark device signer); the built-in errors and the
-    // subclasses that take a reason under a fixed code (SparkSendMismatchError, EncryptedSecretUnreadableError with
-    // `encrypted-secret-unreadable`, SparkSighashError with `spark-sighash-mismatch`, SparkReceiveMismatchError with
-    // `spark-receive-mismatch`; their fixed code is found through `super`) are left out.
-    const pattern = /(?:new (\w*)Error|super|signerError)\(\s*'([a-z0-9-]+)'/g;
+    // and the factories that build one (signerError of the Spark device signer, proofError of the Spark identity
+    // proof); the built-in errors and the subclasses that take a reason under a fixed code (SparkSendMismatchError,
+    // EncryptedSecretUnreadableError with `encrypted-secret-unreadable`, SparkSighashError with
+    // `spark-sighash-mismatch`, SparkReceiveMismatchError with `spark-receive-mismatch`; their fixed code is found
+    // through `super`) are left out.
+    const pattern = /(?:new (\w*)Error|super|signerError|proofError)\(\s*'([a-z0-9-]+)'/g;
     const notCodes = [
       '',
       'Type',

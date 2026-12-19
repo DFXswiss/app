@@ -225,9 +225,9 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-load-reload-pages.spec.ts`,
 `specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`,
 `specs/passkey-offline-kept.spec.ts`, `specs/passkey-offline-password.spec.ts`, the link case of
-`specs/passkey-fiat-balances.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts` and
-`specs/passkey-transaction-confirmation.spec.ts`, which also runs the STG build and reads its wallet-api through
-`E2E_WALLET_API_STG_URL`, and the password wallet cases of `specs/passkey-last-passkey.spec.ts` and
+`specs/passkey-fiat-balances.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`,
+`specs/passkey-spark-identity-proof.spec.ts` and `specs/passkey-transaction-confirmation.spec.ts`, which both also run
+the STG build and read its wallet-api through `E2E_WALLET_API_STG_URL`, and the password wallet cases of `specs/passkey-last-passkey.spec.ts` and
 `specs/passkey-exit.spec.ts`; the password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
 
 | Service                              | What it is                                                                                                                                              |
@@ -438,7 +438,8 @@ the test or logged, and both browser contexts are closed at the end.
 The target is the constant DEV origin; no variable can point it at STG or PRD. The run checks the host after the first
 load and on every page it checks, and the shared mode right after each registration, before any payment.
 
-The app pins the released `@dfx.swiss/wallet` 1.2.0-beta.6 with `WaystoneSharedWallet` (DFXswiss/packages#387). Until
+The app pins the released `@dfx.swiss/wallet` 1.2.0-beta.7, which keeps `WaystoneSharedWallet` (first released in
+1.2.0-beta.6, DFXswiss/packages#387). Until
 the app with it is deployed to DEV, the acceptance is unexecuted. Only a green run counts as the acceptance; a skipped
 or absent run proves nothing.
 
