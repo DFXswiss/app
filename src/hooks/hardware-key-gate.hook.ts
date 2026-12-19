@@ -101,6 +101,9 @@ interface GateState {
   // the helper answers but cannot register its YubiKey (it does not sign in the namespace of the registration
   // challenge): the gate took the WebAuthn path for this step, and its screens ask to set the helper up again
   helperOutdated?: boolean;
+  // 'error': a re-check of the wait that an outdated helper's step reached ended on it (by itself or on "Check again").
+  // Its connection problem then looks again by itself without the helper, as that wait does. Every other error clears it
+  outdatedWaitError?: boolean;
 }
 
 // How often the gate looks again by itself while it waits for something outside the page. A WebAuthn screen is never
@@ -331,6 +334,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   modeRef.current = state.mode;
   const helperOutdatedRef = useRef(state.helperOutdated);
   helperOutdatedRef.current = state.helperOutdated;
+  const outdatedWaitErrorRef = useRef(state.outdatedWaitError);
+  outdatedWaitErrorRef.current = state.outdatedWaitError;
   // the fingerprint of the helper's YubiKey that the API refused: a re-check signs again only for another one
   const refusedFingerprint = useRef<string | undefined>(undefined);
   // the fingerprint of the helper's YubiKey whose signed sign-in the API refused as waiting for the approval of an admin:
@@ -356,6 +361,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const fail = useCallback(
     (error: unknown, action: RetryAction) => {
       if (error === STALE) return;
+      // run() marks the error of a re-check of the outdated helper's wait again right after this
+      update({ outdatedWaitError: false });
       // a WebAuthn registration starts only from the register screen of an account without a WebAuthn credential (a
       // further YubiKey is added on /hardware-key/add): "Try again" offers that registration again
       retryAction.current = action;
@@ -639,9 +646,15 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       // it returns on the next browser screen of the step). The helper path would sign in again, ask for another
       // registration challenge that the helper refuses and fall back again on every look; only "Check again" (not
       // quiet) asks the helper again. Such a re-check that gets no answer (no answer of the API, or a server error, of
-      // the status read or the login options) keeps the wait, which looks again by itself: a connection error of the
-      // outdated helper's step would wait for a click (see interval below).
-      const withoutHelper = quiet && stepRef.current === 'approval-pending' && helperOutdatedRef.current === true;
+      // the status read or the login options) keeps the wait, which looks again by itself. Any other end of a re-check
+      // of that wait (by itself or on "Check again") on the connection problem marks it (outdatedWaitError): that screen
+      // then looks again by itself in the same way, without the helper, instead of waiting for a click like the other
+      // connection problems of the outdated helper's step (see interval below).
+      const outdatedWait =
+        helperOutdatedRef.current === true &&
+        (stepRef.current === 'approval-pending' ||
+          (stepRef.current === 'error' && outdatedWaitErrorRef.current === true));
+      const withoutHelper = quiet && outdatedWait;
 
       try {
         const [helper, status] = await guard(Promise.all([withoutHelper ? undefined : probeHelper(), api.getStatus()]));
@@ -756,9 +769,11 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           throw e;
         }
       } catch (e) {
-        // the re-check by itself of the outdated helper's wait got no answer: the wait stays and looks again
+        // the re-check by itself of the outdated helper's wait got no answer: the screen (the wait, or its connection
+        // problem) stays and looks again
         if (withoutHelper && isLostAnswer(e)) return;
         fail(e, 'run');
+        if (outdatedWait) update({ outdatedWaitError: true });
       }
     },
     [api, fail, loginWithHelper, otherKey, registerWithHelper, startAttempt, toWebAuthn, update],
@@ -882,10 +897,15 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   // registration challenge, so every screen of that step, its connection error included, waits for the click on its
   // button ("Check again", "Try again"). The wait for an approval looks again in every case: with an outdated helper its
   // re-check by itself leaves the helper path out (see run), so it signs nothing and asks for no challenge of the
-  // helper, and such a re-check that gets no answer keeps the wait instead of that connection error
+  // helper, and such a re-check that gets no answer keeps the wait instead of that connection error. A connection problem
+  // that a re-check of that wait ended on looks again by itself too, in the same way without the helper (see run)
   const waitsForApproval = state.step === 'approval-pending';
+  const retriesWithoutHelper =
+    isError && state.errorKind === 'network' && state.helperOutdated === true && state.outdatedWaitError === true;
   const interval =
-    !waitsForApproval && ((isError && state.errorKind !== 'network') || waitsForTouch || state.helperOutdated)
+    !waitsForApproval &&
+    !retriesWithoutHelper &&
+    ((isError && state.errorKind !== 'network') || waitsForTouch || state.helperOutdated)
       ? undefined
       : HARDWARE_KEY_POLL_MS[state.step];
   // The next re-check is planned only after the previous one finished, so a slow signature is never cut off.
@@ -894,7 +914,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
-      await (isError ? retryRef.current() : run(true));
+      await (isError && !retriesWithoutHelper ? retryRef.current() : run(true));
       if (!stopped) timer = setTimeout(tick, interval);
     };
     timer = setTimeout(tick, interval);
@@ -902,7 +922,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [interval, isError, run]);
+  }, [interval, isError, retriesWithoutHelper, run]);
 
   const retry = useCallback(() => {
     switch (retryAction.current) {
