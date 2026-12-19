@@ -184,9 +184,9 @@ describe('the prices of one bitcoin', () => {
       for (const { currency, resolve } of pending) resolve({ value: PRICES[currency.toUpperCase() as WalletCurrency] });
     });
     expect(result.current).toEqual({
-      CHF: { price: '80000', testValue: false },
-      EUR: { price: '74000', testValue: false },
-      USD: { price: '90000', testValue: false },
+      CHF: { price: '80000', testValue: false, stale: false },
+      EUR: { price: '74000', testValue: false, stale: false },
+      USD: { price: '90000', testValue: false, stale: false },
     });
   });
 
@@ -220,7 +220,19 @@ describe('the prices of one bitcoin', () => {
     rerender({ active: true });
     await act(async () => undefined);
     expect(load).toHaveBeenCalledTimes(4);
-    expect(result.current.USD).toEqual({ price: '90000', testValue: false });
+    expect(result.current.USD).toEqual({ price: '90000', testValue: false, stale: false });
+  });
+
+  it("keeps wallet-api's mark of a price that is not current", async () => {
+    const load = jest.fn(async (_sats: string, currency: string): Promise<FiatValueAnswer> => {
+      if (currency === 'chf') return { value: '80000', stale: true };
+      return { value: '74000', stale: false, testValue: true };
+    });
+    const fiat: SendFiat = { currency: 'CHF', load, blockchain: 'BitcoinRegtest' };
+    const { result } = renderHook(() => useBtcPrices(fiat, true));
+    await act(async () => undefined);
+    expect(result.current.CHF).toEqual({ price: '80000', testValue: false, stale: true });
+    expect(result.current.EUR).toEqual({ price: '74000', testValue: true, stale: false });
   });
 
   it('drops the answers that arrive after the panel is gone', async () => {
@@ -423,6 +435,29 @@ describe('the send amount in fiat', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
     const done = await screen.findByTestId('passkey-send-done');
     expect(within(done).getByText('0.00012513 BTC')).toBeInTheDocument();
+  });
+
+  it('marks the BTC and the balance of a fiat entry whose price is not current, and only in that currency', async () => {
+    // CHF's price is stale, EUR's is current (DFXswiss/app#2106).
+    const load = jest.fn(async (sats: string, currency: string): Promise<FiatValueAnswer> => {
+      if (sats !== SATS_PER_BTC) return { value: '1.00' };
+      return { value: PRICES[currency.toUpperCase() as WalletCurrency], stale: currency === 'chf' };
+    });
+    await renderPanel({ currency: 'CHF', load, blockchain: 'BitcoinRegtest' });
+    await openAmount();
+    // In BTC no price of one bitcoin is shown, so no mark.
+    expect(screen.queryByTestId('passkey-amount-price-stale')).not.toBeInTheDocument();
+    fireEvent.click(chip('BTC, switch to sats'));
+    fireEvent.click(chip('sats, switch to CHF'));
+    // The empty field already shows the balance at that price.
+    expect(screen.getByText('Available ≈ CHF 120.00')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-amount-price-stale')).toHaveTextContent(/^Prices are not current\.$/);
+    type('Amount (CHF)', '10.01');
+    expect(screen.getByTestId('passkey-amount-btc')).toHaveTextContent(/^0\.00012513 BTC$/);
+    expect(screen.getByTestId('passkey-amount-price-stale')).toHaveTextContent(/^Prices are not current\.$/);
+    fireEvent.click(chip('CHF, switch to EUR'));
+    expect(screen.getByTestId('passkey-amount-btc')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-amount-price-stale')).not.toBeInTheDocument();
   });
 
   it('keeps the typed BTC through a round trip over the currencies', async () => {

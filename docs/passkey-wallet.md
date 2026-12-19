@@ -639,15 +639,23 @@ Betrag in BTC genau umgerechnet, wie oben); welche Beträge wallet-api
 bewertet (etwa höchstens 21 Millionen BTC), entscheidet wallet-api. Eine Antwort zu einem älteren Betrag zeigt sie
 nicht. Die Zeile steht zentriert unter dem Feld, der Testwert-Hinweis darunter. Bei leerem oder ungültigem Betrag,
 mit **Send everything** und wenn wallet-api keinen Wert liefert (Funktion aus, kein Kurs, Ablehnung, Fehler), steht
-dort nichts, auch keine Fehlermeldung. Ein veralteter Kurs
-(`stale`) wird nicht eigens markiert: das Zeichen **≈** zeigt, dass der Wert nur ungefähr ist, und bezahlt wird in
-Sats. Ohne den Schalter sieht der Schritt aus wie oben, und die App fragt wallet-api nach keinem Wert.
+dort nichts, auch keine Fehlermeldung. Ist der gespeicherte Kurs älter als die Frist von wallet-api (60 Sekunden),
+antwortet wallet-api mit `stale`; dann steht unter dem Wert derselbe Hinweis wie im Kursverlauf der Wallet-Karte:
+**Prices are not current.** (DFXswiss/app#2106). Bezahlt wird trotzdem in Sats. Ohne den Schalter sieht der Schritt
+aus wie oben, und die App fragt wallet-api nach keinem Wert.
+
+Mit dem Schalter `walletFiatAmount` lässt sich der Betrag auch in CHF, EUR oder USD eingeben; die App rechnet ihn mit
+dem Kurs eines ganzen Bitcoins von derselben Route einmal in ganze Sats um und zeigt darunter die BTC, die sie sendet,
+und das Guthaben in dieser Währung (**Available ≈ CHF …**). Hat wallet-api diesen Kurs als `stale` beantwortet, steht
+unter den BTC derselbe Hinweis **Prices are not current.**, auch bei leerem Feld über dem Guthaben.
 
 Die App nennt wallet-api dabei die Blockchain der Wallet (dieselbe wie für Gebühren und Vorbereitung). Antwortet
 wallet-api mit `testValue` (Münzen eines Testnetzes, `BitcoinTestnet4` oder `BitcoinRegtest`, zum Bitcoin-Kurs
 bewertet), steht unter dem Wert derselbe Hinweis wie auf der Wallet-Karte: **Test value at the Bitcoin price**. Das
 gilt auch für **Check the payment** und **Payment sent** (`testValue` in `fiat` der Vorbereitung). Ob ein Wert ein
-Testwert ist, entscheidet wallet-api, nicht die App nach dem Namen der Blockchain.
+Testwert ist, entscheidet wallet-api, nicht die App nach dem Namen der Blockchain. Ebenso trägt `stale` in `fiat` der
+Vorbereitung (der älteste der verwendeten Kurse) den Hinweis **Prices are not current.** auf **Check the payment**
+unter den Werten von Betrag und Gebühr und auf **Payment sent** unter dem Wert des Betrags.
 
 ![Betragsseite mit dem Wert in CHF](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-amount-fiat-chromium-linux.png)
 
