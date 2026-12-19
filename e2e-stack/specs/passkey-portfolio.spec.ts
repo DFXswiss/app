@@ -31,7 +31,8 @@
  *
  * Not covered here: the syncing state of a new account (it lasts until the next run of the `portfolio` job, at most
  * 30 seconds, so a screen check of it would race the job), a stale answer (it needs the job or the chain tip to stop
- * for two minutes), and Ethereum or Spark assets (their families are off in wallet-api's dev environment). The unit
+ * for two minutes), and Ethereum or Spark assets (the EVM family is off in wallet-api's dev environment, and no case
+ * here funds a Spark wallet). The unit
  * tests and the visual gate show these states with answers of the contract.
  *
  * Not covered either, and no case is written for it yet: the EUR and CHF balances of a linked DFX account (assets
