@@ -1,12 +1,14 @@
 import { useUserContext } from '@dfx.swiss/react';
 import { IconColor, StyledInfoText } from '@dfx.swiss/react-components';
 import { useSettingsContext } from '../contexts/settings.context';
+import { customerKycCapabilities } from '../util/customer-kyc-capability.util';
 
+// The API decides whether the notice applies (capability screeningNoticeRequired of /v2/user).
 export function SanctionHint(): JSX.Element {
   const { translate } = useSettingsContext();
   const { user } = useUserContext();
 
-  return user && user.kyc.level < 30 ? (
+  return customerKycCapabilities(user).screeningNoticeRequired ? (
     <StyledInfoText iconColor={IconColor.BLUE}>
       {translate(
         'screens/kyc',

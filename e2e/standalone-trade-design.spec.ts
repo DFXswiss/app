@@ -104,6 +104,8 @@ function visualUser(kycLevel: number): Record<string, unknown> {
     currency: CHF,
     language: LANGUAGES[0],
     kyc: { level: kycLevel, status: kycLevel === 0 ? 'NA' : 'Completed', hash: '' },
+    // the API's answer for an account below the identification level
+    capabilities: { screeningNoticeRequired: kycLevel < 30 },
     tradingLimit: { limit: 50000, period: 'Month' },
     disabledAddresses: [],
   };

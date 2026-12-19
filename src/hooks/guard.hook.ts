@@ -1,4 +1,4 @@
-import { useAuthContext, UserRole, useSessionContext, useUserContext } from '@dfx.swiss/react';
+import { useAuthContext, UserRole, useSessionContext } from '@dfx.swiss/react';
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
@@ -111,16 +111,4 @@ function useSessionGuard(requireActiveAddress: boolean, redirectPath: string, is
       }
     }
   }, [session, isInitialized, isLoggedIn, navigate, isActive, pendingProof]);
-}
-
-export function useKycLevelGuard(minLevel: number, redirectPath = '/') {
-  const { isInitialized } = useWalletContext();
-  const { user, isUserLoading } = useUserContext();
-  const { navigate } = useNavigation();
-
-  useEffect(() => {
-    if (user && !isUserLoading && isInitialized && user.kyc.level < minLevel) {
-      navigate(redirectPath, { setRedirect: true });
-    }
-  }, [isInitialized, user, isUserLoading, navigate]);
 }
