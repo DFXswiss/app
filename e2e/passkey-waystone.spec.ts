@@ -23,6 +23,14 @@ import {
 
 test.describe.configure({ mode: 'parallel' });
 
+// The end of a test closes its context while the dev server may still answer a read the page started (the passkey
+// card's background picture on the DEV host, which no step waits for); Playwright would then reject that route's fetch
+// or fulfill into the finished test (release #2236 visual shard 8). The page's routes are removed first, and only the
+// errors of routes still running are dropped; an error of a route during the test fails it as before.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 const SIZES = {
   desk: { width: 1280, height: 720 },
   phone: { width: 390, height: 844 },

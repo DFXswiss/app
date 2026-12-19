@@ -51,25 +51,16 @@ function isRead(method: string): boolean {
 }
 
 /**
- * Whether an error of route.fetch or route.fulfill only says that the page is gone: the test ended (its context closes
- * at teardown) while the dev server still answered a read the page started, for example the passkey card's background
- * picture. Nobody waits for that answer any more, and the test's own steps and screenshots have decided its result.
- * Playwright rejects such a call with its TargetClosedError, which @playwright/test does not export and which keeps the
- * name `Error`, so it is told by its class name; the page's own flag can come later than that rejection.
- */
-function pageClosed(page: Page, error: unknown): boolean {
-  return page.isClosed() || (error instanceof Error && error.constructor.name === 'TargetClosedError');
-}
-
-/**
  * Serves the page of the DEV host from the gate's own dev server: every request to DEV_ORIGIN is fetched from
  * localhost:3001 with the same path and query and answered with that response. Every request of that origin needs this
  * route: the DEV host is never reached, so only the dev server can answer it. Only the dev server is reached: the app's
  * API calls go to their own address, which the specs answer, never to this origin. A read is tried up to READ_RETRIES
  * more times when its connection was reset; nothing else is tried again, and the timeouts are Playwright's own. No
- * redirect is followed, and a redirect answer fails the request, so the page never leaves localhost through it. A fetch
- * that ends because the page closed (the end of the test) is dropped; every other error fails the test. The dev
- * server's live-reload socket on the DEV host is answered in the page and never connected.
+ * redirect is followed, and a redirect answer fails the request, so the page never leaves localhost through it. A read
+ * the page started can still run when the test ends (the passkey card's background picture, which no step waits for):
+ * the spec removes the page's routes with `page.unrouteAll({ behavior: 'ignoreErrors' })` after each test, so the close
+ * of its context does not throw that read's fetch or fulfill into the finished test. The dev server's live-reload
+ * socket on the DEV host is answered in the page and never connected.
  */
 export async function serveDevHost(page: Page): Promise<void> {
   await page.route(
@@ -81,22 +72,17 @@ export async function serveDevHost(page: Page): Promise<void> {
       delete headers.host;
       delete headers.origin;
       delete headers.referer;
-      try {
-        const response = await route.fetch({
-          url: `${LOCAL_ORIGIN}${url.pathname}${url.search}`,
-          headers,
-          maxRedirects: 0,
-          maxRetries: isRead(request.method()) ? READ_RETRIES : 0,
-        });
-        // A redirect names its target in Location; a 304 of a cached asset names none and is answered as it is.
-        if (response.headers().location !== undefined) {
-          throw new Error(`the dev server redirected ${url.pathname}; the DEV host serves only the local dev server`);
-        }
-        await route.fulfill({ response });
-      } catch (error) {
-        if (pageClosed(page, error)) return;
-        throw error;
+      const response = await route.fetch({
+        url: `${LOCAL_ORIGIN}${url.pathname}${url.search}`,
+        headers,
+        maxRedirects: 0,
+        maxRetries: isRead(request.method()) ? READ_RETRIES : 0,
+      });
+      // A redirect names its target in Location; a 304 of a cached asset names none and is answered as it is.
+      if (response.headers().location !== undefined) {
+        throw new Error(`the dev server redirected ${url.pathname}; the DEV host serves only the local dev server`);
       }
+      await route.fulfill({ response });
     },
   );
   await page.routeWebSocket(
