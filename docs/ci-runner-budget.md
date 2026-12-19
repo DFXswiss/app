@@ -82,8 +82,8 @@ with its base, so the same head alone does not guarantee identical inputs.
   of its head (see [Default CI budget](../CONTRIBUTING.md#default-ci-budget)). The measurement above predates this.
   Updating a release PR alone does not deploy its target branch.
 - The [release gate](../.github/workflows/release-gate-main.yml) judges `staging` → `main`. Its PR events,
-  qualifying comments, scheduled sweep and selected completed workflows are separate from the PR CI job
-  `Release gate tests`. Default-branch triggers appear under `develop` even when they evaluate a release into `main`.
+  qualifying comments, scheduled sweep and selected completed workflows are separate from the step
+  `Check the release gate` that the full PR CI run (`PR CI full`) runs in `Lint and Markdown format`. Default-branch triggers appear under `develop` even when they evaluate a release into `main`.
 - A dash in a branch column means no automatic runner work for that branch. The six
   [heavy workflows](../CONTRIBUTING.md#tests-on-demand) run on demand. PRD and handbook deployment are disabled
   on GitHub. The seven cancellation workflows skip their only job and use no runner.
