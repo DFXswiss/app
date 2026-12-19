@@ -37,24 +37,37 @@ export const DEV_ORIGIN = 'https://dev-app.dfx.swiss';
 /** The gate's dev server (playwright.config.ts, webServer). */
 const LOCAL_ORIGIN = 'http://localhost:3001';
 
-// How often a GET of a static asset of the dev server is tried again after its connection broke (ECONNRESET under the
-// load of the gate's runner, seen for a lazy chunk in /static/js/). Only these reads: they change nothing on the server.
-const STATIC_ASSET_RETRIES = 2;
+// How often a read (GET or HEAD) of the dev server is tried again after its connection broke. Playwright's fetch reuses
+// idle keep-alive connections, and the dev server closes an idle one after a few seconds: a read sent on a connection the
+// server is just closing ends in ECONNRESET (seen in the gate for a lazy chunk in /static/js/ and for the passkey card's
+// /images/berge.jpg, release #2236 visual shard 8). A browser repeats such a read by itself; a read changes nothing on the
+// dev server, so it is tried again here as well. Only ECONNRESET is tried again (Playwright's maxRetries), never another
+// error and never a request that is no read.
+const READ_RETRIES = 2;
 
-/** A read of a static asset the dev server builds (the bundle and its lazy chunks, media, the manifest). */
-function isStaticAssetGet(method: string, path: string): boolean {
-  return (
-    method === 'GET' && (path.startsWith('/static/') || /^\/[^/]+\.(?:js|css|json|ico|png|svg|webmanifest)$/.test(path))
-  );
+/** A request that only reads from the dev server and may be sent again. */
+function isRead(method: string): boolean {
+  return method === 'GET' || method === 'HEAD';
+}
+
+/**
+ * Whether an error of route.fetch or route.fulfill only says that the page is gone: the test ended (its context closes
+ * at teardown) while the dev server still answered a read the page started, for example the passkey card's background
+ * picture. Nobody waits for that answer any more, and the test's own steps and screenshots have decided its result.
+ */
+function pageClosed(page: Page, error: unknown): boolean {
+  return page.isClosed() || (error instanceof Error && error.name === 'TargetClosedError');
 }
 
 /**
  * Serves the page of the DEV host from the gate's own dev server: every request to DEV_ORIGIN is fetched from
- * localhost:3001 with the same path and query and answered with that response. Only the dev server is reached: the app's
- * API calls go to their own address, which the specs answer, never to this origin. A GET of a static asset is tried up
- * to STATIC_ASSET_RETRIES more times when its connection broke; nothing else is tried again, and the timeouts are
- * Playwright's own. No redirect is followed, and a redirect answer fails the request, so the page never leaves
- * localhost through it. The dev server's live-reload socket on the DEV host is answered in the page and never connected.
+ * localhost:3001 with the same path and query and answered with that response. Every request of that origin needs this
+ * route: the DEV host is never reached, so only the dev server can answer it. Only the dev server is reached: the app's
+ * API calls go to their own address, which the specs answer, never to this origin. A read is tried up to READ_RETRIES
+ * more times when its connection was reset; nothing else is tried again, and the timeouts are Playwright's own. No
+ * redirect is followed, and a redirect answer fails the request, so the page never leaves localhost through it. A fetch
+ * that ends because the page closed (the end of the test) is dropped; every other error fails the test. The dev
+ * server's live-reload socket on the DEV host is answered in the page and never connected.
  */
 export async function serveDevHost(page: Page): Promise<void> {
   await page.route(
@@ -66,17 +79,22 @@ export async function serveDevHost(page: Page): Promise<void> {
       delete headers.host;
       delete headers.origin;
       delete headers.referer;
-      const response = await route.fetch({
-        url: `${LOCAL_ORIGIN}${url.pathname}${url.search}`,
-        headers,
-        maxRedirects: 0,
-        maxRetries: isStaticAssetGet(request.method(), url.pathname) ? STATIC_ASSET_RETRIES : 0,
-      });
-      // A redirect names its target in Location; a 304 of a cached asset names none and is answered as it is.
-      if (response.headers().location !== undefined) {
-        throw new Error(`the dev server redirected ${url.pathname}; the DEV host serves only the local dev server`);
+      try {
+        const response = await route.fetch({
+          url: `${LOCAL_ORIGIN}${url.pathname}${url.search}`,
+          headers,
+          maxRedirects: 0,
+          maxRetries: isRead(request.method()) ? READ_RETRIES : 0,
+        });
+        // A redirect names its target in Location; a 304 of a cached asset names none and is answered as it is.
+        if (response.headers().location !== undefined) {
+          throw new Error(`the dev server redirected ${url.pathname}; the DEV host serves only the local dev server`);
+        }
+        await route.fulfill({ response });
+      } catch (error) {
+        if (pageClosed(page, error)) return;
+        throw error;
       }
-      await route.fulfill({ response });
     },
   );
   await page.routeWebSocket(
