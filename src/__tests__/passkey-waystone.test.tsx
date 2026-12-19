@@ -1166,12 +1166,56 @@ describe('Send', () => {
     expect(again.address).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('alert')).toBe(alert);
     expect(screen.getByTestId('waystone-retry')).toBe(retry);
-    // Refused again: still the same line and button, now with the new refusal.
-    await act(async () => finishAddress(refused('waystone-request-failed')));
+    expect(alert).not.toHaveTextContent('Please try again in');
+    // Refused again: still the same line and button, now with the new refusal and its wait.
+    await act(async () => finishAddress(refused('waystone-request-failed', 20)));
     await flush();
     expect(screen.getByRole('alert')).toBe(alert);
-    expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-request-failed']);
+    expect(alert).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-request-failed']);
+    expect(alert).toHaveTextContent('Please try again in 20 seconds.');
     expect(screen.getByTestId('waystone-retry')).toBe(retry);
+  });
+
+  it('keeps the node-down note and its Try again in place while the poll repeats the registration', async () => {
+    jest.useFakeTimers();
+    let finishAddress!: (value: WaystoneResult<WaystoneAddress>) => void;
+    const registered = await makeWallet().address();
+    mockGate.mockResolvedValue(undefined);
+    wallet.send = jest.fn(async () => {
+      await confirm(PAYMENT);
+      return refused('waystone-shared-confirmation-refused');
+    });
+    const sheet = await toAmount();
+    const again = makeWallet();
+    again.address.mockResolvedValueOnce(refused('waystone-node-unavailable')).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishAddress = resolve;
+      }),
+    );
+    mockOpen.mockImplementation((options: { confirm: WaystoneConfirm }) => {
+      confirm = options.confirm;
+      return { kind: 'open', wallet: again };
+    });
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    await flush();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    const note = screen.getByTestId('waystone-node-unavailable');
+    const retry = within(note).getByTestId('waystone-retry');
+    // The poll's start reads an account whose node is available and waits for the registration: the note stays.
+    await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
+    await flush();
+    expect(again.address).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('waystone-node-unavailable')).toBe(note);
+    expect(within(note).getByTestId('waystone-retry')).toBe(retry);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // Registered: the start ended ready and takes the node's state from the account.
+    await act(async () => finishAddress(registered));
+    await flush();
+    expect(screen.queryByTestId('waystone-node-unavailable')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('waystone-retry')).not.toBeInTheDocument();
   });
 
   it('runs one start of a wallet at a time', async () => {

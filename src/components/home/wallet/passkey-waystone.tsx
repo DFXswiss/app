@@ -805,8 +805,8 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
 
   // `legacy`: the first read of an open, where an account that still holds an earlier disposable address is no refusal
   // (the package answers it as another address) but the cue to register the stable address first.
-  // `keepNotice`: a read inside a start the poll repeats leaves the shown refusal and its Try again in place; the start
-  // clears it once it ended ready, or a new refusal replaces it.
+  // `keepNotice`: a read inside a start the poll repeats leaves the shown refusal, the node-down view and their Try again
+  // in place; the start sets both from the account once it ended ready, or a new refusal replaces them.
   async function read(
     target: WaystoneWallet,
     legacy = false,
@@ -833,8 +833,10 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
     }
     pollNotBefore.current = 0;
     setAccount(result.value);
-    setNodeDown(result.value.node.status === 'unavailable');
-    if (!keepNotice) setNotice(undefined);
+    if (!keepNotice) {
+      setNodeDown(result.value.node.status === 'unavailable');
+      setNotice(undefined);
+    }
     return result.value;
   }
 
@@ -850,8 +852,9 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
   // One start of a wallet at a time: the poll may start a wallet whose start has not ended ready yet (below), and a
   // second start while the first one runs would only register the same address twice.
   //
-  // `fromPoll`: the poll repeats the start of a wallet that has not ended ready; its reads keep the shown refusal, so the
-  // alert and its Try again stay in place (and keep their focus) until the start ended ready or was refused again.
+  // `fromPoll`: the poll repeats the start of a wallet that has not ended ready; its reads keep the shown refusal and the
+  // node-down view, so the alert or the node-down note and its Try again stay in place (and keep their focus) until the
+  // start ended ready or was refused again.
   async function start(target: WaystoneWallet, fromPoll = false): Promise<void> {
     if (starting.current === target) return;
     starting.current = target;
@@ -864,6 +867,7 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
       setAddress(registered.value);
       const account = await read(target, false, fromPoll);
       if (!account || account === 'legacy' || live.current !== target) return;
+      setNodeDown(account.node.status === 'unavailable');
       setNotice(undefined);
       readyWallet.current = target;
       setPhase({ step: 'ready' });
