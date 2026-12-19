@@ -698,7 +698,7 @@ services:
   # The sync service of wallet-api-dev: same chain (electrs) and price mock as wallet-sync, its own database.
   wallet-sync-dev:
     image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
-    command: ["sync"]
+    command: ["sync-hermetic"]
     networks:
       - sandbox
     environment:
@@ -720,10 +720,11 @@ services:
       SYNC_DFX_API_URL: http://front-api-dev:3000
       SYNC_DFX_CREDENTIAL_KEY: ${E2E_SYNC_DFX_CREDENTIAL_KEY:-}
       # Spark and the Lightning address are on in DEV (wallet-api src/config/environments/dev.ts), so the sync service
-      # needs its Spark backend. Outside prd that is wallet-api's in-process Spark simulator, as on deployed DEV
-      # (wallet-api docs/sync-service.md, "Spark simulator"): no Breez key (SPARK_BREEZ_API_KEY is refused there), no SDK,
-      # nothing of it reaches a network. Its play-money ledger is a file below the container's /tmp, fresh every run.
-      SPARK_BACKEND: simulator
+      # needs its Spark backend. Every deployed DFX server (DEV, STG and PRD) runs Spark on mainnet with the Breez SDK;
+      # this isolated harness runs wallet-api's in-process Spark simulator instead, which exists for isolated automated
+      # tests only: the start command `sync-hermetic` of the image's `e2e` build target (scripts/up.sh builds it with
+      # `--target e2e`), never the deployed `sync`. No Breez key, no SDK, nothing of it reaches a network. Its play-money
+      # ledger is a file below the container's /tmp, fresh every run.
       SPARK_STORAGE: /tmp/spark-simulator
       # The address domain of the Lightning addresses and the LNURL server's private address it must resolve to in this
       # container (the host entry below). The simulator keeps the addresses in its ledger and calls no LNURL server, so
