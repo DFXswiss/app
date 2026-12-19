@@ -907,6 +907,47 @@ describe('Send', () => {
     expect(again.account.mock.calls.length).toBe(reads + 1);
   });
 
+  it('keeps the refusal and its Try again in place while the poll repeats a registration that keeps failing', async () => {
+    jest.useFakeTimers();
+    let finishAddress!: (value: WaystoneResult<WaystoneAddress>) => void;
+    mockGate.mockResolvedValue(undefined);
+    wallet.send = jest.fn(async () => {
+      await confirm(PAYMENT);
+      return refused('waystone-shared-confirmation-refused');
+    });
+    const sheet = await toAmount();
+    const again = makeWallet();
+    again.address.mockResolvedValueOnce(refused('waystone-request-failed')).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishAddress = resolve;
+      }),
+    );
+    mockOpen.mockImplementation((options: { confirm: WaystoneConfirm }) => {
+      confirm = options.confirm;
+      return { kind: 'open', wallet: again };
+    });
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    await flush();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    const alert = screen.getByRole('alert');
+    const retry = screen.getByTestId('waystone-retry');
+    // The poll's start has read the account and waits for the registration: the refusal and Try again stay as they are.
+    await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
+    await flush();
+    expect(again.address).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toBe(alert);
+    expect(screen.getByTestId('waystone-retry')).toBe(retry);
+    // Refused again: still the same line and button, now with the new refusal.
+    await act(async () => finishAddress(refused('waystone-request-failed')));
+    await flush();
+    expect(screen.getByRole('alert')).toBe(alert);
+    expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-request-failed']);
+    expect(screen.getByTestId('waystone-retry')).toBe(retry);
+  });
+
   it('runs one start of a wallet at a time', async () => {
     jest.useFakeTimers();
     let finishAddress!: (value: WaystoneResult<WaystoneAddress>) => void;

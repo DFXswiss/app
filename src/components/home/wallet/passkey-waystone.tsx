@@ -808,7 +808,13 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
 
   // `legacy`: the first read of an open, where an account that still holds an earlier disposable address is no refusal
   // (the package answers it as another address) but the cue to register the stable address first.
-  async function read(target: WaystoneWallet, legacy = false): Promise<WaystoneAccount | 'legacy' | undefined> {
+  // `keepNotice`: a read inside a start the poll repeats leaves the shown refusal and its Try again in place; the start
+  // clears it once it ended ready, or a new refusal replaces it.
+  async function read(
+    target: WaystoneWallet,
+    legacy = false,
+    keepNotice = false,
+  ): Promise<WaystoneAccount | 'legacy' | undefined> {
     if (reading.current === target) return undefined;
     reading.current = target;
     let result: Awaited<ReturnType<WaystoneWallet['account']>>;
@@ -831,7 +837,7 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
     pollNotBefore.current = 0;
     setAccount(result.value);
     setNodeDown(result.value.node.status === 'unavailable');
-    setNotice(undefined);
+    if (!keepNotice) setNotice(undefined);
     return result.value;
   }
 
@@ -846,18 +852,22 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
   //
   // One start of a wallet at a time: the poll may start a wallet whose start has not ended ready yet (below), and a
   // second start while the first one runs would only register the same address twice.
-  async function start(target: WaystoneWallet): Promise<void> {
+  //
+  // `fromPoll`: the poll repeats the start of a wallet that has not ended ready; its reads keep the shown refusal, so the
+  // alert and its Try again stay in place (and keep their focus) until the start ended ready or was refused again.
+  async function start(target: WaystoneWallet, fromPoll = false): Promise<void> {
     if (starting.current === target) return;
     starting.current = target;
     try {
-      const first = await read(target, true);
+      const first = await read(target, true, fromPoll);
       if (!first || live.current !== target) return;
       const registered = await target.address();
       if (live.current !== target) return;
       if (registered.kind === 'error') return refused(target, registered);
       setAddress(registered.value);
-      const account = await read(target);
+      const account = await read(target, false, fromPoll);
       if (!account || account === 'legacy' || live.current !== target) return;
+      setNotice(undefined);
       readyWallet.current = target;
       setPhase({ step: 'ready' });
       // The Receive and Send pages of this session offer Waystone from now on.
@@ -956,7 +966,7 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
         // A wallet a quiet reopen opened keeps the phase `ready` before its own start ended ready: the poll runs that
         // start again instead of only reading, so a failed registration is repeated and never left behind a read that
         // clears its notice (the package refuses every payment of an unregistered wallet).
-        void (readyWallet.current === wallet ? read(wallet) : start(wallet)).then(next, next);
+        void (readyWallet.current === wallet ? read(wallet) : start(wallet, true)).then(next, next);
       }, wait);
     };
     schedule(WAYSTONE_POLL_MS);
