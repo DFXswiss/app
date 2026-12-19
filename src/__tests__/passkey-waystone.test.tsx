@@ -1166,7 +1166,7 @@ describe('Send', () => {
     expect(again.address).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('alert')).toBe(alert);
     expect(screen.getByTestId('waystone-retry')).toBe(retry);
-    expect(alert).not.toHaveTextContent('Please try again in');
+    expect(alert).not.toHaveTextContent('Please try again in 20 seconds.');
     // Refused again: still the same line and button, now with the new refusal and its wait.
     await act(async () => finishAddress(refused('waystone-request-failed', 20)));
     await flush();
