@@ -17,6 +17,10 @@ export enum WalletLoginErrorKind {
   IDENTITY_CHANGED = 'identityChanged',
   NETWORK_CHANGED = 'networkChanged',
   NO_ACCOUNT = 'noAccount',
+  // EIP-1193 4100: the wallet has not allowed this site the account or the request, for example the account on a
+  // network the wallet has just added (MetaMask 13 grants a new network without accounts); only a new confirmation of
+  // the account in the wallet helps, never the same request again
+  UNAUTHORIZED = 'unauthorized',
   NO_WALLET = 'noWallet',
   API = 'api',
   UNKNOWN = 'unknown',
@@ -24,6 +28,12 @@ export enum WalletLoginErrorKind {
 
 // EIP-1474 'resource unavailable': the wallet still has an earlier request of this page open in its window.
 export const PENDING_REQUEST_CODE = -32002;
+
+// EIP-1193 'Unauthorized': the requested account and/or method has not been authorized by the user.
+export const UNAUTHORIZED_CODE = 4100;
+
+// The text of that error, for a wallet or a transport that lost the code on the way.
+const UNAUTHORIZED_TEXT = /requested account and\/or method has not been authorized/i;
 
 // The stable codes of the DFX API's sign-in errors (DFXswiss/backend, service switch signInErrorCodes) after which
 // another attempt cannot succeed: the screen offers no retry for them, only another wallet or the way back.
@@ -45,8 +55,12 @@ export class WalletLoginError extends Error {
     this.name = 'WalletLoginError';
   }
 
-  /** Whether another attempt can succeed. A retry is always the user's own decision, never automatic. */
+  /**
+   * Whether the same attempt again can succeed. A retry is always the user's own decision, never automatic. An
+   * unauthorized request would fail again the same way: it needs the account confirmed in the wallet first.
+   */
   get isRetryable(): boolean {
+    if (this.kind === WalletLoginErrorKind.UNAUTHORIZED) return false;
     return this.kind !== WalletLoginErrorKind.API || !FINAL_API_CODES.includes(this.code ?? '');
   }
 }
@@ -90,6 +104,9 @@ export function toWalletLoginError(e: unknown, phase: WalletLoginPhase, isOnline
   if (isPending) return new WalletLoginError(WalletLoginErrorKind.PENDING, phase);
 
   const isApiPhase = API_PHASES.includes(phase);
+  const isUnauthorized = codeOf(e) === UNAUTHORIZED_CODE || (message !== undefined && UNAUTHORIZED_TEXT.test(message));
+  if (isUnauthorized && !isApiPhase) return new WalletLoginError(WalletLoginErrorKind.UNAUTHORIZED, phase);
+
   if (isApiPhase && !isOnline) return new WalletLoginError(WalletLoginErrorKind.OFFLINE, phase);
 
   if (isApiFailure(e)) {

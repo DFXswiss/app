@@ -5,12 +5,13 @@
  * Cancel on a waiting screen, the wallet chosen again after a reload (and none while two wallets share the session's
  * address), Cancel under the signing hint of another wallet, and the text of a signature or a network change that
  * ran out of time, with Try again after it, one Rabby behind two objects listed once, a DFX API that cannot be reached
- * named as such, and a signature request of the page before a reload named before a second one (#2225).
+ * named as such, a signature request of the page before a reload named before a second one, and a signature the
+ * wallet has not authorized explained with Connect again (#2225).
  *
  * The browser drives the real frontend through the real front-api, API and database; the injected wallets stand in for
  * the wallet extensions, external providers (fixtures/injected-wallet.ts).
  *
- * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600014 and 8600016–8600019 to
+ * Wallet indices 8600004–8600005 belong to metrics and 8600001–8600003 plus 8600006–8600014 and 8600016–8600021 to
  * wallet-login.spec.ts; 8600015 is kept for the swap case of #2261.
  */
 
@@ -261,6 +262,92 @@ test.describe('the remaining findings of #2225', () => {
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
     await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [rabby.address]);
     expect(calls.rb.filter((method) => method === 'personal_sign')).toHaveLength(2);
+  });
+
+  // #2225 follow-up, MetaMask 13.61 on DEV: a network the wallet adds for the site is granted without the site's
+  // account, so the signature there fails at once with 4100. The wallet here refuses the signature the same way until
+  // the account is confirmed again with wallet_requestPermissions.
+  function metaMaskRefusingSigning(wallet: Wallet, confirmation: () => WalletAnswer): AnnouncedWallet {
+    let isAuthorized = false;
+    const answers = walletAnswers(wallet, {
+      connected: () => true,
+      requestAccounts: () => ({ result: [wallet.address] }),
+      sign: () =>
+        isAuthorized
+          ? undefined
+          : {
+              error: {
+                code: 4100,
+                message: 'The requested account and/or method has not been authorized by the user.',
+              },
+            },
+    });
+    return {
+      uuid: 'mm',
+      name: 'MetaMask',
+      rdns: 'io.metamask',
+      answer: (method, params) => {
+        if (method !== 'wallet_requestPermissions') return answers(method, params);
+        const answer = confirmation();
+        if ('result' in answer) isAuthorized = true;
+        return answer;
+      },
+    };
+  }
+
+  const NOT_AUTHORIZED =
+    'MetaMask has not allowed DFX to use your account on Ethereum. Connect MetaMask again and confirm your account, then sign the message.';
+
+  test('a signature the wallet has not authorized is explained; Connect again confirms the account and signs in once', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const metaMask = testWallet(8600020);
+    const calls = await injectAnnouncedWallets(page, [
+      metaMaskRefusingSigning(metaMask, () => ({ result: [{ parentCapability: 'eth_accounts' }] })),
+    ]);
+    const sent = recordAuthAndErrorReports(page);
+
+    await openBrowserWallet(page);
+    await expect(page.getByRole('alert')).toContainText(NOT_AUTHORIZED, { timeout: 20000 });
+    await expect(page.getByText(/has not been authorized/)).toHaveCount(0);
+    await page.waitForTimeout(1000);
+    // nothing is asked again and nothing signs in before the visitor decides
+    expect(calls.mm.filter((method) => method === 'personal_sign')).toHaveLength(1);
+    expect(calls.mm).not.toContain('wallet_requestPermissions');
+    expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
+    expect(await userOf(metaMask.address)).toBeUndefined();
+
+    await page.getByRole('button', { name: 'Connect MetaMask again' }).click();
+
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await waitForRow<{ id: number }>('SELECT id FROM "user" WHERE LOWER(address) = LOWER($1)', [metaMask.address]);
+    expect(calls.mm.filter((method) => method === 'wallet_requestPermissions')).toHaveLength(1);
+    expect(calls.mm.filter((method) => method === 'personal_sign')).toHaveLength(2);
+    expect(sent.filter((path) => path.endsWith('/auth'))).toHaveLength(1);
+  });
+
+  test('a rejected confirmation after a signature the wallet has not authorized goes back without a sign-in', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const metaMask = testWallet(8600021);
+    const calls = await injectAnnouncedWallets(page, [
+      metaMaskRefusingSigning(metaMask, () => ({ error: { code: 4001, message: 'User rejected the request.' } })),
+    ]);
+    const sent = recordAuthAndErrorReports(page);
+
+    await openBrowserWallet(page);
+    await expect(page.getByRole('alert')).toContainText(NOT_AUTHORIZED, { timeout: 20000 });
+    await page.getByRole('button', { name: 'Connect MetaMask again' }).click();
+
+    await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
+    await page.waitForTimeout(1000);
+    expect(calls.mm.filter((method) => method === 'personal_sign')).toHaveLength(1);
+    expect(sent.filter((path) => path.endsWith('/auth'))).toEqual([]);
+    expect(await userOf(metaMask.address)).toBeUndefined();
   });
 });
 

@@ -416,6 +416,32 @@ async function injectWallet(page: Page, rejection: typeof CANCEL | typeof FAILUR
   }, rejection);
 }
 
+// A MetaMask whose account is not authorized on the current network: every signature is refused at once with 4100.
+async function injectWalletRefusingSignature(page: Page, chainId: string): Promise<void> {
+  await page.addInitScript(
+    ({ address, chainId }) => {
+      (window as unknown as { ethereum: unknown }).ethereum = {
+        isMetaMask: true,
+        request: ({ method }: { method: string }) => {
+          if (method === 'personal_sign') {
+            return Promise.reject({
+              code: 4100,
+              message: 'The requested account and/or method has not been authorized by the user.',
+            });
+          }
+          if (method === 'eth_accounts' || method === 'eth_requestAccounts') return Promise.resolve([address]);
+          if (method === 'eth_chainId') return Promise.resolve(chainId);
+          if (method === 'net_version') return Promise.resolve(String(parseInt(chainId, 16)));
+          return Promise.reject({ code: 4200, message: `Unsupported method ${method}` });
+        },
+        on: () => undefined,
+        removeListener: () => undefined,
+      };
+    },
+    { address: SELL_ADDRESS, chainId },
+  );
+}
+
 // An injected MetaMask on `chainId` that grants the account at once and leaves the request `open` unanswered for good:
 // the network change (wallet_switchEthereumChain) or the signature (personal_sign).
 async function injectWalletLeavingOpen(
@@ -669,6 +695,26 @@ test.describe('Cancel in the wallet', () => {
     await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
     await expect(page.getByText('Back', { exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot('wallet-cancel-11-signature-still-open.png', {
+      fullPage: true,
+    });
+  });
+
+  // #2225 follow-up: MetaMask 13 refuses the signature on a network it has just added (4100, no window). The screen
+  // explains it and offers to confirm the account in the wallet again, never the raw text of the wallet.
+  test('a signature the wallet has not authorized is explained, with Connect again', async ({ page }) => {
+    await installRoutes(page, []);
+    await injectWalletRefusingSignature(page, '0x1');
+
+    await openMetaMask(page);
+
+    await expect(
+      page.getByText(
+        'MetaMask has not allowed DFX to use your account on Ethereum. Connect MetaMask again and confirm your account, then sign the message.',
+      ),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Connect MetaMask again' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(page).toHaveScreenshot('wallet-cancel-12-signature-not-authorized.png', {
       fullPage: true,
     });
   });

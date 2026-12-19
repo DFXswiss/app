@@ -83,6 +83,10 @@ known finding:
   change of wallet the other one's request is still named;
 - signature this page stopped waiting for: after Cancel during the signature, choosing the wallet again names the open
   request and sends nothing until Continue, then signs in once;
+- signature not authorized (`4100`, MetaMask 13.61 on a network it has just added for the site, which it grants
+  without the site's account): the screen explains it instead of the wallet's raw text, sends nothing again on its
+  own, and «Connect MetaMask again» confirms the account with `wallet_requestPermissions` and signs in once; a rejected
+  confirmation goes back without a signature;
 - account request still open (`-32002`): the second connect shows the pending-request hint, the wallet holds one
   request, Try again signs in;
 - metrics: a rejected signature is one `rejected` record at `signing`; Cancel during the signature is one `cancelled`

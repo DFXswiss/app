@@ -1547,6 +1547,8 @@
     "Your wallet did not answer in time. Confirm or reject the signature request in your wallet, then try again.": "Votre portefeuille n'a pas répondu à temps. Confirmez ou refusez la demande de signature dans votre portefeuille, puis réessayez.",
     "You are offline. Check your internet connection and try again.": "Vous êtes hors ligne. Vérifiez votre connexion internet et réessayez.",
     "DFX cannot be reached right now. Please try again in a moment.": "DFX est momentanément injoignable. Veuillez réessayer dans un instant.",
+    "{{wallet}} has not allowed DFX to use your account on {{network}}. Connect {{wallet}} again and confirm your account, then sign the message.": "{{wallet}} n'a pas autorisé DFX à utiliser votre compte sur {{network}}. Connectez à nouveau {{wallet}}, confirmez votre compte, puis signez le message.",
+    "Connect {{wallet}} again": "Reconnecter {{wallet}}",
     "Signature request still open": "Demande de signature encore ouverte",
     "Before the page was reloaded, a signature request was sent to {{wallet}}. It may still be open there. Close it in {{wallet}}, then continue here.": "Avant le rechargement de la page, une demande de signature a été envoyée à {{wallet}}. Elle y est peut-être encore ouverte. Fermez-la dans {{wallet}}, puis continuez ici.",
     "A signature request sent to {{wallet}} earlier was not answered yet. It may still be open there. Close it in {{wallet}}, then continue here.": "Une demande de signature envoyée plus tôt à {{wallet}} n'a pas encore reçu de réponse. Elle y est peut-être encore ouverte. Fermez-la dans {{wallet}}, puis continuez ici.",
