@@ -16,7 +16,7 @@ import {
   useWalletDisplay,
 } from './passkey-offline';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
-import { asksPasskeyLogin } from './passkey-login-start';
+import { asksPasskeyLogin, passkeyTilePromptOn } from './passkey-login-start';
 import PasskeyBusinessDetail from './passkey-business-detail';
 import PasskeyEmailStep, {
   lastEmailAccountOfTab,
@@ -306,7 +306,11 @@ export default function ConnectPasskey(
   // `loginReturn` waits through such views (an e-mail step until the visitor leaves it for the passkey). They exclude
   // each other: this request is read on /wallet only, `loginReturn` comes only outside the wallet pages
   // (home.screen.tsx), and its start stays off while this request was read, so at most one prompt opens by itself.
-  const loginStartAsked = useRef(location.pathname === WALLET_ROOT && asksPasskeyLogin(location.state));
+  // The request is read only while the switch is on (passkeyTilePromptOn, the accessor the sender uses as well), so
+  // with it off this screen behaves exactly as without the switch, also for a history entry that carries a request.
+  const loginStartAsked = useRef(
+    passkeyTilePromptOn() && location.pathname === WALLET_ROOT && asksPasskeyLogin(location.state),
+  );
   const [loginStart, setLoginStart] = useState(() => loginStartAsked.current && lastEmailAccountOfTab() === undefined);
   useEffect(() => {
     if (loginStartAsked.current) navigate(WALLET_ROOT, { replace: true, state: null });
@@ -674,7 +678,16 @@ export default function ConnectPasskey(
     setView(restView());
   }
 
-  function applyCeremonyError(nextEntry: CeremonyEntry, caught: unknown): void {
+  function applyCeremonyError(nextEntry: CeremonyEntry, caught: unknown, fromTile = false): void {
+    // The prompt the Passkey tile of /login asked for opens without a click on this page, and a browser may refuse it
+    // for want of a user gesture (Safari answers NotAllowedError without showing anything). The visitor may never have
+    // seen a prompt, so the sign-in card with its own Log in shows, as on /wallet without the request, instead of the
+    // choice of a dismissed prompt. The request is used up already: no second prompt opens by itself. Only this start;
+    // a Log in, loginReturn and every other error keep the views below.
+    if (fromTile && nextEntry === 'login' && (caught as { name?: unknown } | null)?.name === 'NotAllowedError') {
+      setView('idle');
+      return;
+    }
     // A failed e-mail step stays on its step with the reason: wrong address or password, too many attempts (with the
     // time wallet-api names), an address with an account, the feature off at wallet-api, the network.
     if (isEmailEntry(nextEntry)) {
@@ -759,6 +772,7 @@ export default function ConnectPasskey(
     nextEntry: CeremonyEntry,
     action: (initialSession: OpenPasskey | undefined, step: number) => Promise<SheetView | undefined>,
     restore = false,
+    fromTile = false,
   ): Promise<void> {
     if (busyRef.current) return;
     if (!restore) startedHereRef.current = true;
@@ -813,7 +827,7 @@ export default function ConnectPasskey(
         setView('welcome');
         return;
       }
-      applyCeremonyError(nextEntry, caught);
+      applyCeremonyError(nextEntry, caught, fromTile);
     } finally {
       // The ceremony ends its claim; with no wallet open and no other ceremony running, another tab may open it.
       if (claim.held) releaseWalletTab();
@@ -974,9 +988,12 @@ export default function ConnectPasskey(
             ? 'locked'
             : undefined;
 
-  function startLogin(): void {
-    void run('login', async (initialSession, step) =>
-      remember(await createWalletClient().login(), initialSession, step),
+  function startLogin(fromTile = false): void {
+    void run(
+      'login',
+      async (initialSession, step) => remember(await createWalletClient().login(), initialSession, step),
+      false,
+      fromTile,
     );
   }
 
@@ -990,7 +1007,7 @@ export default function ConnectPasskey(
   // effect (StartOnShow), which runs before this one.
   function loginCardStart(): void {
     setLoginStart(false);
-    startLogin();
+    startLogin(true);
   }
   const platformPending = passkeyPlatformView(report) === 'pending';
   useEffect(() => {

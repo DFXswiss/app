@@ -4467,7 +4467,11 @@ describe('ConnectPasskey offline after a reload', () => {
 // render meanwhile, and the other views of the sign-in these cases name stay as they were, without a prompt.
 describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked for', () => {
   const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
-  const configured = { password: FeatureFlags.passwordWallet, offlineView: FeatureFlags.walletOfflineView };
+  const configured = {
+    password: FeatureFlags.passwordWallet,
+    offlineView: FeatureFlags.walletOfflineView,
+    tilePrompt: FeatureFlags.walletPasskeyTilePrompt,
+  };
   const lockedSession = (): OpenPasskey => ({
     token: 'wallet-token',
     accountId: 'account-1',
@@ -4555,6 +4559,7 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     FeatureFlags.walletReload = true;
     FeatureFlags.passwordWallet = configured.password;
     FeatureFlags.walletOfflineView = configured.offlineView;
+    FeatureFlags.walletPasskeyTilePrompt = configured.tilePrompt;
   });
 
   it('opens the passkey prompt once without a click, and shows the preparing view with Cancel instead of the card', async () => {
@@ -4678,6 +4683,20 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(mockState).toBe(PASSKEY_LOGIN_START);
   });
 
+  // The switch gates the receiving side too: with it off, a history entry that still carries the request (written
+  // while the switch was on) changes nothing, exactly as on a build without the switch.
+  it('reads no request and leaves its history entry alone while the switch walletPasskeyTilePrompt is off', async () => {
+    FeatureFlags.walletPasskeyTilePrompt = false;
+    const card = watchLoginCard();
+    await renderReady();
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(card.shown()).toBe(true);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockState).toBe(PASSKEY_LOGIN_START);
+    card.stop();
+  });
+
   it('opens no prompt while the wallet is open in this tab, also after it closes again', async () => {
     setOpenPasskey(session());
     await renderReady();
@@ -4764,15 +4783,39 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(preparingStatus()).toBeUndefined();
   });
 
-  it('a dismissed prompt ends on the choice, opens no second one, and Back leads to the login card', async () => {
+  // A refused prompt of the tile's start (NotAllowedError: a dismissal, or Safari without a user gesture) shows the
+  // login card with its own Log in, as /wallet without the request, never the choice; the request is used up.
+  it('a refused prompt of the tile start ends on the login card, not the choice, and opens no second one', async () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await renderReady();
-    expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-login-card')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-choice-card')).not.toBeInTheDocument();
     await act(async () => undefined);
     expect(mockLogin).toHaveBeenCalledTimes(1);
 
-    await flowBack();
-    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    // its Log in is a real gesture and runs the login as on /wallet without the request: refused again, the choice
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await click('Log in');
+    expect(mockLogin).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
+  });
+
+  it('keeps the choice for a refused prompt of Log in without the request', async () => {
+    mockState = null;
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    await renderReady();
+    expect(mockLogin).not.toHaveBeenCalled();
+    await click('Log in');
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
+  });
+
+  // Only NotAllowedError of the tile start changes; another dismissal of it (AbortError) keeps the choice.
+  it('keeps the choice for an AbortError of the tile start', async () => {
+    mockLogin.mockRejectedValueOnce(namedError('AbortError'));
+    await renderReady();
+    expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
     expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
@@ -4795,9 +4838,7 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     );
     await act(async () => undefined);
     expect(mockLogin).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
-
-    await flowBack();
+    // the request's start ran (loginReturn's stays off), so its refused prompt ends on the login card
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
     await act(async () => undefined);
     expect(mockLogin).toHaveBeenCalledTimes(1);

@@ -1248,15 +1248,15 @@ test.describe('the Passkey tile of /login', () => {
     expect(await passkeyPromptsOfTab(page)).toBe(1);
   });
 
-  test('a dismissed prompt ends on the choice; a reload, Back and Forward open no second prompt', async ({ page }) => {
+  // The prompt the tile asked for is refused with NotAllowedError (a dismissal, or Safari without a user gesture): the
+  // login card with its own Log in shows, not the choice, and no second prompt opens by itself.
+  test('a refused prompt ends on the login card; a reload, Back and Forward open no second prompt', async ({
+    page,
+  }) => {
     await openDeskFromTile(page, 'unlocked', true);
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
-    expect(await passkeyPromptsOfTab(page)).toBe(1);
-    expect(await loginCardShown(page)).toBe(false);
-
-    // Back at the top left leads to the login card, whose e-mail way (when wallet-api offers it) and Log in are there.
-    await page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect(page.getByText('Do you already have a DFX wallet?')).toHaveCount(0);
+    expect(await passkeyPromptsOfTab(page)).toBe(1);
 
     await page.reload();
     await waitForPlatform(page);
