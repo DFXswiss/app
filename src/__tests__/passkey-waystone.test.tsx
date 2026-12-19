@@ -2111,12 +2111,19 @@ describe('the account reads within wallet-api budget', () => {
     expect(reads()).toBe(1);
   });
 
-  it("repeats the refused first start of a new session on its own, without the old session's wait", async () => {
+  it("repeats the refused first start of a new session from the first wait, without the old session's waits", async () => {
     jest.useFakeTimers();
     const first = wallet;
-    // The old session's registration is refused with a wait of an hour.
-    first.address.mockResolvedValueOnce(refused('waystone-request-failed', 3_600));
+    // The old session's registration is refused, repeated twice (its waits grow), and the last refusal names a wait of
+    // an hour.
+    first.address
+      .mockResolvedValueOnce(refused('waystone-request-failed'))
+      .mockResolvedValueOnce(refused('waystone-request-failed'))
+      .mockResolvedValueOnce(refused('waystone-request-failed', 3_600));
     await renderSection();
+    await advance(WAYSTONE_START_REPEAT_MS[0]);
+    await advance(WAYSTONE_START_REPEAT_MS[1]);
+    expect(first.address).toHaveBeenCalledTimes(3);
     expect(screen.getByRole('alert')).toHaveTextContent('Please try again in 3600 seconds.');
     const later = makeWallet();
     later.address.mockResolvedValueOnce(refused('waystone-request-failed'));
@@ -2128,11 +2135,14 @@ describe('the account reads within wallet-api budget', () => {
     await flush();
     expect(first.dispose).toHaveBeenCalledTimes(1);
     expect(later.address).toHaveBeenCalledTimes(1);
-    // The new session repeats after its first wait; the old wallet registers nothing more.
-    await advance(WAYSTONE_START_REPEAT_MS[0]);
+    // The new session repeats after exactly the first wait, neither the old session's grown wait nor its hour; the old
+    // wallet registers nothing more.
+    await advance(WAYSTONE_START_REPEAT_MS[0] - 1);
+    expect(later.address).toHaveBeenCalledTimes(1);
+    await advance(1);
     expect(later.address).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
-    expect(first.address).toHaveBeenCalledTimes(1);
+    expect(first.address).toHaveBeenCalledTimes(3);
   });
 
   it('reads nothing while the page is hidden, and waits the whole interval once it is visible again', async () => {
