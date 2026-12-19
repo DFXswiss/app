@@ -77,6 +77,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import { FaHandshake } from 'react-icons/fa';
 import { useLocation } from 'react-router-dom';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { DefaultFileTypes } from 'src/config/file-types';
 import { Urls } from 'src/config/urls';
 import { useAppHandlingContext } from 'src/contexts/app-handling.context';
@@ -87,6 +88,7 @@ import { isWebComponent } from 'src/util/web-component-mode';
 import { ErrorHint } from '../components/error-hint';
 import { KycIdentNewTab } from '../components/kyc-ident-new-tab';
 import { KycStatusTable } from '../components/kyc-status';
+import { KycTaxResidence } from '../components/kyc-tax-residence';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
 import { useGeoLocation } from '../hooks/geo-location.hook';
@@ -626,10 +628,11 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
       });
   }
 
+  // the header offers this way back only inside a step, the link hint or the consent (onBack below)
   const handleBack = () => {
     if (stepInProgress) {
       setStepInProgress(undefined);
-    } else if (showLinkHint || consentClient) {
+    } else {
       onLoad(false);
     }
   };
@@ -837,6 +840,10 @@ function KycEdit(props: EditProps): JSX.Element {
 
     case KycStepName.OPERATIONAL_ACTIVITY:
       return <OperationalActivity {...props} />;
+
+    case KycStepName.TAX_RESIDENCE:
+      // switched off, the step shows nothing, as a step this app does not know
+      return FeatureFlags.kycTaxResidence ? <KycTaxResidence {...props} /> : <></>;
 
     case KycStepName.IDENT:
       if (props.step.type === KycStepType.MANUAL) {

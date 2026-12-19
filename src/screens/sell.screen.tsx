@@ -1,3 +1,4 @@
+import { FeatureFlags } from 'src/config/feature-flags';
 import {
   ApiError,
   Asset,
@@ -35,7 +36,7 @@ import {
   StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { FieldPath, FieldPathValue, useForm, useWatch } from 'react-hook-form';
 import { BankAccountSelector } from 'src/components/order/bank-account-selector';
 import { AddressSwitch } from 'src/components/payment/address-switch';
@@ -300,8 +301,8 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   const selectedTargetAmount = useWatch({ control, name: 'targetAmount' });
   const selectedAddress = useWatch({ control, name: 'address' });
 
-  const previousAmountRef = useRef<string>();
-  const previousTargetAmountRef = useRef<string>();
+  const previousAmountRef = useRef<string | undefined>(undefined);
+  const previousTargetAmountRef = useRef<string | undefined>(undefined);
   const spendClearedByUserRef = useRef(false);
   const targetClearedByUserRef = useRef(false);
   const isExactPriceWriteRef = useRef(false);
@@ -700,6 +701,12 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
       case TransactionError.TRADING_NOT_ALLOWED:
       case TransactionError.RECOMMENDATION_REQUIRED:
       case TransactionError.EMAIL_REQUIRED:
+        setKycError(sell.error);
+        return;
+
+      case TransactionError.TAX_RESIDENCE_REQUIRED:
+        // switched off, the error is left alone, as before the switch existed
+        if (!FeatureFlags.kycTaxResidence) break;
         setKycError(sell.error);
         return;
     }

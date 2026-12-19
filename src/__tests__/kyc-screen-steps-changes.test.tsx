@@ -60,6 +60,7 @@ jest.mock('@dfx.swiss/react', () => {
       PHONE_CHANGE: 'PhoneChange',
       ADDRESS_CHANGE: 'AddressChange',
       NAME_CHANGE: 'NameChange',
+      TAX_RESIDENCE: 'TaxResidence',
     },
     KycStepStatus: { NOT_STARTED: 'NotStarted', IN_PROGRESS: 'InProgress', FAILED: 'Failed' },
     KycStepType: {
@@ -324,6 +325,23 @@ jest.mock('../hooks/kyc-helper.hook', () => ({
     goodsCategoryToString: mockGoodsCategoryToString,
   }),
 }));
+jest.mock('../components/kyc-tax-residence', () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const React = require('react');
+  return {
+    KycTaxResidence: (props: any) =>
+      React.createElement(
+        'form',
+        { 'data-testid': 'kyc-form' },
+        React.createElement(
+          'span',
+          { 'data-testid': 'tax-residence-step' },
+          `${props.code}:${props.step.session?.url}`,
+        ),
+        props.onCancel ? React.createElement('button', { type: 'button', onClick: props.onCancel }, 'Cancel') : null,
+      ),
+  };
+});
 jest.mock('../hooks/layout-config.hook', () => ({ useLayoutOptions: () => undefined }));
 const mockNavigation = { navigate: jest.fn(), goBack: jest.fn(), clearParams: jest.fn() };
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => mockNavigation }));
@@ -331,6 +349,7 @@ jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => mockNavigati
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import KycScreen from '../screens/kyc.screen';
+import { FeatureFlags } from '../config/feature-flags';
 
 jest.setTimeout(30000);
 
@@ -525,6 +544,42 @@ describe('KycScreen change-step cancellation', () => {
 
     expect(await screen.findByRole('alert', undefined, { timeout: 10000 })).toHaveTextContent(expected);
     expect(mockGetKycInfo).not.toHaveBeenCalled();
+  });
+});
+
+describe('KycScreen tax residence (switch kycTaxResidence)', () => {
+  const initial = FeatureFlags.kycTaxResidence;
+  afterEach(() => {
+    FeatureFlags.kycTaxResidence = initial;
+  });
+
+  it('shows the step with its session and cancellation while the switch is on', async () => {
+    FeatureFlags.kycTaxResidence = true;
+    await renderStep('TaxResidence', { cancelable: true });
+
+    expect(screen.getByTestId('tax-residence-step')).toHaveTextContent('TESTCODE:step-url');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(mockCancelStep).toHaveBeenCalledWith('TESTCODE', 'step-url'));
+  });
+
+  it('shows nothing of the step while the switch is off, as for a step this app does not know', async () => {
+    FeatureFlags.kycTaxResidence = false;
+    mockCancelable.splice(0, mockCancelable.length);
+    const current = kycSession('TaxResidence');
+    mockStartStep.mockResolvedValue(current);
+    mockGetKycInfo.mockResolvedValue(current);
+    render(
+      <MemoryRouter initialEntries={['/kyc?code=TESTCODE&step=TaxResidence']}>
+        <Routes>
+          <Route path="/kyc" element={<KycScreen />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(mockStartStep).toHaveBeenCalledWith('TESTCODE', 'TaxResidence', undefined, undefined));
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+
+    expect(screen.queryByTestId('tax-residence-step')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('kyc-form')).not.toBeInTheDocument();
   });
 });
 

@@ -13,6 +13,7 @@ jest.mock('@dfx.swiss/react', () => ({
     RECOMMENDATION: 'Recommendation',
     CONTACT_DATA: 'ContactData',
     IDENT: 'Ident',
+    TAX_RESIDENCE: 'TaxResidence',
   },
   KycStepType: {
     SUMSUB_VIDEO: 'SumsubVideo',
@@ -31,6 +32,7 @@ jest.mock('@dfx.swiss/react', () => ({
     NATIONALITY_NOT_ALLOWED: 'NationalityNotAllowed',
     IBAN_CURRENCY_MISMATCH: 'IbanCurrencyMismatch',
     PAYMENT_METHOD_NOT_ALLOWED: 'PaymentMethodNotAllowed',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
   },
   TransactionType: {
     BUY: 'Buy',
@@ -53,9 +55,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
     FULL: 'full',
   },
   StyledButtonColor: { BLUE: 'blue', RED: 'red' },
-  StyledInfoText: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="styled-info-text">{children}</div>
-  ),
+  StyledInfoText: ({ children }: { children: React.ReactNode }) => <div data-testid="styled-info-text">{children}</div>,
   StyledLink: ({ label, onClick }: { label: string; onClick: () => void }) => (
     <a onClick={onClick} data-testid="styled-link">
       {label}
@@ -105,6 +105,7 @@ jest.mock('../hooks/report-displayed-error.hook', () => ({
 
 import { QuoteErrorHint } from '../components/quote-error-hint';
 import { TransactionError, TransactionType, KycStepName } from '@dfx.swiss/react';
+import { FeatureFlags } from '../config/feature-flags';
 
 describe('QuoteErrorHint', () => {
   beforeEach(() => {
@@ -158,6 +159,36 @@ describe('QuoteErrorHint', () => {
       fireEvent.click(button);
 
       expect(mockStartStep).toHaveBeenCalledWith(KycStepName.CONTACT_DATA);
+    });
+  });
+
+  describe('TAX_RESIDENCE_REQUIRED error (switch kycTaxResidence)', () => {
+    const initial = FeatureFlags.kycTaxResidence;
+    afterEach(() => {
+      FeatureFlags.kycTaxResidence = initial;
+    });
+
+    it('asks for the tax self-certification and leads into the step', () => {
+      FeatureFlags.kycTaxResidence = true;
+      render(<QuoteErrorHint type={TransactionType.SELL} error={TransactionError.TAX_RESIDENCE_REQUIRED} />);
+
+      expect(screen.getByTestId('styled-info-text').textContent).toBe(
+        'To trade, please declare the countries in which you are resident for tax purposes (tax self-certification).',
+      );
+      const button = screen.getByTestId('styled-button');
+      expect(button.textContent).toBe('Declare tax residence');
+      fireEvent.click(button);
+      expect(mockStartStep).toHaveBeenCalledWith(KycStepName.TAX_RESIDENCE);
+      expect(mockStart).not.toHaveBeenCalled();
+    });
+
+    it('shows nothing while the switch is off, as before the switch existed', () => {
+      FeatureFlags.kycTaxResidence = false;
+      const { container } = render(
+        <QuoteErrorHint type={TransactionType.BUY} error={TransactionError.TAX_RESIDENCE_REQUIRED} />,
+      );
+
+      expect(container).toBeEmptyDOMElement();
     });
   });
 

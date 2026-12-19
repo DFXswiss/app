@@ -703,6 +703,19 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
   from each, and checks that with the switch off a visitor without the flag sees no entry. The switch gates these four
   entries and nothing else.
+- `kycTaxResidence` (the KYC step `TaxResidence`, the tax self-certification of the crypto AEOI / CARF, DFXswiss/backend#6927):
+  when it is on, the KYC screen shows the form of the step the API hands out (tax residences whose TIN follows the
+  level the country list gives per person type, `tinRequirement` in `src/util/tax-residence.ts`: Required a TIN,
+  Optional a TIN or the tick "no TIN received", which the API sends to manual review, NotIssued neither; the date of birth where the API asks it, the classification and controlling persons of an
+  organization, the confirmation) and asks `GET` and `PUT /v2/kyc/data/tax/:id`; a quote with the error
+  `TaxResidenceRequired` shows its hint with "Declare tax residence", which starts the step; the compliance review
+  has the tab Steuerlicher Wohnsitz with the submitted self-certification, and the Pending Reviews overview its row. When it
+  is off, the step shows nothing, like a step this app does not know, and sends no request; the quote error is left
+  alone, as before the switch existed; the tab and the row are not shown. The step only appears when the API hands
+  it out, which the API's own switch `kycTaxResidence` decides. `src/__tests__/kyc-screen-steps-changes.test.tsx`,
+  `src/__tests__/quote-error-hint.test.tsx`, `src/__tests__/api-error.test.ts`, `src/__tests__/order.hook.test.ts`, the quote tests of the buy, sell and
+  swap screens, `src/__tests__/compliance-review-screen.test.tsx`, `src/__tests__/compliance-review-configs.test.ts`
+  and `src/__tests__/pending-reviews-section.test.tsx` test both positions.
 - `walletLiveUpdates` (live updates of the open passkey wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
   loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background

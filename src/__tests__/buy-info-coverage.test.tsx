@@ -31,6 +31,7 @@ jest.mock('@dfx.swiss/react', () => ({
     TRADING_NOT_ALLOWED: 'TradingNotAllowed',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
     EMAIL_REQUIRED: 'EmailRequired',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
   },
   TransactionType: { BUY: 'Buy' },
   Utils: { formatAmount: (value: number) => String(value) },
@@ -140,6 +141,7 @@ jest.mock('src/util/personal-iban', () => ({
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import BuyInfoScreen from 'src/screens/buy-info.screen';
+import { FeatureFlags } from 'src/config/feature-flags';
 
 function appParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -259,6 +261,33 @@ describe('BuyInfoScreen remaining coverage', () => {
 
     await waitFor(() => expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('EmailRequired'));
     expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+  });
+
+  describe('the quote error TaxResidenceRequired (switch kycTaxResidence)', () => {
+    const initial = FeatureFlags.kycTaxResidence;
+    afterEach(() => {
+      FeatureFlags.kycTaxResidence = initial;
+    });
+
+    it('keeps it on the quote-error path while the switch is on', async () => {
+      FeatureFlags.kycTaxResidence = true;
+      mockReceiveFor.mockResolvedValue(offer({ isValid: false, error: 'TaxResidenceRequired' }));
+
+      render(<BuyInfoScreen />);
+
+      await waitFor(() => expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('TaxResidenceRequired'));
+      expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+    });
+
+    it('leaves it alone while the switch is off, as before the switch existed', async () => {
+      FeatureFlags.kycTaxResidence = false;
+      mockReceiveFor.mockResolvedValue(offer({ isValid: false, error: 'TaxResidenceRequired' }));
+
+      render(<BuyInfoScreen />);
+
+      await waitFor(() => expect(mockReceiveFor).toHaveBeenCalled());
+      await waitFor(() => expect(screen.queryByTestId('quote-error-hint')).not.toBeInTheDocument());
+    });
   });
 
   it('keeps a limit-exceeded quote on the action-capable error path', async () => {

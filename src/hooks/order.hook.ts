@@ -1,3 +1,4 @@
+import { FeatureFlags } from 'src/config/feature-flags';
 import {
   ApiError,
   Asset,
@@ -124,10 +125,10 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
   // ---- Fetch crypto balances (across source and target assets) ----
 
   useEffect(() => {
-    let cryptoAssets = isBuy ? targetAssets ?? [] : isSell ? sourceAssets ?? [] : [];
-    cryptoAssets ??= isSwap ? (sourceAssets ?? []).concat(targetAssets ?? []) : [];
+    // a swap asks no balances
+    const cryptoAssets = isBuy ? (targetAssets ?? []) : isSell ? (sourceAssets ?? []) : [];
 
-    if (cryptoAssets && selectedAddress?.address) {
+    if (selectedAddress?.address) {
       getBalances(cryptoAssets as Asset[], selectedAddress.address, selectedAddress.chain).then((balances) =>
         setCryptoBalances(balances ?? []),
       );
@@ -161,8 +162,8 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
         paymentMethod === FiatPaymentMethod.CARD
           ? c.cardSellable
           : paymentMethod === FiatPaymentMethod.INSTANT
-          ? c.instantSellable
-          : c.sellable,
+            ? c.instantSellable
+            : c.sellable,
       ) ?? [],
     [currencies],
   );
@@ -170,8 +171,8 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
   // ---- Fetch available blockchain addresses based on session and available crypto assets ----
 
   const addressItems: Address[] = useMemo(() => {
-    const cryptoAssets = (isBuy ? targetAssets ?? [] : sourceAssets ?? []) as Asset[];
-    const blockchains = availableBlockchains?.filter((b) => cryptoAssets?.some((a) => a.blockchain === b));
+    const cryptoAssets = (isBuy ? (targetAssets ?? []) : (sourceAssets ?? [])) as Asset[];
+    const blockchains = availableBlockchains?.filter((b) => cryptoAssets.some((a) => a.blockchain === b));
 
     return session?.address && blockchains?.length
       ? [
@@ -302,6 +303,12 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
       case TransactionError.TRADING_NOT_ALLOWED:
       case TransactionError.RECOMMENDATION_REQUIRED:
       case TransactionError.EMAIL_REQUIRED:
+        setKycError(order.error);
+        return;
+
+      case TransactionError.TAX_RESIDENCE_REQUIRED:
+        // switched off, the error is left alone, as before the switch existed
+        if (!FeatureFlags.kycTaxResidence) break;
         setKycError(order.error);
         return;
     }

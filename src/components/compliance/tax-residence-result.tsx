@@ -1,0 +1,149 @@
+import { type JSX, type ReactNode } from 'react';
+import { KycStepInfo } from 'src/hooks/compliance.hook';
+
+// The tax self-certification of a TaxResidence step as the API stores it in the step result (DFXswiss/backend,
+// KycTaxResidenceResult), for the manual review: the declared states with their TINs, the date of birth of an
+// individual, and the classification and controlling persons of an entity. Countries come as id and ISO code.
+
+interface ResultCountry {
+  id?: number;
+  symbol?: string;
+}
+
+interface ResultResidence {
+  country?: ResultCountry;
+  tin?: string;
+  // the customer declared that no TIN was received from this country (a country whose TIN is optional)
+  noTin?: boolean;
+}
+
+function tinText(residence: ResultResidence): string {
+  if (residence.tin != null) return residence.tin;
+  return residence.noTin ? 'keine TIN erhalten (erklärt)' : 'keine TIN';
+}
+
+interface ResultControllingPerson {
+  firstName?: string;
+  lastName?: string;
+  address?: { street?: string; houseNumber?: string; zip?: string; city?: string; country?: ResultCountry };
+  birthday?: string;
+  roles?: string[];
+  taxResidences?: ResultResidence[];
+}
+
+interface TaxResidenceStepResult {
+  accountType?: string;
+  residenceCountry?: ResultCountry;
+  taxResidences?: ResultResidence[];
+  birthday?: string;
+  entityType?: string;
+  entityCriterion?: string;
+  controllingPersons?: ResultControllingPerson[];
+  confirmed?: boolean;
+  confirmedAt?: string;
+}
+
+function parseResult(result: string | undefined): TaxResidenceStepResult | undefined {
+  if (!result) return undefined;
+
+  try {
+    const parsed: unknown = JSON.parse(result);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as TaxResidenceStepResult)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function countryText(country: ResultCountry | undefined): string {
+  return country?.symbol ?? (country?.id != null ? `#${country.id}` : '-');
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }): JSX.Element {
+  return (
+    <tr>
+      <td className="py-0.5 pr-4 text-left text-sm text-dfxBlue-800 w-56 align-top">{label}</td>
+      <td className="py-0.5 text-left text-sm text-dfxBlue-800">{children}</td>
+    </tr>
+  );
+}
+
+function ResidenceTable({ residences }: { residences: ResultResidence[] | undefined }): JSX.Element {
+  if (!residences?.length) return <span>-</span>;
+
+  return (
+    <table className="w-full">
+      <thead>
+        <tr>
+          <th className="text-left text-xs text-dfxGray-700 font-semibold pr-4">Land</th>
+          <th className="text-left text-xs text-dfxGray-700 font-semibold">TIN</th>
+        </tr>
+      </thead>
+      <tbody>
+        {residences.map((residence, i) => (
+          <tr key={i}>
+            <td className="py-0.5 pr-4 text-left text-sm text-dfxBlue-800">{countryText(residence.country)}</td>
+            <td className="py-0.5 text-left text-sm text-dfxBlue-800 font-mono">{tinText(residence)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function TaxResidenceResult({ step }: { step: KycStepInfo | undefined }): JSX.Element | null {
+  const result = parseResult(step?.result);
+  if (!step || !result) return null;
+
+  const persons = result.controllingPersons ?? [];
+
+  return (
+    <div>
+      <h3 className="text-dfxGray-700 mb-2 font-semibold text-sm">Selbstauskunft</h3>
+      <div className="bg-white rounded-lg shadow-sm p-3 flex flex-col gap-3">
+        <table className="w-full">
+          <tbody>
+            {step.comment && <Row label="Gründe der manuellen Prüfung">{step.comment}</Row>}
+            <Row label="Kontotyp">{result.accountType ?? '-'}</Row>
+            <Row label="Land der Wohnsitzadresse">{countryText(result.residenceCountry)}</Row>
+            <Row label="Steuerliche Wohnsitze">
+              <ResidenceTable residences={result.taxResidences} />
+            </Row>
+            {result.birthday && <Row label="Geburtsdatum">{result.birthday}</Row>}
+            {result.entityType && <Row label="Klassifikation">{result.entityType}</Row>}
+            {result.entityCriterion && <Row label="Kriterium">{result.entityCriterion}</Row>}
+            <Row label="Bestätigt">
+              {result.confirmed ? `Ja${result.confirmedAt ? ` (${result.confirmedAt})` : ''}` : 'Nein'}
+            </Row>
+          </tbody>
+        </table>
+
+        {persons.map((person, i) => (
+          <div key={i} className="border-t border-dfxGray-300 pt-2">
+            <h4 className="text-dfxGray-700 mb-1 font-semibold text-xs uppercase">Beherrschende Person {i + 1}</h4>
+            <table className="w-full">
+              <tbody>
+                <Row label="Name">{[person.firstName, person.lastName].filter(Boolean).join(' ') || '-'}</Row>
+                <Row label="Adresse">
+                  {[
+                    [person.address?.street, person.address?.houseNumber].filter(Boolean).join(' '),
+                    [person.address?.zip, person.address?.city].filter(Boolean).join(' '),
+                    countryText(person.address?.country),
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
+                </Row>
+                <Row label="Geburtsdatum">{person.birthday ?? '-'}</Row>
+                <Row label="Rollen">{person.roles?.length ? person.roles.join(', ') : '-'}</Row>
+                <Row label="Steuerliche Wohnsitze">
+                  <ResidenceTable residences={person.taxResidences} />
+                </Row>
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

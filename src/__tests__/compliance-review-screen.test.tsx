@@ -5,10 +5,12 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 import { AmlReason, CheckStatus, KycStatus } from '@dfx.swiss/react';
+import type { JSX } from 'react';
 import { act, fireEvent, render, RenderResult, screen, waitFor } from '@testing-library/react';
 import { ComplianceReviewFreigabeSaveParams } from 'src/components/compliance/freigabe-panel';
 import { AmlCheckUpdate } from 'src/components/compliance/aml-check-panel';
 import { reviewTabs } from 'src/components/compliance/compliance-review-configs';
+import { FeatureFlags } from 'src/config/feature-flags';
 import {
   BankDataInfo,
   ComplianceUserData,
@@ -983,6 +985,46 @@ describe('save handlers', () => {
     mockUpdateKycStep.mockRejectedValueOnce(reason);
     await invoke(() => mockReviewProps?.onSave(7, 'Failed', 'Clerk', 'Review') ?? Promise.resolve());
     expectError(message);
+  });
+});
+
+describe('tax residence tab (switch kycTaxResidence)', () => {
+  const initial = FeatureFlags.kycTaxResidence;
+  const result = JSON.stringify({
+    accountType: 'Personal',
+    taxResidences: [{ country: { id: 1, symbol: 'CH' } }],
+    confirmed: true,
+  });
+
+  afterEach(() => {
+    FeatureFlags.kycTaxResidence = initial;
+  });
+
+  it('shows the submitted self-certification above the review of the step', async () => {
+    FeatureFlags.kycTaxResidence = true;
+    mockTabParam = 'taxResidence';
+    await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
+
+    expect(tab('Steuerlicher Wohnsitz')).toBeInTheDocument();
+    expect(screen.getByText('Selbstauskunft')).toBeInTheDocument();
+    expect(mockReviewProps?.step).toEqual(expect.objectContaining({ name: 'TaxResidence' }));
+  });
+
+  it('shows the self-certification only on its own tab', async () => {
+    FeatureFlags.kycTaxResidence = true;
+    mockTabParam = 'residencePermit';
+    await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
+
+    expect(screen.queryByText('Selbstauskunft')).not.toBeInTheDocument();
+  });
+
+  it('has no tab while the switch is off, also when the URL names it', async () => {
+    FeatureFlags.kycTaxResidence = false;
+    mockTabParam = 'taxResidence';
+    await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
+
+    expect(screen.queryByRole('button', { name: /^Steuerlicher Wohnsitz/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Selbstauskunft')).not.toBeInTheDocument();
   });
 });
 

@@ -1,6 +1,6 @@
 import { AmlReason, CheckStatus, KycStatus } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ComplianceReviewHeader } from 'src/components/compliance/compliance-review-header';
 import {
@@ -8,12 +8,18 @@ import {
   ComplianceReviewFreigabeSaveParams,
 } from 'src/components/compliance/freigabe-panel';
 import { ComplianceReviewPanel } from 'src/components/compliance/compliance-review-panel';
-import { ReviewCheckTab, ReviewTabConfig, reviewTabs } from 'src/components/compliance/compliance-review-configs';
+import {
+  ReviewCheckTab,
+  ReviewTabConfig,
+  isReviewTabEnabled,
+  reviewTabs,
+} from 'src/components/compliance/compliance-review-configs';
 import { FilePreviewPanel } from 'src/components/compliance/file-preview-panel';
 import { StammdatenPanel } from 'src/components/compliance/stammdaten-panel';
 import { BankDataReviewPanel } from 'src/components/compliance/bank-data-panel';
 import { AmlCheckPendingPanel, AmlCheckUpdate } from 'src/components/compliance/aml-check-panel';
 import { IdentPanel } from 'src/components/compliance/ident-panel';
+import { TaxResidenceResult } from 'src/components/compliance/tax-residence-result';
 import { ErrorHint } from 'src/components/error-hint';
 import { ComplianceUserData, KycFile, KycStepInfo, TransactionInfo, useCompliance } from 'src/hooks/compliance.hook';
 import { useComplianceGuard } from 'src/hooks/guard.hook';
@@ -523,7 +529,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // account type (e.g. Statutes on a personal account) can still be reviewed and rejected
   const accountType = String(data.userData.accountType ?? '');
   const visibleTabs = reviewTabs.filter(
-    (t) => !t.accountTypes || t.accountTypes.includes(accountType) || data.kycSteps.some((s) => s.name === t.stepName),
+    (t) =>
+      isReviewTabEnabled(t) &&
+      (!t.accountTypes || t.accountTypes.includes(accountType) || data.kycSteps.some((s) => s.name === t.stepName)),
   );
 
   const effectiveTab = activeTab && visibleTabs.some((t) => t.key === activeTab) ? activeTab : visibleTabs[0].key;
@@ -605,20 +613,25 @@ export default function ComplianceReviewScreen(): JSX.Element {
               onScorechainCleared={loadData}
             />
           ) : (
-            <ComplianceReviewPanel
-              step={findLatestStep(data.kycSteps, activeConfig.stepName)}
-              files={findFiles(data.kycFiles ?? [], activeConfig.fileTypes)}
-              allFiles={data.kycFiles ?? []}
-              checkItems={activeConfig.checkItems}
-              showResult={activeConfig.showResult}
-              decisionLabel={activeConfig.decisionLabel}
-              rejectionReasons={activeConfig.rejectionReasons}
-              userData={data.userData}
-              kycSteps={data.kycSteps}
-              onOpenFile={openFile}
-              onSave={handleSave}
-              isSaving={isSaving}
-            />
+            <div className="flex flex-col gap-4">
+              {effectiveTab === 'taxResidence' && (
+                <TaxResidenceResult step={findLatestStep(data.kycSteps, activeConfig.stepName)} />
+              )}
+              <ComplianceReviewPanel
+                step={findLatestStep(data.kycSteps, activeConfig.stepName)}
+                files={findFiles(data.kycFiles ?? [], activeConfig.fileTypes)}
+                allFiles={data.kycFiles ?? []}
+                checkItems={activeConfig.checkItems}
+                showResult={activeConfig.showResult}
+                decisionLabel={activeConfig.decisionLabel}
+                rejectionReasons={activeConfig.rejectionReasons}
+                userData={data.userData}
+                kycSteps={data.kycSteps}
+                onOpenFile={openFile}
+                onSave={handleSave}
+                isSaving={isSaving}
+              />
+            </div>
           )}
         </div>
 

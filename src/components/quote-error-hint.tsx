@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { KycStepName, KycStepType, TransactionError, TransactionType } from '@dfx.swiss/react';
 import {
   StyledButton,
@@ -6,6 +7,7 @@ import {
   StyledInfoText,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { FeatureFlags } from '../config/feature-flags';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
@@ -60,13 +62,19 @@ export function QuoteErrorHint({
         );
 
       case TransactionError.RECOMMENDATION_REQUIRED:
-        return translate(
-          'screens/kyc',
-          'To trade, you need a recommendation from an existing DFX customer.',
-        );
+        return translate('screens/kyc', 'To trade, you need a recommendation from an existing DFX customer.');
 
       case TransactionError.EMAIL_REQUIRED:
         return translate('screens/kyc', 'To trade, please enter your email address.');
+
+      case TransactionError.TAX_RESIDENCE_REQUIRED:
+        // switched off, no hint, as before the switch existed
+        return FeatureFlags.kycTaxResidence
+          ? translate(
+              'screens/kyc',
+              'To trade, please declare the countries in which you are resident for tax purposes (tax self-certification).',
+            )
+          : undefined;
 
       case TransactionError.KYC_DATA_REQUIRED:
         return '';
@@ -90,8 +98,8 @@ export function QuoteErrorHint({
               type === TransactionType.SELL
                 ? 'your sell transaction volume'
                 : type === TransactionType.SWAP
-                ? 'your swap transaction volume'
-                : 'your credit card transaction volume',
+                  ? 'your swap transaction volume'
+                  : 'your credit card transaction volume',
             ),
             limit: limitToString(defaultLimit),
           },
@@ -150,6 +158,13 @@ export function QuoteErrorHint({
           onClick={() => startStep(KycStepName.RECOMMENDATION)}
           color={standalonePrimaryColor}
         />
+      ) : error === TransactionError.TAX_RESIDENCE_REQUIRED ? (
+        <StyledButton
+          width={StyledButtonWidth.FULL}
+          label={translate('screens/kyc', 'Declare tax residence')}
+          onClick={() => startStep(KycStepName.TAX_RESIDENCE)}
+          color={standalonePrimaryColor}
+        />
       ) : error === TransactionError.EMAIL_REQUIRED ? (
         <StyledButton
           width={StyledButtonWidth.FULL}
@@ -166,15 +181,15 @@ export function QuoteErrorHint({
               error === TransactionError.KYC_DATA_REQUIRED
                 ? 'Enter user data'
                 : isComplete
-                ? 'Increase limit'
-                : 'Complete KYC',
+                  ? 'Increase limit'
+                  : 'Complete KYC',
             )}
             onClick={
               error === TransactionError.KYC_DATA_REQUIRED
                 ? () => navigate('/profile', { setRedirect: true })
                 : isComplete
-                ? () => navigate({ pathname: '/support/issue', search: '?issue-type=LimitRequest' })
-                : start
+                  ? () => navigate({ pathname: '/support/issue', search: '?issue-type=LimitRequest' })
+                  : start
             }
             color={
               walletDesign && !isComplete && error !== TransactionError.KYC_DATA_REQUIRED
@@ -182,9 +197,7 @@ export function QuoteErrorHint({
                 : standalonePrimaryColor
             }
           />
-          {showAlreadyVerifiedLink && (
-            <AlreadyVerifiedLink kycLevel={alreadyVerifiedKycLevel} />
-          )}
+          {showAlreadyVerifiedLink && <AlreadyVerifiedLink kycLevel={alreadyVerifiedKycLevel} />}
         </>
       )}
     </StyledVerticalStack>

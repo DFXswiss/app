@@ -423,6 +423,10 @@
     "title": "KYC Wallet-Hinweis",
     "description": "Die KYC-Seite, wenn die verbundene Wallet nicht die Adresse aus dem Link ist. Der Hinweis nennt die verlangte Adresse und bietet Abmelden. Einwilligung und Ident starten nicht."
   },
+  "kyc-tax-residence": {
+    "title": "KYC-Schritt steuerlicher Wohnsitz (Selbstauskunft)",
+    "description": "Der KYC-Schritt TaxResidence für den automatischen Informationsaustausch über Kryptowerte (CARF), hinter dem Schalter kycTaxResidence. Varianten: das leere Formular einer Einzelperson mit Geburtsdatum; Schweiz und Deutschland, wobei nur Deutschland eine TIN verlangt, seine Formatbeschreibung als Hinweis unter dem Feld steht und die API eine TIN im falschen Format mit ihrem Befund für diese Zeile ablehnt; eine passive Organisation mit Klassifikation, Erklärung und einer beherrschenden Person; die Befunde einer vom Server abgelehnten Selbstauskunft, je mit der Zeile, die sie betreffen; der Hinweis, wenn der Schritt nicht verfügbar ist; die Kriterien eines aktiven Rechtsträgers und das gewählte Kriterium einer ausgenommenen Person; der Hinweis TaxResidenceRequired mit „Declare tax residence“ beim Kauf, Verkauf und Tausch; der Prüf-Tab „Steuerlicher Wohnsitz“ der Compliance für eine Einzelperson, mit einer Zeile „keine TIN erhalten (erklärt)“, und für einen passiven Rechtsträger mit beherrschender Person; und ein Land, dessen TIN optional ist, mit gesetztem Haken „I have not received a TIN from this country“, gesperrtem TIN-Feld und dem Hinweis, dass DFX eine Angabe ohne TIN prüft. Ob ein Land die TIN verlangt, optional nimmt oder nicht vergibt, ist eine Ländereinstellung der API, getrennt für Einzelpersonen und Rechtsträger."
+  },
   "kyc-link-prompts": {
     "title": "KYC-Link: Konto und Schritt bestätigen",
     "description": "Die KYC-Seite für angemeldete Benutzer. Gehört der Code im Link zu einem anderen Konto, fragt sie, ob mit dem eigenen Konto fortgefahren oder der Link geöffnet werden soll. Ein Schritt aus dem Link startet erst nach Klick auf Starten; Abbrechen zeigt die Übersicht."

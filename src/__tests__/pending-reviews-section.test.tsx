@@ -36,6 +36,7 @@ jest.mock('src/components/compliance/collapsible-section', () => ({
 import { PendingReviewSummaryEntry, PendingReviewType } from '@dfx.swiss/react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PendingReviewsSection } from 'src/components/compliance/pending-reviews-section';
+import { FeatureFlags } from 'src/config/feature-flags';
 
 function entry(
   type: PendingReviewType,
@@ -134,6 +135,26 @@ describe('PendingReviewsSection', () => {
 
     expect(mockGetPendingReviewItems).toHaveBeenCalledWith(type, 'ManualReview', queryName);
     expect(mockNavigate).toHaveBeenCalledWith(`compliance/user/7/kyc?tab=${tab}`);
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('shows the TaxResidence row only while the switch kycTaxResidence is on (%s)', (on, rows) => {
+    const initial = FeatureFlags.kycTaxResidence;
+    FeatureFlags.kycTaxResidence = on;
+    try {
+      render(<PendingReviewsSection entries={[entry(PendingReviewType.KYC_STEP, 'TaxResidence', 3)]} />);
+
+      const names = screen
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).getAllByRole('cell')[1].textContent);
+      expect(names.filter((name) => name === 'TaxResidence')).toHaveLength(rows);
+      expect(screen.getByRole('heading')).toHaveTextContent(`Pending Reviews (${3 * rows})`);
+    } finally {
+      FeatureFlags.kycTaxResidence = initial;
+    }
   });
 
   it('ignores an entry the ordered row list does not know', () => {
