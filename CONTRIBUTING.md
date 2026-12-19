@@ -2295,9 +2295,13 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
 
 ## Staff screens
 
-- **No SuperAdmin role.** SuperAdmin is not a session role in this app: `Admin` covers it, and the
-  page guard (`SUPPORT_DASHBOARD_ROLES`) does not admit it. When the API admits SuperAdmin, the
-  screen's role check admits `Admin` and never lists SuperAdmin separately (#1684).
+- **No role checks.** A staff page, menu link or action is shown from what the API returns, never
+  from the session's role: the staff capabilities of `GET /v2/user` (pages, menu links and the
+  actions of the session) and the permissions of `GET /v1/support/:id` (the actions on that
+  account), read through `src/util/staff-action-capability.util.ts`, which fails closed. The API
+  decides every role there, SuperAdmin included, by the same guard as the endpoint the page or
+  action uses. A new staff action without such a field states in its pull request what the API must
+  return (see [Where the logic lives](#where-the-logic-lives)).
 - **One audited operation.** A staff change that needs a reason and a log entry is sent as one API
   operation that writes both, for example `PUT userData/:id/operatorMutation`. Do not send the log
   and the change as two browser requests: a browser that switches customers, reloads or closes

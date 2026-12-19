@@ -1,15 +1,13 @@
-import { useAuthContext } from '@dfx.swiss/react';
 import { useEffect, useState } from 'react';
 import { NavigateFunction } from 'react-router-dom';
 import { KycStepInfo, useCompliance, UserInfo } from 'src/hooks/compliance.hook';
 import { formatDate, statusBadge } from 'src/util/compliance-helpers';
 import {
-  canResetRecommendation,
   isPendingRecommendation,
   recommenderLabel,
   RESET_RECOMMENDATION_STATUS,
 } from 'src/util/recommendation-step.util';
-import { canEditUsedRef, usedRefGroups } from 'src/util/used-ref.util';
+import { usedRefGroups } from 'src/util/used-ref.util';
 import { RecommendationReset } from './recommendation-reset';
 import { UsedRefEditor } from './used-ref-editor';
 
@@ -18,17 +16,27 @@ interface RecommendationPanelProps {
   users: UserInfo[];
   userDataId: string;
   navigate: NavigateFunction;
+  // Whether the API lets the session change the referral code (permissions.canEditUsedRef of GET support/:id).
+  canEditUsedRef?: boolean;
+  // Whether the API offers the session the reset of a pending recommendation request
+  // (permissions.canShowResetRecommendation of GET support/:id).
+  canShowResetRecommendation?: boolean;
 }
 
 export function RecommendationPanel(props: RecommendationPanelProps): JSX.Element {
   return <RecommendationPanelBody key={props.userDataId} {...props} />;
 }
 
-function RecommendationPanelBody({ kycSteps, userDataId, navigate }: RecommendationPanelProps): JSX.Element {
+function RecommendationPanelBody({
+  kycSteps,
+  userDataId,
+  navigate,
+  canEditUsedRef = false,
+  canShowResetRecommendation = false,
+}: RecommendationPanelProps): JSX.Element {
   const recommendations = kycSteps?.filter((s) => s.name === 'Recommendation') || [];
-  const { session } = useAuthContext();
-  const canEditRef = canEditUsedRef(session?.role);
-  const canReset = canResetRecommendation(session?.role);
+  const canEditRef = canEditUsedRef;
+  const canReset = canShowResetRecommendation;
   const { getUserData } = useCompliance();
 
   const [fetched, setFetched] = useState<{ id: string; users: UserInfo[] } | undefined>(undefined);

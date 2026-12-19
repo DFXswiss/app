@@ -1,4 +1,3 @@
-import { useAuthContext, UserRole } from '@dfx.swiss/react';
 import {
   Form,
   SpinnerSize,
@@ -12,8 +11,8 @@ import {
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
-import { FeatureFlags } from 'src/config/feature-flags';
 import { useLayoutContext } from 'src/contexts/layout.context';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import {
   AssignableBankTxTypes,
@@ -25,6 +24,7 @@ import {
 import { useSupportStaffGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
 import { formatSwissDate } from 'src/util/utils';
 
 interface AssignFormData {
@@ -33,10 +33,6 @@ interface AssignFormData {
 }
 
 const BUY_CRYPTO = 'BuyCrypto';
-
-// The roles that assign a credit to a buy route through PUT bankTx/:id/assign while the switch
-// complianceBankTxStaffAssign is on; Admin keeps every other type through PUT bankTx/:id.
-const StaffAssignRoles: string[] = [UserRole.SUPPORT, UserRole.COMPLIANCE];
 
 const ReasonLabels: Record<BuyCandidateReason, string> = {
   Code: 'Code in reference',
@@ -51,11 +47,15 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   useSupportStaffGuard();
 
   const { translate } = useSettingsContext();
-  const { session } = useAuthContext();
+  // The API decides both assignments (capabilities of the session's user): the buy assignment of PUT bankTx/:id/assign
+  // (Support and above, while its switch bankTxStaffAssignment is on) and every other type through PUT bankTx/:id
+  // (Admin). Without them the list stays read-only.
+  const { user: staffUser } = useSessionUser();
+  const capabilities = staffSessionCapabilities(staffUser);
   const { navigate } = useNavigation();
-  const staffAssign = FeatureFlags.complianceBankTxStaffAssign;
-  const isAdmin = session?.role === UserRole.ADMIN;
-  const canAssign = isAdmin || (staffAssign && StaffAssignRoles.includes(session?.role ?? ''));
+  const staffAssign = capabilities.canAssignBankTxToBuy;
+  const isAdmin = capabilities.canAssignBankTx;
+  const canAssign = isAdmin || staffAssign;
   const assignableTypes = isAdmin ? AssignableBankTxTypes : [BUY_CRYPTO];
   const { getUnassignedBankTx, assignBankTx, assignBankTxToBuy } = useBankTxAssignment();
   const { rootRef } = useLayoutContext();

@@ -1,4 +1,5 @@
 import { expect, Page, Route, test } from './visual/fixtures';
+import { withStaffCapabilities } from './helpers/staff-capabilities';
 
 /**
  * Visual regression for the Log Validity admin screen (/dashboard/financial/log-validity): the empty
@@ -12,12 +13,14 @@ import { expect, Page, Route, test } from './visual/fixtures';
  * `{ affected, audited }`.
  */
 
+const STAFF_ROLE = 'Admin';
+
 function jwt(): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     account: 1,
     user: 1,
-    role: 'Admin',
+    role: STAFF_ROLE,
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     exp: Math.floor(Date.now() / 1000) + 3600,
   })}.synthetic`;
@@ -47,13 +50,19 @@ async function installShellRoutes(page: Page): Promise<void> {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (request.method() === 'GET' && path === '/v2/user') {
-      return json(route, {
-        id: 1,
-        activeAddress: { address: '0x0000000000000000000000000000000000000001', wallet: 'DFX' },
-        addresses: [],
-        kyc: { level: 50, status: 'Completed' },
-        language: { id: 1, name: 'English', symbol: 'EN' },
-      });
+      return json(
+        route,
+        withStaffCapabilities(
+          {
+            id: 1,
+            activeAddress: { address: '0x0000000000000000000000000000000000000001', wallet: 'DFX' },
+            addresses: [],
+            kyc: { level: 50, status: 'Completed' },
+            language: { id: 1, name: 'English', symbol: 'EN' },
+          },
+          STAFF_ROLE,
+        ),
+      );
     }
     await route.continue();
   });

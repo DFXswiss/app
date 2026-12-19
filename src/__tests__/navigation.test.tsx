@@ -65,8 +65,6 @@ jest.mock('@dfx.swiss/react-components', () => ({
   ),
 }));
 
-jest.mock('src/hooks/guard.hook', () => ({ SUPPORT_DASHBOARD_ROLES: ['Admin', 'Compliance', 'Support'] }));
-
 jest.mock('src/contexts/app-handling.context', () => ({
   CloseType: { CANCEL: 'cancel' },
   useAppHandlingContext: () => ({
@@ -113,6 +111,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { Navigation } from 'src/components/navigation';
 import { FeatureFlags } from 'src/config/feature-flags';
 import { LayoutContextProvider } from 'src/contexts/layout.context';
+import { staffCapabilitiesForRole, staffUserForRole } from 'src/__fixtures__/staff-capabilities';
 import { SessionUserProvider } from 'src/contexts/session-user.context';
 
 interface HarnessProps {
@@ -177,6 +176,14 @@ function classes(element: Element | null | undefined): string[] {
 
 function linkLabels(): string[] {
   return screen.getAllByTestId('nav-link').map((link) => link.textContent ?? '');
+}
+
+// A signed-in staff session of the role: the SessionUserProvider loads its user, and the API's answer (capabilities of
+// GET /v2/user for the role, src/__fixtures__/staff-capabilities.ts) arrives.
+async function answerStaffUser(role: string): Promise<void> {
+  await act(async () => {
+    for (const fetch of mockFetches) fetch.resolve(staffUserForRole(role) ?? {});
+  });
 }
 
 describe('Navigation', () => {
@@ -524,24 +531,41 @@ describe('Navigation', () => {
       ['RealUnit', []],
       ['Partner', []],
       ['User', []],
-    ])('shows the staff links for role %s', (role, expected) => {
+    ])('shows the staff links for role %s', async (role, expected) => {
+      mockIsLoggedIn = true;
       mockSession = { role };
       renderNavigation({ title: 'Login' });
+      await answerStaffUser(role);
       openMenu();
 
       const staffLinks = ['Compliance', 'Support Dashboard', 'RealUnit', 'Financial', 'Sitemap', 'Onboarding fee'];
       expect(linkLabels().filter((label) => staffLinks.includes(label))).toEqual(expected);
     });
 
-    it('links an Admin to the hardware-key administration', () => {
+    it('links an Admin to the hardware-key administration', async () => {
+      mockIsLoggedIn = true;
       mockSession = { role: 'Admin' };
       renderNavigation({ title: 'Login' });
+      await answerStaffUser('Admin');
       openMenu();
 
       const link = screen.getAllByTestId('nav-link').find((item) => item.textContent === 'Hardware keys');
       expect(link).toHaveAttribute('data-url', '/admin/hardware-keys');
       fireEvent.click(link as HTMLElement);
       expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    });
+
+    it('shows no staff link to an Admin whose user carries no capabilities (an older API, fail closed)', async () => {
+      mockIsLoggedIn = true;
+      mockSession = { role: 'Admin' };
+      renderNavigation({ title: 'Login' });
+      await act(async () => {
+        for (const fetch of mockFetches) fetch.resolve({});
+      });
+      openMenu();
+
+      const staffLinks = ['Compliance', 'Support Dashboard', 'Financial', 'Sitemap', 'Hardware keys'];
+      expect(linkLabels().filter((label) => staffLinks.includes(label))).toEqual([]);
     });
 
     it.each(['Compliance', 'Support', 'User'])('does not show the hardware-key administration to %s', (role) => {
@@ -650,9 +674,11 @@ describe('Navigation', () => {
         mockToken = undefined;
       });
 
-      it('shows the hardware-key administration to an Admin', () => {
+      it('shows the hardware-key administration to an Admin', async () => {
+        mockIsLoggedIn = true;
         mockSession = { role: 'Admin' };
         renderNavigation({ title: 'Login' });
+        await answerStaffUser('Admin');
         openMenu();
 
         expect(linkLabels()).toContain('Hardware keys');
@@ -990,8 +1016,13 @@ describe('Navigation', () => {
       mockIsLoggedIn = true;
       mockSession = { role: 'Admin' };
       renderNavigation({ title: 'Login' });
-      // the API grants the RealUnit dashboard, so its entry is among the links
-      await act(async () => mockFetches[0].resolve({ capabilities: { realUnitStaffDashboard: { available: true } } }));
+      // the API grants the staff areas of an Admin and the RealUnit dashboard, so their entries are among the links
+      await act(async () => {
+        for (const fetch of mockFetches)
+          fetch.resolve({
+            capabilities: { ...staffCapabilitiesForRole('Admin'), realUnitStaffDashboard: { available: true } },
+          });
+      });
 
       openMenu();
       const count = screen.getAllByTestId('nav-link').length;
