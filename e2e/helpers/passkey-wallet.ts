@@ -113,6 +113,9 @@ export function deskConfirmationChallenge(prepareId: string, txid: string, sessi
 
 export interface WalletConfigFixture {
   families: { bitcoin: boolean; evm: boolean; spark: boolean };
+  // The Spark network wallet-api's sync service runs on (`mainnet` or `regtest`); absent means mainnet. Any other
+  // value is one the wallet package refuses at the sign-in, also with the spark family off.
+  sparkNetwork?: string;
   // wallet-api's switches; a switch it does not report counts as off.
   features?: Record<string, boolean>;
 }
@@ -528,6 +531,23 @@ export interface DeskRouteOptions {
   // SEND_PREPARE_FIAT. Without it the value route answers 403 WalletFeatureDisabled and prepare carries no `fiat`, as
   // wallet-api does while the feature is off.
   fiat?: boolean;
+  // The session names its wallet account, as wallet-api does, and wallet-api answers the challenge for the proof of
+  // the Spark identity of that account. A wallet with the spark family on then stores its Spark address without an
+  // error (the package signs the proof with the device's Spark signer).
+  sparkAccount?: boolean;
+  // How POST /v1/wallet/destination answers: wallet-api's answer, its refusal (with `statusCode`), or no answer at
+  // all ('hold': the page stays at "Checking the destination…"). Absent, the route is not mocked (404).
+  destination?: Record<string, unknown> | 'hold';
+  // GET /v1/wallet/prices names a price of every display currency, so a Lightning amount can be entered in fiat.
+  prices?: boolean;
+  // Scan to pay (wallet-api's /v1/wallet/lnurl/lookups): what POST answers (a lookup, a refusal with `statusCode`, or
+  // 'hold': no answer, the page stays at the lookup's progress), what GET …/:id answers (the created lookup unless
+  // named) and what POST …/:id/renew answers (the created lookup unless named). Absent, the routes are not mocked.
+  lnurl?: {
+    create: Record<string, unknown> | 'hold';
+    read?: Record<string, unknown>;
+    renew?: Record<string, unknown>;
+  };
   // The origin the page is opened on (default the dev server, `localhost`). A passkey challenge names the page host as
   // its RP ID, as wallet-api does for its relying party (helpers/passkey-waystone.ts opens the DEV host this way).
   origin?: string;
@@ -580,12 +600,53 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
   // The prepared cancellation, and the same once its submit was answered.
   let cancelPrepared: { txid: string; replaces: string; refund: number } | undefined;
   let cancelled: { txid: string; replaces: string; refund: number } | undefined;
-  const session = options.slotKey ? { ...DESK_SESSION, accountId: DESK_ACCOUNT_ID } : DESK_SESSION;
+  const session =
+    options.slotKey || options.sparkAccount ? { ...DESK_SESSION, accountId: DESK_ACCOUNT_ID } : DESK_SESSION;
   await page.route('**/v1/wallet/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
+    if (method === 'POST' && path.endsWith('/wallet/destination') && options.destination) {
+      if (options.destination === 'hold') return;
+      const status = Number(options.destination.statusCode ?? 200);
+      return fulfillJson(route, options.destination, status);
+    }
+    const lnurl = options.lnurl;
+    if (lnurl && /\/wallet\/lnurl\/lookups(?:\/[^/]+(?:\/renew)?)?$/.test(path)) {
+      if (lnurl.create === 'hold') return;
+      const created = lnurl.create;
+      if (method === 'POST' && path.endsWith('/renew')) return fulfillJson(route, lnurl.renew ?? created);
+      if (method === 'POST') return fulfillJson(route, created, Number(created.statusCode ?? 201));
+      return fulfillJson(route, lnurl.read ?? created);
+    }
+    if (method === 'GET' && path.endsWith('/wallet/prices') && options.prices) {
+      return fulfillJson(route, {
+        bitcoin: { chf: 72514.31, eur: 77810.2, usd: 90233.5 },
+        sourceTime: '2026-12-01T10:00:00.000Z',
+        syncedAt: '2026-12-01T10:00:05.000Z',
+        ageSeconds: 12,
+        stale: false,
+      });
+    }
+    if (method === 'POST' && path.endsWith('/spark/identity-challenge') && options.sparkAccount) {
+      // wallet-api's challenge for the account of the session: the text the device builds itself and compares.
+      const asked = JSON.parse(request.postData() ?? '{}') as { identityPublicKey?: string; purpose?: string };
+      const challenge = '5a'.repeat(32);
+      return fulfillJson(route, {
+        purpose: asked.purpose,
+        identityPublicKey: asked.identityPublicKey,
+        challenge,
+        message: [
+          'DFX wallet: prove Spark identity',
+          `purpose: ${asked.purpose}`,
+          `account: ${DESK_ACCOUNT_ID}`,
+          `identity: ${asked.identityPublicKey}`,
+          `challenge: ${challenge}`,
+        ].join('\n'),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      });
+    }
     if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, walletConfig(options));
     const portfolio = portfolioRoute(url, method, options.portfolio ?? (options.account?.empty ? 'empty' : 'synced'));
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);

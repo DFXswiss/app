@@ -97,9 +97,11 @@ export default defineConfig({
             use: {
               ...devices['Desktop Chrome'],
               baseURL: 'https://dev-app.dfx.swiss',
-              trace: 'off',
-              video: 'off',
-              screenshot: 'off',
+              // `as const`: inside the conditional spread the object gets no contextual type, and a plain string is no
+              // mode of Playwright's options (tsc refused this project on develop).
+              trace: 'off' as const,
+              video: 'off' as const,
+              screenshot: 'off' as const,
               ignoreHTTPSErrors: false,
             },
             outputDir: WAYSTONE_DEV_OUTPUT_DIR,
