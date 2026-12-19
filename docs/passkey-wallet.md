@@ -921,7 +921,11 @@ nie erscheint; eine Ausnahme für die Baselines gibt es nicht. `e2e/passkey-ways
 unter `https://dev-app.dfx.swiss` und beantwortet jede Anfrage an diesen Host im Test aus dem eigenen Dev-Server des
 Gates (`e2e/helpers/passkey-waystone.ts`, `serveDevHost`): Die App läuft mit ihrem Test-Build unter dem DEV-Hostnamen,
 die Prüfung bleibt unverändert, und keine Anfrage erreicht eine bereitgestellte Umgebung. Die Antworten von wallet-api
-baut der Test aus der Adresse, die das Gerät registriert; eine Zahlung prüft und signiert das Paket auf dem Gerät. Bis
+baut der Test aus der Adresse, die das Gerät registriert; eine Zahlung prüft und signiert das Paket auf dem Gerät.
+Dafür importiert der Test-Helper `@dfx.swiss/waystone` (P2MR-Baum, Adresse und Transaktion, wie wallet-api sie baut):
+eine bewusste Ausnahme von der Regel, dass die App dieses Paket nie importiert und nicht in `package.json` führt. Sie
+gilt nur für Testcode, der an Stelle von wallet-api antwortet, nicht für die App; das Paket kommt als Abhängigkeit von
+`@dfx.swiss/wallet` aus der Lock-Datei und bleibt ausserhalb von `package.json`. Bis
 der Workflow visual-update die Baselines dieser Spec erzeugt hat, führt der Katalog die Zustände als noch ohne Baseline.
 
 CONTRIBUTING.md beschreibt an drei Stellen noch die alte Seite: die Ausnahme der Zahlungsbestätigung für die

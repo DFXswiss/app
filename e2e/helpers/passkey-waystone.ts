@@ -268,6 +268,7 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
           ...account(''),
           address: null,
           keyType: null,
+          balanceSats: 0,
           utxos: [],
           payments: [],
           incoming: [],

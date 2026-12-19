@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './visual/fixtures';
+import { expect, imagesLoaded, test } from './visual/fixtures';
 import { openCameraFixture } from './helpers/passkey-spec';
 import { openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
 import {
@@ -64,8 +64,9 @@ function deskAction(page: Page, name: 'Receive' | 'Send'): Locator {
   return page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name, exact: true });
 }
 
-/** A screenshot of the page with an open sheet, after its pictures are in and nothing has the focus ring. */
+/** A screenshot of the page with an open sheet, after its pictures are in and with the pointer out of the way. */
 async function shootSheet(page: Page, name: string): Promise<void> {
+  await imagesLoaded(page);
   await page.mouse.move(0, 0);
   await expect(page).toHaveScreenshot(name, { fullPage: false });
 }
@@ -243,8 +244,12 @@ for (const size of Object.keys(SIZES) as Size[]) {
         await expect(sheet.getByTestId('waystone-page-sheet')).toBeVisible();
         await check(sheet);
         await shootSheet(page, `passkey-waystone-${size}-page-sheet-${state}.png`);
+        // A stop ends the session's ready mark, and the page offers Waystone only once its own check verified the
+        // session again: wallet-api answers as before, and the choice is back before the next state.
+        Object.assign(routes.fixture, { account: 'ok', address: 'ok', mode: 'shared' });
         await page.keyboard.press('Escape');
         await expect(sheet).toHaveCount(0);
+        await expect(sendChoice).toBeVisible();
       }
     });
   });
