@@ -4542,6 +4542,8 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
       if (options?.replace) mockState = options.state ?? null;
     });
     FeatureFlags.walletReload = true;
+    // The switch these cases need, set here and never taken from the value loc.json gives Jest.
+    FeatureFlags.walletPasskeyTilePrompt = true;
   });
 
   afterEach(() => {
@@ -4783,8 +4785,8 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(preparingStatus()).toBeUndefined();
   });
 
-  // A refused prompt of the tile's start (NotAllowedError: a dismissal, or Safari without a user gesture) shows the
-  // login card with its own Log in, as /wallet without the request, never the choice; the request is used up.
+  // A refused prompt of the tile's start (NotAllowedError: a dismissal, or a prompt Safari blocks) shows the login
+  // card with its own Log in, as /wallet without the request, never the choice; the request is used up.
   it('a refused prompt of the tile start ends on the login card, not the choice, and opens no second one', async () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await renderReady();
@@ -4811,7 +4813,36 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
   });
 
-  // Only NotAllowedError of the tile start changes; another dismissal of it (AbortError) keeps the choice.
+  // The user-activation check of @dfx.swiss/wallet (UserActivationMissingError, `code` 'user-activation-missing')
+  // refuses the tile's start before any prompt when the click's activation expired on the way to the prompt.
+  const activationMissing = (): Error =>
+    Object.assign(new Error('The passkey ceremony must start from a user gesture'), {
+      name: 'UserActivationMissingError',
+      code: 'user-activation-missing',
+    });
+
+  it('a tile start without user activation ends on the login card and opens no second prompt', async () => {
+    mockLogin.mockRejectedValueOnce(activationMissing());
+    await renderReady();
+    expect(screen.getByTestId('passkey-login-card')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(screen.queryByText('The passkey was not confirmed. Please try again.')).not.toBeInTheDocument();
+    await act(async () => undefined);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the error card for a Log in without user activation', async () => {
+    mockState = null;
+    mockLogin.mockRejectedValueOnce(activationMissing());
+    await renderReady();
+    await click('Log in');
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('The passkey was not confirmed. Please try again.')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-login-card')).not.toBeInTheDocument();
+  });
+
+  // Only NotAllowedError and 'user-activation-missing' of the tile start change; another dismissal of it (AbortError)
+  // keeps the choice.
   it('keeps the choice for an AbortError of the tile start', async () => {
     mockLogin.mockRejectedValueOnce(namedError('AbortError'));
     await renderReady();

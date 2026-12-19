@@ -181,6 +181,13 @@ function refusedRestore(error: unknown): boolean {
   return typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
 
+// A prompt without the click's user activation: the browser's NotAllowedError, or the user-activation check of
+// @dfx.swiss/wallet (UserActivationMissingError, a WalletError whose `code` is 'user-activation-missing').
+function tilePromptRefused(error: unknown): boolean {
+  const record = error as { name?: unknown; code?: unknown } | null;
+  return record?.name === 'NotAllowedError' || record?.code === 'user-activation-missing';
+}
+
 function endUnlessKept(session: OpenPasskey): void {
   if (!keptSessions.has(session.token)) endWalletSession(session);
 }
@@ -679,12 +686,16 @@ export default function ConnectPasskey(
   }
 
   function applyCeremonyError(nextEntry: CeremonyEntry, caught: unknown, fromTile: boolean): void {
-    // The prompt the Passkey tile of /login asked for opens without a click on this page, and a browser may refuse it
-    // for want of a user gesture (Safari answers NotAllowedError without showing anything). The visitor may never have
-    // seen a prompt, so the sign-in card with its own Log in shows, as on /wallet without the request, instead of the
-    // choice of a dismissed prompt. The request is used up already: no second prompt opens by itself. Only this start;
-    // a Log in, loginReturn and every other error keep the views below.
-    if (fromTile && nextEntry === 'login' && (caught as { name?: unknown } | null)?.name === 'NotAllowedError') {
+    // The prompt the Passkey tile of /login asked for opens without a click on this page, and the click's user
+    // activation may be gone by then (the move to /wallet, the wallet's code, the platform check, a restore, the
+    // challenge). Two refusals follow from that: @dfx.swiss/wallet checks navigator.userActivation itself before the
+    // prompt and throws its UserActivationMissingError (`code` 'user-activation-missing', in every browser with that
+    // API), and a browser may refuse the prompt with NotAllowedError without showing anything (Safari);
+    // NotAllowedError is also a dismissal. The visitor may never have seen a prompt, so the sign-in card with its own
+    // Log in shows, as on /wallet without the request, instead of the choice or the error card. The request is used up
+    // already: no second prompt opens by itself. Only this start; a Log in, loginReturn and every other error keep the
+    // views below.
+    if (fromTile && nextEntry === 'login' && tilePromptRefused(caught)) {
       setView('idle');
       return;
     }
