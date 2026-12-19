@@ -871,6 +871,78 @@ describe('Send', () => {
     expect(again.send).toHaveBeenCalledTimes(1);
   });
 
+  it('registers the wallet of a quiet reopen with the next poll when its first registration failed', async () => {
+    jest.useFakeTimers();
+    mockGate.mockResolvedValue(undefined);
+    wallet.send = jest.fn(async () => {
+      await confirm(PAYMENT);
+      return refused('waystone-shared-confirmation-refused');
+    });
+    const sheet = await toAmount();
+    const again = makeWallet();
+    again.address.mockResolvedValueOnce(refused('waystone-request-failed'));
+    mockOpen.mockImplementation((options: { confirm: WaystoneConfirm }) => {
+      confirm = options.confirm;
+      return { kind: 'open', wallet: again };
+    });
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    await flush();
+    expect(again.address).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-request-failed']);
+    // Nobody presses Try again: the poll does not only read (which would clear the notice and leave the new wallet
+    // unregistered), it runs the start again, which registers the address.
+    await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
+    await flush();
+    expect(again.address).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // Once that wallet's start ended ready, the poll only reads.
+    const reads = again.account.mock.calls.length;
+    await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
+    await flush();
+    expect(again.address).toHaveBeenCalledTimes(2);
+    expect(again.account.mock.calls.length).toBe(reads + 1);
+  });
+
+  it('runs one start of a wallet at a time', async () => {
+    jest.useFakeTimers();
+    let finishAddress!: (value: WaystoneResult<WaystoneAddress>) => void;
+    mockGate.mockResolvedValue(undefined);
+    wallet.send = jest.fn(async () => {
+      await confirm(PAYMENT);
+      return refused('waystone-shared-confirmation-refused');
+    });
+    const sheet = await toAmount();
+    const again = makeWallet();
+    // The quiet reopen's registration stays under way while the poll fires.
+    again.address.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishAddress = resolve;
+      }),
+    );
+    mockOpen.mockImplementation((options: { confirm: WaystoneConfirm }) => {
+      confirm = options.confirm;
+      return { kind: 'open', wallet: again };
+    });
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    await flush();
+    expect(again.address).toHaveBeenCalledTimes(1);
+    await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
+    await flush();
+    expect(again.address).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      finishAddress(ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp521r1', welcomeGrant: null })),
+    );
+    await flush();
+    expect(again.address).toHaveBeenCalledTimes(1);
+  });
+
   it('reopens nothing where the config could not be read again, and the sheet keeps its text', async () => {
     mockGate.mockResolvedValue(undefined);
     wallet.send = jest.fn(async () => {
@@ -1260,6 +1332,22 @@ describe('Waystone next to Bitcoin on the Receive and Send pages', () => {
     await chooseWaystone();
     expect(within(group).getByText('Bitcoin Regtest')).not.toHaveAttribute('aria-current');
     expect(within(group).getByRole('button', { name: 'Waystone' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('draws the choice and its sheet in the wallet font, both chips with a centred label', async () => {
+    await renderSection();
+    renderChoice('send', 'Bitcoin Regtest');
+    const group = screen.getByRole('group', { name: 'Network' });
+    // A Receive or Send page is outside the font scope of /wallet: the group sets the wallet font for itself and its sheet.
+    expect(group).toHaveClass('[font-family:var(--passkey-font)]');
+    for (const chip of [
+      within(group).getByText('Bitcoin Regtest'),
+      within(group).getByRole('button', { name: 'Waystone' }),
+    ]) {
+      expect(chip).toHaveClass('inline-flex', 'items-center', 'justify-center', 'min-h-[44px]');
+    }
+    await chooseWaystone();
+    expect(group).toContainElement(screen.getByRole('dialog', { name: 'Send on Waystone' }));
   });
 
   it('offers it only on DEV, and opens nothing elsewhere', () => {

@@ -621,13 +621,16 @@ export function PasskeyWaystoneChoice({
   // A page opened directly or reloaded, before the home section ran in this tab: the page verifies the session itself
   // (shared mode, address registered), which sets the same mark, and offers Waystone once it holds.
   if (!ready && !active) return <WaystoneProbe open={open} walletApi={walletApi} />;
-  const chip = 'min-h-[44px] rounded-full px-4 py-2 text-sm';
+  // Both chips centre their label the same way: the page's network is a span, Waystone a button.
+  const chip = 'inline-flex min-h-[44px] items-center justify-center rounded-full px-4 py-2 text-sm';
+  // The choice and its sheet (a child of it) render on a Receive or Send page, outside the wallet's own font scope of
+  // /wallet: they take the wallet's font themselves, so the sheet looks as it does on /wallet.
   return (
     <div
       role="group"
       aria-label={translate('screens/home', 'Network')}
       data-testid="waystone-choice"
-      className="flex shrink-0 items-center justify-center gap-2 px-5 pb-3"
+      className="flex shrink-0 items-center justify-center gap-2 px-5 pb-3 [font-family:var(--passkey-font)]"
     >
       {/* The page's own network: no control, it only says where the user is (until Waystone is chosen). */}
       <span aria-current={active ? undefined : 'true'} className={`${chip} bg-dfxBlue-800 text-white`}>
@@ -765,6 +768,8 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
   // The wallet whose start ended ready. A quiet reopen keeps the phase `ready` for a new wallet that has not registered
   // yet: Try again decides by this wallet, not by the phase.
   const readyWallet = useRef<WaystoneWallet | undefined>(undefined);
+  // The wallet whose start runs now.
+  const starting = useRef<WaystoneWallet | undefined>(undefined);
   // The wallet of the current session; an answer for another one is dropped.
   const live = useRef<WaystoneWallet | undefined>(undefined);
   const reading = useRef<WaystoneWallet | undefined>(undefined);
@@ -838,19 +843,28 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
   // account answer, so the stable address is registered first. wallet-api replaces a disposable address with it but never
   // a stable one: a stable address of the account is locked (409 WaystoneStableAddressLocked, DFXswiss/wallet-api#224),
   // which shows as a refusal of the registration and replaces nothing.
+  //
+  // One start of a wallet at a time: the poll may start a wallet whose start has not ended ready yet (below), and a
+  // second start while the first one runs would only register the same address twice.
   async function start(target: WaystoneWallet): Promise<void> {
-    const first = await read(target, true);
-    if (!first || live.current !== target) return;
-    const registered = await target.address();
-    if (live.current !== target) return;
-    if (registered.kind === 'error') return refused(target, registered);
-    setAddress(registered.value);
-    const account = await read(target);
-    if (!account || account === 'legacy' || live.current !== target) return;
-    readyWallet.current = target;
-    setPhase({ step: 'ready' });
-    // The Receive and Send pages of this session offer Waystone from now on.
-    setWaystoneReady(token);
+    if (starting.current === target) return;
+    starting.current = target;
+    try {
+      const first = await read(target, true);
+      if (!first || live.current !== target) return;
+      const registered = await target.address();
+      if (live.current !== target) return;
+      if (registered.kind === 'error') return refused(target, registered);
+      setAddress(registered.value);
+      const account = await read(target);
+      if (!account || account === 'legacy' || live.current !== target) return;
+      readyWallet.current = target;
+      setPhase({ step: 'ready' });
+      // The Receive and Send pages of this session offer Waystone from now on.
+      setWaystoneReady(token);
+    } finally {
+      if (starting.current === target) starting.current = undefined;
+    }
   }
 
   // The review, then the wallet's standard confirmation for the payment the package checked. Its answer goes back to the
@@ -939,7 +953,10 @@ function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { s
         const next = () => {
           if (!ended) schedule(WAYSTONE_POLL_MS);
         };
-        void read(wallet).then(next, next);
+        // A wallet a quiet reopen opened keeps the phase `ready` before its own start ended ready: the poll runs that
+        // start again instead of only reading, so a failed registration is repeated and never left behind a read that
+        // clears its notice (the package refuses every payment of an unregistered wallet).
+        void (readyWallet.current === wallet ? read(wallet) : start(wallet)).then(next, next);
       }, wait);
     };
     schedule(WAYSTONE_POLL_MS);
