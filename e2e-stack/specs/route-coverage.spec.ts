@@ -125,9 +125,6 @@ test('every spec file of the harness loads and lists its tests', () => {
         ...process.env,
         TEST_IBAN: process.env.TEST_IBAN || 'CH0900000000000000001',
         TEST_COUNTERPARTY_IBAN: process.env.TEST_COUNTERPARTY_IBAN || 'CH7900000000000000002',
-        // The project `spark` (the Lightning cases on the local Spark network) exists only with E2E_SPARK=1; the
-        // listing names it, so its spec file is loaded and listed like every other one.
-        E2E_SPARK: '1',
       },
       timeout: 50_000,
     },

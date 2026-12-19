@@ -312,14 +312,6 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       // the Spark network wallet-api's config names; it is pure and sends nothing.
       'SparkDeviceSession',
       'sparkNetworkOf',
-      // The SSP of a local Spark network that wallet-api's config names (a wallet-api run locally on regtest, the
-      // full-stack test): the package reads and checks it for this build and refuses it outside a loc build on
-      // regtest; it is pure and sends nothing.
-      'sparkLocalSspOf',
-      // The Spark operators of such a local network, which the config names the same way (`sparkLocalOperators`): the
-      // package pins the operators per network, reads and checks a named set for this build and refuses it outside a
-      // loc build on regtest; it is pure and sends nothing.
-      'sparkLocalOperatorsOf',
       // Scan to pay of a third-party Lightning address or LNURL-pay (owner decision D2, reversed flow): the package
       // chooses each URL from the scanned text and checks the answers; its only requests are the GETs of the `get`
       // this file passes (passkey-lnurl-direct.ts, the named exception), never one of its own.
@@ -1806,11 +1798,16 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
       "import { sparkNetworkOf } from '@dfx.swiss/wallet';",
       "passkey-desk.tsx:1: uses sparkNetworkOf of '@dfx.swiss/wallet', not wallet-api",
     ],
-    // The operators of a local Spark network are read and checked in wallet-client.ts only.
+    // The SSP and the operators of a local Spark network: the wallet takes them from no server, in no file.
     [
-      'passkey-spark.tsx',
+      'wallet-client.ts',
       "import { sparkLocalOperatorsOf } from '@dfx.swiss/wallet';",
-      "passkey-spark.tsx:1: uses sparkLocalOperatorsOf of '@dfx.swiss/wallet', not wallet-api",
+      "wallet-client.ts:1: uses sparkLocalOperatorsOf of '@dfx.swiss/wallet', not wallet-api",
+    ],
+    [
+      'wallet-client.ts',
+      "import { sparkLocalSspOf } from '@dfx.swiss/wallet';",
+      "wallet-client.ts:1: uses sparkLocalSspOf of '@dfx.swiss/wallet', not wallet-api",
     ],
     [
       'passkey-desk.tsx',
@@ -1862,7 +1859,6 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['a.ts', "import { RP_IDS, type KeyRing } from '@dfx.swiss/wallet';"],
     ['wallet-client.ts', "import { BitcoinSend, WalletApiAuth } from '@dfx.swiss/wallet';"],
     ['wallet-client.ts', "import { SparkDeviceSession, sparkNetworkOf } from '@dfx.swiss/wallet';"],
-    ['wallet-client.ts', "import { sparkLocalSspOf, sparkLocalOperatorsOf } from '@dfx.swiss/wallet';"],
     ['passkey-spark.tsx', "import { useSparkWallet } from '@dfx.swiss/react';"],
     ['passkey-spark-open.tsx', "import { sparkSendResume } from '@dfx.swiss/core';"],
     ['passkey-spark-send.tsx', "import { sparkSendSizeError } from '@dfx.swiss/core';"],

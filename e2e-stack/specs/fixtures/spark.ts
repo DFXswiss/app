@@ -1,11 +1,14 @@
 /**
- * Lightning and Spark of the passkey wallet in a run with the local Spark network (compose.spark.yml,
- * spark/README.md): Alice, the counterparty of the cases; the camera that shows a QR code rendered as an image; the
- * steps on the wallet's screens; and the rows wallet-api wrote for an account.
+ * Lightning and Spark of the passkey wallet on the DEV pair of the harness, where wallet-api's sync service runs
+ * wallet-api's Spark simulator (`wallet-sync-dev`, compose.yml, the test-only entrypoint `sync-hermetic`): the DEV build
+ * of the app, the camera that shows a QR code rendered as an image, the steps on the wallet's screens, the play money of
+ * the simulator's faucet, and the rows wallet-api in DEV wrote for an account.
  *
- * Alice is the second Lightning node of the network, with a channel to the node of the Spark service provider (SSP).
- * She pays the wallet's invoices and issues the invoices the wallet pays. The tests container has no Docker, so it
- * reaches her node through her control service (spark/images/alice).
+ * The simulator (wallet-api `docs/sync-service.md`, "Spark simulator: a test double only") has the shapes of mainnet:
+ * Spark addresses `spark1…` and BOLT11 invoices `lnbc…`. It pays a Spark address and a BOLT11 invoice of another of its
+ * wallets inside its ledger, any other BOLT11 invoice at once to a simulated external sink, and an invoice described
+ * `faucet` (at most 100 000 sats) at the wallet's next sync from a simulated external payer. A receiver's payment counts
+ * once its wallet's next sync claims it on its device, so a wallet that receives keeps its page open.
  */
 
 import { writeFileSync } from 'node:fs';
@@ -14,63 +17,34 @@ import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
-import { Client } from 'pg';
 import QRCode from 'qrcode';
+import { allowHostedNames, ensureLocalBuildPage, HOSTED, HOSTED_RESOLVER_ARGS } from './hosted-wallet';
 import { isolateFromExternalHosts } from './index';
-import {
-  expectDesk,
-  installPrfAuthenticator,
-  openWallet,
-  registerWallet,
-  type VirtualPasskeyDevice,
-} from './passkey-wallet';
+import { expectDesk, installPrfAuthenticator, registerWallet, type VirtualPasskeyDevice } from './passkey-wallet';
 import { fakeCameraArgs } from './qr-camera';
-import { allowLnurlServers, LNURL_SERVER_RESOLVER_ARGS, type ThirdPartyRequest } from './third-party';
-import { walletAccountOfCredential, walletDb } from './wallet-api';
+import { type LnurlServer, standInLnurlServer } from './third-party';
+import { walletAccountOfCredential, walletApiGet, walletDb } from './wallet-api';
 
-const ALICE_URL = process.env.E2E_SPARK_ALICE_URL ?? 'http://spark-alice:8080';
-const OPERATOR_PG_URL =
-  process.env.E2E_SPARK_OPERATOR_PG_URL ?? 'postgres://postgres:postgres@spark-postgres:5432/sparkoperator_0';
+/** The wallet-api of the DEV build, whose sync service runs the Spark simulator. */
+export const SPARK_ENV = 'dev';
+/** The description that has the simulator's faucet pay an invoice (wallet-api `simulator-invoices.ts`). */
+export const FAUCET = 'faucet';
 
 export const flat = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Alice
-// ---------------------------------------------------------------------------------------------------------------------
-
-async function alice<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
-  const response = await fetch(`${ALICE_URL}${path}`, {
-    method,
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await response.text();
-  if (!response.ok) throw new Error(`Alice: ${method} ${path}: HTTP ${response.status} ${text}`);
-  return JSON.parse(text) as T;
+/** The DEV build of the app on http://localhost, as passkey-email.spec.ts opens it. */
+export async function sparkOrigin(): Promise<string> {
+  return ensureLocalBuildPage(SPARK_ENV);
 }
 
-/** A BOLT11 invoice of Alice over `sats` (none: the payer chooses), running out after `expirySeconds` (default a day). */
-export async function aliceInvoice(sats?: number, description?: string, expirySeconds?: number): Promise<string> {
-  return (await alice<{ invoice: string }>('POST', '/invoice', { sats, description, expirySeconds })).invoice;
-}
-
-/** Alice pays a BOLT11 invoice; resolves once her node took the payment on. */
-export async function alicePay(invoice: string): Promise<void> {
-  await alice<unknown>('POST', '/pay', { invoice });
-}
-
-type AlicePayment =
-  | { found: false }
-  | { found: true; direction: 'INBOUND' | 'OUTBOUND'; status: 'PENDING' | 'SUCCEEDED' | 'FAILED'; sats: number | null };
-
-/**
- * The sats Alice received for an invoice of hers: its amount once her node holds the payment as succeeded, 0 before.
- * An invoice is paid at most once, so this is the exact proof of what arrived (her channel balance is not: it also moves
- * with the fee rate of the channel, which she funds).
- */
-export async function aliceReceivedSats(invoice: string): Promise<number> {
-  const payment = await alice<AlicePayment>('POST', '/payment', { invoice });
-  return payment.found && payment.direction === 'INBOUND' && payment.status === 'SUCCEEDED' ? (payment.sats ?? 0) : 0;
+/** wallet-api in DEV: its config, read before a case decides what it can run. */
+export async function sparkConfig(): Promise<{
+  families?: Record<string, unknown>;
+  features?: Record<string, unknown>;
+}> {
+  const answer = await walletApiGet('/v1/wallet/config', SPARK_ENV);
+  if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${SPARK_ENV}: HTTP ${answer.status}`);
+  return answer.body as { families?: Record<string, unknown>; features?: Record<string, unknown> };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -172,45 +146,13 @@ export function clearCamera(): void {
 }
 
 /**
- * The launch arguments of a browser whose camera is the file of this process (white at first) and which maps the names
- * of the local third-party LNURL servers onto tls-edge. A spec passes them with `test.use({ launchOptions })` at the top
- * level of its file.
+ * The launch arguments of a browser whose camera is the file of this process (white at first) and which resolves the
+ * hosted names of the DEV build to tls-edge. A spec passes them with `test.use({ launchOptions })` at the top level of
+ * its file.
  */
 export function sparkBrowserArgs(): string[] {
   clearCamera();
-  return [...fakeCameraArgs(CAMERA), ...LNURL_SERVER_RESOLVER_ARGS];
-}
-
-/** LNURL (LUD-01) of a URL: bech32 with the prefix `lnurl`, upper case as the DFX API writes it. */
-export function lnurlEncode(url: string): string {
-  const CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
-  const polymod = (values: number[]): number => {
-    const GEN = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
-    let chk = 1;
-    for (const v of values) {
-      const top = chk >> 25;
-      chk = ((chk & 0x1ffffff) << 5) ^ v;
-      for (let i = 0; i < 5; i += 1) if ((top >> i) & 1) chk ^= GEN[i];
-    }
-    return chk;
-  };
-  const hrp = 'lnurl';
-  const words: number[] = [];
-  let acc = 0;
-  let bits = 0;
-  for (const byte of Buffer.from(url, 'utf8')) {
-    acc = (acc << 8) | byte;
-    bits += 8;
-    while (bits >= 5) {
-      bits -= 5;
-      words.push((acc >> bits) & 31);
-    }
-  }
-  if (bits > 0) words.push((acc << (5 - bits)) & 31);
-  const expanded = [...[...hrp].map((c) => c.charCodeAt(0) >> 5), 0, ...[...hrp].map((c) => c.charCodeAt(0) & 31)];
-  const mod = polymod([...expanded, ...words, 0, 0, 0, 0, 0, 0]) ^ 1;
-  const checksum = Array.from({ length: 6 }, (_, i) => (mod >> (5 * (5 - i))) & 31);
-  return `${hrp}1${[...words, ...checksum].map((w) => CHARSET[w]).join('')}`.toUpperCase();
+  return [...fakeCameraArgs(CAMERA), ...HOSTED_RESOLVER_ARGS];
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -223,49 +165,64 @@ export type SparkWalletPage = {
   context: BrowserContext;
   page: Page;
   device: VirtualPasskeyDevice;
-  /** The account wallet-api keeps for the passkey of this page. */
+  /** The account wallet-api in DEV keeps for the passkey of this page. */
   accountId: string;
-  /** Every answer of the app's API address (front-api, port 3000) this page got. */
+  /** Every answer of the DEV build's API host (front-api-dev behind tls-edge) this page got. */
   requests: { status: number; method: string; path: string }[];
-  /** Every answer of a local third-party LNURL server this page got. */
-  thirdParty: ThirdPartyRequest[];
+  /** The third-party LNURL server this page's device reaches (a stand-in, fixtures/third-party.ts). */
+  lnurlServer: LnurlServer;
 };
 
-/** Records every answer of the app's API address (front-api) on `page`. */
+/** Records every answer of the DEV build's API host on `page`. */
 export function recordApiAnswers(page: Page): SparkWalletPage['requests'] {
   const requests: SparkWalletPage['requests'] = [];
   page.on('response', (response) => {
     const url = new URL(response.url());
-    if (url.port === '3000') {
+    if (url.hostname === HOSTED[SPARK_ENV].apiHost) {
       requests.push({ status: response.status(), method: response.request().method(), path: url.pathname });
     }
   });
   return requests;
 }
 
-/**
- * A new passkey wallet in a browser context of its own, its Spark session open (the desk shows the Lightning row). Two
- * of them are two devices with two accounts.
- */
-export async function newSparkWallet(browser: Browser, name: string): Promise<SparkWalletPage> {
+/** A page of a new browser context on the DEV build's hosts, with the third-party stand-in and the API recorded. */
+export async function sparkPage(
+  browser: Browser,
+): Promise<{ context: BrowserContext; page: Page; requests: SparkWalletPage['requests']; lnurlServer: LnurlServer }> {
   const context = await browser.newContext();
   const page = await context.newPage();
   await isolateFromExternalHosts(page);
-  const thirdParty = await allowLnurlServers(page);
-  const requests = recordApiAnswers(page);
+  await allowHostedNames(page);
+  const lnurlServer = await standInLnurlServer(page);
+  return { context, page, requests: recordApiAnswers(page), lnurlServer };
+}
+
+/** Opens /wallet of the DEV build and waits for the passkey login form. */
+export async function openSparkWallet(page: Page): Promise<void> {
+  await page.goto(`${await sparkOrigin()}/wallet?lang=en`);
+  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+}
+
+/**
+ * A new passkey wallet of the DEV build in a browser context of its own, its Spark session open (the desk shows the
+ * Lightning row). Two of them are two devices with two accounts.
+ */
+export async function newSparkWallet(browser: Browser, name: string): Promise<SparkWalletPage> {
+  const { context, page, requests, lnurlServer } = await sparkPage(browser);
   const device = await installPrfAuthenticator(page);
-  await openWallet(page);
+  await openSparkWallet(page);
   await registerWallet(page, name);
   await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
   const [passkey] = await device.passkeys();
-  const account = await walletAccountOfCredential(passkey.credentialId);
-  if (!account) throw new Error(`wallet-api keeps no account for the passkey of the wallet ${name}`);
-  return { context, page, device, accountId: account.wallet_account_id, requests, thirdParty };
+  const account = await walletAccountOfCredential(passkey.credentialId, SPARK_ENV);
+  if (!account) throw new Error(`wallet-api ${SPARK_ENV} keeps no account for the passkey of the wallet ${name}`);
+  return { context, page, device, accountId: account.wallet_account_id, requests, lnurlServer };
 }
 
 /**
  * Keeps a wallet page from locking while a case does not touch it: the app locks a wallet after a while without
- * activity, which ends its Spark session. Moves the mouse once a minute until the returned function is called.
+ * activity, which ends its Spark session (and a receiver's payment is claimed only while its device is there). Moves
+ * the mouse once a minute until the returned function is called.
  */
 export function keepWalletAwake(page: Page): () => void {
   let x = 20;
@@ -282,8 +239,8 @@ export async function sparkBalance(page: Page): Promise<number> {
 }
 
 /** Waits until the Lightning row of the desk shows `expected` sats (the wallet reads its balance by itself). */
-export async function expectSparkBalance(page: Page, expected: number, timeout = 120_000): Promise<void> {
-  await expect.poll(() => sparkBalance(page), { timeout, intervals: [500] }).toBe(expected);
+export async function expectSparkBalance(page: Page, expected: number, timeout = 180_000): Promise<void> {
+  await expect.poll(() => sparkBalance(page), { timeout, intervals: [1_000] }).toBe(expected);
 }
 
 /** Receive -> Lightning: the Lightning view of the receive page. */
@@ -295,11 +252,15 @@ export async function openSparkReceive(page: Page): Promise<ReturnType<Page['get
   return receive;
 }
 
-/** Receive -> Lightning -> Lightning invoice over `amount` of `unit`: the invoice wallet-api answered. Stays there. */
+/**
+ * Receive -> Lightning -> Lightning invoice over `amount` of `unit`, with `description` typed as the visitor types it:
+ * the invoice wallet-api answered. Stays there.
+ */
 export async function createSparkInvoice(
   page: Page,
   amount?: string,
   unit: 'sats' | 'CHF' = 'sats',
+  description?: string,
 ): Promise<{ invoice: string; receive: ReturnType<Page['getByTestId']> }> {
   const receive = await openSparkReceive(page);
   const form = receive.getByTestId('passkey-spark-invoice-form');
@@ -316,6 +277,7 @@ export async function createSparkInvoice(
     expect(unit, 'the receive page offers an amount in fiat').toBe('sats');
   }
   if (amount !== undefined) await form.getByRole('textbox').first().fill(amount);
+  if (description !== undefined) await form.getByLabel('Description').fill(description);
   await form.getByRole('button', { name: 'Create invoice', exact: true }).click();
   const request = receive.getByTestId('passkey-spark-receive-request');
   await expect(request).toBeVisible({ timeout: 120_000 });
@@ -337,11 +299,18 @@ export async function leaveReceive(page: Page): Promise<void> {
   await expectDesk(page);
 }
 
-/** Funds the wallet of `page` from Alice: an invoice of the wallet over `sats`, paid by Alice, until it shows paid. */
-export async function receiveFromAlice(page: Page, sats: number): Promise<void> {
-  const { invoice, receive } = await createSparkInvoice(page, String(sats));
-  await alicePay(invoice);
-  await expect(receive.getByTestId('passkey-spark-receive-paid')).toBeVisible({ timeout: 180_000 });
+/** Waits until the receive page of `receive` says paid by itself. */
+export async function expectReceivePaid(receive: ReturnType<Page['getByTestId']>, timeout = 180_000): Promise<void> {
+  await expect(receive.getByTestId('passkey-spark-receive-paid')).toBeVisible({ timeout });
+}
+
+/**
+ * Play money: an invoice of the wallet of `page` over `sats` described `faucet`, which the simulator's faucet pays at
+ * the wallet's next sync, until the receive page shows it paid; then back to the desk.
+ */
+export async function receiveFromFaucet(page: Page, sats: number): Promise<void> {
+  const { receive } = await createSparkInvoice(page, String(sats), 'sats', FAUCET);
+  await expectReceivePaid(receive);
   await leaveReceive(page);
 }
 
@@ -471,7 +440,7 @@ export async function scanEnd(page: Page, timeout = 120_000): Promise<{ view: st
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// What wallet-api wrote
+// What wallet-api in DEV wrote
 // ---------------------------------------------------------------------------------------------------------------------
 
 export type SparkSendFacts = {
@@ -490,6 +459,7 @@ export async function sparkSends(accountId: string): Promise<SparkSendFacts[]> {
     `SELECT id::text, status, error_code, amount_sat::text, fee_sat::text, signed_at::text, published_at::text
        FROM spark_send_request WHERE wallet_account_id = $1 ORDER BY created_at`,
     [accountId],
+    SPARK_ENV,
   );
 }
 
@@ -506,48 +476,6 @@ export async function sparkPayments(
     `SELECT direction, method, status, amount_sats::text FROM spark_payment WHERE wallet_account_id = $1
       ORDER BY paid_at, id`,
     [accountId],
+    SPARK_ENV,
   );
-}
-
-/**
- * Waits until the leaves the wallet can spend stay the same for `quietMs` (read from the first operator's own
- * database): after a receive or a send, claims and the SDK's own reorganisation of leaves go on for a while, and an
- * offer made meanwhile can name a leaf swap that no longer fits at the confirmation.
- */
-export async function settleSparkLeaves(accountId: string, quietMs = 10_000, timeoutMs = 120_000): Promise<void> {
-  const [session] = await walletDb<{ identity_public_key: string }>(
-    `SELECT identity_public_key FROM spark_session WHERE wallet_account_id = $1`,
-    [accountId],
-  );
-  if (!session) return;
-  const started = Date.now();
-  let last = '';
-  let since = Date.now();
-  for (;;) {
-    const client = new Client({ connectionString: OPERATOR_PG_URL, ssl: false });
-    await client.connect();
-    let key: string;
-    let pending: number;
-    try {
-      const rows = (
-        await client.query(
-          `SELECT status, count(*)::int AS count, string_agg(value::text, ',' ORDER BY value DESC) AS values
-             FROM tree_nodes WHERE owner_identity_pubkey = decode($1, 'hex') GROUP BY status`,
-          [session.identity_public_key],
-        )
-      ).rows as { status: string; count: number; values: string }[];
-      key = rows.map((row) => `${row.status}:${row.values}`).join('|');
-      pending = rows.filter((row) => row.status !== 'AVAILABLE').length;
-    } finally {
-      await client.end();
-    }
-    if (key !== last) {
-      last = key;
-      since = Date.now();
-    } else if (pending === 0 && Date.now() - since >= quietMs) {
-      return;
-    }
-    if (Date.now() - started > timeoutMs) return;
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
-  }
 }

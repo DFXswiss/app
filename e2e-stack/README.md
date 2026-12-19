@@ -345,11 +345,17 @@ case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds 
 for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
 the harness" in `docs/test-architecture.md`).
 
-### Lightning and Spark: the local Spark network
+### Lightning and Spark on the Spark simulator
 
-A run with `E2E_SPARK=1` adds a Spark network of its own (three operators, a Spark service provider, two Lightning
-nodes, local third-party LNURL servers) and the project `spark` (`specs/spark-lightning.spec.ts`):
-`E2E_SPARK=1 npm run e2e:stack -- --project=spark`. See [`spark/README.md`](spark/README.md).
+`specs/spark-lightning.spec.ts` runs Lightning and Spark of the passkey wallet on the DEV pair, whose sync service runs
+wallet-api's Spark simulator ("Spark in DEV" above): the DEV build on `http://localhost:3003`, two wallets, the camera
+of Chromium playing a QR code rendered as an image, and play money from the simulator's faucet (an invoice the visitor
+describes `faucet`). The harness adds no service for it. A Lightning address or LNURL-pay of a third-party server is a
+route of the browser (`specs/fixtures/third-party.ts`), as the harness answers every external host. The spec is part of
+the default project, so every run of the suite runs it; alone:
+`npm run e2e:stack -- specs/spark-lightning.spec.ts`. Each case reads wallet-api's switches in DEV and is skipped with
+the reason while one it needs is off (`destinationCheck` for every payment started from a scan). What it leaves out is
+in the reality declaration of `docs/test-architecture.md`.
 
 ### The Waystone acceptance on DEV (opt-in only)
 

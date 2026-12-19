@@ -49,8 +49,6 @@ jest.mock('@dfx.swiss/wallet', () => ({
     return {};
   },
   sparkNetworkOf: () => 'regtest',
-  sparkLocalSspOf: () => undefined,
-  sparkLocalOperatorsOf: () => undefined,
   walletApiBitcoinNetwork: () => 'regtest',
   IMPORT_SEND_SCAN: 1000,
   ImportedWallets: function ImportedWallets() {

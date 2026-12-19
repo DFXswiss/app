@@ -113,6 +113,9 @@ export function deskConfirmationChallenge(prepareId: string, txid: string, sessi
 
 export interface WalletConfigFixture {
   families: { bitcoin: boolean; evm: boolean; spark: boolean };
+  // The Spark network wallet-api's sync service runs on (`mainnet` or `regtest`); absent means mainnet. Any other
+  // value is one the wallet package refuses at the sign-in, also with the spark family off.
+  sparkNetwork?: string;
   // wallet-api's switches; a switch it does not report counts as off.
   features?: Record<string, boolean>;
 }

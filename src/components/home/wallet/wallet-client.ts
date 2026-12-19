@@ -25,8 +25,6 @@ import {
   PasswordWallet,
   RP_IDS,
   SparkDeviceSession,
-  sparkLocalOperatorsOf,
-  sparkLocalSspOf,
   sparkNetworkOf,
   WalletApiAuth,
   rpIdFor,
@@ -183,16 +181,10 @@ export interface BitcoinSubmitFailure {
 }
 
 // What the Spark session reads from GET /v1/wallet/config: the family switch and the network wallet-api's sync service
-// runs on (`sparkNetwork`; absent means mainnet), and the Spark service provider of a local Spark network
-// (`sparkLocalSsp: { identityPublicKey }`): only a wallet-api that runs locally on Spark regtest (ENVIRONMENT=loc, the
-// full-stack test with its own operators and SSP) names one, every deployed wallet-api leaves the field out. The same
-// holds for the Spark operators of that local network (`sparkLocalOperators: { threshold, operators: [{ id,
-// identifier, identityPublicKey }] }`): their keys exist only in that run, so they come from that wallet-api alone.
+// runs on (`sparkNetwork`; absent means mainnet).
 export interface SparkSessionConfig {
   families: { spark?: boolean };
   sparkNetwork?: unknown;
-  sparkLocalSsp?: unknown;
-  sparkLocalOperators?: unknown;
 }
 
 // wallet-api sits behind front-api at <api>/v1/wallet/*. The client carries no DFX customer token:
@@ -929,17 +921,9 @@ export function createWalletClient() {
     // The Spark (Lightning) session of an unlocked wallet: the device only signs, every request goes to wallet-api
     // (/v1/wallet/spark/*). It runs only with the spark family on in wallet-api's config,
     // on the network that config names; otherwise connect() ends at once (`disabled`), loads nothing and sends nothing.
-    // The session signs Lightning transfers only to the SSP the package pins for that network. Only where the config
-    // names the SSP of a local Spark network does the session pin that one instead, and the package decides whether
-    // this build may take it: `sparkLocalSspOf` and the session both refuse it (`network-not-allowed`) in every build
-    // that is not a loc build on regtest, so no server moves the SSP of a deployed build. A refusal throws here and no
-    // session is built. Without the field the option is not passed and nothing changes.
-    // The Spark operators are pinned by the package per network in the same way, and the operators of a local Spark
-    // network come the same way: only from the config (`sparkLocalOperators`), through `sparkLocalOperatorsOf`, which
-    // takes them only in a loc build on regtest and throws for every other build and for a malformed set.
+    // The session signs Lightning transfers only to the SSP the package pins for that network, and works with the Spark
+    // operators the package pins for it; no server names either.
     sparkSession: (session: OpenPasskey, config: SparkSessionConfig) => {
-      const localSsp = sparkLocalSspOf(config, { env });
-      const localOperators = sparkLocalOperatorsOf(config, { env });
       // The passkey of the session confirms its sends (a PRF session and a password session alike); an e-mail session
       // has no passkey and confirms with its wallet password (sparkEmailConfirmer); a session without a known passkey
       // passes none.
@@ -956,8 +940,6 @@ export function createWalletClient() {
         accountId: session.accountId,
         network: sparkNetworkOf(config, { env }),
         env,
-        ...(localSsp === undefined ? {} : { localSspIdentityPublicKey: localSsp }),
-        ...(localOperators === undefined ? {} : { localOperators }),
         // The passkey confirmation of every send (wallet-api feature transactionPasskeyConfirmation, its only switch):
         // the package fetches wallet-api's challenge of the send it shows before the confirm step, the confirming click
         // opens the prompt of the session's passkey (`approval.approve()`), and wallet-api takes the assertion before the

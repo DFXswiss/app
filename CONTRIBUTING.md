@@ -782,13 +782,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   the Breez module and `fetch` recorded), `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-desk.test.tsx`
   test both positions of the family. The handbook override `window.__dfxHandbookSpark` (`passkey-spark.tsx`, read only outside production builds, for
   the handbook and the visual gate) shows a given Spark session instead of the device's own; it cannot switch Spark on.
-  From `GET /v1/wallet/config` the Spark session reads the family, the network (`sparkNetwork`) and, where a wallet-api
-  that runs locally on Spark regtest names it, the SSP of that local network (`sparkLocalSsp`, for the full-stack
-  test) and the Spark operators of that local network (`sparkLocalOperators`: the package pins the operators per
-  network, and a local network runs operators whose keys exist only in that run). The package checks network, SSP and
-  operators for the build (`sparkNetworkOf`, `sparkLocalSspOf`, `sparkLocalOperatorsOf`) and refuses a named SSP and
-  named operators in every build that is not a loc build on regtest; the wallet then builds no session and sends
-  nothing.
+  From `GET /v1/wallet/config` the Spark session reads the family and the network (`sparkNetwork`; absent means
+  mainnet). The package checks the network for the build (`sparkNetworkOf`) and refuses one it does not know or does
+  not allow there; the wallet then builds no session and sends nothing. The SSP and the Spark operators are the pins
+  of the package for that network; the wallet takes neither from a server.
   Paying a Lightning invoice or a Spark address from the send page needs this switch and the spark family too; without
   them the page shows such a destination as unsupported and starts nothing.
 - The passkey confirmation of a Lightning payment has no switch of its own here: it follows wallet-api's
@@ -1881,11 +1878,10 @@ fiat amount of the bound invoice text ("Amount in the invoice text") and the hos
 merchant name, fiat amount or host of wallet-api's offer.
 
 **Release note: the package versions.** This code needs the `@dfx.swiss/core`, `@dfx.swiss/react` and
-`@dfx.swiss/wallet` of DFXswiss/packages#380. `package.json` pins the published versions of develop
-(`@dfx.swiss/core` 1.2.0-beta.4, `@dfx.swiss/react` 1.14.0-beta.5, `@dfx.swiss/wallet` 1.2.0-beta.6), which were
-published from the develop branch of DFXswiss/packages without that pull request; its head carries the same version
-numbers. Before a release, bump the pins to a published release that contains that pull request. Nothing is published
-from a feature branch.
+`@dfx.swiss/wallet` of DFXswiss/packages#380, which is not released yet. `package.json` still
+pins the versions published from the develop branch of DFXswiss/packages without that pull request. Once a person has
+released DFXswiss/packages#380, the pins of this app are bumped to exactly the versions of that release, in this pull
+request, before it is merged. Nothing is published from a feature branch.
 
 The full rule, with its reasons, is the architecture rule of DFXswiss/wallet-api,
 [docs/architecture-rule.md](https://github.com/DFXswiss/wallet-api/blob/develop/docs/architecture-rule.md) on its
@@ -1899,9 +1895,8 @@ and `DfxData`, which stay out) and the app's modules outside the wallet folder, 
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
 `walletApiBitcoinNetwork`, `WalletManagement`, `ImportedWallets` for the imported seeds of M-03 part B and
-`EmailPasswordWallet` for the e-mail account of wallet-api's feature `emailPasswordLogin`, both on the same `WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the Spark session of the device on that same `WalletApi`, the check of the Spark network wallet-api names and the
-check of the SSP and of the Spark operators a local wallet-api names for its own Spark regtest (`SparkDeviceSession`,
-`sparkNetworkOf`, `sparkLocalSspOf`, `sparkLocalOperatorsOf`; wallet-api's spark family), the passkey confirmation of its
+`EmailPasswordWallet` for the e-mail account of wallet-api's feature `emailPasswordLogin`, both on the same `WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the Spark session of the device on that same `WalletApi` and the check of the Spark network wallet-api names
+(`SparkDeviceSession`, `sparkNetworkOf`; wallet-api's spark family), the passkey confirmation of its
 sends (`sparkSendConfirmer` of `WalletApiAuth`), `passkey-spark.tsx` the screen state of that session
 (`useSparkWallet` of `@dfx.swiss/react`), the key ring of the words a reload
 kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
@@ -3957,9 +3952,12 @@ off through a feature flag — is the exception: its cases accept the unavailabl
 answer only with an entry in the reality declaration of
 `docs/test-architecture.md` that says what a green run of them does not prove.
 
-Lightning and Spark of the passkey wallet get their real test against a Spark network of the harness itself: three
-Spark operators, a Spark service provider with its Lightning node, a second Lightning node and local third-party LNURL
-servers, built from pinned public sources and joined only to a run with `E2E_SPARK=1`
-(`e2e-stack/compose.spark.yml`, the project `spark` with `e2e-stack/specs/spark-lightning.spec.ts`). Its services,
-images, cases, what wallet-api has to offer for it and what does not run in CI are in
-[`e2e-stack/spark/README.md`](e2e-stack/spark/README.md).
+Lightning and Spark of the passkey wallet get their real test on the DEV pair of the harness, whose sync service runs
+wallet-api's Spark simulator, a test double of wallet-api for isolated tests only (`wallet-sync-dev` with the
+test-only start command `sync-hermetic` of wallet-api's build target `e2e`; e2e-stack/README.md, "Spark in DEV"):
+`e2e-stack/specs/spark-lightning.spec.ts`, in the default project with every other spec, so a run of `Full-stack E2E`
+runs it. The DEV build of the app scans, receives, pays and confirms as a visitor does; the simulator pays and
+receives inside its own ledger, with the shapes of mainnet, and the harness runs no Spark network, Lightning node or
+Breez key of its own. Each case follows wallet-api's switches in DEV and is skipped with its reason while one it needs
+is off. What the cases leave out, and what a green run does not prove, is in the reality declaration of
+`docs/test-architecture.md`.
