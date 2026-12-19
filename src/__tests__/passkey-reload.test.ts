@@ -1610,20 +1610,31 @@ describe('passkey-reload', () => {
             expectNothingLeft();
           });
 
+          // The restore holds the wallet's Web Lock and reached wallet-api for the entry of this tab's reload: its session is
+          // this page's own and is signed out at once, not after the delay of Invariant B, which a page closed before it
+          // never sends (passkey-reload.spec.ts, the PRF wallet wallet-api found idle).
+          async function endedAtOnce(token: string): Promise<void> {
+            await settle(() => mockLogout.mock.calls.length > 0);
+            expect(mockLogout.mock.calls).toEqual([[token]]);
+            expect(delay.pending()).toBe(0);
+          }
+
           it('a reload secret wallet-api refuses', async () => {
-            await leftByReload();
+            const { token } = await leftByReload();
             mockReloadSecret.mockRejectedValue(Object.assign(new Error('Unauthorized'), { statusCode: 401 }));
             expect(await restoreOpenPasskey()).toBeUndefined();
             await settle(() => stored() === undefined);
             expectNothingLeft();
+            await endedAtOnce(token);
           });
 
           it('a reload secret that does not open the entry', async () => {
-            await leftByReload();
+            const { token } = await leftByReload();
             mockReloadSecret.mockResolvedValue({ secret: OTHER_SECRET });
             expect(await restoreOpenPasskey()).toBeUndefined();
             await settle(() => stored() === undefined);
             expectNothingLeft();
+            await endedAtOnce(token);
           });
         });
       }
@@ -4108,6 +4119,39 @@ describe('passkey-reload', () => {
       await flush();
       expect(mockActivity.mock.calls).toEqual([[session.token], [session.token], [session.token]]);
       expect(stored()).toBeUndefined();
+      setOpenPasskey(undefined);
+    });
+
+    // The offline view sends nothing (CONTRIBUTING.md, walletOfflineView): passkey-offline.spec.ts counts every request
+    // below /v1/wallet/ while the browser is offline, also after clicks on the desk.
+    it('sends no signal on activity while the browser is offline; the next activity online sends it', async () => {
+      installReloadPersistence()();
+      installReloadPersistence();
+      const now = 1_800_000_000_000;
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+      // A token no other test signalled on this page.
+      const session = prfSession(jwt({ exp: now / 1000 + 2 * 3600 + 17 }));
+      setOpenPasskey(session);
+      await settle(() => mockActivity.mock.calls.length > 0);
+      await flush();
+      expect(mockActivity.mock.calls).toEqual([[session.token]]);
+
+      const offline = jest.spyOn(Navigator.prototype, 'onLine', 'get').mockReturnValue(false);
+      try {
+        clock.mockReturnValue(now + RELOAD_ACTIVE_STEP_MS);
+        act();
+        clock.mockReturnValue(now + 2 * RELOAD_ACTIVE_STEP_MS);
+        act();
+        await flush();
+        expect(mockActivity).toHaveBeenCalledTimes(1);
+      } finally {
+        offline.mockRestore();
+      }
+
+      act();
+      await settle(() => mockActivity.mock.calls.length > 1);
+      await flush();
+      expect(mockActivity.mock.calls).toEqual([[session.token], [session.token]]);
       setOpenPasskey(undefined);
     });
 
