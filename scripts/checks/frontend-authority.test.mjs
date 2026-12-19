@@ -62,8 +62,11 @@ test('the PR workflow runs this check and its tests at full coverage in the lint
   const start = workflow.indexOf('      - name: Check the frontend authority boundary\n');
   assert.ok(start >= 0, 'pr.yml has the step "Check the frontend authority boundary"');
   const lint = workflow.indexOf('\n  lint:\n');
-  const testJob = workflow.indexOf('\n  test:\n');
-  assert.ok(lint < start && start < testJob, 'the step belongs to the lint job, which every pull request runs');
+  assert.ok(lint >= 0, 'pr.yml has the job lint');
+  // The job after lint, whatever its name: the next key at the indentation of a job.
+  const nextJobMatch = /\n {2}[A-Za-z0-9_-]+:\n/.exec(workflow.slice(lint + 1));
+  const nextJob = nextJobMatch ? lint + 1 + nextJobMatch.index : workflow.length;
+  assert.ok(lint < start && start < nextJob, 'the step belongs to the lint job, which every pull request runs');
   const next = workflow.indexOf('\n      - name:', start + 1);
   const stepText = workflow.slice(start, next);
   assert.doesNotMatch(stepText, /\n {8}if:/, 'the step has no condition');
