@@ -678,7 +678,7 @@ export default function ConnectPasskey(
     setView(restView());
   }
 
-  function applyCeremonyError(nextEntry: CeremonyEntry, caught: unknown, fromTile = false): void {
+  function applyCeremonyError(nextEntry: CeremonyEntry, caught: unknown, fromTile: boolean): void {
     // The prompt the Passkey tile of /login asked for opens without a click on this page, and a browser may refuse it
     // for want of a user gesture (Safari answers NotAllowedError without showing anything). The visitor may never have
     // seen a prompt, so the sign-in card with its own Log in shows, as on /wallet without the request, instead of the
