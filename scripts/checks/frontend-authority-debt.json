@@ -53,18 +53,13 @@
       "client-role-check": {
         "UserRole.ADMIN": 4,
         "UserRole.COMPLIANCE": 1,
-        ".includes(session.role)": 3
+        ".includes(session.role)": 2
       }
     },
     "src/components/payment/add-bank-account.tsx": {
       "error-text-control-flow": {
         ".message?.includes('Multi-account IBAN'": 1,
         ".message?.includes('KYC only account'": 1
-      }
-    },
-    "src/components/realunit/section-nav.tsx": {
-      "client-role-check": {
-        ".includes(role)": 2
       }
     },
     "src/components/sanction-hint.tsx": {
@@ -79,26 +74,9 @@
         ".includes(session.role)": 1
       }
     },
-    "src/config/feature-flags.ts": {
-      "authority-switch-name": {
-        "realUnitStaffRoleAccess": 1
-      }
-    },
     "src/config/labels.ts": {
       "client-role-check": {
         "UserRole.CUSTODY": 1
-      }
-    },
-    "src/config/realunit-dashboard-roles.ts": {
-      "client-role-check": {
-        "UserRole.ADMIN": 2,
-        "UserRole.COMPLIANCE": 2,
-        "UserRole.REALUNIT": 1,
-        "UserRole.SUPPORT": 1,
-        ".includes(role)": 1
-      },
-      "switch-gated-authority": {
-        "FeatureFlags.realUnitStaffRoleAccess": 1
       }
     },
     "src/contexts/payment-link.context.tsx": {
@@ -195,11 +173,6 @@
       "error-text-control-flow": {
         ".message?.includes('exists'": 2,
         ".message.includes('merge'": 2
-      }
-    },
-    "src/screens/hardware-key.screen.tsx": {
-      "client-role-check": {
-        ".includes(role)": 1
       }
     },
     "src/screens/kyc.screen.tsx": {

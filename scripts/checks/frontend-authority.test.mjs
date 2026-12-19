@@ -87,12 +87,9 @@ test('the repository holds its boundary: no finding beyond the debt list, and th
   assert.equal(main({ log: out.log, error: out.error }), 0, out.lines.error.join('\n'));
   const { debt, problems } = readDebt(fileURLToPath(REPO));
   assert.deepEqual(problems, []);
-  // #2184: the switch that let the app widen the RealUnit dashboard roles is listed as debt, not as a permission.
-  assert.equal(debt[FEATURE_FLAGS_FILE]['authority-switch-name'].realUnitStaffRoleAccess, 1);
-  assert.equal(
-    debt['src/config/realunit-dashboard-roles.ts']['switch-gated-authority']['FeatureFlags.realUnitStaffRoleAccess'],
-    1,
-  );
+  // #2184: the RealUnit staff access comes from API capabilities; no switch of the app grants a role any more.
+  assert.equal(debt[FEATURE_FLAGS_FILE], undefined);
+  assert.equal(debt['src/config/realunit-dashboard-roles.ts'], undefined);
 });
 
 test('stripComments blanks comments and keeps strings, line breaks and positions', () => {
