@@ -170,7 +170,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await shootSheet(page, `passkey-waystone-${size}-send-done.png`);
     });
 
-    test('a payment above the balance is refused at the amount and sends nothing', async ({ page }) => {
+    test("wallet-api's refusal for too little balance shows at the amount and sends nothing", async ({ page }) => {
       await openWaystone(page, SIZES[size], { prepare: 'insufficient' });
       await expectShared(page);
       await section(page).getByRole('button', { name: 'Send', exact: true }).click();

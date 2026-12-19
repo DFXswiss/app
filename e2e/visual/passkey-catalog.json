@@ -3083,7 +3083,7 @@
       "id": "waystone-desk-send-review",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-review",
-      "description": "Send on Waystone: the review of the checked payment with amount, network fee, total, change and txid, Confirm and send and Cancel (desktop)"
+      "description": "Send on Waystone: the review of the checked payment with amount, network fee, total, change and txid, Confirm and send (Cancel below the visible part) (desktop)"
     },
     {
       "id": "waystone-desk-send-confirming",
@@ -3101,7 +3101,7 @@
       "id": "waystone-desk-send-error",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-error",
-      "description": "Send on Waystone: a payment above the balance refused at the amount, nothing sent (desktop)"
+      "description": "Send on Waystone: wallet-api refuses the prepared payment for too little balance (WaystoneInsufficientFunds), its sentence at the amount, nothing sent (desktop)"
     },
     {
       "id": "waystone-desk-choice",
@@ -3179,7 +3179,7 @@
       "id": "waystone-phone-send-error",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-send-error",
-      "description": "Send on Waystone: a payment above the balance refused at the amount, nothing sent (phone)"
+      "description": "Send on Waystone: wallet-api refuses the prepared payment for too little balance (WaystoneInsufficientFunds), its sentence at the amount, nothing sent (phone)"
     },
     {
       "id": "waystone-phone-choice",
