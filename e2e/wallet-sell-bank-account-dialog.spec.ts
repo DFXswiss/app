@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from './visual/fixtures';
 import { CHF, EUR, BTC, ETH, quoteFixture } from './helpers/handbook-api-fixtures';
 import { fulfillJson, openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 /**
  * The add-bank-account dialog of the passkey wallet's sell page (/wallet/sell), open over the sell form, on a desktop
@@ -56,10 +57,11 @@ function dfxUser(address: string): Record<string, unknown> {
 
 // The DFX API as the wallet's sell page asks it. Registered after the wallet's own routes, so it answers first; what it
 // does not know goes on to them (`fallback`).
-async function installDfxRoutes(page: Page): Promise<string[]> {
+async function installDfxRoutes(page: Page, bankAccounts: unknown[] = []): Promise<string[]> {
   const unexpected: string[] = [];
   let address = '';
   await page.route(/\/v[12]\//, async (route: Route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
@@ -76,7 +78,7 @@ async function installDfxRoutes(page: Page): Promise<string[]> {
     if (method === 'GET' && path === '/v2/user') return fulfillJson(route, dfxUser(address));
     if (method === 'GET' && path === '/v1/asset') return fulfillJson(route, [BTC_REGTEST]);
     if (method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
-    if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
+    if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, bankAccounts);
     if (method === 'GET' && path === '/v1/sell/address-check') return fulfillJson(route, { result: 'Ok' });
     if (method === 'PUT' && (path === '/v1/sell/paymentInfos' || path === '/v1/sell/quote')) {
       const body = (request.postDataJSON() ?? {}) as Record<string, unknown>;
@@ -135,6 +137,7 @@ async function installAppSellRoutes(page: Page): Promise<string[]> {
   const bankAccount = { id: 501, iban: APP_PAYOUT_IBAN, preferredCurrency: CHF, label: 'Payout', default: true, active: true };
   const address = { address: APP_ADDRESS, wallet: 'DFX', blockchains: ['Ethereum'], isCustody: false };
   await page.route('**/*', async (route: Route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
@@ -239,6 +242,43 @@ test.describe('wallet sell: add-bank-account dialog', () => {
       await expect(dialog).toHaveCount(0);
       await expect(amount).toHaveValue('0.01');
 
+      expect(unexpected).toEqual([]);
+    });
+  }
+});
+
+// The same page with a payout account and an amount above what the fixture wallet can spend (150,000 sats): the
+// balance message alone, the quote as information, no payment text, no general error and a confirmation that is
+// disabled and looks disabled. Handbook baseline only; the real test is e2e-stack/specs/passkey-wallet.spec.ts.
+test.describe('wallet sell: an amount above the wallet balance', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
+  for (const viewport of ['desktop', 'mobile'] as const) {
+    test(`${viewport}: one blocked state with a disabled confirmation`, async ({ page }) => {
+      await page.setViewportSize(VIEWPORTS[viewport]);
+      await openDesk(page, 'unlocked', true);
+      await registerThroughGuidance(page);
+      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+      const payout = { id: 501, iban: APP_PAYOUT_IBAN, preferredCurrency: CHF, label: 'Payout', default: true };
+      const unexpected = await installDfxRoutes(page, [{ ...payout, active: true }]);
+      await page.evaluate(() => {
+        window.history.pushState({}, '', '/wallet/sell');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      const sell = page.getByRole('region', { name: 'Sell' });
+      const amount = sell.getByRole('spinbutton').first();
+      await expect(amount).toBeVisible({ timeout: 30_000 });
+      await amount.fill('0.01');
+
+      await expect(sell.getByText(/Entered amount is higher than available balance of .* BTC/)).toBeVisible({
+        timeout: 30_000,
+      });
+      const confirm = sell.getByRole('button', { name: 'Complete transaction in your wallet' });
+      await expect(confirm).toBeDisabled();
+      await expect(sell.getByTestId('wallet-sell-info')).toHaveCount(0);
+      await expect(sell.getByText('Something went wrong', { exact: false })).toHaveCount(0);
+      await expect(page).toHaveScreenshot(`wallet-sell-over-balance-${viewport}.png`);
+      await expect(confirm).toHaveCSS('background-color', 'rgb(232, 237, 244)');
       expect(unexpected).toEqual([]);
     });
   }

@@ -27,8 +27,9 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 // Version 2: the history names its list (`list`); a copy of version 1 is not shown and is replaced on the next sync.
 export const DISPLAY_VERSION = 2;
 
-// A history row as the list shows it: direction, date from its time, amount and the pending mark.
-export type DisplayHistoryRow = Pick<ShownHistoryRow, 'confirmed' | 'time' | 'netAmount' | 'direction'>;
+// A history row as the list shows it: direction, date from its time, amount and the pending mark, and for a row of a sale
+// the currency and the quoted proceeds it shows (never the payout account).
+export type DisplayHistoryRow = Pick<ShownHistoryRow, 'confirmed' | 'time' | 'netAmount' | 'direction' | 'sale'>;
 
 // A row of the merged history as its list shows it, without the entry id (txid) or the opaque history id (historyId)
 // that open its page.
@@ -65,23 +66,33 @@ export const OFFLINE_HINT = 'You are offline. Sending, receiving and changes nee
 
 // The history rows as the list shows them, without anything else wallet-api answered.
 export function displayHistoryRows(rows: PasskeyBitcoinHistoryRow[]): DisplayHistoryRow[] {
-  return rows.map(({ confirmed, time, netAmount, direction }) => ({ confirmed, time, netAmount, direction }));
+  return rows.map(({ confirmed, time, netAmount, direction, sale }) => ({
+    confirmed,
+    time,
+    netAmount,
+    direction,
+    ...(sale && { sale: { currency: sale.currency, amount: sale.amount } }),
+  }));
 }
 
 // The rows of the merged history as its list shows them, without the entry id and without empty fields. The pending
 // label only of a pending row: the list shows it nowhere else.
 export function displayBusinessRows(rows: PasskeyTx[]): DisplayBusinessRow[] {
-  return rows.map(({ type, title, date, amount, direction, fiatValue, pending, pendingLabel, statusLabel }) => ({
-    type,
-    title,
-    date,
-    amount,
-    direction,
-    fiatValue,
-    ...(pending !== undefined && { pending }),
-    ...(pending === true && pendingLabel !== undefined && { pendingLabel }),
-    ...(statusLabel !== undefined && { statusLabel }),
-  }));
+  return rows.map(
+    ({ type, title, date, amount, direction, fiatValue, pending, pendingLabel, statusLabel, onchain }) => ({
+      type,
+      title,
+      date,
+      amount,
+      direction,
+      fiatValue,
+      ...(pending !== undefined && { pending }),
+      ...(pending === true && pendingLabel !== undefined && { pendingLabel }),
+      ...(statusLabel !== undefined && { statusLabel }),
+      // The chain icon of a transaction on the blockchain, offline as online (switch walletOnchainIcon).
+      ...(onchain === true && { onchain }),
+    }),
+  );
 }
 
 // The asset rows as the list reads them, without the rest of wallet-api's registry and portfolio records.
@@ -125,8 +136,10 @@ export function formatSyncedTime(syncedAt: number, locale: string): string {
 // The messages a browser gives a request that got no answer (fetch rejects with a TypeError): Chromium, Firefox, Safari.
 const NETWORK_FAILURE =
   /^(Failed to fetch|NetworkError when attempting to fetch resource\.|Load failed|Network request failed)$/;
-// The statuses of a request that got no answer from wallet-api itself: a timeout or a gateway without an answer.
-const NO_ANSWER_STATUS = [408, 502, 503, 504];
+// The statuses of a request that got no answer from wallet-api itself: no HTTP answer at all (0: the wallet client,
+// DfxHttpClient of @dfx.swiss/core, turns a fetch that rejects into `ApiException(0, 'Network error: …')`, so the
+// browser's own error never reaches the caller), a timeout, or a gateway without an answer.
+const NO_ANSWER_STATUS = [0, 408, 502, 503, 504];
 
 // wallet-api could not be reached: the request failed in the network, timed out or a gateway had no answer from it.
 // Any other error (a refusal of wallet-api, a check of this device such as a receive-address mismatch) is not.
@@ -218,3 +231,21 @@ export function installWalletDisplay(): () => void {
 }
 
 installWalletDisplay();
+
+declare global {
+  interface Window {
+    __dfxShowWalletDisplay?: (next: ShownDisplay) => void;
+  }
+}
+
+// The handbook shot of /wallet/new with a kept wallet's offline view shows that copy through this hook, without
+// driving a reload while wallet-api cannot be reached (e2e/passkey-new-entry.spec.ts); the switch walletOfflineView
+// still decides, as for every copy.
+export function installHandbookDisplayHook(target: Window | undefined, env: string | undefined): void {
+  if (env === 'production' || target === undefined) return;
+  // NODE_ENV is inlined. A production bundle drops the assignment and the property name.
+  if (process.env.NODE_ENV === 'production') return;
+  target.__dfxShowWalletDisplay = showWalletDisplay;
+}
+
+installHandbookDisplayHook(window, process.env.NODE_ENV);

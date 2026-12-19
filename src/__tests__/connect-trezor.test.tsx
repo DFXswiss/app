@@ -16,6 +16,8 @@ const mockSignMessage = jest.fn();
 const mockEthereumSignMessage = jest.fn();
 let mockActiveWallet: string | undefined;
 let mockSession: { address: string } | undefined;
+// a live DFX session (isLoggedIn): a sign-in outside connect then replaces it (SEC-275)
+let mockIsLoggedIn = false;
 
 jest.mock('@trezor/connect-web', () => ({
   __esModule: true,
@@ -32,7 +34,7 @@ jest.mock('@trezor/connect-web', () => ({
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
   useAuthContext: () => ({ session: mockSession }),
-  useSessionContext: () => ({ logout: mockLogout }),
+  useSessionContext: () => ({ logout: mockLogout, isLoggedIn: mockIsLoggedIn }),
   useUserContext: () => ({ user: undefined }),
 }));
 
@@ -153,6 +155,17 @@ import { createRef } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import ConnectTrezor from '../components/home/wallet/connect-trezor';
 import { WalletType } from '../contexts/wallet.context';
+import { FeatureFlags } from '../config/feature-flags';
+
+// These cases pin the login arguments of the earlier path; connect-base.test.tsx covers the bounded path of the switch
+// walletLoginResilience, which hands the login its steps as one more argument.
+const resilience = FeatureFlags.walletLoginResilience;
+beforeAll(() => {
+  FeatureFlags.walletLoginResilience = false;
+});
+afterAll(() => {
+  FeatureFlags.walletLoginResilience = resilience;
+});
 
 // The answer of Trezor Connect 10 when the user closes the Suite Web popup or Suite (connect-web popup/abstract.js).
 const popupClosed = { success: false, error: { message: 'Popup closed', code: 'Method_Interrupted' } };
@@ -219,6 +232,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockActiveWallet = undefined;
   mockSession = undefined;
+  mockIsLoggedIn = false;
   mockLogout.mockResolvedValue(undefined);
   // the login asks for the signature right away, as the wallet context does after fetching the sign message
   mockLogin.mockImplementation(
@@ -300,6 +314,7 @@ describe('ConnectTrezor instructions', () => {
       expect.any(Function),
       undefined,
       undefined,
+      false,
     );
     expect(mockEthereumSignMessage).toHaveBeenCalledWith({ path: "m/44'/60'/0'/0/0", message: 'sign this' });
   });
@@ -360,8 +375,29 @@ describe('ConnectTrezor login', () => {
       expect.any(Function),
       undefined,
       undefined,
+      false,
     );
     expect(mockOnCancel).not.toHaveBeenCalled();
+  });
+
+  // SEC-275: over a live session the sign-in logs that session out and replaces it
+  it('marks the sign-in over a live session as replacing it', async () => {
+    mockIsLoggedIn = true;
+    mockSignMessage.mockResolvedValue({ success: true, payload: { signature: 'btc-signature' } });
+    await connectWithFirstAddress();
+    await click(continueButton());
+
+    await waitFor(() => expect(mockOnLogin).toHaveBeenCalledTimes(1));
+    expect(mockLogout).toHaveBeenCalled();
+    expect(mockLogin).toHaveBeenCalledWith(
+      'TrezorBtc',
+      'bc1q-first',
+      'Bitcoin',
+      expect.any(Function),
+      undefined,
+      undefined,
+      true,
+    );
   });
 
   it('does nothing on continue while no address is selected', async () => {
@@ -475,6 +511,7 @@ describe('ConnectTrezor addresses', () => {
       expect.any(Function),
       undefined,
       undefined,
+      false,
     );
     expect(mockSignMessage).toHaveBeenCalledWith({ path: "m/84'/0'/0'/0/12", message: 'sign this', coin: 'btc' });
   });

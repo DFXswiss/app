@@ -1,14 +1,15 @@
 /**
- * Opaque transaction links of the passkey wallet against the real wallet-api (app switch `walletOpaqueTxIds`, its value
- * in src/config/features/; wallet-api feature `opaqueHistoryIds`, DFXswiss/wallet-api#146). While both are on, a
+ * Opaque transaction links of the passkey wallet against the real wallet-api (app switch `walletOpaqueTxIds`, in
+ * test.json; wallet-api feature `opaqueHistoryIds`, DFXswiss/wallet-api#146). While both are on, a
  * transaction opens as /wallet/tx/<historyId>, wallet-api's opaque id of its history entry, never with its txid, and an
  * old /wallet/tx/<txid> link opens no transaction page but the wallet home (the merged history answers
  * HistoryEntryNotFound for it, and the Bitcoin page does not look it up).
  *
- * The cases run on the DEV build of the app (scripts/build.sh dev) on http://localhost:3003 against wallet-api in its
+ * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
+ * http://localhost:3003 against wallet-api in its
  * `dev` environment (wallet-api-dev, wallet-sync-dev, wallet-db-dev, behind front-api-dev and wallet-link-dev), because
  * wallet-api's `loc` environment keeps `opaqueHistoryIds` off and has no way to switch it on. The first case checks
- * both wallet-api environments before any screen. The cases follow the app switches of the DEV build's feature file
+ * both wallet-api environments before any screen. The cases follow the app switches of test.json
  * (fixtures/feature-switches.ts) and assert no position of their own: the link case runs while `walletOpaqueTxIds` is
  * on and is skipped while it is off; the txid links of the switch off are the transaction links of
  * passkey-wallet.spec.ts and the unit tests (passkey-desk, passkey-tx-detail, passkey-bitcoin).
@@ -16,8 +17,8 @@
  * While `walletBusinessHistory` is on, the desk shows wallet-api's merged history (wallet-api in DEV serves it, its
  * feature `dfxHistory`), whose rows open the merged entry page (a received payment titled «Received», its txid under
  * «Chain transactions»); while it is off, the Bitcoin history, whose rows open the Bitcoin page («Received Bitcoin»).
- * The case expects the one the build has. A tap on a payment of Outgoing payments opens the Bitcoin page under its
- * opaque id (passkey-cancel.spec.ts).
+ * The case expects the one the build has. A tap on the history row of a payment wallet-api still sends opens the
+ * Bitcoin page under its opaque id (passkey-cancel.spec.ts).
  *
  * What the tests plant: nothing in wallet-api. The starting state is a payment from the funding wallet of the regtest
  * chain to the address the wallet shows, and the block the test mines. Outcomes are checked on the screen and in the
@@ -33,7 +34,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { buildSwitch } from './fixtures/feature-switches';
+import { testSwitch } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   backToDesk,
@@ -90,11 +91,11 @@ test.describe('Passkey wallet transaction links with wallet-api', () => {
     page,
   }) => {
     test.skip(
-      !buildSwitch(ENV, 'walletOpaqueTxIds'),
-      'walletOpaqueTxIds is off in the feature file of the DEV build: its transactions open under their txid, as in passkey-wallet.spec.ts',
+      !testSwitch('walletOpaqueTxIds'),
+      'walletOpaqueTxIds is off in test.json: its transactions open under their txid, as in passkey-wallet.spec.ts',
     );
     // The page the history opens: the merged entry while walletBusinessHistory is on, the Bitcoin page while it is off.
-    const merged = buildSwitch(ENV, 'walletBusinessHistory');
+    const merged = testSwitch('walletBusinessHistory');
     const title = merged ? 'Received' : 'Received Bitcoin';
     test.setTimeout(600_000);
     await allowHostedNames(page);

@@ -1,13 +1,15 @@
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   assetSymbol,
-  BUSINESS_STATES,
   BUSINESS_TITLES,
   businessFailed,
+  businessExplorerTxUrl,
   businessPending,
   businessRefusal,
+  businessStateText,
   dfxStatusTexts,
   entryLegs,
   FEE_KINDS,
@@ -22,13 +24,35 @@ import {
   returnedText,
   saveFile,
   signedAmount,
+  type BusinessChainTransaction,
   type BusinessDetail,
   type BusinessHistoryClient,
 } from './passkey-business';
 import { useBusinessClient } from './passkey-business-history';
-import { fiatKey, readWalletCurrency } from './passkey-price';
+import { useLiveVersion } from './passkey-live';
+import { fiatKey, isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
+import { SALE_PAYOUT_ACCOUNT, SALE_PROCEEDS, SALE_PROCEEDS_ABOUT } from './passkey-sale';
+import { getOpenPasskey } from './passkey-session';
+import { createWalletClient } from './wallet-client';
 
 export const ENTRY_LOAD_ERROR = 'Could not load the transaction.';
+
+// The currency of a receipt: the display currency of the account. Switch walletDataCentral off: the choice this device
+// kept (passkey-price.ts). On: as wallet-api stores it (GET /v1/wallet/settings), read when the receipt is asked for;
+// the device keeps none then. Without a session, a failed read (403 WalletFeatureDisabled while wallet-api has
+// walletSettings off, or any other failure) or an unknown currency in the answer the receipt comes in CHF, as the desk
+// shows until that answer.
+async function receiptCurrency(): Promise<WalletCurrency> {
+  if (!FeatureFlags.walletDataCentral) return readWalletCurrency();
+  const session = getOpenPasskey();
+  if (!session) return 'CHF';
+  try {
+    const { currency } = await createWalletClient().walletSettings(session);
+    return isWalletCurrency(currency) ? currency : 'CHF';
+  } catch {
+    return 'CHF';
+  }
+}
 
 // `other`: the id is no entry of the merged history, or wallet-api has it switched off; the page shows `fallback`.
 type View =
@@ -50,8 +74,9 @@ const TONES: Record<NonNullable<Fact['tone']>, string> = {
 // Without the merged history (switch off here or in wallet-api, or no client yet) it shows `fallback`, and so it does
 // for an id the history does not hold (HistoryEntryNotFound): an old link may carry a Bitcoin txid, which is never a
 // history id (a chain transaction there is `c-<network>-<txid>`). The Bitcoin page then finds the payment, or says that
-// the wallet does not know the id. A payment of Outgoing payments never reaches this page: its hand-off opens the
-// Bitcoin page directly (ConnectPasskey), also when the history resolves its opaque id. No id is parsed or stored.
+// the wallet does not know the id. A payment that wallet-api still sends or could not send never reaches this page
+// from its history row: its hand-off opens the Bitcoin page directly (ConnectPasskey), the only place of Cancel
+// payment, also when the history resolves its opaque id. No id is parsed or stored.
 export default function PasskeyBusinessDetail({
   id,
   onBack,
@@ -76,12 +101,22 @@ export default function PasskeyBusinessDetail({
   const [copied, setCopied] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
 
+  // A live event of wallet-api (passkey-live.ts) reads the entry again in the background: the shown entry stays until
+  // the answer is in, and a failed read keeps it.
+  const live = useLiveVersion();
+  const liveSeen = useRef(live);
+
   useEffect(() => {
     const api = clientRef.current;
     if (!api) return;
+    const background = liveSeen.current !== live;
+    liveSeen.current = live;
     // A new session, entry or attempt re-runs this effect, which cancels the answer of the old one.
     let cancelled = false;
-    setView({ status: 'loading' });
+    // A background read keeps what is shown: the found entry, and also the fallback (`other`, the Bitcoin page), which
+    // must stay mounted so that a live event or the focus neither flashes its loading state nor drops its open review.
+    const keep = (current: View) => background && (current.status === 'found' || current.status === 'other');
+    setView((current) => (keep(current) ? current : { status: 'loading' }));
     api
       .getHistoryEntry(id)
       .then((entry) => {
@@ -90,14 +125,13 @@ export default function PasskeyBusinessDetail({
       .catch((error: unknown) => {
         if (cancelled) return;
         const refusal = businessRefusal(error);
-        setView({
-          status: refusal === 'HistoryEntryNotFound' || refusal === 'WalletFeatureDisabled' ? 'other' : 'error',
-        });
+        const status = refusal === 'HistoryEntryNotFound' || refusal === 'WalletFeatureDisabled' ? 'other' : 'error';
+        setView((current) => (keep(current) && status === 'error' ? current : { status }));
       });
     return () => {
       cancelled = true;
     };
-  }, [token, available, id, attempt]);
+  }, [token, available, id, attempt, live]);
 
   // Moves focus to the page heading once the answer is in, so a screen reader starts on the new page.
   useEffect(() => {
@@ -111,7 +145,7 @@ export default function PasskeyBusinessDetail({
     setReceiptError(undefined);
     try {
       const file = await api.getHistoryReceipt(entry.id, {
-        currency: fiatKey(readWalletCurrency()),
+        currency: fiatKey(await receiptCurrency()),
         language: receiptLanguage(language?.symbol),
       });
       saveFile(file, fileName(file, `dfx-receipt-${entry.id}.pdf`));
@@ -185,6 +219,31 @@ export default function PasskeyBusinessDetail({
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
+// The block-explorer link of a chain transaction, as on the Bitcoin transaction page (passkey-tx-detail.tsx), also while
+// it is not confirmed; none for a chain without a public explorer (businessExplorerTxUrl).
+function ChainExplorerLink({
+  chain,
+  button,
+  t,
+}: {
+  chain: BusinessChainTransaction;
+  button: string;
+  t: Translate;
+}): JSX.Element | null {
+  const explorer = businessExplorerTxUrl(chain.networkId, chain.txId);
+  if (!explorer) return null;
+  return (
+    <a
+      href={explorer}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`${button} mt-2 flex w-full items-center justify-center border border-dfxGray-500`}
+    >
+      {t('View in block explorer')}
+    </a>
+  );
+}
+
 function EntryFacts({
   entry,
   locale,
@@ -217,7 +276,7 @@ function EntryFacts({
   const pending = businessPending(entry.state);
   const tone = pending ? 'pending' : businessFailed(entry.state) ? 'failed' : undefined;
   const chains = entry.chainTransactions ?? [];
-  const facts: Fact[] = [{ label: t('Status'), value: t(BUSINESS_STATES[entry.state]), tone }];
+  const facts: Fact[] = [{ label: t('Status'), value: t(businessStateText(entry)), tone }];
   // The state DFX reports for its business transaction (for example KYC required), with its reason when DFX names one.
   const dfxStatus = dfxStatusTexts(entry);
   if (dfxStatus) {
@@ -233,7 +292,19 @@ function EntryFacts({
     const shown = formatTime(time, locale);
     if (shown) facts.push({ label: t(label), value: shown });
   }
-  if (crypto && fiat) facts.push({ label: t('Fiat amount'), value: fiat });
+  // A sale shows its proceeds, «about» while DFX has not fixed the rate (passkey-sale.ts), and the account they go to.
+  const estimated = split.fiatLegs.find((leg) => leg.estimated);
+  if (crypto && entry.kind === 'sell' && estimated) {
+    facts.push({
+      label: t(SALE_PROCEEDS),
+      value: t(SALE_PROCEEDS_ABOUT, { amount: estimated.amount, currency: estimated.currency }),
+    });
+  } else if (crypto && fiat) {
+    facts.push({ label: t(entry.kind === 'sell' ? SALE_PROCEEDS : 'Fiat amount'), value: fiat });
+  }
+  if (entry.kind === 'sell' && entry.payoutAccount) {
+    facts.push({ label: t(SALE_PAYOUT_ACCOUNT), value: entry.payoutAccount });
+  }
   if (returned) facts.push({ label: t('Returned to you'), value: returned });
   for (const fee of entry.fees ?? []) {
     const unit = fee.currency ?? (fee.assetId ? assetSymbol(fee.assetId) : '');
@@ -315,6 +386,7 @@ function EntryFacts({
                     ⧉
                   </button>
                 </div>
+                <ChainExplorerLink chain={chain} button={button} t={t} />
               </li>
             ))}
           </ul>

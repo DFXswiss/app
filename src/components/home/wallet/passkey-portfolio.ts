@@ -14,7 +14,7 @@ import BigNumber from 'bignumber.js';
 import { CHART_HEIGHT, CHART_WIDTH, type WalletPeriod } from './passkey-chart';
 import { fiatKey, formatMoney, type WalletCurrency } from './passkey-price';
 
-// The pre-computed portfolio of wallet-api (switch `portfolioHistory` there, `walletPortfolio` here), read with
+// The pre-computed portfolio of wallet-api (its feature `portfolioHistory`, the only switch of it), read with
 // the calls of `useWalletApi`:
 //
 //   getPortfolio(currency)                 GET wallet/portfolio?currency=          -> WalletPortfolio
@@ -142,13 +142,13 @@ export interface FiatHoldingRow {
 export type PortfolioRow = AssetRow | FiatHoldingRow;
 
 // What the asset list (passkey-asset-list.tsx) reads of a row, and all the offline display copy keeps of one: the
-// asset's name, network id, symbol and decimals, the network's name, and the holding's asset id, source, balance, value
-// and state.
+// asset's name, network id, symbol and decimals, the network's name (and, in the open wallet, its family, whose address
+// the row shows), and the holding's asset id, source, balance, value and state.
 export type ShownHolding = Pick<WalletPortfolioAsset, 'assetId' | 'source' | 'balance' | 'value' | 'state'>;
 
 export interface ShownAssetRow {
   asset: Pick<WalletRegistryAsset, 'name' | 'network' | 'symbol' | 'decimals'>;
-  network?: Pick<WalletRegistryNetwork, 'name'>;
+  network?: Pick<WalletRegistryNetwork, 'name'> & Partial<Pick<WalletRegistryNetwork, 'family'>>;
   holding: ShownHolding;
 }
 

@@ -2,33 +2,60 @@
 
 ## Wallet öffnen
 
-Wähle beim DFX-Login **DFX Wallet** und entsperre die Wallet über die Passkey-Anmeldung.
+Wähle in der Login-Karte von DFX **Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
 
-Lädst du die Seite neu oder öffnest die Wallet in einem neuen Tab desselben Browsers, bleibt sie offen, ohne erneute
-Passkey-Anmeldung, solange die Sitzung gültig ist (höchstens 12 Stunden nach der Anmeldung; wo eingeschaltet). Der
-Browser behält dafür die Wiederherstellungswörter nur verschlüsselt: mit einem Schlüssel, den kein Skript exportieren
-kann, und mit einem Geheimnis der Sitzung, das der Wallet-Server nur herausgibt, solange die Sitzung gültig ist. Eine
-Kopie des Browserprofils öffnet die Wörter nach dem Ende der Sitzung deshalb nicht. Solange die Sitzung gültig ist,
+Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
+jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in
+einem neuen Tab, in einem geschlossenen und wieder geöffneten Tab oder Browser (auch mit wiederhergestellten Tabs), beim
+erneuten Start der installierten App, über einen Link in die Wallet und mit **Zurück** von einer anderen Seite. Offen
+bleibt sie nur, wenn du denselben, noch offenen Tab neu lädst. Das gilt für eine Wallet mit Passwort genauso: Zuerst
+kommt die Passkey-Anmeldung, danach öffnet der auf dem Gerät gemerkte Schlüssel („Keep the wallet unlocked on this
+device“) die Wallet, sonst fragt sie nach dem Passwort. Ohne Verbindung zum Wallet-Server erscheint beim Öffnen nur die
+Passkey-Anmeldung, keine gespeicherte Ansicht.
+
+Eine Wallet mit E-Mail und Passwort hat keinen Passkey: Beim Öffnen meldest du dich mit **Use e-mail and password** an,
+mit deiner E-Mail-Adresse und deinem Passwort; nach einem Passkey fragt sie nie. Sperrt die Wallet in demselben Tab
+(auch wenn du mit **Zurück** auf die Seite zurückkehrst), zeigt sie wieder den Anmeldeschritt mit E-Mail und Passwort.
+Lädst du denselben, noch offenen Tab neu, bleibt sie offen, wenn du sie auf diesem Gerät entsperrt gelassen hast, sonst
+fragt sie nur nach dem Passwort (**Enter the password of your e-mail wallet.**).
+
+Ohne diesen Schalter gilt: Lädst du die Seite neu oder öffnest die Wallet in einem neuen Tab desselben Browsers, bleibt sie offen, ohne erneute
+Passkey-Anmeldung, solange die Sitzung gültig ist und du die Wallet in den letzten 15 Minuten benutzt hast (Tippen,
+Klicken, Tastatur oder Scrollen auf der sichtbaren Seite; höchstens 12 Stunden nach der Anmeldung; wo eingeschaltet).
+Mit dem Schalter gilt das nur für das Neuladen desselben, noch offenen Tabs. Eine nur offene oder im Hintergrund liegende Seite zählt nicht: Lädst du mehr als 15 Minuten nach deiner letzten
+Aktivität neu, fragt die Wallet wieder nach dem Passkey. Der Browser behält dafür die Wiederherstellungswörter nur
+verschlüsselt: mit einem Schlüssel, den kein Skript exportieren kann, und mit einem Geheimnis der Sitzung, das der
+Wallet-Server nur herausgibt, solange die Sitzung gültig ist und benutzt wurde. Eine Kopie des Browserprofils öffnet die
+Wörter nach dem Ende der Sitzung oder nach 15 Minuten ohne Aktivität deshalb nicht. Solange die Sitzung gültig ist,
 kann aber Schadcode auf der Seite (etwa eine bösartige Browser-Erweiterung) die Wallet öffnen; melde dich mit **Use
 another passkey** ab, wenn du ein fremdes oder geteiltes Gerät verlässt. **Use another
 passkey** in den Einstellungen, das Sperren des Passkeys und eine DFX-Abmeldung beenden das: Danach fragt die Wallet
-wieder nach dem Passkey. Ist die Sitzung abgelaufen, erscheint die Passkey-Anmeldung. Weitere Wallets
+wieder nach dem Passkey. Ist die Sitzung abgelaufen oder warst du 15 Minuten nicht aktiv, erscheint die
+Passkey-Anmeldung. Weitere Wallets
 (**Manage wallets** in den Einstellungen, wo eingeschaltet) zeigt die Wallet nach dem Neuladen nicht: Ihr Schlüssel
 kommt aus der Passkey-Anmeldung und bleibt nur im Speicher des Tabs. Wähle **Use another passkey** und melde dich mit
 dem Passkey an, dann sind sie wieder da.
 
-![Anmeldung mit Wallet-Vorschau und der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-available-chromium-darwin.png)
+![Anmeldung mit Wallet-Vorschau und den Schaltflächen Log in und Create a new wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-available-chromium-linux.png)
+
+Die Anmeldung bietet neben **Log in** auch **Create a new wallet** an (Schalter `walletLoginCreate`, sein Wert je
+Umgebung steht in `src/config/features/`). So erstellst du eine Wallet, ohne vorher eine Passkey-Anfrage des Browsers
+zu öffnen (#2225). Die Karte ist für jede Wallet gleich, ob Passkey, Passwort oder E-Mail: Die App liest dafür nichts
+auf dem Gerät. Nur wenn die Wallet in diesem Tab gesperrt (Inaktivität, ein anderer Tab) oder abgemeldet wurde, zeigt
+die Karte allein **Unlock** oder **Log in**; eine E-Mail-Wallet zeigt dann ihren E-Mail-Schritt. Nach dem Neuladen der
+Seite, nach **Use another passkey** und nach **Block passkey** bietet die Karte wieder beide an. **Log in** öffnet
+immer sofort die Passkey-Anfrage.
 
 Lehnst du die Passkey-Anfrage ab, zeigt die Auswahl oben dieselbe Wallet-Karte ohne Namen und fragt **Do you already
 have a DFX wallet?**. Mit **Log in with existing wallet** meldest du dich mit dem Passkey einer bestehenden Wallet an.
 Für eine neue Wallet wählst du **Create a new wallet**, gibst einen Namen ein und bestätigst **Create wallet**.
 
-![Willkommensschritt mit Wallet-Vorschau, Namensfeld und Schaltfläche Create wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-welcome-chromium-darwin.png)
+![Willkommensschritt mit Wallet-Vorschau, Namensfeld und Schaltfläche Create wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-welcome-chromium-linux.png)
 
 Gib einen Namen mit höchstens 64 Zeichen und 64 UTF-8-Bytes ein. Sonderzeichen und Emojis können mehr als ein
 Byte belegen. Bei ungültigem Namen erscheint die Fehlermeldung rot unter dem Hinweis zum Namen.
 
-![Markiertes Namensfeld mit Fehlermeldung im Dialog zum Erstellen einer Wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-welcome-invalid-chromium-darwin.png)
+![Markiertes Namensfeld mit Fehlermeldung im Dialog zum Erstellen einer Wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-welcome-invalid-chromium-linux.png)
 
 Lehnt die Wallet den Namen ab, steht der Fehler im Willkommensschritt rot unter dem Hinweis zum Namen. Brichst du die
 Passkey-Abfrage ab, kommst du mit demselben Namen in den Willkommensschritt zurück. Zeigt das Erstellen eine
@@ -39,96 +66,265 @@ etwas Bestimmtes sagen, steht ein eigener verständlicher Satz da, zum Beispiel 
 right now. Your bitcoin is safe. Check your connection and try again in a moment.** Jeder andere Fehler zeigt
 **Something went wrong. Your bitcoin is safe. Please try again.**; eine technische Meldung erscheint nie.
 
-![Registrierungsfehler mit einem Hinweis und der Schaltfläche Try again](../screenshots/baseline/passkey-login.spec.ts-passkey-login-error-chromium-darwin.png)
+![Registrierungsfehler mit einem Hinweis und der Schaltfläche Try again](../screenshots/baseline/passkey-login.spec.ts-passkey-login-error-chromium-linux.png)
 
-![Hinweis auf einen Passkey, der keine Wallet speichern kann](../screenshots/baseline/passkey-login.spec.ts-passkey-login-prf-chromium-darwin.png)
+![Hinweis auf einen Passkey, der keine Wallet speichern kann](../screenshots/baseline/passkey-login.spec.ts-passkey-login-prf-chromium-linux.png)
 
-Während der neue Passkey entsteht, zeigt zuerst die Wallet-Karte den gewählten Namen, darunter steht **Creating your wallet**.
+Während der neue Passkey entsteht, zeigt zuerst die Wallet-Karte den gewählten Namen, darunter steht **Creating your wallet** mit der DFX-Ladeanimation.
 Dein Browser bittet, den Passkey zu speichern. **Cancel** schliesst diese Ansicht, und die App öffnet danach keine Wallet. Die Abfrage des Browsers und die Anfrage an wallet-api laufen dabei weiter, ein Passkey und ein Konto können also trotzdem entstehen.
 
-![Creating your wallet mit der Wallet-Karte, dem Hinweis zum Speichern des Passkeys und der Schaltfläche Cancel](../screenshots/baseline/passkey-login.spec.ts-passkey-login-creating-chromium-darwin.png)
+![Creating your wallet mit der Wallet-Karte, der DFX-Ladeanimation, dem Hinweis zum Speichern des Passkeys und der Schaltfläche Cancel](../screenshots/baseline/passkey-login.spec.ts-passkey-login-creating-chromium-linux.png)
 
-Während der Vorbereitung einer Anmeldung siehst du die DFX-Ladeanimation. **Close** schliesst diese Ansicht, und die App öffnet danach keine Wallet, auch wenn die Anmeldung im Browser noch zu Ende läuft.
+Während der Vorbereitung einer Anmeldung siehst du die DFX-Ladeanimation: Die Buchstaben des DFX-Logos heben sich nacheinander leicht an, und hinter dem Status laufen drei Punkte. Ist auf deinem Gerät reduzierte Bewegung eingestellt, steht das Logo still, und die drei Punkte stehen fest. Läuft die Passkey-Abfrage schon, schliesst **Cancel** diese Ansicht, und die App öffnet danach keine Wallet, auch wenn die Anmeldung im Browser noch zu Ende läuft.
 
-![DFX-Ladeanimation mit Status der Passkey-Anmeldung und der Schaltfläche Close](../screenshots/baseline/passkey-login.spec.ts-passkey-login-preparing-chromium-darwin.png)
+![DFX-Ladeanimation mit Status der Passkey-Anmeldung und Back to DFX oben links](../screenshots/baseline/passkey-login.spec.ts-passkey-login-preparing-chromium-linux.png)
+
+![DFX-Ladeanimation während der Passkey-Abfrage mit der Schaltfläche Cancel](../screenshots/baseline/passkey-login.spec.ts-passkey-login-preparing-ceremony-chromium-linux.png)
 
 Falls sich die Wallet mit dem gewählten Passkey nicht öffnen lässt, wähle **Log in** und bestätige den Passkey dieser Wallet.
 
-![Hinweis bei fehlgeschlagener Passkey-Anmeldung mit der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-failed-chromium-darwin.png)
+![Hinweis bei fehlgeschlagener Passkey-Anmeldung mit den Schaltflächen Log in und Create a new wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-failed-chromium-linux.png)
 
 Zeigt die Anmeldung eine Fehlerkarte, wählst du **Try again** für einen neuen Versuch oder **Create a new wallet**
-für eine neue Wallet (Schalter `walletCreateOnError`, in allen Umgebungen an): Das führt in denselben
+für eine neue Wallet (Schalter `walletCreateOnError`, sein Wert je Umgebung steht in `src/config/features/`): Das führt in denselben
 Willkommensschritt wie auf der Wahl, und **Back** bringt dich zur Fehlerkarte zurück. Nach einem fehlgeschlagenen Erstellen fehlt diese zweite Schaltfläche, weil **Try again** die Wallet
 dort schon mit dem gewählten Namen erneut erstellt.
 
 Wenn DFX zu einem Passkey keine Wallet findet, kannst du die Anmeldung wiederholen oder eine neue Wallet erstellen.
 
-![Hinweis für einen Passkey ohne zugeordnete Wallet mit den Aktionen Try again und Create a new wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-unknown-chromium-darwin.png)
+![Hinweis für einen Passkey ohne zugeordnete Wallet mit den Aktionen Try again und Create a new wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-unknown-chromium-linux.png)
 
 Ein Hinweis mit **Close** zeigt dir, wenn dein Browser oder dein Betriebssystem keine Passkey-Anmeldung erlaubt.
 
-![Hinweis auf eine nicht unterstützte Betriebssystemversion](../screenshots/baseline/passkey-login.spec.ts-passkey-login-os-chromium-darwin.png)
+![Hinweis auf eine nicht unterstützte Betriebssystemversion](../screenshots/baseline/passkey-login.spec.ts-passkey-login-os-chromium-linux.png)
 
 Öffnet sich die Wallet innerhalb von Telegram oder einer anderen App, wähle **Open in browser**. Bei Bedarf kannst
-du die Adresse mit **Copy link** kopieren und in Safari oder Chrome öffnen. Auf dem iPhone zeigt der Hinweis, wo du
-das Browsersymbol findest.
+du die Adresse mit **Copy link** kopieren und in Safari oder Chrome öffnen. Danach steht auf der Schaltfläche und in
+einer Zeile über den Schaltflächen **Copied**, auch für Screenreader; lehnt der Browser das Kopieren ab, steht dort **Clipboard is not
+available.** Auf dem iPhone zeigt der Hinweis, wo du das Browsersymbol findest.
 
-![Passkey-Hinweis für den Browser innerhalb einer App auf dem iPhone](../screenshots/baseline/passkey-login.spec.ts-passkey-login-inapp-ios-chromium-darwin.png)
+![In-App-Browser: der Link konnte nicht kopiert werden](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-entry-inapp-no-clipboard-chromium-linux.png)
+
+![Passkey-Hinweis für den Browser innerhalb einer App auf dem iPhone](../screenshots/baseline/passkey-login.spec.ts-passkey-login-inapp-ios-chromium-linux.png)
+
+### Direkt eine neue Wallet erstellen (/wallet/new)
+
+Mit dem Schalter `walletNewEntry` (Wert in `src/config/features/`) öffnet `/wallet/new` sofort den Willkommensschritt
+einer neuen Wallet, für alle, mit oder ohne Einladung (`/wallet/new?invite=…`). Vor **Create wallet** gibt es keine
+Anmeldung und keine Passkey-Abfrage. **Log in with existing wallet** und der Weg zurück führen zur Anmeldung unter
+`/wallet`; die Einladung bleibt dabei erhalten, wie unter `/wallet?invite=…`. `/wallet` selbst bleibt unverändert.
+
+Ist auf dem Gerät schon eine Wallet (offen, in der Offline-Ansicht oder nach einem Neuladen beim Passwortschritt),
+fragt die Seite zuerst: **Open my wallet** öffnet sie, **Create a new wallet** zeigt eine Bestätigung. Erst **Sign out
+and create a new wallet** meldet diese Wallet ab, wie **Sign out** in ihren Einstellungen; gelöscht wird sie nicht.
+Solange eine Zahlung noch gesendet wird, meldet die Seite nichts ab.
+
+### Mit E-Mail und Passwort, ohne Passkey
+
+Bietet der Wallet-Server die Anmeldung mit E-Mail und Passwort an (seine Funktion `emailPasswordLogin`, die die App
+aus seiner Konfiguration liest; ein eigener Schalter der App existiert dafür nicht), bietet die Anmeldung unter
+**Log in** auch **Use e-mail and password** an, und der
+Willkommensschritt **Use e-mail and password instead**. Die Wallet braucht dann keinen Passkey: Sie ist eine
+Passwort-Wallet, deren Passkey-Anmeldung durch die E-Mail-Adresse und das Passwort ersetzt ist. Das Passwort verlässt
+das Gerät nie. Das Gerät leitet daraus einen Anmeldenachweis ab, den allein der Wallet-Server prüft, und getrennt
+davon den Schlüssel, der die Wiederherstellungswörter auf dem Gerät öffnet. Der Server speichert die E-Mail-Adresse
+nicht im Klartext und verschickt keine E-Mail; die Adresse wird nicht bestätigt.
+
+![Anmeldeschritt mit E-Mail-Adresse und Passwort](../screenshots/baseline/passkey-email.spec.ts-passkey-email-login-chromium-linux.png)
+
+Für eine neue Wallet wählst du **Create a new wallet**, gibst die E-Mail-Adresse, zweimal das Passwort (mindestens 10
+Zeichen) und den Namen der Wallet ein und bestätigst **Create wallet**. Ein vergessenes Passwort kann niemand
+zurücksetzen, auch DFX nicht: Dann öffnen nur noch die zwölf Wiederherstellungswörter die Wallet. Das Absichern dauert
+einige Sekunden; währenddessen steht **Securing your wallet. This can take a few seconds…** da.
+
+![Erstellschritt mit E-Mail-Adresse, Passwort, Wiederholung und Wallet-Name](../screenshots/baseline/passkey-email.spec.ts-passkey-email-create-chromium-linux.png)
+
+![Erstellschritt während das Gerät die Wallet absichert](../screenshots/baseline/passkey-email.spec.ts-passkey-email-create-busy-chromium-linux.png)
+
+Gehört zur Adresse schon eine Wallet, steht **There is already a wallet with this e-mail address. Log in instead.**
+da, und **I already have a wallet with this e-mail address** führt mit derselben Adresse zur Anmeldung. Eine falsche
+Adresse und ein falsches Passwort ergeben dieselbe Meldung **The e-mail address or the password is not correct.**
+Nach zu vielen Versuchen nennt die Meldung, nach wie vielen Minuten ein neuer Versuch möglich ist. Ist die Anmeldung
+mit E-Mail und Passwort auf dem Server ausgeschaltet, sagt die Wallet das; ohne Verbindung erscheint der übliche
+Hinweis, dass der Wallet-Dienst nicht erreichbar ist.
+
+![Hinweis auf eine falsche E-Mail-Adresse oder ein falsches Passwort](../screenshots/baseline/passkey-email.spec.ts-passkey-email-login-failed-chromium-linux.png)
+
+![Hinweis auf zu viele Versuche mit der Wartezeit](../screenshots/baseline/passkey-email.spec.ts-passkey-email-login-rate-limited-chromium-linux.png)
+
+![Hinweis auf eine bestehende Wallet zu dieser E-Mail-Adresse](../screenshots/baseline/passkey-email.spec.ts-passkey-email-create-taken-chromium-linux.png)
+
+Danach ist alles wie bei einer Passwort-Wallet: Guthaben, Verlauf, Senden, Empfangen, Kaufen, Verkaufen und die
+Wiederherstellungswörter (sie öffnen sich mit dem Passwort). **Keep the wallet unlocked on this device for 7 days.**
+lässt die Wallet auf diesem Gerät entsperrt; ohne diese Wahl fragt die Wallet nach dem Neuladen der Seite nach dem
+Passwort. Nach **Sign out** und nach dem automatischen Sperren zeigt die Wallet wieder den Anmeldeschritt mit der
+Adresse, die dieser Tab kennt. In den Einstellungen stehen **Change password** (bestätigt mit dem aktuellen Passwort)
+und **Sign out**; Passkey-Einträge wie **Use another passkey** und **Block passkey** fehlen.
+
+![Anmeldeschritt nach Sign out mit der bekannten Adresse](../screenshots/baseline/passkey-email.spec.ts-passkey-email-signed-out-chromium-linux.png)
+
+![Einstellungen einer Wallet mit E-Mail und Passwort](../screenshots/baseline/passkey-email.spec.ts-passkey-email-settings-chromium-linux.png)
+
+![Passwortänderung einer Wallet mit E-Mail und Passwort](../screenshots/baseline/passkey-email.spec.ts-passkey-email-password-change-chromium-linux.png)
+
+![Entsperren nach dem Neuladen der Seite](../screenshots/baseline/passkey-email.spec.ts-passkey-email-reload-unlock-chromium-linux.png)
+
+Wo eine Wallet mit Passkey jede Zahlung mit ihrem Passkey bestätigt (Senden, Senden aus einer importierten Wallet,
+Verkaufen und Stornieren einer Zahlung), bestätigt eine Wallet mit E-Mail und Passwort mit ihrem Passwort; nach einem
+Passkey fragt sie nie. Das gilt nur, solange der Wallet-Server die Bestätigung von Zahlungen anbietet (seine Funktion
+`transactionPasskeyConfirmation`). Ohne sie geht die Zahlung wie bisher ohne Abfrage hinaus. Kann die Wallet gerade
+nicht lesen, ob der Server die Bestätigung verlangt, sendet sie nichts und zeigt **The payment cannot be confirmed right
+now. Nothing was sent. Please try again in a moment.** Nach **Confirm and send** fragt die Wallet **Enter the password
+of your wallet to confirm this payment.**; das Passwort prüft das Gerät, es verlässt das Gerät nicht. Ein falsches Passwort
+zeigt **This password is not correct.** und fragt erneut; **X**, Escape oder ein Klick neben die Abfrage brechen die
+Zahlung ab, und nichts wird gesendet. Fehlt dem Server noch der Bestätigungsschlüssel einer älteren Wallet, meldet sich
+die Wallet einmal neu an; nach dem Neuladen der Seite fragt sie dafür auch die E-Mail-Adresse. Eine Anmeldung bei
+einer anderen Wallet zählt nicht und ergibt **The e-mail address or the password is not correct.**
+
+![Passwortabfrage beim Bestätigen einer Zahlung](../screenshots/baseline/passkey-email.spec.ts-passkey-email-confirm-password-chromium-linux.png)
+
+![Passwortabfrage nach einem falschen Passwort](../screenshots/baseline/passkey-email.spec.ts-passkey-email-confirm-password-refused-chromium-linux.png)
+
+![Passwortabfrage mit E-Mail-Adresse nach dem Neuladen](../screenshots/baseline/passkey-email.spec.ts-passkey-email-confirm-password-address-chromium-linux.png)
+
+Szenarien der Wallet mit E-Mail und Passwort und ihre Tests (wie die PW-Szenarien der Passwort-Wallet; der
+Szenarienkatalog aus DFXswiss/app#1964 ist noch nicht auf `develop`, deshalb stehen sie hier):
+
+| ID    | Szenario                                                                               | Tests                                                                                                                |
+| ----- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| EM-01 | Wallet mit E-Mail und Passwort erstellen                                               | `e2e-stack/specs/passkey-email.spec.ts`, `e2e/passkey-email.spec.ts`, `src/__tests__/connect-passkey-email.test.tsx` |
+| EM-02 | Anmeldung in einem zweiten Browser mit Adresse und Passwort                            | `e2e-stack/specs/passkey-email.spec.ts`                                                                              |
+| EM-03 | Falsche Adresse oder falsches Passwort (401), zu viele Versuche mit Wartezeit (429)    | `e2e-stack/specs/passkey-email.spec.ts`, `e2e/passkey-email.spec.ts`, `src/__tests__/passkey-email.test.tsx`         |
+| EM-04 | Adresse hat schon eine Wallet (409)                                                    | `e2e-stack/specs/passkey-email.spec.ts`, `e2e/passkey-email.spec.ts`                                                 |
+| EM-05 | Anmeldung mit E-Mail auf dem Server ausgeschaltet (403), keine Verbindung              | `e2e/passkey-email.spec.ts`, `src/__tests__/connect-passkey-email.test.tsx`                                          |
+| EM-06 | Neuladen der Seite: mit gemerkter Entsperrung offen, sonst Passwortabfrage             | `e2e-stack/specs/passkey-email.spec.ts`, `e2e/passkey-email.spec.ts`, `src/__tests__/passkey-reload.test.ts`         |
+| EM-07 | Sign out und automatisches Sperren zeigen den E-Mail-Schritt mit der bekannten Adresse | `e2e-stack/specs/passkey-email.spec.ts`, `src/__tests__/connect-passkey-email.test.tsx`                              |
+| EM-08 | Passwort ändern, danach öffnet nur das neue Passwort                                   | `e2e-stack/specs/passkey-email.spec.ts`, `e2e/passkey-email.spec.ts`, `src/__tests__/wallet-client-email.test.ts`    |
+| EM-09 | Empfangen und Senden auf Regtest                                                       | `e2e-stack/specs/passkey-email.spec.ts`                                                                              |
+| EM-10 | Wiederherstellungswörter mit dem Passwort, sie ergeben die angezeigte Adresse          | `e2e-stack/specs/passkey-email.spec.ts`                                                                              |
+| EM-11 | Einstellungen ohne Passkey-Einträge                                                    | `e2e/passkey-email.spec.ts`, `src/__tests__/passkey-email-screens.test.tsx`, `src/__tests__/passkey-desk.test.tsx`   |
+| EM-12 | Schalter aus: kein Eintrag, keine Anfrage an die E-Mail-Routen                         | `src/__tests__/connect-passkey-email.test.tsx`, `src/__tests__/wallet-client-email.test.ts`                          |
+| EM-13 | Zahlung mit dem Passwort bestätigen, nur mit `transactionPasskeyConfirmation`          | `e2e-stack/specs/passkey-email.spec.ts`, `src/__tests__/wallet-client-confirm.test.ts`                               |
+| EM-14 | Bestätigungsschlüssel fehlt (409): neu anmelden, andere Wallet abgelehnt               | `src/__tests__/wallet-client-confirm.test.ts`                                                                        |
+| EM-15 | Passwortabfrage auch beim Verkauf über /sell, Sperren oder Abmelden bricht sie ab      | `src/__tests__/passkey-confirm-host.test.tsx`                                                                        |
+
+EM-13 prüft `e2e-stack/specs/passkey-email.spec.ts` gegen das echte wallet-api: Der Fall liest
+`features.transactionPasskeyConfirmation` aus `GET /v1/wallet/config`. Ist der Schalter an, bestätigt die Wallet die
+Zahlung in der Passwortabfrage mit ihrem Passwort, und die Zahlung wird gesendet; ist er aus, erscheint keine Abfrage.
+EM-14 prüfen nur Unit-Tests gegen ein nachgebildetes Wallet-Paket; die Bilder der Passwortabfrage aus
+`e2e/passkey-email.spec.ts` zeigen nur die Abfrage, keine echte Bestätigung. Die Passwortabfrage steht einmal in der
+App (`src/components/home/wallet/passkey-confirm-host.tsx`), daher fragt auch ein Verkauf über `/sell` nach dem
+Passwort (EM-15).
 
 ## Guthaben und Verlauf ansehen
 
-Die Startseite zeigt das Gesamtguthaben und den Transaktionsverlauf. Über **Show wallet** öffnest du die
-Guthabengrafik mit Zeitraumauswahl und siehst die verfügbaren Wallet-Adressen. In den Einstellungen kannst du
-die Anzeige zwischen CHF, EUR und USD umstellen.
+Die Startseite zeigt das Gesamtguthaben mit der Guthabengrafik, deine Vermögenswerte (**Your assets**) und den
+Transaktionsverlauf. Einen eigenen Adressbereich gibt es nicht: Nur ein Vermögenswert auf einem Netzwerk, auf dem
+die Wallet eine Adresse hat, lässt sich aufklappen. Tippst du auf ihn, erscheint darunter diese Adresse mit dem
+Kopiersymbol (**Copy address**); ein zweiter Tipp klappt sie wieder zu. Guthaben in Euro oder Franken und
+Vermögenswerte auf anderen Netzwerken klappen nicht auf.
+Mit dem Schalter `walletAssetIcons` (Werte je Umgebung in `src/config/features/`) zeigt jede Zeile links das Symbol
+des Vermögenswerts, etwa das Bitcoin-Symbol. Das Netzwerk steht nur noch darunter, wenn es etwas anderes sagt als der
+Name (zum Beispiel **Testnet4**). In der aufgeklappten Bitcoin-Zeile steht das Bitcoin-Symbol statt des
+Netzwerknamens über der Adresse; andere Zeilen behalten dort den Namen ihrer Adresse, etwa **Ethereum & EVM** für einen
+Token auf Ethereum.
+Ohne Liste der Vermögenswerte (wenn wallet-api sie abgeschaltet hat) öffnest du über **Show wallet** die
+Wallet-Zeilen mit den Adressen. In den Einstellungen kannst du die Anzeige zwischen CHF, EUR und USD umstellen.
 
-![Wallet-Startseite mit Gesamtguthaben, Transaktionsverlauf und den Aktionen Receive und Send](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-start-chromium-darwin.png)
+![Wallet-Startseite mit Gesamtguthaben, Transaktionsverlauf und den Aktionen Receive und Send](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-start-chromium-linux.png)
 
-![Wallet-Startseite mit Gesamtguthaben in Euro](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-start-eur-chromium-darwin.png)
+![Wallet-Startseite mit Gesamtguthaben in Euro](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-start-eur-chromium-linux.png)
 
-In der aufgeklappten Wallet kannst du zwischen einem Tag, einer Woche, einem Monat, einem Jahr und dem gesamten
-Zeitraum wechseln. Unter **Addresses** kopierst du die gewünschte Adresse mit dem Kopiersymbol. **Hide wallet**
-klappt die Ansicht wieder ein.
+In der Grafik kannst du zwischen einem Tag, einer Woche, einem Monat, einem Jahr und dem gesamten Zeitraum
+wechseln.
 
-![Aufgeklappte Wallet mit Zeitraumauswahl, Bitcoin-Bestand und Schaltfläche Copy address](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-expanded-chromium-darwin.png)
+![Wallet-Startseite mit Bitcoin-Bestand und der Schaltfläche Copy address](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-expanded-chromium-linux.png)
 
 Wenn die Bitcoin-Kontodaten vorübergehend fehlen, markiert die Wallet die betreffenden Werte als nicht verfügbar
 und zeigt die Fehlermeldung. Die Wallet-Adresse bleibt sichtbar, sofern wallet-api ihren Empfangsindex schon
 genannt hat; vorher steht in der Bitcoin-Zeile **The receive address is not known yet. Please try again in a few
 seconds.**
 
-![Aufgeklappte Wallet bei nicht verfügbaren Bitcoin-Kontodaten](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-bitcoin-offline-chromium-darwin.png)
+![Aufgeklappte Wallet bei nicht verfügbaren Bitcoin-Kontodaten](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-bitcoin-offline-chromium-linux.png)
 
 Unter **History** stehen die jüngsten Transaktionen. **Show more** erweitert die Liste. Ein ausstehender Vorgang
 zeigt seinen Status unter dem Datum.
 
-![Wallet-Verlauf mit eingehenden und ausgehenden Transaktionen sowie der Aktion Show more](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-populated-chromium-darwin.png)
+Mit dem Schalter `walletOnchainIcon` (sein Wert je Umgebung steht in `src/config/features/`) markiert ein kleines
+Kettensymbol, was direkt auf der Blockchain liegt (Tooltip **On-chain**): die Empfangsadresse einer aufgeklappten
+Vermögenswert-Zeile neben ihrem Netzwerk (nicht die Spark-Adresse), die eigenen Blockchain-Transaktionen im Verlauf
+neben ihrem Titel und die Zeile **Network** auf der Transaktionsseite. So lässt sich On-Chain später von anderen
+Ebenen wie Lightning (Spark) unterscheiden.
 
-![Erweiterter Verlauf nach der Auswahl von Show more](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-darwin.png)
+![Wallet-Verlauf mit eingehenden und ausgehenden Transaktionen sowie der Aktion Show more](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-populated-chromium-linux.png)
 
-Zahlungen, die wallet-api noch sendet oder nicht senden konnte, stehen über dem Verlauf unter **Outgoing payments**,
-mit dem Status von wallet-api: **Being sent** (wallet-api hält die signierte Zahlung, das Netzwerk hat sie noch nicht
-angenommen), **Sent, waiting for confirmation**, **Refused by the Bitcoin network** oder **Could not be sent**. Die
-Liste kommt aus der Kontoantwort von wallet-api (`unresolvedPayment`, `outgoing`) und ist deshalb auch nach einem
-Neuladen oder einer neuen Anmeldung da; die App hält dafür nichts selbst fest. Eine bestätigte Zahlung steht im
-Verlauf, nicht in dieser Liste. Ein Eintrag öffnet seine Transaktionsseite mit demselben Status.
+![Erweiterter Verlauf nach der Auswahl von Show more](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-linux.png)
 
-![Startseite mit Outgoing payments: eine Zahlung wird gesendet, eine wurde vom Netzwerk abgelehnt](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-chromium-linux.png)
+Zahlungen, die wallet-api noch sendet oder nicht senden konnte, stehen im Verlauf als **Sent Bitcoin**, mit dem Status
+von wallet-api unter dem Datum: **Being sent** (wallet-api hält die signierte Zahlung, das Netzwerk hat sie noch nicht
+angenommen), **Sent, waiting for confirmation**, **Cancelling…** (gelb, der Vorgang läuft noch), **Refused by the
+Bitcoin network** oder **Could not be sent** (rot, die Zahlung ist nicht angekommen). Eine eigene Liste dafür gibt es
+nicht. Hat der Verlauf die Zahlung schon (ihre unbestätigte Zeile), nennt diese Zeile den Status von wallet-api statt
+**Unconfirmed** oder **Pending**; sonst steht die Zahlung als eigene Zeile oben im Verlauf. Der Status kommt aus der
+Kontoantwort von wallet-api (`unresolvedPayment`, `outgoing`) und ist deshalb auch nach einem Neuladen oder einer neuen
+Anmeldung da; die App hält dafür nichts selbst fest. Eine bestätigte Zahlung steht mit ihrer eigenen Zeile im Verlauf.
+Ein Tippen auf die Zeile öffnet die Transaktionsseite der Zahlung mit demselben Status.
+Lädt der zusammengeführte Verlauf noch oder konnte er nicht laden, stehen diese Zahlungen trotzdem als Zeilen über
+**Loading transactions…** bzw. **Could not load transactions.**
+
+![Startseite mit zwei Zahlungen im Verlauf: eine wird gesendet, eine wurde vom Netzwerk abgelehnt](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-chromium-linux.png)
+
+Mit dem Schalter `walletPullToRefresh` (sein Wert je Umgebung steht in `src/config/features/`) lädt die Startseite
+der installierten App (vom Home-Bildschirm, ohne Adressleiste und ohne Neuladen-Knopf des Browsers) Guthaben, Verlauf
+und die ausgehenden Zahlungen auch ohne die Einstellungen neu, auf demselben Weg wie **Reload data**: Neben **Settings**
+steht ein Knopf **Reload wallet**, dessen Pfeil sich dreht, solange das Laden läuft, und ein Zug nach unten lädt
+ebenfalls neu: Steht die Seite ganz oben, zeigt sie beim Ziehen **Pull down to reload**, ab der Schwelle **Release to
+reload**, und nach dem Loslassen **Reloading…**, bis die Daten da sind. Ein Zug, während schon geladen wird, ein
+Fenster wie die Einstellungen offen ist, das Gerät offline ist oder die Wallet ihren zuletzt synchronisierten Stand
+offline zeigt, lädt nichts. Im Browser-Tab, der sein eigenes
+Neuladen hat, gibt es weder Knopf noch Zug; ist der Schalter aus, auch in der installierten App nicht, und die Daten
+lädt **Reload data** in den Einstellungen neu.
+
+![Startseite der installierten App, während nach unten gezogen wird](../screenshots/baseline/passkey-pull-refresh.spec.ts-passkey-pull-armed-chromium-linux.png)
+
+![Startseite, während das Neuladen läuft](../screenshots/baseline/passkey-pull-refresh.spec.ts-passkey-pull-reloading-chromium-linux.png)
 
 ![Transaktionsseite einer Zahlung, die wallet-api noch sendet](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-sending-chromium-linux.png)
 
 ### Zahlung stornieren
 
-Diese Funktion steht hinter dem Schalter `walletBitcoinCancel` (an in Develop und lokal, aus in Staging und
-Production) und braucht den Schalter `bitcoinCancel` von wallet-api. Eine eigene ausgehende Zahlung, die noch in keinem
+Diese Funktion steht hinter dem Schalter `walletBitcoinCancel` (sein Wert je Umgebung steht in `src/config/features/`) und braucht den Schalter `bitcoinCancel` von wallet-api. Eine eigene ausgehende Zahlung, die noch in keinem
 Block ist, kannst du stornieren, wie in der DFX Bitcoin Wallet (BTC Taro): Die Wallet sendet eine neue Transaktion mit
 höherer Netzwerkgebühr, die dieselben Coins ausgibt und den Betrag an deine eigene Wallet zurückzahlt (Replace-by-Fee).
 Sobald sie bestätigt ist, kann die ursprüngliche Zahlung nicht mehr ankommen.
 
-Ob eine Zahlung storniert werden kann, entscheidet wallet-api: nur dann steht unter **Outgoing payments** auf der
-Startseite und auf der Transaktionsseite **Cancel payment**. wallet-api baut die Ersatz-Transaktion und berechnet ihre
-Gebühr; das Gerät prüft nur, dass sie ausschliesslich an diese Wallet zurückzahlt, und signiert sie.
+Ob eine Zahlung storniert werden kann, entscheidet wallet-api: nur dann steht auf der Transaktionsseite der Zahlung
+**Cancel payment**. Die Startseite selbst bietet **Cancel payment** nicht an: tippe auf die Zeile der Zahlung im
+Verlauf, dann öffnet sich ihre Transaktionsseite. wallet-api baut die Ersatz-Transaktion und berechnet ihre
+Gebühr; das Gerät prüft, dass sie ausschliesslich an diese Wallet zurückzahlt und ihre Gebühr die Grenze unten nicht
+übersteigt, und signiert sie erst dann.
 **Cancel this payment?** zeigt zuerst **Preparing the cancellation…**, dann **Refund to your wallet** (was
-zurückkommt), **New network fee** und **Network fee paid so far**. **Cancel payment** signiert und sendet (**Sending the
+zurückkommt), **New network fee** und, wenn das Gerät sie nachgewiesen hat, **Network fee paid so far**. Nachgewiesen
+ist die Gebühr der ursprünglichen Zahlung, wenn wallet-api deren signierte Transaktion mitschickt und das Paket
+`@dfx.swiss/wallet` sie auf dem Gerät prüft: ihr Hash ist die Transaktions-ID der gewählten Zahlung, sie gibt genau die
+Eingänge der Ersatz-Transaktion aus, deren Beträge das Gerät belegt hat, die Wallet hat sie signiert (jeder Eingang
+trägt eine gültige Signatur des Schlüssels, dem der ausgegebene Betrag gehört), und ihre Gebühr (Eingänge minus
+Ausgänge) ist nicht negativ und die, die wallet-api meldet; sonst lehnt das Gerät ab (**The cancellation could not be
+verified on this device. Nothing was signed.**, derselbe Satz wie für eine Stornierung, die nicht an diese Wallet
+zurückzahlt). Die neue Gebühr darf höchstens das
+Grössere von zwei Grenzen sein: was eine Ersatz-Transaktion zum aktuellen schnellen Satz braucht, oder was die
+Ersatzregeln für genau diese Zahlung verlangen (ihre Gebühr plus 0,1 sat/vB der Ersatzgrösse, oder mehr als ihr eigener
+Satz) plus 1 sat/vB Reserve. Darüber lehnt das Gerät ab, bevor die Stornierung angezeigt wird (**The network fee rate of
+this payment is above the current fast rate.**). Eine Zahlung mit einem eigenen Satz über dem schnellen bleibt so
+stornierbar. Schickt wallet-api die signierte Transaktion nicht mit, rechnet das Gerät mit der gemeldeten Gebühr
+(höchstens 1000 sat/vB) und zeigt sie nicht an; eine Zahlung, deren eigene Gebühr darüber liegt (etwa weil sie
+unbestätigte Vorgänger mitbezahlt hat), kann dann nicht storniert werden, bis wallet-api die signierte Transaktion
+mitschickt (DFXswiss/wallet-api#173). Weil ein Server die signierte Transaktion auch weglassen kann, ist diese Grenze
+der schlimmste Fall, bis die App eine Stornierung ohne sie ablehnt. Ohne die signierte Transaktion bindet nichts die
+Eingänge der Ersatz-Transaktion an die gewählte Zahlung (das Gerät prüft nur, dass es die von wallet-api gemeldeten
+Eingänge dieser Wallet sind): ein lügender Server bestimmt also, wie viele Münzen der Wallet sie ausgibt, und mit jedem
+weiteren Eingang wächst die Grenze, im schlimmsten Fall um etwa 69 000 sats; das Geld kommt trotzdem an die Wallet
+zurück, abzüglich dieser Gebühr. **Cancel payment** signiert und sendet (**Sending the
 cancellation…**), **Keep payment** schliesst die Prüfung sofort und gibt die vorbereitete Stornierung frei; ebenso,
 wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The cancellation may have been sent.** mit
 **Try again**, das dieselbe signierte Stornierung noch einmal einreicht, nie eine neue. Lehnt wallet-api das Einreichen
@@ -148,12 +344,13 @@ expired. Nothing was sent. Cancel payment prepares a new one.**
 
 ![Abgelaufene Stornierung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-expired-chromium-linux.png)
 
-Auf der Startseite steht eine Zahlung, deren Stornierung läuft, als **Cancelling…**, eine stornierte als
-**Cancelled**; die Ersatz-Transaktion selbst steht nicht in der Liste.
+Im Verlauf steht eine Zahlung, deren Stornierung läuft, mit dem Status **Cancelling…** (deutsch: Stornierung läuft);
+ist sie storniert, steht im Verlauf nur noch die Ersatz-Transaktion mit ihrer Gebühr, und der Kontostand ist der von
+wallet-api.
 
-![Startseite mit einer Zahlung, die storniert wird, und einer stornierten Zahlung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-cancelling-chromium-linux.png)
+![Startseite mit einer Zahlung, die storniert wird](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-cancelling-chromium-linux.png)
 
-![Startseite mit Cancel payment unter einer unbestätigten Zahlung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-cancel-chromium-linux.png)
+![Startseite mit einer stornierbaren Zahlung im Verlauf, ohne eigenes Cancel payment](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-cancel-chromium-linux.png)
 
 ![Prüfung der Stornierung mit Rückzahlung und neuer Netzwerkgebühr](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-review-chromium-linux.png)
 
@@ -164,10 +361,12 @@ be cancelled.**
 
 ![Abgelehnte Stornierung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-error-chromium-linux.png)
 
-Danach zeigt die Transaktionsseite den Stand, den wallet-api meldet: die Stornierung wird gesendet oder wartet auf
-Bestätigung (**Cancelling…**), die Zahlung ist storniert und der Betrag zurück (**Cancelled**), die Zahlung wurde zuerst
-bestätigt und ist deshalb nicht storniert, oder das Netzwerk hat die Stornierung abgelehnt; dann bietet die Seite
-**Cancel payment** erneut an.
+Danach zeigt die Transaktionsseite den Stand, den wallet-api meldet, in Titel und Status gleich: die Stornierung wird
+gesendet oder wartet auf Bestätigung (**Cancelling…**), die Zahlung ist storniert und der Betrag zurück
+(**Cancelled**), die Zahlung wurde zuerst bestätigt und ist deshalb nicht storniert (**Sent Bitcoin**, Status
+**Confirmed**), oder das Netzwerk hat die Stornierung abgelehnt (**Sent, waiting for confirmation**); dann bietet die
+Seite **Cancel payment** erneut an. Solange die Stornierung wartet, liest die Seite den Stand von wallet-api alle
+30 Sekunden neu.
 
 ![Stornierung wartet auf Bestätigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-pending-chromium-linux.png)
 
@@ -179,40 +378,41 @@ bestätigt und ist deshalb nicht storniert, oder das Netzwerk hat die Stornierun
 
 Ohne bisherige Transaktionen zeigt der Verlauf **No transactions yet.**
 
-![Leerer Transaktionsverlauf](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-empty-chromium-darwin.png)
+![Leerer Transaktionsverlauf](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-empty-chromium-linux.png)
 
 Wenn weitere Einträge gerade geladen werden, siehst du Platzhalter. Falls das Laden fehlschlägt, wähle **Try again**.
 
-![Hinweis beim fehlgeschlagenen Laden weiterer Transaktionen und Schaltfläche Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-error-chromium-darwin.png)
+![Hinweis beim fehlgeschlagenen Laden weiterer Transaktionen und Schaltfläche Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-error-chromium-linux.png)
 
 ### Zusammengeführter Verlauf mit Belegen
 
-Mit dem Schalter `walletBusinessHistory` (heute nur in Develop und lokal an) zeigt **History** den Verlauf, den
+Mit dem Schalter `walletBusinessHistory` (sein Wert je Umgebung steht in `src/config/features/`) zeigt **History** den Verlauf, den
 wallet-api zusammenführt: Käufe, Verkäufe, Tausche, Bankeinzahlungen, Auszahlungen aus dem Guthaben in EUR und CHF
 (**Bank payout**) und die Blockchain-Transaktionen der Wallet. Ein Tausch steht als ein Eintrag mit beiden Beträgen da;
 eine Bankeinzahlung, die DFX noch keinem Auftrag zuordnen konnte, heisst **Unassigned bank deposit**. Ist das DFX-Konto
-nicht mit der Wallet verknüpft, enthält der Verlauf nur die Transaktionen der Wallet selbst, und ein Hinweis über der
-Liste sagt das.
+nicht mit der Wallet verknüpft, enthält der Verlauf nur die Transaktionen der Wallet selbst. Über der Liste steht kein
+Hinweis zur Verknüpfung, weder vor noch nach der Verknüpfung.
 
 Die Verknüpfung entsteht einmal, bei der DFX-Anmeldung, die es ohnehin gibt: Meldest du dich mit dieser Wallet für einen
 Kauf oder Verkauf bei DFX an, lässt die App DFX mit derselben Anmeldung einen Lesezugriff auf den Transaktionsverlauf
 deines DFX-Kontos ausstellen und gibt nur diesen Zugriff an wallet-api weiter. Es gibt keine zweite Anmeldung und keine
-eigene Zustimmungsseite; unter dem Hinweis einer nie verknüpften Wallet steht, wann und was verknüpft wird. Der Zugriff
-kann kein Geld bewegen und dein Konto nicht ändern. Nimmt wallet-api den Zugriff nicht an, widerruft die App ihn sofort
-wieder bei DFX. Wird die Verknüpfung gerade entfernt, ist sie entfernt oder hat DFX sie abgelehnt, sagt der Hinweis das,
-und eine spätere Anmeldung stellt sie nicht von selbst wieder her. Wiederherstellungswörter, Schlüssel und Passwort
-bleiben auf dem Gerät. Danach steht über der Liste, dass das DFX-Konto verknüpft ist.
+eigene Zustimmungsseite. Der Zugriff kann kein Geld bewegen und dein Konto nicht ändern. Nimmt wallet-api den Zugriff
+nicht an, widerruft die App ihn sofort wieder bei DFX. Wird die Verknüpfung gerade entfernt, ist sie entfernt oder hat
+DFX sie abgelehnt, stellt eine spätere Anmeldung sie nicht von selbst wieder her. Wiederherstellungswörter, Schlüssel
+und Passwort bleiben auf dem Gerät. Danach zeigt der Verlauf auch die Käufe, Verkäufe, Tausche, Bankeinzahlungen und
+Auszahlungen des DFX-Kontos.
 
 Ausstehende, laufende und nicht zugeordnete Einträge sind gelb mit ihrem Zustand markiert; fehlgeschlagene und
 zurückerstattete Einträge nennen ihren Zustand rot. Ein Kauf, Verkauf, Tausch oder eine Auszahlung, die fehlschlug oder
 zurückkam, zeigt den Betrag, der bezahlt wurde; was zurückkam, steht auf ihrer Seite unter **Returned to you**. Eine
 zurückerstattete Bankeinzahlung zeigt beide Beträge, die Einzahlung und die Rückzahlung an den Absender.
 
-Unter der Liste lädt **Export for CoinTracking (CSV)** alle abgeschlossenen Einträge als CSV-Datei für CoinTracking.
+In den Einstellungen der Wallet, unter **Export**, lädt **Export for CoinTracking (CSV)** alle abgeschlossenen Einträge als CSV-Datei für CoinTracking.
 **Export without the DFX account (CSV)** lässt die Käufe, Verkäufe, Tausche und Empfehlungsprämien weg, die der
-CoinTracking-Export des DFX-Kontos schon enthält, damit nichts doppelt gezählt wird.
+CoinTracking-Export des DFX-Kontos schon enthält, damit nichts doppelt gezählt wird. Die Exporte stehen dort nur,
+solange die Startseite den zusammengeführten Verlauf zeigt; die Startseite selbst zeigt keine Export-Knöpfe.
 
-![Zusammengeführter Verlauf mit einem Tausch, einem ausstehenden Kauf, einer nicht zugeordneten Einzahlung und den CoinTracking-Exporten](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-business-history-chromium-linux.png)
+![Zusammengeführter Verlauf mit einem Tausch, einem ausstehenden Kauf und einer nicht zugeordneten Einzahlung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-business-history-chromium-linux.png)
 
 Ein Eintrag öffnet seine eigene Seite mit Status, Zeiten, Beträgen, Gebühren, Kursen, Zahlungsart, DFX-Referenz und
 den Blockchain-Transaktionen; bei einem Geschäft von DFX auch mit dem DFX-Status und seinem Grund, zum Beispiel
@@ -235,8 +435,15 @@ den Betrag, der an den Absender zurückging, mit dem DFX-Status und seinem Grund
 ## Bitcoin empfangen oder per Banküberweisung kaufen
 
 Wähle in der Wallet **Receive**, um deine Bitcoin-Adresse mit QR-Code zu öffnen. Mit **Copy** kopierst du die
-vollständige Adresse. **Share** erscheint, wenn dein Browser das Teilen unterstützt. Einen eigenen Hinweistext
-neben dem QR-Code gibt es im Erfolgsfall nicht.
+vollständige Adresse. Die Kachel sagt danach vier Sekunden lang **Copied**; lehnt der Browser das Kopieren ab, sagt sie
+**Not copied**. Screenreader hören den ganzen Satz, **Address copied** oder **Clipboard is not available.** Eine
+Zeile unter den Kacheln gibt es nicht, weil die Seite genau in den Bildschirm passt. Zeigt die Seite eine andere
+Adresse (eine andere Familie oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse
+ist nicht kopiert. **Share** erscheint, wenn dein Browser das Teilen unterstützt.
+
+![Empfangen: die Adresse ist kopiert](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-copied-chromium-linux.png)
+
+![Empfangen: der Browser lehnt das Kopieren ab](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-no-clipboard-chromium-linux.png)
 
 Welche Adresse gezeigt wird, wählt wallet-api: Das Gerät schickt seine ersten 50 Empfangsadressen
 (`BitcoinSend.receiveAccount()`), wallet-api sucht die erste unbenutzte und nennt ihren Index. Das Gerät leitet die
@@ -254,30 +461,30 @@ dieser Seite im Bild. Solange die Wallet noch lädt, gibt es keine Adresskarte, 
 sichtbar und deaktiviert. Kann die Adresse nicht gelesen werden, fehlt die Adresskarte, über der Fläche steht die
 Fehlermeldung rot, und **Bank purchase** bleibt sichtbar und deaktiviert.
 
-![Empfangsseite mit QR-Code, gruppierter Bitcoin-Adresse und den Kacheln Copy und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-receive-bitcoin-chromium-darwin.png)
+![Empfangsseite mit QR-Code, gruppierter Bitcoin-Adresse und den Kacheln Copy und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-receive-bitcoin-chromium-linux.png)
 
-![Empfangsseite am Desktop mit QR-Code und den Kacheln Copy, Share und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-receive-bitcoin-share-chromium-darwin.png)
+![Empfangsseite am Desktop mit QR-Code und den Kacheln Copy, Share und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-receive-bitcoin-share-chromium-linux.png)
 
-![Mobile Empfangsseite mit QR-Code und den Kacheln Copy, Share und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share-chromium-darwin.png)
+![Mobile Empfangsseite mit QR-Code und den Kacheln Copy, Share und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share-chromium-linux.png)
 
 Während die DFX-Anmeldung läuft, bleibt **Bank purchase** auf derselben Seite deaktiviert.
 
-![Empfangsseite am Desktop mit deaktivierter Kachel Bank purchase während der DFX-Anmeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-receive-bank-pending-chromium-darwin.png)
+![Empfangsseite am Desktop mit deaktivierter Kachel Bank purchase während der DFX-Anmeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-receive-bank-pending-chromium-linux.png)
 
-![Mobile Empfangsseite mit deaktivierter Kachel Bank purchase während der DFX-Anmeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bank-pending-chromium-darwin.png)
+![Mobile Empfangsseite mit deaktivierter Kachel Bank purchase während der DFX-Anmeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bank-pending-chromium-linux.png)
 
 Schlägt die Anmeldung fehl, steht unter der Adresskarte **DFX could not be reached** mit **Your wallet is fine.
 Try again in a moment.** **Bank purchase** bleibt sichtbar und ist danach wieder aktiv.
 
-![Empfangsseite am Desktop mit dem Hinweis DFX could not be reached](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-receive-bank-error-chromium-darwin.png)
+![Empfangsseite am Desktop mit dem Hinweis DFX could not be reached](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-receive-bank-error-chromium-linux.png)
 
-![Mobile Empfangsseite mit dem Hinweis DFX could not be reached](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bank-error-chromium-darwin.png)
+![Mobile Empfangsseite mit dem Hinweis DFX could not be reached](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bank-error-chromium-linux.png)
 
 Dieselbe Empfangsseite mit Teilen bei 390×667 und 390×560:
 
-![Empfangsseite bei 390×667 mit QR-Code und den Kacheln Copy, Share und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share-h667-chromium-darwin.png)
+![Empfangsseite bei 390×667 mit QR-Code und den Kacheln Copy, Share und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share-h667-chromium-linux.png)
 
-![Empfangsseite bei 390×560 mit QR-Code und den Kacheln Copy, Share und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share-h560-chromium-darwin.png)
+![Empfangsseite bei 390×560 mit QR-Code und den Kacheln Copy, Share und Bank purchase](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share-h560-chromium-linux.png)
 
 ## Bitcoin senden oder auf das Bankkonto verkaufen
 
@@ -292,36 +499,36 @@ wenn die DFX API eine Zahlungsanforderung liefert, deren QR-Code für die manuel
 und deaktiviert. Solange sind auch **Paste** und **Enter** deaktiviert, und ein gescannter QR-Code wird nicht
 übernommen. Danach steht sie wieder auf **To bank**.
 
-![Sendeseite am Desktop mit der Kachel Opening… während der DFX-Anmeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-bank-pending-chromium-darwin.png)
+![Sendeseite am Desktop mit der Kachel Opening… während der DFX-Anmeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-bank-pending-chromium-linux.png)
 
-![Mobile Sendeseite mit der Kachel Opening… während der DFX-Anmeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-bank-pending-chromium-darwin.png)
+![Mobile Sendeseite mit der Kachel Opening… während der DFX-Anmeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-bank-pending-chromium-linux.png)
 
 Schlägt die Anmeldung fehl, steht zwischen Kamera und Kacheln **DFX could not be reached** mit **Your wallet is
 fine. Try again in a moment.** **To bank** bleibt im Bild und ist danach wieder aktiv.
 
-![Sendeseite am Desktop mit dem Hinweis DFX could not be reached zwischen Kamera und Kacheln](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-bank-error-chromium-darwin.png)
+![Sendeseite am Desktop mit dem Hinweis DFX could not be reached zwischen Kamera und Kacheln](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-bank-error-chromium-linux.png)
 
-![Mobile Sendeseite mit dem Hinweis DFX could not be reached zwischen Kamera und Kacheln](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-bank-error-chromium-darwin.png)
+![Mobile Sendeseite mit dem Hinweis DFX could not be reached zwischen Kamera und Kacheln](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-bank-error-chromium-linux.png)
 
 ### Empfänger wählen
 
 Du kannst einen QR-Code scannen, eine Adresse einfügen oder sie von Hand eingeben. Die App prüft das Format
 einer Bitcoin-Adresse nicht. wallet-api entscheidet beim Vorbereiten der Zahlung, ob das Ziel gilt.
 
-![Aktive Kamera am Desktop mit den Kacheln Paste, Enter, Contacts und To bank](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-camera-chromium-darwin.png)
+![Aktive Kamera am Desktop mit den Kacheln Paste, Enter, Contacts und To bank](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-camera-chromium-linux.png)
 
-![Aktive Handykamera mit den Kacheln Paste, Enter, Contacts und To bank](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-camera-chromium-darwin.png)
+![Aktive Handykamera mit den Kacheln Paste, Enter, Contacts und To bank](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-camera-chromium-linux.png)
 
-![Aktive Kamera bei 390×667](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-camera-h667-chromium-darwin.png)
+![Aktive Kamera bei 390×667](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-camera-h667-chromium-linux.png)
 
-![Aktive Kamera bei 390×560](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-camera-h560-chromium-darwin.png)
+![Aktive Kamera bei 390×560](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-camera-h560-chromium-linux.png)
 
 Ist die Kamera abgelehnt, steht in der Fläche **Camera access is off** mit **Allow the camera to scan a QR code,
 or paste or enter the address below.** und der Schaltfläche **Allow camera**. Die vier Kacheln bleiben darunter.
 
-![Desktop bei abgelehnter Kamera mit Allow camera und den vier Kacheln](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-denied-chromium-darwin.png)
+![Desktop bei abgelehnter Kamera mit Allow camera und den vier Kacheln](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-denied-chromium-linux.png)
 
-![Telefon bei abgelehnter Kamera mit Allow camera und den vier Kacheln](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-denied-chromium-darwin.png)
+![Telefon bei abgelehnter Kamera mit Allow camera und den vier Kacheln](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-denied-chromium-linux.png)
 
 Jeder Browser mit Kamera scannt: mit seinem eigenen `BarcodeDetector`, wo dieser QR-Codes liest (Chromium auf
 Android, ChromeOS und macOS), sonst mit dem QR-Decoder der App (jsQR; Safari, Firefox, Chrome unter Windows und
@@ -336,45 +543,45 @@ bleiben darunter:
 - Der Browser oder die Webview gibt Seiten keinen Zugriff auf die Kamera: **QR scanning is not available in this
   browser.**
 
-![Desktop ohne QR-Scannen im Browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-scan-unsupported-chromium-darwin.png)
+![Desktop ohne QR-Scannen im Browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-scan-unsupported-chromium-linux.png)
 
-![Telefon ohne QR-Scannen im Browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-scan-unsupported-chromium-darwin.png)
+![Telefon ohne QR-Scannen im Browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-scan-unsupported-chromium-linux.png)
 
 **Paste** übernimmt jeden nicht leeren Text der Zwischenablage und öffnet die Betragsseite; das Format der
 Adresse prüft die App nicht. Ist die Zwischenablage leer oder enthält nur Leerzeichen, steht **No Bitcoin
 address to paste** mit **Copy a Bitcoin address first, or enter it by hand.** Es wird nichts zum Empfänger. Fehlt der Zugriff auf die Zwischenablage, steht an derselben Stelle
 dieselbe Hinweiskarte mit **Paste is not available in this browser.**, ohne zweiten Satz.
 
-![Desktop mit dem Hinweis Paste is not available in this browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-paste-chromium-darwin.png)
+![Desktop mit dem Hinweis Paste is not available in this browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-paste-chromium-linux.png)
 
-![Telefon mit dem Hinweis Paste is not available in this browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-paste-chromium-darwin.png)
+![Telefon mit dem Hinweis Paste is not available in this browser](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-paste-chromium-linux.png)
 
-![Desktop mit dem Hinweis No Bitcoin address to paste](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-paste-empty-chromium-darwin.png)
+![Desktop mit dem Hinweis No Bitcoin address to paste](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-paste-empty-chromium-linux.png)
 
-![Telefon mit dem Hinweis No Bitcoin address to paste](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-paste-empty-chromium-darwin.png)
+![Telefon mit dem Hinweis No Bitcoin address to paste](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-paste-empty-chromium-linux.png)
 
 **Enter** öffnet das Blatt **Enter address** mit dem Feld **Bitcoin address**. Der Hinweis nennt das Netz der
 Wallet. Auf diesem Regtest-Host lautet er **Starts with bcrt1.** **Continue** bleibt deaktiviert, solange das
 Feld leer ist, und wird aktiv, sobald etwas darin steht. Einen Satz, die Eingabe sei keine Bitcoin-Adresse,
 gibt es nicht.
 
-![Leeres Blatt Enter address am Desktop](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-manual-empty-chromium-darwin.png)
+![Leeres Blatt Enter address am Desktop](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-manual-empty-chromium-linux.png)
 
-![Blatt Enter address am Desktop mit eingetragener Adresse und aktivem Continue](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-manual-chromium-darwin.png)
+![Blatt Enter address am Desktop mit eingetragener Adresse und aktivem Continue](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-manual-chromium-linux.png)
 
-![Leeres Blatt Enter address auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-manual-empty-chromium-darwin.png)
+![Leeres Blatt Enter address auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-manual-empty-chromium-linux.png)
 
-![Blatt Enter address auf dem Telefon mit eingetragener Adresse und aktivem Continue](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-manual-chromium-darwin.png)
+![Blatt Enter address auf dem Telefon mit eingetragener Adresse und aktivem Continue](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-manual-chromium-linux.png)
 
 ### Betrag
 
 **Back** in der Kopfzeile führt zur Kamera zurück, nicht zur Startseite. Die Zeile **To** zeigt die kurze
-Adresse und **Change**. Ohne den Schalter `walletBtcAmount` (aus in Staging und Production) steht der Betrag in
+Adresse und **Change**. Ohne den Schalter `walletBtcAmount` (sein Wert je Umgebung steht in `src/config/features/`) steht der Betrag in
 Sats. Darunter steht keine Fiat-Zeile, ausser mit dem Schalter `walletFiatValues` (unten). Ist das Bitcoin-Guthaben von wallet-api bekannt, steht **Available … sats**,
 derselbe Wert wie auf der Startseite. Die Zahl im Feld beginnt bei 48 px und wird in Zweierschritten verkleinert,
 bis die Ziffern in das Feld passen, mindestens auf 16 px. Die Einheit **sats** liegt rechts im Feld.
 
-Mit dem Schalter `walletBtcAmount` (an in Develop und lokal, also auf den Bildern) gibst du den Betrag in BTC oder
+Mit dem Schalter `walletBtcAmount` (auf den Bildern: die Bilder entstehen mit dem Testschaltersatz `src/config/features/test.json`, in dem jeder Schalter an ist) gibst du den Betrag in BTC oder
 in Sats ein. Rechts im Feld steht eine Schaltfläche mit der aktiven Einheit, **BTC** oder **sats**; für Screenreader
 heisst sie **BTC, switch to sats** bzw. **sats, switch to BTC**. Zu Beginn gilt BTC, die Tastatur des Telefons zeigt
 dann Ziffern mit Dezimaltrennzeichen, bei Sats nur Ziffern. Das Feld heisst **Amount (BTC)** bzw. **Amount
@@ -403,25 +610,25 @@ Zeilen. **Continue** bleibt deaktiviert, bis der Betrag eine ganze Zahl ist (in 
 oder alles gesendet wird. Ob ein Betrag bezahlt werden kann (0, Staub, mehr als das Guthaben), entscheidet
 wallet-api: die App prüft das nicht selbst und zeigt die Antwort von wallet-api.
 
-![Leere Betragsseite am Desktop mit Available und deaktiviertem Continue](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-empty-chromium-darwin.png)
+![Leere Betragsseite am Desktop mit Available und deaktiviertem Continue](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-empty-chromium-linux.png)
 
-![Leere Betragsseite auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-empty-chromium-darwin.png)
+![Leere Betragsseite auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-empty-chromium-linux.png)
 
-![Betragsseite am Desktop mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-chromium-darwin.png)
+![Betragsseite am Desktop mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-chromium-linux.png)
 
-![Betragsseite auf dem Telefon mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-chromium-darwin.png)
+![Betragsseite auf dem Telefon mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-chromium-linux.png)
 
-![Betragsseite bei 390×667 mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-h667-chromium-darwin.png)
+![Betragsseite bei 390×667 mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-h667-chromium-linux.png)
 
-![Betragsseite bei 390×560 mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-h560-chromium-darwin.png)
+![Betragsseite bei 390×560 mit 0.00015 BTC](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-h560-chromium-linux.png)
 
-![Betragsfeld am Desktop mit 21 Ziffern in Sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-21-chromium-darwin.png)
+![Betragsfeld am Desktop mit 21 Ziffern in Sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-amount-21-chromium-linux.png)
 
-![Betragsfeld auf dem Telefon mit 21 Ziffern in Sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-21-chromium-darwin.png)
+![Betragsfeld auf dem Telefon mit 21 Ziffern in Sats](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-amount-21-chromium-linux.png)
 
-![Betragsseite am Desktop mit The network fee is taken from the amount](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-all-chromium-darwin.png)
+![Betragsseite am Desktop mit The network fee is taken from the amount](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-all-chromium-linux.png)
 
-![Betragsseite auf dem Telefon mit The network fee is taken from the amount](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-all-chromium-darwin.png)
+![Betragsseite auf dem Telefon mit The network fee is taken from the amount](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-all-chromium-linux.png)
 
 Mit dem Schalter `walletFiatValues` (sein Wert je Umgebung steht in `src/config/features/`) steht unter dem Feld
 der Wert des Betrags in der Anzeigewährung (Settings → Display: CHF, EUR oder USD), etwa **≈ CHF 108.77**, im
@@ -446,16 +653,35 @@ Testwert ist, entscheidet wallet-api, nicht die App nach dem Namen der Blockchai
 
 Lehnt wallet-api den Betrag ab (zum Beispiel `InsufficientFunds` oder `AmountInvalid`), zeigt **Check the
 payment** den Hinweis **The payment could not be prepared** mit dem Satz von wallet-api (`userMessage`), etwa
-**Your balance is not enough for this amount and the network fee.** Einen Code zeigt die App nie; eine Antwort ohne Satz zeigt den allgemeinen Text. Nennt
-wallet-api die Ablehnung endgültig (`retryable: false`, wie bei `InsufficientFunds` und `AmountInvalid`), stehen dort
-weder **Nothing was sent. Try again.** noch **Try again**, nur **Back**: dieselbe Anfrage kann nicht gelingen, der Satz
-von wallet-api sagt, was zu tun ist. **Back** führt zum Betrag zurück, der eingegebene Betrag bleibt im Feld, in
-der Einheit, in der du ihn eingegeben hast. Eine
-Prüfung gegen das Guthaben im Client und eine Höchstzahl gibt es nicht.
+**Your balance is not enough for this amount and the network fee.** Einen Code zeigt die App nie; eine Antwort ohne Satz zeigt den allgemeinen Text.
 
-![Desktop: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-error-chromium-darwin.png)
+Kann eine andere Gebühr oder ein anderer Betrag die Ablehnung lösen (`InsufficientFunds`, `FeeExceedsAmount`), ist
+**Check the payment** keine Sackgasse (DFXswiss/app#2110): dort stehen **Nothing was sent. Choose another network fee
+below or change the amount.**, die Gebührenwahl mit den Sätzen von wallet-api (eine andere Gebühr bereitet die
+Zahlung sofort neu vor, auch **Custom**) und **Change amount**, das mit dem eingegebenen Betrag zum Betrag
+zurückführt. Bezahlt die Wallet mit einer unbestätigten eingehenden Zahlung auch deren Gebühr mit (child pays for
+parent), sagt der Satz von wallet-api das und nennt eine tiefere Gebühr, das Warten auf die Bestätigung oder einen
+grösseren Betrag. Bei einem abgelehnten Gebührensatz (`FeeRateOutOfRange`) bleibt nur die Gebührenwahl mit **Nothing
+was sent. Choose another network fee below.**; bei einer Ablehnung, die nur ein anderer Betrag lösen kann (zu viele
+Münzen, Staubgrenze), nur **Change amount** ohne Gebührenwahl.
 
-![Telefon: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-insufficient-funds-chromium-darwin.png)
+Lehnt wallet-api die vorgewählte Gebühr für den Betrag ab (`FeeExceedsAmount` oder `InsufficientFunds`) und hast du
+keine Gebühr gewählt, bereitet die App die Zahlung mit der nächst tieferen Option vor, deren Satz tiefer ist, und sagt
+es auf der Prüfung, etwa **Fast is not possible for this amount, so Normal is selected.** Die gewählte Option ist
+markiert; der nächste Betrag beginnt wieder mit der vorgewählten Gebühr.
+
+Nennt wallet-api eine andere Ablehnung endgültig (`retryable: false`), stehen dort weder **Nothing was sent. Try
+again.** noch **Try again**, nur **Back**: dieselbe Anfrage kann nicht gelingen, der Satz von wallet-api sagt, was zu
+tun ist. **Back** und **Change amount** führen zum Betrag zurück, der eingegebene Betrag bleibt im Feld, in der
+Einheit, in der du ihn eingegeben hast. Eine Prüfung gegen das Guthaben im Client und eine Höchstzahl gibt es nicht.
+
+![Desktop: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-error-chromium-linux.png)
+
+![Telefon: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-insufficient-funds-chromium-linux.png)
+
+![Desktop: die vorgewählte Gebühr kann den Betrag nicht bezahlen, Normal ist gewählt](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-fee-fallback-chromium-linux.png)
+
+![Desktop: nur ein anderer Betrag löst die Ablehnung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-change-amount-chromium-linux.png)
 
 ### Zahlung prüfen
 
@@ -464,7 +690,8 @@ deinem Text und deiner Einheit. Der Betrag ist die grosse Zahl, ohne Fiat (mit d
 unten): in Sats, mit dem Schalter
 `walletBtcAmount` in der Einheit, die du beim Betrag gewählt hast (in BTC genau aus den Sats von wallet-api, etwa
 **0.00015 BTC**; nennt wallet-api keine ganze Zahl von Sats, steht ihr Wert in Sats). **Network fee** ist die Wahl **Fast**, **Normal** und **Slow**
-mit dem sat/vB von wallet-api. Darunter stehen **To** (die gruppierte volle Adresse; bei einer
+mit dem sat/vB von wallet-api, mit dem Schalter `walletUltraFee` **Ultra**, **Fast**, **Normal** und **Custom** (siehe
+unten). Darunter stehen **To** (die gruppierte volle Adresse; bei einer
 Viewport-Höhe von 700 px oder weniger ersetzt die Kurzform sie; der zugängliche Name bleibt die volle
 Adresse) und **Network fee** in Sats, so wie wallet-api sie zurückgibt; eine Summe rechnet die App nicht selbst aus.
 Die Schaltflächen sind **Back** und **Confirm and send**.
@@ -479,26 +706,38 @@ stammen beide Werte aus der neuen Vorbereitung mit diesem Satz.
 
 ![Zahlungsprüfung mit den Werten von Betrag und Netzwerkgebühr in CHF](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-review-fiat-chromium-linux.png)
 
-![Zahlungsprüfung am Desktop mit Normal, 0.00015 BTC und 141 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-chromium-darwin.png)
+Mit dem Schalter `walletUltraFee` (sein Wert je Umgebung steht in `src/config/features/`) ist die Wahl **Ultra**,
+**Fast**, **Normal** und **Custom**, **Fast** ist vorgewählt, und **Slow** gibt es nicht. **Ultra** zeigt die
+Next-Block-Rate von wallet-api (`nextBlock` von `GET fees`, Feature `nextBlockFee` von wallet-api, DFXswiss/wallet-api#167)
+und bereitet die Zahlung mit genau dieser Rate vor (`feeRateSatPerVb`); die Methode ist die von wallet-api, die App
+rechnet nichts dazu. Vor jeder Vorbereitung liest die App die Gebühren neu, damit **Ultra** die Rate von jetzt ist und
+nicht die vom Öffnen der Seite. Nennt wallet-api keine solche Rate (Feature aus, ältere wallet-api, noch kein
+Mempool-Histogramm, oder die Gebühren konnten nicht geladen werden), fehlt **Ultra**, und **Fast** bleibt vorgewählt.
+Ohne den Schalter bleibt die Wahl Fast, Normal und Slow mit Normal vorgewählt wie bisher. Die Bilder zeigen die
+visuellen Tests mit Ultra 4 sat/vB, Fast 3 und Normal 2 sat/vB.
 
-![Zahlungsprüfung auf dem Telefon mit Normal](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-chromium-darwin.png)
+![Zahlungsprüfung am Desktop: Ultra, Fast (gewählt), Normal und Custom, 0.00015 BTC und 213 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-chromium-linux.png)
 
-![Zahlungsprüfung bei 390×667 mit Normal](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-h667-chromium-darwin.png)
+![Zahlungsprüfung auf dem Telefon: Fast gewählt, 213 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-chromium-linux.png)
 
-![Zahlungsprüfung bei 390×560 mit Normal](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-h560-chromium-darwin.png)
+![Zahlungsprüfung bei 390×667: Fast gewählt](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-h667-chromium-linux.png)
 
-![Zahlungsprüfung am Desktop mit Fast und 213 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-fast-chromium-darwin.png)
+![Zahlungsprüfung bei 390×560: Fast gewählt](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-h560-chromium-linux.png)
 
-![Zahlungsprüfung auf dem Telefon mit Fast](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-fast-chromium-darwin.png)
+![Zahlungsprüfung am Desktop: Ultra 4 sat/vB gewählt, 284 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-ultra-chromium-linux.png)
 
-![Zahlungsprüfung am Desktop mit Slow und 71 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-slow-chromium-darwin.png)
+![Zahlungsprüfung auf dem Telefon: Ultra 4 sat/vB gewählt, 284 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-ultra-chromium-linux.png)
 
-![Zahlungsprüfung auf dem Telefon mit Slow](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-slow-chromium-darwin.png)
+![Zahlungsprüfung am Desktop: Normal 2 sat/vB gewählt, 141 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-normal-chromium-linux.png)
 
-Mit dem Schalter `walletCustomFee` (an in Develop und lokal, aus in Staging und Production) hat **Network fee** eine
-vierte Wahl, **Custom**. Sie öffnet das Feld **Fee rate (sat/vB)** für eine ganze Zahl (nur Ziffern; die App prüft
-keine Grenze) mit **Apply**; der Bereich von wallet-api steht rechtsbündig in der Zeile der Beschriftung über dem
-Feld, zum Beispiel **1 to 15 sat/vB** (die Grenzen aus `custom` von `GET fees`, nur wenn wallet-api sie nennt).
+![Zahlungsprüfung auf dem Telefon: Normal 2 sat/vB gewählt, 141 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-normal-chromium-linux.png)
+
+Mit dem Schalter `walletCustomFee` (sein Wert je Umgebung steht in `src/config/features/`) hat **Network fee** eine
+vierte Wahl, **Custom**. Sie öffnet das Feld **Fee rate (sat/vB)** für eine Rate in Schritten von 0,1 (Ziffern mit
+höchstens einem Dezimaltrennzeichen; die App prüft die Grenzen von wallet-api, wenn sie sie kennt, sonst 0.1 bis 1000)
+mit **Apply**; der Bereich von wallet-api steht rechtsbündig in der Zeile der Beschriftung über dem Feld, zum Beispiel
+**1 to 500 sat/vB** in den visuellen Tests (die Grenzen aus `custom` von `GET fees`, nur wenn wallet-api sie nennt; mit
+ihrem Feature `nextBlockFee` reichen sie bis 1000 sat/vB).
 **Apply** bereitet die Zahlung mit dieser Rate neu vor,
 wie ein Wechsel der Gebühr; danach steht die Rate unter **Custom** und **Network fee** in Sats, so wie wallet-api und
 das SDK sie zurückgeben. Solange **Custom** offen ist und die Zahlung die Zahl im Feld noch nicht hat (noch kein
@@ -507,28 +746,38 @@ das SDK sie zurückgeben. Solange **Custom** offen ist und die Zahlung die Zahl 
 Beschreibung der Schaltfläche). **Back** zum Betrag und wieder weiter behält die eigene Rate. Ohne den Schalter bleibt die
 Wahl Fast, Normal und Slow wie bisher.
 
-![Zahlungsprüfung am Desktop mit Custom und dem Feld für die Gebührenrate](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-custom-chromium-darwin.png)
+Mit `walletUltraFee` schützt eine Warnung vor einem Tippfehler, denn die Grenze von wallet-api reicht dann bis
+1000 sat/vB: Ist die Gebühr einer Zahlung mit eigener Rate mehr als ein Zehntel des Betrags, oder liegt die Rate über
+dem Doppelten der höchsten angebotenen Rate (Ultra, sonst Fast) und über 10 sat/vB, steht unter der Zusammenfassung
+**Please check the network fee** mit dem Grund, und **Confirm and send** geht erst, wenn **I have checked the network
+fee and want to pay it.** angekreuzt ist. Abgelehnt wird die Zahlung dafür nie; jede neue Vorbereitung fragt neu.
 
-![Zahlungsprüfung auf dem Telefon mit Custom](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-custom-chromium-darwin.png)
+![Zahlungsprüfung am Desktop mit Custom und dem Feld für die Gebührenrate](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-custom-chromium-linux.png)
 
-![Zahlungsprüfung am Desktop mit 12 sat/vB und 1692 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-custom-applied-chromium-darwin.png)
+![Zahlungsprüfung auf dem Telefon mit Custom](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-custom-chromium-linux.png)
 
-![Zahlungsprüfung auf dem Telefon mit 12 sat/vB](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-custom-applied-chromium-darwin.png)
+![Zahlungsprüfung am Desktop mit 12 sat/vB und 1692 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-custom-applied-chromium-linux.png)
 
-Lehnt wallet-api die Rate ab (ausserhalb der Grenzen, `FeeRateOutOfRange`), steht **The payment could not be
-prepared** mit dem Satz von wallet-api, ohne **Try again**, weil wallet-api die Ablehnung endgültig nennt. Die Wahl
-der Gebühr bleibt mit dem Feld und der abgelehnten Zahl stehen, damit eine andere Rate oder Fast, Normal oder Slow
-gleich gewählt werden kann.
+![Zahlungsprüfung auf dem Telefon mit 12 sat/vB](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-custom-applied-chromium-linux.png)
 
-![Desktop: wallet-api lehnt die eigene Gebührenrate ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-custom-refused-chromium-darwin.png)
+Ist der Text keine gültige Rate oder liegt sie ausserhalb der angezeigten Grenzen, steht unter dem Feld zum Beispiel
+**Enter a fee rate from 1 to 500 sat/vB.** (ohne Grenzen von wallet-api die Grenzen des Wallet-Pakets), ohne dass
+wallet-api gefragt wird.
+Lehnt wallet-api die Rate trotzdem ab (`FeeRateOutOfRange`), steht ihr Satz ebenso unter dem Feld. In beiden Fällen
+bleibt die Zahlung der letzten gültigen Rate mit Betrag, Empfänger und Netzwerkgebühr stehen, und **Confirm and send**
+ist deaktiviert, bis eine gültige Rate übernommen oder eine der Raten von wallet-api gewählt ist: so wird nie eine
+Zahlung mit einer anderen Gebühr gesendet als der, die im Feld steht. Hat wallet-api die Rate abgelehnt, bereitet auch
+die Wahl der vorigen Rate die Zahlung neu vor, weil ihre Prüfung schon verworfen ist.
 
-![Telefon: wallet-api lehnt die eigene Gebührenrate ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-custom-refused-chromium-darwin.png)
+![Desktop: 600 sat/vB liegt ausserhalb der Grenzen, die Zahlung mit 12 sat/vB bleibt stehen](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-custom-refused-chromium-linux.png)
+
+![Telefon: 600 sat/vB liegt ausserhalb der Grenzen](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-custom-refused-chromium-linux.png)
 
 Während die bestätigte Zahlung gesendet wird, ist die Schaltfläche **Sending…** und deaktiviert.
 
-![Zahlungsprüfung am Desktop mit Sending…](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-sending-chromium-darwin.png)
+![Zahlungsprüfung am Desktop mit Sending…](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-sending-chromium-linux.png)
 
-![Zahlungsprüfung auf dem Telefon mit Sending…](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-sending-chromium-darwin.png)
+![Zahlungsprüfung auf dem Telefon mit Sending…](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-sending-chromium-linux.png)
 
 Schlägt die Vorbereitung fehl, bevor du bestätigst, und nennt wallet-api die Ablehnung nicht endgültig (eine
 wiederholbare Ablehnung wie `AccountSyncPending`, eine fehlende Antwort oder ein Fehler des Geräts), steht **The
@@ -537,16 +786,16 @@ einem geänderten Betrag: Betrag und Gebühr der vorherigen Prüfung stehen dann
 darunter als eigener verständlicher Satz (der Satz von wallet-api oder der Satz zum Fehlercode), ausser
 **Something went wrong. Your bitcoin is safe. Please try again.**, das den Hinweis nur wiederholen würde.
 
-![Vorbereitung fehlgeschlagen am Desktop mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-error-chromium-darwin.png)
+![Vorbereitung fehlgeschlagen am Desktop mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-error-chromium-linux.png)
 
-![Vorbereitung fehlgeschlagen auf dem Telefon mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-error-chromium-darwin.png)
+![Vorbereitung fehlgeschlagen auf dem Telefon mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-error-chromium-linux.png)
 
 Schlägt es nach der Bestätigung fehl, bevor die signierte Zahlung eingereicht ist, ist der Satz zum Fehler der
 Titel, nie die technische Meldung. Es gibt keinen Hinweis und kein **Try again**. **Back** führt zum Betrag zurück.
 
-![Fehler nach der Bestätigung am Desktop](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-confirmed-error-chromium-darwin.png)
+![Fehler nach der Bestätigung am Desktop](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-confirmed-error-chromium-linux.png)
 
-![Fehler nach der Bestätigung auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-confirmed-error-chromium-darwin.png)
+![Fehler nach der Bestätigung auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-confirmed-error-chromium-linux.png)
 
 Schlägt das Einreichen der signierten Zahlung fehl, zeigt die Seite die Antwort von wallet-api und entscheidet
 nichts selbst nach einem Code. Bei `submit-unknown` (der Ausgang ist offen) steht **The payment may have been sent.**
@@ -565,34 +814,41 @@ wird, solange eine eingereichte offen ist, entscheidet nicht die App, sondern wa
 the logic lives»): sie antwortet dann mit ihrem Satz, und die Startseite zeigt die offene Zahlung unter **Outgoing
 payments**. Nach einer fehlgeschlagenen Zahlung lädt die Startseite die Kontoantwort neu.
 
-![submit-unknown am Desktop mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-submit-unknown-chromium-darwin.png)
+![submit-unknown am Desktop mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-submit-unknown-chromium-linux.png)
 
-![submit-unknown auf dem Telefon mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-submit-unknown-chromium-darwin.png)
+![submit-unknown auf dem Telefon mit Try again](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-submit-unknown-chromium-linux.png)
 
-![submit-refused am Desktop mit der Antwort von wallet-api](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-submit-refused-chromium-darwin.png)
+![submit-refused am Desktop mit der Antwort von wallet-api](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-submit-refused-chromium-linux.png)
 
-![submit-refused auf dem Telefon mit der Antwort von wallet-api](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-submit-refused-chromium-darwin.png)
+![submit-refused auf dem Telefon mit der Antwort von wallet-api](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-submit-refused-chromium-linux.png)
 
-![submit-refused am Desktop ohne Satz von wallet-api, mit dem Grund der Ablehnung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-submit-refused-reason-chromium-darwin.png)
+![submit-refused am Desktop ohne Satz von wallet-api, mit dem Grund der Ablehnung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-submit-refused-reason-chromium-linux.png)
 
-![submit-refused auf dem Telefon ohne Satz von wallet-api, mit dem Grund der Ablehnung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-submit-refused-reason-chromium-darwin.png)
+![submit-refused auf dem Telefon ohne Satz von wallet-api, mit dem Grund der Ablehnung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-submit-refused-reason-chromium-linux.png)
 
 ### Zahlungsbestätigung
 
 **Payment sent**, der Betrag in Sats (mit dem Schalter `walletBtcAmount` in der Einheit, die du beim Betrag gewählt
 hast, wie auf der Prüfung), **To** mit der kurzen Adresse, **Status** **Waiting for confirmation**,
 **Transaction** mit der kurzen Kennung und dem Kopier-Symbol, in derselben grauen Gruppe wie die Fakten der
-Zahlungsprüfung. Das Symbol heisst für Screenreader **Copy transaction ID**, nach dem Kopieren **Copied**. **Done** führt zur
-Wallet-Startseite zurück. Die Kopfzeile mit **Back** ist auf diesem Schritt nicht da. War die Zahlung schon
+Zahlungsprüfung. Das Symbol heisst für Screenreader **Copy transaction ID**. Nach dem Kopieren wird es vier Sekunden
+lang zum Haken, und eine Zeile unter der Gruppe sagt **Transaction ID copied**, sichtbar und für Screenreader; lehnt
+der Browser das Kopieren ab, sagt sie **Clipboard is not available.** **Done** führt zur Wallet-Startseite zurück.
+
+![Zahlung gesendet: die Transaktions-ID ist kopiert](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-done-copied-chromium-linux.png)
+
+![Zahlung gesendet: der Browser lehnt das Kopieren ab](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-done-no-clipboard-chromium-linux.png)
+
+Die Kopfzeile mit **Back** ist auf diesem Schritt nicht da. War die Zahlung schon
 abgeschickt, bleibt der Satz **This payment was already submitted.**
 
-![Desktop mit Payment sent, kurzer Kennung und Done](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-done-chromium-darwin.png)
+![Desktop mit Payment sent, kurzer Kennung und Done](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-done-chromium-linux.png)
 
-![Telefon mit Payment sent, kurzer Kennung und Done](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-chromium-darwin.png)
+![Telefon mit Payment sent, kurzer Kennung und Done](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-chromium-linux.png)
 
-![Payment sent bei 390×667](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-h667-chromium-darwin.png)
+![Payment sent bei 390×667](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-h667-chromium-linux.png)
 
-![Payment sent bei 390×560](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-h560-chromium-darwin.png)
+![Payment sent bei 390×560](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-done-h560-chromium-linux.png)
 
 Mit dem Schalter `walletFiatValues` steht unter dem Betrag sein Wert in der Anzeigewährung aus derselben Antwort der
 Vorbereitung wie bei **Check the payment**, bei einem Testwert mit **Test value at the Bitcoin price**.
@@ -604,9 +860,91 @@ Während die eigene Anfrage dieses Tabs für eine bestätigte Zahlung läuft, bl
 die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Ein Swap wird mit der
 Passkey-Wallet nicht bezahlt.
 
+## Waystone (nur DEV)
+
+Waystone ist ein Netzwerk der Wallet selbst, nur auf DEV (auf dev-app.dfx.swiss selbst, mit dem DEV-Build oder dem
+Test-Build, den der Full-Stack-Harness dort gegen wallet-api von DEV ausliefert), nie lokal, auf STG oder in Produktion,
+und nur, solange der Schalter `waystoneRegtest` von wallet-api an ist. So hat es der Owner am
+2026-12-18 entschieden: kein eigenes Experiment und keine Offline-Demo mehr, sondern das gemeinsame Netz von
+waystone.info als normales Netzwerk der Wallet. Die frühere Seite /wallet/waystone mit dem Eintrag **Experiments** in den
+Einstellungen, ihrem P2MR-Experiment, der Live-Wallet mit Wegwerf-Schlüsseln und der Offline-Demo gibt es nicht mehr;
+die Adresse antwortet wie jede unbekannte Seite.
+
+Auf der Startseite steht unter den Guthaben ein Abschnitt **Waystone**. Er liest zuerst das Konto bei wallet-api. Erst
+wenn die Antwort den gemeinsamen Modus nennt (`mode: 'shared'`), registriert er die feste Waystone-Adresse der Wallet und
+zeigt den Namen **Official public test network of waystone.info** (deutsch **Offizielles öffentliches Testnetz von
+waystone.info**). Vorher heisst er nur **Waystone**; in jedem anderen Modus, ohne Modus und ohne Internet zeigt die
+Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
+
+- **Schlüssel:** Die Adresse kommt aus dem Schlüsselbund der entsperrten Wallet (`WaystoneSharedWallet` von
+  `@dfx.swiss/wallet`, DFXswiss/packages#387). Sie bleibt nach Navigation, Neuladen und Wiederherstellung gleich. Die
+  App sieht keinen Schlüssel, und es gibt keinen Rückfall auf Wegwerf-Schlüssel und keine Schlüsselwahl.
+- **Registrierung:** bei jeder Registrierung, Anmeldung, Entsperrung und jedem Neuladen. Ein neues Konto bekommt von
+  wallet-api einmal 10'000 Test-Sats als echte Zahlung auf der Kette (DFXswiss/wallet-api#224). Die Wallet zeigt nur
+  ihren Zustand (**Starting test coins**) und zählt sie erst, wenn sie als Coin des Kontos dasteht. Hält das Konto noch
+  eine frühere Wegwerf-Adresse, wird zuerst die feste Adresse registriert; eine feste Adresse ersetzt wallet-api nie.
+  Führt wallet-api für das Konto schon eine andere feste Adresse (409 `WaystoneStableAddressLocked`), hört Waystone mit
+  diesem Satz auf, statt endlos „Try again“ anzubieten. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
+  schon beim ersten Öffnen, bleibt der Hinweis mit **Try again** stehen, und die Wallet führt den ganzen Start (Lesen,
+  Registrierung derselben Adresse, Lesen) von selbst erneut aus, solange die Seite sichtbar ist und nicht vor der
+  Wartezeit, die wallet-api nennt: nach 15 s, 30 s, 1 min, 2 min und danach alle 5 min, damit die Registrierungen das
+  Schreibbudget von wallet-api für Zahlungen nicht aufbrauchen; **Try again** tut dasselbe sofort. Dabei wird nur gelesen und
+  registriert, nie etwas vorbereitet, signiert oder gesendet. Ist Waystone bereit, liest die Wallet das Konto alle paar
+  Sekunden. Die Prüfung einer direkt geöffneten Receive- oder Send-Seite versucht es weiterhin höchstens einige Male.
+  Eine erneute Registrierung derselben Adresse ändert bei wallet-api nichts und löst keine zweite Startgutschrift aus.
+- **Guthaben und Verlauf:** Das Guthaben ist die Summe der Coins (bestätigt, darunter der noch nicht bestätigte Teil).
+  Dazu kommen die Coins, die empfangenen Beträge (**Received**, auch nach dem Ausgeben) und die eigenen Zahlungen mit
+  ihrem Status. Links gehen nur zum Explorer https://waystone.info/.
+- **Empfangen und Senden:** **Receive** zeigt QR-Code, Adresse, **Copy** und **Share**. **Send** nimmt den Empfänger
+  getippt, eingefügt oder gescannt, dann den Betrag. Das Paket prüft die vorbereitete Zahlung, die Wallet zeigt sie
+  mit Betrag, Netzwerkgebühr, Summe, Wechselgeld und Transaktions-ID, und **Confirm and send** bestätigt sie mit der
+  gewohnten Zahlungsbestätigung (Passkey, beim E-Mail-Konto das Passwort) für `BitcoinRegtest`, bevor etwas signiert
+  wird. Die Ausnahme für Wegwerf-Schlüssel gilt hier nicht. Wird die Prüfung abgebrochen oder nicht bestätigt, wird
+  nichts gesendet; die Coins der vorbereiteten Zahlung bleiben bei wallet-api aber bis zu 10 Minuten reserviert (so
+  lange gilt eine Vorbereitung), und die Wallet sagt das. Eine gesendete Zahlung belegt ihre Coins, bis ihr Block da
+  ist; eine neue Zahlung, die keine freien Coins findet, nennt beide Fälle. Lässt die Zahlungsbestätigung eine Zahlung
+  ohne Bestätigung durch, die das Paket mit dem beim Öffnen geladenen Stand doch verlangt (die Einstellung hat sich
+  geändert), wird nichts gesendet: Die Wallet vergisst den gemerkten Stand und liest die Konfiguration von wallet-api
+  neu; sobald wallet-api sie geliefert hat, öffnet sie Waystone für dieselbe Sitzung an Ort und Stelle damit neu, und
+  das offene Fenster bleibt mit dem Hinweis stehen. Scheitert das Lesen, bleibt alles, wie es ist, und die nächste
+  Zahlung fragt erneut. Die Zahlung wird nicht von selbst wiederholt, der Nutzer sendet sie erneut.
+- **Abnahme:** `e2e-stack/specs/waystone-dev.acceptance.ts` prüft das alles mit zwei echten Wallets auf DEV, nur
+  auf ausdrücklichen Aufruf (siehe `e2e-stack/README.md`, „The Waystone acceptance on DEV“).
+- **Von den normalen Seiten aus:** Auf **Receive** und **Send** der Wallet steht neben Bitcoin **Waystone**, sobald
+  Waystone für diese Sitzung im gemeinsamen Modus geprüft ist, und nur mit Internet. Hat die Startseite das noch nicht
+  getan (die Seite direkt geöffnet oder neu geladen), prüft die Seite es selbst; scheitert das vorübergehend, versucht
+  sie es nach 5, 15 und 45 Sekunden noch höchstens dreimal, für jede Sitzung neu gezählt, und hört beim Verlassen der
+  Seite auf. Es öffnet dasselbe Waystone-Fenster auf der Seite selbst; Schliessen führt auf die Seite zurück.
+- **Kein Faucet:** Test-Coins gibt es nur vom Betreiber des Netzes; sie haben keinen Wert.
+
+Die App pinnt `@dfx.swiss/wallet` 1.2.0-beta.7; `WaystoneSharedWallet` kam mit 1.2.0-beta.6 (DFXswiss/packages#387),
+und nimmt die Klasse und ihre Typen über den benannten Import.
+
+**Visuelle Abdeckung:** Der visuelle Gate läuft auf localhost, wo Waystone wegen der strengen Prüfung auf den DEV-Host
+nie erscheint; eine Ausnahme für die Baselines gibt es nicht. `e2e/passkey-waystone.spec.ts` öffnet die Seite deshalb
+unter `https://dev-app.dfx.swiss` und beantwortet jede Anfrage an diesen Host im Test aus dem eigenen Dev-Server des
+Gates (`e2e/helpers/passkey-waystone.ts`, `serveDevHost`): Die App läuft mit ihrem Test-Build unter dem DEV-Hostnamen,
+die Prüfung bleibt unverändert, und keine Anfrage erreicht eine bereitgestellte Umgebung. Die Antworten von wallet-api
+baut der Test aus der Adresse, die das Gerät registriert; eine Zahlung prüft und signiert das Paket auf dem Gerät.
+Dafür importiert der Test-Helper `@dfx.swiss/waystone` (P2MR-Baum, Adresse und Transaktion, wie wallet-api sie baut):
+eine bewusste Ausnahme von der Regel, dass die App dieses Paket nie importiert und nicht in `package.json` führt. Sie
+gilt nur für Testcode, der an Stelle von wallet-api antwortet, nicht für die App; das Paket kommt als Abhängigkeit von
+`@dfx.swiss/wallet` aus der Lock-Datei und bleibt ausserhalb von `package.json`. Der Katalog
+`e2e/visual/passkey-catalog.json` führt jeden der 33 Zustände mit seiner Baseline (sieben des Abschnitts, die Fenster
+und die Netzwahl je auf Desktop und Telefon), das Handbuch die Gruppe «Passkey-Wallet: Waystone (nur DEV)».
+
+CONTRIBUTING.md beschreibt an drei Stellen noch die alte Seite: die Ausnahme der Zahlungsbestätigung für die
+Live-Wallet mit Wegwerf-Schlüsseln, den Absatz zu Waystone in der Wallet-Client-Regel (Seite, Demo, fünf Aufrufe mit
+Faucet, isolierter Modus) und den Explorer auf 127.0.0.1 bei den Wegen aus der Wallet. Eine vierte Stelle nennt
+`isWalletFeatureEnabled` „von `passkey-wallet-features.ts`“; der eine Leser der Schalter steht jetzt in
+`passkey-wallet-feature-switch.ts` (ohne Importe, damit der Waystone-Adapter ihn laden darf), und
+`passkey-wallet-features.ts` reicht ihn unverändert weiter. Der Owner hat untersagt,
+CONTRIBUTING.md in dieser Änderung anzupassen; massgeblich für Waystone ist der Stand hier und im Code
+(`src/util/waystone-wallet.ts`, `src/components/home/wallet/passkey-waystone.tsx`).
+
 ## Kaufen und Verkaufen in der Wallet
 
-Diese Seiten stehen hinter dem Schalter `walletTradePages` (an in Develop und lokal, aus in Staging und Production).
+Diese Seiten stehen hinter dem Schalter `walletTradePages` (sein Wert je Umgebung steht in `src/config/features/`).
 Solange er aus ist, führen **Bank purchase** und **To bank** wie bisher nach der DFX-Anmeldung auf /buy bzw. /sell der
 App, und /wallet/buy und /wallet/sell ersetzen sich nach ihrer Anmeldung durch diese Seiten.
 
@@ -618,6 +956,9 @@ auf die KYC- bzw. Profilseite der App, ebenso die persönliche IBAN beim Kauf, e
 sowie /connect beim Hinzufügen einer IBAN.
 Inhaltlich sind es dieselben Formulare wie unter /buy und /sell der App (Betrag, Währung, Wechselkurs und Gebühren,
 beim Verkauf die IBAN), mit einem Unterschied: Die Seiten zeigen keine Blockchain-Adresse und fragen nach keiner.
+Bietet DFX für die Blockchain des Wallet-Netzes nichts zum Kaufen bzw. Verkaufen an (so auf DEV der Verkauf von
+Bitcoin Regtest), zeigt die Seite statt eines leeren Formulars **Buying into this wallet is not available yet.** bzw.
+**Selling from this wallet is not available yet.**
 
 - **Buy** bietet nur die Assets der Blockchain des Wallet-Netzes an (Bitcoin; auf einem Regtest-Host Bitcoin Regtest). Die
   Wallet meldet sich mit ihrer eigenen
@@ -656,26 +997,44 @@ solange das sichtbare Fenster den Layout-Viewport nicht beschneidet.
 Öffne **Settings** über das Zahnrad auf der Wallet-Karte. Unter **Display** wählst du die Währung für das
 angezeigte Guthaben und die Sprache der App. Die dunkel hinterlegte Schaltfläche zeigt die aktuelle Auswahl.
 
-![Einstellungen mit Anzeige in CHF und ausgewählter Sprache Englisch](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-settings-display-chromium-darwin.png)
+![Einstellungen mit Anzeige in CHF und ausgewählter Sprache Englisch](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-settings-display-chromium-linux.png)
+
+**Export** und **Danger zone** sind bei jedem Öffnen der Einstellungen geschlossen: Tippe auf ihre Überschrift, um sie
+zu öffnen, und noch einmal, um sie zu schließen. Mit dem Schalter `walletSettingsGroups` (Werte je Umgebung in
+`src/config/features/`) sind auch **Security** und **Help** so geschlossen, und bei Fragen öffnet **Support for your
+questions** direkt unter **Display** und **Wallets** die FAQ von DFX auf docs.dfx.swiss in deiner Sprache, in einem
+neuen Tab; ohne den Schalter sind **Security** und **Help** offen und es gibt keine Support-Zeile. **Security** zeigt
+sich nur, wenn sie einen Eintrag hat, etwa **Change password** einer Passwort-Wallet, **Imported wallets**, **DFX
+Ultra** oder **Hardware wallets**.
 
 Unter **Help** lädt **Reload data** Guthaben und Verlauf neu. Mit **Check passkey status** siehst du, wie viele
 Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung.
 
-Wähle unter **Security** die Aktion **Export recovery phrase**. Lies alle sechs Hinweise und bestätige jeden einzeln.
+**Sign out** ist eine eigene Kachel ganz unten in den Einstellungen, außerhalb jeder Gruppe, und sperrt die Wallet.
+
+Unter **Export** liegt alles, was die Daten deiner Wallet nach außen bringt: **Export recovery phrase**, **Open your
+wallet outside DFX** und, wenn die Wallet den Geschäftsverlauf zeigt, die beiden CSV-Exporte für CoinTracking.
+
+Öffne **Export** und wähle **Export recovery phrase**. Lies alle sechs Hinweise und bestätige jeden einzeln.
 Über **Show recovery phrase** bestätigst du anschließend mit deinem Passkey. Die App zeigt dir die zwölf Wörter
 in ihrer Reihenfolge. Schreibe sie auf Papier, bewahre sie sicher auf und schließe die Ansicht mit **Done**.
 Wer die Wörter kennt, kann über das Guthaben verfügen.
 
-![Sicherheitshinweise vor der Anzeige der Wiederherstellungswörter](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-recovery-warnings-chromium-darwin.png)
+![Sicherheitshinweise vor der Anzeige der Wiederherstellungswörter](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-recovery-warnings-chromium-linux.png)
 
-![Sicherheitshinweise und Bestätigungsfelder auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-words-warnings-chromium-darwin.png)
+![Sicherheitshinweise und Bestätigungsfelder auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-words-warnings-chromium-linux.png)
 
-Unter **Danger zone** kannst du den Passkey mit **Block passkey** dauerhaft sperren. Lies den Hinweis, bestätige
+Ebenfalls unter **Export** liegt **Open your wallet outside DFX**: die Angaben, mit denen du dieselbe Wallet in einer
+Standard-Wallet oder nur zum Ansehen öffnest. Ohne diesen Eintrag (Schalter `walletExit` aus) enthält **Export** nur
+die Wiederherstellungsphrase und gegebenenfalls die CSV-Exporte.
+
+Die **Danger zone** ist die letzte Gruppe und bei jedem Öffnen der Einstellungen geschlossen: zu sehen ist nur ihre
+Überschrift. Tippe darauf, um sie zu öffnen. Dort kannst du den Passkey mit **Block passkey** dauerhaft sperren. Lies den Hinweis, bestätige
 das Kontrollkästchen und wähle **Block**. Dafür bestätigst du ein letztes Mal mit deinem Passkey. Danach steht
 wieder die Passkey-Anmeldung mit **The passkey wallet was revoked.**
 Erscheint eine Fehlermeldung, bleibt sie zusammen mit den Aktionen im Dialog sichtbar.
 
-![Sperrdialog mit bestätigtem Kontrollkästchen und Fehlermeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-revoke-active-chromium-darwin.png)
+![Sperrdialog mit bestätigtem Kontrollkästchen und Fehlermeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-revoke-active-chromium-linux.png)
 
 ## Abbildungen
 

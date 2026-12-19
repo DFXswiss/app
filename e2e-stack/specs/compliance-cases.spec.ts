@@ -33,6 +33,7 @@ import {
   cleanupCreatedData,
   createBankAccount,
   createBankTx,
+  createBuy,
   createCallQueueEntry,
   createKycStep,
   createTransaction,
@@ -41,6 +42,7 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
 function ibanTextPattern(iban: string): RegExp {
@@ -403,7 +405,11 @@ test.describe('Compliance area (cases)', () => {
   // /compliance/bank-tx/unassigned — pending credit visible with role-based assignment action
   // -------------------------------------------------------------------------
 
-  test('/compliance/bank-tx/unassigned lists pending credits and gates assignment to admins', async ({ page }) => {
+  // The assignment of Compliance follows complianceBankTxStaffAssign as the test switch set holds it (the API's loc
+  // configuration has bankTxStaffAssignment on): with it on Compliance assigns like Admin, with it off only Admin does.
+  test('/compliance/bank-tx/unassigned lists pending credits with the assignment for Admin and Compliance', async ({
+    page,
+  }) => {
     const { jwt, userId } = await loginAs('Admin');
     await ensureStaffReady(userId);
 
@@ -428,7 +434,89 @@ test.describe('Compliance area (cases)', () => {
 
     const complianceBankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(complianceBankTxRow).toBeVisible({ timeout: 15000 });
-    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);
+    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(
+      testSwitch('complianceBankTxStaffAssign') ? 1 : 0,
+    );
+  });
+
+  test('/compliance/bank-tx/unassigned suggests the route of the sender IBAN and Compliance assigns it', async ({
+    page,
+  }) => {
+    test.skip(
+      !testSwitch('complianceBankTxStaffAssign'),
+      'complianceBankTxStaffAssign is off in test.json: Compliance has no assignment',
+    );
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    // the API stamps the clerk from the verified name of the staff account (StaffActorService)
+    await queryRows(
+      `UPDATE user_data SET "verifiedName" = 'E2E Compliance' WHERE id = (SELECT "userDataId" FROM "user" WHERE id = $1)`,
+      [userId],
+    );
+
+    // Starting state: a customer with one buy route who entered the sender IBAN, and a credit from that IBAN whose
+    // reference carries no route code. Like every credit of a bank statement (TxAmt of the SEPA entry), it carries its
+    // transaction amount and currency: the buy the assignment creates takes txCurrency as its input asset
+    // (BuyCryptoService.createFromBankTx), and without it the API answered PUT bankTx/:id/assign with 500 (release run
+    // 50355202890, shard 4).
+    const customer = await createUser({ tag: 'cmp-btx-owner', kycLevel: 30, completePersonalData: true });
+    const iban = syntheticSwissIban();
+    await createBankAccount(customer.jwt, { iban });
+    const { buyId } = await createBuy(customer.jwt);
+    const btx = await createBankTx({ tag: 'cmp-btx-iban', amount: 250, type: 'Pending', iban });
+    trackRow('bank_tx', btx.bankTxId);
+    await queryRows(
+      `UPDATE bank_tx SET "senderAccount" = $1, "remittanceInfo" = 'Eingang IP', "txAmount" = 250, "txCurrency" = 'CHF'
+       WHERE id = $2`,
+      [iban, btx.bankTxId],
+    );
+
+    await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
+
+    const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
+    await expect(row).toBeVisible({ timeout: 15000 });
+    await expect(row.getByText('Sender IBAN', { exact: true })).toBeVisible();
+    await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toBeVisible();
+
+    await row.getByRole('button', { name: 'Assign', exact: true }).click();
+    await expect(styledInput(page, 'Buy ID')).toHaveValue(String(buyId));
+    const assignAnswer = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}/assign`),
+    );
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    // the audited staff route answers the assignment with 200
+    expect((await assignAnswer).status()).toBe(200);
+
+    // the assigned credit leaves the list, and the API stored the assignment with its clerk
+    await expect(page.getByRole('cell', { name: String(btx.bankTxId), exact: true })).toHaveCount(0, {
+      timeout: 20000,
+    });
+    const assigned = await waitForRow<{ type: string }>(
+      `SELECT type FROM bank_tx WHERE id = $1 AND type = 'BuyCrypto'`,
+      [btx.bankTxId],
+      20000,
+    );
+    expect(assigned.type).toBe('BuyCrypto');
+    const buyCrypto = await waitForRow<{ id: number; buyId: number }>(
+      `SELECT id, "buyId" FROM buy_crypto WHERE "bankTxId" = $1`,
+      [btx.bankTxId],
+      20000,
+    );
+    trackRow('buy_crypto', buyCrypto.id);
+    expect(buyCrypto.buyId).toBe(buyId);
+    // support_log.message is stored encrypted (PII column), so the entry is matched on its decrypted text, as the other
+    // support log checks of this file do; the clerk is the verified name this case gave the Compliance account above
+    const log = await waitForMatchingRow<{ id: number; clerk: string | null; message: string | null }>(
+      `SELECT id, clerk, message FROM support_log WHERE "userDataId" = $1`,
+      [customer.userDataId],
+      (entry) =>
+        decryptPii(entry.message) === `bankTx ${btx.bankTxId} assigned: type Pending -> BuyCrypto, buy ${buyId}`,
+      20000,
+    );
+    trackRow('support_log', log.id);
+    expect(log.clerk).toBe('E2E Compliance');
   });
 
   // -------------------------------------------------------------------------
@@ -991,35 +1079,14 @@ test.describe('Compliance area (cases)', () => {
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
     await expect(page.getByText('UserData', { exact: true }).first()).toBeVisible({ timeout: 20000 });
 
-    // Opening the form is what loads the suggested amounts, so the listener is registered before the
-    // click; registered afterwards, a fast answer could be missed.
-    const amountsResponse = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'GET' &&
-        new URL(response.url()).pathname === '/v1/partner/onboardingFee/amounts',
-    );
     await page.getByRole('button', { name: 'Set onboarding fee', exact: true }).click();
-    const amountsAnswer = await amountsResponse;
-    expect(amountsAnswer.status()).toBe(200);
-    const { amounts } = (await amountsAnswer.json()) as { amounts: number[] };
-    // An empty answer would make the comparison below pass without proving that a list is offered.
-    expect(amounts.length).toBeGreaterThan(0);
     await expect(page.locator('#onboarding-fee-amount')).toBeVisible({ timeout: 15000 });
 
-    // The field offers exactly the amounts of the real API, in its order; the option values are the
-    // numbers rendered as attribute strings. toHaveCount waits until the list has rendered.
-    await expect(page.locator('#onboarding-fee-amount')).toHaveAttribute('list', 'onboarding-fee-amount-suggestions');
-    const suggestionOptions = page.locator('#onboarding-fee-amount-suggestions option');
-    await expect(suggestionOptions).toHaveCount(amounts.length, { timeout: 15000 });
-    const offered = await suggestionOptions.evaluateAll((options) =>
-      options.map((option) => option.getAttribute('value')),
-    );
-    expect(offered).toEqual(amounts.map(String));
-    // Makes the comment below true against the real API: 14000 is a free amount, not a suggestion.
-    expect(offered).not.toContain('14000');
+    // The field is a free input without a list of suggested amounts.
+    await expect(page.locator('#onboarding-fee-amount')).not.toHaveAttribute('list', /.*/);
 
-    // The amount is typed like the clerk does. 14000 is not one of the suggested amounts, so the
-    // case proves that the Admin route accepts and stores an agreed free amount. It is typed with the
+    // The amount is typed like the clerk does, so the case proves that the Admin route accepts and
+    // stores an agreed free amount. It is typed with the
     // Swiss grouping the editor shows, using the ASCII apostrophe a keyboard produces (the Partner case
     // covers the typographic one), and the PUT below proves it is sent as a plain number.
     await page.locator('#onboarding-fee-amount').fill("14'000");

@@ -4,7 +4,7 @@ import { expect, imagesLoaded, Page, Route, test } from './visual/fixtures';
  * Handbook baselines: the hardware-key gate in front of the staff areas and the admin page of the staff YubiKeys.
  *
  * Routes: /compliance (as the example of a staff area behind the gate), /sitemap (renewal over an open screen),
- * /admin/hardware-keys.
+ * /hardware-key/add (a further YubiKey), /admin/hardware-keys.
  *
  * Every API answer, the local signing helper (http://127.0.0.1:48217) and the WebAuthn answers of the browser are
  * SYNTHETIC: the spec answers them with page.route(...) and a stub of navigator.credentials only to bring each screen
@@ -23,7 +23,7 @@ type Path = 'Piv' | 'WebAuthn';
 interface Scenario {
   keyState?: KeyState;
   paths?: Path[]; // the paths of the active keys (default: Piv)
-  helper?: 'down' | 'no-key' | 'other-key' | 'slow-status' | 'deny-sign';
+  helper?: 'down' | 'no-key' | 'other-key' | 'slow-status' | 'slow-attestation' | 'deny-sign' | 'outdated';
   webAuthn?: 'ok' | 'pending' | 'cancel' | 'missing'; // the browser's answer to navigator.credentials
   challenge?: number; // HTTP status of the login challenge
   enroll?: number; // HTTP status of the registration through the helper
@@ -34,6 +34,8 @@ interface Scenario {
   enrollCode?: string; // code of a refused registration
   verifyCode?: string; // code of a refused verification (HTTP 401)
   verifyStatus?: number; // HTTP status of a refused verification
+  // code of a refused WebAuthn verification (status 403) when it differs from the helper's (default: verifyCode)
+  webAuthnVerifyCode?: string;
 }
 
 function jwt(claims: Record<string, unknown>): string {
@@ -48,6 +50,24 @@ function jwt(claims: Record<string, unknown>): string {
 const inSeconds = (seconds: number) => Math.floor(Date.now() / 1000) + seconds;
 const pendingToken = () => jwt({ role: 'Account', hardwareKeyUser: STAFF_ACCOUNT, exp: inSeconds(600) });
 const provenAdminToken = (seconds: number) => jwt({ role: 'Admin', hardwareKey: 1, exp: inSeconds(seconds) });
+
+// The RealUnit staff capabilities the API returns on every UserV2 answer (DFXswiss/backend #7029,
+// src/shared/auth/realunit-staff-capabilities.ts), for the role of the session that asks. The DFX internal staff roles
+// Admin and Compliance satisfy the RealUnit entry role, and the staff sessions of these cases are active and hold the
+// staff KYC clearance, so the API grants them all four; a pending (Account) or customer (User) session gets none.
+function realUnitCapabilities(authorization: string | undefined): Record<string, unknown> {
+  const payload = authorization?.replace(/^Bearer /, '').split('.')[1];
+  const role = payload
+    ? (JSON.parse(Buffer.from(payload, 'base64url').toString()) as { role?: string }).role
+    : undefined;
+  const granted = role === 'Admin' || role === 'Compliance';
+  return {
+    realUnitStaffDashboard: { available: granted },
+    realUnitQuotes: { available: granted },
+    canConfirmRealUnitPayment: granted,
+    canGrantRealUnitManualPrize: granted,
+  };
+}
 
 async function fulfillJson(route: Route, body: unknown, status = 200): Promise<void> {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -149,6 +169,10 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         expiry: new Date(Date.now() + 60_000).toISOString(),
       });
     }
+    if (method === 'POST' && path === '/v1/auth/hardwareKey/webAuthn/verify' && scenario.webAuthnVerifyCode) {
+      const body = { statusCode: 403, message: 'synthetic', code: scenario.webAuthnVerifyCode };
+      return fulfillJson(route, body, 403);
+    }
     const verifyPaths = ['/v1/auth/hardwareKey/verify', '/v1/auth/hardwareKey/webAuthn/verify'];
     if (method === 'POST' && verifyPaths.includes(path)) {
       if (scenario.verifyCode) {
@@ -231,6 +255,7 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         addresses: [],
         kyc: { level: 50, status: 'Completed' },
         language: { id: 1, name: 'German', symbol: 'DE' },
+        capabilities: realUnitCapabilities(route.request().headers()['authorization']),
       });
     }
     return fulfillJson(route, { statusCode: 404, message: 'Not part of this synthetic test' }, 404);
@@ -241,6 +266,7 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
     const path = new URL(route.request().url()).pathname;
     // a helper that does not answer yet keeps the busy screen up for the screenshot
     if (scenario.helper === 'slow-status' && path === '/status') return new Promise<void>(() => undefined);
+    if (scenario.helper === 'slow-attestation' && path === '/attestation') return new Promise<void>(() => undefined);
     if (path === '/status') {
       return fulfillJson(route, {
         version: '1.0.0',
@@ -248,9 +274,19 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         publicKey: scenario.helper === 'no-key' ? undefined : 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISyntheticKey',
         fingerprint:
           scenario.helper === 'no-key' ? undefined : scenario.helper === 'other-key' ? OTHER_FINGERPRINT : FINGERPRINT,
+        // a current helper lists the namespaces it signs in and its contract version; an outdated one lists neither
+        ...(scenario.helper === 'outdated'
+          ? {}
+          : { namespaces: ['login@api.dfx.swiss', 'enrollment@api.dfx.swiss'], contractVersion: 1 }),
       });
     }
     if (path === '/sign' && scenario.helper === 'deny-sign') return fulfillJson(route, { error: 'refused' }, 403);
+    if (path === '/sign' && scenario.helper === 'outdated') {
+      const { namespace } = route.request().postDataJSON() as { namespace: string };
+      if (namespace !== 'login@api.dfx.swiss') {
+        return fulfillJson(route, { error: 'namespace_refused', message: 'namespace not allowed' }, 400);
+      }
+    }
     if (path === '/sign') return fulfillJson(route, { signature: '-----BEGIN SSH SIGNATURE-----\nsynthetic' });
     if (path === '/attestation') {
       return fulfillJson(route, {
@@ -285,6 +321,8 @@ test.describe('Staff hardware-key gate', () => {
   test('01 without the DFX YubiKey app, the gate asks for a touch of the YubiKey', async ({ page }) => {
     await openGate(page, WEBAUTHN, CONFIRM);
     await expect(page.getByRole('heading', { name: CONFIRM })).toBeFocused();
+    // the confirmation only: a further YubiKey is added on /hardware-key/add
+    await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toHaveCount(0);
     await shot(page, 'hardware-key-01-confirm.png');
   });
 
@@ -319,6 +357,7 @@ test.describe('Staff hardware-key gate', () => {
     await openGate(page, { ...WEBAUTHN, webAuthn: 'cancel' }, CONFIRM);
     await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
     await expect(page.getByRole('heading', { name: 'Die Bestätigung wurde abgebrochen' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Weiteren YubiKey hinzufügen' })).toBeVisible();
     await shot(page, 'hardware-key-06-cancelled.png');
   });
 
@@ -341,16 +380,12 @@ test.describe('Staff hardware-key gate', () => {
   test('09 another YubiKey than the registered one is plugged in', async ({ page }) => {
     await openGate(
       page,
-      // a YubiKey of another account: not a key of this one, and the helper cannot add it (registered already)
-      {
-        helper: 'other-key',
-        verifyCode: 'HardwareKeyNotRegistered',
-        verifyStatus: 403,
-        enroll: 409,
-        enrollCode: 'HardwareKeyAlreadyRegistered',
-      },
+      // a YubiKey that is no key of this account: the sign-in adds none, it names the page for a further YubiKey
+      { helper: 'other-key', verifyCode: 'HardwareKeyNotRegistered', verifyStatus: 403 },
       'Das ist nicht dein registrierter YubiKey',
     );
+    await expect(page.getByRole('button', { name: 'Erneut versuchen' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Weiteren YubiKey hinzufügen' })).toBeVisible();
     await shot(page, 'hardware-key-09-wrong-key.png');
   });
 
@@ -414,7 +449,9 @@ test.describe('Staff hardware-key gate', () => {
     await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
     await expect(page.getByRole('heading', { name: 'Das ist nicht dein registrierter YubiKey' })).toBeVisible();
     await expect(page.getByText('Der YubiKey, den du berührt hast,', { exact: false })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toBeVisible();
+    // no button adds a key on the sign-in: the screen names the page for a further YubiKey
+    await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Weiteren YubiKey hinzufügen' })).toBeVisible();
     await shot(page, 'hardware-key-21-webauthn-wrong-key.png');
   });
 
@@ -440,12 +477,278 @@ test.describe('Staff hardware-key gate', () => {
     await shot(page, 'hardware-key-23-already-registered-webauthn.png');
   });
 
+  // a revoked YubiKey cannot be added on /hardware-key/add either: the wrong-key screen does not name that page
+  test('24 a revoked YubiKey is plugged in', async ({ page }) => {
+    await openGate(
+      page,
+      { helper: 'other-key', verifyCode: 'HardwareKeyRevoked', verifyStatus: 403 },
+      'Das ist nicht dein registrierter YubiKey',
+    );
+    await expect(page.getByRole('button', { name: 'Erneut versuchen' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Weiteren YubiKey hinzufügen' })).toHaveCount(0);
+    await shot(page, 'hardware-key-24-wrong-key-revoked.png');
+  });
+
+  // an outdated DFX YubiKey app (its status lists no registration namespace, and it refuses that namespace with
+  // namespace_refused) cannot register the first YubiKey: this step takes the touch in the browser, and the screen asks
+  // to set the app up again
+  test('25 the DFX YubiKey app is outdated: the registration uses the browser', async ({ page }) => {
+    await openGate(page, { keyState: 'None', helper: 'outdated' }, 'Deinen YubiKey hinzufügen');
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toContainText('setup-yubikey-ssh.sh --person');
+    await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toBeVisible();
+    await shot(page, 'hardware-key-25-helper-outdated.png');
+  });
+
+  // the same outdated app in a browser without YubiKey support: the text names both ways out and waits for "Check
+  // again"; the hint that the step uses the browser stays away
+  test('26 the DFX YubiKey app is outdated and the browser cannot use the YubiKey', async ({ page }) => {
+    await openGate(
+      page,
+      { keyState: 'None', helper: 'outdated', webAuthn: 'missing' },
+      'Dieser Browser kann deinen YubiKey nicht verwenden',
+    );
+    await expect(page.getByText('Weder dieser Browser noch die DFX-YubiKey-App')).toContainText(
+      'setup-yubikey-ssh.sh --person',
+    );
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
+    await shot(page, 'hardware-key-26-helper-outdated-unsupported.png');
+  });
+
+  // the account's own Pending YubiKey in an outdated app, next to an active WebAuthn key: the login answers
+  // HardwareKeyPending, the app cannot register the YubiKey, and the account confirms with a touch, with the hint
+  const OUTDATED_PENDING: Scenario = {
+    helper: 'outdated',
+    paths: ['Piv', 'WebAuthn'],
+    verifyCode: 'HardwareKeyPending',
+    verifyStatus: 403,
+  };
+  const HINT = 'hardware-key-helper-outdated';
+
+  test('27 the DFX YubiKey app is outdated: the account confirms with a touch', async ({ page }) => {
+    await openGate(page, OUTDATED_PENDING, CONFIRM);
+    await expect(page.getByTestId(HINT)).toContainText('setup-yubikey-ssh.sh --person');
+    await shot(page, 'hardware-key-27-helper-outdated-confirm.png');
+  });
+
+  test('28 the DFX YubiKey app is outdated: the touch was cancelled', async ({ page }) => {
+    await openGate(page, { ...OUTDATED_PENDING, webAuthn: 'cancel' }, CONFIRM);
+    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
+    await expect(page.getByRole('heading', { name: 'Die Bestätigung wurde abgebrochen' })).toBeVisible();
+    await expect(page.getByTestId(HINT)).toBeVisible();
+    await shot(page, 'hardware-key-28-helper-outdated-cancelled.png');
+  });
+
+  // the helper login answers HardwareKeyPending (so the fallback happens), the touch HardwareKeyNotRegistered: the
+  // wrong-key screen names the page for a further YubiKey, with the hint
+  test('29 the DFX YubiKey app is outdated: the touched YubiKey is not a key of the account', async ({ page }) => {
+    await openGate(page, { ...OUTDATED_PENDING, webAuthnVerifyCode: 'HardwareKeyNotRegistered' }, CONFIRM);
+    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
+    await expect(page.getByRole('heading', { name: 'Das ist nicht dein registrierter YubiKey' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Weiteren YubiKey hinzufügen' })).toBeVisible();
+    await expect(page.getByTestId(HINT)).toBeVisible();
+    await shot(page, 'hardware-key-29-helper-outdated-wrong-key.png');
+  });
+
+  test('30 the DFX YubiKey app is outdated: the registration in the browser has a connection problem', async ({
+    page,
+  }) => {
+    await openGate(page, { keyState: 'None', helper: 'outdated', webAuthnRegister: 500 }, 'Deinen YubiKey hinzufügen');
+    await page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' }).click();
+    await expect(page.getByRole('heading', { name: 'Verbindungsproblem' })).toBeVisible();
+    await expect(page.getByTestId(HINT)).toBeVisible();
+    await shot(page, 'hardware-key-30-helper-outdated-error.png');
+  });
+
   test('13 the proof runs out soon: the touch returns over the open screen', async ({ page }) => {
     await installSyntheticApi(page, WEBAUTHN);
     await page.goto(`/sitemap?session=${provenAdminToken(9 * 60)}`);
     await expect(page.getByRole('heading', { name: CONFIRM })).toBeVisible();
     await expect(page.getByText('Deine YubiKey-Bestätigung läuft bald ab.', { exact: false })).toBeVisible();
     await shot(page, 'hardware-key-13-renewal.png');
+  });
+});
+
+// /hardware-key/add: a further YubiKey (a replacement after a lost one, a second key), with the pending session
+test.describe('Page for a further YubiKey', () => {
+  test.use({ timezoneId: 'Europe/Zurich', locale: 'de-CH' });
+
+  const START = 'Weiteren YubiKey hinzufügen';
+  const ADD = 'Diesen YubiKey hinzufügen';
+
+  // The card's own heading (h2): in the start state the page title of the layout (h1) has the same text, so a heading
+  // matched by name alone resolves to both once the layout has set its title.
+  const cardHeading = (page: Page, name: string) => page.getByRole('heading', { level: 2, name });
+
+  async function openAdd(page: Page, scenario: Scenario, heading: string, token = pendingToken()): Promise<void> {
+    await installSyntheticApi(page, scenario);
+    await page.goto(`/hardware-key/add?session=${token}`);
+    await expect(cardHeading(page, heading)).toBeVisible();
+  }
+
+  async function addAndExpect(page: Page, scenario: Scenario, heading: string): Promise<void> {
+    await openAdd(page, scenario, START);
+    await page.getByRole('button', { name: ADD }).click();
+    await expect(cardHeading(page, heading)).toBeVisible();
+  }
+
+  test('01 with the DFX YubiKey app: the click adds the plugged-in YubiKey', async ({ page }) => {
+    await openAdd(page, {}, START);
+    await expect(page.getByText('Die DFX-YubiKey-App fügt ihn hinzu', { exact: false })).toBeVisible();
+    await shot(page, 'hardware-key-add-01-start-helper.png');
+  });
+
+  test('02 without the DFX YubiKey app: the click and one touch add the YubiKey', async ({ page }) => {
+    await openAdd(page, { helper: 'down' }, START);
+    await expect(page.getByText('berühre den YubiKey, wenn er blinkt', { exact: false })).toBeVisible();
+    await shot(page, 'hardware-key-add-02-start-browser.png');
+  });
+
+  test('03 no YubiKey plugged in', async ({ page }) => {
+    await openAdd(page, { helper: 'no-key' }, 'Stecke den neuen YubiKey ein');
+    await shot(page, 'hardware-key-add-03-key-missing.png');
+  });
+
+  test('04 the DFX YubiKey app adds the YubiKey', async ({ page }) => {
+    await addAndExpect(page, { helper: 'slow-attestation' }, 'Dein YubiKey wird hinzugefügt');
+    await shot(page, 'hardware-key-add-04-working.png');
+  });
+
+  test('05 the browser waits for the touch', async ({ page }) => {
+    await addAndExpect(page, { helper: 'down', webAuthn: 'pending' }, 'Berühre deinen YubiKey');
+    await shot(page, 'hardware-key-add-05-touch.png');
+  });
+
+  test('06 added through the DFX YubiKey app', async ({ page }) => {
+    await addAndExpect(page, {}, 'Dein YubiKey ist hinzugefügt');
+    await expect(page.getByText('Melde dich damit in der Mitarbeiter-Anmeldung an.', { exact: false })).toBeVisible();
+    await shot(page, 'hardware-key-add-06-added-helper.png');
+  });
+
+  test('07 added in the browser, signed in at once', async ({ page }) => {
+    await addAndExpect(page, { helper: 'down' }, 'Dein YubiKey ist hinzugefügt');
+    await expect(page.getByText('Du bist damit angemeldet.', { exact: false })).toBeVisible();
+    await shot(page, 'hardware-key-add-07-added-browser.png');
+  });
+
+  test('08 the touch was cancelled', async ({ page }) => {
+    await addAndExpect(page, { helper: 'down', webAuthn: 'cancel' }, 'Die Bestätigung wurde abgebrochen');
+    await shot(page, 'hardware-key-add-08-cancelled.png');
+  });
+
+  test('09 neither the DFX YubiKey app nor the browser can add the YubiKey', async ({ page }) => {
+    await openAdd(page, { helper: 'down', webAuthn: 'missing' }, 'Dieser Browser kann deinen YubiKey nicht verwenden');
+    await shot(page, 'hardware-key-add-09-unsupported.png');
+  });
+
+  test('10 the YubiKey is registered already', async ({ page }) => {
+    await addAndExpect(
+      page,
+      { enroll: 409, enrollCode: 'HardwareKeyAlreadyRegistered' },
+      'Dieser YubiKey ist bereits registriert',
+    );
+    await expect(page.getByRole('button', { name: 'Zur Mitarbeiter-Anmeldung' })).toBeVisible();
+    await shot(page, 'hardware-key-add-10-already-registered.png');
+  });
+
+  test('11 a security key that is no genuine YubiKey', async ({ page }) => {
+    await addAndExpect(
+      page,
+      { helper: 'down', webAuthnRegister: 400, enrollCode: 'HardwareKeyAttestationInvalid' },
+      'Das ist kein echter YubiKey',
+    );
+    await shot(page, 'hardware-key-add-11-not-yubikey.png');
+  });
+
+  test('12 DFX refuses the YubiKey and says why', async ({ page }) => {
+    await addAndExpect(
+      page,
+      { enroll: 400, enrollCode: 'HardwareKeyMismatch' },
+      'Der YubiKey konnte nicht hinzugefügt werden',
+    );
+    await expect(page.getByText('synthetic', { exact: true })).toBeVisible();
+    await shot(page, 'hardware-key-add-12-refused.png');
+  });
+
+  test('13 network or API error', async ({ page }) => {
+    await addAndExpect(page, { enroll: 500 }, 'Verbindungsproblem');
+    await shot(page, 'hardware-key-add-13-error.png');
+  });
+
+  test('14 the DFX YubiKey app refuses to sign', async ({ page }) => {
+    await addAndExpect(page, { helper: 'deny-sign' }, 'Die DFX-YubiKey-App hat die Anfrage abgelehnt');
+    await shot(page, 'hardware-key-add-14-helper-denied.png');
+  });
+
+  test('15 the account may not use the staff area', async ({ page }) => {
+    await addAndExpect(
+      page,
+      { enroll: 403, enrollCode: 'HardwareKeyUserInactive' },
+      'Der Mitarbeiterbereich ist für dein Konto nicht verfügbar',
+    );
+    await shot(page, 'hardware-key-add-15-blocked.png');
+  });
+
+  test('16 the sign-in ran out', async ({ page }) => {
+    await addAndExpect(page, { enroll: 401 }, 'Bitte melde dich erneut an');
+    await shot(page, 'hardware-key-add-16-session-expired.png');
+  });
+
+  test('17 a customer account', async ({ page }) => {
+    const customer = jwt({ role: 'User', exp: inSeconds(600) });
+    await openAdd(page, {}, 'Diese Seite ist für Mitarbeiterkonten', customer);
+    await shot(page, 'hardware-key-add-17-not-staff.png');
+  });
+
+  test('18 the menu of a staff account names the page', async ({ page }) => {
+    await openAdd(page, {}, START);
+    await page.getByRole('button', { name: 'Menü öffnen' }).click();
+    await expect(page.getByText(START, { exact: true }).last()).toBeVisible();
+    await shot(page, 'hardware-key-add-18-menu.png');
+  });
+
+  // an outdated DFX YubiKey app cannot register the YubiKey: after the click the page offers the touch in the browser
+  // and asks to set the app up again
+  test('19 the DFX YubiKey app is outdated: the click offers the browser', async ({ page }) => {
+    await addAndExpect(page, { helper: 'outdated' }, START);
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toContainText('setup-yubikey-ssh.sh --person');
+    await expect(page.getByText('berühre den YubiKey, wenn er blinkt', { exact: false })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Die DFX-YubiKey-App hat die Anfrage abgelehnt' })).toHaveCount(0);
+    await shot(page, 'hardware-key-add-19-helper-outdated.png');
+  });
+
+  // the same outdated app in a browser without YubiKey support: the text names both ways out, without the hint
+  test('20 the DFX YubiKey app is outdated and the browser cannot use the YubiKey', async ({ page }) => {
+    await addAndExpect(
+      page,
+      { helper: 'outdated', webAuthn: 'missing' },
+      'Dieser Browser kann deinen YubiKey nicht verwenden',
+    );
+    await expect(page.getByText('Weder dieser Browser noch die DFX-YubiKey-App')).toContainText(
+      'setup-yubikey-ssh.sh --person',
+    );
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
+    await shot(page, 'hardware-key-add-20-helper-outdated-unsupported.png');
+  });
+
+  // after the fallback of an outdated app: the click starts the touch, whose screens keep the hint
+  async function addInBrowserAfterOutdated(page: Page, scenario: Scenario, heading: string): Promise<void> {
+    await addAndExpect(page, { ...scenario, helper: 'outdated' }, START);
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toBeVisible();
+    await page.getByRole('button', { name: ADD }).click();
+    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toBeVisible();
+  }
+
+  test('21 the DFX YubiKey app is outdated: the touch was cancelled', async ({ page }) => {
+    await addInBrowserAfterOutdated(page, { webAuthn: 'cancel' }, 'Die Bestätigung wurde abgebrochen');
+    await shot(page, 'hardware-key-add-21-helper-outdated-cancelled.png');
+  });
+
+  test('22 the DFX YubiKey app is outdated: the registration in the browser has a connection problem', async ({
+    page,
+  }) => {
+    await addInBrowserAfterOutdated(page, { webAuthnRegister: 500 }, 'Verbindungsproblem');
+    await shot(page, 'hardware-key-add-22-helper-outdated-error.png');
   });
 });
 

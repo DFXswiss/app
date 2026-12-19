@@ -7,6 +7,9 @@ export const PASSKEY_ONLY_ONE =
 export const PASSKEY_SHOW_WORDS_NOW = 'Show recovery words now';
 
 interface PasskeyRevokeSheetProps {
+  // Imported wallets only this passkey can open (M-03 part B): a warning, never a forced step. 'checking' while
+  // they are looked up (Block waits for it), 'unknown' when they could not be checked (a general warning).
+  importNames?: string[] | 'checking' | 'unknown';
   note?: string;
   acknowledged: boolean;
   busy: boolean;
@@ -74,6 +77,27 @@ export default function PasskeyRevokeSheet(props: PasskeyRevokeSheetProps): JSX.
           )}
         </div>
       )}
+      {props.importNames === 'checking' && (
+        <p role="status" className="mt-5 text-sm leading-[1.43] text-dfxGray-800">
+          {t('Checking imported wallets…')}
+        </p>
+      )}
+      {props.importNames === 'unknown' && (
+        <p role="note" className="mt-5 rounded-[16px] bg-[#fff6e5] p-4 text-sm leading-[1.43] text-dfxGray-800">
+          {t(
+            'DFX could not check your imported wallets. Imported wallets that only this passkey opens can no longer be opened after this. Do you have their recovery words?',
+          )}
+        </p>
+      )}
+      {Array.isArray(props.importNames) && props.importNames.length > 0 && (
+        <p role="note" className="mt-5 rounded-[16px] bg-[#fff6e5] p-4 text-sm leading-[1.43] text-dfxGray-800">
+          {translate(
+            'screens/home',
+            'After this, DFX can no longer open these imported wallets: {{names}}. Do you have their recovery words?',
+            { names: props.importNames.join(', ') },
+          )}
+        </p>
+      )}
       <p className="mt-5 text-sm leading-[1.43] text-dfxGray-800">{t('You confirm one last time with this passkey.')}</p>
       <label className="mt-5 flex items-start gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-3 text-base leading-[1.5]">
         <input
@@ -89,7 +113,7 @@ export default function PasskeyRevokeSheet(props: PasskeyRevokeSheetProps): JSX.
           {t('Cancel')}
         </button>
         <button
-          disabled={!props.acknowledged || props.busy}
+          disabled={!props.acknowledged || props.busy || props.importNames === 'checking'}
           className={`${button} bg-dfxRedBlue-400 text-white disabled:border disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800`}
           onClick={props.onRevoke}
         >

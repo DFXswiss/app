@@ -30,6 +30,9 @@ import {
   withDb,
 } from './fixtures';
 import { proveStaffSession } from './fixtures/hardware-key-proof';
+import { testSwitch } from './fixtures/feature-switches';
+
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 test.describe.configure({ mode: 'serial' });
 
@@ -314,6 +317,42 @@ test.describe('KYC area e2e', () => {
 
     await expect(page.getByText('KYC level', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Terminated', { exact: true })).toBeVisible();
+  });
+
+  // A visitor without a session gets the country and language lists of the app from front-api's database routes
+  // (compose.yml, front-api: FRONT_API_DB_ROUTES), read with its read-only login: the browser's requests are answered
+  // with `x-front-api: db`, and each body is the API's own answer for the same rows. A signed-in visitor's requests
+  // carry a token in their Authorization header, which front-api always forwards to the API, so this case runs
+  // without a session (the header is then empty).
+  // fixme until DFXswiss/front-api#86 is merged: front-api's develop, which the full-stack E2E builds by default, still
+  // forwards a request with an empty Authorization header to the API, so the answers carry no `x-front-api: db`.
+  // Change test.fixme back to test once #86 is merged into front-api's develop.
+  test.fixme('/kyc without session loads countries and languages from front-api database routes', async ({ page }) => {
+    const answerOf = (path: string) =>
+      page.waitForResponse(
+        (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === path,
+      );
+    const countryResponse = answerOf('/v1/country');
+    const languageResponse = answerOf('/v1/language');
+
+    await page.goto('/kyc');
+    await page.waitForURL((url) => url.pathname.includes('/login'), { timeout: 15000 });
+
+    for (const [path, pending] of [
+      ['/v1/country', countryResponse],
+      ['/v1/language', languageResponse],
+    ] as const) {
+      const response = await pending;
+      // The SDK sends an empty Authorization header while no one is signed in.
+      expect(response.request().headers()['authorization'] ?? '', path).toBe('');
+      expect(response.status(), path).toBe(200);
+      expect(response.headers()['x-front-api'], path).toBe('db');
+      const upstream = await fetch(`${apiBase()}${path}`);
+      expect(upstream.status, path).toBe(200);
+      expect(await response.json(), path).toEqual(await upstream.json());
+    }
+    const countries = (await (await countryResponse).json()) as { symbol: string }[];
+    expect(countries.map((country) => country.symbol)).toContain('CH');
   });
 
   test('/kyc without session redirects to login (useUserGuard)', async ({ page }) => {
@@ -1270,11 +1309,16 @@ test.describe('KYC area e2e', () => {
     );
   });
 
-  test('/kyc/log denies plain User role (useComplianceGuard, redirectPath default "/")', async ({ page }) => {
+  test('/kyc/log sends a plain User role through the root according to rootLoginRedirect', async ({ page }) => {
     const { jwt } = await loginAs('User');
     await gotoWithSession(page, '/kyc/log', jwt);
-    await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/', { timeout: 15000 });
-    expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/');
+    if (ROOT_LOGIN_REDIRECT) {
+      await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/account', { timeout: 15000 });
+      expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/account');
+    } else {
+      await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/', { timeout: 15000 });
+      expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/');
+    }
   });
 
   // ---------------------------------------------------------------------------
@@ -1306,11 +1350,16 @@ test.describe('KYC area e2e', () => {
     expect(download.suggestedFilename().length).toBeGreaterThan(0);
   });
 
-  test('/file/download denies plain User role (useComplianceGuard, redirectPath default "/")', async ({ page }) => {
+  test('/file/download sends a plain User role through the root according to rootLoginRedirect', async ({ page }) => {
     const { jwt } = await loginAs('User');
     await gotoWithSession(page, '/file/download', jwt);
-    await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/', { timeout: 15000 });
-    expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/');
+    if (ROOT_LOGIN_REDIRECT) {
+      await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/account', { timeout: 15000 });
+      expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/account');
+    } else {
+      await page.waitForURL((url) => (url.pathname.replace(/\/$/, '') || '/') === '/', { timeout: 15000 });
+      expect(new URL(page.url()).pathname.replace(/\/$/, '') || '/').toBe('/');
+    }
   });
 
   // ---------------------------------------------------------------------------

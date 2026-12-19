@@ -22,6 +22,7 @@ import {
   expectDesk,
   installPrfAuthenticator,
   loginWallet,
+  openSettingsGroup,
   openWallet,
   PASSKEY_PAGE_ORIGIN,
   registerWallet,
@@ -152,6 +153,7 @@ test.describe('Passkey wallet lock and sign-out with wallet-api (M-07)', () => {
     expect(await tokenStatus(token)).toBe(200);
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText('Log in with your passkey')).toBeVisible();
@@ -224,7 +226,7 @@ test.describe('Passkey wallet lock and sign-out with wallet-api (M-07)', () => {
     await secondDevice.addPasskey(asAddable(passkey));
     await reportSyncedPrf(second);
     const secondToken = watchSessionToken(second);
-    // The second tab claims the tab already for the restore of a reload (walletReload, on in the loc build of the
+    // The second tab claims the tab already for the restore of a reload (walletReload, on in test.json of the
     // stack): while the first tab holds the wallet it reopens nothing and shows the other-tab view at once.
     await second.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
     await expect(second.getByText('Your wallet is open in another tab.', { exact: true })).toBeVisible({

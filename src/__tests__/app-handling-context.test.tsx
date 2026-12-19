@@ -5,7 +5,8 @@ const mockReadBalances = jest.fn();
 const mockSendMessage = jest.fn();
 const mockRouterNavigate = jest.fn();
 let mockSession: { isInitialized: boolean; isLoggedIn: boolean; availableBlockchains?: string[] };
-let mockAuth: { isInitialized: boolean; session?: { account: number } };
+// a session without isLoggedIn counts as one that had already expired at the start (SEC-275)
+let mockAuth: { isInitialized: boolean; isLoggedIn?: boolean; session?: { account: number } };
 let mockIsUsedByIframe = false;
 const mockCall = jest.fn();
 
@@ -31,10 +32,13 @@ import {
   AppHandlingContextProvider,
   AppParams,
   CloseType,
+  INVITE_SWITCHES_TIMEOUT_MS,
   useAppHandlingContext,
 } from '../contexts/app-handling.context';
 import { FeatureFlags } from '../config/feature-flags';
 import { TRADE_RESET, walletParam } from '../util/app-param-names';
+import { InviteSwitches, inviteSwitchesKnown, setInviteSwitches } from '../util/invite-switches';
+import { LOGIN_RETURN_KEY, LOGIN_RETURN_TTL_MS, pendingLoginReturn, rememberLoginReturn } from '../util/login-return';
 
 type Context = ReturnType<typeof useAppHandlingContext>;
 
@@ -61,6 +65,15 @@ const sellWithUid = { ...(sell as object), uid: 'S-order-1' } as never;
 const swapWithUid = { ...(swap as object), uid: 'W-order-2' } as never;
 
 let ctx: Context;
+
+// The switches of the invitation flow, as the DFX API reports them (GET auth/invite/config); preset, so the provider
+// sends no request for them unless a case makes them unknown.
+let inviteSwitches: InviteSwitches = { invitation: true, pendingInvite: true };
+
+function switchInvite(change: Partial<InviteSwitches>) {
+  inviteSwitches = { ...inviteSwitches, ...change };
+  setInviteSwitches(inviteSwitches);
+}
 
 function Probe() {
   ctx = useAppHandlingContext();
@@ -151,6 +164,9 @@ describe('AppHandlingContextProvider', () => {
     mockSession = { isInitialized: true, isLoggedIn: false, availableBlockchains: ['Bitcoin', 'Ethereum'] };
     mockAuth = { isInitialized: true, session: undefined };
     mockIsUsedByIframe = false;
+    // every case sets the switches of the DFX API itself; this file's cases start from both on
+    inviteSwitches = { invitation: true, pendingInvite: true };
+    setInviteSwitches(inviteSwitches);
   });
 
   it('restores a stored kyc redirect before the first render', async () => {
@@ -171,6 +187,51 @@ describe('AppHandlingContextProvider', () => {
     } finally {
       sessionStorage.removeItem('dfx.kyc.redirect');
     }
+  });
+
+  // A reload of /login, the passkey wallet or an external wallet return: the sign-in target of the partner
+  // onboarding-fee page outlives the page load of this tab (LOGIN_RETURN_PATHS).
+  describe('the sign-in target of a login return page', () => {
+    const PAGE = '/partner/onboarding-fee';
+
+    afterEach(() => sessionStorage.removeItem(LOGIN_RETURN_KEY));
+
+    it('restores a fresh target before the first render', async () => {
+      rememberLoginReturn(PAGE);
+      await renderProvider();
+      expect(ctx.redirectPath).toBe(PAGE);
+    });
+
+    it('prefers a stored kyc redirect', async () => {
+      rememberLoginReturn(PAGE);
+      sessionStorage.setItem('dfx.kyc.redirect', '/kyc?wallet=RealUnit');
+      await renderProvider();
+      expect(ctx.redirectPath).toBe('/kyc?wallet=RealUnit');
+    });
+
+    it('restores no stale or foreign target', async () => {
+      rememberLoginReturn(PAGE, Date.now() - LOGIN_RETURN_TTL_MS - 1);
+      await renderProvider();
+      expect(ctx.redirectPath).toBeUndefined();
+      expect(sessionStorage.getItem(LOGIN_RETURN_KEY)).toBeNull();
+    });
+
+    it('stores the page as the target, and drops it for another target or none', async () => {
+      await renderProvider();
+
+      act(() => ctx.setRedirectPath(PAGE));
+      expect(ctx.redirectPath).toBe(PAGE);
+      expect(pendingLoginReturn()).toBe(PAGE);
+
+      act(() => ctx.setRedirectPath('/settings'));
+      expect(ctx.redirectPath).toBe('/settings');
+      expect(pendingLoginReturn()).toBeUndefined();
+
+      act(() => ctx.setRedirectPath(PAGE));
+      act(() => ctx.setRedirectPath(undefined));
+      expect(ctx.redirectPath).toBeUndefined();
+      expect(pendingLoginReturn()).toBeUndefined();
+    });
   });
 
   it('leaves the redirect unset when sessionStorage.getItem throws', async () => {
@@ -372,22 +433,14 @@ describe('AppHandlingContextProvider', () => {
       expect(mockRouterNavigate).not.toHaveBeenCalled();
     });
 
-    // walletPendingInvite off: the device keeps the invite itself, as before the DFX API kept it
+    // pendingInvite off: the device keeps the invite itself, as before the DFX API kept it
     describe('invitation link', () => {
-      const switchedOn = FeatureFlags.walletInvitation;
-      const pendingInvite = FeatureFlags.walletPendingInvite;
-
       beforeEach(() => {
-        FeatureFlags.walletPendingInvite = false;
-      });
-
-      afterEach(() => {
-        FeatureFlags.walletInvitation = switchedOn;
-        FeatureFlags.walletPendingInvite = pendingInvite;
+        switchInvite({ pendingInvite: false });
       });
 
       it('sends nothing to the DFX API, keeps the delivery record and removes a stored invite key', async () => {
-        FeatureFlags.walletInvitation = true;
+        switchInvite({ invitation: true });
         localStorage.setItem(DELIVERED_INVITE_KEY, '["Partner"]');
         localStorage.setItem(INVITE_KEY_KEY, KEY);
         window.history.pushState({}, '', '/buy?invite=Partner');
@@ -401,9 +454,9 @@ describe('AppHandlingContextProvider', () => {
         expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
       });
 
-      it('removes a stored invite key while walletInvitation is off', async () => {
-        FeatureFlags.walletInvitation = false;
-        FeatureFlags.walletPendingInvite = true;
+      it('removes a stored invite key while invitation is off', async () => {
+        switchInvite({ invitation: false });
+        switchInvite({ pendingInvite: true });
         localStorage.setItem(INVITE_KEY_KEY, KEY);
 
         await renderProvider();
@@ -414,7 +467,7 @@ describe('AppHandlingContextProvider', () => {
       });
 
       it('reads invite from the URL, stores it and strips it from the address bar while switched on', async () => {
-        FeatureFlags.walletInvitation = true;
+        switchInvite({ invitation: true });
         window.history.pushState({}, '', '/buy?invite=Partner');
 
         await renderProvider();
@@ -425,7 +478,7 @@ describe('AppHandlingContextProvider', () => {
       });
 
       it('keeps a stored invite on a later visit without parameters while switched on', async () => {
-        FeatureFlags.walletInvitation = true;
+        switchInvite({ invitation: true });
         localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
 
         await renderProvider();
@@ -434,7 +487,7 @@ describe('AppHandlingContextProvider', () => {
       });
 
       it('keeps a stored invite when a later link brings other parameters but no invite', async () => {
-        FeatureFlags.walletInvitation = true;
+        switchInvite({ invitation: true });
         localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner', wallet: 'Stored' }));
         window.history.pushState({}, '', '/buy?blockchain=ethereum');
 
@@ -447,7 +500,7 @@ describe('AppHandlingContextProvider', () => {
       });
 
       it('signs in with a stored invite also when a later link names its own wallet', async () => {
-        FeatureFlags.walletInvitation = true;
+        switchInvite({ invitation: true });
         localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
         window.history.pushState({}, '', '/buy?wallet=Other');
 
@@ -460,7 +513,7 @@ describe('AppHandlingContextProvider', () => {
       });
 
       it('replaces a stored invite with the one a later link brings', async () => {
-        FeatureFlags.walletInvitation = true;
+        switchInvite({ invitation: true });
         localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Old' }));
         window.history.pushState({}, '', '/buy?invite=New');
 
@@ -471,7 +524,7 @@ describe('AppHandlingContextProvider', () => {
       });
 
       it.each(['', '%20'])('keeps a stored invite when a later link brings an empty invite (%p)', async (empty) => {
-        FeatureFlags.walletInvitation = true;
+        switchInvite({ invitation: true });
         localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
         window.history.pushState({}, '', `/buy?invite=${empty}&wallet=Other`);
 
@@ -483,7 +536,7 @@ describe('AppHandlingContextProvider', () => {
       });
 
       it('signs in with the wallet of a link whose invite is empty and nothing is stored', async () => {
-        FeatureFlags.walletInvitation = true;
+        switchInvite({ invitation: true });
         window.history.pushState({}, '', '/buy?invite=&wallet=Link');
 
         await renderProvider();
@@ -494,7 +547,7 @@ describe('AppHandlingContextProvider', () => {
       });
 
       it('reads no invite from the URL, the store or the widget while switched off', async () => {
-        FeatureFlags.walletInvitation = false;
+        switchInvite({ invitation: false });
         window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link');
         const fromUrl = await renderProvider();
         expect(ctx.params.invite).toBeUndefined();
@@ -514,7 +567,7 @@ describe('AppHandlingContextProvider', () => {
       });
 
       it('leaves an invite in the address bar while switched off', async () => {
-        FeatureFlags.walletInvitation = false;
+        switchInvite({ invitation: false });
         window.history.pushState({}, '', '/buy?invite=Partner');
 
         await renderProvider();
@@ -523,20 +576,23 @@ describe('AppHandlingContextProvider', () => {
         expect(mockRouterNavigate).not.toHaveBeenCalled();
       });
 
-      it('keeps the invite through a logout and drops the rest of the session state', async () => {
-        FeatureFlags.walletInvitation = true;
+      // SEC-275: the invitation ends at a logout with the rest of the session state
+      it('ends the invite at a logout and drops the rest of the session state', async () => {
+        switchInvite({ invitation: true });
         mockSession = { ...mockSession, isLoggedIn: true };
         window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link&mode=partner');
         const result = await renderProvider();
+        expect(storedQueryParams()).toMatchObject({ invite: 'Partner' });
 
         await setLoggedIn(result, false);
 
-        expect(ctx.params).toEqual({ invite: 'Partner' });
-        expect(storedQueryParams()).toEqual({ invite: 'Partner' });
+        expect(ctx.params).toEqual({});
+        expect(storedQueryParams()).toBeUndefined();
+        expect(walletParam(ctx.params)).toBeUndefined();
       });
 
       it.each([42, null, { name: 'Partner' }])('reads no invite a damaged store holds (%p)', async (damaged) => {
-        FeatureFlags.walletInvitation = true;
+        switchInvite({ invitation: true });
         localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: damaged, wallet: 'Stored' }));
 
         await renderProvider();
@@ -546,7 +602,7 @@ describe('AppHandlingContextProvider', () => {
       });
 
       it.each([42, null])('keeps no damaged invite through a logout (%p)', async (damaged) => {
-        FeatureFlags.walletInvitation = true;
+        switchInvite({ invitation: true });
         mockSession = { ...mockSession, isLoggedIn: true };
         const result = await renderProvider();
         localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: damaged }));
@@ -558,7 +614,7 @@ describe('AppHandlingContextProvider', () => {
       });
 
       it('keeps no invite through a logout while switched off', async () => {
-        FeatureFlags.walletInvitation = false;
+        switchInvite({ invitation: false });
         mockSession = { ...mockSession, isLoggedIn: true };
         localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
         const result = await renderProvider();
@@ -569,19 +625,21 @@ describe('AppHandlingContextProvider', () => {
         expect(storedQueryParams()).toBeUndefined();
       });
 
-      it('gives a widget its own invite back after a logout only while switched on', async () => {
+      // SEC-275: the widget keeps its other attributes, but its invitation ended with the logout
+      it('gives a widget its attributes back after a logout without its invite in both positions', async () => {
         const options = { isWidget: true, params: { invite: 'Partner', wallet: 'Widget' } };
         mockSession = { ...mockSession, isLoggedIn: true };
 
-        FeatureFlags.walletInvitation = true;
+        switchInvite({ invitation: true });
         const switchedOnWidget = await renderProvider(options);
-        await setLoggedIn(switchedOnWidget, false, options);
         expect(ctx.params).toEqual({ invite: 'Partner', wallet: 'Widget' });
+        await setLoggedIn(switchedOnWidget, false, options);
+        expect(ctx.params).toEqual({ wallet: 'Widget' });
         switchedOnWidget.unmount();
         localStorage.clear();
 
         mockSession = { ...mockSession, isLoggedIn: true };
-        FeatureFlags.walletInvitation = false;
+        switchInvite({ invitation: false });
         const switchedOffWidget = await renderProvider(options);
         await setLoggedIn(switchedOffWidget, false, options);
         expect(ctx.params).toEqual({ wallet: 'Widget' });
@@ -589,7 +647,7 @@ describe('AppHandlingContextProvider', () => {
 
       // SEC-076: the host page's storage may hold the invite of an earlier standalone visit or another widget
       it('gives a widget no invite of the host page storage after a logout', async () => {
-        FeatureFlags.walletInvitation = true;
+        switchInvite({ invitation: true });
         const options = { isWidget: true, params: { wallet: 'Widget' } };
         mockSession = { ...mockSession, isLoggedIn: true };
         const result = await renderProvider(options);
@@ -602,20 +660,11 @@ describe('AppHandlingContextProvider', () => {
       });
     });
 
-    // walletPendingInvite on (with walletInvitation): the DFX API keeps the invite, the device only its key
+    // pendingInvite on (with invitation): the DFX API keeps the invite, the device only its key
     describe('pending invitation on the DFX API', () => {
-      const switchedOn = FeatureFlags.walletInvitation;
-      const pendingInvite = FeatureFlags.walletPendingInvite;
-
       beforeEach(() => {
         mockCall.mockReset();
-        FeatureFlags.walletInvitation = true;
-        FeatureFlags.walletPendingInvite = true;
-      });
-
-      afterEach(() => {
-        FeatureFlags.walletInvitation = switchedOn;
-        FeatureFlags.walletPendingInvite = pendingInvite;
+        switchInvite({ invitation: true, pendingInvite: true });
       });
 
       async function settle() {
@@ -809,19 +858,23 @@ describe('AppHandlingContextProvider', () => {
         expect(ctx.params.invite).toBeUndefined();
       });
 
-      it('keeps the key through a logout and drops the invite of the visit', async () => {
+      // SEC-275: a logout ends the pending invitation; the next account that signs in on this device carries no key
+      it('deletes the key at a logout and drops the invite of the visit', async () => {
         answer();
         mockSession = { ...mockSession, isLoggedIn: true };
         window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link');
         const result = await renderProvider();
         await settle();
+        expect(ctx.inviteKey).toBe(KEY);
 
         await setLoggedIn(result, false);
 
         expect(ctx.params).toEqual({});
         expect(storedQueryParams()).toBeUndefined();
-        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
-        expect(ctx.inviteKey).toBe(KEY);
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+        expect(ctx.inviteKey).toBeUndefined();
+        expect(ctx.invitePending).toBe(false);
+        await expect(ctx.inviteKeyForSignIn()).resolves.toBeUndefined();
       });
 
       it('deletes the key once a sign-in carried it, and only that key', async () => {
@@ -935,8 +988,8 @@ describe('AppHandlingContextProvider', () => {
         expect(mockCall).toHaveBeenCalledTimes(1);
       });
 
-      it('is effective only together with walletInvitation', async () => {
-        FeatureFlags.walletInvitation = false;
+      it('is effective only together with invitation', async () => {
+        switchInvite({ invitation: false });
         localStorage.setItem(INVITE_KEY_KEY, KEY);
         localStorage.setItem(DELIVERED_INVITE_KEY, '["Partner"]');
         window.history.pushState({}, '', '/buy?invite=Partner');
@@ -949,6 +1002,573 @@ describe('AppHandlingContextProvider', () => {
         expect(ctx.invitePending).toBe(false);
         expect(ctx.params.invite).toBeUndefined();
         expect(localStorage.getItem(DELIVERED_INVITE_KEY)).toBe('["Partner"]');
+      });
+    });
+
+    // The switches come from the DFX API (GET auth/invite/config), once per page load; init waits for them on a start
+    // with an invitation (below, 'the wait for the switches'), and while
+    // they are unknown both count as off and nothing the device keeps of an invitation is deleted, until a change of the
+    // DFX session ends it (SEC-275).
+    describe('switches of the DFX API', () => {
+      const CONFIG = { url: 'auth/invite/config', method: 'GET', token: false };
+
+      beforeEach(() => {
+        mockCall.mockReset();
+        setInviteSwitches(undefined);
+      });
+
+      function answerConfig(config: () => Promise<unknown>) {
+        mockCall.mockImplementation(({ url }: { url: string }) =>
+          url === CONFIG.url ? config() : Promise.reject({ statusCode: 500 }),
+        );
+      }
+
+      it('asks the DFX API once and follows its answer', async () => {
+        answerConfig(() => Promise.resolve({ invitation: true, pendingInvite: false }));
+        window.history.pushState({}, '', '/buy?invite=Partner');
+
+        const result = await renderProvider();
+        result.unmount();
+        await renderProvider();
+
+        expect(mockCall).toHaveBeenCalledTimes(1);
+        expect(mockCall).toHaveBeenCalledWith(CONFIG);
+        expect(ctx.isInitialized).toBe(true);
+        expect(storedQueryParams()).toEqual({ invite: 'Partner' });
+      });
+
+      it('initialises only once the DFX API has answered', async () => {
+        let answer: (value: unknown) => void = () => undefined;
+        const pending = new Promise((resolve) => (answer = resolve));
+        answerConfig(() => pending);
+        window.history.pushState({}, '', '/buy?invite=Partner');
+
+        await renderProvider();
+        expect(ctx.isInitialized).toBe(false);
+        expect(window.location.search).toBe('?invite=Partner');
+
+        await act(async () => answer({ invitation: true, pendingInvite: false }));
+
+        expect(ctx.isInitialized).toBe(true);
+        expect(ctx.params.invite).toBe('Partner');
+        expect(window.location.search).toBe('');
+      });
+
+      it.each([
+        ['a failed request', () => Promise.reject({ statusCode: 404 })],
+        ['an answer without the switches', () => Promise.resolve({ invitation: 'yes' })],
+      ])('counts both as off and deletes nothing after %s', async (_, config) => {
+        answerConfig(config);
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner', wallet: 'Stored' }));
+        localStorage.setItem(INVITE_KEY_KEY, KEY);
+        localStorage.setItem(DELIVERED_INVITE_KEY, '["Partner"]');
+        mockSession = { ...mockSession, isLoggedIn: true };
+        window.history.pushState({}, '', '/buy?invite=Other&blockchain=ethereum');
+
+        const result = await renderProvider();
+
+        expect(ctx.isInitialized).toBe(true);
+        expect(mockCall).toHaveBeenCalledTimes(1);
+        expect(ctx.params.invite).toBeUndefined();
+        expect(ctx.inviteKey).toBeUndefined();
+        expect(ctx.invitePending).toBe(false);
+        expect(window.location.search).toBe('?invite=Other');
+        expect(storedQueryParams()).toEqual({ invite: 'Partner', blockchain: 'Ethereum' });
+
+        act(() => ctx.setParams({ assetIn: 'EUR' }));
+        expect(storedQueryParams()).toMatchObject({ invite: 'Partner', assetIn: 'EUR' });
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
+        expect(localStorage.getItem(DELIVERED_INVITE_KEY)).toBe('["Partner"]');
+
+        // SEC-275: a logout is no unknown answer; it ends the invitation and its key whatever the switches say
+        await setLoggedIn(result, false);
+        expect(ctx.params).toEqual({});
+        expect(storedQueryParams()).toBeUndefined();
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+        expect(localStorage.getItem(DELIVERED_INVITE_KEY)).toBe('["Partner"]');
+      });
+
+      it('initialises without the switches after the timeout and ignores a later answer', async () => {
+        jest.useFakeTimers();
+        try {
+          let answer: (value: unknown) => void = () => undefined;
+          const pending = new Promise((resolve) => (answer = resolve));
+          answerConfig(() => pending);
+          window.history.pushState({}, '', '/buy?invite=Partner');
+
+          await renderProvider();
+          expect(ctx.isInitialized).toBe(false);
+
+          await act(async () => {
+            jest.advanceTimersByTime(INVITE_SWITCHES_TIMEOUT_MS);
+          });
+          expect(ctx.isInitialized).toBe(true);
+          expect(ctx.params.invite).toBeUndefined();
+
+          await act(async () => answer({ invitation: true, pendingInvite: true }));
+          expect(inviteSwitchesKnown()).toBe(false);
+          expect(ctx.params.invite).toBeUndefined();
+          expect(mockCall).toHaveBeenCalledTimes(1);
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      // While init waits for the switches (a start with an invitation; here the key an earlier visit kept), a screen of
+      // the opened page may already clear parameters it has taken: the KYC screen its `address`, the support issue
+      // every parameter of its link. Init still reads them as this page load's own (the address as the page load opened
+      // it), and nothing a screen cleared comes back into the address bar. Before, a KYC link whose session belongs to
+      // another wallet lost its `address` and showed the KYC flow instead of the wallet mismatch.
+      describe('a screen that clears parameters before the switches settle', () => {
+        const TOKEN = 'header.payload.signature';
+        const ADDRESS = '0x2222222222222222222222222222222222222222';
+
+        // late answer, failed request and no answer at all (the timeout)
+        const settles: [string, (answer: (value: unknown) => void, fail: (reason: unknown) => void) => void][] = [
+          ['a late answer', (answer) => answer({ invitation: false, pendingInvite: false })],
+          ['a failed request', (_, fail) => fail({ statusCode: 503 })],
+          ['no answer', () => jest.advanceTimersByTime(INVITE_SWITCHES_TIMEOUT_MS)],
+        ];
+
+        beforeEach(() => jest.useFakeTimers());
+        afterEach(() => jest.useRealTimers());
+
+        async function renderWaiting(path: string) {
+          let answer: (value: unknown) => void = () => undefined;
+          let fail: (reason: unknown) => void = () => undefined;
+          const pending = new Promise((resolve, reject) => {
+            answer = resolve;
+            fail = reject;
+          });
+          answerConfig(() => pending);
+          localStorage.setItem(INVITE_KEY_KEY, KEY);
+          window.history.pushState({}, '', path);
+          const result = await renderProvider({ pathname: path.split('?')[0] });
+          expect(ctx.isInitialized).toBe(false);
+          return { result, answer, fail };
+        }
+
+        it.each(settles)('keeps the address the KYC screen cleared, after %s', async (_, settle) => {
+          const { answer, fail } = await renderWaiting(
+            `/kyc?session=${TOKEN}&address=${ADDRESS}&client=Aktionariat&wallet=RealUnit&code=handbook`,
+          );
+          // the KYC screen took the address and cleared it (kyc.screen.tsx)
+          window.history.replaceState({}, '', `/kyc?session=${TOKEN}&client=Aktionariat&wallet=RealUnit&code=handbook`);
+
+          await act(async () => settle(answer, fail));
+
+          expect(ctx.isInitialized).toBe(true);
+          expect(ctx.params.address).toBe(ADDRESS);
+          expect(ctx.params.session).toBe(TOKEN);
+          expect(ctx.params.wallet).toBe('RealUnit');
+          expect(ctx.hasSession).toBe(true);
+          // the address stays cleared, and init still takes the session and the wallet out of the address bar
+          expect(window.location.search).toBe('?client=Aktionariat&code=handbook');
+          // a launch credential is never stored (SEC-084)
+          expect(storedQueryParams()).toEqual({ wallet: 'RealUnit' });
+        });
+
+        it.each(settles)(
+          'reads the link of a support issue that cleared every parameter, after %s',
+          async (_, settle) => {
+            const { answer, fail } = await renderWaiting(
+              `/support/issue?session=${TOKEN}&tx=42&wallet=Partner&lang=de`,
+            );
+            // the support issue screen latched its parameters and cleared all of them (support-issue.screen.tsx)
+            window.history.replaceState({}, '', '/support/issue');
+
+            await act(async () => settle(answer, fail));
+
+            expect(ctx.isInitialized).toBe(true);
+            expect(ctx.params.session).toBe(TOKEN);
+            expect(ctx.params.wallet).toBe('Partner');
+            expect(ctx.params.lang).toBe('de');
+            expect(ctx.hasSession).toBe(true);
+            // nothing the screen cleared comes back into the address bar
+            expect(window.location.search).toBe('');
+            expect(mockRouterNavigate).not.toHaveBeenCalled();
+          },
+        );
+
+        // SEC-075/084: the address of the opened page is read once; a later init (here after a logout and a new
+        // start of the session) reads the address bar as it is then and brings back no session or credential
+        it('reads the opened address only for the first init', async () => {
+          const { result, answer } = await renderWaiting(`/kyc?session=${TOKEN}&address=${ADDRESS}`);
+          await act(async () => answer({ invitation: false, pendingInvite: false }));
+          expect(ctx.params.session).toBe(TOKEN);
+          expect(window.location.search).toBe('');
+
+          mockSession = { ...mockSession, isLoggedIn: true };
+          await act(async () => {
+            result.rerender(provider({ pathname: '/kyc' }));
+          });
+          await setLoggedIn(result, false, { pathname: '/kyc' });
+          expect(ctx.params).toEqual({});
+
+          mockSession = { ...mockSession, isInitialized: false };
+          await act(async () => {
+            result.rerender(provider({ pathname: '/kyc' }));
+          });
+          mockSession = { ...mockSession, isInitialized: true };
+          await act(async () => {
+            result.rerender(provider({ pathname: '/kyc' }));
+          });
+
+          expect(ctx.params.session).toBeUndefined();
+          expect(ctx.params.address).toBeUndefined();
+          expect(ctx.hasSession).toBe(false);
+        });
+      });
+
+      // Init waits for the switches only on a start with an invitation: an `invite` in the opened address or the widget's
+      // attributes, the key of a pending invite or an `invite` an earlier visit kept on the device. Every other start
+      // initialises at once, as before the app followed the switches, and takes them when they arrive.
+      describe('the wait for the switches', () => {
+        const TOKEN = 'header.payload.signature';
+        const ADDRESS = '0x2222222222222222222222222222222222222222';
+        let answer: (value: unknown) => void = () => undefined;
+
+        beforeEach(() => {
+          jest.useFakeTimers();
+          answerConfig(() => new Promise((resolve) => (answer = resolve)));
+        });
+        afterEach(() => jest.useRealTimers());
+
+        async function advanceToTimeout() {
+          await act(async () => {
+            jest.advanceTimersByTime(INVITE_SWITCHES_TIMEOUT_MS - 1);
+          });
+          expect(ctx.isInitialized).toBe(false);
+          await act(async () => {
+            jest.advanceTimersByTime(1);
+          });
+        }
+
+        // a KYC link whose session belongs to another wallet: the KYC screen shows the mismatch with the `address`
+        it('initialises a KYC link without an invitation at once, also when the DFX API never answers', async () => {
+          window.history.pushState(
+            {},
+            '',
+            `/kyc?session=${TOKEN}&address=${ADDRESS}&client=Aktionariat&wallet=RealUnit&code=handbook`,
+          );
+
+          await renderProvider({ pathname: '/kyc' });
+
+          expect(mockCall).toHaveBeenCalledWith(CONFIG);
+          expect(inviteSwitchesKnown()).toBe(false);
+          expect(ctx.isInitialized).toBe(true);
+          expect(ctx.params.address).toBe(ADDRESS);
+          expect(ctx.params.session).toBe(TOKEN);
+          expect(ctx.params.wallet).toBe('RealUnit');
+          expect(ctx.hasSession).toBe(true);
+          expect(window.location.search).toBe('?client=Aktionariat&code=handbook');
+          // a launch credential is never stored (SEC-084)
+          expect(storedQueryParams()).toEqual({ wallet: 'RealUnit' });
+        });
+
+        it('initialises a support link without an invitation at once', async () => {
+          window.history.pushState({}, '', `/support/issue?session=${TOKEN}&tx=42&wallet=Partner&lang=de`);
+
+          await renderProvider({ pathname: '/support/issue' });
+
+          expect(ctx.isInitialized).toBe(true);
+          expect(ctx.params.session).toBe(TOKEN);
+          expect(ctx.params.wallet).toBe('Partner');
+          expect(ctx.params.lang).toBe('de');
+          expect(ctx.hasSession).toBe(true);
+        });
+
+        it('initialises a widget without an invitation at once', async () => {
+          await renderProvider({ isWidget: true, params: { wallet: 'Widget' } });
+
+          expect(ctx.isInitialized).toBe(true);
+          expect(ctx.params).toEqual({ wallet: 'Widget' });
+        });
+
+        it.each([
+          ['an invite in the opened address', () => window.history.pushState({}, '', '/buy?invite=Partner')],
+          ['an empty invite in the opened address', () => window.history.pushState({}, '', '/buy?invite=')],
+          ['the key of a pending invite an earlier visit kept', () => localStorage.setItem(INVITE_KEY_KEY, KEY)],
+          [
+            'an invite an earlier visit stored',
+            () => localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' })),
+          ],
+        ])('waits with %s until the switches arrive', async (_, start) => {
+          start();
+          await renderProvider();
+          expect(ctx.isInitialized).toBe(false);
+
+          await act(async () => answer({ invitation: true, pendingInvite: false }));
+
+          expect(ctx.isInitialized).toBe(true);
+        });
+
+        it.each([
+          ['an invite in the opened address', () => window.history.pushState({}, '', '/buy?invite=Partner')],
+          ['the key of a pending invite an earlier visit kept', () => localStorage.setItem(INVITE_KEY_KEY, KEY)],
+          [
+            'an invite an earlier visit stored',
+            () => localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' })),
+          ],
+        ])('waits with %s at most until the timeout', async (_, start) => {
+          start();
+          await renderProvider();
+
+          await advanceToTimeout();
+
+          expect(ctx.isInitialized).toBe(true);
+          expect(ctx.params.invite).toBeUndefined();
+        });
+
+        it('waits for a widget with an invitation', async () => {
+          await renderProvider({ isWidget: true, params: { invite: 'Partner', wallet: 'Widget' } });
+          expect(ctx.isInitialized).toBe(false);
+
+          await advanceToTimeout();
+
+          expect(ctx.isInitialized).toBe(true);
+          expect(ctx.params).toEqual({ wallet: 'Widget' });
+        });
+
+        // the switches that arrive after init are taken: what the device kept of an invitation is cleaned with them, as
+        // on a start that waited, and nothing init loaded changes, since the address brought nothing they decide on
+        it.each([
+          [{ invitation: true, pendingInvite: true }, null],
+          [{ invitation: true, pendingInvite: false }, '["Partner"]'],
+          [{ invitation: false, pendingInvite: false }, '["Partner"]'],
+        ])('takes the switches %j that arrive after init', async (switches, delivered) => {
+          localStorage.setItem(DELIVERED_INVITE_KEY, '["Partner"]');
+          window.history.pushState({}, '', '/buy?wallet=Link&asset-out=ETH');
+          await renderProvider();
+          expect(ctx.isInitialized).toBe(true);
+          const initialised = { ...ctx.params };
+
+          await act(async () => answer(switches));
+
+          expect(inviteSwitchesKnown()).toBe(true);
+          expect(ctx.params).toEqual(initialised);
+          expect(storedQueryParams()).toEqual({ wallet: 'Link', assetOut: 'ETH' });
+          expect(localStorage.getItem(DELIVERED_INVITE_KEY)).toBe(delivered);
+          expect(ctx.inviteKey).toBeUndefined();
+          expect(ctx.signInParams(true).invite).toBeUndefined();
+        });
+
+        // The stored parameters were cleaned and taken for a restore on mount, before init: switches that arrive later
+        // do not take them again, so a change of the account drops only what an earlier visit stored (SEC-075), never
+        // what this visit set meanwhile.
+        it('restores only what an earlier visit stored when the switches arrive after init', async () => {
+          localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Stored' }));
+          const result = await renderProvider();
+          expect(ctx.params.wallet).toBe('Stored');
+
+          act(() => ctx.setParams({ assetIn: 'EUR' }));
+          await act(async () => answer({ invitation: true, pendingInvite: true }));
+
+          mockAuth = { isInitialized: true, isLoggedIn: true, session: { account: 1 } };
+          await act(async () => {
+            result.rerender(provider());
+          });
+          expect(ctx.params.wallet).toBeUndefined();
+          expect(ctx.params.assetIn).toBe('EUR');
+        });
+
+        // A start that does not wait reads the address bar as init finds it, as before the app followed the switches;
+        // only the first init of a start that waits reads the address as the page load opened it.
+        it('reads the address bar as init finds it when the start does not wait', async () => {
+          mockSession = { ...mockSession, isInitialized: false };
+          window.history.pushState({}, '', `/kyc?address=${ADDRESS}&wallet=RealUnit`);
+          const result = await renderProvider({ pathname: '/kyc' });
+          window.history.replaceState({}, '', '/kyc?wallet=RealUnit');
+
+          mockSession = { ...mockSession, isInitialized: true };
+          await act(async () => {
+            result.rerender(provider({ pathname: '/kyc' }));
+          });
+
+          expect(ctx.isInitialized).toBe(true);
+          expect(ctx.params.wallet).toBe('RealUnit');
+          expect(ctx.params.address).toBeUndefined();
+        });
+
+        // A key another tab stores after this start counts as on a start that waited: once the switches say the DFX
+        // API keeps the invite and the API reports it as pending; with pending invites off it is removed.
+        it.each([
+          [{ invitation: true, pendingInvite: true }, KEY, true],
+          [{ invitation: true, pendingInvite: false }, undefined, false],
+        ])('checks a key stored after the start with the switches %j', async (switches, inviteKey, pending) => {
+          await renderProvider();
+          expect(ctx.isInitialized).toBe(true);
+          localStorage.setItem(INVITE_KEY_KEY, KEY);
+          mockCall.mockImplementation(({ url }: { url: string }) =>
+            url === CONFIG.url ? new Promise((resolve) => (answer = resolve)) : Promise.resolve({ status: 'Pending' }),
+          );
+
+          await act(async () => answer(switches));
+
+          expect(ctx.inviteKey).toBe(inviteKey);
+          expect(ctx.invitePending).toBe(pending);
+          expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(inviteKey ?? null);
+        });
+
+        // An invitation that reaches the page after the start without a reload (an in-app navigation to a link with an
+        // invite) is not read: init ran once, as it did before the app followed the switches.
+        it('reads no invite of an address the app navigates to after init', async () => {
+          await renderProvider();
+          expect(ctx.isInitialized).toBe(true);
+
+          window.history.pushState({}, '', '/buy?invite=Partner');
+          await act(async () => answer({ invitation: true, pendingInvite: false }));
+
+          expect(ctx.params.invite).toBeUndefined();
+          expect(ctx.signInParams(true).invite).toBeUndefined();
+          expect(ctx.signInParams(false).invite).toBeUndefined();
+          expect(storedQueryParams()).toBeUndefined();
+        });
+      });
+
+      // SEC-275: a change to another identity before the switches settle ended this page load's own invitation; the
+      // settled switches do not bring it back: not into the parameters, the store or any sign-in
+      it('keeps an invitation ended before the switches settle ended', async () => {
+        let answer: (value: unknown) => void = () => undefined;
+        answerConfig(() => new Promise((resolve) => (answer = resolve)));
+        window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link');
+        mockAuth = { isInitialized: true, isLoggedIn: true, session: { account: 1 } };
+        const result = await renderProvider();
+
+        mockAuth = { isInitialized: true, isLoggedIn: true, session: { account: 2 } };
+        await act(async () => {
+          result.rerender(provider());
+        });
+        await act(async () => answer({ invitation: true, pendingInvite: false }));
+
+        expect(ctx.isInitialized).toBe(true);
+        expect(ctx.params.invite).toBeUndefined();
+        expect(storedQueryParams()?.invite).toBeUndefined();
+        expect(ctx.signInParams(false).invite).toBeUndefined();
+        expect(ctx.signInParams(true).invite).toBeUndefined();
+        // the rest of the link still applies
+        expect(ctx.params.wallet).toBe('Link');
+      });
+
+      // SEC-275: a logout while init waits for the switches ends the link's invitation for what init loads, as if init
+      // had run first and the logout had cleared it; only a sign-in that replaces the session still sends it
+      it('loads no invitation of the link after a logout during the wait', async () => {
+        let answer: (value: unknown) => void = () => undefined;
+        mockCall.mockImplementation(({ url }: { url: string }) =>
+          url === CONFIG.url ? new Promise((resolve) => (answer = resolve)) : Promise.resolve({ key: NEW_KEY }),
+        );
+        window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link');
+        mockSession = { ...mockSession, isLoggedIn: true };
+        const result = await renderProvider();
+        expect(ctx.isInitialized).toBe(false);
+
+        await setLoggedIn(result, false);
+        await act(async () => answer({ invitation: true, pendingInvite: true }));
+
+        expect(ctx.isInitialized).toBe(true);
+        expect(ctx.params.invite).toBeUndefined();
+        expect(ctx.params.wallet).toBe('Link');
+        expect(storedQueryParams()?.invite).toBeUndefined();
+        expect(ctx.signInParams(false).invite).toBeUndefined();
+        expect(mockCall).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'auth/invite' }));
+        expect(ctx.signInParams(true).invite).toBe('Partner');
+        expect(window.location.search).toBe('');
+      });
+
+      // SEC-275: a change of the identity after init ends a widget's invitation for good: a later init (a new start of
+      // the session) does not load it from the widget's attributes again
+      it('loads no ended widget invitation in a later init', async () => {
+        answerConfig(() => Promise.resolve({ invitation: true, pendingInvite: false }));
+        const options = { isWidget: true, params: { invite: 'Partner', wallet: 'Widget' } };
+        mockAuth = { isInitialized: true, isLoggedIn: true, session: { account: 1 } };
+        const result = await renderProvider(options);
+        expect(ctx.params.invite).toBe('Partner');
+
+        mockAuth = { isInitialized: true, isLoggedIn: true, session: { account: 2 } };
+        await act(async () => {
+          result.rerender(provider(options));
+        });
+        mockSession = { ...mockSession, isInitialized: false };
+        await act(async () => {
+          result.rerender(provider(options));
+        });
+        mockSession = { ...mockSession, isInitialized: true };
+        await act(async () => {
+          result.rerender(provider(options));
+        });
+
+        expect(ctx.params.invite).toBeUndefined();
+        expect(ctx.params.wallet).toBe('Widget');
+      });
+
+      // A key an earlier visit kept is checked once the switches settle; when this visit's own invitation has a new key
+      // by the time the DFX API answers for the old one, that answer changes nothing of the new key.
+      it.each(['Pending', 'Redeemed'])(
+        'keeps the new key of this visit when the old key turns out %s later',
+        async (answered) => {
+          let status: (value: unknown) => void = () => undefined;
+          mockCall.mockImplementation(({ url }: { url: string }) => {
+            if (url === CONFIG.url) return Promise.resolve({ invitation: true, pendingInvite: true });
+            if (url === 'auth/invite') return Promise.resolve({ key: NEW_KEY });
+            return new Promise((resolve) => (status = resolve));
+          });
+          localStorage.setItem(INVITE_KEY_KEY, KEY);
+          window.history.pushState({}, '', '/buy?invite=Partner');
+
+          await renderProvider();
+          expect(ctx.inviteKey).toBe(NEW_KEY);
+
+          await act(async () => status({ status: answered }));
+
+          expect(ctx.inviteKey).toBe(NEW_KEY);
+          expect(ctx.invitePending).toBe(true);
+          expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(NEW_KEY);
+          await expect(ctx.inviteKeyForSignIn()).resolves.toBe(NEW_KEY);
+        },
+      );
+
+      // SEC-275: a change of the account is no unknown answer; the invitation ends with it whatever the switches say
+      it('ends a stored invite at a change of the account also while the switches are unknown', async () => {
+        answerConfig(() => Promise.reject({ statusCode: 503 }));
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner', wallet: 'Stored' }));
+        localStorage.setItem(INVITE_KEY_KEY, KEY);
+        mockAuth = { isInitialized: true, isLoggedIn: true, session: { account: 1 } };
+        const result = await renderProvider();
+        expect(storedQueryParams()).toEqual({ invite: 'Partner', wallet: 'Stored' });
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
+
+        mockAuth = { isInitialized: true, isLoggedIn: true, session: { account: 2 } };
+        await act(async () => {
+          result.rerender(provider());
+        });
+
+        expect(storedQueryParams()).toBeUndefined();
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+        expect(ctx.params.invite).toBeUndefined();
+        expect(ctx.params.wallet).toBeUndefined();
+      });
+
+      it('keeps a stored invite for a trade reset while the switches are unknown', async () => {
+        answerConfig(() => Promise.reject({ statusCode: 503 }));
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
+        window.history.pushState({}, '', `/sell?${TRADE_RESET.queryParam}=${TRADE_RESET.queryValue}`);
+
+        await renderProvider({ pathname: '/sell' });
+
+        expect(ctx.params.invite).toBeUndefined();
+        expect(storedQueryParams()).toMatchObject({ invite: 'Partner' });
+      });
+
+      it('gives a widget nothing of the host page storage while the switches are unknown', async () => {
+        answerConfig(() => Promise.reject({ statusCode: 503 }));
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'HostPage' }));
+        const options = { isWidget: true, params: { invite: 'Partner', wallet: 'Widget' } };
+        mockSession = { ...mockSession, isLoggedIn: true };
+        const result = await renderProvider(options);
+
+        await setLoggedIn(result, false, options);
+
+        expect(ctx.params).toEqual({ wallet: 'Widget' });
       });
     });
 

@@ -4,6 +4,7 @@ import PasskeyWalletHistory, {
   PasskeyHistory,
   PasskeyTx,
 } from '../components/home/wallet/passkey-wallet-history';
+import { FeatureFlags } from '../config/feature-flags';
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_: string, text: string) => text }),
@@ -22,7 +23,7 @@ describe('Passkey wallet history', () => {
   it.each([
     ['buy', 'in', '-1 BTC', 'text-dfxGreen-300', 'M12 5v14M5 12h14'],
     ['buy', 'out', '+1 BTC', '', 'M12 5v14M5 12h14'],
-    ['receive', 'in', '1 BTC', 'text-dfxGreen-300', 'M17 7L7 17M15 17H7V9'],
+    ['receive', 'in', '1 BTC', 'text-dfxGreen-300', 'M7 7L17 17M17 9V17H9'],
     [
       'sell',
       'out',
@@ -276,6 +277,38 @@ describe('Passkey wallet history', () => {
   it('keeps an entry with a txid static when nobody opens it', () => {
     render(<PasskeyWalletHistory history={{ items: [{ ...items[0], txid: 'abc' }], hasMore: false }} />);
     expect(screen.queryByRole('button', { name: /Transaction 0/ })).not.toBeInTheDocument();
+  });
+
+  describe('chain icon of an on-chain row', () => {
+    const original = FeatureFlags.walletOnchainIcon;
+    afterEach(() => {
+      FeatureFlags.walletOnchainIcon = original;
+    });
+    const onchainItems: PasskeyTx[] = [
+      { ...items[0], txid: 'abc', onchain: true },
+      { ...items[1], title: 'Bought', type: 'buy' },
+    ];
+
+    it('marks only the on-chain row beside its title while walletOnchainIcon is on', () => {
+      FeatureFlags.walletOnchainIcon = true;
+      render(<PasskeyWalletHistory history={{ items: onchainItems, hasMore: false }} onOpen={jest.fn()} />);
+      const icons = screen.getAllByRole('img', { name: 'On-chain' });
+      expect(icons).toHaveLength(1);
+      expect(icons[0]).toHaveAttribute('title', 'On-chain');
+      expect(icons[0].parentElement).toHaveTextContent('Transaction 0');
+      expect(icons[0]).toHaveClass('ml-1');
+      // The type icon stays the first picture of the row.
+      const row = screen.getByRole('button', { name: /Transaction 0/ });
+      expect(row.querySelector('svg path')).toHaveAttribute('d', 'M7 7L17 17M17 9V17H9');
+      expect(screen.getByText('Bought').querySelector('[data-testid="passkey-onchain-icon"]')).toBeNull();
+    });
+
+    it('marks no row while walletOnchainIcon is off', () => {
+      FeatureFlags.walletOnchainIcon = false;
+      render(<PasskeyWalletHistory history={{ items: onchainItems, hasMore: false }} />);
+      expect(screen.getByText('Transaction 0')).toBeInTheDocument();
+      expect(screen.queryByRole('img', { name: 'On-chain' })).toBeNull();
+    });
   });
 
   it('says the list is cut instead of complete when the source truncated it', () => {

@@ -10,24 +10,38 @@ import {
   StyledButtonWidth,
   StyledLink,
 } from '@dfx.swiss/react-components';
-import { forwardRef, MouseEventHandler, PropsWithChildren, SetStateAction, useLayoutEffect, useRef } from 'react';
+import {
+  forwardRef,
+  MouseEventHandler,
+  PropsWithChildren,
+  SetStateAction,
+  useLayoutEffect,
+  useRef,
+  type JSX,
+} from 'react';
 import { useLocation } from 'react-router-dom';
 import { REACT_APP_BUILD_ID } from 'src/version';
-import { FeatureFlags } from '../config/feature-flags';
-import { REALUNIT_DASHBOARD_ROLES } from '../config/realunit-dashboard-roles';
 import { Urls } from '../config/urls';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { useLayoutContext } from '../contexts/layout.context';
 import { useSessionUser } from '../contexts/session-user.context';
 import { useSettingsContext } from '../contexts/settings.context';
+import { useBackNavigation } from '../hooks/back-navigation.hook';
 import { PASSKEY_FLAG, useFeatureFlags } from '../hooks/feature-flag.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTradeNavigation } from '../hooks/trade-navigation.hook';
 import { readHardwareKeySession } from '../util/hardware-key-session';
 import { onboardingFeeCapabilities } from '../util/onboarding-fee-capability.util';
+import { isRealunitAreaVisible, realunitCapabilities } from '../util/realunit-capability.util';
 import dfxLogo from '../static/assets/logo-dark.svg';
 import { isWebComponent } from '../util/web-component-mode';
 import { NavigationLink } from './navigation-link';
+
+// a staff session: the first factor of a staff account (pending token) or a token of a staff role
+function isStaffSession(token?: string): boolean {
+  const session = readHardwareKeySession(token);
+  return session != null && (session.pending || session.coveredRole);
+}
 
 interface BackButtonProps extends PropsWithChildren {
   onBack?: () => void;
@@ -68,18 +82,21 @@ export const Navigation = forwardRef<HTMLDivElement, NavigationIframeProps>(
     { title, backButton = true, onBack, isOpen, setIsOpen, small = false, walletDesign = false }: NavigationIframeProps,
     ref,
   ): JSX.Element => {
-    const { params, isEmbedded } = useAppHandlingContext();
+    const { params, isEmbedded, canClose } = useAppHandlingContext();
     const { translate } = useSettingsContext();
     const webComponent = isWebComponent();
+    // headless leaves the navigation to the partner that frames or opens the app; in a tab of its own, with no partner
+    // to return to, the page keeps its way back (CONTRIBUTING.md, "Navigation: the way back")
+    const headless = params.headless === 'true' && (isEmbedded || canClose === true);
 
     return title || !isEmbedded ? (
       <div
         className={`dfx-wallet-navigation flex w-full h-14 shrink-0 px-4 items-center justify-center ${
-          params.headless !== 'true' ? 'relative bg-dfxGray-300' : webComponent ? 'relative' : ''
+          !headless ? 'relative bg-dfxGray-300' : webComponent ? 'relative' : ''
         }`}
         ref={ref}
       >
-        {params.headless !== 'true' && (
+        {!headless && (
           <>
             {backButton && <BackButton onBack={onBack} />}
             {title && !walletDesign ? (
@@ -114,17 +131,19 @@ export const Navigation = forwardRef<HTMLDivElement, NavigationIframeProps>(
   },
 );
 
+// The way back of every page of the app (CONTRIBUTING.md, "Navigation: the way back"): a screen's own onBack, else the
+// page before, else, opened directly or reloaded, the parent page (useBackNavigation).
 function BackButton({ onBack }: BackButtonProps): JSX.Element {
   const { closeServices } = useAppHandlingContext();
   const { translate } = useSettingsContext();
   const { pathname } = useLocation();
-  const { navigate } = useNavigation();
+  const back = useBackNavigation();
 
   function onClick() {
     if (pathname === '/') {
       closeServices({ type: CloseType.CANCEL }, false);
     } else {
-      navigate(-1);
+      back();
     }
   }
 
@@ -192,7 +211,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
   const { session, getAuthToken } = useAuthContext();
   const { rootRef } = useLayoutContext();
   const { isEnabled } = useFeatureFlags();
-  const { isEmbedded } = useAppHandlingContext();
+  const { isEmbedded, canClose } = useAppHandlingContext();
   const menuRef = useRef<HTMLDivElement>(null);
   const webComponent = isWebComponent();
 
@@ -245,8 +264,10 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                 path="/swap"
                 onClose={() => setIsNavigationOpen(false)}
               />
-              {/* Same gate as the home Wallet tile (feature-tree.ts): only with ?feature=Passkey, never embedded */}
-              {isEnabled(PASSKEY_FLAG) && !isEmbedded && (
+              {/* Same gate as the home Wallet tile (feature-tree.ts): with the switch walletEntryPoints, otherwise
+                  with ?feature=Passkey, never embedded and never with an integrator's return (redirect-uri), since the
+                  wallet never returns there */}
+              {isEnabled(PASSKEY_FLAG) && !isEmbedded && !canClose && (
                 <NavigationLink
                   icon={IconVariant.WALLET}
                   label={translate('screens/home', 'Wallet')}
@@ -312,7 +333,8 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {session?.role && REALUNIT_DASHBOARD_ROLES.includes(session.role) && (
+              {/* the API's capability: also shown while only the staff KYC clearance is missing, the page leads there */}
+              {isRealunitAreaVisible(realunitCapabilities(user).dashboard) && (
                 <NavigationLink
                   icon={IconVariant.WALLET}
                   label={translate('screens/realunit', 'RealUnit')}
@@ -339,8 +361,9 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {/* Switch staffHardwareKey: without it there are no entries, as there are no routes. */}
-              {FeatureFlags.staffHardwareKey && session?.role === UserRole.ADMIN && (
+              {/* The hardware-key routes of the API work whatever its switch hardwareKeyLogin says; it only decides
+                  whether the proof is required, and only then does the API mint a pending session. */}
+              {session?.role === UserRole.ADMIN && (
                 <NavigationLink
                   icon={IconVariant.SETTINGS}
                   label={translate('screens/hardware-key', 'Hardware keys')}
@@ -349,11 +372,21 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {FeatureFlags.staffHardwareKey && readHardwareKeySession(session && getAuthToken())?.pending && (
+              {readHardwareKeySession(session && getAuthToken())?.pending && (
                 <NavigationLink
                   icon={IconVariant.ACCOUNT}
                   label={translate('screens/hardware-key', 'Staff sign-in')}
                   url="/hardware-key"
+                  target="_self"
+                  onClose={() => setIsNavigationOpen(false)}
+                />
+              )}
+              {/* a further YubiKey, also for a staff session that lost its key and still waits for the proof */}
+              {isStaffSession(session && getAuthToken()) && (
+                <NavigationLink
+                  icon={IconVariant.SETTINGS}
+                  label={translate('screens/hardware-key', 'Add a further YubiKey')}
+                  url="/hardware-key/add"
                   target="_self"
                   onClose={() => setIsNavigationOpen(false)}
                 />
