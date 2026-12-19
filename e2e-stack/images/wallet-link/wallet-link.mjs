@@ -106,10 +106,11 @@ http
       if (reachable !== undefined && typeof reachable !== 'boolean') {
         return json(res, 400, { error: 'reachable must be true or false' });
       }
-      if (upstream !== undefined && upstream !== 'primary' && !Object.hasOwn(UPSTREAMS, upstream)) {
+      // Only these exact strings: no other value (an array, a number, null) is turned into a name.
+      if (upstream !== undefined && upstream !== 'primary' && upstream !== 'alternate' && upstream !== 'waystone') {
         return json(res, 400, { error: 'upstream must be primary, alternate or waystone' });
       }
-      if (upstream !== undefined && upstream !== 'primary' && !UPSTREAMS[upstream][0]) {
+      if ((upstream === 'alternate' || upstream === 'waystone') && !UPSTREAMS[upstream][0]) {
         return json(res, 409, { error: `this link has no ${upstream} upstream (${UPSTREAMS[upstream][1]})` });
       }
       if (reachable !== undefined) walletApiReachable = reachable;
