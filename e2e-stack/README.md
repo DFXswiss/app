@@ -226,8 +226,8 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`,
 `specs/passkey-offline-kept.spec.ts`, `specs/passkey-offline-password.spec.ts`, the link case of
 `specs/passkey-fiat-balances.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`,
-`specs/passkey-transaction-confirmation.spec.ts`, which also runs the STG build and reads its wallet-api through
-`E2E_WALLET_API_STG_URL`, the password wallet cases of `specs/passkey-last-passkey.spec.ts` and
+`specs/passkey-spark-identity-proof.spec.ts`, `specs/passkey-transaction-confirmation.spec.ts`, which both also run
+the STG build and read its wallet-api through `E2E_WALLET_API_STG_URL`, the password wallet cases of `specs/passkey-last-passkey.spec.ts` and
 `specs/passkey-exit.spec.ts`, `specs/passkey-unconfirmed-forward.spec.ts` and the speed-up specs
 `specs/passkey-speed-up.spec.ts`, `-races`, `-incoming`, `-history` and `-switch`, which also runs the STG build
 against its wallet-api for the switch's off position; the password wallet's helpers are in
@@ -250,6 +250,20 @@ gives `wallet-api-dev` and `wallet-api-dev-unlinked`, which share its database, 
 (`WALLET_EMAIL_LOOKUP_SECRET`, `WALLET_EMAIL_VERIFIER_SECRET`, at least 32 characters each and different from each
 other and from `WALLET_SESSION_SECRET`, as wallet-api requires). The e-mail login needs nothing else: no mail is sent
 and no code is confirmed.
+
+**Spark in DEV.** wallet-api switches Spark and the Lightning address on in DEV (DFXswiss/wallet-api
+`src/config/environments/dev.ts`), so `wallet-sync-dev` starts the Spark part of its sync service. Every deployed DFX
+server, DEV and STG as well as PRD, runs Spark on mainnet with the Breez SDK; the simulator is not a backend of any
+deployed environment. Only this isolated harness, which has no route out and no key, runs wallet-api's in-process
+Spark simulator, which exists for isolated automated tests only: `scripts/up.sh` and the CI build
+(`.github/workflows/full-stack-e2e.yml`) build the wallet-api image with `--target e2e`, and `wallet-sync-dev` starts
+it with the test-only command `sync-hermetic` instead of the deployed `sync`. `compose.yml` gives it a ledger directory
+below the container's `/tmp` (`SPARK_STORAGE`) and no Breez key; no service of the harness sets `SPARK_BACKEND` or
+`SPARK_BREEZ_API_KEY`. The Lightning address domain `ln.dev-app.e2e.invalid` resolves only in that container, through
+its host entry, to the private address in `SPARK_LNURL_SERVER_ADDRESS`; the simulator keeps the addresses in its
+ledger and asks no LNURL server, so nothing of Spark leaves the container. A wallet-api without the `e2e` target and
+`sync-hermetic` (DFXswiss/wallet-api#227) does not build or start in this harness.
+`scripts/checks/e2e-stack-front-api-feature-env.test.mjs` checks this configuration.
 
 **The merged business history and the DFX link** (`specs/passkey-business-history.spec.ts`,
 `specs/passkey-business-history-cases.spec.ts`, helpers in `specs/fixtures/business-history.ts`) run on the DEV pair.
@@ -280,7 +294,20 @@ service belongs to it:
 
 `wallet-link` and `wallet-link-dev` take, besides the outage switch, `PUT /wallet-api {"upstream": "alternate"}` on their
 control port, which passes the requests to `WALLET_LINK_ALTERNATE` until `{"upstream": "primary"}`
-(`whileWalletApiDevUnlinked` of `specs/fixtures/wallet-api.ts`).
+(`whileWalletApiDevUnlinked` of `specs/fixtures/wallet-api.ts`). `wallet-link-dev` also takes `{"upstream": "waystone"}`,
+which passes them to `WALLET_LINK_WAYSTONE` (`whileWalletApiDevWaystone`):
+
+| Service                   | What it is                                                                                                                                                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wallet-api-dev-waystone` | a third wallet-api process in DEV on `wallet-db-dev`, with `WAYSTONE_REGTEST_MODE=shared`: the live Waystone routes answer in the shared mode, so a wallet registers its stable Waystone address and gets its welcome grant row; no node, queue or reserve key |
+
+`specs/passkey-waystone-registration.spec.ts` runs on it. The harness has no Waystone node and no sync service in the shared
+mode: nothing is mined, submitted or paid, and the grant stays `pending`. Before the visitor acts, the case writes the
+starting condition of a network that is up, the one row of `waystone_node_state` (`withWaystoneNetworkUp`), and puts the
+earlier row back afterwards; wallet-api admits a registration only while that row is younger than 60 s, so the fixture
+writes it again every 15 s while the case runs, as the sync service does in production. It makes wallet-api's database refuse the registration for a
+while with a constraint (`whileWaystoneAddressRefused`), as the diagnostic case does. Everything else, the stable address
+and the grant row included, is written by wallet-api.
 
 The tests container trusts that authority (`images/playwright/entrypoint.sh`), and the hosted spec maps only
 the four names onto `tls-edge` (`--host-resolver-rules`, `specs/fixtures/hosted-wallet.ts`): WebAuthn runs
@@ -328,11 +355,83 @@ refuses it with 409 `AccountSyncPending`; a test that is not about that state wa
 `waitForAccountSynced` before it sends.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
-starting state; it does not write wallet-api's tables. Two exceptions: the case with a failing price source deletes
+starting state; it does not write wallet-api's tables. Three exceptions: the case with a failing price source deletes
 points of the EUR price series so that the sync service asks for the series again, and then puts them back; the
 case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds a constraint to `passkey_diagnostic`
 for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
-the harness" in `docs/test-architecture.md`).
+the harness" in `docs/test-architecture.md`); and the Waystone registration case
+(`passkey-waystone-registration.spec.ts`) writes the row of a Waystone network that is up as its starting condition,
+puts the earlier row back, and adds a constraint to `waystone_live_address` for a while (see "Waystone registration in
+the harness" there).
+
+### The Waystone acceptance on DEV (opt-in only)
+
+`specs/waystone-dev.acceptance.ts` accepts the Waystone network of the passkey wallet with two real wallets on the
+official public test network of waystone.info.
+
+It runs against the deployed app on `https://dev-app.dfx.swiss`, with wallet-api of DEV in the shared mode
+(DFXswiss/wallet-api#224) and the stable Waystone wallet of `@dfx.swiss/wallet` (DFXswiss/packages#387). The harness
+cannot run it: its DEV relying party talks to the harness's own regtest chain, which is no Waystone node and has no
+operator reserve for the welcome grant.
+
+Because it reaches a public service, it belongs to no default run and to no CI job:
+
+- It is no spec of the harness: its name ends in `.acceptance.ts`, not `.spec.ts`, so neither the `chromium` project
+  nor the route-coverage listing of every harness spec takes it. `playwright.config.ts` adds the one project that
+  matches it, `waystone-dev`, only for a run of `scripts/waystone-dev-acceptance.mjs`.
+- Start it by hand, from a machine with internet access and the stack's dependencies installed (`npm ci` in
+  `e2e-stack`), once the app with the change is deployed to DEV, from the repository root:
+
+  ```
+  npm run e2e:waystone-dev
+  ```
+
+  The script takes no arguments. It makes a fresh directory of its own below the system's temporary directory with a
+  random run token, and starts Playwright once with an environment it sets itself. Every caller-supplied
+  `E2E_WAYSTONE_*` variable and every `PLAYWRIGHT_*` variable is dropped, except `PLAYWRIGHT_BROWSERS_PATH`, which only
+  says where the installed browsers are. It removes that directory, and only it, when Playwright ends, fails, does not
+  start or is interrupted. Playwright runs in its own process group: an interrupt of the terminal reaches only the
+  script, which passes each SIGINT, SIGTERM and SIGHUP it receives on to that whole group (npx, Playwright and its
+  workers), waits for it to end and then cleans up; a Playwright that ends by a signal counts as failed (exit code 1). Only a
+  SIGKILL of the script can leave its directory (mode 0700) behind. The config accepts the opt-in only for such a
+  directory (`specs/fixtures/waystone-dev-run.ts`: directly below the temporary directory, no link, its marker holding
+  the run's token) and writes Playwright's output into its subdirectory, so no caller-supplied path is ever cleared.
+
+- `specs/waystone-dev-run.unit.spec.ts` tests the script and that guard without a stack, a browser or the network: the
+  script runs with a stand-in for `npx` and a temporary directory of the test. It runs with the light checks in the
+  project `coverage-gate`.
+
+What the run does:
+
+1. It creates two fresh passkey wallets, each in its own browser context with its own virtual authenticator.
+2. It waits for each wallet's welcome grant of 10,000 sats on the chain, then reloads both (waiting for the desk or the
+   login, whichever comes) and checks that the address, the balance and the single grant are unchanged.
+3. It checks Receive with the QR code and Copy, in the Waystone section of `/wallet` and through the Network choice of
+   `/wallet/receive`.
+4. It sends 3000 sats from A to B from the Waystone section and 2000 sats from B to A through the Network choice of
+   `/wallet/send`, each with a fee of 1000 sats and confirmed with the wallet's passkey. The confirmed balances end at
+   8000 and 10000 sats, and the run checks the payments, the received transfers and the explorer links.
+5. It checks the refusal of an address of another network and of an amount above the balance.
+6. It cancels a review and checks that the wallet says the coins stay reserved for up to 10 minutes and that a retry at
+   once finds them held.
+
+Each wallet's page is brought to the front before it is checked, because the wallet reads its account only while its
+page is visible.
+
+What it leaves: the result and the four public transaction IDs of the two welcome grants and the two payments, each
+only once it is confirmed, in the test's annotations and printed once, for an independent check on the explorer. The
+project records no trace, video or screenshot, uses real certificates only, writes no HTML report and copies no failure
+prompt. Its output directory, where Playwright may still write the page snapshot of a failure, lies in the run's own
+directory, which the script removes. No session, key, recovery word or token is read into
+the test or logged, and both browser contexts are closed at the end.
+
+The target is the constant DEV origin; no variable can point it at STG or PRD. The run checks the host after the first
+load and on every page it checks, and the shared mode right after each registration, before any payment.
+
+The app pins the released `@dfx.swiss/wallet` 1.2.0-beta.7, which keeps `WaystoneSharedWallet` (first released in
+1.2.0-beta.6, DFXswiss/packages#387). Until
+the app with it is deployed to DEV, the acceptance is unexecuted. Only a green run counts as the acceptance; a skipped
+or absent run proves nothing.
 
 ## Frontend widget service
 

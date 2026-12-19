@@ -15,7 +15,8 @@ import { WalletBlockchains, WalletType, supportsBlockchain, useWalletContext } f
 import { AbortError } from '../../util/abort-error';
 import { WalletLoginAttempt } from '../../util/wallet-login/wallet-login-attempt';
 import { WalletLoginError, WalletLoginErrorKind } from '../../util/wallet-login/wallet-login-error';
-import { WALLET_PHASES, WalletLoginPhase, walletLoginDeadlines } from '../../util/wallet-login/wallet-login-phase';
+import { WalletLoginPhase, walletLoginDeadlines } from '../../util/wallet-login/wallet-login-phase';
+import { genericWalletTimeoutText } from '../../util/wallet-login/wallet-login-timeout-text';
 import { Account, ConnectContentProps, ConnectProps } from './connect-shared';
 import { InstallHint } from './install-hint';
 import { SignHint } from './sign-hint';
@@ -59,11 +60,11 @@ interface Props extends ConnectProps {
 export function boundedErrorText(error: WalletLoginError): string | undefined {
   switch (error.kind) {
     case WalletLoginErrorKind.TIMEOUT:
-      return WALLET_PHASES.includes(error.phase)
-        ? 'Your wallet did not answer in time. Check your wallet and try again.'
-        : 'DFX did not answer in time. Please try again.';
+      return genericWalletTimeoutText(error.phase);
     case WalletLoginErrorKind.OFFLINE:
       return 'You are offline. Check your internet connection and try again.';
+    case WalletLoginErrorKind.UNREACHABLE:
+      return 'DFX cannot be reached right now. Please try again in a moment.';
     case WalletLoginErrorKind.EXPIRED:
       return 'The sign-in request has expired. Please try again.';
     default:
@@ -101,7 +102,7 @@ export function ConnectBase({
   // session any more and still replaces it, until a sign-in succeeds
   const replacedSession = useRef(false);
   // walletLoginResilience: the attempt on screen; a new connect, a cancel or the closing screen ends it
-  const attemptRef = useRef<WalletLoginAttempt>();
+  const attemptRef = useRef<WalletLoginAttempt | undefined>(undefined);
 
   const deadlines = useMemo(() => {
     const configured = walletLoginDeadlines(process.env.REACT_APP_WALLET_LOGIN_DEADLINES);
@@ -191,6 +192,8 @@ export function ConnectBase({
         setIsConnecting(false);
 
         if (text) {
+          // The signing deadline can expire while the extension still holds its promise.
+          setShowSignHint(false);
           setConnectError(text);
         } else if (e instanceof AbortError) {
           onCancel();
@@ -256,10 +259,11 @@ export function ConnectBase({
     index?: number,
     addressType?: BitcoinAddressType,
   ): Promise<string> {
+    const signingAttempt = attemptRef.current;
     if (isMounted.current) setShowSignHint(true);
 
     return signMessage(message, address, blockchain, accountIndex, index, addressType).finally(() => {
-      if (isMounted.current) setShowSignHint(false);
+      if (isMounted.current && attemptRef.current === signingAttempt) setShowSignHint(false);
     });
   }
 

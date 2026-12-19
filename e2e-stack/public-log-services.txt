@@ -24,6 +24,7 @@ wallet-api
 wallet-api-stg
 wallet-api-dev
 wallet-api-dev-unlinked
+wallet-api-dev-waystone
 wallet-sync
 wallet-sync-stg
 wallet-sync-dev

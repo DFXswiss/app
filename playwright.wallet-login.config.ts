@@ -4,7 +4,8 @@
  *
  * Projects:
  * - `controls`: behaviour that holds today; a failure is a regression or a fault of the harness.
- * - `strict`: the expectations of #2225 (tests tagged @strict); they fail on develop until the product is fixed.
+ * - `strict`: the expectations of an open finding (tests tagged @strict); they fail on develop until the product is
+ *   fixed. Empty since the findings F1 to F4 of #2225 were fixed: their cases are controls now.
  * - `extensions`: the real Rabby and MetaMask extensions, opt-in, by hand only.
  *
  * The app runs from its dev server with the tests' own switch set (src/config/features/test.json) and a closed API

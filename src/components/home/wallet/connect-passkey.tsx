@@ -112,7 +112,7 @@ import { walletTxPath } from './passkey-bitcoin';
 type EmailEntry = 'email-login' | 'email-create';
 type SheetView =
   'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere' | 'password-set' | 'password-unlock' | EmailEntry;
-type WelcomeOrigin = 'choice' | 'unknown' | 'error';
+type WelcomeOrigin = 'idle' | 'choice' | 'unknown' | 'error';
 type CeremonyEntry = 'login' | 'authenticate' | 'register' | EmailEntry;
 
 function isEmailEntry(value: string): value is EmailEntry {
@@ -1536,6 +1536,13 @@ export default function ConnectPasskey(
     );
   }
 
+  // Switch walletLoginCreate: the login card also offers a new wallet, so a visitor without a passkey never has to start
+  // with a passkey prompt that cannot succeed (#2225). The card is the same for every account type (PRF, password and
+  // e-mail): it reads nothing on the device. Only a lock of this tab for inactivity or by another tab, or a sign-out,
+  // keeps the single Unlock or Log in, because that tab's wallet waits for its own factor; a lock without a reason (the
+  // back/forward cache, a DFX logout) shows the button. Log in opens the passkey prompt at once in every case.
+  const offerNewWallet = FeatureFlags.walletLoginCreate && lockReason === undefined;
+
   return (
     <PasskeyFlowFrame
       variant="start"
@@ -1548,6 +1555,13 @@ export default function ConnectPasskey(
             label={translate('screens/home', lockReason === 'idle' || lockReason === 'other-tab' ? 'Unlock' : 'Log in')}
             onClick={() => startLogin()}
           />
+          {offerNewWallet ? (
+            <PasskeyFlowButton
+              tone="secondary"
+              label={translate('screens/home', PASSKEY_CREATE)}
+              onClick={() => openWelcome('idle')}
+            />
+          ) : null}
           {/* wallet-api feature emailPasswordLogin (with the app's passwordWallet), read from its config: the wallet of an e-mail address and a password, no passkey.
               Off, nothing of it shows and no request goes to wallet-api's e-mail routes. */}
           {emailOffered ? (
