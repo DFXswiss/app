@@ -89,6 +89,7 @@ import PasskeyWaystone, {
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import type {
   WaystoneAccount,
+  WaystoneAddress,
   WaystoneConfirm,
   WaystoneConfirmable,
   WaystoneErrorCode,
@@ -158,6 +159,7 @@ let wallet: MockWallet;
 let confirm: WaystoneConfirm;
 
 const PAYMENT: WaystoneConfirmable = {
+  blockchain: 'BitcoinRegtest',
   version: 'waystone-shared/v1',
   prepareId: 'prep-1',
   txid: TX_C,
@@ -1371,7 +1373,7 @@ describe('reads and answers in flight', () => {
 
   it('drops the answers of a wallet the session left, and its read does not block the new one', async () => {
     let finishAccount!: (value: WaystoneResult<WaystoneAccount>) => void;
-    let finishAddress!: (value: WaystoneResult<never>) => void;
+    let finishAddress!: (value: WaystoneResult<WaystoneAddress>) => void;
     const first = makeWallet();
     first.account.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -1408,7 +1410,13 @@ describe('reads and answers in flight', () => {
     expect(second.address).toHaveBeenCalledTimes(1);
     view.rerender(<PasskeyWaystone open={{ ...SESSION, token: 'token-3' }} walletApi={API} />);
     await flush();
-    await act(async () => finishAddress(ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp521r1', welcomeGrant: null })));
+    const registered: WaystoneAddress = {
+      address: OWN,
+      scriptPubKey: '5220',
+      keyType: 'secp521r1',
+      welcomeGrant: null,
+    };
+    await act(async () => finishAddress(ok(registered)));
     expect(second.account).toHaveBeenCalledTimes(1);
     expect(third.address).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('waystone-network-name')).toBeInTheDocument();

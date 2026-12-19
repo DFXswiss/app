@@ -1,3 +1,4 @@
+import type { WalletConfig } from '@dfx.swiss/core';
 import { useEffect, useSyncExternalStore } from 'react';
 import { isWalletFeatureEnabled } from './passkey-wallet-feature-switch';
 
@@ -20,7 +21,7 @@ export const EMAIL_LOGIN_FEATURE = 'emailPasswordLogin';
 // The waits before the next try after the first, second, ... failed load; the last one repeats.
 export const RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
 
-let loaded: unknown;
+let loaded: WalletConfig | undefined;
 let answered = false;
 let loading: Promise<void> | undefined;
 // The refresh under way (refreshWalletFeatures): a second call hands it out instead of reading again.
@@ -63,7 +64,7 @@ export function isLoadedWalletFeatureEnabled(name: string): boolean {
  * The config this module loaded (`GET /v1/wallet/config`), for a package call that checks a switch itself (the Waystone
  * wallet); undefined before it is loaded and after `resetWalletFeatures`.
  */
-export function loadedWalletConfig(): unknown {
+export function loadedWalletConfig(): WalletConfig | undefined {
   return loaded;
 }
 

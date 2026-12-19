@@ -1,12 +1,18 @@
-import type {
-  KeyRing,
-  WalletEnv,
-  WaystoneLiveAccount as PackageWaystoneLiveAccount,
-  WaystoneLiveErrorCode as PackageWaystoneLiveErrorCode,
-  WaystoneLivePayment as PackageWaystoneLivePayment,
-  WaystoneLiveUtxo as PackageWaystoneLiveUtxo,
+import {
+  WaystoneSharedWallet,
+  type KeyRing,
+  type WalletEnv,
+  type WaystoneLiveAccount,
+  type WaystoneLivePayment,
+  type WaystoneLiveUtxo,
+  type WaystoneSharedAddress,
+  type WaystoneSharedApi,
+  type WaystoneSharedConfirmer,
+  type WaystoneSharedErrorCode,
+  type WaystoneSharedPayment,
+  type WaystoneSharedSendResult,
+  type WaystoneSharedWalletOptions,
 } from '@dfx.swiss/wallet';
-import * as walletPackage from '@dfx.swiss/wallet';
 import { walletEnvForHost } from '../components/home/wallet/passkey-host';
 import { isWalletFeatureEnabled } from '../components/home/wallet/passkey-wallet-feature-switch';
 import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
@@ -22,9 +28,8 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 //
 // Whose keys: the wallet's own, from its unlocked key ring, through `WaystoneSharedWallet` of @dfx.swiss/wallet
 // (DFXswiss/packages#387): the package derives the stable Waystone key from the ring's seed inside a synchronous call and
-// wipes it; the app never sees a key or a secret. The pinned @dfx.swiss/wallet 1.2.0-beta.4 has no such class: then
-// `openWaystoneWallet` answers `package` and the wallet shows no Waystone network. There is no fallback to disposable
-// keys: the package's live wallet class with disposable keys is not used anywhere in the app.
+// wipes it; the app never sees a key or a secret. There is no fallback to disposable keys: the package's live wallet
+// class with disposable keys is not used anywhere in the app.
 //
 // The payment confirmation (DFXswiss/wallet-api#224 with the owner's correction of 2026-12-18): the package prepares and
 // checks a payment, then calls `confirmPayment` with what it computed on the device (prepareId, txid, destination, amount,
@@ -40,76 +45,41 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 /** wallet-api's switch of the Waystone network, in `features` of `GET /v1/wallet/config`. */
 export const WAYSTONE_FEATURE = 'waystoneRegtest';
 
-export type WaystonePayment = PackageWaystoneLivePayment;
-export type WaystoneUtxo = PackageWaystoneLiveUtxo;
+// The package's own types of the stable wallet (DFXswiss/packages#387), under the names the wallet files use.
+export type WaystonePayment = WaystoneLivePayment;
+export type WaystoneUtxo = WaystoneLiveUtxo;
+
+/** `address()`: the registered stable address and the account's welcome grant (`null` without one). */
+export type WaystoneAddress = WaystoneSharedAddress;
 
 /**
  * The once-only welcome grant of a newly registered wallet (DFXswiss/wallet-api#224, switch `waystoneWelcomeGrant`): a
  * real payment of the operator's reserve to the stable address, signed by wallet-api's sync service. The wallet only
  * shows its state; its coins count only once they are coins of the account (`utxos`).
  */
-export interface WaystoneWelcomeGrant {
-  status: 'pending' | 'queued' | 'confirmed' | 'failed';
-  amountSats: number;
-  address: string;
-  txid: string | null;
-  height: number | null;
-  confirmations: number | null;
-  reason: string | null;
-}
-
-/** `address()`: the registered stable address, and the grant where there is one. */
-export interface WaystoneAddress {
-  address: string;
-  scriptPubKey: string;
-  keyType: string;
-  welcomeGrant?: WaystoneWelcomeGrant | null;
-}
+export type WaystoneWelcomeGrant = NonNullable<WaystoneSharedAddress['welcomeGrant']>;
 
 /** wallet-api's account answer, amounts in sats, with the grant where there is one. */
-export type WaystoneAccount = PackageWaystoneLiveAccount & { welcomeGrant?: WaystoneWelcomeGrant | null };
+export type WaystoneAccount = WaystoneLiveAccount;
 
 /** What the user confirms: computed by the package from the transaction it checked, not wallet-api's word. */
-export interface WaystoneConfirmable {
-  version: string;
-  prepareId: string;
-  /** Lower-case hex txid of the transaction the device is about to sign. */
-  txid: string;
-  from: string;
-  destination: string;
-  amountSats: number;
-  feeSats: number;
-  changeSats: number;
-}
+export type WaystoneConfirmable = WaystoneSharedPayment;
 
 /**
  * The fee review and the wallet's confirmation of one payment: resolves with the confirmation for wallet-api's submit
- * (the gate's `WalletSubmitConfirmation` of @dfx.swiss/core, handed to the package unchanged; `undefined` only while the
- * confirmation feature is off), rejects when the user cancels or the gate fails. This module passes it on without
- * reading it, so it names no type of @dfx.swiss/core.
+ * (the gate's `WalletSubmitConfirmation`, handed to the package unchanged; `undefined` only while the confirmation
+ * feature is off), rejects when the user cancels or the gate fails.
  */
-export type WaystoneConfirm = (payment: WaystoneConfirmable) => Promise<unknown>;
+export type WaystoneConfirm = WaystoneSharedConfirmer;
 
 /** `send()`: the queued payment and the txid the user confirmed. */
-export interface WaystoneSent {
-  paymentId: string;
-  txid: string;
-  status: string;
-  confirmedTxid: string;
-}
+export type WaystoneSent = WaystoneSharedSendResult;
 
-/** The codes of `WaystoneSharedWallet` (DFXswiss/packages#387), and `failed` for any other error. */
-export type WaystoneErrorCode =
-  | Exclude<PackageWaystoneLiveErrorCode, 'waystone-faucet-limited' | 'waystone-live-disposed'>
-  | 'waystone-shared-unavailable'
-  | 'waystone-shared-key-type'
-  | 'waystone-shared-locked'
-  | 'waystone-shared-confirmation-refused'
-  | 'waystone-shared-confirmation-rejected'
-  | 'waystone-shared-txid-mismatch'
-  // The app's own code for wallet-api's 409 WaystoneStableAddressLocked, which the package does not map (errorCode).
-  | 'waystone-stable-address-locked'
-  | 'failed';
+/**
+ * The codes of `WaystoneSharedWallet` (DFXswiss/packages#387), the app's own code for wallet-api's 409
+ * WaystoneStableAddressLocked (which the package does not map, see errorCode), and `failed` for any other error.
+ */
+export type WaystoneErrorCode = WaystoneSharedErrorCode | 'waystone-stable-address-locked' | 'failed';
 
 export const WAYSTONE_ERROR_CODES: readonly WaystoneErrorCode[] = [
   'waystone-feature-disabled',
@@ -158,34 +128,8 @@ export type WaystoneUnavailable = 'environment' | 'switch-off' | 'locked' | 'cli
 export type WaystoneOpen =
   { kind: 'open'; wallet: WaystoneWallet } | { kind: 'unavailable'; reason: WaystoneUnavailable };
 
-// The contract of `WaystoneSharedWallet` (DFXswiss/packages#387) as far as the app uses it. The pinned package does not
-// export the class yet, so the app reads it from the package as a whole and finds none until it is pinned.
-interface SharedWallet {
-  readonly ownAddress: string;
-  address(): Promise<WaystoneAddress>;
-  account(): Promise<WaystoneAccount>;
-  send(request: { destination: string; amountSats: number }): Promise<WaystoneSent>;
-  dispose(): void;
-}
-interface SharedApi {
-  waystoneLiveAddress(request: unknown): Promise<unknown>;
-  waystoneLiveAccount(): Promise<unknown>;
-  waystoneLivePrepare(request: unknown): Promise<unknown>;
-  waystoneLiveSubmit(request: unknown): Promise<unknown>;
-}
-type SharedWalletClass = new (options: {
-  api: SharedApi;
-  keys: KeyRing;
-  env: WalletEnv;
-  config: unknown;
-  confirmPayment: (payment: WaystoneConfirmable) => Promise<unknown>;
-}) => SharedWallet;
-
-/** The class of the pinned package, or undefined where it has none. */
-export function sharedWalletClass(pkg: unknown = walletPackage): SharedWalletClass | undefined {
-  const found = (pkg as { WaystoneSharedWallet?: unknown } | undefined)?.WaystoneSharedWallet;
-  return typeof found === 'function' ? (found as SharedWalletClass) : undefined;
-}
+/** `GET /v1/wallet/config` as the wallet loaded it, the type the package takes. */
+export type WaystoneConfig = WaystoneSharedWalletOptions['config'];
 
 /** The wallet environment of this page, as the passkey wallet derives it from the host. */
 function pageEnv(): WalletEnv {
@@ -209,24 +153,29 @@ export function waystoneSwitchOn(config: unknown): boolean {
   return isWalletFeatureEnabled(config, WAYSTONE_FEATURE);
 }
 
-const SHARED_CALLS: readonly (keyof SharedApi)[] = [
-  'waystoneLiveAddress',
-  'waystoneLiveAccount',
-  'waystoneLivePrepare',
-  'waystoneLiveSubmit',
-];
-
-/** The four calls of a `useWalletApi` answer (or a `WalletApi`), or undefined when the client lacks one. No faucet. */
-function sharedCalls(api: unknown): SharedApi | undefined {
+/**
+ * The four calls of a `useWalletApi` answer (or a `WalletApi` of @dfx.swiss/core, whose methods have exactly the types
+ * of `WaystoneSharedApi`), or undefined when the client lacks one. No faucet: only these four calls reach the package,
+ * each called on its own object.
+ */
+function sharedCalls(api: unknown): WaystoneSharedApi | undefined {
   if (typeof api !== 'object' || api === null) return undefined;
-  const record = api as Record<string, unknown>;
-  if (SHARED_CALLS.some((name) => typeof record[name] !== 'function')) return undefined;
-  // Only these four calls reach the package, each called on its own object.
-  const call =
-    (name: keyof SharedApi) =>
-    (...args: unknown[]) =>
-      (record[name] as (...given: unknown[]) => Promise<unknown>).apply(api, args);
-  return Object.fromEntries(SHARED_CALLS.map((name) => [name, call(name)])) as unknown as SharedApi;
+  const client = api as Partial<WaystoneSharedApi>;
+  const { waystoneLiveAddress, waystoneLiveAccount, waystoneLivePrepare, waystoneLiveSubmit } = client;
+  if (
+    typeof waystoneLiveAddress !== 'function' ||
+    typeof waystoneLiveAccount !== 'function' ||
+    typeof waystoneLivePrepare !== 'function' ||
+    typeof waystoneLiveSubmit !== 'function'
+  ) {
+    return undefined;
+  }
+  return {
+    waystoneLiveAddress: (request) => waystoneLiveAddress.call(client, request),
+    waystoneLiveAccount: () => waystoneLiveAccount.call(client),
+    waystoneLivePrepare: (request) => waystoneLivePrepare.call(client, request),
+    waystoneLiveSubmit: (request) => waystoneLiveSubmit.call(client, request),
+  };
 }
 
 // wallet-api's refusal of the registration where the account already has another stable address (409, DFXswiss/wallet-api
@@ -276,21 +225,18 @@ const UNAVAILABLE_BY_CODE: Partial<Record<WaystoneErrorCode, WaystoneUnavailable
  */
 export function openWaystoneWallet(options: {
   api: unknown;
-  config: unknown;
+  config: WaystoneConfig;
   keys: KeyRing | undefined;
   confirm: WaystoneConfirm;
-  pkg?: unknown;
 }): WaystoneOpen {
   if (!waystoneEnvironmentAllowed()) return { kind: 'unavailable', reason: 'environment' };
   if (!waystoneSwitchOn(options.config)) return { kind: 'unavailable', reason: 'switch-off' };
   if (!options.keys || options.keys.wiped) return { kind: 'unavailable', reason: 'locked' };
   const calls = sharedCalls(options.api);
   if (!calls) return { kind: 'unavailable', reason: 'client' };
-  const Shared = sharedWalletClass(options.pkg);
-  if (!Shared) return { kind: 'unavailable', reason: 'package' };
-  let shared: SharedWallet;
+  let shared: WaystoneSharedWallet;
   try {
-    shared = new Shared({
+    shared = new WaystoneSharedWallet({
       api: calls,
       keys: options.keys,
       env: pageEnv(),

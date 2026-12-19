@@ -1,6 +1,15 @@
 // The adapter of the Waystone network of the main wallet (util/waystone-wallet.ts): where it opens the wallet's stable
 // Waystone wallet of @dfx.swiss/wallet (DFXswiss/packages#387), what it hands the package, and how it reads wallet-api's
-// answers. The package is replaced by a class with the contract of WaystoneSharedWallet; the pinned package has none.
+// answers. The package's WaystoneSharedWallet is replaced by a stand-in with its contract (its own tests are the
+// package's); the adapter takes it by its named export.
+const mockMake = jest.fn();
+jest.mock('@dfx.swiss/wallet', () => ({
+  // A plain constructor (the test setup resets jest.fn implementations): constructed with `new`, the object mockMake
+  // answers is the instance.
+  WaystoneSharedWallet: function WaystoneSharedWallet(options: unknown) {
+    return mockMake(options, new.target);
+  },
+}));
 const mockEnv = jest.fn();
 jest.mock('../components/home/wallet/passkey-host', () => ({
   walletEnvForHost: (...args: unknown[]) => mockEnv(...args),
@@ -12,10 +21,9 @@ jest.mock('../config/feature-flags', () => ({
   },
 }));
 
-import type { KeyRing } from '@dfx.swiss/wallet';
+import { WaystoneSharedWallet, type KeyRing } from '@dfx.swiss/wallet';
 import {
   openWaystoneWallet,
-  sharedWalletClass,
   waystoneBalance,
   waystoneEnvironmentAllowed,
   waystoneExplorerLink,
@@ -25,13 +33,16 @@ import {
   waystoneWelcomeGrant,
   WAYSTONE_DESTINATION,
   type WaystoneAccount,
+  type WaystoneConfig,
   type WaystoneConfirmable,
 } from '../util/waystone-wallet';
 
-const CONFIG = { families: {}, features: { waystoneRegtest: true } };
+// wallet-api's config answer, as far as the adapter reads it (the families do not matter here).
+const CONFIG = { families: {}, features: { waystoneRegtest: true } } as unknown as WaystoneConfig;
 const KEYS = { wiped: false } as unknown as KeyRing;
 const PAYMENT: WaystoneConfirmable = {
-  version: 'waystone-shared/v1',
+  blockchain: 'BitcoinRegtest',
+  version: 'waystone-shared/v1' as WaystoneConfirmable['version'],
   prepareId: 'prep-1',
   txid: 'ab'.repeat(32),
   from: 'bcrt1zown',
@@ -56,26 +67,27 @@ type Options = {
   confirmPayment: (p: WaystoneConfirmable) => Promise<unknown>;
 } & Record<string, unknown>;
 
-// A stand-in of WaystoneSharedWallet: records its options and answers with the given behaviour.
+// The stand-in of WaystoneSharedWallet for the next construction: records its options and answers with the given
+// behaviour, or refuses as the package's constructor does.
 function packageWith(
   behaviour: Partial<Record<'address' | 'account' | 'send' | 'dispose', jest.Mock>> = {},
   refuse?: unknown,
 ) {
   const made: Options[] = [];
-  class WaystoneSharedWallet {
-    readonly ownAddress = 'bcrt1zown';
-    constructor(options: Options) {
-      if (refuse) throw refuse;
-      made.push(options);
-    }
-    address = behaviour.address ?? jest.fn().mockResolvedValue({ address: 'bcrt1zown', welcomeGrant: null });
-    account = behaviour.account ?? jest.fn().mockResolvedValue({ address: 'bcrt1zown' });
-    send =
-      behaviour.send ??
-      jest.fn().mockResolvedValue({ paymentId: 'p', txid: 't', status: 'queued', confirmedTxid: 't' });
-    dispose = behaviour.dispose ?? jest.fn();
-  }
-  return { pkg: { WaystoneSharedWallet }, made };
+  mockMake.mockImplementation((options: Options) => {
+    if (refuse) throw refuse;
+    made.push(options);
+    return {
+      ownAddress: 'bcrt1zown',
+      address: behaviour.address ?? jest.fn().mockResolvedValue({ address: 'bcrt1zown', welcomeGrant: null }),
+      account: behaviour.account ?? jest.fn().mockResolvedValue({ address: 'bcrt1zown' }),
+      send:
+        behaviour.send ??
+        jest.fn().mockResolvedValue({ paymentId: 'p', txid: 't', status: 'queued', confirmedTxid: 't' }),
+      dispose: behaviour.dispose ?? jest.fn(),
+    };
+  });
+  return { made };
 }
 
 function refusal(code: string, retryAfter?: number) {
@@ -85,6 +97,7 @@ function refusal(code: string, retryAfter?: number) {
 beforeEach(() => {
   mockEnv.mockReturnValue('dev');
   mockBuild.value = 'dev';
+  mockMake.mockReset();
 });
 
 describe('where Waystone runs', () => {
@@ -123,12 +136,12 @@ describe('where Waystone runs', () => {
     expect(waystoneSwitchOn(config)).toBe(on);
   });
 
-  it('finds no WaystoneSharedWallet in the pinned package, and the class of a package that has it', () => {
-    expect(sharedWalletClass()).toBeUndefined();
-    expect(sharedWalletClass({ WaystoneSharedWallet: 'no class' })).toBeUndefined();
-    expect(sharedWalletClass(undefined)).toBeUndefined();
-    const { pkg } = packageWith();
-    expect(sharedWalletClass(pkg)).toBe(pkg.WaystoneSharedWallet);
+  it("constructs the package's WaystoneSharedWallet, its named export, with new", () => {
+    packageWith();
+    expect(openWaystoneWallet({ api: apiWith(), config: CONFIG, keys: KEYS, confirm: jest.fn() }).kind).toBe('open');
+    expect(mockMake).toHaveBeenCalledTimes(1);
+    // `new.target` of the call: the class itself, so it was constructed, not called.
+    expect(mockMake.mock.calls[0][1]).toBe(WaystoneSharedWallet);
   });
 });
 
@@ -137,26 +150,19 @@ describe('openWaystoneWallet', () => {
 
   it.each([
     ['environment', () => mockEnv.mockReturnValue('stg'), {}],
-    ['switch-off', () => undefined, { config: { features: {} } }],
+    ['switch-off', () => undefined, { config: { features: {} } as unknown as WaystoneConfig }],
     ['locked', () => undefined, { keys: undefined }],
     ['locked', () => undefined, { keys: { wiped: true } as unknown as KeyRing }],
     ['client', () => undefined, { api: { waystoneLiveAddress: jest.fn() } }],
     ['client', () => undefined, { api: null }],
   ] as const)('answers %s and makes no wallet', (reason, arrange, overrides) => {
     arrange();
-    const { pkg, made } = packageWith();
-    expect(openWaystoneWallet({ api: apiWith(), config: CONFIG, keys: KEYS, confirm, pkg, ...overrides })).toEqual({
+    const { made } = packageWith();
+    expect(openWaystoneWallet({ api: apiWith(), config: CONFIG, keys: KEYS, confirm, ...overrides })).toEqual({
       kind: 'unavailable',
       reason,
     });
     expect(made).toHaveLength(0);
-  });
-
-  it('answers package on the pinned package, which has no stable wallet, and never falls back to disposable keys', () => {
-    expect(openWaystoneWallet({ api: apiWith(), config: CONFIG, keys: KEYS, confirm })).toEqual({
-      kind: 'unavailable',
-      reason: 'package',
-    });
   });
 
   it.each([
@@ -167,8 +173,8 @@ describe('openWaystoneWallet', () => {
     ['waystone-shared-key-type', 'package'],
     ['something else', 'package'],
   ])('answers the refusal %s of the package as %s', (code, reason) => {
-    const { pkg } = packageWith({}, refusal(code));
-    expect(openWaystoneWallet({ api: apiWith(), config: CONFIG, keys: KEYS, confirm, pkg })).toEqual({
+    packageWith({}, refusal(code));
+    expect(openWaystoneWallet({ api: apiWith(), config: CONFIG, keys: KEYS, confirm })).toEqual({
       kind: 'unavailable',
       reason,
     });
@@ -176,8 +182,8 @@ describe('openWaystoneWallet', () => {
 
   it('hands the package only the four calls of the session, the key ring, DEV, the config and the confirmation', async () => {
     const api = apiWith();
-    const { pkg, made } = packageWith();
-    const opened = openWaystoneWallet({ api, config: CONFIG, keys: KEYS, confirm, pkg });
+    const { made } = packageWith();
+    const opened = openWaystoneWallet({ api, config: CONFIG, keys: KEYS, confirm });
     expect(opened.kind).toBe('open');
     const options = made[0];
     expect(Object.keys(options.api).sort()).toEqual([
@@ -218,8 +224,8 @@ describe('openWaystoneWallet', () => {
     const dispose = jest.fn(() => {
       throw new Error('gone');
     });
-    const { pkg } = packageWith({ send, dispose });
-    const opened = openWaystoneWallet({ api: apiWith(), config: CONFIG, keys: KEYS, confirm, pkg });
+    packageWith({ send, dispose });
+    const opened = openWaystoneWallet({ api: apiWith(), config: CONFIG, keys: KEYS, confirm });
     if (opened.kind !== 'open') throw new Error('not open');
     const { wallet } = opened;
 
@@ -262,13 +268,8 @@ describe('openWaystoneWallet', () => {
       .mockRejectedValueOnce(
         Object.assign(new Error('x'), { code: 'waystone-request-failed', cause: { code: 'SomethingElse' } }),
       );
-    const locked = openWaystoneWallet({
-      api: apiWith(),
-      config: CONFIG,
-      keys: KEYS,
-      confirm,
-      pkg: packageWith({ address }).pkg,
-    });
+    packageWith({ address });
+    const locked = openWaystoneWallet({ api: apiWith(), config: CONFIG, keys: KEYS, confirm });
     if (locked.kind !== 'open') throw new Error('not open');
     await expect(locked.wallet.address()).resolves.toEqual({ kind: 'error', code: 'waystone-stable-address-locked' });
     await expect(locked.wallet.address()).resolves.toEqual({ kind: 'error', code: 'waystone-request-failed' });
