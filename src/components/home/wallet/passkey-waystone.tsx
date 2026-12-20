@@ -603,6 +603,9 @@ interface PasskeyWaystoneProps {
   // The `useWalletApi` client of that session.
   walletApi: unknown;
   busy?: boolean;
+  // Switch walletExpertMode: Receive and Send of the section open the wallet's own Receive and Send pages with Waystone
+  // chosen (the one receive flow of every network) instead of the section's own sheets.
+  onAction?: (sheet: WaystoneSheet) => void;
 }
 
 /**
@@ -683,8 +686,9 @@ function WaystoneProbe({ open, walletApi }: { open: OpenPasskey; walletApi: unkn
 }
 
 // The Waystone sheet of a Receive or Send page: it opens the session's Waystone wallet as the section does, says so while
-// it loads or when it cannot, and shows the Receive or Send sheet once Waystone is ready in the shared mode.
-function WaystonePageSheet({
+// it loads or when it cannot, and shows the Receive or Send sheet once Waystone is ready in the shared mode. With the
+// switch walletExpertMode the Send page opens it for the network choice Waystone (passkey-network-receive.tsx).
+export function WaystonePageSheet({
   open,
   walletApi,
   sheet,
@@ -732,6 +736,55 @@ function WaystonePageSheet({
       </div>
     </PasskeySheet>
   );
+}
+
+/**
+ * What the one receive flow of every network (switch walletExpertMode, passkey-network-receive.tsx) shows for Waystone:
+ * the wallet's own Waystone address once Waystone is ready in the shared mode, loading until then, the refusal with Try
+ * again while the start can still end ready, and unavailable where the wallet offers no Waystone (another environment,
+ * wallet-api's switch off, another mode) or Waystone stopped. The same wallet, registration and grant as the section:
+ * opening the deposit registers the same address again, which pays no second grant.
+ */
+export type WaystoneDeposit =
+  | { status: 'loading' }
+  | { status: 'ready'; address: string }
+  | { status: 'unavailable'; text?: string }
+  | { status: 'error'; text: string; retry: () => void };
+
+export function WaystoneDepositSource({
+  open,
+  walletApi,
+  children,
+}: {
+  open: OpenPasskey;
+  walletApi: unknown;
+  children: (deposit: WaystoneDeposit) => JSX.Element;
+}): JSX.Element {
+  if (!waystoneEnvironmentAllowed()) return children({ status: 'unavailable' });
+  return <WaystoneDepositReader open={open} walletApi={walletApi} render={children} />;
+}
+
+function WaystoneDepositReader({
+  open,
+  walletApi,
+  render,
+}: {
+  open: OpenPasskey;
+  walletApi: unknown;
+  render: (deposit: WaystoneDeposit) => JSX.Element;
+}): JSX.Element {
+  const state = useWaystone(open, walletApi, { step: 'loading' });
+  return render(waystoneDeposit(state));
+}
+
+function waystoneDeposit(state: WaystoneState): WaystoneDeposit {
+  const ready = readyWaystone(state);
+  if (ready) return { status: 'ready', address: ready.address.address };
+  const { phase, notice } = state;
+  if (phase.step === 'stopped') return { status: 'unavailable', text: WAYSTONE_ERROR_TEXT[phase.code] };
+  if (phase.step === 'hidden') return { status: 'unavailable' };
+  if (notice) return { status: 'error', text: notice.text, retry: state.retry };
+  return { status: 'loading' };
 }
 
 // LOC, STG and PRD (build or page) render nothing and read nothing for Waystone.
@@ -1099,11 +1152,15 @@ function sendSheetOf(
   );
 }
 
-function WaystoneSection({ open, walletApi, busy = false }: PasskeyWaystoneProps): JSX.Element | null {
+function WaystoneSection({ open, walletApi, busy = false, onAction }: PasskeyWaystoneProps): JSX.Element | null {
   const { translate } = useSettingsContext();
   const t: Translate = (key, params) => translate('screens/home', key, params);
   const state = useWaystone(open, walletApi);
-  const [sheet, setSheet] = useState<WaystoneSheet>();
+  const [sheet, setShownSheet] = useState<WaystoneSheet>();
+  const setSheet = (next: WaystoneSheet | undefined) => {
+    if (next !== undefined && onAction) onAction(next);
+    else setShownSheet(next);
+  };
   const { phase, account, address, notice, nodeDown, retry } = state;
 
   // Nothing of Waystone where the wallet does not offer it, nor where wallet-api names another mode than shared.

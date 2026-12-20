@@ -156,6 +156,20 @@ import PasskeyImportsSheet, {
 } from './passkey-imports-sheet';
 import { createWalletClient, type WalletClient } from './wallet-client';
 import type { LightningAddressState } from './passkey-lightning-address';
+import {
+  modeEnded,
+  modeLoaded,
+  modeLoading,
+  modeReadFailed,
+  networkInMode,
+  saveMode,
+  shownMode,
+  useModeState,
+  type NetworkMode,
+  type WalletNetwork,
+} from './passkey-network-mode';
+import { PasskeyNetworkReceive, PasskeyNetworkSend, type NetworkSources } from './passkey-network-receive';
+import PasskeyTestnetHome from './passkey-testnet-home';
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
 const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
@@ -453,6 +467,10 @@ export default function PasskeyDesk({
   const currencyChoice = useRef(0);
   // wallet-api answered that its feature walletSettings is off: choices stay in this tab's memory and are not sent.
   const settingsOff = useRef(false);
+  // Raised by Try again of a failed read of the account's mode (switch walletExpertMode): the settings are read again.
+  const [settingsRead, setSettingsRead] = useState(0);
+  // Switch walletExpertMode: the mode of the open session (passkey-network-mode.ts); Mainnet while the switch is off.
+  const modeState = useModeState();
   const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
   const [chartSource, setChartSource] = useState<ChartSource>();
   const [chart, setChart] = useState<ChartState>();
@@ -1071,29 +1089,39 @@ export default function PasskeyDesk({
   // later answer. Another session (another account, the desk is not remounted) starts from CHF again, never with the
   // currency of the account before, and a choice or a save answer of that account no longer counts. Off, nothing is
   // asked.
+  // Switch walletExpertMode: the same read also answers the account's Expert mode and network mode
+  // (passkey-network-mode.ts); until it answers the wallet shows neither mode. Try again of the settings reads again.
   useEffect(() => {
     const session = getOpenPasskey();
-    if (!FeatureFlags.walletDataCentral || !session) return;
-    settingsOff.current = false;
-    setCurrentSymbol('CHF');
+    const currency = FeatureFlags.walletDataCentral;
+    const expert = FeatureFlags.walletExpertMode;
+    if ((!currency && !expert) || !session) return;
+    if (currency) {
+      settingsOff.current = false;
+      setCurrentSymbol('CHF');
+    }
+    if (expert) modeLoading(session.token);
     const choice = ++currencyChoice.current;
     let current = true;
     createWalletClient()
       .walletSettings(session)
       .then(
         (settings) => {
-          if (current && choice === currencyChoice.current && isWalletCurrency(settings.currency)) {
+          if (expert && current) modeLoaded(session.token, settings);
+          if (currency && current && choice === currencyChoice.current && isWalletCurrency(settings.currency)) {
             setCurrentSymbol(settings.currency);
           }
         },
         (error: unknown) => {
-          if (current && portfolioErrorCode(error) === FEATURE_DISABLED) settingsOff.current = true;
+          if (expert && current) modeReadFailed(session.token, error);
+          if (currency && current && portfolioErrorCode(error) === FEATURE_DISABLED) settingsOff.current = true;
         },
       );
     return () => {
       current = false;
+      if (expert) modeEnded(session.token);
     };
-  }, [token]);
+  }, [token, settingsRead]);
 
   // A new display currency. Switch walletDataCentral off: kept on this device as before. On: shown at once and saved on
   // wallet-api (POST /v1/wallet/settings), whose answer is shown if no newer choice came meanwhile. A save that fails
@@ -1425,7 +1453,9 @@ export default function PasskeyDesk({
     !submissionPending &&
     !tradeBusy &&
     !sendOutcomeShown &&
-    !tradeOutcomeShown
+    !tradeOutcomeShown &&
+    // The display copy holds Mainnet's state: it never shows while the wallet shows Testnet or reads its mode.
+    shownMode(modeState, open.token) === 'mainnet'
       ? shownDisplay?.token === open.token && shownDisplay.display
       : undefined;
 
@@ -1445,6 +1475,9 @@ export default function PasskeyDesk({
   const t = (key: string) => translate('screens/home', key);
   const network = open.bitcoinNetwork;
   const receiveIndex = open.receiveIndex;
+  // The mode the wallet shows (switch walletExpertMode; Mainnet without it), undefined while the account's mode is read.
+  const mode = shownMode(modeState, open.token);
+  const mainnetShown = mode === 'mainnet';
   const shownFamilies = families ?? [];
   const openSheet = (next: typeof sheet) => {
     if (sheetRef.current === undefined) sheetOrigin.current = document.activeElement as HTMLElement | null;
@@ -1692,6 +1725,24 @@ export default function PasskeyDesk({
     openPage(action === 'Send' ? 'send' : 'receive');
   }
 
+  // Switch walletExpertMode: a network's own Receive or Send (the Waystone section of Testnet) opens the wallet's one
+  // Receive or Send page with that network chosen, as a link with `?network=` does.
+  function openNetworkPage(action: WaystoneSheet, network: WalletNetwork): void {
+    const openNow = getOpenPasskey();
+    if (getDeskSend()?.operation || !openNow || !canUseKeys(openNow)) return;
+    if (action === 'send') clearDeskSendProgress(openNow);
+    const state: WalletNavigationState = { walletParent: location.pathname };
+    navigate({ pathname: WALLET_PATHS[action], search: `?network=${network}` }, { state });
+  }
+
+  // Saves one field of the account's mode (passkey-network-mode.ts) for the open session; never while a payment of the
+  // wallet is being submitted, so no submitted payment changes its network or its page.
+  function chooseMode(patch: { expertMode: boolean } | { networkMode: NetworkMode }): void {
+    const session = getOpenPasskey();
+    if (!session || getDeskSend()?.operation || importPaymentInFlight(session)) return;
+    void saveMode(session.token, patch, (body) => createWalletClient().saveWalletMode(session, body));
+  }
+
   // On the QR or camera page, success pushes the wallet's own buy or sell page.
   function onBank(target: TradePage): void {
     startDfx(target, 'tile');
@@ -1855,9 +1906,72 @@ export default function PasskeyDesk({
       <PasskeyWaystoneChoice open={open} walletApi={walletApi} sheet={sheet} bitcoinLabel={t(bitcoinLabel(network))} />
     ) : null;
 
+  // Switch walletExpertMode: the networks of the account's mode on Receive and Send (passkey-network-receive.tsx). Bitcoin
+  // Onchain of Mainnet only on Bitcoin itself, or on the regtest chain of a local development run, which is named so;
+  // a test chain of a hosted environment never shows under the name of Mainnet.
+  const localChain = walletEnvForHost(window.location.hostname) === 'loc';
+  const networkSources: NetworkSources = {
+    bitcoinLabel: network === 'mainnet' || !localChain ? 'Bitcoin Onchain' : bitcoinLabel(network),
+    bitcoin:
+      bitcoinEnabled && (network === 'mainnet' || localChain)
+        ? { read: () => readReceive('bitcoin'), receiveIndex }
+        : undefined,
+    spark: shownFamilies.includes('spark') ? { read: () => readReceive('spark') } : undefined,
+    lightning: lightningFeature && shownFamilies.includes('spark') ? readLightningAddress : undefined,
+    waystone: { open, walletApi },
+  };
+  // A network named by a link (`?network=`) is chosen only when it belongs to the shown mode; the Bitcoin address pages
+  // (/wallet/receive/address, /wallet/send/address) name Bitcoin Onchain, which only Mainnet has.
+  const linkedNetwork = (shown: NetworkMode, current: WalletSubpage): WalletNetwork | undefined =>
+    networkInMode(
+      current === 'receive-address' || current === 'send-address'
+        ? 'bitcoin'
+        : new URLSearchParams(location.search).get('network'),
+      shown,
+    );
+  const modeLoadingView = (
+    <div role="status" data-testid="passkey-mode-loading" className="grid justify-items-center gap-3 pt-8 text-center">
+      <StyledLoadingSpinner size={SpinnerSize.LG} />
+    </div>
+  );
+  // Expert mode's network page (Receive or Send), new for each mode, so nothing of a form or an address of the other mode
+  // stays; while the mode is read, the loading state.
+  function networkPage(current: WalletSubpage, sendPanel: JSX.Element): JSX.Element {
+    if (mode === undefined) return modeLoadingView;
+    return current === 'receive' || current === 'receive-address' ? (
+      <PasskeyNetworkReceive
+        key={`${open?.token}:${mode}`}
+        mode={mode}
+        preselected={linkedNetwork(mode, current)}
+        sources={networkSources}
+        scrollRef={scrollRef}
+        onBuy={() => onBank('buy')}
+        buyDisabled={busy || submissionPending}
+        dfxUnreachable={noteKind === 'dfx'}
+      />
+    ) : (
+      <PasskeyNetworkSend
+        key={`${open?.token}:${mode}`}
+        mode={mode}
+        preselected={linkedNetwork(mode, current)}
+        sources={networkSources}
+        bitcoin={sendPanel}
+      />
+    );
+  }
+
   function subpage(current: WalletSubpage): JSX.Element {
     if (current === 'ultra') return <PasskeyUltra />;
     if (isTradePage(current)) return tradePage(current);
+    if (FeatureFlags.walletExpertMode && (current === 'receive' || current === 'receive-address')) {
+      return (
+        <>
+          {pageAlert()}
+          {networkPage(current, <></>)}
+          <div className="shrink-0">{mode === 'mainnet' && reuseHint('passkey-receive-reuse')}</div>
+        </>
+      );
+    }
     if (current === 'receive' || current === 'receive-address') {
       return (
         <>
@@ -1883,11 +1997,20 @@ export default function PasskeyDesk({
       );
     }
     // Sending starts with the camera and keeps preparation, review and signing on the existing wallet-api path.
+    const notSending = <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>;
+    if (FeatureFlags.walletExpertMode) {
+      return (
+        <>
+          {pageAlert()}
+          {networkPage(current, bitcoinEnabled ? bitcoinSendPanel() : notSending)}
+        </>
+      );
+    }
     if (!bitcoinEnabled) {
       return (
         <>
           {pageAlert()}
-          <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>
+          {notSending}
         </>
       );
     }
@@ -1895,34 +2018,40 @@ export default function PasskeyDesk({
       <>
         {pageAlert()}
         {current === 'send' && waystoneChoice('send')}
-        <PasskeySendPanel
-          scrollRef={scrollRef}
-          loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
-          send={handbookSend ?? sendPayment}
-          resubmit={resubmitPayment}
-          progress={handbookSend ? undefined : sendProgress}
-          onSell={() => onBank('sell')}
-          sellDisabled={busy || submissionPending}
-          sellBusy={dfxPending}
-          network={network}
-          availableSats={account ? String(spendableSats(account)) : undefined}
-          dfxUnreachable={noteKind === 'dfx'}
-          fiat={
-            FeatureFlags.walletFiatValues
-              ? {
-                  currency: currentSymbol,
-                  load: walletApi.getBtcValue,
-                  // The blockchain the page names to wallet-api for fees and prepare; wallet-api answers testValue.
-                  blockchain: bitcoinBlockchain(network),
-                }
-              : undefined
-          }
-          onDone={() => {
-            clearDeskSendProgress(getOpenPasskey());
-            navigate(WALLET_PATHS.home);
-          }}
-        />
+        {bitcoinSendPanel()}
       </>
+    );
+  }
+
+  function bitcoinSendPanel(): JSX.Element {
+    return (
+      <PasskeySendPanel
+        scrollRef={scrollRef}
+        loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
+        send={handbookSend ?? sendPayment}
+        resubmit={resubmitPayment}
+        progress={handbookSend ? undefined : sendProgress}
+        onSell={() => onBank('sell')}
+        sellDisabled={busy || submissionPending}
+        sellBusy={dfxPending}
+        network={network}
+        availableSats={account ? String(spendableSats(account)) : undefined}
+        dfxUnreachable={noteKind === 'dfx'}
+        fiat={
+          FeatureFlags.walletFiatValues
+            ? {
+                currency: currentSymbol,
+                load: walletApi.getBtcValue,
+                // The blockchain the page names to wallet-api for fees and prepare; wallet-api answers testValue.
+                blockchain: bitcoinBlockchain(network),
+              }
+            : undefined
+        }
+        onDone={() => {
+          clearDeskSendProgress(getOpenPasskey());
+          navigate(WALLET_PATHS.home);
+        }}
+      />
     );
   }
 
@@ -2009,14 +2138,18 @@ export default function PasskeyDesk({
       {homeReload && <PasskeyPullIndicator pull={pull} reloading={refreshing} />}
       <PasskeyWalletCard
         onHome={onHome}
-        total={total}
+        // Mainnet's total and chart only while the wallet shows Mainnet (switch walletExpertMode): not on Testnet, and not
+        // while the mode is read.
+        total={mainnetShown ? total : undefined}
         busy={busy || submissionPending}
         currency={currentSymbol}
-        testValue={portfolioOn ? shownPortfolio?.data?.testValue : shownChart?.data?.testValue}
-        syncing={portfolioOn && shownPortfolio?.data?.state === 'syncing'}
+        testValue={
+          mainnetShown ? (portfolioOn ? shownPortfolio?.data?.testValue : shownChart?.data?.testValue) : undefined
+        }
+        syncing={mainnetShown && portfolioOn && shownPortfolio?.data?.state === 'syncing'}
         chartAlways={portfolioOn}
         chart={
-          portfolioOn ? (
+          !mainnetShown ? undefined : portfolioOn ? (
             <PasskeyPortfolioChart
               history={shownPortfolioHistory?.data}
               failed={shownPortfolioHistory?.failed}
@@ -2037,7 +2170,7 @@ export default function PasskeyDesk({
         expanded={expanded}
         onExpandedChange={setExpanded}
         // With the asset list there are no details to show: its rows hold the addresses, the chart shows anyway.
-        collapsible={!assetListShown}
+        collapsible={mainnetShown && !assetListShown}
         onSettings={() => openSheet('settings')}
         // DFX Ultra opens from the settings; coming back from it focuses Settings again.
         focusSettings={leftPage === 'ultra'}
@@ -2049,137 +2182,162 @@ export default function PasskeyDesk({
         focused={leftPage && PAGE_ACTION[leftPage]}
         onAction={onAction}
       />
-      {assetListShown && (
-        <PasskeyAssetList
-          rows={shownPortfolio?.data && registry?.data ? assetRows(shownPortfolio.data, registry.data) : undefined}
-          failed={shownPortfolio?.failed || registry?.failed}
-          currency={currentSymbol}
-          addresses={assetAddresses}
-        />
-      )}
-      {fiatOffered && (
-        <PasskeyFiatBalances
-          balances={fiat}
+      {mode === undefined && modeLoadingView}
+      {mode === 'testnet' && (
+        <PasskeyTestnetHome
+          open={open}
+          walletApi={walletApi}
           busy={busy || submissionPending}
-          pending={dfxPending ? fiatTarget : undefined}
-          dfxUnreachable={noteKind === 'dfx' && note !== undefined && fiatTarget !== undefined}
-          onAction={(action, currency) => {
-            setFiatTarget({ action, currency });
-            startDfx({ action, currency }, 'tile');
-          }}
+          online={online}
+          onAction={(network, action) => openNetworkPage(action, network)}
         />
       )}
-      {/* Waystone, the official public test network of waystone.info (DEV only, wallet-api switch waystoneRegtest):
-          passkey-waystone.tsx shows nothing where util/waystone-wallet.ts opens no Waystone wallet. Online only. */}
-      {online && (
-        <PasskeyWaystone key={open.token} open={open} walletApi={walletApi} busy={busy || submissionPending} />
-      )}
-      {expanded && !assetListShown && (
-        <section id="passkey-wallet-details" className="mt-6">
-          <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>
-          <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">
-            {shownAssets?.map((asset, index) => {
-              const fiat = asset[fiatKey(currentSymbol)];
-              return (
-                <div
-                  key={`${asset.name}:${index}`}
-                  className="flex min-h-[60px] items-center justify-between gap-2 border-b border-dfxGray-400 px-4 py-3"
-                >
-                  <div>
-                    <b className="font-semibold">{asset.name}</b>
-                    {asset.network && <p className="text-sm leading-[1.43] text-dfxBlue-400">{asset.network}</p>}
-                  </div>
-                  <div className="text-right">
-                    <div>{asset.amount}</div>
-                    {fiat !== undefined && (
-                      <div className="text-sm leading-[1.43] text-dfxBlue-400">
-                        {currentSymbol} {formatWalletAmount(fiat, locale)}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-            <h3 className="px-4 pt-4 text-sm font-semibold leading-[1.43] text-dfxGray-800">{t('Addresses')}</h3>
-            <ul>
-              {receiveRows.map((row) => (
-                <li
-                  key={`${row.family}:${'address' in row ? row.address : row.error}`}
-                  className="flex min-h-[60px] items-center justify-between gap-3 px-4 py-2"
-                >
-                  <div className="min-w-0">
-                    <b className="font-medium">{row.label}</b>
-                    {'address' in row ? (
-                      <p
-                        className="truncate font-mono text-sm leading-[1.43] text-dfxBlue-400 [font-feature-settings:'calt'_0]"
-                        title={row.address}
-                      >
-                        {row.address.slice(0, 10)}…{row.address.slice(-8)}
-                      </p>
-                    ) : (
-                      <p className="text-sm leading-[1.43] text-dfxRedBlue-400">{row.error}</p>
-                    )}
-                  </div>
-                  {'address' in row && (
-                    <button
-                      className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-                      aria-label={`${t('Copy address')} ${row.label}`}
-                      onClick={() => void copyAddress(row.address)}
+      {mainnetShown && (
+        <>
+          {assetListShown && (
+            <PasskeyAssetList
+              rows={shownPortfolio?.data && registry?.data ? assetRows(shownPortfolio.data, registry.data) : undefined}
+              failed={shownPortfolio?.failed || registry?.failed}
+              currency={currentSymbol}
+              addresses={assetAddresses}
+            />
+          )}
+          {fiatOffered && (
+            <PasskeyFiatBalances
+              balances={fiat}
+              busy={busy || submissionPending}
+              pending={dfxPending ? fiatTarget : undefined}
+              dfxUnreachable={noteKind === 'dfx' && note !== undefined && fiatTarget !== undefined}
+              onAction={(action, currency) => {
+                setFiatTarget({ action, currency });
+                startDfx({ action, currency }, 'tile');
+              }}
+            />
+          )}
+          {/* Waystone, the official public test network of waystone.info (DEV only, wallet-api switch waystoneRegtest):
+          passkey-waystone.tsx shows nothing where util/waystone-wallet.ts opens no Waystone wallet. Online only. With
+          the switch walletExpertMode it is a network of Testnet and shows only there (passkey-testnet-home.tsx). */}
+          {online && !FeatureFlags.walletExpertMode && (
+            <PasskeyWaystone key={open.token} open={open} walletApi={walletApi} busy={busy || submissionPending} />
+          )}
+          {expanded && !assetListShown && (
+            <section id="passkey-wallet-details" className="mt-6">
+              <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>
+              <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">
+                {shownAssets?.map((asset, index) => {
+                  const fiat = asset[fiatKey(currentSymbol)];
+                  return (
+                    <div
+                      key={`${asset.name}:${index}`}
+                      className="flex min-h-[60px] items-center justify-between gap-2 border-b border-dfxGray-400 px-4 py-3"
                     >
-                      <svg
-                        viewBox="0 0 24 24"
-                        className="h-5 w-5"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.75"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M9 9h10v10H9zM5 15V5h10" />
-                      </svg>
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {reuseHint('passkey-address-reuse')}
-          </div>
-        </section>
-      )}
-      <PasskeyBusinessHistory
-        onOpen={openHistoryRow}
-        reload={historyReload}
-        onShown={setHistoryShown}
-        payments={paymentsShown}
-        fallback={
-          <PasskeyWalletHistory
-            history={
-              shownHistory && {
-                ...shownHistory,
-                items: historyWithPayments(
-                  shownHistory.items,
-                  shownHistory.items.map((tx) => ({
-                    id: txPageId(tx, opaqueIds),
-                    txids: tx.txid ? [tx.txid] : [],
-                  })),
-                  paymentsShown.rows,
-                  paymentsShown.pageId,
-                  t,
-                ),
-              }
+                      <div>
+                        <b className="font-semibold">{asset.name}</b>
+                        {asset.network && <p className="text-sm leading-[1.43] text-dfxBlue-400">{asset.network}</p>}
+                      </div>
+                      <div className="text-right">
+                        <div>{asset.amount}</div>
+                        {fiat !== undefined && (
+                          <div className="text-sm leading-[1.43] text-dfxBlue-400">
+                            {currentSymbol} {formatWalletAmount(fiat, locale)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                <h3 className="px-4 pt-4 text-sm font-semibold leading-[1.43] text-dfxGray-800">{t('Addresses')}</h3>
+                <ul>
+                  {receiveRows.map((row) => (
+                    <li
+                      key={`${row.family}:${'address' in row ? row.address : row.error}`}
+                      className="flex min-h-[60px] items-center justify-between gap-3 px-4 py-2"
+                    >
+                      <div className="min-w-0">
+                        <b className="font-medium">{row.label}</b>
+                        {'address' in row ? (
+                          <p
+                            className="truncate font-mono text-sm leading-[1.43] text-dfxBlue-400 [font-feature-settings:'calt'_0]"
+                            title={row.address}
+                          >
+                            {row.address.slice(0, 10)}…{row.address.slice(-8)}
+                          </p>
+                        ) : (
+                          <p className="text-sm leading-[1.43] text-dfxRedBlue-400">{row.error}</p>
+                        )}
+                      </div>
+                      {'address' in row && (
+                        <button
+                          className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                          aria-label={`${t('Copy address')} ${row.label}`}
+                          onClick={() => void copyAddress(row.address)}
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            className="h-5 w-5"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.75"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M9 9h10v10H9zM5 15V5h10" />
+                          </svg>
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {reuseHint('passkey-address-reuse')}
+              </div>
+            </section>
+          )}
+          <PasskeyBusinessHistory
+            onOpen={openHistoryRow}
+            reload={historyReload}
+            onShown={setHistoryShown}
+            payments={paymentsShown}
+            fallback={
+              <PasskeyWalletHistory
+                history={
+                  shownHistory && {
+                    ...shownHistory,
+                    items: historyWithPayments(
+                      shownHistory.items,
+                      shownHistory.items.map((tx) => ({
+                        id: txPageId(tx, opaqueIds),
+                        txids: tx.txid ? [tx.txid] : [],
+                      })),
+                      paymentsShown.rows,
+                      paymentsShown.pageId,
+                      t,
+                    ),
+                  }
+                }
+                pageId={(tx) => txPageId(tx, opaqueIds)}
+                onOpen={(id) => openHistoryRow(id)}
+              />
             }
-            pageId={(tx) => txPageId(tx, opaqueIds)}
-            onOpen={(id) => openHistoryRow(id)}
           />
-        }
-      />
+        </>
+      )}
       {toastView}
       {replaceView}
       {sheet === 'settings' && (
         <PasskeySettingsSheet
           busy={busy || submissionPending || importSending}
           emailAccount={open.email !== undefined}
+          expert={
+            FeatureFlags.walletExpertMode
+              ? {
+                  state: modeState?.token === open.token ? modeState : undefined,
+                  onExpertMode: (on) => chooseMode({ expertMode: on }),
+                  onNetworkMode: (next) => chooseMode({ networkMode: next }),
+                  onRetry: () => setSettingsRead((count) => count + 1),
+                }
+              : undefined
+          }
           onSignOut={signOut}
           currency={currentSymbol}
           onCurrencyChange={(symbol) => chooseCurrency(symbol, open)}
