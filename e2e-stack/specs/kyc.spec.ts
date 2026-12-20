@@ -638,7 +638,9 @@ test.describe('KYC area e2e', () => {
     const user = await createUser({ tag: `${tag}-b`, kycLevel: 0, language: 'EN' });
     const existing = await createUser({ tag: `${tag}-a`, kycLevel: 20, language: 'EN' });
 
-    // The first KYC visit completes the account's contact step with its address.
+    // The factory's PUT /v2/user/mail at sign-up already completed the account's contact step with its address
+    // (trySetUserMail starts the KYC process and sets the mail on ContactData); opening /kyc only reads GET /v2/kyc,
+    // and the wait below confirms that step before the conflict is written.
     await openScreen(page, '/kyc', user.jwt);
     await expect(page.getByRole('button', { name: /^(Start|Continue)$/ })).toBeVisible({ timeout: 25000 });
     await waitForRow(

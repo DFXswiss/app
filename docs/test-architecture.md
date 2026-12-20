@@ -788,9 +788,9 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   from that secret go through the real frontend and API. A green run does **not** prove the first enrollment of an
   authenticator.
 - **The /kyc mail-conflict cases give a second account the visitor's address by SQL.** `e2e-stack/specs/kyc.spec.ts`
-  (`/kyc mail conflict with a mergeable account …` and `… with an account that cannot be merged …`) let the
-  visitor's first KYC visit complete its contact step, then copy the visitor's `user_data.mail` onto a factory
-  account at KYC level 20; the second case also writes two different `user_data.verifiedName` values, which refuses
+  (`/kyc mail conflict with a mergeable account …` and `… with an account that cannot be merged …`) start from a
+  visitor whose contact step the factory's `PUT /v2/user/mail` at sign-up already completed (opening `/kyc` only
+  reads `GET /v2/kyc`), then copy the visitor's `user_data.mail` onto a factory account at KYC level 20; the second case also writes two different `user_data.verifiedName` values, which refuses
   the merge. The reload of `/kyc` then goes through the real frontend and API, which answers the KYC info with the
   code `ACCOUNT_MERGE_REQUESTED` (a real merge request is written) or `ACCOUNT_EXISTS`. A green run does **not**
   prove how two accounts come to hold the same address.
@@ -798,7 +798,8 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   (`/buy/success mail form with the address of an existing account …`) sets `user_data.mail` of a factory buyer to
   null and reopens its `ContactData` step, the state of a buyer who has not given a mail (the factory always sets
   one). The mail form of the completion then sends the address of another factory account through the real
-  frontend and API, which answers with the code `ACCOUNT_MERGE_REQUESTED` and writes a real merge request.
+  frontend and API, which answers with the code `ACCOUNT_MERGE_REQUESTED` and writes a real merge request. A green
+  run does **not** prove how a buyer comes to have no mail.
 - **The name-mismatch merge test writes both accounts' verified names itself.**
   `e2e-stack/specs/compliance.spec.ts` (`/compliance/user/:id merges accounts with different verified names …`)
   sets `user_data.verifiedName` on both synthetic accounts by SQL, because no identification runs in the stack.
