@@ -4,12 +4,14 @@
  * wallet-api's `GET /v1/wallet/config` (CONTRIBUTING.md, "A feature switch exists only once"), and so do these cases:
  * each reads that answer of the wallet-api it runs against and checks the position it finds.
  *
- * - On (the DEV pair: the DEV build and `wallet-api-dev`, whose `bitcoinSpeedUp` is on): no link, query parameter,
+ * - On (the isolated loc build of DEV's profile and `wallet-api-locdev`, whose `bitcoinSpeedUp` is on): no link, query parameter,
  *   history state or stored value opens the review or prepares a speed-up; only the click on Speed up does, and no key
  *   of localStorage or sessionStorage names a speed-up afterwards. If that wallet-api answers off, the case checks the
  *   off position instead.
- * - Off (the STG pair: the STG build and `wallet-api-stg`, ENVIRONMENT stg, whose `bitcoinSpeedUp` is off in wallet-api
- *   `develop`, with Bitcoin and its own sync service, as passkey-transaction-confirmation.spec.ts uses it). Both builds
+ * - Off (STG's profile: the isolated loc build of STG's profile, `frontend-locstg` against `wallet-api-locstg`, whose
+ *   switches are those of `wallet-api-stg`, where `bitcoinSpeedUp` is off in wallet-api `develop`, with BitcoinRegtest
+ *   and its own sync service, as passkey-transaction-confirmation.spec.ts uses it; the STG build itself runs Bitcoin
+ *   mainnet, which no chain of the sandbox serves). Both builds
  *   of the harness use test.json (merged history on); wallet-api in stg has `dfxHistory` on and `opaqueHistoryIds` off.
  *   A real unconfirmed outgoing payment: its history row reads «Sent, waiting for confirmation», never «Speeding up…»,
  *   and opens its Bitcoin page (the hand-off of a payment wallet-api still sends), which shows its transaction ID and
@@ -76,7 +78,7 @@ function countSpeedUpRequests(page: Page): () => number {
   return () => count;
 }
 
-/** `features.bitcoinSpeedUp` of the harness's wallet-api in DEV, as the app reads it; absent counts as off. */
+/** `features.bitcoinSpeedUp` of the harness's wallet-api of DEV's profile, as the app reads it; absent counts as off. */
 async function speedUpOffered(): Promise<boolean> {
   const { status, body } = await walletApiGet('/v1/wallet/config', ENV);
   expect(status).toBe(200);
@@ -199,13 +201,13 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
       await expect(review).toHaveCount(0);
     });
 
-    // The off position on the harness's STG pair, which runs wallet-api `develop` in ENVIRONMENT stg (`bitcoinSpeedUp`
-    // off there) with Bitcoin and its own sync service. The wallet is made, funded and pays as passkey-transaction-
-    // confirmation.spec.ts does on this pair (that wallet-api has no database helper here: the desk shows what its sync
+    // The off position on the isolated loc build of STG's profile, against wallet-api `develop` with STG's switches
+    // (`bitcoinSpeedUp` off there), BitcoinRegtest and its own sync service. The wallet is made, funded and pays as
+    // passkey-transaction-confirmation.spec.ts does on this build (that wallet-api has no database helper here: the desk shows what its sync
     // service has read). No other case mines meanwhile (playwright.config.ts runs one worker, and each CI shard brings
     // up its own stack with its own node), and this case mines no block after the payment; the waiting transactions are
     // kept out of blocks all the same (keepOutOfBlocks), so the case does not rest on that.
-    test(`${kindName(kind)} wallet: with wallet-api's switch off (the STG pair), waiting transactions offer nothing of a speed-up`, async ({
+    test(`${kindName(kind)} wallet: with wallet-api's switch off (STG's profile), waiting transactions offer nothing of a speed-up`, async ({
       page,
     }) => {
       test.setTimeout(600_000);
@@ -222,7 +224,7 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
       const speedUpRequests = countSpeedUpRequests(page);
       await allowHostedNames(page);
       await installPrfAuthenticator(page, { prf: kind === 'prf' });
-      await openWalletAt(page, await ensureLocalBuildPage('stg'));
+      await openWalletAt(page, await ensureLocalBuildPage('locstg'));
       if (kind === 'prf') await registerWallet(page, `E2E speed-up off ${kind}`);
       // Kept unlocked on this device, so an opening asks the passkey alone (signInAfterOpening).
       else await registerPasswordWallet(page, `E2E speed-up off ${kind}`, PASSWORD, true);

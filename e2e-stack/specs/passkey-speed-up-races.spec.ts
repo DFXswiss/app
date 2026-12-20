@@ -5,7 +5,8 @@
  * during the review drops it; wallet-api goes away during the submit (Try again submits the same speed-up); the browser
  * goes offline. Each case runs for a PRF wallet and for a password wallet. Setup and texts: fixtures/speed-up.ts.
  *
- * The cases run on the DEV build (test.json) on http://localhost:3003 against wallet-api in DEV behind front-api-dev.
+ * The cases run on the isolated loc build of DEV's profile (test.json) on http://localhost:3005 against
+ * wallet-api-locdev behind front-api-locdev (fixtures/speed-up.ts).
  * `refuseReplacementsOf` (fixtures/mempool.ts, `prioritisetransaction`) makes the node refuse the replacement, as a node
  * of the network may; the sync service then marks it refused and the payment waits on.
  *

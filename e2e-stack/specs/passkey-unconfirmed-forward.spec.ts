@@ -8,9 +8,9 @@
  * the balance is what is left. Each case runs for a PRF wallet and for a password wallet (CONTRIBUTING.md, "Password
  * wallets are equal to PRF wallets"), which signs with the key of its password instead of the passkey's PRF output.
  *
- * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
- * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), as
- * passkey-custom-fee.spec.ts does: the rate is chosen with Custom (app switch `walletCustomFee`, wallet-api's
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest,
+ * test.json) on http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev
+ * (compose.yml, "The isolated loc build on DEV's wallet-api profile"), as passkey-custom-fee.spec.ts does: the rate is chosen with Custom (app switch `walletCustomFee`, wallet-api's
  * `customFeeRate`, on in its `dev` and `stg` environments and off in `loc`), and the password wallet needs wallet-api's
  * `passwordWallet`, on in all three.
  * wallet-api runs at the head of the chosen branch or its override (CONTRIBUTING.md, "Tests on demand"); it needs
@@ -64,11 +64,14 @@ import {
   walletAccountOfCredential,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The hosted names resolve to tls-edge in this browser only, as in every case of the harness that opens a build page.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build, as passkey-custom-fee.spec.ts uses it: `customFeeRate` and `passwordWallet` on. */
-const ENV = 'dev';
+/**
+ * The wallet-api of DEV's profile behind the isolated loc build, as passkey-custom-fee.spec.ts uses it: `customFeeRate`
+ * and `passwordWallet` on.
+ */
+const ENV = 'locdev';
 const PASSWORD = 'forward horse battery 7';
 
 /** The incoming payment, its rate, and what the owner sends on. */
@@ -90,7 +93,7 @@ function totalBalance(page: Page, sats: number) {
   return page.getByRole('button', { name: new RegExp(`^Total balance (${[...new Set(shown)].join('|')}) CHF`) });
 }
 
-/** Creates a wallet of `kind` on the DEV build and returns its wallet-api account. */
+/** Creates a wallet of `kind` on the isolated loc build and returns its wallet-api account. */
 async function createWallet(page: Page, kind: WalletKind, name: string): Promise<string> {
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: kind === 'prf' });

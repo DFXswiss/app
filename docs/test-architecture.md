@@ -1542,7 +1542,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `bitcoinSpeedUp` of DFXswiss/wallet-api#172, on in its `dev` environment; the app has no switch of its own and
   follows `features.bitcoinSpeedUp` of `GET /v1/wallet/config`) runs in
   `e2e-stack/specs/passkey-speed-up.spec.ts`, `passkey-speed-up-races.spec.ts`, `passkey-speed-up-incoming.spec.ts`,
-  `passkey-speed-up-history.spec.ts` and `passkey-speed-up-switch.spec.ts` on the DEV build against wallet-api in DEV,
+  `passkey-speed-up-history.spec.ts` and `passkey-speed-up-switch.spec.ts` on the isolated loc build of DEV's profile
+  (`frontend-locdev`, BitcoinRegtest) against wallet-api of DEV's profile (`wallet-api-locdev`; the DEV build itself runs
+  Bitcoin mainnet, `e2e-stack/README.md`, "No hosted Regtest"),
   each case for a PRF and a password wallet, with the helpers of `e2e-stack/specs/fixtures/mempool.ts` (a slow payment
   at a chosen rate, the mempool entry and the rate paid, `prioritisetransaction` to make the node refuse a replacement
   or keep a payment out of a block, the sender's `bumpfee`, a long unconfirmed chain) and the shared steps of
@@ -1557,9 +1559,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   cases read the inputs of a payment before it is replaced (`spentOutpoints`). Limits: the race of a payment mined while its
   speed-up is still queued in wallet-api's outbox needs a stopped sync service, which the harness cannot do per test
   (its screen «Confirmed, without the speed-up» is in the visual gate, and the case of a node that refuses the
-  replacement reaches the same state); the off position of wallet-api's switch runs on the harness's STG pair
-  (`passkey-speed-up-switch.spec.ts`: the STG build against `wallet-api-stg`, ENVIRONMENT stg, where wallet-api
-  `develop` has it off, with Bitcoin and its own sync service, `dfxHistory` on and `opaqueHistoryIds` off; the build
+  replacement reaches the same state); the off position of wallet-api's switch runs on STG's profile
+  (`passkey-speed-up-switch.spec.ts`: the isolated loc build of STG's profile, `frontend-locstg`, against
+  `wallet-api-locstg` with the switches of `wallet-api-stg`, where wallet-api `develop` has it off, with BitcoinRegtest
+  and its own sync service, `dfxHistory` on and `opaqueHistoryIds` off; the build
   uses test.json, merged history on: a real unconfirmed outgoing payment's row and Bitcoin page, also after a reload
   and a link that name a speed-up, and a real unconfirmed incoming one's two pages, the merged history's own entry page
   its pending entry opens («Received», with the switch off nothing is handed to the Bitcoin page) and the Bitcoin page
@@ -1574,7 +1577,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   incoming amount without a fee), compared in satoshis, with each receipt read (`fixtures/pdf-text.ts`: the txid of the
   version in the block and none of the replaced ones, the amount, the fee really paid and the net change; for a child a
   transfer between own addresses that costs its fee), run in
-  `passkey-speed-up-history.spec.ts` against wallet-api in DEV, whose `dfxHistory`, `businessReceipts` and
+  `passkey-speed-up-history.spec.ts` against wallet-api of DEV's profile, whose `dfxHistory`, `businessReceipts` and
   `chainReceipts` are on; its merged history holds the wallet's own chain transactions without any DFX transaction. A
   run needs wallet-api at DFXswiss/wallet-api#172 and an app build with the released packages of DFXswiss/packages#350
   (the versions `package.json` of `develop` pins). `e2e-stack/specs/passkey-unconfirmed-forward.spec.ts` sends an unconfirmed incoming amount
@@ -1588,8 +1591,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   its page, in its review and in the history while the faster version waits and once it is in a block, and wallet-api
   carries the sale over to the faster version (`passkey-speed-up.spec.ts`, "speed up a sale"); the sale itself is
   planted in wallet-api's outbox (`btc_outgoing_transaction.sale`, as the Sell page names it at prepare), because the
-  Sell page needs the DFX API's sell flow (`passkey-wallet.spec.ts`), which the DEV pair of the speed-up specs does not
-  hold; every state of a sale's speed-up is in Jest (`passkey-speed-up.test.tsx`) and one in the visual gate
+  Sell page needs the DFX API's sell flow (`passkey-wallet.spec.ts`), which the speed-up specs do not drive; every state of a sale's speed-up is in Jest (`passkey-speed-up.test.tsx`) and one in the visual gate
   (`tx-sped-up-sale`). Desk lookups expand the history
   («Show more», then the next pages) before they look for a row, since the desk shows five entries. Jest only, with
   the reason: `PaymentSpentOnward` for a payment on the change that is only prepared (one tab holds the wallet, and

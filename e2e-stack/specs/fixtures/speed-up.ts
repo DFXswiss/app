@@ -1,11 +1,13 @@
 /**
- * Shared steps of the speed-up cases (wallet-api's switch `bitcoinSpeedUp`, which the app follows, DFXswiss/wallet-api#172): a funded wallet of either kind on the DEV build, a payment of it that waits at a low fee
+ * Shared steps of the speed-up cases (wallet-api's switch `bitcoinSpeedUp`, which the app follows, DFXswiss/wallet-api#172): a funded wallet of either kind on the isolated loc build, a payment of it that waits at a low fee
  * rate, the transaction page and the review of Speed up as a visitor opens them, and wallet-api's outbox with the
  * columns of a speed-up (`replacement_kind`, `parent_txid`).
  *
- * The cases run on the DEV build of the app (test.json) on http://localhost:3003 against wallet-api in DEV behind
- * front-api-dev, the one wallet-api of the harness with `bitcoinSpeedUp`, `bitcoinCancel`, `customFeeRate` and
- * `passwordWallet` on (wallet-api's `src/config/environments/dev.ts`). Each case runs for a PRF wallet and for a password
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest,
+ * test.json) on http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev
+ * (compose.yml, "The isolated loc build on DEV's wallet-api profile"), the wallet-api of the harness with
+ * `bitcoinSpeedUp`, `bitcoinCancel`, `customFeeRate` and `passwordWallet` on (DEV's switches). The DEV build itself runs
+ * Bitcoin mainnet, as deployed, which no chain of the sandbox serves (e2e-stack/README.md, "No hosted Regtest"). Each case runs for a PRF wallet and for a password
  * wallet (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"). Nothing of these steps reaches the network: the
  * chain is the regtest chain of the harness (fixtures/regtest.ts, fixtures/mempool.ts).
  */
@@ -32,8 +34,8 @@ import {
   walletDb,
 } from './wallet-api';
 
-/** The wallet-api of the DEV build. */
-export const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build, and that build's page (ensureLocalBuildPage). */
+export const ENV = 'locdev';
 export const PASSWORD = 'speed horse battery 7';
 /** The price mock's BTC price in CHF (images/price-mock). */
 export const CHF_PER_BTC = 72_514.31;
@@ -149,7 +151,7 @@ export async function paceForPrepares(page: Page, needed = 2): Promise<void> {
   }
 }
 
-/** Creates a wallet of `kind` on the DEV build and returns its wallet-api account. */
+/** Creates a wallet of `kind` on the isolated loc build and returns its wallet-api account. */
 export async function createWallet(page: Page, kind: WalletKind, name: string): Promise<string> {
   trackPrepares(page);
   await allowHostedNames(page);
@@ -284,7 +286,7 @@ export async function outboxRow(
 }
 
 /**
- * Sends a payment from the open wallet on the DEV build at the custom rate `rate` sat/vB and returns its txid once the
+ * Sends a payment from the open wallet on the isolated loc build at the custom rate `rate` sat/vB and returns its txid once the
  * sync service broadcast it: `btc` an amount in BTC, or `everything` for Send everything. The send review shows the fee;
  * it is returned as well.
  */

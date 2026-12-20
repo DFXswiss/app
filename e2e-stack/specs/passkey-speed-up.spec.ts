@@ -6,7 +6,8 @@
  * sync service sends it. The node then holds the replacement instead of the payment; once a block holds it, the page
  * says that the payment was confirmed with the higher fee. Each case runs for a PRF wallet and for a password wallet.
  *
- * The cases run on the DEV build (test.json) on http://localhost:3003 against wallet-api in DEV (fixtures/speed-up.ts).
+ * The cases run on the isolated loc build of DEV's profile (test.json) on http://localhost:3005 against wallet-api of
+ * DEV's profile (fixtures/speed-up.ts).
  * A run needs wallet-api with DFXswiss/wallet-api#172 (merged into its develop) and an app build with the released
  * packages of DFXswiss/packages#350 (develop pins them); the first case checks that `bitcoinSpeedUp` is on before any
  * screen.
@@ -17,7 +18,7 @@
  * sends at 1 sat/vB so they wait, and the blocks the tests mine; `keepOutOfBlocks` (fixtures/mempool.ts) keeps a payment
  * of the wallet out of a block that confirms another coin. The sale case plants the `sale` of a waiting payment in
  * wallet-api's outbox (`btc_outgoing_transaction.sale`), as the Sell page names it when it prepares the payment: the
- * Sell page needs the DFX API's sell flow, which the DEV pair of this harness does not hold (docs/test-architecture.md,
+ * Sell page needs the DFX API's sell flow, which these cases do not drive (docs/test-architecture.md,
  * "Speed up"); everything after it (the speed-up, wallet-api carrying the sale over to it, the pages) is real. Outcomes are checked on the screen first, then where they
  * land: wallet-api's outbox (`btc_outgoing_transaction` with `replacement_kind`), the node's mempool and the chain.
  *
@@ -75,7 +76,7 @@ import {
   walletDb,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The hosted names resolve to tls-edge in this browser only, as in every case of the harness that opens a build page.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const FUNDING = 200_000;

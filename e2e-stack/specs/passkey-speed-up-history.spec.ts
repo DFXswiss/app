@@ -8,8 +8,8 @@
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
- * The receipt and both CoinTracking exports, from the harness's wallet-api in DEV (`wallet-api-dev`, ENVIRONMENT dev,
- * where `dfxHistory`, `businessReceipts` and `chainReceipts` are on; DFXswiss/wallet-api src/config/environments/dev.ts):
+ * The receipt and both CoinTracking exports, from the harness's wallet-api of DEV's profile (`wallet-api-locdev`,
+ * ENVIRONMENT loc with WALLET_LOC_PROFILE dev, behind the isolated loc build; fixtures/speed-up.ts), where `dfxHistory`, `businessReceipts` and `chainReceipts` are on; DFXswiss/wallet-api src/config/environments/dev.ts):
  * its merged history holds the wallet's own chain transactions without any DFX transaction. Each receipt is read
  * (fixtures/pdf-text.ts, as passkey-business-history.spec.ts reads one): its kind, its txid, the amount, the network fee
  * the wallet paid and the net change of the wallet. A sped-up payment is one entry with one receipt, which names the
