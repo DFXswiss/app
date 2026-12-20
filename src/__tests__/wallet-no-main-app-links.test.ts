@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from 'fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 import * as ts from 'typescript';
 import { isWalletArea, WALLET_PATHS, WALLET_ROOT } from '../components/home/wallet/passkey-wallet-routes';
@@ -152,6 +153,36 @@ export function findExits(name: string, text: string): string[] {
   return exits;
 }
 
+// The links of the common history of Waystone (passkey-waystone.tsx), exactly and in their order. The welcome grant's
+// link is left out while the grant failed (commit b14a0c4: a failed grant has no transaction to show); every other
+// form of these links is a way the check does not know.
+const WAYSTONE_HREFS = [
+  "failed ? undefined : waystoneExplorerLink(account, 'tx', grant.txid)",
+  "waystoneExplorerLink(account, 'tx', payment.txid)",
+  "waystoneExplorerLink(account, 'tx', row.txid)",
+];
+
+// Every href of a file, as the text of its value: each `href:` property gives its value, and every other mention of
+// the name (a JSX attribute, a shorthand `{ href }`, an assignment `x.href = …`, a computed key `['href']`, a type)
+// gives itself, so that no form of a link escapes the exact list above.
+export function declaredHrefs(name: string, text: string): string[] {
+  const source = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const hrefs: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAssignment(node) && node.name.getText(source) === 'href') {
+      hrefs.push(node.initializer.getText(source).replace(/\s+/g, ' '));
+      visit(node.initializer);
+      return;
+    }
+    if ((ts.isIdentifier(node) || ts.isStringLiteral(node)) && node.text === 'href') {
+      hrefs.push(`other: ${node.parent.getText(source).replace(/\s+/g, ' ')}`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return hrefs;
+}
+
 describe('the passkey wallet has no way into the main app', () => {
   it('finds the wallet UI files', () => {
     const files = walletUiFiles();
@@ -189,13 +220,9 @@ describe('the passkey wallet has no way into the main app', () => {
     );
     // Every href of a Waystone row of the common history is built by waystoneExplorerLink, and every Mutinynet row's by
     // mutinynetExplorerLink, which builds only https://mutinynet.com/tx/<64 hexadecimal characters>.
-    const waystone = readFileSync(join(WALLET_DIR, 'passkey-waystone.tsx'), 'utf8').replace(/\s+/g, ' ');
-    const hrefs = [...waystone.matchAll(/href: (\w+\([^)]*\)),/g)].map((match) => match[1]);
-    expect(hrefs).toEqual([
-      "waystoneExplorerLink(account, 'tx', grant.txid)",
-      "waystoneExplorerLink(account, 'tx', payment.txid)",
-      "waystoneExplorerLink(account, 'tx', row.txid)",
-    ]);
+    const waystone = readFileSync(join(WALLET_DIR, 'passkey-waystone.tsx'), 'utf8');
+    expect(WAYSTONE_HREFS).toHaveLength(3);
+    expect(declaredHrefs('passkey-waystone.tsx', waystone)).toEqual(WAYSTONE_HREFS);
     const testnet = readFileSync(join(WALLET_DIR, 'passkey-testnet-assets.tsx'), 'utf8').replace(/\s+/g, ' ');
     expect([...testnet.matchAll(/href: (\w+\([^)]*\)),/g)].map((match) => match[1])).toEqual([
       'mutinynetExplorerLink(tx.txid)',
@@ -255,6 +282,50 @@ describe('the passkey wallet has no way into the main app', () => {
     ['a router location inside the wallet', "navigate({ pathname: '/wallet/receive' })"],
   ])('accepts %s', (_name, code) => {
     expect(findExits('mutant.tsx', `export const x = () => { ${code}; };`)).toEqual([]);
+  });
+});
+
+// Mutation proof of the exact list of the Waystone links: each copy of passkey-waystone.tsx is written to a temporary
+// directory and read back like the real file; only the unchanged copy keeps the list.
+describe('the links of the Waystone history are exactly the approved ones', () => {
+  const original = readFileSync(join(WALLET_DIR, 'passkey-waystone.tsx'), 'utf8');
+  const GRANT = "failed ? undefined : waystoneExplorerLink(account, 'tx', grant.txid)";
+  const PAYMENT = "waystoneExplorerLink(account, 'tx', payment.txid)";
+  const ROW = "href: waystoneExplorerLink(account, 'tx', row.txid),";
+
+  const hrefsOfCopy = (text: string): string[] => {
+    const dir = mkdtempSync(join(tmpdir(), 'waystone-hrefs-'));
+    try {
+      writeFileSync(join(dir, 'passkey-waystone.tsx'), text);
+      return declaredHrefs('passkey-waystone.tsx', readFileSync(join(dir, 'passkey-waystone.tsx'), 'utf8'));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('keeps the list on the unchanged copy', () => {
+    expect(hrefsOfCopy(original)).toEqual(WAYSTONE_HREFS);
+  });
+
+  it.each([
+    ['the grant link without its guard', (text: string) => text.replace(GRANT, "waystoneExplorerLink(account, 'tx', grant.txid)")],
+    ['a different conditional', (text: string) => text.replace(GRANT, GRANT.replace('undefined', "'/account'"))],
+    ['an inverted conditional', (text: string) => text.replace(GRANT, `!${GRANT}`)],
+    ['another guard', (text: string) => text.replace(GRANT, GRANT.replace('failed', 'pending'))],
+    ['a conditional on the payment link', (text: string) => text.replace(PAYMENT, `failed ? '/' : ${PAYMENT}`)],
+    ['an href to another function', (text: string) => text.replace(PAYMENT, 'mutinynetExplorerLink(payment.txid)')],
+    ['another argument', (text: string) => text.replace(PAYMENT, PAYMENT.replace('payment.txid', 'payment.address'))],
+    ['a removed link', (text: string) => text.replace(ROW, '')],
+    ['an extra link', (text: string) => `${text}\nexport const extra = { href: waystoneExplorerLink(undefined, 'tx', '0') };`],
+    ['a link to the main app', (text: string) => `${text}\nexport const home = { href: '/account' };`],
+    ['a JSX link', (text: string) => `${text}\nexport const Home = () => <a href="/">DFX</a>;`],
+    ['a shorthand href', (text: string) => `${text}\nconst href = '/';\nexport const short = { href };`],
+    ['an href set afterwards', (text: string) => `${text}\nexport const set = (link: HTMLAnchorElement) => { link.href = '/'; };`],
+    ['an href by a computed key', (text: string) => `${text}\nexport const key = { ['href']: '/' };`],
+  ])('reports %s', (_name, mutate) => {
+    const mutant = mutate(original);
+    expect(mutant).not.toBe(original);
+    expect(hrefsOfCopy(mutant)).not.toEqual(WAYSTONE_HREFS);
   });
 });
 
