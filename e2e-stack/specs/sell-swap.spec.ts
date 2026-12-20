@@ -2978,8 +2978,9 @@ test.describe('Sell + Swap e2e', () => {
       .toEqual({ value: '', paymentVisible: false });
   });
 
-  // Sanity: incomplete personal data is redirected off /sell by the API/UI (Ident data incomplete).
-  test('/sell with incomplete personal data redirects to /profile', async ({ page }) => {
+  // Incomplete personal data: the sale quote carries the error KycDataRequired (the API's TransactionHelperService checks
+  // isDataComplete for a sale), and the screen shows the "Enter user data" call to action instead of a payment panel.
+  test('/sell with incomplete personal data shows the "Enter user data" call to action', async ({ page }) => {
     // Same rationale as the other full-URL-param /sell tests: skip 'networkidle' (fully-populated
     // spend/get fields can keep pricing effects cycling network requests) and rely on content polling.
     test.setTimeout(75000);
@@ -3000,34 +3001,12 @@ test.describe('Sell + Swap e2e', () => {
       user.jwt,
     );
 
-    // The redirect follows the API's "Ident data incomplete" answer to the quote.
-
-    // The screen either sends the user to /profile or keeps them on /sell behind an "Enter user
-    // data" call to action. Staying on /sell with neither — and therefore with a payment panel
-    // the account is not entitled to — is a failure, not an acceptable third outcome.
-    await expect
-      .poll(
-        async () => {
-          if (normPath(new URL(page.url()).pathname) === '/profile') return 'profile';
-          if (await page.getByRole('button', { name: 'Enter user data' }).isVisible().catch(() => false)) {
-            return 'cta';
-          }
-          return 'pending';
-        },
-        {
-          timeout: 25000,
-          message: 'incomplete personal data must send /sell to /profile or show the "Enter user data" call to action',
-        },
-      )
-      .not.toBe('pending');
-
-    if (normPath(new URL(page.url()).pathname) !== '/profile') {
-      await expect(page.getByRole('button', { name: 'Enter user data' })).toBeVisible();
-      // Whichever way it goes, the account must not be handed a panel to pay into.
-      await expect(
-        page.getByRole('button', { name: /Click here once you have issued the transaction/i }),
-      ).toHaveCount(0);
-    }
+    // The quote of PUT /v1/sell/paymentInfos answers with the error KycDataRequired (it never answers "Ident data
+    // incomplete": the route creates the sale with ignoreException), so the screen stays on /sell with the call to
+    // action and hands the account no panel to pay into.
+    await expect(page.getByRole('button', { name: 'Enter user data' })).toBeVisible({ timeout: 25000 });
+    expect(normPath(new URL(page.url()).pathname)).toBe('/sell');
+    await expect(page.getByRole('button', { name: /Click here once you have issued the transaction/i })).toHaveCount(0);
   });
 
   test('/sell?bank-account=<iban> selects the account once instead of recreating it', async ({ page }) => {
