@@ -127,6 +127,7 @@ import {
   type WalletDisplay,
 } from '../components/home/wallet/passkey-offline';
 import { resetModeState } from '../components/home/wallet/passkey-network-mode';
+import * as featureFlagsModule from '../config/feature-flags';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { clearPortfolioCache } from '../components/home/wallet/passkey-portfolio';
 import {
@@ -714,6 +715,25 @@ describe('PasskeyDesk offline', () => {
     expect(screen.getByText('EUR 12.00')).toBeInTheDocument();
     expect(localStorage.getItem('dfx.wallet.currency')).toBe('USD');
     localStorage.removeItem('dfx.wallet.currency');
+  });
+
+  it('shows no offline copy of a hosted test chain under Mainnet', async () => {
+    const environment = featureFlagsModule.FEATURE_ENVIRONMENT;
+    (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
+    try {
+      FeatureFlags.walletExpertMode = true;
+      resetModeState();
+      mockClient.walletSettings.mockResolvedValue({ currency: 'CHF' });
+      open();
+      await renderDesk();
+      await waitFor(() => expect(screen.getByTestId('passkey-mainnet-unavailable')).toBeInTheDocument());
+      setOnline(false);
+      await act(async () => undefined);
+      expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+      expect(screen.queryByText('Received Bitcoin')).not.toBeInTheDocument();
+    } finally {
+      (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = environment;
+    }
   });
 
   it('shows no offline view of Mainnet while the wallet shows Testnet', async () => {

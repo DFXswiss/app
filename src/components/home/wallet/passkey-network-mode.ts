@@ -18,8 +18,8 @@ declare global {
 
 // Whether the switch `walletExpertMode` is on. `window.__dfxWalletExpertModeOff` switches it off at runtime, never on:
 // it is read only in a development build and in a build of the test switch set (test.json), which no deploy builds, so
-// the visual gate and the full-stack harness keep the wallet as a build with the switch off has it (STG and PRD today)
-// beside the cases of Expert mode.
+// the visual gate and the full-stack harness show the wallet as a build with the switch off has it, beside the cases of
+// Expert mode (e2e/passkey-expert-mode.spec.ts).
 export function expertModeOn(
   nodeEnv: string | undefined = process.env.NODE_ENV,
   environment: string = FEATURE_ENVIRONMENT,
@@ -32,6 +32,13 @@ export function expertModeOn(
 export type NetworkMode = 'mainnet' | 'testnet';
 
 export const NETWORK_MODES: readonly NetworkMode[] = ['mainnet', 'testnet'];
+
+// Whether the session's Bitcoin chain is a test chain of a hosted build (DEV's wallet chain until it runs Bitcoin
+// itself) while Expert mode is on: its coins, payments and transactions never show under Mainnet. A build that never
+// deploys (local development and Jest `loc`, the test builds `test`) may run a regtest chain, which it names so.
+export function hostedTestChain(network: string, environment: string = FEATURE_ENVIRONMENT): boolean {
+  return expertModeOn() && network !== 'mainnet' && environment !== 'loc' && environment !== 'test';
+}
 
 // The networks the wallet offers, each a choice of its own on Receive and Send.
 export type WalletNetwork = 'bitcoin' | 'spark' | 'lightning' | 'mutinynet' | 'waystone';

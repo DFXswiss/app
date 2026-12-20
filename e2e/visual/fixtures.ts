@@ -84,8 +84,8 @@ export const test = base.extend<{ externalImages: void }>({
   externalImages: [
     async ({ context }, use, testInfo) => {
       // The gate builds with test.json, where the switch walletExpertMode is on. Its specs show the wallet as a build
-      // with the switch off has it (STG and PRD today), with the runtime switch-off of passkey-network-mode.ts, which only
-      // a development or test build reads; passkey-expert-mode.spec.ts lifts it and covers the switch on.
+      // with the switch off has it, with the runtime switch-off of passkey-network-mode.ts, which only a development or
+      // test build reads; passkey-expert-mode.spec.ts lifts it and covers the switch on.
       await context.addInitScript(() => {
         (window as unknown as { __dfxWalletExpertModeOff?: boolean }).__dfxWalletExpertModeOff = true;
       });

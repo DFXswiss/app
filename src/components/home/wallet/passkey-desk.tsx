@@ -158,6 +158,7 @@ import { createWalletClient, type WalletClient } from './wallet-client';
 import type { LightningAddressState } from './passkey-lightning-address';
 import {
   expertModeOn,
+  hostedTestChain,
   MODE_LOADING,
   modeLoaded,
   modeReadFailed,
@@ -1170,7 +1171,12 @@ export default function PasskeyDesk({
   useEffect(() => {
     // Switch walletExpertMode: the bank purchase and sale are Mainnet's; on Testnet, and while the mode is read, a trade
     // page signs in to nothing.
-    if (!isTradePage(page) || shownMode(modeState, token) !== 'mainnet') {
+    const session = getOpenPasskey();
+    if (
+      !isTradePage(page) ||
+      shownMode(modeState, token) !== 'mainnet' ||
+      (session !== undefined && hostedTestChain(session.bitcoinNetwork))
+    ) {
       pageAttempt.current = undefined;
       return;
     }
@@ -1464,7 +1470,8 @@ export default function PasskeyDesk({
     !sendOutcomeShown &&
     !tradeOutcomeShown &&
     // The display copy holds Mainnet's state: it never shows while the wallet shows Testnet or reads its mode.
-    shownMode(modeState, open.token) === 'mainnet'
+    shownMode(modeState, open.token) === 'mainnet' &&
+    !hostedTestChain(open.bitcoinNetwork)
       ? shownDisplay?.token === open.token && shownDisplay.display
       : undefined;
 
@@ -1945,9 +1952,9 @@ export default function PasskeyDesk({
       <span className="sr-only">{t(MODE_LOADING)}</span>
     </div>
   );
-  // A test chain of a hosted build under Mainnet (DEV's wallet chain until it runs Bitcoin itself): its coins, chart,
-  // assets and history never show under the name of Mainnet; the home page says that Bitcoin Onchain is not available.
-  const hostedChain = expertModeOn() && network !== 'mainnet' && !localChain;
+  // A test chain of a hosted build under Mainnet (passkey-network-mode.ts): its coins, chart, assets and history never
+  // show under the name of Mainnet; the home page says that Bitcoin Onchain is not available.
+  const hostedChain = hostedTestChain(network);
   // Mainnet's Bitcoin on the home page: its total, chart, assets and history.
   const bitcoinHome = mainnetShown && !hostedChain;
   // Expert mode's network page (Receive or Send), new for each mode, so nothing of a form or an address of the other mode
@@ -1987,6 +1994,14 @@ export default function PasskeyDesk({
         return (
           <p role="status" data-testid="passkey-trade-testnet" className="px-4 pt-4 text-base text-dfxGray-800">
             {t(TRADE_MAINNET_ONLY)}
+          </p>
+        );
+      }
+      // A bank purchase pays out to the wallet's chain and a sale is paid from it: never on a hosted test chain.
+      if (hostedChain) {
+        return (
+          <p role="status" data-testid="passkey-trade-unavailable" className="px-4 pt-4 text-base text-dfxGray-800">
+            {translate('screens/home', NETWORK_UNAVAILABLE, { network: t('Bitcoin Onchain') })}
           </p>
         );
       }

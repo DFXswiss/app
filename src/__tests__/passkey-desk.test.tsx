@@ -7568,6 +7568,19 @@ describe('PasskeyDesk in Expert mode', () => {
     expect(screen.queryByText('Received Bitcoin')).toBeNull();
   });
 
+  it('opens no bank purchase or sale on a hosted test chain and signs in to nothing for them', async () => {
+    (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
+    mockGetWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    open(ring(), { bitcoinNetwork: 'regtest' });
+    await renderDesk({}, '/wallet/sell');
+    await act(async () => undefined);
+    expect(screen.getByTestId('passkey-trade-unavailable')).toHaveTextContent(
+      'Bitcoin Onchain is not available for this wallet right now.',
+    );
+    expect(mockConnect).not.toHaveBeenCalled();
+    expect(mockTradeCalls).not.toHaveBeenCalled();
+  });
+
   it('shows the Bitcoin reuse hint only under Bitcoin Onchain', async () => {
     mockGetAccount.mockImplementation((_blockchain: string, body: { receiveAddresses?: string[] }) =>
       account(50)(body),

@@ -6,6 +6,7 @@ import {
   MODE_SAVE_FAILED,
   ensureModeRead,
   expertModeOn,
+  hostedTestChain,
   MODE_OFF_ELSEWHERE,
   MODE_RATE_LIMITED,
   modeReading,
@@ -127,6 +128,20 @@ describe('expertModeOn', () => {
     // The defaults: Jest is a development run of `loc`.
     FeatureFlags.walletExpertMode = true;
     expect(expertModeOn()).toBe(true);
+  });
+});
+
+describe('hostedTestChain', () => {
+  it('names a test chain of a hosted build under Expert mode, never Bitcoin itself or a build that never deploys', () => {
+    expect(hostedTestChain('regtest', 'dev')).toBe(true);
+    expect(hostedTestChain('testnet4', 'prd')).toBe(true);
+    expect(hostedTestChain('mainnet', 'dev')).toBe(false);
+    expect(hostedTestChain('regtest', 'loc')).toBe(false);
+    expect(hostedTestChain('regtest', 'test')).toBe(false);
+    // Jest is `loc`.
+    expect(hostedTestChain('regtest')).toBe(false);
+    FeatureFlags.walletExpertMode = false;
+    expect(hostedTestChain('regtest', 'dev')).toBe(false);
   });
 });
 

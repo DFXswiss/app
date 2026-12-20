@@ -56,6 +56,7 @@ import {
 } from '../components/home/wallet/passkey-network-receive';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import { SendPageStepContext } from '../components/home/wallet/passkey-wallet-page';
+import * as featureFlagsModule from '../config/feature-flags';
 import { FeatureFlags } from '../config/feature-flags';
 
 const configuredFlags = { ...FeatureFlags };
@@ -511,13 +512,13 @@ describe('PasskeyNetworkSend', () => {
 });
 
 describe('PasskeyMainnetOnly', () => {
-  function renderPage(read: () => Promise<unknown>, onTestnet = jest.fn()) {
+  function renderPage(read: () => Promise<unknown>, onLeave = jest.fn(), network = 'mainnet') {
     render(
-      <PasskeyMainnetOnly token="token-1" read={read} onTestnet={onTestnet}>
+      <PasskeyMainnetOnly token="token-1" network={network} read={read} onLeave={onLeave}>
         <p>A transaction of Mainnet</p>
       </PasskeyMainnetOnly>,
     );
-    return onTestnet;
+    return onLeave;
   }
 
   it('shows the page at once without the switch and reads nothing', () => {
@@ -549,6 +550,28 @@ describe('PasskeyMainnetOnly', () => {
     expect(read).not.toHaveBeenCalled();
     expect(onTestnet).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('A transaction of Mainnet')).toBeNull();
+  });
+});
+
+describe('PasskeyMainnetOnly on a hosted test chain', () => {
+  const environment = featureFlagsModule.FEATURE_ENVIRONMENT;
+  afterEach(() => {
+    (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = environment;
+  });
+
+  it('leaves for the wallet home instead of showing a test chain transaction under Mainnet', async () => {
+    (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
+    modeLoading('token-1');
+    modeLoaded('token-1', { currency: 'CHF' });
+    const onLeave = jest.fn();
+    render(
+      <PasskeyMainnetOnly token="token-1" network="regtest" read={jest.fn()} onLeave={onLeave}>
+        <p>A transaction of the test chain</p>
+      </PasskeyMainnetOnly>,
+    );
+    await act(async () => undefined);
+    expect(onLeave).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('A transaction of the test chain')).toBeNull();
   });
 });
 

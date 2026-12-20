@@ -1219,8 +1219,9 @@ export default function ConnectPasskey(
       <StyledVerticalStack gap={2} center full>
         <PasskeyMainnetOnly
           token={open.token}
+          network={open.bitcoinNetwork}
           read={() => createWalletClient().walletSettings(open)}
-          onTestnet={() => navigate(WALLET_ROOT, { replace: true })}
+          onLeave={() => navigate(WALLET_ROOT, { replace: true })}
         >
           {payment || paymentTxid === txid ? (
             bitcoinPage

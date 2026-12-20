@@ -10,6 +10,7 @@ import {
 import {
   ensureModeRead,
   expertModeOn,
+  hostedTestChain,
   MODE_LABELS,
   MODE_LOADING,
   modeEpoch,
@@ -441,31 +442,36 @@ export function PasskeyNetworkSend({
 
 // A page that shows Mainnet's data only (a transaction page, opened from the history or by its link; switch
 // walletExpertMode): it waits for the account's mode, which it reads itself where no page of the session has, and on
-// Testnet leaves for the wallet home instead of showing a transaction of Mainnet. Without the switch it is the page.
+// Testnet, or on a hosted test chain (passkey-network-mode.ts, hostedTestChain), leaves for the wallet home instead of
+// showing a transaction under Mainnet. Without the switch it is the page.
 export function PasskeyMainnetOnly({
   token,
+  network,
   read,
-  onTestnet,
+  onLeave,
   children,
 }: {
   token: string;
+  // The Bitcoin network of the session.
+  network: string;
   read: () => Promise<unknown>;
-  onTestnet: () => void;
+  onLeave: () => void;
   children: ReactNode;
 }): JSX.Element {
   const t = useT();
   const mode = shownMode(useModeState(), token);
+  const shown = mode === 'mainnet' && !hostedTestChain(network);
   const readRef = useRef(read);
   readRef.current = read;
-  const onTestnetRef = useRef(onTestnet);
-  onTestnetRef.current = onTestnet;
+  const onLeaveRef = useRef(onLeave);
+  onLeaveRef.current = onLeave;
   useEffect(() => {
     if (expertModeOn()) ensureModeRead(token, () => readRef.current());
   }, [token]);
   useEffect(() => {
-    if (mode === 'testnet') onTestnetRef.current();
-  }, [mode]);
-  if (mode === 'mainnet') return <>{children}</>;
+    if (mode !== undefined && !shown) onLeaveRef.current();
+  }, [mode, shown]);
+  if (shown) return <>{children}</>;
   return (
     <p role="status" data-testid="passkey-mode-loading" className="px-4 pt-8 text-center text-base text-dfxGray-800">
       {t(MODE_LOADING)}
