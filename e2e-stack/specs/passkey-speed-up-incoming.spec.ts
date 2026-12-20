@@ -300,7 +300,11 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       const field = review.getByLabel('Fee rate (sat/vB)');
       const note = review.getByText(atAnyRate(TEXT.ratePaidNote));
       await expect(note.or(review.getByText('New fee rate', { exact: true }))).toBeVisible({ timeout: 30_000 });
-      if (await note.isVisible()) {
+      // The review opened with figures: a child was prepared at the suggested rate (above the parent's 10 sat/vB). The
+      // first answer is settled here (the review shows neither the note nor figures while it prepares), and Apply below
+      // releases that child before it asks for 5 sat/vB.
+      const proven = !(await note.isVisible());
+      if (!proven) {
         await expect(note).toHaveText(TEXT.ratePaidNote(await field.inputValue()));
         await expect(review.getByRole('alert')).toHaveCount(0);
         await expect(review.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);
@@ -311,9 +315,11 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       await field.fill('5');
       await review.getByRole('button', { name: 'Apply' }).click();
       await expect(note).toHaveText(TEXT.ratePaidNote('5'), { timeout: 30_000 });
-      // The rate-only step, without figures, shows no hint yet: no child was prepared in this review.
+      // The rate-only step, without figures: the hint stands only when a child was prepared in this review before
+      // (passkey-speed-up.tsx: from the first prepared child on, in every step).
       await expect(review.getByText('New fee rate', { exact: true })).toHaveCount(0);
-      await expect(review.getByTestId('passkey-speed-up-hint')).toHaveCount(0);
+      if (proven) await expect(review.getByTestId('passkey-speed-up-hint')).toHaveText(TEXT.hint);
+      else await expect(review.getByTestId('passkey-speed-up-hint')).toHaveCount(0);
       expect(await livePrepares(accountId, parent)).toBe(0);
       // A higher rate prepares the child with its figures, and with them the hint.
       await applyReviewRate(review, 20);
