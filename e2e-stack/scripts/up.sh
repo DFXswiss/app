@@ -210,8 +210,11 @@ compose build wallet-link wallet-link-dev wallet-link-locdev price-mock wallet-d
 # no prebuilt image of them, and a stale one would test old code. They share the dependency layer of `frontend`.
 # The isolated loc builds (frontend-locdev, frontend-locstg) carry the onchain cases that need DEV's or STG's
 # wallet-api switches, since the STG and DEV builds run Bitcoin mainnet, which no chain of this sandbox serves.
-log_info "Building the STG, DEV and isolated loc app images, their databases, and tls-edge..."
-compose build frontend-stg frontend-dev frontend-locdev frontend-locstg wallet-db-stg wallet-db-dev tls-edge
+# The four app builds run in batches of at most two (lib.sh, build_app_images): four at once ran the runner out of
+# memory. A failed batch ends the start here (set -e).
+log_info "Building the STG and DEV databases and tls-edge..."
+compose build wallet-db-stg wallet-db-dev tls-edge
+build_app_images
 
 # The app as Cloudflare Pages serves it, with the builds of a deploy (compose.yml, frontend-pages; the update cases of
 # specs/pwa-update.spec.ts). Always from this checkout, like the STG and DEV builds: there is no prebuilt image.

@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+// The app builds of the same harness (batches of at most two), run by the same step of .github/workflows/pr.yml.
+import './e2e-stack-app-builds.test.mjs';
 
 const root = new URL('../../', import.meta.url);
 const read = (file) => fs.readFileSync(new URL(file, root), 'utf8');
