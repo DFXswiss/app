@@ -1,10 +1,27 @@
 import {
+  apiRejectionCode,
   BankAccountRejectionCode,
   BlockedBankRejection,
   findKnownRejection,
   isApiRejection,
   KnownRejectionType,
 } from '../util/known-rejections';
+
+describe('apiRejectionCode', () => {
+  it('reads the code of a thrown API refusal', () => {
+    expect(apiRejectionCode(Object.assign(new Error('BIC not allowed'), { code: 'BIC_NOT_ALLOWED' }))).toBe(
+      'BIC_NOT_ALLOWED',
+    );
+    expect(apiRejectionCode({ statusCode: 400, message: 'x', code: 'MULTI_ACCOUNT_IBAN' })).toBe('MULTI_ACCOUNT_IBAN');
+  });
+
+  it.each([new Error('BIC not allowed'), { code: 7 }, {}, null, undefined, 'offline', 42])(
+    'reads no code from %p',
+    (error) => {
+      expect(apiRejectionCode(error)).toBeUndefined();
+    },
+  );
+});
 
 describe('findKnownRejection', () => {
   it('matches the character-set validation error inside a comma-joined message', () => {

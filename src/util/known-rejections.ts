@@ -38,6 +38,12 @@ const KnownRejections: KnownRejection[] = [
   BlockedBankRejection,
 ];
 
+// The `code` of a thrown API refusal (the SDK's ApiException carries the code of the response body), if it has one.
+export function apiRejectionCode(error: unknown): string | undefined {
+  const code = typeof error === 'object' && error !== null ? (error as ApiRejection).code : undefined;
+  return typeof code === 'string' ? code : undefined;
+}
+
 export function isApiRejection(error: ApiRejection | undefined, code: string): boolean {
   return !!error?.code && error.code === code;
 }
