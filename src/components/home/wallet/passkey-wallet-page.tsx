@@ -30,9 +30,15 @@ export interface SendPageStep {
   report: (heading: string | null | undefined, options?: { inset?: boolean }) => void;
   setBack: (handler: (() => void) | undefined) => void;
   barHidden: boolean;
+  // A step after the camera shows (amount, review, the sent result): the payment's network is fixed from then on, so
+  // the network choice of the page (switch walletExpertMode) steps aside and the fitted stage keeps its height.
+  formShown: boolean;
+  // A step whose payment runs (checked or confirmed) holds the page: its way back waits until the step's answer, so the
+  // payment's result is never left behind. Bitcoin's send holds it through the desk's `busy`; Waystone's steps set it.
+  setBusy?: (busy: boolean) => void;
 }
 
-const SendPageStepContext = createContext<SendPageStep | undefined>(undefined);
+export const SendPageStepContext = createContext<SendPageStep | undefined>(undefined);
 
 export function useSendPageStep(): SendPageStep | undefined {
   return useContext(SendPageStepContext);
@@ -57,6 +63,7 @@ export default function PasskeyWalletPage({
   const [stepHeading, setStepHeading] = useState<string | null | undefined>(undefined);
   const [stepInset, setStepInset] = useState(false);
   const [stepBack, setStepBackState] = useState<(() => void) | undefined>(undefined);
+  const [stepBusy, setStepBusy] = useState(false);
   const sendBarHidden = stepHeading === null;
   const reportSendStep = useCallback((next: string | null | undefined, options?: { inset?: boolean }) => {
     setStepHeading(next);
@@ -66,9 +73,10 @@ export default function PasskeyWalletPage({
     // Store the handler. Passing it straight to setState would run it as an updater.
     setStepBackState(() => handler);
   }, []);
+  const formShown = stepHeading !== undefined && stepInset;
   const sendPageStep = useMemo(
-    () => ({ report: reportSendStep, setBack: setStepBack, barHidden: sendBarHidden }),
-    [reportSendStep, setStepBack, sendBarHidden],
+    () => ({ report: reportSendStep, setBack: setStepBack, barHidden: sendBarHidden, formShown, setBusy: setStepBusy }),
+    [reportSendStep, setStepBack, sendBarHidden, formShown],
   );
   const shownTitle =
     stepHeading === undefined ? title : translate('screens/home', stepHeading === null ? 'Payment sent' : stepHeading);
@@ -119,7 +127,7 @@ export default function PasskeyWalletPage({
             <button
               className="grid h-11 w-11 place-items-center rounded-[12px] focus-visible:outline focus-visible:outline-2"
               aria-label={translate('screens/home', 'Back')}
-              disabled={busy}
+              disabled={busy || stepBusy}
               onClick={stepBack ?? onBack}
             >
               <svg

@@ -1713,22 +1713,27 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   write (the general sentence, the code in the next diagnostic), not which real failure would cause a 500 in
   production.
 - **Waystone registration in the harness: wallet-api in DEV in the shared mode, without a node.**
-  `e2e-stack/specs/passkey-waystone-registration.spec.ts` opens a new passkey wallet on `https://dev-app.dfx.swiss` (the
+  `e2e-stack/specs/passkey-waystone-registration.spec.ts` opens a new wallet (a PRF passkey, a password account and an
+  e-mail and password account, each not kept unlocked) on `https://dev-app.dfx.swiss` (the
   DEV build, the only host where the app opens Waystone) against `wallet-api-dev-waystone`, the wallet-api image with
   `ENVIRONMENT=dev` and `WAYSTONE_REGTEST_MODE=shared` on `wallet-db-dev`, reached through the upstream `waystone` of
-  `wallet-link-dev`. It proves the first opening's registration of the stable Waystone address after a refusal: the
-  refusal with Try again on the screen, the section repeating the registration by itself until wallet-api stores it,
-  then the official network name and the grant's state, exactly one stable address and one welcome grant row in
+  `wallet-link-dev`. Waystone is a network of Testnet in Expert mode (DFXswiss/app#2315): each case turns on Settings ->
+  Expert mode -> Testnet (switch `walletExpertMode` on, wallet-api's settings of DFXswiss/wallet-api#232) and reads
+  Waystone through the shared screens only: its asset row (state, alert, Try again, balance), the common history (the
+  welcome grant's row with its state) and the deposit view of the one Receive flow. It proves the first opening's
+  registration of the stable Waystone address after a refusal: the refusal with Try again in Waystone's row, the wallet
+  repeating the registration by itself until wallet-api stores it, then the row ready and the grant's state, exactly one stable address and one welcome grant row in
   wallet-api's database, the same address in Receive, and the same address and single grant after a reload. A second
   case proves the hard cut of the DFX test network v2 (DFXswiss/wallet-api#231, DFXswiss/packages#392): an account
-  whose stable address is still the earlier single-key one, with its grant paid there, opens the wallet; the section
+  whose stable address is still the earlier single-key one, with its grant paid there, opens the wallet; it
   registers the triple address, wallet-api archives the earlier one in `waystone_retired_address` (funded) and keeps
   the account's one grant, and the screen shows a balance of 0 sats, nothing received, the grant only as one of an
-  earlier address and the triple address in Receive, also after a reload. It runs once with a PRF passkey and once
-  with a password account (a passkey without PRF) that does not keep the wallet unlocked, so each reload goes through
-  the unlock step with its password before the triple identity exists. The wallet is created on wallet-api-dev, which
+  earlier address and the triple address in Receive, also after a reload. Each case runs for a PRF passkey, a password
+  account (a passkey without PRF) and an e-mail and password account; the last two do not keep the wallet unlocked, so
+  each reload goes through the unlock step with the password before the triple identity exists, and no Waystone row
+  shows before it. The wallet is created on wallet-api-dev, which
   has Waystone switched on but no Waystone path and answers every live route with 503 `WaystoneNodeUnavailable`; the
-  case first checks that the section shows the network as unreachable and that wallet-api was only read and holds no
+  case first checks that Waystone's row shows the network as unreachable and that wallet-api was only read and holds no
   address, grant or archived address for the account. Its starting state is the earlier address row and its paid
   grant row, written after that check and before the visitor opens the wallet again on wallet-api-dev-waystone; it
   needs the wallet-api of #231 in the harness. A green run of that case does not prove that the earlier address is the wallet's real earlier single-key
@@ -1746,11 +1751,22 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   payments, which real failure would refuse a registration in production, or the silent reopen after a confirmation
   setting that changed, which needs wallet-api's `transactionPasskeyConfirmation` to change during a session; the unit
   tests of `passkey-waystone.tsx` cover that path.
+- **No hosted Regtest in the harness: the STG and DEV builds are Bitcoin mainnet, the onchain cases run on isolated loc
+  builds.** Owner decision of 2026-12-20: the STG and DEV builds run Bitcoin mainnet as deployed (DFXswiss/packages#393)
+  and no hosted wallet-api answers BitcoinRegtest (DFXswiss/wallet-api#232). No chain of the sandbox serves mainnet, so
+  the hosted builds keep their non-onchain cases and assert the network honestly (a mainnet receive and registered
+  address, no Regtest on the page, Send's "Fee estimates are not available." without mainnet fee estimates), and the
+  cases that ran on the DEV build only for wallet-api's switches in DEV run with the same assertions on
+  `frontend-locdev` (the app built for a local API, BitcoinRegtest, `http://localhost:3005`) against `wallet-api-locdev`
+  (`ENVIRONMENT=loc`, profile `dev`, DEV's database and sync service); the one onchain case with STG's switches runs on
+  `frontend-locstg` (`http://localhost:3006`, `wallet-api-locstg`). `e2e-stack/README.md`, "The hosted relying
+  parties", lists them. A green run does not prove a mainnet payment of a hosted build.
 - **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
   and `https://dev-app.dfx.swiss` (relying party: the page host) and with the STG and DEV builds on
-  `http://localhost:3002` and `:3003` (relying party `localhost`). On localhost it also moves a cache that the real SDK wrote, placed under the app-host key, to the build's own key on the next start. wallet-api runs with `ENVIRONMENT=stg` and `dev`,
-  its own database and sync service, and `PASSKEY_LOCAL_ORIGIN`; the app has the API and public URL of `scripts/build.sh stg`
+  `http://localhost:3002` and `:3003` (relying party `localhost`). On localhost it also moves a cache that the real SDK wrote, placed under the app-host key, to the build's own key on the next start. wallet-api runs with `ENVIRONMENT=loc` and its
+  loc-only test profile `stg` or `dev` (`WALLET_LOC_PROFILE`, DFXswiss/wallet-api#232: that environment's relying parties
+  and switches, loc's chain list with BitcoinRegtest), its own database and sync service, and `PASSKEY_LOCAL_ORIGIN`; the app has the API and public URL of `scripts/build.sh stg`
   and `dev` and the test switch set `test.json`. What is replaced: the four hosted names (`stg-app.dfx.swiss`, `dev-app.dfx.swiss`, `stg.api.dfx.swiss`,
   `dev.api.dfx.swiss`) resolve only in the browser of the tests container, to `e2e-stack/images/tls-edge`, whose
   certificate comes from a certificate authority made for the run and trusted by that browser only; front-api runs once per

@@ -836,9 +836,8 @@ test.describe('Passkey wallet', () => {
       await expect(done.getByRole('status')).toHaveText('Payment sent');
       await expect(done.getByText('0.00015 BTC', { exact: true })).toBeVisible();
       await expect(done.getByText('Waiting for confirmation', { exact: true })).toBeVisible();
-      await expect(done.getByTestId('passkey-send-txid')).toHaveText('aaaaaaaaaa…aaaaaaaa');
+      await expect(done.getByTestId('passkey-send-txid')).toHaveText(SEND_TXID);
       await expect(done.getByText('This payment was already submitted.')).toHaveCount(0);
-      await expect(done.getByText(SEND_TXID)).toHaveCount(0);
       await expect(done.getByRole('button', { name: 'Done' })).toBeVisible();
       await expect(page.locator('h1#passkey-wallet-page-title')).toHaveCount(0);
       await expect(done.locator('#passkey-wallet-page-title')).toHaveCount(1);
