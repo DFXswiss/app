@@ -2,9 +2,8 @@ import type { Page } from '@playwright/test';
 import { expect, imagesLoaded, test } from './visual/fixtures';
 import { openCameraFixture, openSettings, walletPage } from './helpers/passkey-spec';
 import {
+  answerSparkChallenge,
   BITCOIN_ONLY,
-  DESK_ACCOUNT_ID,
-  fulfillJson,
   openDesk,
   registerThroughGuidance,
   type WalletConfigFixture,
@@ -48,33 +47,6 @@ const TESTNET = { currency: 'CHF', expertMode: true, networkMode: 'testnet' };
 async function switchOn(page: Page): Promise<void> {
   await page.addInitScript(() => {
     delete (window as unknown as { __dfxWalletExpertModeOff?: boolean }).__dfxWalletExpertModeOff;
-  });
-}
-
-// The first line of the Spark identity proof (SPARK_IDENTITY_PROOF_TITLE of @dfx.swiss/wallet, which Playwright's Node
-// cannot import); a device that finds another title refuses the challenge, so a change of the package shows here.
-const SPARK_IDENTITY_PROOF_TITLE = 'DFX wallet: prove Spark identity';
-
-/**
- * wallet-api's challenge of the Spark identity proof (`POST /v1/wallet/spark/identity-challenge`), which the device
- * signs before it stores its Spark address: the message of the session's account, as wallet-api builds it
- * (sparkIdentityProofMessage of @dfx.swiss/wallet), so the address sync of a wallet with Spark ends without a refusal.
- */
-async function answerSparkChallenge(page: Page): Promise<void> {
-  await page.route('**/v1/wallet/spark/identity-challenge', (route) => {
-    const { identityPublicKey, purpose } = JSON.parse(route.request().postData() ?? '{}') as {
-      identityPublicKey: string;
-      purpose: string;
-    };
-    const challenge = 'c'.repeat(64);
-    const message = [
-      SPARK_IDENTITY_PROOF_TITLE,
-      `purpose: ${purpose}`,
-      `account: ${DESK_ACCOUNT_ID}`,
-      `identity: ${identityPublicKey}`,
-      `challenge: ${challenge}`,
-    ].join('\n');
-    return fulfillJson(route, { challenge, message, purpose, identityPublicKey });
   });
 }
 
