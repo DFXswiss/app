@@ -14,9 +14,10 @@
  * create the wallet on /wallet opened directly first and then sign in again through the passkey tile of /login. The
  * case of a password account runs with the switch as the test switch set holds it, on the build of the password pair
  * with a passkey without PRF (fixtures/password-wallet.ts), and follows the password wallet as that fixture does. That
- * build is the harness's DEV build: the API and public URL of DEV, but the switches of test.json like every build of
- * the harness (images/frontend/Dockerfile), so tilePromptOn() holds for it too; it calls the hosted names, so the file
- * sets the browser's resolver rules for them (HOSTED_RESOLVER_ARGS of fixtures/hosted-wallet.ts). The position off is
+ * build is the isolated loc build of DEV's profile (compose.yml frontend-locdev, PASSWORD_ENV): built for its local
+ * API, but with the switches of test.json like every build of the harness, so tilePromptOn() holds for it too; as for
+ * the other specs on that build, the file sets the browser's resolver rules for the hosted names (HOSTED_RESOLVER_ARGS
+ * of fixtures/hosted-wallet.ts). The position off is
  * switched off by each case itself with the runtime override `window.__dfxWalletEntryPointsOff`, which only a
  * development build and a build of the test switch set read (src/hooks/feature-flag.hook.ts). The passkey tile cases
  * follow the switch `walletPasskeyTilePrompt` as the test switch set holds it, and one case switches it off with
@@ -54,8 +55,9 @@ import {
 import { walletAccountOfCredential } from './fixtures/wallet-api';
 import { ensurePasskeyPage } from './passkey-virtual-authenticator';
 
-// The case of a password account runs on the DEV build, which calls dev.api.dfx.swiss; only this browser resolves it,
-// to tls-edge. At file level: inside a describe group the launch options broke every shard (CONTRIBUTING.md).
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the password
+// case calls its local API. At file level: inside a describe group the launch options broke every shard
+// (CONTRIBUTING.md).
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const FRONTEND = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
