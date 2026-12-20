@@ -162,9 +162,32 @@ const WAYSTONE_HREFS = [
   "waystoneExplorerLink(account, 'tx', row.txid)",
 ];
 
+// The one link of the Mutinynet rows (passkey-testnet-assets.tsx).
+const MUTINYNET_HREFS = ['mutinynetExplorerLink(tx.txid)'];
+
+// Every mention of href in every wallet UI file, exactly and in their order; a file not named here has none. The JSX
+// links are judged by findExits and ALLOWED_EXITS as well; this list also holds the `href:` properties and the other
+// mentions findExits does not judge, so that no row or object can carry a link nobody declared.
+const WALLET_HREFS: Record<string, string[]> = {
+  // Reads the page's own address to drop its fragment; it navigates nowhere.
+  'connect-passkey.tsx': ['other: window.location.href'],
+  'passkey-business-detail.tsx': ['other: href={explorer}'],
+  // saveFile: a blob: link of a file wallet-api answered, downloaded on this device.
+  'passkey-business.ts': ['other: link.href = url'],
+  'passkey-exit-sheet.tsx': ['other: href={guideUrl}'],
+  'passkey-settings-sheet.tsx': ['other: href={supportUrl}'],
+  'passkey-testnet-assets.tsx': MUTINYNET_HREFS,
+  'passkey-tx-detail.tsx': ['other: href={explorer}', 'other: href={explorer}'],
+  'passkey-wallet-card.tsx': ['other: href={WALLET_ROOT}'],
+  // The row's href field, filled only by passkey-waystone.tsx and passkey-testnet-assets.tsx.
+  'passkey-wallet-history.tsx': ['other: href?: string;', 'other: tx.href', 'other: href={tx.href}', 'other: tx.href'],
+  'passkey-waystone.tsx': WAYSTONE_HREFS,
+  'passkey-welcome.tsx': ['other: href={passkeyExitGuideUrl(language?.symbol)}'],
+};
+
 // Every href of a file, as the text of its value: each `href:` property gives its value, and every other mention of
-// the name (a JSX attribute, a shorthand `{ href }`, an assignment `x.href = …`, a computed key `['href']`, a type)
-// gives itself, so that no form of a link escapes the exact list above.
+// the name (a JSX attribute, a shorthand `{ href }`, an assignment `x.href = …`, a computed key `['href']` or
+// `[`href`]`, an attribute name, a type) gives itself, so that no form of a link escapes the exact lists above.
 export function declaredHrefs(name: string, text: string): string[] {
   const source = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const hrefs: string[] = [];
@@ -174,8 +197,15 @@ export function declaredHrefs(name: string, text: string): string[] {
       visit(node.initializer);
       return;
     }
-    if ((ts.isIdentifier(node) || ts.isStringLiteral(node)) && node.text === 'href') {
-      hrefs.push(`other: ${node.parent.getText(source).replace(/\s+/g, ' ')}`);
+    if ((ts.isIdentifier(node) || isLiteral(node)) && node.text === 'href') {
+      // An assignment `x.href = …` shows with its value.
+      const parent = node.parent;
+      const assigned =
+        ts.isPropertyAccessExpression(parent) &&
+        ts.isBinaryExpression(parent.parent) &&
+        parent.parent.left === parent &&
+        parent.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+      hrefs.push(`other: ${(assigned ? parent.parent : parent).getText(source).replace(/\s+/g, ' ')}`);
     }
     ts.forEachChild(node, visit);
   };
@@ -195,6 +225,25 @@ describe('the passkey wallet has no way into the main app', () => {
     const exits = walletUiFiles().flatMap((name) => findExits(name, readFileSync(join(WALLET_DIR, name), 'utf8')));
     expect(exits).toEqual([]);
   });
+
+  it('declares every href of every wallet UI file', () => {
+    const files = walletUiFiles();
+    expect(files).toEqual(expect.arrayContaining(Object.keys(WALLET_HREFS)));
+    for (const name of files) {
+      expect([name, declaredHrefs(name, readFileSync(join(WALLET_DIR, name), 'utf8'))]).toEqual([
+        name,
+        WALLET_HREFS[name] ?? [],
+      ]);
+    }
+  });
+
+  it.each(['passkey-business.ts', 'passkey-desk.tsx', 'passkey-wallet-history.tsx'])(
+    'reports a link to the main app added to %s',
+    (name) => {
+      const text = `${readFileSync(join(WALLET_DIR, name), 'utf8')}\nexport const home = { href: '/account' };\n`;
+      expect(declaredHrefs(name, text)).not.toEqual(WALLET_HREFS[name] ?? []);
+    },
+  );
 
   it('keeps each declared exit in use, and the Buy/Sell hand-off limited to /buy and /sell behind the switch', () => {
     for (const key of Object.keys(ALLOWED_EXITS)) {
@@ -223,10 +272,9 @@ describe('the passkey wallet has no way into the main app', () => {
     const waystone = readFileSync(join(WALLET_DIR, 'passkey-waystone.tsx'), 'utf8');
     expect(WAYSTONE_HREFS).toHaveLength(3);
     expect(declaredHrefs('passkey-waystone.tsx', waystone)).toEqual(WAYSTONE_HREFS);
-    const testnet = readFileSync(join(WALLET_DIR, 'passkey-testnet-assets.tsx'), 'utf8').replace(/\s+/g, ' ');
-    expect([...testnet.matchAll(/href: (\w+\([^)]*\)),/g)].map((match) => match[1])).toEqual([
-      'mutinynetExplorerLink(tx.txid)',
-    ]);
+    const testnetSource = readFileSync(join(WALLET_DIR, 'passkey-testnet-assets.tsx'), 'utf8');
+    expect(declaredHrefs('passkey-testnet-assets.tsx', testnetSource)).toEqual(MUTINYNET_HREFS);
+    const testnet = testnetSource.replace(/\s+/g, ' ');
     expect(testnet).toContain("export const MUTINYNET_EXPLORER_URL = 'https://mutinynet.com/';");
     expect(testnet).toContain('const HASH = /^[0-9a-f]{64}$/i;');
     expect(testnet).toContain('return txid && HASH.test(txid) ? `${MUTINYNET_EXPLORER_URL}tx/${txid}` : undefined;');
@@ -285,30 +333,52 @@ describe('the passkey wallet has no way into the main app', () => {
   });
 });
 
-// Mutation proof of the exact list of the Waystone links: each copy of passkey-waystone.tsx is written to a temporary
-// directory and read back like the real file; only the unchanged copy keeps the list.
+// Mutation proof of the exact lists of the Testnet links: each copy of passkey-waystone.tsx or passkey-testnet-assets.tsx
+// is written to a temporary directory and read back like the real file; only the unchanged copy keeps its list.
+function hrefsOfCopy(name: string, text: string): string[] {
+  const dir = mkdtempSync(join(tmpdir(), 'testnet-hrefs-'));
+  try {
+    writeFileSync(join(dir, name), text);
+    return declaredHrefs(name, readFileSync(join(dir, name), 'utf8'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// Extra links in every form a file could add; each must show up in the list.
+const EXTRA_HREFS: [string, string][] = [
+  ['a link to the main app', "export const home = { href: '/account' };"],
+  ['a JSX link', 'export const Home = () => <a href="/">DFX</a>;'],
+  ['a shorthand href', "const href = '/';\nexport const short = { href };"],
+  ['an href set afterwards', "export const set = (link: HTMLAnchorElement) => { link.href = '/'; };"],
+  ['an href by a computed key', "export const key = { ['href']: '/' };"],
+  ['an href by a template key', "export const key = { [`href`]: '/' };"],
+  ['an href set as an attribute', "export const set = (link: Element) => link.setAttribute('href', '/');"],
+  [
+    'an href set as an attribute by a template',
+    "export const set = (link: Element) => link.setAttribute(`href`, '/');",
+  ],
+];
+
 describe('the links of the Waystone history are exactly the approved ones', () => {
   const original = readFileSync(join(WALLET_DIR, 'passkey-waystone.tsx'), 'utf8');
   const GRANT = "failed ? undefined : waystoneExplorerLink(account, 'tx', grant.txid)";
   const PAYMENT = "waystoneExplorerLink(account, 'tx', payment.txid)";
   const ROW = "href: waystoneExplorerLink(account, 'tx', row.txid),";
 
-  const hrefsOfCopy = (text: string): string[] => {
-    const dir = mkdtempSync(join(tmpdir(), 'waystone-hrefs-'));
-    try {
-      writeFileSync(join(dir, 'passkey-waystone.tsx'), text);
-      return declaredHrefs('passkey-waystone.tsx', readFileSync(join(dir, 'passkey-waystone.tsx'), 'utf8'));
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  };
-
   it('keeps the list on the unchanged copy', () => {
-    expect(hrefsOfCopy(original)).toEqual(WAYSTONE_HREFS);
+    expect(hrefsOfCopy('passkey-waystone.tsx', original)).toEqual(WAYSTONE_HREFS);
+  });
+
+  it.each(EXTRA_HREFS)('reports %s', (_name, code) => {
+    expect(hrefsOfCopy('passkey-waystone.tsx', `${original}\n${code}\n`)).not.toEqual(WAYSTONE_HREFS);
   });
 
   it.each([
-    ['the grant link without its guard', (text: string) => text.replace(GRANT, "waystoneExplorerLink(account, 'tx', grant.txid)")],
+    [
+      'the grant link without its guard',
+      (text: string) => text.replace(GRANT, "waystoneExplorerLink(account, 'tx', grant.txid)"),
+    ],
     ['a different conditional', (text: string) => text.replace(GRANT, GRANT.replace('undefined', "'/account'"))],
     ['an inverted conditional', (text: string) => text.replace(GRANT, `!${GRANT}`)],
     ['another guard', (text: string) => text.replace(GRANT, GRANT.replace('failed', 'pending'))],
@@ -316,16 +386,38 @@ describe('the links of the Waystone history are exactly the approved ones', () =
     ['an href to another function', (text: string) => text.replace(PAYMENT, 'mutinynetExplorerLink(payment.txid)')],
     ['another argument', (text: string) => text.replace(PAYMENT, PAYMENT.replace('payment.txid', 'payment.address'))],
     ['a removed link', (text: string) => text.replace(ROW, '')],
-    ['an extra link', (text: string) => `${text}\nexport const extra = { href: waystoneExplorerLink(undefined, 'tx', '0') };`],
-    ['a link to the main app', (text: string) => `${text}\nexport const home = { href: '/account' };`],
-    ['a JSX link', (text: string) => `${text}\nexport const Home = () => <a href="/">DFX</a>;`],
-    ['a shorthand href', (text: string) => `${text}\nconst href = '/';\nexport const short = { href };`],
-    ['an href set afterwards', (text: string) => `${text}\nexport const set = (link: HTMLAnchorElement) => { link.href = '/'; };`],
-    ['an href by a computed key', (text: string) => `${text}\nexport const key = { ['href']: '/' };`],
+    [
+      'an extra link',
+      (text: string) => `${text}\nexport const extra = { href: waystoneExplorerLink(undefined, 'tx', '0') };`,
+    ],
   ])('reports %s', (_name, mutate) => {
     const mutant = mutate(original);
     expect(mutant).not.toBe(original);
-    expect(hrefsOfCopy(mutant)).not.toEqual(WAYSTONE_HREFS);
+    expect(hrefsOfCopy('passkey-waystone.tsx', mutant)).not.toEqual(WAYSTONE_HREFS);
+  });
+});
+
+describe('the link of the Mutinynet rows is exactly the approved one', () => {
+  const original = readFileSync(join(WALLET_DIR, 'passkey-testnet-assets.tsx'), 'utf8');
+  const LINK = 'mutinynetExplorerLink(tx.txid)';
+
+  it('keeps the list on the unchanged copy', () => {
+    expect(hrefsOfCopy('passkey-testnet-assets.tsx', original)).toEqual(MUTINYNET_HREFS);
+  });
+
+  it.each(EXTRA_HREFS)('reports %s', (_name, code) => {
+    expect(hrefsOfCopy('passkey-testnet-assets.tsx', `${original}\n${code}\n`)).not.toEqual(MUTINYNET_HREFS);
+  });
+
+  it.each([
+    ['a conditional link', (text: string) => text.replace(`href: ${LINK}`, `href: tx.txid ? '/' : ${LINK}`)],
+    ['an href to another function', (text: string) => text.replace(`href: ${LINK}`, 'href: walletTxPath(tx.txid)')],
+    ['another argument', (text: string) => text.replace(`href: ${LINK}`, 'href: mutinynetExplorerLink(tx.address)')],
+    ['a removed link', (text: string) => text.replace(`href: ${LINK},`, '')],
+  ])('reports %s', (_name, mutate) => {
+    const mutant = mutate(original);
+    expect(mutant).not.toBe(original);
+    expect(hrefsOfCopy('passkey-testnet-assets.tsx', mutant)).not.toEqual(MUTINYNET_HREFS);
   });
 });
 
