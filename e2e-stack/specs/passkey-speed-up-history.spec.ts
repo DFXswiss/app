@@ -292,7 +292,7 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       await expect(settledRows(page, SELF)).toHaveCount(0);
       // No payment row of wallet-api's outbox is left in the history (there is no list of its own).
       await expect(paymentRow(page)).toHaveCount(0);
-      // The settled row opens the entry of the merged history (DEV has dfxHistory on; only a pending entry is handed to
+      // The settled row opens the entry of the merged history (DEV's profile has dfxHistory on; only a pending entry is handed to
       // its Bitcoin page): one chain transaction, the faster one, never the replaced one, and its fee as the network
       // fee, as wallet-api's history names it (a decimal BTC amount without trailing zeros).
       await settledRows(page, SENT).first().click();

@@ -85,7 +85,7 @@ const PAYMENT_SATS = 50_000;
 /** The rate of the waiting payment and the rate the cases choose for the speed-up. */
 const SLOW = 1;
 const FASTER = 5;
-/** wallet-api's bounds of a speed-up's rate in DEV: `customFeeRateLimits` with its feature `nextBlockFee` on. */
+/** wallet-api's bounds of a speed-up's rate in DEV's profile: `customFeeRateLimits` with its feature `nextBlockFee` on. */
 const BOUNDS = { min: 0.1, max: 1000 };
 
 /**
@@ -133,7 +133,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
     await setWalletApiReachable(true, ENV);
   });
 
-  test('wallet-api in DEV has bitcoinSpeedUp on', async () => {
+  test("wallet-api of DEV's profile has bitcoinSpeedUp on", async () => {
     expect(await speedUpFeatureOn()).toBe(true);
   });
 
@@ -164,7 +164,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
 
       await applyReviewRate(review, FASTER);
       const shownFee = satsOfShown(await reviewValue(review, 'New total network fee').textContent());
-      // wallet-api's values in the display currency (its feature fiatValues, on in DEV, and the app's walletFiatValues,
+      // wallet-api's values in the display currency (its feature fiatValues, on in DEV's profile, and the app's walletFiatValues,
       // on in test.json): the new total fee and the amount at the price mock's price, with the hint that a regtest value is a test
       // value; the additional fee and what stays have none.
       const chf = (sats: number) => {

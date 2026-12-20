@@ -111,7 +111,7 @@ export function totalBalance(page: Page, sats: number): Locator {
   return page.getByRole('button', { name: new RegExp(`^Total balance (${[...new Set(shown)].join('|')}) CHF`) });
 }
 
-/** wallet-api in DEV has the speed-up on: its config names the feature. */
+/** wallet-api of DEV's profile has the speed-up on: its config names the feature. */
 export async function speedUpFeatureOn(): Promise<boolean> {
   const config = await walletApiGet('/v1/wallet/config', ENV);
   return (config.body as { features?: Record<string, boolean> }).features?.bitcoinSpeedUp === true;
@@ -166,7 +166,7 @@ export async function createWallet(page: Page, kind: WalletKind, name: string): 
   }
   const credentialId = await device.onlyCredentialId();
   const account = await waitFor(
-    'wallet-api in DEV to store the passkey',
+    "wallet-api of DEV's profile to store the passkey",
     () => walletAccountOfCredential(credentialId, ENV),
     (row) => row !== undefined,
   );
@@ -236,7 +236,7 @@ export async function waitForStored(
 ): Promise<void> {
   await waitForChainTip(await blockCount(), 60_000, ENV);
   await waitFor(
-    `wallet-api in DEV to store ${txid} as ${statuses.join(' or ')}`,
+    `wallet-api of DEV's profile to store ${txid} as ${statuses.join(' or ')}`,
     async () => {
       const rows = await walletDb<{ status: string }>(
         `SELECT status FROM btc_transaction WHERE blockchain = 'BitcoinRegtest' AND txid = $1`,
@@ -330,7 +330,7 @@ export async function sendAtRate(
   });
   await expect(confirm).toBeEnabled();
   const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
-  // With walletFiatValues (test.json; wallet-api in DEV has fiatValues on) the row adds wallet-api's value of the fee
+  // With walletFiatValues (test.json; wallet-api of DEV's profile has fiatValues on) the row adds wallet-api's value of the fee
   // after the sats, "≈ CHF 0.10" (as passkey-custom-fee.spec.ts reads it).
   const fee = Number(
     /^(\d+) sats(?:≈ (?:CHF|€|\$) \d+\.\d{2})?$/.exec(((await feeRow.locator('dd').textContent()) ?? '').trim())?.[1],
@@ -550,7 +550,7 @@ export function rateOfShown(text: string | null): number {
 }
 
 /**
- * The bounds under the rate field of the review: wallet-api's `feeRateLimits` of the prepare, in DEV (its feature
+ * The bounds under the rate field of the review: wallet-api's `feeRateLimits` of the prepare, in DEV's profile (its feature
  * `nextBlockFee` on) the wide bounds "0.1 to 1000 sat/vB" (wallet-api src/bitcoin/fee-estimates.ts,
  * `customFeeRateLimits`). The replacement's floor is no bound of the field: wallet-api names it in `FeeRateTooLow`.
  */

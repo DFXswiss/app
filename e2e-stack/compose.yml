@@ -994,8 +994,9 @@ services:
       retries: 10
       start_period: 5s
 
-  # The isolated loc build on STG's wallet-api profile, as the one on DEV's above: for the onchain case that needs STG's
-  # switches (transactionPasskeyConfirmation off, specs/passkey-transaction-confirmation.spec.ts). A process of
+  # The isolated loc build on STG's wallet-api profile, as the one on DEV's above: for the two onchain cases that need
+  # STG's switches (`transactionPasskeyConfirmation` off, specs/passkey-transaction-confirmation.spec.ts; `bitcoinSpeedUp`
+  # off, specs/passkey-speed-up-switch.spec.ts). A process of
   # wallet-api on STG's database and secrets whose second relying party `localhost` is the page on
   # http://localhost:3006; its API is http://localhost:3016 (front-api-locstg). wallet-sync-stg syncs its accounts.
   wallet-api-locstg:

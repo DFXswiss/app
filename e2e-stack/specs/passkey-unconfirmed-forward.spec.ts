@@ -11,7 +11,7 @@
  * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest,
  * test.json) on http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev
  * (compose.yml, "The isolated loc build on DEV's wallet-api profile"), as passkey-custom-fee.spec.ts does: the rate is chosen with Custom (app switch `walletCustomFee`, wallet-api's
- * `customFeeRate`, on in its `dev` and `stg` environments and off in `loc`), and the password wallet needs wallet-api's
+ * `customFeeRate`, on in its `dev` and `stg` environments and their loc-only profiles, off in plain `loc`), and the password wallet needs wallet-api's
  * `passwordWallet`, on in all three.
  * wallet-api runs at the head of the chosen branch or its override (CONTRIBUTING.md, "Tests on demand"); it needs
  * DFXswiss/wallet-api#169, which is on its develop.
@@ -107,7 +107,7 @@ async function createWallet(page: Page, kind: WalletKind, name: string): Promise
   }
   const credentialId = await device.onlyCredentialId();
   const account = await waitFor(
-    'wallet-api in DEV to store the passkey',
+    "wallet-api of DEV's profile to store the passkey",
     () => walletAccountOfCredential(credentialId, ENV),
     (row) => row !== undefined,
   );
@@ -162,7 +162,7 @@ test.describe('Passkey wallet: an unconfirmed incoming amount is sent on without
       await review.getByRole('button', { name: 'Custom', exact: true }).click();
       // wallet-api's bounds start at the relay minimum of 0.1 (as passkey-custom-fee.spec.ts reads them).
       const bounds = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
-      await expect(bounds, 'wallet-api in DEV names the bounds of a custom fee rate').toBeVisible({ timeout: 10_000 });
+      await expect(bounds, "wallet-api of DEV's profile names the bounds of a custom fee rate").toBeVisible({ timeout: 10_000 });
       const [, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
       // wallet-api's maximum is at least 10 sat/vB; 6 is well above the parent's rate.
       const rate = Math.min(6, max);
@@ -172,7 +172,7 @@ test.describe('Passkey wallet: an unconfirmed incoming amount is sent on without
       await expect(review.getByRole('button', { name: /Custom/ })).toContainText(`${rate} sat/vB`, { timeout: 30_000 });
       await expect(confirm).toBeEnabled();
       const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
-      // With walletFiatValues (test.json; wallet-api in DEV has fiatValues on) the row adds wallet-api's value of the fee
+      // With walletFiatValues (test.json; wallet-api of DEV's profile has fiatValues on) the row adds wallet-api's value of the fee
       // after the sats, "≈ CHF 0.10" (as passkey-custom-fee.spec.ts reads it).
       const shownFee = Number(
         /^(\d+) sats(?:≈ (?:CHF|€|\$) \d+\.\d{2})?$/.exec(

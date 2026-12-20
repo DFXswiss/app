@@ -1623,8 +1623,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `prioritisetransaction` (a refused replacement, a payment kept out of a block), the 503 of front-api classed
   `submit-unknown` (Try again submits the same speed-up once), the cancellation after a speed-up by `currentTxid`, and
   the merged-history entries and CoinTracking export rows as the specs asserted them then. Never run, because
-  they came after that run (on `e6c610d`): the reads of the receipts' contents, the off
-  position of the switch on the STG pair and the pages the STG build opens, later corrections of the specs, the row
+  they came after that run (on `e6c610d`): the move of every case to the isolated loc builds (DFXswiss/app#2315: the
+  DEV and STG builds now run Bitcoin mainnet), the reads of the receipts' contents, the off
+  position of the switch on STG's profile and the pages its build opens, later corrections of the specs, the row
   reasons, the `ParentFeeSufficient` case and its fixture, the sentence locators derived from the texts, the ancestry
   case and the chain case that hold under both wallet-api contracts, the `ParentReplaced` sentence the sender case
   asserts, what `clickSpeedUp` waits for when the review opens (the rate field alone), the removal of unused fixture code, and any case against

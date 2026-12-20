@@ -12,7 +12,7 @@
  *   switches are those of `wallet-api-stg`, where `bitcoinSpeedUp` is off in wallet-api `develop`, with BitcoinRegtest
  *   and its own sync service, as passkey-transaction-confirmation.spec.ts uses it; the STG build itself runs Bitcoin
  *   mainnet, which no chain of the sandbox serves). Both builds
- *   of the harness use test.json (merged history on); wallet-api in stg has `dfxHistory` on and `opaqueHistoryIds` off.
+ *   of the harness use test.json (merged history on); wallet-api of STG's profile has `dfxHistory` on and `opaqueHistoryIds` off.
  *   A real unconfirmed outgoing payment: its history row reads «Sent, waiting for confirmation», never «Speeding up…»,
  *   and opens its Bitcoin page (the hand-off of a payment wallet-api still sends), which shows its transaction ID and
  *   nothing of a speed-up, also after a reload with a history state and stored values that name one and after a link
@@ -86,7 +86,8 @@ async function speedUpOffered(): Promise<boolean> {
 }
 
 /**
- * The features of the harness's wallet-api of the STG build (`wallet-api-stg`, E2E_WALLET_API_STG_URL of
+ * The features of STG's profile, read from the harness's wallet-api of the STG build (`wallet-api-stg`, the same profile
+ * as `wallet-api-locstg` behind the isolated loc build of STG's profile; E2E_WALLET_API_STG_URL of
  * compose.tests.yml; GET /v1/wallet/config), read as passkey-transaction-confirmation.spec.ts reads them.
  */
 async function stgFeatures(): Promise<Record<string, boolean>> {
@@ -297,8 +298,8 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
           sessionStorage.removeItem('speedUp');
         });
 
-        // The incoming payment, opened as on develop. The STG build has the merged history on (test.json's
-        // walletBusinessHistory, wallet-api's dfxHistory in stg): with the switch off its pending entry hands nothing to
+        // The incoming payment, opened as on develop. The isolated loc build of STG's profile has the merged history on
+        // (test.json's walletBusinessHistory, wallet-api's dfxHistory in STG's profile): with the switch off its pending entry hands nothing to
         // the Bitcoin page (pendingBitcoinRow, passkey-desk.tsx openHistoryRow) and opens the merged history's own page
         // of the entry (passkey-business-detail.tsx): «Received», the parent under «Chain transactions».
         await page.getByRole('button', { name: 'Back', exact: true }).click();
@@ -314,8 +315,8 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
         ).toBeVisible({ timeout: 30_000 });
         await expectNothingOfSpeedUp(page, speedUpRequests);
 
-        // Its txid route: the merged history holds no such id (its chain entries are `c-<network>-<txid>`), and the STG
-        // pair has no opaque links (wallet-api's opaqueHistoryIds off in stg), so the page falls back to the Bitcoin page
+        // Its txid route: the merged history holds no such id (its chain entries are `c-<network>-<txid>`), and the
+        // isolated loc build of STG's profile has no opaque links (wallet-api's opaqueHistoryIds off in STG's profile), so the page falls back to the Bitcoin page
         // of the incoming payment (connect-passkey.tsx): there, too, nothing of a speed-up.
         await page.goto(`${url.origin}/wallet/tx/${parent}`);
         await signInAfterOpening(page);
