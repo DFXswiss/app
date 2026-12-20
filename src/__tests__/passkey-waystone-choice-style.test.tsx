@@ -12,7 +12,6 @@ jest.mock('../util/waystone-wallet', () => ({
   openWaystoneWallet: () => ({
     kind: 'open',
     wallet: {
-      ownAddress: 'bcrt1zqpzry9x8gf2tvdw0s3jn54khce6mua7l',
       address: () => new Promise(() => undefined),
       account: () => new Promise(() => undefined),
       send: () => new Promise(() => undefined),

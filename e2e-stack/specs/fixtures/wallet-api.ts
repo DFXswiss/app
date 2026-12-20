@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { Client } from 'pg';
 
 /**
@@ -424,6 +425,67 @@ export async function waystoneAddresses(
 ): Promise<{ address: string; stable: boolean; key_type: string }[]> {
   return walletDb(
     `SELECT "address", "stable", "key_type" FROM "waystone_live_address" WHERE "wallet_account_id" = $1`,
+    [walletAccountId],
+    'dev',
+  );
+}
+
+/** An earlier stable Waystone address of an account and its grant, as `withEarlierWaystoneAddress` wrote them. */
+export interface EarlierWaystoneAddress {
+  address: string;
+  scriptPubKey: string;
+  grantTxid: string;
+}
+
+/** The 32 characters of bech32 (BIP-173). */
+const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+
+/** `n` random bytes as lower-case hex. */
+function randomHex(n: number): string {
+  return randomBytes(n).toString('hex');
+}
+
+/**
+ * Writes the starting state of an account from before the hard cut of the DFX test network v2 (DFXswiss/wallet-api#231):
+ * a stable Waystone address of the earlier single-key type `secp521r1` in `waystone_live_address`, and its welcome grant,
+ * paid and confirmed, in `waystone_grant`. That is what such an account holds in DEV after the earlier wallet registered
+ * its address and got its grant (wallet-api#224); the harness has no node, so the grant's payment is a row too. It is the
+ * visitor's starting state (CONTRIBUTING.md, "Real tests"), never the outcome: what the visitor's next opening does with
+ * it (the triple address, the archived earlier address, the grant kept and no second one) is written by wallet-api. The
+ * values are random per call, in the shapes wallet-api stores; nothing is ever signed for them.
+ */
+export async function withEarlierWaystoneAddress(walletAccountId: string): Promise<EarlierWaystoneAddress> {
+  const program = randomHex(32);
+  const earlier: EarlierWaystoneAddress = {
+    // A regtest P2MR address in form only (bech32 characters): wallet-api stores the address it was given and never
+    // decodes a stored one.
+    address: `bcrt1z${[...randomBytes(56)].map((byte) => BECH32_CHARSET[byte % 32]).join('')}`,
+    scriptPubKey: `5220${program}`,
+    grantTxid: randomHex(32),
+  };
+  await walletDb(
+    `INSERT INTO "waystone_live_address" ("wallet_account_id", "key_type", "public_key", "address", "script_pubkey",
+       "leaf_script", "control_block", "key_version", "stable")
+     VALUES ($1, 'secp521r1', $2, $3, $4, $5, 'c1', 161, true)`,
+    [walletAccountId, randomHex(66), earlier.address, earlier.scriptPubKey, `4c42a1${randomHex(66)}ac`],
+    'dev',
+  );
+  await walletDb(
+    `INSERT INTO "waystone_grant" ("id", "wallet_account_id", "address", "script_pubkey", "status", "txid", "signed_tx",
+       "fee_sats", "block_hash", "height", "signed_at", "submitted_at", "submit_count")
+     VALUES (gen_random_uuid(), $1, $2, $3, 'confirmed', $4, $5, 1000, $6, 150, now(), now(), 1)`,
+    [walletAccountId, earlier.address, earlier.scriptPubKey, earlier.grantTxid, randomHex(120), randomHex(32)],
+    'dev',
+  );
+  return earlier;
+}
+
+/** The earlier addresses wallet-api archived for an account at the hard cut (DFXswiss/wallet-api#231). */
+export async function waystoneRetiredAddresses(
+  walletAccountId: string,
+): Promise<{ address: string; key_type: string; stable: boolean; funded: boolean }[]> {
+  return walletDb(
+    `SELECT "address", "key_type", "stable", "funded" FROM "waystone_retired_address" WHERE "wallet_account_id" = $1`,
     [walletAccountId],
     'dev',
   );
