@@ -240,7 +240,7 @@ test.describe('Account area e2e', () => {
     await mailInput.fill(mailA);
     await page.getByRole('button', { name: 'Save' }).click();
 
-    // 409 with exists+merge → showLinkHint
+    // 409 with code ACCOUNT_MERGE_REQUESTED → showLinkHint
     await expect(page.getByText('It looks like you already have an account with DFX.')).toBeVisible({
       timeout: 20000,
     });
