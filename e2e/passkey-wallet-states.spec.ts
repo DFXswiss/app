@@ -19,6 +19,7 @@ import {
   type DeskRouteOptions,
 } from './helpers/passkey-wallet';
 import { BTC, CHF, EUR } from './helpers/handbook-api-fixtures';
+import { chooseNetwork, GATE_BITCOIN, MAINNET_CHOICES } from './helpers/passkey-spec';
 import { installPortfolioRoutes } from './helpers/passkey-portfolio';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 
@@ -491,6 +492,7 @@ test.describe('Passkey question before replacing another DFX login', () => {
       await registerThroughGuidance(page);
       await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
       await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await chooseNetwork(page, GATE_BITCOIN);
       await region(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
 
       const dialog = page.getByRole('dialog', { name: 'Switch your DFX login?' });
@@ -543,24 +545,24 @@ test.describe('Passkey trade page states', () => {
 });
 
 test.describe('Passkey receive and send states', () => {
-  test('shows the receive page with several families before and after a choice', async ({ page }) => {
+  // The gate builds with test.json (switch walletExpertMode on): Receive starts with the choice of the networks of the
+  // account's mode, Mainnet here, and EVM is none of them.
+  test('shows the receive page with the networks of Mainnet before a choice', async ({ page }) => {
     await openWallet(page, { config: { families: { bitcoin: true, evm: true, spark: false } } });
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
     const receive = region(page, 'Receive');
-    await expect(receive.getByRole('button', { name: 'EVM', exact: true })).toBeVisible();
+    await expect(receive.getByRole('group', { name: 'Network' }).getByRole('button')).toHaveText(MAINNET_CHOICES);
+    await expect(receive.getByRole('button', { name: 'EVM', exact: true })).toHaveCount(0);
     await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
     await shot(page, 'passkey-receive-choose.png');
-    await receive.getByRole('button', { name: 'EVM', exact: true }).click();
-    await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^0x[0-9a-fA-F]{40}$/);
-    await shot(page, 'passkey-receive-evm.png');
   });
 
   test('shows no address on the receive page before wallet-api named a receive index', async ({ page }) => {
     await openWallet(page, { account: { noReceiveIndex: true } });
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
-    await expect(
-      page.getByText('The receive address is not known yet. Please try again in a few seconds.', { exact: true }),
-    ).toBeVisible();
+    await chooseNetwork(page, GATE_BITCOIN);
+    // The one receive flow loads until wallet-api names the receive index.
+    await expect(page.getByTestId('passkey-deposit-loading')).toHaveText('Loading address …');
     await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
     await shot(page, 'passkey-receive-pending.png');
   });
@@ -568,6 +570,7 @@ test.describe('Passkey receive and send states', () => {
   test('shows the reused-address hint on the receive page', async ({ page }) => {
     await openWallet(page, { account: { allUsed: true } });
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await chooseNetwork(page, GATE_BITCOIN);
     await expect(page.getByTestId('passkey-receive-reuse')).toBeVisible();
     await shot(page, 'passkey-receive-reuse.png');
   });
@@ -576,6 +579,7 @@ test.describe('Passkey receive and send states', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openWallet(page);
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await chooseNetwork(page, GATE_BITCOIN);
     await page.getByRole('button', { name: 'Copy', exact: true }).click();
     await expect(page.getByTestId('passkey-receive-copy-status')).toHaveText('Address copied');
     await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
@@ -589,6 +593,7 @@ test.describe('Passkey receive and send states', () => {
     });
     await openWallet(page);
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await chooseNetwork(page, GATE_BITCOIN);
     await page.getByRole('button', { name: 'Copy', exact: true }).click();
     await expect(page.getByTestId('passkey-receive-copy-status')).toHaveText('Clipboard is not available.');
     await expect(page.getByRole('button', { name: 'Not copied', exact: true })).toBeVisible();
@@ -598,7 +603,10 @@ test.describe('Passkey receive and send states', () => {
   test('shows that sending is not available without Bitcoin', async ({ page }) => {
     await openWallet(page, { config: { families: { bitcoin: false, evm: true, spark: false } } });
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByText('Sending is not available for this wallet yet.', { exact: true })).toBeVisible();
+    // The network choice of Mainnet starts on its Bitcoin, which this wallet does not have.
+    await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(
+      `${GATE_BITCOIN} is not available for this wallet right now.`,
+    );
     await shot(page, 'passkey-send-unavailable.png');
   });
 

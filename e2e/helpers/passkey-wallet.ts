@@ -531,6 +531,11 @@ export interface DeskRouteOptions {
   // The origin the page is opened on (default the dev server, `localhost`). A passkey challenge names the page host as
   // its RP ID, as wallet-api does for its relying party (helpers/passkey-waystone.ts opens the DEV host this way).
   origin?: string;
+  // The account's settings of GET and POST /v1/wallet/settings: the display currency and, with the switch
+  // walletExpertMode, Expert mode and the network mode (DFXswiss/wallet-api#232). A POST changes only the fields it
+  // names and answers the settings after it. Without it the account's settings are CHF and no Expert mode (Mainnet), as
+  // wallet-api answers a new account.
+  settings?: Record<string, unknown>;
 }
 
 /** The passkey challenge of wallet-api for the page's origin: its host is the RP ID (localhost by default). */
@@ -581,12 +586,17 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
   let cancelPrepared: { txid: string; replaces: string; refund: number } | undefined;
   let cancelled: { txid: string; replaces: string; refund: number } | undefined;
   const session = options.slotKey ? { ...DESK_SESSION, accountId: DESK_ACCOUNT_ID } : DESK_SESSION;
+  const settings: Record<string, unknown> = { currency: 'CHF', ...options.settings };
   await page.route('**/v1/wallet/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
     if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, walletConfig(options));
+    if (path.endsWith('/wallet/settings')) {
+      if (method === 'POST') Object.assign(settings, parseBody(request.postData()));
+      return fulfillJson(route, settings);
+    }
     const portfolio = portfolioRoute(url, method, options.portfolio ?? (options.account?.empty ? 'empty' : 'synced'));
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
     if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, deskChallenge(options));

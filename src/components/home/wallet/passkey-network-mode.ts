@@ -69,9 +69,9 @@ export function savedModeSettings(answer: unknown): ModeSettings | undefined {
 }
 
 // The mode of one wallet session (its token): read from wallet-api while `loading`; `ready` with the account's
-// settings; `unavailable` where wallet-api has its feature walletSettings off (403 WalletFeatureDisabled), so Expert mode
-// cannot be stored and stays off; `failed` when the read failed for another reason (the wallet then shows Mainnet, as
-// without Expert mode, and the settings offer Try again).
+// settings; `unavailable` where wallet-api has its feature walletSettings off (403 WalletFeatureDisabled) or no settings
+// route (404), so Expert mode cannot be stored and stays off; `failed` when the read failed for another reason (the
+// wallet then shows Mainnet, as without Expert mode, and the settings offer Try again).
 export type ModeState =
   | { token: string; status: 'loading' }
   | { token: string; status: 'ready'; settings: ModeSettings; saving?: 'expertMode' | 'networkMode'; error?: string }
@@ -147,10 +147,18 @@ export function modeLoaded(token: string, answer: unknown): void {
   publish({ token, status: 'ready', settings: modeSettingsOf(answer) });
 }
 
-// The read was refused: 403 WalletFeatureDisabled is `unavailable`, every other failure `failed`.
+// Where wallet-api cannot store the mode: its feature walletSettings is off (403 WalletFeatureDisabled), or it has no
+// settings route at all (404, an older wallet-api).
+function cannotStore(error: unknown): boolean {
+  return (
+    portfolioErrorCode(error) === FEATURE_DISABLED || (error as { statusCode?: unknown } | null)?.statusCode === 404
+  );
+}
+
+// The read was refused: where wallet-api cannot store the mode it is `unavailable`, every other failure `failed`.
 export function modeReadFailed(token: string, error: unknown): void {
   if (state?.token !== token) return;
-  publish({ token, status: portfolioErrorCode(error) === FEATURE_DISABLED ? 'unavailable' : 'failed' });
+  publish({ token, status: cannotStore(error) ? 'unavailable' : 'failed' });
 }
 
 // The session ended (lock, sign-out): nothing of its mode stays.
@@ -177,7 +185,7 @@ export async function saveMode(
     answer = await save(patch);
   } catch (error) {
     if (state?.token !== token || id !== saves) return;
-    if (portfolioErrorCode(error) === FEATURE_DISABLED) return publish({ token, status: 'unavailable' });
+    if (cannotStore(error)) return publish({ token, status: 'unavailable' });
     return publish({ token, status: 'ready', settings: current.settings, error: MODE_SAVE_FAILED });
   }
   if (state?.token !== token || id !== saves) return;

@@ -1036,6 +1036,48 @@ Erscheint eine Fehlermeldung, bleibt sie zusammen mit den Aktionen im Dialog sic
 
 ![Sperrdialog mit bestätigtem Kontrollkästchen und Fehlermeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-revoke-active-chromium-linux.png)
 
+## Expertenmodus: Mainnet und Testnet
+
+Mit dem Schalter `walletExpertMode` (Wert je Umgebung in `src/config/features/`) zeigt **Settings** unter **Display**
+die Wahl **Expert mode** (deutsch **Expertenmodus**) mit **Off** und **On**. Nur solange der Expertenmodus an ist,
+folgt darunter **Network** mit **Mainnet** und **Testnet**. Ohne Expertenmodus ist die Wallet auf Mainnet; wer ihn
+ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
+
+- **Gespeichert beim Konto, nicht auf dem Gerät:** Beides liest die Wallet mit `GET /v1/wallet/settings` und speichert
+  es mit `POST /v1/wallet/settings` (Felder `expertMode` und `networkMode`, DFXswiss/wallet-api#232). Jede Wahl schickt
+  nur das eine geänderte Feld, nie die ganzen Einstellungen, damit die Währung und eine gleichzeitige Änderung erhalten
+  bleiben. Eine Wahl gilt erst als getroffen, wenn wallet-api sie gespeichert hat; bis dahin warten die Schaltflächen.
+  Nach dem Neuladen und auf einem anderen Gerät liest die Wallet den Modus erneut. Ein älteres wallet-api ohne diese
+  Felder gilt als Expertenmodus aus und Mainnet. Antwortet wallet-api mit 403 `WalletFeatureDisabled` (Schalter
+  `walletSettings` aus) oder speichert es die Felder nicht, ist der Expertenmodus gesperrt und die Einstellungen sagen
+  warum; einen Expertenmodus nur für den Tab gibt es nicht. Schlägt das Lesen anders fehl, zeigt die Wallet Mainnet und
+  die Einstellungen bieten **Try again**. Solange der Modus gelesen wird, zeigt die Wallet den Ladezustand und nichts von
+  Mainnet oder Testnet.
+- **Netze je Modus, auf DEV, STG und PRD gleich:** Mainnet bietet genau **Bitcoin Onchain**, **Spark** und
+  **Lightning** (die Lightning-Adresse der Wallet), Testnet genau **Bitcoin Testnet (Mutinynet)** und **Waystone**, je als
+  gleichwertige Wahl in dieser Reihenfolge. Was eine Umgebung nicht anbieten kann, zeigt denselben Zustand **… is not
+  available for this wallet right now.**, nie ein anderes Netz an seiner Stelle. Regtest gibt es nur in Builds, die nie
+  ausgeliefert werden (lokale Entwicklung und Jest `loc`, die Test-Builds `test`), dort mit seinem Namen **Bitcoin
+  Regtest**; eine Testkette eines ausgelieferten Builds erscheint nie unter dem Namen von Mainnet. Bitcoin Testnet
+  (Mutinynet) bleibt nicht verfügbar, bis die App die veröffentlichten DFX-Pakete mit Mutinynet einbindet
+  (DFXswiss/packages#393).
+- **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der Netze des Modus, danach dieselbe Ansicht für
+  jedes Netz: der Name des Netzes (ein Testnetz mit **TEST NETWORK – no value**), der QR-Code genau des Textes, den
+  **Copy** und **Share** weitergeben, dieser Text (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück),
+  Copy, Share und der Weg zurück oben links. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
+  gleich aus. Mainnet bietet zusätzlich **Bank purchase**, Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
+  aber nur, wenn es zum Modus gehört. **Send** zeigt dieselbe Wahl: Mainnet beginnt mit Bitcoin Onchain und seinem
+  Sendefenster, Spark und Lightning senden noch nicht; auf Testnet öffnet Waystone sein Sendefenster über der Seite.
+- **Kein Mischen der Modi:** Die Startseite zeigt auf Testnet nur Mutinynet und Waystone (dessen Abschnitt mit Guthaben,
+  Coins und Verlauf), keine Summe, kein Diagramm, keine Anlagen, keine Bankguthaben und keinen Mainnet-Verlauf; offline
+  zeigt sie auf Testnet nicht die gespeicherte Mainnet-Ansicht. Receive und Send entstehen für jeden Modus und jede
+  Sitzung neu, eine späte Antwort nach einem Wechsel wird verworfen, und während eine Zahlung gesendet wird, lässt sich
+  der Modus nicht ändern. Receive und Send des Waystone-Abschnitts öffnen die Receive- und Send-Seite mit Waystone
+  gewählt; ein eigenes Waystone-Fenster für Receive oder eine eigene Waystone-Wahl gibt es dann nicht mehr.
+
+Ist der Schalter aus, zeigt die Wallet alles wie zuvor: keine Wahl in den Einstellungen, die Empfangsseite mit ihren
+Familien und der Wahl zwischen Spark- und Lightning-Adresse, und Waystone mit seinem Abschnitt und seiner Netzwahl.
+
 ## Abbildungen
 
 Die Screenshots sind Browseraufnahmen aus dem Testaufbau. In der [Passkey-Screenshotgruppe](../?group=passkey-wallet)

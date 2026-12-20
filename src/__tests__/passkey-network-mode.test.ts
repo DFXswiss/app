@@ -133,6 +133,13 @@ describe('shownMode', () => {
     modeReadFailed('a', new Error('network'));
     expect(getModeState()).toEqual({ token: 'a', status: 'failed' });
     expect(shownMode(getModeState(), 'a')).toBe('mainnet');
+    // An older wallet-api without the settings route cannot store the mode either.
+    modeLoading('a');
+    modeReadFailed('a', { statusCode: 404, code: 'NotFound' });
+    expect(getModeState()).toEqual({ token: 'a', status: 'unavailable' });
+    modeLoading('a');
+    modeReadFailed('a', null);
+    expect(getModeState()).toEqual({ token: 'a', status: 'failed' });
   });
 });
 

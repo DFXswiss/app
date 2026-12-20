@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, imagesLoaded, test } from './visual/fixtures';
-import { openCameraFixture } from './helpers/passkey-spec';
+import { chooseNetwork, openCameraFixture, TESTNET_CHOICES, walletPage } from './helpers/passkey-spec';
 import { openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
 import {
   DEV_ORIGIN,
@@ -13,8 +13,14 @@ import {
 } from './helpers/passkey-waystone';
 
 // The Waystone network of the passkey wallet (passkey-waystone.tsx, src/util/waystone-wallet.ts): the section of /wallet
-// and its Receive and Send sheets, and the Network choice of /wallet/receive and /wallet/send with its sheet, with the
+// and its Receive and Send, and the Network choice of /wallet/receive and /wallet/send with its sheet, with the
 // wallet's stable Waystone wallet of the pinned @dfx.swiss/wallet (WaystoneSharedWallet, DFXswiss/packages#387).
+//
+// The gate builds with test.json, where the switch walletExpertMode is on: Waystone is a network of Testnet. The account
+// is in Expert mode with Testnet (wallet-api's settings, answered by the gate), so the home page shows the section of
+// Testnet; its Receive opens the wallet's one Receive flow with Waystone chosen (the deposit view every network shares),
+// its Send the Send page with Waystone chosen, whose Waystone sheet holds the payment. The Network choice of the Receive
+// and Send pages is the standard choice of the networks of Testnet.
 //
 // The app offers Waystone only on the DEV host itself, and the test keeps that rule: the page runs the gate's local test
 // build under the DEV host name (helpers/passkey-waystone.ts, serveDevHost), so nothing reaches a deployed environment.
@@ -41,7 +47,7 @@ async function openWaystone(
   await page.setViewportSize(viewport);
   await openCameraFixture(page);
   await serveDevHost(page);
-  await openDesk(page, 'unlocked', true, { origin: DEV_ORIGIN, config: WAYSTONE_CONFIG });
+  await openDesk(page, 'unlocked', true, { origin: DEV_ORIGIN, config: WAYSTONE_CONFIG, settings: TESTNET });
   const routes = await installWaystoneRoutes(page, patch);
   // The sheets over /wallet show the page behind them: wait for its last part, the wallet's Bitcoin account and its
   // history, as registerUnlockedDesk does for the same page.
@@ -49,10 +55,13 @@ async function openWaystone(
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
   await account;
-  await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Testnet' })).toBeVisible();
   expect(new URL(page.url()).origin).toBe(DEV_ORIGIN);
   return routes;
 }
+
+// The account's settings: Expert mode with Testnet (switch walletExpertMode).
+const TESTNET = { currency: 'CHF', expertMode: true, networkMode: 'testnet' };
 
 function section(page: Page): Locator {
   return page.getByTestId('waystone');
@@ -139,15 +148,20 @@ for (const size of Object.keys(SIZES) as Size[]) {
       const routes = await openWaystone(page, SIZES[size], { submit: 'hold' });
       await expectShared(page);
 
+      // Receive of the section is the wallet's Receive page with Waystone chosen: the deposit view of every network.
       await section(page).getByRole('button', { name: 'Receive', exact: true }).click();
-      const receive = page.getByRole('dialog', { name: 'Receive on Waystone' });
-      await expect(receive.getByTestId('waystone-receive-address')).toHaveText(routes.own() ?? '');
-      await expect(receive.getByTestId('waystone-receive-qr')).toBeVisible();
+      await expect(page).toHaveURL(/\/wallet\/receive\?(?:.*&)?network=waystone(?:&|$)/);
+      const receive = walletPage(page, 'Receive');
+      await expect(page.getByTestId('passkey-deposit-network')).toHaveText(/^Waystone/);
+      await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', routes.own() ?? '');
+      await expect(page.getByTestId('passkey-receive-qr').locator('svg')).toBeVisible();
       await shootSheet(page, `passkey-waystone-${size}-receive.png`);
-      await page.keyboard.press('Escape');
-      await expect(receive).toHaveCount(0);
+      await receive.getByRole('button', { name: 'Back' }).click();
+      await expect(section(page)).toBeVisible();
 
+      // Send of the section is the wallet's Send page with Waystone chosen; Waystone's sheet holds the payment.
       await section(page).getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(page).toHaveURL(/\/wallet\/send\?(?:.*&)?network=waystone(?:&|$)/);
       const send = page.getByRole('dialog', { name: 'Send on Waystone' });
       await send.getByRole('button', { name: 'Enter', exact: true }).click();
       await send.getByRole('textbox', { name: 'Waystone address' }).fill(WAYSTONE_DESTINATION);
@@ -197,17 +211,14 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await deskAction(page, 'Receive').click();
       await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
       const network = page.getByRole('group', { name: 'Network' });
-      await expect(network).toBeVisible();
-      // The shot waits for the last part of the page, the receive panel of the wallet's Bitcoin, not only the choice.
-      await expect(page.getByTestId('passkey-receive-qr')).toBeVisible();
+      // The networks of Testnet, none chosen yet; nothing of Mainnet.
+      await expect(network.getByRole('button')).toHaveText(TESTNET_CHOICES);
+      await expect(page.getByTestId('passkey-network-hint')).toBeVisible();
       await shootSheet(page, `passkey-waystone-${size}-choice.png`);
 
-      await network.getByRole('button', { name: 'Waystone' }).click();
-      const receive = page.getByRole('dialog', { name: 'Receive on Waystone' });
-      await expect(receive.getByTestId('waystone-receive-address')).toHaveText(routes.own() ?? '');
+      await chooseNetwork(page, 'Waystone');
+      await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', routes.own() ?? '');
       await shootSheet(page, `passkey-waystone-${size}-choice-receive.png`);
-      await page.keyboard.press('Escape');
-      await expect(receive).toHaveCount(0);
 
       // The sheet of the Send page opens its own Waystone wallet: its states while it loads, when the read is refused,
       // when Waystone stops, and where the account names another mode.
@@ -215,8 +226,10 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
       await deskAction(page, 'Send').click();
       await expect(page).toHaveURL(/\/wallet\/send(\?|$)/);
-      // The page behind the sheet is in every shot: wait for its last part, the action row, before the first one.
-      await expect(page.getByRole('button', { name: 'Paste', exact: true })).toBeVisible();
+      // The page behind the sheet is in every shot: wait for its last part, the hint under the choice, before the first
+      // one. Testnet has no Mainnet send panel.
+      await expect(page.getByTestId('passkey-network-hint')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Paste', exact: true })).toHaveCount(0);
       const sendChoice = page.getByRole('group', { name: 'Network' }).getByRole('button', { name: 'Waystone' });
       const sheet = page.getByRole('dialog', { name: 'Send on Waystone' });
       const states: [string, Partial<WaystoneFixture>, (dialog: Locator) => Promise<void>][] = [

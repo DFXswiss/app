@@ -30,6 +30,9 @@ import {
   openCameraFixture,
   openDesk,
   openReceive,
+  chooseNetwork,
+  GATE_BITCOIN,
+  MAINNET_CHOICES,
   openRevoke,
   openSend,
   openSendAmount,
@@ -130,6 +133,7 @@ test.describe('Passkey wallet', () => {
     const receive = walletPage(page, RECEIVE_PAGE);
     await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeFocused();
     await expect(page).toHaveTitle(/^Receive · DFX Wallet$/);
+    await chooseNetwork(page, GATE_BITCOIN);
     const buy = receive.getByRole('button', { name: 'Bank purchase' });
     await expect(receive.getByRole('button', { name: 'Copy' })).toBeEnabled();
     await expect(buy).toBeEnabled();
@@ -214,10 +218,13 @@ test.describe('Passkey wallet', () => {
     await registerUnlockedDesk(page);
     await openReceive(page);
     const receive = walletPage(page, RECEIVE_PAGE);
-    // Bitcoin is the only enabled family, so its address shows without a family row.
-    await expect(receive.getByRole('button', { name: 'Bitcoin Regtest', exact: true })).toHaveCount(0);
+    // The networks of Mainnet (switch walletExpertMode on in test.json), Bitcoin chosen by openReceive; no EVM.
+    await expect(receive.getByRole('group', { name: 'Network' }).getByRole('button')).toHaveText(MAINNET_CHOICES);
+    await expect(receive.getByRole('button', { name: GATE_BITCOIN, exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await expect(receive.getByRole('button', { name: 'EVM', exact: true })).toHaveCount(0);
-    await expect(receive.getByRole('button', { name: 'Spark', exact: true })).toHaveCount(0);
     const address = page.getByTestId('passkey-receive-address');
     expect(await address.getAttribute('aria-label')).toMatch(BCRT1_ADDRESS);
     const copy = page.getByRole('button', { name: 'Copy' });
