@@ -313,8 +313,8 @@ export default function SupportDashboardScreen(): JSX.Element {
           >
             {translate('screens/compliance', 'Notes')}
           </button>
-          {/* This dashboard admits Marketing, the target route does not - showing the link to a role
-              that gets redirected straight back would be a dead end. */}
+          {/* The link follows canOpenSupportStaffArea, which the API grants exactly the sessions the
+              unassigned bank-transaction route admits, so it never leads to a page that sends the session back. */}
           {staffCapabilities.canOpenSupportStaffArea && (
             <button
               className="px-3 py-2 bg-white border border-dfxGray-400 text-dfxBlue-800 rounded-lg text-sm hover:bg-dfxGray-300 transition-colors"
