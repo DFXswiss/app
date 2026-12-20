@@ -2,6 +2,7 @@ import type { WalletRegistryAsset } from '@dfx.swiss/react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeyAssetList, {
   knownAssetIcon,
+  belowColumns,
   repeatsTitle,
   rowColumns,
 } from '../components/home/wallet/passkey-asset-list';
@@ -567,8 +568,66 @@ describe('PasskeyAssetList', () => {
       expectShared(unavailable, sentence);
       expect(sentence).toHaveTextContent('Waystone ist für diese Wallet gerade nicht verfügbar.');
       expect(within(unavailable).getByTestId('passkey-asset-name')).toHaveTextContent('Waystone');
-      expectShared(error, within(error).getByRole('alert'));
       expectShared(loading, within(loading).getByRole('status'));
+      // An error without Try again: its sentence on the line under the name, the value's cell empty.
+      const line = within(error).getByTestId('passkey-asset-error');
+      expect(line).toHaveClass('col-[2/-1]');
+      expect(within(line).getByRole('alert')).toHaveTextContent('The DFX server did not answer.');
+      expect(within(error).queryByRole('button')).toBeNull();
+    });
+
+    // The error of a network row with Try again (a failed Mutinynet read, a Waystone start that failed): beside the
+    // name and the value, sentence and button left the sentence a column of a few letters on a phone. They take a line
+    // of their own, from the name's column to the end of the row, the sentence wrapping at its spaces and the button
+    // beside it or under it.
+    it.each([
+      [true, 'col-[2/-1]'],
+      [false, 'col-span-full'],
+    ])('puts the error and Try again on a line of their own under the name (icons %s)', (icons, span) => {
+      FeatureFlags.walletAssetIcons = icons;
+      const retry = jest.fn();
+      const sentence = 'Deine Bitcoin-Testnet-Adresse konnte nicht geladen werden.';
+      render(
+        <PasskeyAssetList
+          currency="CHF"
+          networkRows={[
+            {
+              network: 'mutinynet',
+              title: 'Bitcoin',
+              subtitle: 'Bitcoin Testnet (Mutinynet)',
+              symbol: 'BTC',
+              state: 'error',
+              detail: sentence,
+              onRetry: retry,
+            },
+          ]}
+        />,
+      );
+      const row = within(list()).getByTestId('passkey-asset-row');
+      const header = within(row).getByTestId('passkey-asset-name').parentElement as HTMLElement;
+      // The first line: icon (with icons), name and the empty value cell; no chevron and no button beside them.
+      expect(header).toHaveClass(rowColumns(icons, false));
+      const value = within(row).getByTestId('passkey-asset-value');
+      expect(value).toBeEmptyDOMElement();
+      expect(value).toHaveAttribute('aria-hidden', 'true');
+      // The line of its own: the last cell of the grid, spanning from the name's column to the end.
+      const line = within(row).getByTestId('passkey-asset-error');
+      expect(line.parentElement).toBe(header);
+      expect(header.lastElementChild).toBe(line);
+      expect(line).toHaveClass(span, 'flex', 'flex-wrap', 'min-w-0');
+      const alert = within(line).getByRole('alert');
+      expect(alert).toHaveTextContent(sentence);
+      expect(alert).toHaveClass('min-w-0', 'flex-[1_1_12rem]', 'break-words');
+      expect(alert).not.toHaveClass('truncate');
+      const button = within(line).getByRole('button', { name: 'Try again' });
+      expect(button).toHaveClass('shrink-0');
+      fireEvent.click(button);
+      expect(retry).toHaveBeenCalledTimes(1);
+    });
+
+    it('names the line under the name by the columns of the row', () => {
+      expect(belowColumns(true)).toBe('col-[2/-1]');
+      expect(belowColumns(false)).toBe('col-span-full');
     });
   });
 

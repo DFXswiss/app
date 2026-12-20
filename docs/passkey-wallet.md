@@ -1123,7 +1123,8 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   mit derselben Prüfung und demselben Ergebnis wie Bitcoin, Mutinynet sendet noch nicht.
 - **Kein Mischen der Modi:** Die Startseite zeigt auf Testnet dieselbe Anlagenliste und denselben Verlauf wie Mainnet,
   mit genau zwei Zeilen, Bitcoin Testnet (Mutinynet) und Waystone (jede mit eigenem Zustand und, sobald bereit, mit
-  ihrer Adresse zum Aufklappen), und einen Hinweis auf Testnet; keine Summe, kein Diagramm, keine Anlagen, keine Bankguthaben und keinen Mainnet-Verlauf; offline
+  ihrer Adresse zum Aufklappen; während ihr Konto gelesen wird, die Ladezeile; schlägt das Lesen fehl, steht der Satz
+  mit **Try again** auf einer eigenen Zeile unter dem Namen), und einen Hinweis auf Testnet; keine Summe, kein Diagramm, keine Anlagen, keine Bankguthaben und keinen Mainnet-Verlauf; offline
   zeigt sie auf Testnet nicht die gespeicherte Mainnet-Ansicht. Receive und Send entstehen für jeden Modus und jede
   Sitzung neu, eine späte Antwort nach einem Wechsel wird verworfen, und während eine Zahlung gesendet wird, lässt sich
   der Modus nicht ändern. Kaufen und Verkaufen mit der Bank (`/wallet/buy`, `/wallet/sell`) gehören zu Mainnet: auf

@@ -126,13 +126,20 @@ interface RowView {
     onCopy: (address: string) => void;
     labelIcon?: AssetIconVariant;
   };
-  // A control of the row's own state (Try again), only on a row that does not expand.
-  action?: ReactNode;
+  // A line of its own under the name, from the name's column to the end of the row, only on a row that does not
+  // expand: the error of a network row with its Try again. A sentence and a button beside the name and the value
+  // would leave the sentence a column of a few letters on a phone.
+  below?: ReactNode;
+}
+
+// The line of `below`: from the name's column (the second with icons, the first without) to the end of the row.
+export function belowColumns(icon: boolean): string {
+  return icon ? 'col-[2/-1]' : 'col-span-full';
 }
 
 const ROW_HEADER = 'grid min-h-[60px] w-full items-center gap-2 px-4 py-3 text-left';
 const SMALL = 'block text-sm leading-[1.43] text-dfxBlue-400';
-// The columns of a row (the icon, the name, the value, the chevron or Try again) share its width on every screen, from
+// The columns of a row (the icon, the name, the value, the chevron) share its width on every screen, from
 // 320 px up and with the longer German texts. The name's column is never narrower than its longest word, so the name
 // never runs into the value; the value's column takes what is left, up to the value's whole width, so a balance and
 // its unit stay on one line wherever they fit; only then does the value wrap, inside its own column: a sentence at its
@@ -221,7 +228,7 @@ export default function PasskeyAssetList({
     const showSubtitle = !icons || !repeatsTitle(view.title, view.subtitle);
     const open = view.expand !== undefined && expanded.has(view.key);
     const panelId = `passkey-asset-addresses-${index}`;
-    const columns = rowColumns(icons, view.expand !== undefined || view.action !== undefined);
+    const columns = rowColumns(icons, view.expand !== undefined);
     const content = (
       <>
         {icons &&
@@ -275,7 +282,7 @@ export default function PasskeyAssetList({
         ) : (
           <div className={`${ROW_HEADER} ${columns}`}>
             {content}
-            {view.action}
+            {view.below}
           </div>
         )}
         {open && view.expand && addressPanel(panelId, view.expand)}
@@ -341,6 +348,7 @@ export default function PasskeyAssetList({
   function networkView(item: NetworkAssetItem): RowView {
     const icon = icons && item.symbol ? knownAssetIcon(item.symbol) : undefined;
     let right: ReactNode;
+    let below: ReactNode;
     if (item.state === 'ready') {
       right = (
         <span data-testid="passkey-asset-value" className={ROW_VALUE}>
@@ -351,14 +359,29 @@ export default function PasskeyAssetList({
         </span>
       );
     } else if (item.state === 'error') {
-      right = (
-        <span
-          role="alert"
-          data-testid="passkey-asset-value"
-          className={`${ROW_VALUE} text-sm leading-[1.43] text-dfxRedBlue-400`}
+      // The value's cell stays empty; the sentence and Try again take a line of their own under the name.
+      right = <span data-testid="passkey-asset-value" aria-hidden="true" className={ROW_VALUE} />;
+      below = (
+        <div
+          data-testid="passkey-asset-error"
+          className={`${belowColumns(icons)} flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2`}
         >
-          {item.detail}
-        </span>
+          <span
+            role="alert"
+            className="min-w-0 flex-[1_1_12rem] break-words text-sm leading-[1.43] text-dfxRedBlue-400"
+          >
+            {item.detail}
+          </span>
+          {item.onRetry && (
+            <button
+              type="button"
+              onClick={item.onRetry}
+              className="min-h-11 shrink-0 rounded-[12px] border border-dfxGray-500 bg-white px-3 text-sm font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+            >
+              {t('Try again')}
+            </button>
+          )}
+        </div>
       );
     } else if (item.state === 'unavailable') {
       right = (
@@ -394,16 +417,7 @@ export default function PasskeyAssetList({
               labelIcon: address.family === 'bitcoin' && icon === AssetIconVariant.BTC ? icon : undefined,
             }
           : undefined,
-      action:
-        item.state === 'error' && item.onRetry ? (
-          <button
-            type="button"
-            onClick={item.onRetry}
-            className="min-h-11 shrink-0 rounded-[12px] border border-dfxGray-500 bg-white px-3 text-sm font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
-          >
-            {t('Try again')}
-          </button>
-        ) : undefined,
+      below,
     };
   }
 

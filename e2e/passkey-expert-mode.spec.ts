@@ -187,6 +187,39 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await shot(page, `passkey-expert-${size}-send-testnet.png`);
     });
 
+    test('Testnet home while Mutinynet loads, then its read fails: the loading row, then the error with Try again', async ({
+      page,
+    }) => {
+      await page.setViewportSize(SIZES[size]);
+      await switchOn(page);
+      await openCameraFixture(page);
+      await openDesk(page, 'unlocked', true, { config: BITCOIN_AND_SPARK, settings: TESTNET, slotKey: true });
+      // Mutinynet's account read waits (the loading row), then answers with a server error (the error row). Registered
+      // after the gate's own answers, so it is the one that answers this path.
+      let release: (() => Promise<void>) | undefined;
+      await page.route('**/bitcoin/BitcoinMutinynet/account', (route) => {
+        release = () =>
+          route.fulfill({
+            status: 500,
+            contentType: 'application/json',
+            body: JSON.stringify({ statusCode: 500, message: 'Internal server error' }),
+          });
+      });
+      await answerSparkChallenge(page);
+      await registerThroughGuidance(page);
+      await expect(page.getByTestId('passkey-mode-loading')).toHaveCount(0);
+      await expect(assetRow(page, 'mutinynet')).toHaveAttribute('data-state', 'loading');
+      await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'unavailable');
+      await shot(page, `passkey-expert-${size}-testnet-home-loading.png`);
+      await expect.poll(() => release !== undefined).toBe(true);
+      await release?.();
+      const row = assetRow(page, 'mutinynet');
+      await expect(row).toHaveAttribute('data-state', 'error');
+      await expect(row.getByRole('alert')).toHaveText('Your Bitcoin Testnet address could not be loaded.');
+      await expect(row.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await shot(page, `passkey-expert-${size}-testnet-home-error.png`);
+    });
+
     test('Waystone of Testnet on the DEV host: its asset row, the common history, its deposit view and its Send', async ({
       page,
     }) => {
