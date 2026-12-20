@@ -6,9 +6,9 @@ import { FEATURE_DISABLED, portfolioErrorCode } from './passkey-portfolio';
 // chooses Mainnet or Testnet in the settings, and the wallet then shows the networks of that mode and nothing of the
 // other one. Both values belong to the wallet account and live on wallet-api (GET and POST /v1/wallet/settings, fields
 // expertMode and networkMode, DFXswiss/wallet-api#232), never on the device: a reload or another device reads them
-// again. Without Expert mode the wallet is on Mainnet. The switch off: always Mainnet, nothing is read for it, and the
-// wallet is the one before (no Expert mode in the settings, the receive panel of the families, Waystone's own section
-// and choice).
+// again. Without Expert mode the wallet is on Mainnet. The switch off: always Mainnet, nothing is read for it, no Expert
+// mode in the settings, the receive panel of the families, and nothing of Waystone (its own section and choice are
+// gone; Waystone is a Testnet asset row).
 
 declare global {
   interface Window {
