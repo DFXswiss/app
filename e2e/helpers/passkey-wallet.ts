@@ -531,6 +531,10 @@ export interface DeskRouteOptions {
   // The origin the page is opened on (default the dev server, `localhost`). A passkey challenge names the page host as
   // its RP ID, as wallet-api does for its relying party (helpers/passkey-waystone.ts opens the DEV host this way).
   origin?: string;
+  // The account's settings of GET and POST /v1/wallet/settings with Expert mode and the network mode (switch
+  // walletExpertMode, DFXswiss/wallet-api#232): a POST changes only the fields it names and answers the settings after
+  // it. Without it the route is not answered, as before (passkey-expert-mode.spec.ts names it).
+  settings?: Record<string, unknown>;
 }
 
 /** The passkey challenge of wallet-api for the page's origin: its host is the RP ID (localhost by default). */
@@ -581,12 +585,17 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
   let cancelPrepared: { txid: string; replaces: string; refund: number } | undefined;
   let cancelled: { txid: string; replaces: string; refund: number } | undefined;
   const session = options.slotKey ? { ...DESK_SESSION, accountId: DESK_ACCOUNT_ID } : DESK_SESSION;
+  const settings = options.settings && { ...options.settings };
   await page.route('**/v1/wallet/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
     if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, walletConfig(options));
+    if (settings && path.endsWith('/wallet/settings')) {
+      if (method === 'POST') Object.assign(settings, parseBody(request.postData()));
+      return fulfillJson(route, settings);
+    }
     const portfolio = portfolioRoute(url, method, options.portfolio ?? (options.account?.empty ? 'empty' : 'synced'));
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
     if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, deskChallenge(options));
@@ -823,4 +832,33 @@ export async function registerThroughGuidance(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create wallet' }).click();
+}
+
+// The first line of the Spark identity proof (SPARK_IDENTITY_PROOF_TITLE of @dfx.swiss/wallet, which Playwright's Node
+// cannot import); a device that finds another title refuses the challenge, so a change of the package shows here.
+const SPARK_IDENTITY_PROOF_TITLE = 'DFX wallet: prove Spark identity';
+
+/**
+ * wallet-api's challenge of the Spark identity proof (`POST /v1/wallet/spark/identity-challenge`), which the device
+ * signs before it stores its Spark address: the message of the session's account, as wallet-api builds it
+ * (sparkIdentityProofMessage of @dfx.swiss/wallet), so the address sync of a wallet with Spark ends without a refusal (whose toast would otherwise race the
+ * screenshot). The session must name its account (`slotKey`), and the route is installed after installDeskRoutes,
+ * whose answers it then precedes.
+ */
+export async function answerSparkChallenge(page: Page): Promise<void> {
+  await page.route('**/v1/wallet/spark/identity-challenge', (route) => {
+    const { identityPublicKey, purpose } = JSON.parse(route.request().postData() ?? '{}') as {
+      identityPublicKey: string;
+      purpose: string;
+    };
+    const challenge = 'c'.repeat(64);
+    const message = [
+      SPARK_IDENTITY_PROOF_TITLE,
+      `purpose: ${purpose}`,
+      `account: ${DESK_ACCOUNT_ID}`,
+      `identity: ${identityPublicKey}`,
+      `challenge: ${challenge}`,
+    ].join('\n');
+    return fulfillJson(route, { challenge, message, purpose, identityPublicKey });
+  });
 }

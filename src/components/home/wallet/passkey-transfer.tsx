@@ -804,9 +804,6 @@ export function PasskeyReceivePanel({
   dfxUnreachable?: boolean;
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  const { copy, feedback: copied, reset: resetCopied } = useCopyFeedback();
-  const resetCopiedRef = useRef(resetCopied);
-  resetCopiedRef.current = resetCopied;
   const [family, setFamily] = useState<ReceiveFamily>();
   // The address is only shown for the family and index that produced it. A new index renders
   // nothing until this effect stores that pair, so the previous address never paints.
@@ -850,12 +847,6 @@ export function PasskeyReceivePanel({
   const shownLightning = lightningChosen && lightningAddress !== undefined;
   const shown = shownLightning ? lightningAddress : address;
 
-  // Another address (family, receive index) is not on the clipboard: its tile and line start without the feedback of
-  // the address copied before, before the new address paints.
-  useLayoutEffect(() => {
-    resetCopiedRef.current();
-  }, [shown]);
-
   const familyLabel: Record<ReceiveFamily, string> = {
     evm: 'EVM',
     bitcoin: bitcoinLabel,
@@ -866,17 +857,7 @@ export function PasskeyReceivePanel({
     setFamily(families.length === 1 ? families[0] : undefined);
   }, [families, family]);
 
-  const share = (navigator as Partial<Pick<Navigator, 'share'>>).share;
-
-  useLayoutEffect(() => {
-    const main = stageRef.current?.closest('main');
-    if (!(main instanceof HTMLElement)) return undefined;
-    const stop = bindReceiveMain(scrollRef?.current, main);
-    return () => {
-      stop();
-      clearReceiveMainFrame(main);
-    };
-  }, [scrollRef]);
+  useReceiveMain(stageRef, scrollRef);
 
   return (
     <div ref={stageRef} className="passkey-receive-stage" data-testid="passkey-receive-stage">
@@ -892,11 +873,7 @@ export function PasskeyReceivePanel({
                 setFamily(item);
                 setReceived(undefined);
               }}
-              className={
-                family === item
-                  ? 'min-h-[44px] rounded-full bg-dfxBlue-800 px-4 py-2 text-sm text-white'
-                  : 'min-h-[44px] rounded-full border border-dfxGray-500 bg-white px-4 py-2 text-sm text-dfxBlue-800'
-              }
+              className={item === family ? CHOICE_ON : CHOICE_OFF}
             >
               {translate('screens/home', familyLabel[item])}
             </button>
@@ -906,102 +883,168 @@ export function PasskeyReceivePanel({
       {lightningAddress !== undefined ? (
         <LightningAddressSwitch lightning={shownLightning} onChange={setLightningChosen} />
       ) : null}
-      <div className="passkey-receive-fit">
-        {shown !== undefined ? (
-          <div className="passkey-receive-card" data-testid="passkey-receive-card">
-            <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
-              {shown !== '' ? <QrBasic data={shown} frame={false} /> : null}
-            </div>
-            {shownLightning ? (
-              <p
-                className="passkey-receive-address passkey-receive-lightning"
-                data-testid="passkey-receive-address"
-                aria-label={shown}
-              >
-                <span>{shown}</span>
-              </p>
-            ) : (
-              <p className="passkey-receive-address" data-testid="passkey-receive-address" aria-label={shown}>
-                {addressGroups(shown).map((group, index) => (
-                  <span key={`${index}:${group}`}>{group}</span>
-                ))}
-              </p>
-            )}
+      <ReceiveDeposit
+        shown={shown}
+        whole={shownLightning}
+        notice={
+          <>
+            <LightningAddressNote state={lightning} />
+            {dfxUnreachable ? <ReceiveDfxNotice /> : null}
+          </>
+        }
+        buy={{ onClick: () => onBuy?.(), disabled: buyDisabled || address === undefined }}
+      />
+    </div>
+  );
+}
+
+// The chips of a choice on the Receive and Send pages: the chosen one filled, the others outlined.
+export const CHOICE_ON = 'min-h-[44px] rounded-full bg-dfxBlue-800 px-4 py-2 text-sm text-white';
+export const CHOICE_OFF =
+  'min-h-[44px] rounded-full border border-dfxGray-500 bg-white px-4 py-2 text-sm text-dfxBlue-800';
+
+// DFX could not be reached for a bank purchase: the wallet itself is fine.
+export function ReceiveDfxNotice(): JSX.Element {
+  const { translate } = useSettingsContext();
+  return (
+    <DangerNotice
+      testId="passkey-receive-dfx"
+      title={translate('screens/home', 'DFX could not be reached')}
+      hint={translate('screens/home', 'Your wallet is fine. Try again in a moment.')}
+    />
+  );
+}
+
+// The Receive page fits its stage to the viewport (receiveMainStyle); the stage's <main> is framed while it shows.
+export function useReceiveMain(
+  stageRef: RefObject<HTMLDivElement | null>,
+  scrollRef: RefObject<HTMLDivElement | null> | undefined,
+): void {
+  useLayoutEffect(() => {
+    const main = stageRef.current?.closest('main');
+    if (!(main instanceof HTMLElement)) return undefined;
+    const stop = bindReceiveMain(scrollRef?.current, main);
+    return () => {
+      stop();
+      clearReceiveMainFrame(main);
+    };
+  }, [scrollRef, stageRef]);
+}
+
+// The deposit card of the Receive page, the same for every network: the QR code of exactly the text that Copy and Share
+// hand over, that text below it (an address in groups of four, a Lightning address `name@domain` whole), and the tiles
+// Copy, Share (where the browser shares) and, where the network has one, Bank purchase. `notice` stands between the card
+// and the tiles. Another text is not on the clipboard: the feedback of the text copied before goes before it paints.
+export function ReceiveDeposit({
+  shown,
+  whole,
+  notice,
+  buy,
+}: {
+  shown: string | undefined;
+  whole: boolean;
+  notice?: ReactNode;
+  buy?: { onClick: () => void; disabled: boolean };
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const { copy, feedback: copied, reset: resetCopied } = useCopyFeedback();
+  const resetCopiedRef = useRef(resetCopied);
+  resetCopiedRef.current = resetCopied;
+  useLayoutEffect(() => {
+    resetCopiedRef.current();
+  }, [shown]);
+  const share = (navigator as Partial<Pick<Navigator, 'share'>>).share;
+  return (
+    <div className="passkey-receive-fit">
+      {shown !== undefined ? (
+        <div className="passkey-receive-card" data-testid="passkey-receive-card">
+          <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
+            {shown !== '' ? <QrBasic data={shown} frame={false} /> : null}
           </div>
-        ) : null}
-        <LightningAddressNote state={lightning} />
-        {dfxUnreachable ? (
-          <DangerNotice
-            testId="passkey-receive-dfx"
-            title={translate('screens/home', 'DFX could not be reached')}
-            hint={translate('screens/home', 'Your wallet is fine. Try again in a moment.')}
-          />
-        ) : null}
-        <div
-          className="passkey-receive-tiles justify-center"
-          data-columns={shown !== undefined && typeof share === 'function' ? 3 : 2}
-        >
-          {shown !== undefined ? (
-            <button
-              type="button"
-              onClick={() => void copy(shown, ADDRESS_COPIED)}
-              className={`passkey-receive-tile ${RECEIVE_TILE}`}
+          {whole ? (
+            <p
+              className="passkey-receive-address passkey-receive-lightning"
+              data-testid="passkey-receive-address"
+              aria-label={shown}
             >
-              <svg
-                viewBox="0 0 24 24"
-                className={TILE_ICON}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M9 9h10v10H9zM5 15V5h10" />
-              </svg>
-              {/* The tile says the result: the receive page is fitted to the viewport, no room for a line. */}
-              {translate('screens/home', copied === undefined ? 'Copy' : copied.ok ? 'Copied' : COPY_REFUSED_TILE)}
-            </button>
-          ) : null}
-          {shown !== undefined && typeof share === 'function' ? (
-            <button
-              type="button"
-              onClick={() => void share.call(navigator, { text: shown }).catch(() => undefined)}
-              className={`passkey-receive-tile ${RECEIVE_TILE}`}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                className={TILE_ICON}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" />
-              </svg>
-              {translate('screens/home', 'Share')}
-            </button>
-          ) : null}
+              <span>{shown}</span>
+            </p>
+          ) : (
+            <p className="passkey-receive-address" data-testid="passkey-receive-address" aria-label={shown}>
+              {addressGroups(shown).map((group, index) => (
+                <span key={`${index}:${group}`}>{group}</span>
+              ))}
+            </p>
+          )}
+        </div>
+      ) : null}
+      {notice}
+      <div
+        className="passkey-receive-tiles justify-center"
+        data-columns={(buy ? 1 : 0) + (shown !== undefined && typeof share === 'function' ? 2 : 1)}
+      >
+        {shown !== undefined ? (
           <button
             type="button"
-            onClick={() => onBuy?.()}
-            disabled={buyDisabled || address === undefined}
+            onClick={() => void copy(shown, ADDRESS_COPIED)}
+            className={`passkey-receive-tile ${RECEIVE_TILE}`}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className={TILE_ICON}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 9h10v10H9zM5 15V5h10" />
+            </svg>
+            {/* The tile says the result: the receive page is fitted to the viewport, no room for a line. */}
+            {translate('screens/home', copied === undefined ? 'Copy' : copied.ok ? 'Copied' : COPY_REFUSED_TILE)}
+          </button>
+        ) : null}
+        {shown !== undefined && typeof share === 'function' ? (
+          <button
+            type="button"
+            onClick={() => void share.call(navigator, { text: shown }).catch(() => undefined)}
+            className={`passkey-receive-tile ${RECEIVE_TILE}`}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className={TILE_ICON}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" />
+            </svg>
+            {translate('screens/home', 'Share')}
+          </button>
+        ) : null}
+        {buy ? (
+          <button
+            type="button"
+            onClick={buy.onClick}
+            disabled={buy.disabled}
             className={`passkey-receive-tile ${RECEIVE_TILE}`}
           >
             <BankMark />
             {translate('screens/home', 'Bank purchase')}
           </button>
-        </div>
-        {/* The whole sentence for screen readers, without taking room from the fitted page (the tile shows it). */}
-        <CopyStatus
-          feedback={copied}
-          text={(key) => translate('screens/home', key)}
-          testId="passkey-receive-copy-status"
-          className="sr-only"
-        />
+        ) : null}
       </div>
+      {/* The whole sentence for screen readers, without taking room from the fitted page (the tile shows it). */}
+      <CopyStatus
+        feedback={copied}
+        text={(key) => translate('screens/home', key)}
+        testId="passkey-receive-copy-status"
+        className="sr-only"
+      />
     </div>
   );
 }

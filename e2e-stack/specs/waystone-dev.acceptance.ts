@@ -21,6 +21,12 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  * grant of
  * 10000 sats from the operator, also after the reloads.
  *
+ * Expert mode (switch walletExpertMode, DFXswiss/app#2315): Waystone is a network of Testnet. Each new wallet turns on
+ * Settings -> Expert mode and chooses Testnet, as a visitor does; wallet-api stores the choice (GET and POST
+ * /v1/wallet/settings), and each reload checks that the wallet opens on Testnet again. The section's Receive opens the
+ * wallet's one Receive flow with Waystone chosen, its Send the Send page with Waystone chosen, and the Network choice of
+ * both pages is the standard choice of the networks of Testnet.
+ *
  * Why not the harness: the harness's DEV relying party (fixtures/hosted-wallet.ts) runs wallet-api of DEV against the
  * harness's own Bitcoin regtest chain, which is no Waystone node and has no operator reserve; the shared mode, the
  * welcome grant and a P2MR payment need the Waystone network itself. No fully isolated Waystone node path exists yet.
@@ -104,6 +110,34 @@ async function backToDesk(page: Page): Promise<void> {
   await expectShared(page);
 }
 
+/** On /wallet itself: a Receive or Send page the run left open (a sheet closed with Escape) goes back to the desk. */
+async function onHome(page: Page): Promise<void> {
+  if (new URL(page.url()).pathname.replace(/\/$/, '') !== '/wallet') await backToDesk(page);
+}
+
+/**
+ * Settings -> Expert mode -> Testnet, as a visitor does: each choice shows as made only once wallet-api stored it, and
+ * the home page then shows the networks of Testnet.
+ */
+async function enterTestnet(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  await sheet.getByRole('group', { name: 'Expert mode' }).getByRole('button', { name: 'On', exact: true }).click();
+  const network = sheet.getByRole('group', { name: 'Network' });
+  await network.getByRole('button', { name: 'Testnet', exact: true }).click({ timeout: 60_000 });
+  await expect(network.getByRole('button', { name: 'Testnet', exact: true })).toHaveAttribute('aria-pressed', 'true', {
+    timeout: 60_000,
+  });
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expectTestnet(page);
+}
+
+/** The home page of Testnet: the account's mode as wallet-api stores it. */
+async function expectTestnet(page: Page): Promise<void> {
+  await expect(page.getByRole('region', { name: 'Testnet' })).toBeVisible({ timeout: 60_000 });
+}
+
 /**
  * Brings the wallet's page to the front before it is asked anything: the section reads the account only while its page
  * is visible (document.visibilityState), and two wallets run side by side.
@@ -111,6 +145,7 @@ async function backToDesk(page: Page): Promise<void> {
 async function front(wallet: Wallet): Promise<Page> {
   await wallet.page.bringToFront();
   await expect.poll(() => wallet.page.evaluate(() => document.visibilityState)).toBe('visible');
+  await onHome(wallet.page);
   return wallet.page;
 }
 
@@ -132,6 +167,7 @@ async function newWallet(browser: Browser, name: 'A' | 'B', run: string): Promis
   onDev(page);
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
   await registerWallet(page, `Waystone ${name} ${run}`);
+  await enterTestnet(page);
   const wallet: Wallet = { name, context, page };
   await expectShared(await front(wallet));
   return wallet;
@@ -145,6 +181,8 @@ async function afterReload(page: Page): Promise<void> {
   if (await login.isVisible()) await loginWallet(page);
   await expectDesk(page);
   onDev(page);
+  // Expert mode with Testnet lives on wallet-api, not on the device: the reloaded wallet reads it again.
+  await expectTestnet(page);
 }
 
 async function confirmedBalance(wallet: Wallet, sats: number): Promise<void> {
@@ -173,27 +211,32 @@ async function txidOf(link: Locator): Promise<string> {
   return (match as RegExpExecArray)[1];
 }
 
-/** Checks a Receive sheet (QR code and Copy) and returns its address. */
-async function checkReceiveSheet(page: Page, sheet: Locator): Promise<string> {
-  const address = (await sheet.getByTestId('waystone-receive-address').innerText()).trim();
-  expect(address).toMatch(/^bcrt1z[02-9ac-hj-np-z]+$/);
-  await expect(sheet.getByTestId('waystone-receive-qr').locator('svg, canvas, img').first()).toBeVisible();
-  await sheet.getByRole('button', { name: 'Copy', exact: true }).click();
-  await expect(sheet.getByTestId('waystone-receive-copy-status')).toHaveText('Address copied');
+/**
+ * Checks the deposit view of Waystone on the wallet's Receive page (QR code and Copy), goes back to /wallet and returns
+ * its address.
+ */
+async function checkDeposit(page: Page): Promise<string> {
+  await expect(page.getByTestId('passkey-deposit-network')).toHaveText(/^Waystone/, { timeout: 120_000 });
+  const card = page.getByTestId('passkey-receive-address');
+  await expect(card).toHaveAttribute('aria-label', /^bcrt1z[02-9ac-hj-np-z]+$/, { timeout: 120_000 });
+  const address = (await card.getAttribute('aria-label')) ?? '';
+  await expect(page.getByTestId('passkey-receive-qr').locator('svg, canvas, img').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Copy', exact: true }).click();
+  await expect(page.getByTestId('passkey-receive-copy-status')).toHaveText('Address copied');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address);
-  await page.keyboard.press('Escape');
-  await expect(sheet).toHaveCount(0);
+  await backToDesk(page);
   return address;
 }
 
-/** The wallet's Waystone address from the Receive sheet of its Waystone section on /wallet. */
+/** The wallet's Waystone address from Receive of its Waystone section: the Receive page with Waystone chosen. */
 async function receiveAddress(wallet: Wallet): Promise<string> {
   const page = await front(wallet);
   await section(page).getByRole('button', { name: 'Receive', exact: true }).click();
-  return checkReceiveSheet(page, page.getByRole('dialog', { name: 'Receive on Waystone' }));
+  await expect(page).toHaveURL(/\/wallet\/receive\?(?:.*&)?network=waystone(?:&|$)/, { timeout: 30_000 });
+  return checkDeposit(page);
 }
 
-/** The same address from the wallet's own Receive page: the Network choice next to Bitcoin, then back to /wallet. */
+/** The same address from the wallet's own Receive page: the Network choice of Testnet, then back to /wallet. */
 async function receiveAddressFromPage(wallet: Wallet): Promise<string> {
   const page = await front(wallet);
   await deskAction(page, 'Receive').click();
@@ -201,9 +244,7 @@ async function receiveAddressFromPage(wallet: Wallet): Promise<string> {
   const network = page.getByRole('group', { name: 'Network' });
   await expect(network).toBeVisible({ timeout: 120_000 });
   await network.getByRole('button', { name: 'Waystone' }).click();
-  const address = await checkReceiveSheet(page, page.getByRole('dialog', { name: 'Receive on Waystone' }));
-  await backToDesk(page);
-  return address;
+  return checkDeposit(page);
 }
 
 /** Opens Send on Waystone, from the section or from the wallet's own Send page, and enters the destination by hand. */
@@ -211,6 +252,7 @@ async function sendTo(wallet: Wallet, destination: string, from: 'section' | 'pa
   const page = await front(wallet);
   if (from === 'section') {
     await section(page).getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page).toHaveURL(/\/wallet\/send\?(?:.*&)?network=waystone(?:&|$)/, { timeout: 30_000 });
   } else {
     await deskAction(page, 'Send').click();
     await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
@@ -272,7 +314,8 @@ async function pay(
   expect(txid).toMatch(TXID);
   await sheet.getByRole('button', { name: 'Done' }).click();
   await expect(sheet).toHaveCount(0);
-  if (via === 'page') await backToDesk(from.page);
+  // Both ways send from the Send page (the section's Send opens it with Waystone chosen): back to /wallet.
+  await backToDesk(from.page);
   return { txid, feeSats };
 }
 
@@ -460,6 +503,7 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
   test('refuses an address of another network and an amount above the balance, and sends nothing', async () => {
     const page = await front(a);
     await section(page).getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page).toHaveURL(/\/wallet\/send\?(?:.*&)?network=waystone(?:&|$)/, { timeout: 30_000 });
     const sheet = page.getByRole('dialog', { name: 'Send on Waystone' });
     await sheet.getByRole('button', { name: 'Enter', exact: true }).click();
     await sheet.getByRole('textbox', { name: 'Waystone address' }).fill('bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq');

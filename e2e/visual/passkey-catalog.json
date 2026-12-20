@@ -10,7 +10,8 @@
     "passkey-imports.spec.ts",
     "passkey-email.spec.ts",
     "passkey-new-entry.spec.ts",
-    "passkey-waystone.spec.ts"
+    "passkey-waystone.spec.ts",
+    "passkey-expert-mode.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -3240,6 +3241,150 @@
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-page-sheet-not-offered",
       "description": "The Waystone sheet of /wallet/send where Waystone is no longer offered (another mode): Waystone is not available in this environment. (phone)"
+    },
+    {
+      "id": "expert-desk-settings-off",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-off",
+      "description": "Settings: Expert mode off in the Display group (switch walletExpertMode), no network choice"
+    },
+    {
+      "id": "expert-desk-settings-testnet",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-testnet",
+      "description": "Settings: Expert mode on with Testnet chosen, as wallet-api stored it"
+    },
+    {
+      "id": "expert-desk-testnet-home",
+      "source": "src/components/home/wallet/passkey-testnet-home.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home",
+      "description": "/wallet on Testnet: only Bitcoin Testnet (Mutinynet) and Waystone, unavailable on this host, no Mainnet total or history"
+    },
+    {
+      "id": "expert-desk-receive-mainnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mainnet",
+      "description": "/wallet/receive on Mainnet: the three equal choices Bitcoin, Spark and Lightning, none chosen"
+    },
+    {
+      "id": "expert-desk-receive-bitcoin",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-bitcoin",
+      "description": "/wallet/receive on Mainnet: the deposit view of Bitcoin (the regtest chain of the test build, named by its chain)"
+    },
+    {
+      "id": "expert-desk-receive-spark",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-spark",
+      "description": "/wallet/receive on Mainnet: the deposit view of Spark"
+    },
+    {
+      "id": "expert-desk-receive-lightning-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-lightning-unavailable",
+      "description": "/wallet/receive on Mainnet: Lightning in the unavailable state every network shares (no address domain on this host)"
+    },
+    {
+      "id": "expert-desk-receive-mutinynet-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mutinynet-unavailable",
+      "description": "/wallet/receive on Testnet: Bitcoin Testnet (Mutinynet) unavailable, marked as a test network, no Bank purchase"
+    },
+    {
+      "id": "expert-desk-send-testnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-testnet",
+      "description": "/wallet/send on Testnet: the choice of Mutinynet and Waystone, no Mainnet send panel"
+    },
+    {
+      "id": "expert-phone-settings-off",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-off",
+      "description": "Settings: Expert mode off in the Display group (switch walletExpertMode), no network choice (phone)"
+    },
+    {
+      "id": "expert-phone-settings-testnet",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-testnet",
+      "description": "Settings: Expert mode on with Testnet chosen, as wallet-api stored it (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-home",
+      "source": "src/components/home/wallet/passkey-testnet-home.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home",
+      "description": "/wallet on Testnet: only Bitcoin Testnet (Mutinynet) and Waystone, unavailable on this host, no Mainnet total or history (phone)"
+    },
+    {
+      "id": "expert-phone-receive-mainnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mainnet",
+      "description": "/wallet/receive on Mainnet: the three equal choices Bitcoin, Spark and Lightning, none chosen (phone)"
+    },
+    {
+      "id": "expert-phone-receive-bitcoin",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-bitcoin",
+      "description": "/wallet/receive on Mainnet: the deposit view of Bitcoin (the regtest chain of the test build, named by its chain) (phone)"
+    },
+    {
+      "id": "expert-phone-receive-spark",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-spark",
+      "description": "/wallet/receive on Mainnet: the deposit view of Spark (phone)"
+    },
+    {
+      "id": "expert-phone-receive-lightning-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-lightning-unavailable",
+      "description": "/wallet/receive on Mainnet: Lightning in the unavailable state every network shares (no address domain on this host) (phone)"
+    },
+    {
+      "id": "expert-phone-receive-mutinynet-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mutinynet-unavailable",
+      "description": "/wallet/receive on Testnet: Bitcoin Testnet (Mutinynet) unavailable, marked as a test network, no Bank purchase (phone)"
+    },
+    {
+      "id": "expert-phone-send-testnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-testnet",
+      "description": "/wallet/send on Testnet: the choice of Mutinynet and Waystone, no Mainnet send panel (phone)"
+    },
+    {
+      "id": "expert-desk-testnet-home-waystone",
+      "source": "src/components/home/wallet/passkey-testnet-home.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-waystone",
+      "description": "/wallet on Testnet on the DEV host: Mutinynet unavailable and the Waystone section in the shared mode"
+    },
+    {
+      "id": "expert-desk-receive-waystone",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-waystone",
+      "description": "/wallet/receive?network=waystone on Testnet: the deposit view of Waystone (Receive of its section)"
+    },
+    {
+      "id": "expert-desk-send-waystone",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone",
+      "description": "/wallet/send?network=waystone on Testnet: the Waystone send sheet over the page (Send of its section)"
+    },
+    {
+      "id": "expert-phone-testnet-home-waystone",
+      "source": "src/components/home/wallet/passkey-testnet-home.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-waystone",
+      "description": "/wallet on Testnet on the DEV host: Mutinynet unavailable and the Waystone section in the shared mode (phone)"
+    },
+    {
+      "id": "expert-phone-receive-waystone",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-waystone",
+      "description": "/wallet/receive?network=waystone on Testnet: the deposit view of Waystone (Receive of its section) (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone",
+      "description": "/wallet/send?network=waystone on Testnet: the Waystone send sheet over the page (Send of its section) (phone)"
     }
   ]
 }

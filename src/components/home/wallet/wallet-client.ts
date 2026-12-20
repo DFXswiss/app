@@ -176,9 +176,20 @@ export function createWalletApi(): WalletApi {
 }
 
 // The display currency of the account (wallet-api feature walletSettings): CHF, EUR or USD, CHF until it is changed.
+// With the switch walletExpertMode also the account's Expert mode and its network mode (DFXswiss/wallet-api#232); an older
+// wallet-api answers neither, which counts as Expert mode off and Mainnet (passkey-network-mode.ts).
 export interface WalletDataSettings {
   currency: string;
+  expertMode?: boolean;
+  networkMode?: string;
 }
+
+// What a save changes: only the fields it names, never the whole object, so another field (the currency of another
+// tab, the network mode) is kept as wallet-api stores it. At least one field.
+export type WalletDataSettingsPatch =
+  | { currency: string; expertMode?: never; networkMode?: never }
+  | { expertMode: boolean; currency?: never; networkMode?: never }
+  | { networkMode: string; currency?: never; expertMode?: never };
 
 // One request of a wallet-api route of the switch walletDataCentral, with the wallet session token.
 type WalletDataRequest = { url: string; method: 'GET' | 'POST'; data?: unknown };
@@ -188,8 +199,11 @@ type WalletDataRequest = { url: string; method: 'GET' | 'POST'; data?: unknown }
 // Until a release of it is pinned they go through the same DfxHttpClient on the same versioned URL that WalletApi uses,
 // with the wallet session token and only below `wallet/` (a declared deviation of the wallet client rule in the pull
 // request); then they move to those WalletApi methods and this goes away.
-//   GET  wallet/settings              -> { currency }   403 WalletFeatureDisabled, 429 WalletSettingsRateLimited
-//   POST wallet/settings { currency } -> { currency }   400 CurrencyInvalid
+//   GET  wallet/settings              -> { currency, expertMode?, networkMode? }   403 WalletFeatureDisabled,
+//        429 WalletSettingsRateLimited
+//   POST wallet/settings { currency } | { expertMode } | { networkMode } -> the settings   400 CurrencyInvalid,
+//        ExpertModeInvalid, NetworkModeInvalid, NetworkModeRequiresExpertMode, SettingsEmpty (DFXswiss/wallet-api#232:
+//        a save updates only the fields it names; expertMode false sets the network mode to mainnet)
 //   POST wallet/wallets/:id/name { name: string | null } -> the wallet   400 WalletNameInvalid, 404 WalletNotFound,
 //        409 WalletNameNotSupported, 403 WalletFeatureDisabled
 export function walletDataRoutes() {
@@ -197,8 +211,8 @@ export function walletDataRoutes() {
   const call = <T>(token: string, request: WalletDataRequest): Promise<T> => http.request<T>({ ...request, token });
   return {
     settings: (token: string) => call<WalletDataSettings>(token, { url: 'wallet/settings', method: 'GET' }),
-    saveSettings: (token: string, currency: string) =>
-      call<WalletDataSettings>(token, { url: 'wallet/settings', method: 'POST', data: { currency } }),
+    saveSettings: (token: string, patch: WalletDataSettingsPatch) =>
+      call<WalletDataSettings>(token, { url: 'wallet/settings', method: 'POST', data: patch }),
     rename: (token: string, id: string, name: string | null) =>
       call<unknown>(token, { url: `wallet/wallets/${encodeURIComponent(id)}/name`, method: 'POST', data: { name } }),
   };
@@ -879,7 +893,10 @@ export function createWalletClient() {
     // Switch walletDataCentral: the account's display currency and the names of watch-only wallets on wallet-api.
     walletSettings: (session: OpenPasskey) => walletDataRoutes().settings(session.token),
     saveWalletSettings: (session: OpenPasskey, currency: string) =>
-      walletDataRoutes().saveSettings(session.token, currency),
+      walletDataRoutes().saveSettings(session.token, { currency }),
+    // Switch walletExpertMode: saves one field of the account's mode, Expert mode or the network mode, and nothing else.
+    saveWalletMode: (session: OpenPasskey, patch: { expertMode: boolean } | { networkMode: string }) =>
+      walletDataRoutes().saveSettings(session.token, patch),
     renameWallet: (session: OpenPasskey, walletId: string, name: string | null) =>
       walletDataRoutes().rename(session.token, walletId, name),
     // The balance of one further wallet of the list, as wallet-api answers it for that wallet (`importId`).

@@ -204,6 +204,24 @@ describe('createWalletClient', () => {
       }
     });
 
+    // Switch walletExpertMode: a save names exactly the one field that changed, never the whole settings, so the currency
+    // and a concurrent change of another field stay as wallet-api stores them.
+    it('saves Expert mode and the network mode one field at a time, on the same route', async () => {
+      apiConfig.url = 'https://api.example.test/';
+      const stored = { currency: 'CHF', expertMode: true, networkMode: 'testnet' };
+      mockHttpRequest.mockResolvedValue(stored);
+      const client = createWalletClient();
+      await expect(client.saveWalletMode(session, { expertMode: true })).resolves.toEqual(stored);
+      await client.saveWalletMode(session, { networkMode: 'testnet' });
+      await client.saveWalletMode(session, { expertMode: false });
+      expect(mockHttpRequest.mock.calls.map(([config]) => config)).toEqual([
+        { url: 'wallet/settings', method: 'POST', data: { expertMode: true }, token: 'wallet-token' },
+        { url: 'wallet/settings', method: 'POST', data: { networkMode: 'testnet' }, token: 'wallet-token' },
+        { url: 'wallet/settings', method: 'POST', data: { expertMode: false }, token: 'wallet-token' },
+      ]);
+      mockHttpRequest.mockReset();
+    });
+
     it('hands a refusal of wallet-api on as it is', async () => {
       const refused = Object.assign(new Error('off'), { code: 'WalletFeatureDisabled', statusCode: 403 });
       mockHttpRequest.mockRejectedValueOnce(refused);

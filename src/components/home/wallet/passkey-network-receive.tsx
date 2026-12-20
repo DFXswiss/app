@@ -1,0 +1,485 @@
+import { useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from 'react';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import { RECEIVE_PENDING } from './passkey-bitcoin';
+import { passkeyMessage } from './passkey-host';
+import {
+  LIGHTNING_ADDRESS_FAILED,
+  LIGHTNING_ADDRESS_PENDING,
+  type LightningAddressState,
+} from './passkey-lightning-address';
+import {
+  ensureModeRead,
+  expertModeOn,
+  hostedTestChain,
+  MODE_LABELS,
+  MODE_LOADING,
+  modeEpoch,
+  NETWORK_LABELS,
+  networksOf,
+  shownMode,
+  useModeState,
+  type NetworkMode,
+  type WalletNetwork,
+} from './passkey-network-mode';
+import type { OpenPasskey } from './passkey-session';
+import { CHOICE_OFF, CHOICE_ON, ReceiveDeposit, ReceiveDfxNotice, useReceiveMain } from './passkey-transfer';
+import { useSendPageStep } from './passkey-wallet-page';
+import { WaystoneDepositSource, WaystonePageSheet, type WaystoneDeposit } from './passkey-waystone';
+
+// The one Receive flow and the network choice of Send for every network of the wallet (switch walletExpertMode, owner
+// order of 2026-12-20): /wallet, Receive, the choice of the networks of the account's mode (Mainnet: Bitcoin Onchain,
+// Spark, Lightning; Testnet: Bitcoin Testnet (Mutinynet), Waystone; passkey-network-mode.ts), then the same deposit view
+// for each: the network's name, the QR code of exactly what Copy and Share hand over, that text, Copy, Share and the way
+// back at the top left of the page. The same steps, components and states (loading, unavailable, failed with Try again)
+// for every network, on the phone and on the desktop. A network the wallet cannot offer here shows the same
+// unavailable state, never another network in its place. Testnet has no Bank purchase.
+
+export const TESTNET_VALUE_LABEL = 'TEST NETWORK – no value';
+export const NETWORK_UNAVAILABLE = '{{network}} is not available for this wallet right now.';
+export const SEND_UNAVAILABLE = 'Sending is not available on {{network}} yet.';
+export const ADDRESS_LOADING = 'Loading address …';
+export const CHOOSE_RECEIVE = 'Choose the network to receive on.';
+export const CHOOSE_SEND = 'Choose the network to send on.';
+export const LIGHTNING_READ_FAILED = 'Your Lightning address could not be loaded.';
+// The bank purchase and sale of /wallet/buy and /wallet/sell belong to Mainnet: a link to them on Testnet shows this.
+export const TRADE_MAINNET_ONLY = 'Buying and selling with your bank is only available on Mainnet.';
+
+// What the deposit view of a network shows. `whole`: the text is a name (a Lightning address), shown in one piece.
+export type DepositState =
+  | { status: 'loading' }
+  | { status: 'ready'; address: string; whole?: boolean }
+  | { status: 'unavailable'; detail?: string }
+  | { status: 'error'; text: string; retry?: () => void };
+
+type Translate = (key: string, params?: Record<string, string>) => string;
+
+function useT(): Translate {
+  const { translate } = useSettingsContext();
+  return (key, params) => translate('screens/home', key, params);
+}
+
+// The choice of the networks of one mode: every network of the mode, in its order, as equal chips; the chosen one is
+// pressed. A network that is not available here is still a choice: its deposit view says so.
+export function PasskeyNetworkChoice({
+  mode,
+  chosen,
+  label,
+  onChoose,
+}: {
+  mode: NetworkMode;
+  chosen: WalletNetwork | undefined;
+  label: (network: WalletNetwork) => string;
+  onChoose: (network: WalletNetwork) => void;
+}): JSX.Element {
+  const t = useT();
+  return (
+    <div
+      role="group"
+      aria-label={t('Network')}
+      data-testid="passkey-network-choice"
+      data-mode={mode}
+      className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-5 pb-3"
+    >
+      {networksOf(mode).map((network) => (
+        <button
+          key={network}
+          type="button"
+          data-network={network}
+          aria-pressed={chosen === network}
+          className={chosen === network ? CHOICE_ON : CHOICE_OFF}
+          onClick={() => {
+            if (network !== chosen) onChoose(network);
+          }}
+        >
+          {label(network)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// The line under the choice that names the network the deposit view is for; a test network says that its coins have no
+// value.
+function NetworkIdentity({ network, label, mode }: { network: WalletNetwork; label: string; mode: NetworkMode }) {
+  const t = useT();
+  return (
+    <p
+      data-testid="passkey-deposit-network"
+      data-network={network}
+      className="shrink-0 px-5 pb-2 text-center text-base font-semibold leading-[1.5]"
+    >
+      {label}
+      {mode === 'testnet' && (
+        <span data-testid="passkey-deposit-test" className="block text-sm font-bold leading-[1.43] text-dfxRedBlue-400">
+          {t(TESTNET_VALUE_LABEL)}
+        </span>
+      )}
+    </p>
+  );
+}
+
+const noteBox = 'w-full rounded-[16px] bg-dfxGray-300 p-3 text-left text-dfxBlue-800';
+
+// The deposit view of one network: the same card, tiles and notes for every network and state.
+export function PasskeyDepositView({
+  label,
+  state,
+  buy,
+  dfxUnreachable,
+}: {
+  label: string;
+  state: DepositState;
+  // Mainnet only: Bank purchase, usable once the address shows.
+  buy?: { onClick: () => void; disabled: boolean };
+  dfxUnreachable: boolean;
+}): JSX.Element {
+  const t = useT();
+  const ready = state.status === 'ready' ? state : undefined;
+  let note: ReactNode = null;
+  if (state.status === 'loading') {
+    note = (
+      <p role="status" data-testid="passkey-deposit-loading" className={noteBox}>
+        {t(ADDRESS_LOADING)}
+      </p>
+    );
+  } else if (state.status === 'unavailable') {
+    note = (
+      <div role="status" data-testid="passkey-deposit-unavailable" className={noteBox}>
+        <strong className="mb-1 block text-base font-semibold leading-[24px]">
+          {t(NETWORK_UNAVAILABLE, { network: label })}
+        </strong>
+        {state.detail && <p className="text-sm font-normal leading-[20px]">{t(state.detail)}</p>}
+      </div>
+    );
+  } else if (state.status === 'error') {
+    note = (
+      <div data-testid="passkey-deposit-error" className={noteBox}>
+        <p role="alert" className="text-sm leading-[20px] text-dfxRedBlue-400">
+          {t(state.text)}
+        </p>
+        {state.retry && (
+          <button
+            type="button"
+            onClick={state.retry}
+            className="mt-2 min-h-11 rounded-[12px] border border-dfxGray-500 bg-white px-4 text-sm font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+          >
+            {t('Try again')}
+          </button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <ReceiveDeposit
+      shown={ready?.address}
+      whole={ready?.whole === true}
+      notice={
+        <>
+          {note}
+          {dfxUnreachable ? <ReceiveDfxNotice /> : null}
+        </>
+      }
+      buy={buy && { onClick: buy.onClick, disabled: buy.disabled || ready === undefined }}
+    />
+  );
+}
+
+// The address of a network the device derives itself (Bitcoin Onchain, Spark): read when the view opens and again when
+// wallet-api names another Bitcoin receive index. Before wallet-api named one, the Bitcoin address loads.
+function useDerivedAddress(read: () => string, version: unknown): DepositState {
+  const [state, setState] = useState<DepositState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const readRef = useRef(read);
+  readRef.current = read;
+  useEffect(() => {
+    try {
+      setState({ status: 'ready', address: readRef.current() });
+    } catch (caught) {
+      const text = passkeyMessage(caught);
+      setState(
+        text === RECEIVE_PENDING
+          ? { status: 'loading' }
+          : { status: 'error', text, retry: () => setAttempt((count) => count + 1) },
+      );
+    }
+  }, [version, attempt]);
+  return state;
+}
+
+// The wallet's Lightning address, read from wallet-api when the view opens; Try again reads it once more. An answer that
+// arrives after the mode changed is dropped (modeEpoch).
+function useLightningDeposit(read: () => Promise<LightningAddressState>): DepositState {
+  const [state, setState] = useState<DepositState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const readRef = useRef(read);
+  readRef.current = read;
+  useEffect(() => {
+    let alive = true;
+    const epoch = modeEpoch();
+    setState({ status: 'loading' });
+    readRef.current().then(
+      (answer) => {
+        if (!alive || epoch !== modeEpoch()) return;
+        if (answer.status === 'registered') setState({ status: 'ready', address: answer.address, whole: true });
+        else if (answer.status === 'pending') setState({ status: 'unavailable', detail: LIGHTNING_ADDRESS_PENDING });
+        else if (answer.status === 'failed') setState({ status: 'unavailable', detail: LIGHTNING_ADDRESS_FAILED });
+        else setState({ status: 'unavailable' });
+      },
+      () => {
+        if (alive && epoch === modeEpoch()) {
+          setState({ status: 'error', text: LIGHTNING_READ_FAILED, retry: () => setAttempt((count) => count + 1) });
+        }
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [attempt]);
+  return state;
+}
+
+function DerivedDeposit({
+  read,
+  version,
+  render,
+}: {
+  read: () => string;
+  version?: unknown;
+  render: (state: DepositState) => JSX.Element;
+}): JSX.Element {
+  return render(useDerivedAddress(read, version));
+}
+
+function LightningDeposit({
+  read,
+  render,
+}: {
+  read: () => Promise<LightningAddressState>;
+  render: (state: DepositState) => JSX.Element;
+}): JSX.Element {
+  return render(useLightningDeposit(read));
+}
+
+function waystoneState(deposit: WaystoneDeposit): DepositState {
+  if (deposit.status === 'ready') return { status: 'ready', address: deposit.address };
+  if (deposit.status === 'unavailable') return { status: 'unavailable', detail: deposit.text };
+  if (deposit.status === 'error') return { status: 'error', text: deposit.text, retry: deposit.retry };
+  return { status: 'loading' };
+}
+
+// What the Receive and Send pages know of each network of the open wallet.
+export interface NetworkSources {
+  // The name of the Bitcoin network of Mainnet, by the chain the session runs on.
+  bitcoinLabel: string;
+  // Bitcoin Onchain only where the session's chain is Bitcoin itself (or a local chain of development), never a test
+  // chain of a hosted environment under a Mainnet name.
+  bitcoin?: { read: () => string; receiveIndex: number | undefined };
+  spark?: { read: () => string };
+  lightning?: () => Promise<LightningAddressState>;
+  // The open session and its wallet-api client, for Waystone.
+  waystone: { open: OpenPasskey; walletApi: unknown };
+}
+
+export function networkLabel(network: WalletNetwork, sources: Pick<NetworkSources, 'bitcoinLabel'>): string {
+  return network === 'bitcoin' ? sources.bitcoinLabel : NETWORK_LABELS[network];
+}
+
+// The Receive page: the choice, then the deposit view of the chosen network. A network named by the link (`?network=`)
+// is chosen at once, only when it belongs to the mode (the caller passes it only then).
+export function PasskeyNetworkReceive({
+  mode,
+  preselected,
+  sources,
+  scrollRef,
+  onBuy,
+  buyDisabled = false,
+  dfxUnreachable = false,
+  bitcoinNote,
+}: {
+  mode: NetworkMode;
+  preselected?: WalletNetwork;
+  sources: NetworkSources;
+  scrollRef?: RefObject<HTMLDivElement | null>;
+  onBuy: () => void;
+  buyDisabled?: boolean;
+  dfxUnreachable?: boolean;
+  // A note of Bitcoin Onchain under its deposit view (every receive address used), only while Bitcoin shows.
+  bitcoinNote?: ReactNode;
+}): JSX.Element {
+  const t = useT();
+  const [chosen, setChosen] = useState<WalletNetwork | undefined>(preselected);
+  const stageRef = useRef<HTMLDivElement>(null);
+  useReceiveMain(stageRef, scrollRef);
+  const label = (network: WalletNetwork) => t(networkLabel(network, sources));
+  const view = (network: WalletNetwork) => (state: DepositState) => (
+    <PasskeyDepositView
+      label={label(network)}
+      state={state}
+      buy={mode === 'mainnet' ? { onClick: onBuy, disabled: buyDisabled } : undefined}
+      dfxUnreachable={mode === 'mainnet' && dfxUnreachable}
+    />
+  );
+  const unavailable = (network: WalletNetwork) => view(network)({ status: 'unavailable' });
+
+  function deposit(network: WalletNetwork): JSX.Element {
+    if (network === 'bitcoin') {
+      return sources.bitcoin ? (
+        <DerivedDeposit read={sources.bitcoin.read} version={sources.bitcoin.receiveIndex} render={view(network)} />
+      ) : (
+        unavailable(network)
+      );
+    }
+    if (network === 'spark') {
+      return sources.spark ? <DerivedDeposit read={sources.spark.read} render={view(network)} /> : unavailable(network);
+    }
+    if (network === 'lightning') {
+      return sources.lightning ? (
+        <LightningDeposit read={sources.lightning} render={view(network)} />
+      ) : (
+        unavailable(network)
+      );
+    }
+    if (network === 'waystone') {
+      return (
+        <WaystoneDepositSource open={sources.waystone.open} walletApi={sources.waystone.walletApi}>
+          {(waystone) => view(network)(waystoneState(waystone))}
+        </WaystoneDepositSource>
+      );
+    }
+    // Bitcoin Testnet (Mutinynet) comes with the Mutinynet key ring of the DFX packages (DFXswiss/packages#393); until
+    // the wallet has it, its view says that it is not available.
+    return unavailable(network);
+  }
+
+  return (
+    <div
+      ref={stageRef}
+      className="passkey-receive-stage"
+      data-testid="passkey-receive-stage"
+      data-mode={mode}
+      data-network={chosen}
+    >
+      <PasskeyNetworkChoice mode={mode} chosen={chosen} label={label} onChoose={setChosen} />
+      {chosen ? (
+        <>
+          <NetworkIdentity network={chosen} label={label(chosen)} mode={mode} />
+          {/* A new network is a new view: nothing of the address before stays on the screen or the clipboard line. */}
+          <div key={chosen} className="contents">
+            {deposit(chosen)}
+          </div>
+          {chosen === 'bitcoin' && sources.bitcoin && bitcoinNote ? (
+            <div className="shrink-0">{bitcoinNote}</div>
+          ) : null}
+        </>
+      ) : (
+        <p data-testid="passkey-network-hint" className="shrink-0 px-5 pt-2 text-center text-sm text-dfxGray-800">
+          {t(CHOOSE_RECEIVE)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// The Send page: the same choice. Mainnet starts on Bitcoin Onchain, the network that sends (`bitcoin`, the send panel
+// of the page); Spark and Lightning say that sending is not available there yet. Testnet starts without a choice;
+// Waystone opens its send sheet over the page (closing it returns to the choice), Mutinynet says that it is not
+// available yet. A form of one network is gone once another network or mode shows.
+export function PasskeyNetworkSend({
+  mode,
+  preselected,
+  sources,
+  bitcoin,
+}: {
+  mode: NetworkMode;
+  preselected?: WalletNetwork;
+  sources: NetworkSources;
+  // The send panel of Bitcoin Onchain.
+  bitcoin: ReactNode;
+}): JSX.Element {
+  const t = useT();
+  const [chosen, setChosen] = useState<WalletNetwork | undefined>(
+    preselected ?? (mode === 'mainnet' ? 'bitcoin' : undefined),
+  );
+  // Once the payment of the chosen network is past its camera step (amount, review, result), its network is fixed: the
+  // choice steps aside, as the page's other controls do, and the fitted stage keeps its height.
+  const formShown = useSendPageStep()?.formShown === true;
+  const label = (network: WalletNetwork) => t(networkLabel(network, sources));
+  let body: ReactNode = null;
+  if (chosen === 'bitcoin' && sources.bitcoin) {
+    body = bitcoin;
+  } else if (chosen === 'waystone') {
+    body = (
+      <WaystonePageSheet
+        open={sources.waystone.open}
+        walletApi={sources.waystone.walletApi}
+        sheet="send"
+        onClose={() => setChosen(undefined)}
+      />
+    );
+  } else if (chosen) {
+    body = (
+      <div role="status" data-testid="passkey-send-unavailable" className={`${noteBox} mx-4 w-auto`}>
+        <strong className="block text-base font-semibold leading-[24px]">
+          {t(chosen === 'bitcoin' ? NETWORK_UNAVAILABLE : SEND_UNAVAILABLE, { network: label(chosen) })}
+        </strong>
+      </div>
+    );
+  } else {
+    body = (
+      <p data-testid="passkey-network-hint" className="px-5 pt-2 text-center text-sm text-dfxGray-800">
+        {t(CHOOSE_SEND)}
+      </p>
+    );
+  }
+  return (
+    <div data-testid="passkey-send-networks" data-mode={mode} data-network={chosen} className="contents">
+      {!formShown && <PasskeyNetworkChoice mode={mode} chosen={chosen} label={label} onChoose={setChosen} />}
+      {chosen && mode === 'testnet' && <NetworkIdentity network={chosen} label={label(chosen)} mode={mode} />}
+      {body}
+    </div>
+  );
+}
+
+// A page that shows Mainnet's data only (a transaction page, opened from the history or by its link; switch
+// walletExpertMode): it waits for the account's mode, which it reads itself where no page of the session has, and on
+// Testnet, or on a hosted test chain (passkey-network-mode.ts, hostedTestChain), leaves for the wallet home instead of
+// showing a transaction under Mainnet. Without the switch it is the page.
+export function PasskeyMainnetOnly({
+  token,
+  network,
+  read,
+  onLeave,
+  children,
+}: {
+  token: string;
+  // The Bitcoin network of the session.
+  network: string;
+  read: () => Promise<unknown>;
+  onLeave: () => void;
+  children: ReactNode;
+}): JSX.Element {
+  const t = useT();
+  const mode = shownMode(useModeState(), token);
+  const shown = mode === 'mainnet' && !hostedTestChain(network);
+  const readRef = useRef(read);
+  readRef.current = read;
+  const onLeaveRef = useRef(onLeave);
+  onLeaveRef.current = onLeave;
+  useEffect(() => {
+    if (expertModeOn()) ensureModeRead(token, () => readRef.current());
+  }, [token]);
+  useEffect(() => {
+    if (mode !== undefined && !shown) onLeaveRef.current();
+  }, [mode, shown]);
+  if (shown) return <>{children}</>;
+  return (
+    <p role="status" data-testid="passkey-mode-loading" className="px-4 pt-8 text-center text-base text-dfxGray-800">
+      {t(MODE_LOADING)}
+    </p>
+  );
+}
+
+// The mode the wallet shows, named on its home page while Expert mode is on.
+export function modeLabel(mode: NetworkMode): string {
+  return MODE_LABELS[mode];
+}
