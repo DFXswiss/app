@@ -588,6 +588,9 @@
     "Please reload this page. If this problem persists, please contact our support.": "Bitte lade diese Seite neu. Wenn dieses Problem weiterhin besteht, wende Dich bitte an unseren Support."
   },
   "screens/home": {
+    "Block {{height}}": "Block {{height}}",
+    "Loading …": "Wird geladen …",
+    "Testnet: test coins have no value and cannot be exchanged for money.": "Testnet: Testmünzen haben keinen Wert und können nicht in Geld umgetauscht werden.",
     "EVM": "EVM",
     "Bitcoin": "Bitcoin",
     "Spark": "Spark",

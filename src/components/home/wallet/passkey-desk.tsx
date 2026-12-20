@@ -178,7 +178,7 @@ import {
   TRADE_MAINNET_ONLY,
   type NetworkSources,
 } from './passkey-network-receive';
-import PasskeyTestnetHome from './passkey-testnet-home';
+import PasskeyTestnetAssets from './passkey-testnet-assets';
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
 const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
@@ -1748,16 +1748,6 @@ export default function PasskeyDesk({
     openPage(action === 'Send' ? 'send' : 'receive');
   }
 
-  // Switch walletExpertMode: a network's own Receive or Send (the Waystone section of Testnet) opens the wallet's one
-  // Receive or Send page with that network chosen, as a link with `?network=` does.
-  function openNetworkPage(action: WaystoneSheet, network: WalletNetwork): void {
-    const openNow = getOpenPasskey();
-    if (getDeskSend()?.operation || !openNow || !canUseKeys(openNow)) return;
-    if (action === 'send') clearDeskSendProgress(openNow);
-    const state: WalletNavigationState = { walletParent: location.pathname };
-    navigate({ pathname: WALLET_PATHS[action], search: `?network=${network}` }, { state });
-  }
-
   // Saves one field of the account's mode (passkey-network-mode.ts) for the open session. The settings disable the
   // choice while a payment of the wallet is being submitted (busy), so no submitted payment changes its network or its
   // page.
@@ -1993,6 +1983,7 @@ export default function PasskeyDesk({
         preselected={linkedNetwork(mode, current)}
         sources={networkSources}
         bitcoin={sendPanel}
+        onDone={() => navigate(WALLET_PATHS.home)}
       />
     );
   }
@@ -2240,14 +2231,7 @@ export default function PasskeyDesk({
       />
       {mode === undefined && modeLoadingView}
       {mode === 'testnet' && (
-        <PasskeyTestnetHome
-          open={open}
-          walletApi={walletApi}
-          busy={busy || submissionPending}
-          online={online}
-          onAction={(network, action) => openNetworkPage(action, network)}
-          mutinynet={networkSources.mutinynet}
-        />
+        <PasskeyTestnetAssets open={open} walletApi={walletApi} online={online} mutinynet={networkSources.mutinynet} />
       )}
       {mainnetShown && hostedChain && (
         <section data-testid="passkey-mainnet-unavailable" className="mt-6">

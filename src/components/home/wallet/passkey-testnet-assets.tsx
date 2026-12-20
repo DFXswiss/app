@@ -1,0 +1,138 @@
+import type { JSX } from 'react';
+import { useSettingsContext } from '../../../contexts/settings.context';
+import PasskeyAssetList, { type NetworkAssetItem } from './passkey-asset-list';
+import { formatBtc, historyItems } from './passkey-bitcoin';
+import { NETWORK_LABELS } from './passkey-network-mode';
+import {
+  MUTINYNET_READ_FAILED,
+  NETWORK_UNAVAILABLE,
+  PasskeyTestnetNotice,
+  useMutinynetAccount,
+  type MutinynetRead,
+  type MutinynetState,
+} from './passkey-network-receive';
+import type { OpenPasskey } from './passkey-session';
+import PasskeyWalletHistory, { type PasskeyTx } from './passkey-wallet-history';
+import { WAYSTONE_NETWORK_NAME, WaystoneNetworkSource, type WaystoneNetwork } from './passkey-waystone';
+
+// Testnet of Expert mode (switch walletExpertMode) on the wallet's one home page: the same asset list and the same
+// history as Mainnet, fed by one adapter per test network instead of the registry: Bitcoin Testnet (Mutinynet), read on
+// BitcoinMutinynet with the sibling key ring of the session's seed (wallet-client.ts mutinynetAccount), and Waystone,
+// the official public test network of waystone.info (passkey-waystone.tsx, the wallet and protocol of #2314). Each row
+// has its own state, so one network failing (DEV syncs no Bitcoin chain: Mutinynet answers 404 EsploraNotConfigured)
+// never touches the other one. Receive and Send are the wallet's own buttons above, as on Mainnet; the one generic
+// warning of Testnet shows once.
+
+// The block explorer of Mutinynet, the only one the wallet links for it.
+export const MUTINYNET_EXPLORER_URL = 'https://mutinynet.com/';
+
+const HASH = /^[0-9a-f]{64}$/i;
+
+export function mutinynetExplorerLink(txid: string | undefined): string | undefined {
+  return txid && HASH.test(txid) ? `${MUTINYNET_EXPLORER_URL}tx/${txid}` : undefined;
+}
+
+type Translate = (key: string, params?: Record<string, string>) => string;
+
+// The asset row of Mutinynet from its adapter's state.
+export function mutinynetRow(state: MutinynetState | undefined, t: Translate): NetworkAssetItem {
+  const base = { network: 'mutinynet', title: t('Bitcoin'), subtitle: t(NETWORK_LABELS.mutinynet) };
+  const unavailable = t(NETWORK_UNAVAILABLE, { network: t(NETWORK_LABELS.mutinynet) });
+  if (!state || state.status === 'unavailable') return { ...base, state: 'unavailable', detail: unavailable };
+  if (state.status === 'loading') return { ...base, state: 'loading' };
+  if (state.status === 'error')
+    return { ...base, state: 'error', detail: t(MUTINYNET_READ_FAILED), onRetry: state.retry };
+  return { ...base, state: 'ready', balance: formatBtc(state.account.balanceSats) };
+}
+
+// The asset row of Waystone from its adapter's state.
+export function waystoneRow(network: WaystoneNetwork, t: Translate): NetworkAssetItem {
+  const base = { network: 'waystone', title: t(NETWORK_LABELS.waystone), subtitle: t(WAYSTONE_NETWORK_NAME) };
+  const unavailable = t(NETWORK_UNAVAILABLE, { network: t(NETWORK_LABELS.waystone) });
+  if (network.status === 'unavailable') return { ...base, state: 'unavailable', detail: unavailable };
+  if (network.status === 'loading') return { ...base, state: 'loading' };
+  if (network.status === 'error') return { ...base, state: 'error', detail: t(network.text), onRetry: network.retry };
+  return {
+    ...base,
+    state: 'ready',
+    balance: t('{{sats}} sats', { sats: String(network.confirmedSats) }),
+    detail:
+      network.unconfirmedSats > 0
+        ? t('plus {{sats}} sats not confirmed yet', { sats: String(network.unconfirmedSats) })
+        : undefined,
+  };
+}
+
+// The rows of Mutinynet in the common history, each with its transaction on mutinynet.com.
+export function mutinynetHistory(state: MutinynetState | undefined, t: Translate, locale: string): PasskeyTx[] {
+  if (state?.status !== 'ready') return [];
+  const network = t(NETWORK_LABELS.mutinynet);
+  return historyItems(state.account.history ?? [], t, locale).map((tx) => ({
+    ...tx,
+    network,
+    networkKey: 'mutinynet',
+    href: mutinynetExplorerLink(tx.txid),
+  }));
+}
+
+// The common history of Testnet: the rows of every test network in one list, the pending ones first, then the others in
+// their networks' order (newest first within each network, as each adapter lists them).
+export function testnetHistory(...lists: PasskeyTx[][]): PasskeyTx[] {
+  const all = lists.flat();
+  return [...all.filter((tx) => tx.pending), ...all.filter((tx) => !tx.pending)];
+}
+
+function MutinynetSource({
+  read,
+  children,
+}: {
+  read: MutinynetRead;
+  children: (state: MutinynetState) => JSX.Element;
+}): JSX.Element {
+  return children(useMutinynetAccount(read));
+}
+
+export default function PasskeyTestnetAssets({
+  open,
+  walletApi,
+  online,
+  mutinynet,
+}: {
+  open: OpenPasskey;
+  walletApi: unknown;
+  online: boolean;
+  // Mutinynet of the unlocked wallet (wallet-client.ts mutinynetAccount); absent: not available (locked, Bitcoin off).
+  mutinynet?: MutinynetRead;
+}): JSX.Element {
+  const { translate, locale } = useSettingsContext();
+  const t: Translate = (key, params) => translate('screens/home', key, params);
+  const view = (mutinynetState: MutinynetState | undefined, waystone: WaystoneNetwork) => (
+    <section data-testid="passkey-testnet" className="contents">
+      <PasskeyTestnetNotice className="mt-4 px-4" />
+      <PasskeyAssetList currency="CHF" networkRows={[mutinynetRow(mutinynetState, t), waystoneRow(waystone, t)]} />
+      <PasskeyWalletHistory
+        history={{
+          items: testnetHistory(
+            mutinynetHistory(mutinynetState, t, locale),
+            waystone.status === 'ready' ? waystone.history : [],
+          ),
+          hasMore: false,
+        }}
+      />
+    </section>
+  );
+  // Offline nothing is read: every network shows as unavailable, Receive and Send stay where they are.
+  if (!online) return view(undefined, { status: 'unavailable' });
+  const withWaystone = (state: MutinynetState | undefined) => (
+    <WaystoneNetworkSource key={open.token} open={open} walletApi={walletApi}>
+      {(waystone) => view(state, waystone)}
+    </WaystoneNetworkSource>
+  );
+  return mutinynet ? (
+    <MutinynetSource key={open.token} read={mutinynet}>
+      {withWaystone}
+    </MutinynetSource>
+  ) : (
+    withWaystone(undefined)
+  );
+}

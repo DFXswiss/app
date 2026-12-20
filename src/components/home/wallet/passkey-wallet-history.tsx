@@ -22,6 +22,14 @@ export interface PasskeyTx {
   statusLabel?: string;
   // A transaction of the wallet itself on the blockchain; marked with the chain icon (switch walletOnchainIcon).
   onchain?: boolean;
+  // The network of the row where the history merges several (Testnet: Bitcoin Testnet (Mutinynet) and Waystone), shown
+  // before the date; translated by the caller.
+  network?: string;
+  // The network of the row as a key (data-network), for the rows of a merged history.
+  networkKey?: string;
+  // The page of the transaction on its network's explorer (Testnet rows): the row opens it in a new tab instead of a
+  // page of the wallet. Only ever a link a network adapter built from a checked hash.
+  href?: string;
 }
 export interface PasskeyHistory {
   items: PasskeyTx[];
@@ -134,6 +142,12 @@ export default function PasskeyWalletHistory({
                     {tx.onchain && <PasskeyOnchainIcon className="ml-1" />}
                   </span>
                   <span className="block text-sm leading-[1.43] text-dfxGray-800">
+                    {tx.network && (
+                      <span data-testid="passkey-history-network">
+                        {tx.network}
+                        {tx.date ? ' · ' : ''}
+                      </span>
+                    )}
                     {tx.date}
                     {tx.pending && (
                       <span className="block font-semibold text-dfxYellow-700">
@@ -164,6 +178,22 @@ export default function PasskeyWalletHistory({
             const row =
               'grid min-h-[64px] grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 border-b border-dfxGray-400 py-3 text-left';
             const id = pageId(tx);
+            // A row of a test network opens its transaction on that network's explorer, in a new tab.
+            if (tx.href) {
+              return (
+                <a
+                  key={key}
+                  href={tx.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="passkey-history-link"
+                  data-network={tx.networkKey}
+                  className={`${row} w-full cursor-pointer text-dfxBlue-800 no-underline hover:bg-dfxGray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2`}
+                >
+                  {content}
+                </a>
+              );
+            }
             // An entry with a page id opens its own page; the button carries keyboard and focus. An entry without one
             // (with opaque links: no historyId) is shown without a link.
             return onOpen && id ? (

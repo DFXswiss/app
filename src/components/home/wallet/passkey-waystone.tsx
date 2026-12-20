@@ -36,6 +36,7 @@ import {
   type RecipientCaptureTexts,
 } from './passkey-transfer';
 import { loadedWalletConfig, refreshWalletFeatures, useWalletFeature } from './passkey-wallet-features';
+import type { PasskeyTx } from './passkey-wallet-history';
 import { setWaystoneReady, useWaystoneReady, type WaystoneSheet } from './passkey-waystone-entry';
 import { createWalletClient } from './wallet-client';
 
@@ -362,7 +363,10 @@ function SendSheet({
   onConfirmationRejected,
   onConfirmationRefused,
   t,
+  inline = false,
 }: {
+  // Expert mode: the steps render on the wallet's Send page itself (after its network choice), not in a sheet over it.
+  inline?: boolean;
   wallet: WaystoneWallet;
   balanceSats: number;
   registerReview: (handler: ReviewHandler | undefined) => void;
@@ -471,152 +475,162 @@ function SendSheet({
     onClose();
   }
 
-  return (
-    <PasskeySheet title={t('Send on Waystone')} onClose={close} busy={busy}>
-      <div data-testid="waystone-send" data-stage={stage.step}>
-        {stage.step === 'recipient' && (
-          <PasskeyRecipientCapture
-            contained
-            texts={WAYSTONE_RECIPIENT_TEXTS}
-            check={(value) =>
-              WAYSTONE_DESTINATION.test(value) ? undefined : WAYSTONE_ERROR_TEXT['waystone-live-destination-invalid']
-            }
-            onSelect={(destination) => {
-              setNotice(undefined);
-              setStage({ step: 'amount', destination });
+  const content = (
+    <div data-testid="waystone-send" data-stage={stage.step}>
+      {stage.step === 'recipient' && (
+        <PasskeyRecipientCapture
+          contained
+          texts={WAYSTONE_RECIPIENT_TEXTS}
+          check={(value) =>
+            WAYSTONE_DESTINATION.test(value) ? undefined : WAYSTONE_ERROR_TEXT['waystone-live-destination-invalid']
+          }
+          onSelect={(destination) => {
+            setNotice(undefined);
+            setStage({ step: 'amount', destination });
+          }}
+        />
+      )}
+      {(stage.step === 'amount' || stage.step === 'checking') && (
+        // No <form> in a wallet file (wallet client rule): Enter in the field and the button send alike.
+        <div>
+          <p className={`${small} font-semibold text-dfxGray-800`}>{t('To')}</p>
+          <p data-testid="waystone-send-destination" className={mono}>
+            {stage.destination}
+          </p>
+          <label htmlFor="waystone-send-amount" className={`mt-4 block ${small} font-semibold text-dfxGray-800`}>
+            {t('Amount in sats (at least 1000)')}
+          </label>
+          <input
+            id="waystone-send-amount"
+            data-testid="waystone-send-amount"
+            className="mt-1 min-h-11 w-full rounded-[12px] border border-dfxGray-500 px-3 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+            inputMode="numeric"
+            autoComplete="off"
+            aria-invalid={invalidAmount}
+            aria-describedby={invalidAmount ? 'waystone-send-error' : undefined}
+            value={amount}
+            disabled={busy}
+            onChange={(event) => {
+              setAmount(event.target.value);
+              setInvalidAmount(false);
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || busy || amount.trim() === '') return;
+              event.preventDefault();
+              void send(stage.destination);
             }}
           />
-        )}
-        {(stage.step === 'amount' || stage.step === 'checking') && (
-          // No <form> in a wallet file (wallet client rule): Enter in the field and the button send alike.
-          <div>
-            <p className={`${small} font-semibold text-dfxGray-800`}>{t('To')}</p>
-            <p data-testid="waystone-send-destination" className={mono}>
-              {stage.destination}
+          <p className={`mt-1 ${small} text-dfxGray-800`}>
+            {t('Confirmed balance: {{sats}} sats', { sats: String(balanceSats) })}
+          </p>
+          <button
+            type="button"
+            className={`${button} mt-4`}
+            disabled={busy || amount.trim() === ''}
+            onClick={() => void send(stage.destination)}
+          >
+            {stage.step === 'checking' ? t('Checking the payment …') : t('Continue')}
+          </button>
+        </div>
+      )}
+      {(stage.step === 'review' || stage.step === 'confirming') && (
+        <section aria-labelledby="waystone-review-title">
+          <h3 id="waystone-review-title" ref={reviewHeading} tabIndex={-1} className="text-base font-bold">
+            {t('Check the payment')}
+          </h3>
+          {(() => {
+            const payment = stage.step === 'review' ? stage.review.payment : stage.payment;
+            return (
+              <dl data-testid="waystone-review" className={card}>
+                <div className={rowClass}>
+                  <dt>{t('To')}</dt>
+                  <dd className={`${mono} text-right`}>{payment.destination}</dd>
+                </div>
+                <div className={rowClass}>
+                  <dt>{t('Amount')}</dt>
+                  <dd>{t('{{sats}} sats', { sats: String(payment.amountSats) })}</dd>
+                </div>
+                <div className={rowClass}>
+                  <dt>{t('Network fee')}</dt>
+                  <dd data-testid="waystone-review-fee">{t('{{sats}} sats', { sats: String(payment.feeSats) })}</dd>
+                </div>
+                <div className={rowClass}>
+                  <dt className="font-semibold">{t('Total')}</dt>
+                  <dd className="font-semibold">
+                    {t('{{sats}} sats', { sats: String(payment.amountSats + payment.feeSats) })}
+                  </dd>
+                </div>
+                <div className={rowClass}>
+                  <dt>{t('Change back to this wallet')}</dt>
+                  <dd data-testid="waystone-review-change">
+                    {t('{{sats}} sats', { sats: String(payment.changeSats) })}
+                  </dd>
+                </div>
+                <div className={rowClass}>
+                  <dt>{t('Transaction ID')}</dt>
+                  <dd className={`${mono} text-right`}>{payment.txid}</dd>
+                </div>
+              </dl>
+            );
+          })()}
+          <p className={`mt-3 ${small} text-dfxGray-800`}>
+            {t('Test coins without value. Your wallet asks you to confirm before anything is signed.')}
+          </p>
+          {stage.step === 'review' ? (
+            <div className="mt-4 flex flex-col gap-3">
+              <button type="button" data-testid="waystone-confirm" className={button} onClick={stage.review.confirm}>
+                {t('Confirm and send')}
+              </button>
+              <button type="button" className={secondary} onClick={stage.review.cancel}>
+                {t('Cancel')}
+              </button>
+            </div>
+          ) : (
+            <p role="status" className={`mt-4 ${small}`}>
+              {t('Waiting for your confirmation …')}
             </p>
-            <label htmlFor="waystone-send-amount" className={`mt-4 block ${small} font-semibold text-dfxGray-800`}>
-              {t('Amount in sats (at least 1000)')}
-            </label>
-            <input
-              id="waystone-send-amount"
-              data-testid="waystone-send-amount"
-              className="mt-1 min-h-11 w-full rounded-[12px] border border-dfxGray-500 px-3 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
-              inputMode="numeric"
-              autoComplete="off"
-              aria-invalid={invalidAmount}
-              aria-describedby={invalidAmount ? 'waystone-send-error' : undefined}
-              value={amount}
-              disabled={busy}
-              onChange={(event) => {
-                setAmount(event.target.value);
-                setInvalidAmount(false);
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter' || busy || amount.trim() === '') return;
-                event.preventDefault();
-                void send(stage.destination);
-              }}
-            />
-            <p className={`mt-1 ${small} text-dfxGray-800`}>
-              {t('Confirmed balance: {{sats}} sats', { sats: String(balanceSats) })}
-            </p>
-            <button
-              type="button"
-              className={`${button} mt-4`}
-              disabled={busy || amount.trim() === ''}
-              onClick={() => void send(stage.destination)}
-            >
-              {stage.step === 'checking' ? t('Checking the payment …') : t('Continue')}
-            </button>
-          </div>
-        )}
-        {(stage.step === 'review' || stage.step === 'confirming') && (
-          <section aria-labelledby="waystone-review-title">
-            <h3 id="waystone-review-title" ref={reviewHeading} tabIndex={-1} className="text-base font-bold">
-              {t('Check the payment')}
-            </h3>
-            {(() => {
-              const payment = stage.step === 'review' ? stage.review.payment : stage.payment;
-              return (
-                <dl data-testid="waystone-review" className={card}>
-                  <div className={rowClass}>
-                    <dt>{t('To')}</dt>
-                    <dd className={`${mono} text-right`}>{payment.destination}</dd>
-                  </div>
-                  <div className={rowClass}>
-                    <dt>{t('Amount')}</dt>
-                    <dd>{t('{{sats}} sats', { sats: String(payment.amountSats) })}</dd>
-                  </div>
-                  <div className={rowClass}>
-                    <dt>{t('Network fee')}</dt>
-                    <dd data-testid="waystone-review-fee">{t('{{sats}} sats', { sats: String(payment.feeSats) })}</dd>
-                  </div>
-                  <div className={rowClass}>
-                    <dt className="font-semibold">{t('Total')}</dt>
-                    <dd className="font-semibold">
-                      {t('{{sats}} sats', { sats: String(payment.amountSats + payment.feeSats) })}
-                    </dd>
-                  </div>
-                  <div className={rowClass}>
-                    <dt>{t('Change back to this wallet')}</dt>
-                    <dd data-testid="waystone-review-change">
-                      {t('{{sats}} sats', { sats: String(payment.changeSats) })}
-                    </dd>
-                  </div>
-                  <div className={rowClass}>
-                    <dt>{t('Transaction ID')}</dt>
-                    <dd className={`${mono} text-right`}>{payment.txid}</dd>
-                  </div>
-                </dl>
-              );
-            })()}
-            <p className={`mt-3 ${small} text-dfxGray-800`}>
-              {t('Test coins without value. Your wallet asks you to confirm before anything is signed.')}
-            </p>
-            {stage.step === 'review' ? (
-              <div className="mt-4 flex flex-col gap-3">
-                <button type="button" data-testid="waystone-confirm" className={button} onClick={stage.review.confirm}>
-                  {t('Confirm and send')}
-                </button>
-                <button type="button" className={secondary} onClick={stage.review.cancel}>
-                  {t('Cancel')}
-                </button>
-              </div>
-            ) : (
-              <p role="status" className={`mt-4 ${small}`}>
-                {t('Waiting for your confirmation …')}
-              </p>
-            )}
-          </section>
-        )}
-        {stage.step === 'done' && (
-          <section aria-labelledby="waystone-sent-title">
-            {/* A heading (no role of its own): it takes the focus when it appears, which announces it. */}
-            <h3 id="waystone-sent-title" ref={doneHeading} tabIndex={-1} className="text-base font-bold">
-              {t('The payment is pending.')}
-            </h3>
-            <p className={`mt-2 ${small}`}>
-              {t('It shows as confirmed once the Waystone network includes it in a block.')}
-            </p>
-            <p data-testid="waystone-sent-txid" className={`mt-3 ${mono}`}>
-              <span className="sr-only">{t('Transaction ID')}: </span>
-              {stage.sent.confirmedTxid}
-            </p>
-            <button
-              type="button"
-              className={`${secondary} mt-3`}
-              onClick={() => void copy(stage.sent.confirmedTxid, TXID_COPIED)}
-            >
-              {t('Copy')}
-            </button>
-            <CopyStatus feedback={feedback} text={t} testId="waystone-sent-copy-status" />
-            <button type="button" className={`${button} mt-4`} onClick={onClose}>
-              {t('Done')}
-            </button>
-          </section>
-        )}
-        {notice && <ErrorLine notice={notice} t={t} id="waystone-send-error" />}
+          )}
+        </section>
+      )}
+      {stage.step === 'done' && (
+        <section aria-labelledby="waystone-sent-title">
+          {/* A heading (no role of its own): it takes the focus when it appears, which announces it. */}
+          <h3 id="waystone-sent-title" ref={doneHeading} tabIndex={-1} className="text-base font-bold">
+            {t('The payment is pending.')}
+          </h3>
+          <p className={`mt-2 ${small}`}>
+            {t('It shows as confirmed once the Waystone network includes it in a block.')}
+          </p>
+          <p data-testid="waystone-sent-txid" className={`mt-3 ${mono}`}>
+            <span className="sr-only">{t('Transaction ID')}: </span>
+            {stage.sent.confirmedTxid}
+          </p>
+          <button
+            type="button"
+            className={`${secondary} mt-3`}
+            onClick={() => void copy(stage.sent.confirmedTxid, TXID_COPIED)}
+          >
+            {t('Copy')}
+          </button>
+          <CopyStatus feedback={feedback} text={t} testId="waystone-sent-copy-status" />
+          <button type="button" className={`${button} mt-4`} onClick={onClose}>
+            {t('Done')}
+          </button>
+        </section>
+      )}
+      {notice && <ErrorLine notice={notice} t={t} id="waystone-send-error" />}
+    </div>
+  );
+  if (inline) {
+    return (
+      <div data-testid="waystone-send-inline" className="px-4 pb-4 [font-family:var(--passkey-font)]">
+        {content}
       </div>
+    );
+  }
+  return (
+    <PasskeySheet title={t('Send on Waystone')} onClose={close} busy={busy}>
+      {content}
     </PasskeySheet>
   );
 }
@@ -812,6 +826,182 @@ function waystoneDeposit(state: WaystoneState): WaystoneDeposit {
   if (phase.step === 'hidden') return { status: 'unavailable' };
   if (notice) return { status: 'error', text: notice.text, retry: state.retry };
   return { status: 'loading' };
+}
+
+/**
+ * Waystone as one network of the shared Testnet of Expert mode (switch walletExpertMode): what its asset row, the common
+ * history and the Send page show, from the same Waystone wallet, registration and grant as before (#2314). Every refusal
+ * maps to the generic states of a network: `unavailable` where the wallet offers no Waystone (another environment,
+ * wallet-api's switch off, another mode) or Waystone stopped, `error` with Try again while a start can still end ready
+ * (and while the network does not answer), `loading` until then.
+ */
+export type WaystoneNetwork =
+  | { status: 'loading' }
+  | { status: 'ready'; confirmedSats: number; unconfirmedSats: number; history: PasskeyTx[] }
+  | { status: 'unavailable'; text?: string }
+  | { status: 'error'; text: string; retry: () => void };
+
+// The common history's rows of Waystone: what reached the address (wallet-api's `incoming`: received, change, the
+// welcome grant) and the payments the wallet sent, each with its transaction on the explorer of waystone.info. A welcome
+// grant that is not an incoming output yet shows as pending (or failed); a retired one is no receipt of this address and
+// shows nothing.
+export function waystoneHistory(
+  account: WaystoneAccount,
+  address: WaystoneAddress | undefined,
+  t: Translate,
+  locale?: string,
+): PasskeyTx[] {
+  const network = t(WAYSTONE_TITLE);
+  const sats = (value: number, sign: '+' | '-' | '') => `${sign}${t('{{sats}} sats', { sats: String(value) })}`;
+  const rows: PasskeyTx[] = [];
+  const incoming = waystoneIncoming(account);
+  const grant = waystoneWelcomeGrant(account) ?? waystoneWelcomeGrant(address);
+  if (grant && !waystoneGrantRetired(grant) && grant.status !== 'confirmed') {
+    const listed = grant.txid !== null && grant.txid !== undefined && incoming.some((row) => row.txid === grant.txid);
+    if (!listed) {
+      rows.push({
+        txid: grant.txid ?? undefined,
+        type: 'receive',
+        title: t(INCOMING_KIND_TEXT.welcomeGrant),
+        date: '',
+        amount: sats(grant.amountSats, '+'),
+        direction: 'in',
+        fiatValue: '',
+        pending: grant.status !== 'failed',
+        pendingLabel: 'Not confirmed yet',
+        statusLabel: grant.status === 'failed' ? GRANT_STATUS_TEXT.failed : undefined,
+        network,
+        networkKey: 'waystone',
+        href: waystoneExplorerLink(account, 'tx', grant.txid),
+      });
+    }
+  }
+  for (const payment of account.payments) {
+    const created = Date.parse(payment.createdAt);
+    rows.push({
+      txid: payment.txid,
+      type: 'send',
+      title: t('Sent'),
+      date: Number.isFinite(created) ? new Date(created).toLocaleDateString(locale) : '',
+      amount: '',
+      direction: 'out',
+      fiatValue: '',
+      pending: payment.status === 'queued',
+      pendingLabel: PAYMENT_STATUS_TEXT.queued,
+      statusLabel: payment.status === 'rejected' ? PAYMENT_STATUS_TEXT.rejected : undefined,
+      network,
+      networkKey: 'waystone',
+      href: waystoneExplorerLink(account, 'tx', payment.txid),
+    });
+  }
+  for (const row of incoming) {
+    rows.push({
+      txid: row.txid,
+      type: 'receive',
+      title: t(INCOMING_KIND_TEXT[row.kind]),
+      date: row.confirmations > 0 ? t('Block {{height}}', { height: String(row.height) }) : '',
+      amount: sats(row.amountSats, '+'),
+      direction: 'in',
+      fiatValue: '',
+      pending: row.confirmations === 0,
+      pendingLabel: 'Not confirmed yet',
+      network,
+      networkKey: 'waystone',
+      href: waystoneExplorerLink(account, 'tx', row.txid),
+    });
+  }
+  return rows;
+}
+
+function waystoneNetwork(state: WaystoneState, t: Translate, locale?: string): WaystoneNetwork {
+  const ready = readyWaystone(state);
+  const { phase, notice, nodeDown } = state;
+  if (ready && nodeDown) {
+    return { status: 'error', text: WAYSTONE_ERROR_TEXT['waystone-node-unavailable'], retry: state.retry };
+  }
+  if (ready) {
+    return {
+      status: 'ready',
+      ...waystoneBalance(ready.account),
+      history: waystoneHistory(ready.account, ready.address, t, locale),
+    };
+  }
+  if (phase.step === 'stopped') return { status: 'unavailable', text: WAYSTONE_ERROR_TEXT[phase.code] };
+  if (phase.step === 'hidden') return { status: 'unavailable' };
+  if (notice) return { status: 'error', text: notice.text, retry: state.retry };
+  if (nodeDown) return { status: 'error', text: WAYSTONE_ERROR_TEXT['waystone-node-unavailable'], retry: state.retry };
+  return { status: 'loading' };
+}
+
+/** The Waystone network of the open session for the Testnet asset list and history; unavailable outside DEV. */
+export function WaystoneNetworkSource({
+  open,
+  walletApi,
+  children,
+}: {
+  open: OpenPasskey;
+  walletApi: unknown;
+  children: (network: WaystoneNetwork) => JSX.Element;
+}): JSX.Element {
+  if (!waystoneEnvironmentAllowed()) return children({ status: 'unavailable' });
+  return <WaystoneNetworkReader open={open} walletApi={walletApi} render={children} />;
+}
+
+function WaystoneNetworkReader({
+  open,
+  walletApi,
+  render,
+}: {
+  open: OpenPasskey;
+  walletApi: unknown;
+  render: (network: WaystoneNetwork) => JSX.Element;
+}): JSX.Element {
+  const { translate, locale } = useSettingsContext();
+  const t: Translate = (key, params) => translate('screens/home', key, params);
+  const state = useWaystone(open, walletApi, { step: 'loading' });
+  return render(waystoneNetwork(state, t, locale));
+}
+
+/**
+ * Waystone on the wallet's one Send page (Expert mode, network choice Waystone): the steps of #2314 (recipient by
+ * camera, paste or typing, amount, the review the package checked, the wallet's confirmation, the result) on the page
+ * itself; `unavailable` renders the page's generic unavailable state where Waystone is not ready, with Try again while a
+ * start can still end ready.
+ */
+export function WaystoneSendPanel({
+  open,
+  walletApi,
+  onDone,
+  unavailable,
+}: {
+  open: OpenPasskey;
+  walletApi: unknown;
+  onDone: () => void;
+  unavailable: (network: Exclude<WaystoneNetwork, { status: 'ready' }>) => JSX.Element;
+}): JSX.Element {
+  if (!waystoneEnvironmentAllowed()) return unavailable({ status: 'unavailable' });
+  return <WaystoneSendReader open={open} walletApi={walletApi} onDone={onDone} unavailable={unavailable} />;
+}
+
+function WaystoneSendReader({
+  open,
+  walletApi,
+  onDone,
+  unavailable,
+}: {
+  open: OpenPasskey;
+  walletApi: unknown;
+  onDone: () => void;
+  unavailable: (network: Exclude<WaystoneNetwork, { status: 'ready' }>) => JSX.Element;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const t: Translate = (key, params) => translate('screens/home', key, params);
+  const state = useWaystone(open, walletApi, { step: 'loading' });
+  const ready = readyWaystone(state);
+  // A send needs the network: while it does not answer the page says so as for every other refusal.
+  if (ready && !state.nodeDown) return sendSheetOf(state, ready, onDone, t, true);
+  const shown = waystoneNetwork(state, t);
+  return unavailable(shown.status === 'ready' ? { status: 'loading' } : shown);
 }
 
 // LOC, STG and PRD (build or page) render nothing and read nothing for Waystone.
@@ -1167,9 +1357,11 @@ function sendSheetOf(
   ready: { wallet: WaystoneWallet; account: WaystoneAccount },
   onClose: () => void,
   t: Translate,
+  inline = false,
 ): JSX.Element {
   return (
     <SendSheet
+      inline={inline}
       wallet={ready.wallet}
       balanceSats={waystoneBalance(ready.account).confirmedSats}
       registerReview={state.registerReview}

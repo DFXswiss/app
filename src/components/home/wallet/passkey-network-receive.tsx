@@ -24,7 +24,7 @@ import {
 import type { OpenPasskey } from './passkey-session';
 import { CHOICE_OFF, CHOICE_ON, ReceiveDeposit, ReceiveDfxNotice, useReceiveMain } from './passkey-transfer';
 import { useSendPageStep } from './passkey-wallet-page';
-import { WaystoneDepositSource, WaystonePageSheet, type WaystoneDeposit } from './passkey-waystone';
+import { WaystoneDepositSource, WaystoneSendPanel, type WaystoneDeposit } from './passkey-waystone';
 import type { MutinynetAccount } from './wallet-client';
 
 // The one Receive flow and the network choice of Send for every network of the wallet (switch walletExpertMode, owner
@@ -35,7 +35,6 @@ import type { MutinynetAccount } from './wallet-client';
 // for every network, on the phone and on the desktop. A network the wallet cannot offer here shows the same
 // unavailable state, never another network in its place. Testnet has no Bank purchase.
 
-export const TESTNET_VALUE_LABEL = 'TEST NETWORK – no value';
 export const NETWORK_UNAVAILABLE = '{{network}} is not available for this wallet right now.';
 export const SEND_UNAVAILABLE = 'Sending is not available on {{network}} yet.';
 export const ADDRESS_LOADING = 'Loading address …';
@@ -100,10 +99,25 @@ export function PasskeyNetworkChoice({
   );
 }
 
-// The line under the choice that names the network the deposit view is for; a test network says that its coins have no
-// value.
-function NetworkIdentity({ network, label, mode }: { network: WalletNetwork; label: string; mode: NetworkMode }) {
+// The one generic warning of Testnet: shown once on each screen of the wallet while Testnet is the mode (the home page,
+// the Receive and Send pages), never per network and never as a banner of a network of its own.
+export const TESTNET_NOTICE = 'Testnet: test coins have no value and cannot be exchanged for money.';
+
+export function PasskeyTestnetNotice({ className = '' }: { className?: string }): JSX.Element {
   const t = useT();
+  return (
+    <p
+      role="note"
+      data-testid="passkey-testnet-notice"
+      className={`shrink-0 text-center text-sm leading-[1.43] text-dfxGray-800 ${className}`}
+    >
+      {t(TESTNET_NOTICE)}
+    </p>
+  );
+}
+
+// The line under the choice that names the network the deposit view is for.
+function NetworkIdentity({ network, label }: { network: WalletNetwork; label: string }) {
   return (
     <p
       data-testid="passkey-deposit-network"
@@ -111,11 +125,6 @@ function NetworkIdentity({ network, label, mode }: { network: WalletNetwork; lab
       className="shrink-0 px-5 pb-2 text-center text-base font-semibold leading-[1.5]"
     >
       {label}
-      {mode === 'testnet' && (
-        <span data-testid="passkey-deposit-test" className="block text-sm font-bold leading-[1.43] text-dfxRedBlue-400">
-          {t(TESTNET_VALUE_LABEL)}
-        </span>
-      )}
     </p>
   );
 }
@@ -419,10 +428,11 @@ export function PasskeyNetworkReceive({
       data-mode={mode}
       data-network={chosen}
     >
+      {mode === 'testnet' && <PasskeyTestnetNotice className="px-5 pb-2" />}
       <PasskeyNetworkChoice mode={mode} chosen={chosen} label={label} onChoose={setChosen} />
       {chosen ? (
         <>
-          <NetworkIdentity network={chosen} label={label(chosen)} mode={mode} />
+          <NetworkIdentity network={chosen} label={label(chosen)} />
           {/* A new network is a new view: nothing of the address before stays on the screen or the clipboard line. */}
           <div key={chosen} className="contents">
             {deposit(chosen)}
@@ -442,19 +452,23 @@ export function PasskeyNetworkReceive({
 
 // The Send page: the same choice. Mainnet starts on Bitcoin Onchain, the network that sends (`bitcoin`, the send panel
 // of the page); Spark and Lightning say that sending is not available there yet. Testnet starts without a choice;
-// Waystone opens its send sheet over the page (closing it returns to the choice), Mutinynet says that it is not
-// available yet. A form of one network is gone once another network or mode shows.
+// Waystone shows its steps (recipient, amount, review, confirmation, result) on the page itself, and the same
+// unavailable state as every network where it cannot send; Mutinynet says that sending is not available yet. A form of
+// one network is gone once another network or mode shows.
 export function PasskeyNetworkSend({
   mode,
   preselected,
   sources,
   bitcoin,
+  onDone,
 }: {
   mode: NetworkMode;
   preselected?: WalletNetwork;
   sources: NetworkSources;
   // The send panel of Bitcoin Onchain.
   bitcoin: ReactNode;
+  // A payment of a network the page sends itself (Waystone) is done: back to the wallet.
+  onDone?: () => void;
 }): JSX.Element {
   const t = useT();
   const [chosen, setChosen] = useState<WalletNetwork | undefined>(
@@ -469,11 +483,37 @@ export function PasskeyNetworkSend({
     body = bitcoin;
   } else if (chosen === 'waystone') {
     body = (
-      <WaystonePageSheet
+      <WaystoneSendPanel
         open={sources.waystone.open}
         walletApi={sources.waystone.walletApi}
-        sheet="send"
-        onClose={() => setChosen(undefined)}
+        onDone={onDone ?? (() => setChosen(undefined))}
+        unavailable={(state) =>
+          state.status === 'loading' ? (
+            <p role="status" data-testid="passkey-send-loading" className={`${noteBox} mx-4 w-auto`}>
+              {t('Loading …')}
+            </p>
+          ) : (
+            <div
+              role="status"
+              data-testid={state.status === 'error' ? 'passkey-send-error' : 'passkey-send-unavailable'}
+              className={`${noteBox} mx-4 w-auto`}
+            >
+              <strong className="block text-base font-semibold leading-[24px]">
+                {t(NETWORK_UNAVAILABLE, { network: label(chosen) })}
+              </strong>
+              {state.text && <p className="text-sm font-normal leading-[20px]">{t(state.text)}</p>}
+              {state.status === 'error' && (
+                <button
+                  type="button"
+                  onClick={state.retry}
+                  className="mt-2 min-h-11 rounded-[12px] border border-dfxGray-500 bg-white px-4 text-sm font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+                >
+                  {t('Try again')}
+                </button>
+              )}
+            </div>
+          )
+        }
       />
     );
   } else if (chosen) {
@@ -493,8 +533,9 @@ export function PasskeyNetworkSend({
   }
   return (
     <div data-testid="passkey-send-networks" data-mode={mode} data-network={chosen} className="contents">
+      {mode === 'testnet' && !formShown && <PasskeyTestnetNotice className="px-5 pb-2" />}
       {!formShown && <PasskeyNetworkChoice mode={mode} chosen={chosen} label={label} onChoose={setChosen} />}
-      {chosen && mode === 'testnet' && <NetworkIdentity network={chosen} label={label(chosen)} mode={mode} />}
+      {chosen && mode === 'testnet' && <NetworkIdentity network={chosen} label={label(chosen)} />}
       {body}
     </div>
   );

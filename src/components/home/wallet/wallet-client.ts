@@ -40,6 +40,7 @@ import {
   RECEIVE_PENDING,
   receiveAddress,
   type PasskeyBitcoinNetwork,
+  type ShownHistoryRow,
 } from './passkey-bitcoin';
 import { credentialBytes } from './passkey-bytes';
 import {
@@ -265,10 +266,12 @@ export function mutinynetRing(keys: KeyRing): KeyRing {
 }
 
 // What the Testnet of the wallet shows of Mutinynet: the receive address wallet-api names (its gap-limit scan, the
-// address this device derives at that index) and the balance in sats.
+// address this device derives at that index), the balance in sats and its transactions for the common history of
+// Testnet (absent from an answer without them).
 export interface MutinynetAccount {
   address: string;
   balanceSats: number;
+  history?: ShownHistoryRow[];
 }
 
 // Where wallet-api does not answer Mutinynet (404 EsploraNotConfigured, a wallet-api before DFXswiss/wallet-api#232) or
@@ -918,7 +921,11 @@ export function createWalletClient() {
         const answer = await gatedSend(session, { api, keys: ring, token: session.token }).receiveAccount();
         const index = answeredReceiveIndex(ring, answer);
         if (index === undefined) throw new Error(RECEIVE_PENDING);
-        return { address: receiveAddress(ring, index), balanceSats: answer.balance.total };
+        return {
+          address: receiveAddress(ring, index),
+          balanceSats: answer.balance.total,
+          history: Array.isArray(answer.history) ? answer.history : [],
+        };
       } catch (error) {
         if (MUTINYNET_UNAVAILABLE.includes(passkeyErrorCode(error) ?? '')) return undefined;
         throw error;

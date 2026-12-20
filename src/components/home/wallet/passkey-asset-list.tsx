@@ -29,6 +29,22 @@ export interface AssetAddresses {
   onCopy: (address: string) => void;
 }
 
+// One asset row a network adapter feeds directly (Testnet of Expert mode: Bitcoin Testnet (Mutinynet) and Waystone),
+// beside the registry rows of Mainnet. Each row has its own state, so one network failing never touches another one.
+// Texts are translated by the caller.
+export interface NetworkAssetItem {
+  network: string;
+  title: string;
+  subtitle: string;
+  state: 'loading' | 'ready' | 'unavailable' | 'error';
+  // ready: the balance; a second line under it (for example coins not confirmed yet).
+  balance?: string;
+  // ready: a second line under the balance; unavailable or error: why.
+  detail?: string;
+  // error: Try again.
+  onRetry?: () => void;
+}
+
 interface PasskeyAssetListProps {
   // The holdings as `assetRows` reads them (registry assets and fiat balances); undefined while loading or after a
   // failure. Only the fields of `ShownPortfolioRow` are read, so the offline view passes its display copy as it is.
@@ -36,6 +52,78 @@ interface PasskeyAssetListProps {
   failed?: boolean;
   currency: WalletCurrency;
   addresses?: AssetAddresses;
+  // The rows of network adapters (Testnet); with them the list shows only these rows.
+  networkRows?: NetworkAssetItem[];
+}
+
+const ROW_HEADER = 'flex min-h-[60px] w-full items-center gap-2 px-4 py-3 text-left';
+
+// A row of a network adapter in the same shape as a registry row: name and network on the left, the balance (or the
+// state of the network) on the right.
+function NetworkAssetRow({ item, t }: { item: NetworkAssetItem; t: (key: string) => string }): JSX.Element {
+  let right: JSX.Element;
+  if (item.state === 'ready') {
+    right = (
+      <span className="ml-auto block text-right">
+        <span data-testid="passkey-asset-balance" className="block">
+          {item.balance}
+        </span>
+        {item.detail && <span className="block text-sm leading-[1.43] text-dfxBlue-400">{item.detail}</span>}
+      </span>
+    );
+  } else if (item.state === 'error') {
+    right = (
+      <span className="ml-auto flex items-center gap-2 text-right">
+        <span role="alert" className="block text-sm leading-[1.43] text-dfxRedBlue-400">
+          {item.detail}
+        </span>
+        {item.onRetry && (
+          <button
+            type="button"
+            onClick={item.onRetry}
+            className="min-h-11 shrink-0 rounded-[12px] border border-dfxGray-500 bg-white px-3 text-sm font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+          >
+            {t('Try again')}
+          </button>
+        )}
+      </span>
+    );
+  } else if (item.state === 'unavailable') {
+    right = (
+      <span
+        data-testid="passkey-asset-unavailable"
+        className="ml-auto block text-right text-sm leading-[1.43] text-dfxBlue-400"
+      >
+        {item.detail}
+      </span>
+    );
+  } else {
+    right = (
+      <span role="status" aria-busy="true" className="ml-auto block text-right text-sm leading-[1.43] text-dfxBlue-400">
+        <span
+          className="inline-block h-4 w-16 animate-pulse rounded bg-dfxGray-400/60 align-middle"
+          aria-hidden="true"
+        />
+        <span className="sr-only">{t('Loading assets')}</span>
+      </span>
+    );
+  }
+  return (
+    <li
+      data-testid="passkey-asset-row"
+      data-network={item.network}
+      data-state={item.state}
+      className="border-b border-dfxGray-400 last:border-b-0"
+    >
+      <div className={ROW_HEADER}>
+        <span className="block min-w-0">
+          <b className="font-semibold">{item.title}</b>
+          <span className="block text-sm leading-[1.43] text-dfxBlue-400">{item.subtitle}</span>
+        </span>
+        {right}
+      </div>
+    </li>
+  );
 }
 
 const FIAT_NAMES: Record<FiatHoldingCurrency, string> = { EUR: 'Euro', CHF: 'Swiss franc' };
@@ -87,7 +175,13 @@ function CopyIcon(): JSX.Element {
 // The assets of the central registry and the fiat balances with their balance and value, as wallet-api names them. A
 // holding that is still syncing says so instead of showing a zero. A registry asset of a network family the wallet
 // offers expands, collapsed at first, to the receive address of that family with a copy button.
-export default function PasskeyAssetList({ rows, failed, currency, addresses }: PasskeyAssetListProps): JSX.Element {
+export default function PasskeyAssetList({
+  rows,
+  failed,
+  currency,
+  addresses,
+  networkRows,
+}: PasskeyAssetListProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -145,7 +239,15 @@ export default function PasskeyAssetList({ rows, failed, currency, addresses }: 
   const icons = FeatureFlags.walletAssetIcons;
 
   let body: JSX.Element;
-  if (rows && rows.length > 0) {
+  if (networkRows) {
+    body = (
+      <ul>
+        {networkRows.map((item) => (
+          <NetworkAssetRow key={item.network} item={item} t={t} />
+        ))}
+      </ul>
+    );
+  } else if (rows && rows.length > 0) {
     body = (
       <ul>
         {rows.map((row, index) => {
@@ -204,7 +306,7 @@ export default function PasskeyAssetList({ rows, failed, currency, addresses }: 
               </span>
             </>
           );
-          const header = 'flex min-h-[60px] w-full items-center gap-2 px-4 py-3 text-left';
+          const header = ROW_HEADER;
           return (
             <li
               key={key}
