@@ -76,6 +76,7 @@ import {
 } from './fixtures/passkey-wallet';
 import {
   accountOfDevice,
+  KEEP_UNLOCKED,
   PASSWORD,
   passwordWalletOn,
   setKeepUnlocked,
@@ -179,9 +180,14 @@ async function reopen(page: Page, kind: Kind): Promise<void> {
     if (await login.isVisible()) await page.getByRole('button', { name: 'Log in' }).click();
     await expect(unlock).toBeVisible({ timeout: 30_000 });
     await expect(testnetRow(page, 'waystone')).toHaveCount(0);
-    // The step proposes keeping the wallet unlocked on this device; the case declines, so the next reload goes through
-    // the unlock step again.
-    if (kind === 'password') await setKeepUnlocked(page, false);
+    // The step proposes keeping the wallet unlocked on this device, checked at first, for a password and an e-mail account
+    // alike (connect-passkey.tsx, rememberDevice); the case declines, so the next reload goes through the unlock step
+    // again. Kept checked, the e-mail account opened the next reload on the desk without its password, as designed, and
+    // the second reopen of the hard-cut case found no unlock step (full-stack run 50653127556, Shard 24).
+    const keep = page.getByLabel(KEEP_UNLOCKED);
+    await expect(keep).toBeVisible();
+    await setKeepUnlocked(page, false);
+    await expect(keep).not.toBeChecked();
     await submitPassword(page, PASSWORD);
     await expectDesk(page);
     return;
