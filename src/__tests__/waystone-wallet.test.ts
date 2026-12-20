@@ -180,7 +180,7 @@ describe('openWaystoneWallet', () => {
     });
   });
 
-  it('hands the package only the four calls of the session, the key ring, DEV, the config and the confirmation', async () => {
+  it('hands the package only the four calls of the session, the key ring, DEV with its regtest list, the config and the confirmation', async () => {
     const api = apiWith();
     const { made } = packageWith();
     const opened = openWaystoneWallet({ api, config: CONFIG, keys: KEYS, confirm });
@@ -194,12 +194,16 @@ describe('openWaystoneWallet', () => {
     ]);
     expect(options.keys).toBe(KEYS);
     expect(options.env).toBe('dev');
+    // Regtest for Waystone alone, on DEV only.
+    expect(options.regtestEnvs).toEqual(['dev']);
     expect(options.config).toBe(CONFIG);
     await options.api.waystoneLiveAddress({ stableAddress: true });
     expect(api.waystoneLiveAddress).toHaveBeenCalledWith({ stableAddress: true });
     // Each call reaches the client on its own object (Jest records the `this` of every call in `mock.instances`).
     await options.api.waystoneLiveAccount();
     expect(api.waystoneLiveAccount.mock.instances[0]).toBe(api);
+    await options.api.waystoneLivePrepare({ to: 'bcrt1zother', amountSats: 1000 });
+    expect(api.waystoneLivePrepare).toHaveBeenCalledWith({ to: 'bcrt1zother', amountSats: 1000 });
     await options.api.waystoneLiveSubmit({ prepareId: 'prep-1' });
     expect(api.waystoneLiveSubmit).toHaveBeenCalledWith({ prepareId: 'prep-1' });
 
