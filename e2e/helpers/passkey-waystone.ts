@@ -125,6 +125,21 @@ function ownOutput(publicKey: string): OwnOutput {
   };
 }
 
+/**
+ * The fee wallet-api#231 sets for a payment of the triple key with `inputs` inputs (live-keys.ts `tripleFeeSats(inputs,
+ * 2, LIVE_FEE_SATS)`): the exact virtual size of the signed payment with two P2MR outputs at 1 sat/vB, every witness
+ * exactly [signature 5973, leaf script 150, control block 1], at least the 1000 sats of the older key types. 1670 sats
+ * for one input.
+ */
+export function tripleFeeSats(inputs: number): number {
+  const compactSize = (value: number) => (value < 0xfd ? 1 : 3);
+  const outputs = 2;
+  const base = 4 + compactSize(inputs) + inputs * 41 + compactSize(outputs) + outputs * (8 + 1 + 34) + 4;
+  const witnessPerInput = compactSize(3) + compactSize(5973) + 5973 + compactSize(150) + 150 + compactSize(1) + 1;
+  const vsize = Math.ceil((base * 4 + 2 + inputs * witnessPerInput) / 4);
+  return Math.max(1000, vsize);
+}
+
 /** The txid of a transaction: double SHA-256 of its serialization without witnesses, in display order. */
 function txidOf(tx: RawTx): string {
   const once = createHash('sha256').update(serializeRawTx(tx, false)).digest();
@@ -332,24 +347,24 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
     if (method === 'POST' && path.endsWith('/prepare')) {
       if (!own) throw new Error('prepare before the registration');
       const amountSats = Number(body.amountSats);
-      const available = coins();
-      const total = available.reduce((sum, coin) => sum + coin.amountSats, 0);
-      if (fixture.prepare === 'insufficient' || amountSats + 1000 > total) {
+      // As wallet-api#231 prepares a payment of the triple key: the largest coins first, at most eight, until the amount
+      // and the fee of the inputs taken so far are covered; the fee is that of the chosen inputs, the change the rest.
+      const spent: ReturnType<typeof coins> = [];
+      let sum = 0;
+      for (const coin of [...coins()].sort((a, b) => b.amountSats - a.amountSats)) {
+        if ((spent.length > 0 && sum >= amountSats + tripleFeeSats(spent.length)) || spent.length === 8) break;
+        spent.push(coin);
+        sum += coin.amountSats;
+      }
+      const feeSats = tripleFeeSats(Math.max(spent.length, 1));
+      if (fixture.prepare === 'insufficient' || sum < amountSats + feeSats) {
         return fulfillJson(
           route,
           { statusCode: 422, code: 'WaystoneInsufficientFunds', message: 'WaystoneInsufficientFunds' },
           422,
         );
       }
-      // Largest coins first, as wallet-api picks them, until amount and fee are covered.
-      const spent: typeof available = [];
-      let sum = 0;
-      for (const coin of [...available].sort((a, b) => b.amountSats - a.amountSats)) {
-        if (sum >= amountSats + 1000) break;
-        spent.push(coin);
-        sum += coin.amountSats;
-      }
-      const changeSats = sum - amountSats - 1000;
+      const changeSats = sum - amountSats - feeSats;
       const destination = p2mrScriptPubKey(decodeP2mrAddress(String(body.destination)).merkleRoot);
       const tx: RawTx = {
         version: 2,
@@ -378,7 +393,7 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
         })),
         hashType: WAYSTONE_TRIPLE_HASH_TYPE,
         keyVersion: WAYSTONE_TRIPLE_FLAG,
-        feeSats: 1000,
+        feeSats,
         changeSats,
         expiresAt: '2026-12-18T12:10:00.000Z',
       });

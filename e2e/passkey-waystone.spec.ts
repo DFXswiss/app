@@ -175,9 +175,11 @@ for (const size of Object.keys(SIZES) as Size[]) {
 
       await send.getByRole('button', { name: 'Continue', exact: true }).click();
       await expect(send.getByTestId('waystone-review')).toBeVisible();
-      await expect(send.getByTestId('waystone-review-fee')).toHaveText('1000 sats');
-      // The coin of 10000 sats pays 2000 and the fee; 7000 come back.
-      await expect(send.getByTestId('waystone-review-change')).toHaveText('7000 sats');
+      // wallet-api#231's fee of a triple payment with one input: its exact vsize at 1 sat/vB, 1670 sats.
+      await expect(send.getByTestId('waystone-review-fee')).toHaveText('1670 sats');
+      await expect(send.getByTestId('waystone-review')).toContainText('3670 sats');
+      // The coin of 10000 sats pays 2000 and the fee; 6330 come back.
+      await expect(send.getByTestId('waystone-review-change')).toHaveText('6330 sats');
       await shootSheet(page, `passkey-waystone-${size}-send-review.png`);
 
       await send.getByTestId('waystone-confirm').click();
