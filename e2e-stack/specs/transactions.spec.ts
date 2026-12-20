@@ -1,6 +1,15 @@
-import { createHash, randomInt } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { apiPost, expect, loginAs, openScreen, queryOne, queryRows, required, test } from './fixtures';
+import {
+  addSpecialExternalAccount,
+  blockedBankIban,
+  expect,
+  openScreen,
+  queryOne,
+  queryRows,
+  required,
+  test,
+} from './fixtures';
 import {
   createUser,
   createBankAccount,
@@ -9,7 +18,6 @@ import {
   cleanupCreatedData,
   syntheticSwissIban,
   TEST_IBAN,
-  trackRow,
 } from './fixtures/factories';
 
 const ACTION_SECRET = 'ab'.repeat(32);
@@ -17,18 +25,6 @@ const ACTION_SECRET = 'ab'.repeat(32);
 async function seedActionSecret(uid: string, secret = ACTION_SECRET): Promise<void> {
   const actionSecretHash = createHash('sha256').update(secret).digest('hex');
   await queryRows(`UPDATE transaction SET "actionSecretHash" = $1 WHERE uid = $2`, [actionSecretHash, uid]);
-}
-
-// A row of the API's special-account list, written through the admin endpoint, which also clears the API's cache of
-// the list.
-async function addSpecialExternalAccount(type: 'MultiAccountIban' | 'BannedBic', value: string): Promise<void> {
-  const { jwt } = await loginAs('Admin');
-  const entry = await apiPost<{ id: number }>(
-    'specialExternalAccount',
-    { type, name: `E2E ${type}`, value, comment: 'e2e-stack' },
-    { jwt },
-  );
-  trackRow('special_external_account', entry.id);
 }
 
 // A pending bank buy whose payer IBAN is `iban`: createTransaction writes the shared TEST_IBAN as the payer, and a case
@@ -983,16 +979,8 @@ test('refund to a multi-account IBAN shows the personal-account hint and leaves 
 test('refund to an IBAN of a blocked bank shows the blocked-bank hint and leaves buy_crypto unchanged', async ({
   page,
 }) => {
-  // Starting state: the bank details of a fresh IBAN with a BIC of its own, written by SQL (the stack resolves no BIC
-  // for its synthetic IBANs), and that BIC listed as BannedBic.
-  const iban = syntheticSwissIban();
-  const bic = `${Array.from({ length: 4 }, () => String.fromCharCode(65 + randomInt(26))).join('')}CHZZXXX`;
-  const bankAccount = await queryOne<{ id: number }>(
-    `INSERT INTO bank_account (iban, bic, result) VALUES ($1, $2, 'passed') RETURNING id`,
-    [iban, bic],
-  );
-  trackRow('bank_account', required(bankAccount, 'bank_account row').id);
-  await addSpecialExternalAccount('BannedBic', `^${bic}$`);
+  // Starting state: a fresh IBAN of a blocked bank (fixtures/special-accounts.ts).
+  const iban = await blockedBankIban();
   const tx = await pendingBuyPaidFrom('tx-refund-bic', iban);
 
   await requestRefundTo(page, tx.uid, iban);

@@ -15,13 +15,12 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { FrameLocator, Page } from '@playwright/test';
 import {
+  addSpecialExternalAccount,
   apiGet,
-  apiPost,
   completeMailLogin,
   decryptPii,
   expect,
   gotoWithSession,
-  loginAs,
   normPath,
   openScreen,
   queryOne,
@@ -32,14 +31,7 @@ import {
   testEmail,
   waitForRow,
 } from './fixtures';
-import {
-  cleanupCreatedData,
-  createBankAccount,
-  createUser,
-  e2eMail,
-  syntheticSwissIban,
-  trackRow,
-} from './fixtures/factories';
+import { cleanupCreatedData, createBankAccount, createUser, e2eMail, syntheticSwissIban } from './fixtures/factories';
 
 function codeFromNotificationData(data: string): string {
   let parsed: { texts?: Array<{ params?: { code?: string } }> };
@@ -435,13 +427,7 @@ test.describe('Account area e2e', () => {
     // Starting state: a fresh IBAN listed as MultiAccountIban, written through the admin endpoint, which also clears
     // the API's cache of the list. The API answers such an IBAN with code MULTI_ACCOUNT_IBAN (DFXswiss/backend#7039).
     const iban = syntheticSwissIban();
-    const { jwt: adminJwt } = await loginAs('Admin');
-    const entry = await apiPost<{ id: number }>(
-      'specialExternalAccount',
-      { type: 'MultiAccountIban', name: 'E2E multi-account', value: iban, comment: 'e2e-stack' },
-      { jwt: adminJwt },
-    );
-    trackRow('special_external_account', entry.id);
+    await addSpecialExternalAccount('MultiAccountIban', iban);
 
     const user = await createUser({ tag: 'acct-multi-iban', language: 'EN' });
     await openScreen(page, '/settings', user.jwt);
