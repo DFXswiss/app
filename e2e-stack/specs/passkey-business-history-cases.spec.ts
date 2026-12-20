@@ -1,6 +1,6 @@
 /**
  * More cases of the merged business history of the passkey wallet and of the link of the DFX account, next to
- * passkey-business-history.spec.ts, on the same stack: the DEV build of the app on http://localhost:3003, wallet-api in
+ * passkey-business-history.spec.ts, on the same stack: the isolated loc build of the app (compose.yml frontend-locdev) on http://localhost:3005, wallet-api in
  * DEV with its sync service (wallet-api features dfxHistory, businessReceipts, chainReceipts and opaqueHistoryIds,
  * DFXswiss/wallet-api src/config/environments/<env>.ts), the DFX API of the harness (switch walletHistoryGrant,
  * DFXswiss/backend src/config/environments/<env>.ts) and the regtest chain (fixtures/business-history.ts names where each
@@ -8,7 +8,7 @@
  *
  * - The link is made once: a later DFX login of the same wallet finds the link active and asks the DFX API for no
  *   second grant.
- * - A wallet-api without the link key (wallet-api-dev-unlinked, compose.yml, reached through wallet-link-dev's
+ * - A wallet-api without the link key (wallet-api-locdev-unlinked, compose.yml, reached through wallet-link-locdev's
  *   alternate upstream, whileWalletApiDevUnlinked) answers the link with 503 DfxLinkNotConfigured: the app revokes the
  *   grant the DFX API issued (DELETE /v1/historyGrant/:id) and shows no error; the buy page stays usable.
  * - The receipt of a chain entry: a payment the wallet sent, its entry page and its chain receipt.
@@ -114,7 +114,7 @@ import {
   whileWalletApiDevUnlinked,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** The chain receipt of `txid`: its title, its direction and the txid (joined, since a wrapped txid is drawn in pieces). */
@@ -132,7 +132,7 @@ async function overflowsHorizontally(page: Page): Promise<boolean> {
 
 test.describe('Passkey wallet: merged history and DFX link cases with wallet-api', () => {
   test.beforeEach(async () => {
-    // Reachable and on wallet-api-dev, also after a case that ended inside whileWalletApiDevUnlinked.
+    // Reachable and on wallet-api-locdev, also after a case that ended inside whileWalletApiDevUnlinked.
     await resetWalletLink(ENV);
     await setPriceMockMode('ok');
   });
@@ -215,7 +215,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
       // Once the link step is over: exactly one grant, one refused link and one revocation, none of them twice.
       await leaveBuyAfterLink(page);
       expectLinkRequests(requests, { grantPost: 1, linkPut: 1, grantDelete: 1 });
-    });
+    }, ENV);
     // Nothing is linked at wallet-api.
     expect(await dfxLinkRow(walletAccountId)).toBeUndefined();
   });
@@ -463,7 +463,7 @@ test.describe('Passkey wallet: merged history on a phone-width screen', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test.beforeEach(async () => {
-    // Reachable and on wallet-api-dev, also after a case that ended inside whileWalletApiDevUnlinked.
+    // Reachable and on wallet-api-locdev, also after a case that ended inside whileWalletApiDevUnlinked.
     await resetWalletLink(ENV);
     await setPriceMockMode('ok');
   });

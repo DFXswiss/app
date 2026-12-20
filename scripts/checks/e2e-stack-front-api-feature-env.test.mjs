@@ -146,7 +146,8 @@ test('wallet-sync-dev runs the test-only simulator entrypoint with its own stora
   const compose = read('e2e-stack/compose.yml');
   const block = serviceBlock(compose, 'wallet-sync-dev');
 
-  assert.match(block, /\n {6}ENVIRONMENT: dev\n/);
+  // loc with DEV's test profile (DFXswiss/wallet-api#232): no hosted environment answers regtest.
+  assert.match(block, /\n {6}ENVIRONMENT: loc\n {6}WALLET_LOC_PROFILE: dev\n/);
   assert.match(block, /\n {4}command: \["sync-hermetic"\]\n/, 'the test-only entrypoint, never the deployed `sync`');
   // The backend is the entrypoint's, not a variable: no service of the harness chooses one.
   assert.doesNotMatch(compose, /^\s*(-\s*)?SPARK_BACKEND\s*[:=]/m, 'compose.yml sets no SPARK_BACKEND');
@@ -183,6 +184,33 @@ test('only wallet-sync-dev configures Spark: the STG and loc sync services run w
   }
   // Only wallet-sync-dev starts the simulator entrypoint; every other sync service keeps the deployed command.
   assert.deepEqual(compose.match(/^\s+command: \["sync-hermetic"\]$/gm)?.length, 1);
+});
+
+// Owner decision of 2026-12-20, no hosted Regtest: wallet-api refuses BitcoinRegtest in dev, stg and prd
+// (DFXswiss/wallet-api#232), so every wallet-api and sync process of the harness runs ENVIRONMENT=loc; the hosted pairs
+// and the isolated loc builds take the relying parties and switches of STG or DEV through the loc-only test profile.
+test('every wallet-api process of the harness runs loc; the STG and DEV ones with that profile', () => {
+  const compose = read('e2e-stack/compose.yml');
+  assert.doesNotMatch(compose, /^\s+ENVIRONMENT: (dev|stg|prd)$/m, 'no hosted ENVIRONMENT in the harness');
+  const profiles = {
+    'wallet-api-stg': 'stg',
+    'wallet-sync-stg': 'stg',
+    'wallet-api-locstg': 'stg',
+    'wallet-api-dev': 'dev',
+    'wallet-api-dev-unlinked': 'dev',
+    'wallet-api-dev-waystone': 'dev',
+    'wallet-api-locdev': 'dev',
+    'wallet-api-locdev-unlinked': 'dev',
+    'wallet-sync-dev': 'dev',
+  };
+  for (const [name, profile] of Object.entries(profiles)) {
+    const block = serviceBlock(compose, name);
+    assert.match(block, /\n {6}ENVIRONMENT: loc\n/, `${name} runs loc`);
+    assert.match(block, new RegExp(`\\n {6}WALLET_LOC_PROFILE: ${profile}\\n`), `${name} takes the ${profile} profile`);
+  }
+  for (const name of ['wallet-api', 'wallet-sync']) {
+    assert.doesNotMatch(serviceBlock(compose, name), /WALLET_LOC_PROFILE/, `${name} is the plain loc pair`);
+  }
 });
 
 test('the wallet-api image of the harness is built with the test-only target e2e, locally and in CI', () => {

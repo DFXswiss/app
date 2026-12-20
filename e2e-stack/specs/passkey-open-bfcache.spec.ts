@@ -23,7 +23,7 @@ import {
 import { countPasskeySignIns } from './fixtures/passkey-wallet';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge; the full Chromium build with
+// The isolated loc build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge; the full Chromium build with
 // the back/forward cache allowed. At the top level of the file: inside a describe group Playwright refuses both.
 test.use({
   channel: 'chromium',

@@ -9,14 +9,14 @@ import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
  * passkey-password-once.spec.ts and passkey-password-manager.spec.ts): a new passkey wallet, Settings › Manage wallets,
  * the list and what wallet-api stored. Nothing here plants a wallet; the tables are read only.
  *
- * Every spec that imports this file runs on the DEV build of the app (scripts/build.sh dev, test.json) on http://localhost:3003 against
+ * Every spec that imports this file runs on the isolated loc build of the app (compose.yml frontend-locdev, test.json) on http://localhost:3005 against
  * wallet-api in its `dev` environment, as passkey-portfolio.spec.ts does: wallet-api's `loc` environment keeps
- * `walletManagement` off and has no way to switch it on. The DEV build calls dev.api.dfx.swiss, which only a browser
+ * `walletManagement` off and has no way to switch it on. The isolated loc build calls dev.api.dfx.swiss, which only a browser
  * started with `FURTHER_WALLETS_BROWSER_ARGS` resolves, to tls-edge.
  */
 
-/** The wallet-api of the DEV build: the one environment of the harness with `walletManagement` on. */
-export const FURTHER_WALLETS_ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build: the one environment of the harness with `walletManagement` on. */
+export const FURTHER_WALLETS_ENV = 'locdev';
 
 /** The launch arguments a browser of these specs needs, before any of its own (a fake camera). */
 export const FURTHER_WALLETS_BROWSER_ARGS: readonly string[] = HOSTED_RESOLVER_ARGS;
@@ -99,7 +99,7 @@ export function walletRow(page: Page, name: string) {
 }
 
 /**
- * A new passkey wallet on the DEV build, every request of the page recorded: with the PRF authenticator, or with
+ * A new passkey wallet on the isolated loc build, every request of the page recorded: with the PRF authenticator, or with
  * `password` a password wallet of a passkey without PRF (with `keepUnlocked`, kept unlocked on this device). `origin`
  * is the page's origin, for example for the clipboard permissions.
  */
