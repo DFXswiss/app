@@ -613,7 +613,10 @@
               <tr>
                 <th scope="row">Merge</th>
                 <td>
-                  account merge by mail, ident document, IBAN or KYC transfer, always confirmed by a mailed code (<a
+                  account merge by mail, ident document, IBAN or KYC transfer (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/account-merge/account-merge.entity.ts#L20-L25"
+                    >account-merge.entity.ts:20-25</a
+                  >), always confirmed by a mailed code (<a
                     href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.controller.ts#L172-L213"
                     >auth.controller.ts:172-213</a
                   >)
@@ -678,6 +681,10 @@
                   <code>localStorage['dfx.authenticationToken']</code> and <code>dfx.srv.activeWallet</code> (<a
                     href="https://github.com/DFXswiss/packages/blob/816582e9970686bd99026390ec7796f7cc8a5c7c/packages/react/src/hooks/store.hook.ts#L11-L35"
                     >store.hook.ts:11-35</a
+                  >; app
+                  <a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/util/stored-session.ts#L7"
+                    >stored-session.ts:7</a
                   >)
                 </td>
                 <td>
@@ -715,6 +722,14 @@
                   idle lock after 15 minutes, one open wallet per browser (Web Lock), lock on back/forward cache (<a
                     href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/wallet/passkey-guard.ts#L8-L11"
                     >passkey-guard.ts:8-11</a
+                  >,
+                  <a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/wallet/passkey-guard.ts#L63-L77"
+                    >:63-77</a
+                  >,
+                  <a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/wallet/passkey-guard.ts#L155-L163"
+                    >:155-163</a
                   >)
                 </td>
               </tr>
@@ -921,7 +936,13 @@
                   >)
                 </td>
                 <td>none (watch-only inside the wallet session)</td>
-                <td>on the device per payment; no login signature</td>
+                <td>
+                  no: today the page adds an xpub account and checks its receive address and signs nothing; sending with
+                  the device is planned (<a
+                    href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/docs/hardware-wallets.md#L17-L21"
+                    >docs/hardware-wallets.md:17-21</a
+                  >); no login signature
+                </td>
               </tr>
               <tr>
                 <td>M9</td>
@@ -1476,7 +1497,7 @@
                 <td>via the joint session</td>
                 <td>yes (watch-only accounts)</td>
                 <td>the device's own backup</td>
-                <td>on the device per payment</td>
+                <td>none today; on the device per payment once the planned device send lands (proposed)</td>
               </tr>
               <tr>
                 <th scope="row">M11 Stored-secret logins</th>
@@ -1595,7 +1616,11 @@
           </li>
           <li>
             <code>LoginAutoSigner</code> checks the challenge text against the strict format (environment prefix, the
-            login text, the address, expiry, nonce) and signs it; any other text is refused.
+            login text, the address, the purpose, expiry, nonce) and signs it; any other text is refused. The purpose is
+            one of two values: <code>sign-in</code>, or <code>link to account &lt;id&gt;</code> for the explicit link of
+            <a href="#sessions-link">9.4</a>, where the app shows that account id before the wallet signs. The DFX API
+            accepts a challenge only for the route of its purpose: a sign-in challenge never links, and a link challenge
+            never signs in or links to another account.
           </li>
           <li>
             The app signs in <strong>without any bearer token</strong> through the sign-in-only route
@@ -1668,7 +1693,10 @@
             The account proves itself freshly: a mail code or 2FA within the last minutes (step-up,
             <a href="#d6">D6</a>).
           </li>
-          <li>The wallet unlocks with its factor and signs a challenge whose purpose is “link to account A”.</li>
+          <li>
+            The wallet unlocks with its factor and signs a challenge whose purpose is
+            <code>link to account A</code> (the strict format of <a href="#sessions-ceremony">9.1</a>, step 4).
+          </li>
           <li>
             <code>POST /v1/auth</code> with A's token, explicitly and without the SDK's automatic tokenless retry, links
             the address; if it belongs to account B, the API answers 409 <code>ADDRESS_LINKED_TO_OTHER_ACCOUNT</code>,
@@ -1816,9 +1844,14 @@
             >). A tier 1 role (Admin, Compliance, Support, …) gets only the pending account token while
             <code>hardwareKeyLogin</code> is in force, and only the YubiKey proof elevates it; a tier 2 role (Debug,
             VipPartner, the client company roles) gets its role token from the signature alone (<a
+              href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/docs/login-factor-policy.md#L41-L55"
+              >login-factor-policy.md:41-55</a
+            >,
+            <a
               href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/docs/hardware-key-login.md#L161-L171"
               >hardware-key-login.md:161-171</a
-            >). The wallet ceremony is such a sign-in and would inherit both.
+            >; the latter's table has no row for VipPartner, a gap of that document). The wallet ceremony is such a
+            sign-in and would inherit both.
           </li>
           <li>
             Recommended: a token minted from a DFX Wallet's login address carries a customer role only
@@ -2117,7 +2150,16 @@
                 <td>no passkey, no session</td>
                 <td>first use of <a href="#journey-first">6.1</a></td>
                 <td>
-                  a passkey registration creates one wallet account; a repeated sign-up of the address is a sign-in
+                  a passkey registration creates one wallet account. A repeated attempt runs the tokenless
+                  <code>POST /v1/auth/signIn</code> of <a href="#sessions-ceremony">9.1</a> first and finds an account
+                  that an earlier attempt created. <code>POST /v1/auth/signUp</code> answers 409 “User already exists”
+                  for an existing address (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.service.ts#L198-L199"
+                    >auth.service.ts:198-199</a
+                  >) and signs in only the loser of a concurrent sign-up (<a
+                    href="https://github.com/DFXswiss/backend/blob/9265128060ac963e9a44c2b230394b89cb10b3ad/src/subdomains/generic/user/models/auth/auth.service.ts#L271-L288"
+                    >:271-288</a
+                  >); the app answers that 409 by repeating the sign-in, so nothing is created twice (USI-S19)
                 </td>
               </tr>
               <tr>
@@ -2190,7 +2232,9 @@
             need its words.
           </li>
           <li>
-            Rollback: switching the app feature off returns to today's two flows; created <code>user</code> rows are
+            Rollback: each phase goes back by its own switch in the repository that owns it (<a href="#rollout"
+              >section 16</a
+            >); switching the app's switch back returns the app to today's two flows; created <code>user</code> rows are
             those today's wallet sign-in creates as well, and stay valid.
           </li>
         </ul>
@@ -2223,8 +2267,9 @@
               <tr>
                 <td>A malicious page or server text asks the wallet to sign</td>
                 <td>
-                  fixed RP ID; <code>LoginAutoSigner</code> signs only the strict login-challenge format; other paths
-                  refuse login texts
+                  fixed RP ID; <code>LoginAutoSigner</code> signs only the strict challenge format with its purpose
+                  (<code>sign-in</code> or <code>link to account &lt;id&gt;</code>), and the API binds each purpose to
+                  its route; other paths refuse login texts
                 </td>
                 <td>a compromised app origin (below)</td>
               </tr>
@@ -2290,7 +2335,12 @@
               </tr>
               <tr>
                 <td>Rollback leaves inconsistent state</td>
-                <td>additive changes only; switch off restores today's flows</td>
+                <td>
+                  additive changes only; each phase is switched back by the switch of the repository that owns it (<a
+                    href="#rollout"
+                    >section 16</a
+                  >), the app's switch restoring today's flows
+                </td>
                 <td>none</td>
               </tr>
             </tbody>
@@ -2317,7 +2367,8 @@
               <tr>
                 <td>DFXswiss/backend</td>
                 <td>
-                  merge and enforce the single-use challenge (#6214) with a store shared by every API process;
+                  merge and enforce the single-use challenge (#6214) with a store shared by every API process, with a
+                  purpose (<code>sign-in</code> or <code>link to account &lt;id&gt;</code>) bound to its route;
                   server-side logout and revocation by address; lifetime of a ceremony token; step-up for linking
                   addresses; restriction of <code>/v1/user/change</code> for DFX Wallet login addresses; customer roles
                   only for tokens of a DFX Wallet login address (<a href="#d13">D13</a>); tier 3 text of the login
@@ -2328,11 +2379,11 @@
               <tr>
                 <td>DFXswiss/packages</td>
                 <td>
-                  <code>LoginAutoSigner</code> signs the strict challenge format (new behaviour beside the static one,
-                  with vectors); the React session path forwards the challenge; <code>authenticate</code> without the
-                  automatic tokenless retry on 409 and with an explicit choice of the token it sends (<a href="#gap-14"
-                    >gap 14</a
-                  >); remove the deprecated <code>PasskeyAuth</code>
+                  <code>LoginAutoSigner</code> signs the strict challenge format with its purpose, sign-in or link to a
+                  named account (new behaviour beside the static one, with vectors); the React session path forwards the
+                  challenge; <code>authenticate</code> without the automatic tokenless retry on 409 and with an explicit
+                  choice of the token it sends (<a href="#gap-14">gap 14</a>); remove the deprecated
+                  <code>PasskeyAuth</code>
                 </td>
                 <td>phase 1</td>
               </tr>
@@ -2567,7 +2618,10 @@
               <tr>
                 <td>USI-A23</td>
                 <td>M8: a hardware wallet account inside the joint session</td>
-                <td>added and used as today; no DFX sign-in by the device; iOS offers none</td>
+                <td>
+                  added and its receive address checked as today; no payment and no DFX sign-in by the device; iOS
+                  offers none
+                </td>
                 <td>e2e</td>
               </tr>
               <tr>
@@ -2610,7 +2664,10 @@
               </tr>
               <tr>
                 <td>USI-S02</td>
-                <td>Expired challenge; challenge of another address or environment</td>
+                <td>
+                  Expired challenge; challenge of another address or environment; a sign-in challenge used for a link; a
+                  link challenge used for sign-in or for another account
+                </td>
                 <td>refused by the signer and the API</td>
                 <td>unit (packages, backend)</td>
               </tr>
@@ -2709,6 +2766,18 @@
                 <td>Wallet ceremony for a login address whose user holds a tier 2 role (for example Debug)</td>
                 <td>customer-role token or none, never the tier 2 role (after D13)</td>
                 <td>unit (backend), stack</td>
+              </tr>
+              <tr>
+                <td>USI-S19</td>
+                <td>
+                  A first-use sign-up interrupted after its commit, then retried; two tabs signing up the same address
+                  at once
+                </td>
+                <td>
+                  the retry's sign-in finds the account; a 409 of the sign-up leads to the sign-in; one account, nothing
+                  created twice
+                </td>
+                <td>unit (app), stack</td>
               </tr>
             </tbody>
           </table>
@@ -2816,9 +2885,10 @@
             USI-S11. Recovery and key loss: USI-A24 and A25; mobile and desktop: USI-A19 to A22.
           </li>
           <li>
-            Source links point to the five pinned commits; each linked file and line range was checked to exist in the
-            checkout of that commit, and the key statements were read again in the source (identity, sessions, linking,
-            logout, the signer, the history link).
+            Source links point to the five pinned <code>develop</code> commits, except the two links into the pinned
+            head of DFXswiss/app#2312, which were checked against that pull request's diff; each other linked file and
+            line range was checked to exist in the checkout of that commit, and the key statements were read again in
+            the source (identity, sessions, linking, logout, the signer, the history link).
           </li>
           <li>
             The document is one self-contained HTML file: no script, no external resource, every in-page link targets an
