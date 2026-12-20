@@ -129,7 +129,7 @@ const TX_PAY = 'dd'.repeat(32);
 function account(patch: Record<string, unknown> = {}): WaystoneAccount {
   return {
     address: OWN,
-    keyType: 'secp521r1',
+    keyType: 'secp256k1+secp521r1+shrincs',
     // wallet-api's own sum, never shown: the balance comes from the coins.
     balanceSats: 999_999,
     utxos: [
@@ -170,14 +170,14 @@ const ok = <T,>(value: T): WaystoneResult<T> => ({ kind: 'ok', value });
 const refused = (code: WaystoneErrorCode, retryAfter?: number) =>
   ({ kind: 'error', code, ...(retryAfter === undefined ? {} : { retryAfter }) }) as const;
 
-type MockWallet = { [K in keyof Omit<WaystoneWallet, 'ownAddress'>]: jest.Mock } & { ownAddress: string };
+type MockWallet = { [K in keyof WaystoneWallet]: jest.Mock };
 
 let wallet: MockWallet;
 let confirm: WaystoneConfirm;
 
 const PAYMENT: WaystoneConfirmable = {
   blockchain: 'BitcoinRegtest',
-  version: 'waystone-shared/v1',
+  version: 'waystone-triple/v2',
   prepareId: 'prep-1',
   txid: TX_C,
   from: OWN,
@@ -193,7 +193,7 @@ function sendThroughConfirm(answer = ok({ paymentId: 'p9', txid: TX_C, status: '
     try {
       await confirm(PAYMENT);
     } catch {
-      return refused('waystone-shared-confirmation-refused');
+      return refused('waystone-triple-confirmation-refused');
     }
     return answer;
   });
@@ -201,10 +201,9 @@ function sendThroughConfirm(answer = ok({ paymentId: 'p9', txid: TX_C, status: '
 
 function makeWallet(): MockWallet {
   return {
-    ownAddress: OWN,
     address: jest
       .fn()
-      .mockResolvedValue(ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp521r1', welcomeGrant: null })),
+      .mockResolvedValue(ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp256k1+secp521r1+shrincs', welcomeGrant: null })),
     account: jest.fn().mockResolvedValue(ok(account())),
     send: sendThroughConfirm(),
     dispose: jest.fn(),
@@ -285,7 +284,7 @@ describe('where the section shows', () => {
     expect(mockOpen).not.toHaveBeenCalled();
   });
 
-  it.each(['package', 'locked', 'client', 'switch-off', 'environment'])(
+  it.each(['locked', 'client', 'switch-off', 'environment'])(
     'renders nothing where the adapter answers %s, with no fallback',
     async (reason) => {
       mockOpen.mockReturnValue({ kind: 'unavailable', reason });
@@ -492,7 +491,7 @@ describe('the shared mode', () => {
       reason: null,
     };
     wallet.address.mockResolvedValue(
-      ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp521r1', welcomeGrant: grant }),
+      ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp256k1+secp521r1+shrincs', welcomeGrant: grant }),
     );
     await renderSection();
     expect(screen.getByTestId('waystone-grant')).toHaveAttribute('data-status', 'pending');
@@ -524,7 +523,7 @@ describe('the shared mode', () => {
 });
 
 describe('refusals', () => {
-  it.each(['waystone-live-no-address', 'waystone-shared-key-type', 'failed'] as const)(
+  it.each(['waystone-live-no-address', 'failed'] as const)(
     'shows the refused read %s with its sentence and Try again',
     async (code) => {
       wallet.account.mockResolvedValueOnce(refused(code));
@@ -617,8 +616,8 @@ describe('refusals', () => {
     'waystone-feature-disabled',
     'waystone-regtest-unavailable',
     'waystone-live-address-mismatch',
-    'waystone-shared-unavailable',
-    'waystone-shared-locked',
+    'waystone-triple-unavailable',
+    'waystone-triple-locked',
     'waystone-stable-address-locked',
   ] as const)('stops for %s: no retry, the wallet ends its use', async (code) => {
     wallet.address.mockResolvedValue(refused(code));
@@ -874,7 +873,7 @@ describe('Send', () => {
       } catch {
         outcome = 'cancelled';
       }
-      return refused('waystone-shared-confirmation-refused');
+      return refused('waystone-triple-confirmation-refused');
     });
     const sheet = await toAmount();
     amount(sheet, '2000');
@@ -906,7 +905,7 @@ describe('Send', () => {
     ['waystone-live-insufficient-funds', 'amount'],
     ['waystone-live-amount-invalid', 'amount'],
     ['waystone-live-destination-invalid', 'recipient'],
-    ['waystone-shared-txid-mismatch', 'amount'],
+    ['waystone-triple-txid-mismatch', 'amount'],
     ['waystone-live-submit-refused', 'amount'],
     ['waystone-live-utxo-locked', 'amount'],
     ['waystone-live-prepare-expired', 'amount'],
@@ -915,7 +914,6 @@ describe('Send', () => {
     ['waystone-request-failed', 'amount'],
     ['waystone-node-unavailable', 'amount'],
     ['waystone-live-no-address', 'amount'],
-    ['waystone-shared-key-type', 'amount'],
     ['failed', 'amount'],
   ] as const)('shows the refusal %s and goes back to the %s', async (code, step) => {
     wallet.send.mockResolvedValue(refused(code));
@@ -926,13 +924,26 @@ describe('Send', () => {
     expect(within(sheet).getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT[code]);
   });
 
-  it('stops Waystone for a refusal no retry changes', async () => {
-    wallet.send.mockResolvedValue(refused('waystone-shared-locked'));
-    const sheet = await toAmount();
-    amount(sheet, '2000');
-    await flush();
-    expect(sheet).not.toBeInTheDocument();
-    expect(screen.getByTestId('waystone-stopped')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-shared-locked']);
+  it.each(['waystone-triple-locked', 'waystone-triple-key-type'] as const)(
+    'stops Waystone for the refusal %s, which no retry changes',
+    async (code) => {
+      wallet.send.mockResolvedValue(refused(code));
+      const sheet = await toAmount();
+      amount(sheet, '2000');
+      await flush();
+      expect(sheet).not.toBeInTheDocument();
+      expect(screen.getByTestId('waystone-stopped')).toHaveTextContent(WAYSTONE_ERROR_TEXT[code]);
+    },
+  );
+
+  it('stops Waystone, with no other identity, when the key generation refuses the key type', async () => {
+    wallet.account.mockResolvedValue(refused('waystone-triple-key-type'));
+    await renderSection();
+    expect(screen.getByTestId('waystone-stopped')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-triple-key-type']);
+    expect(screen.queryByTestId('waystone-retry')).not.toBeInTheDocument();
+    expect(wallet.address).not.toHaveBeenCalled();
+    expect(wallet.dispose).toHaveBeenCalledTimes(1);
+    expect(mockOpen).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the sheet open while the payment is checked, also on Escape, and shows its answer', async () => {
@@ -1006,13 +1017,13 @@ describe('Send', () => {
   });
 
   it('forgets the kept confirmation state when wallet-api did not take the confirmation, and says so', async () => {
-    wallet.send.mockResolvedValue(refused('waystone-shared-confirmation-rejected'));
+    wallet.send.mockResolvedValue(refused('waystone-triple-confirmation-rejected'));
     const sheet = await toAmount();
     amount(sheet, '2000');
     await flush();
     expect(mockConfirmationRejected).toHaveBeenCalledWith(SESSION);
     expect(within(sheet).getByRole('alert')).toHaveTextContent(
-      WAYSTONE_ERROR_TEXT['waystone-shared-confirmation-rejected'],
+      WAYSTONE_ERROR_TEXT['waystone-triple-confirmation-rejected'],
     );
     expect(within(sheet).getByTestId('waystone-send')).toHaveAttribute('data-stage', 'amount');
   });
@@ -1021,7 +1032,7 @@ describe('Send', () => {
     mockGate.mockResolvedValue(undefined);
     wallet.send = jest.fn(async () => {
       await confirm(PAYMENT);
-      return refused('waystone-shared-confirmation-refused');
+      return refused('waystone-triple-confirmation-refused');
     });
     const first = wallet;
     const sheet = await toAmount();
@@ -1065,7 +1076,7 @@ describe('Send', () => {
     mockGate.mockResolvedValue(undefined);
     wallet.send = jest.fn(async () => {
       await confirm(PAYMENT);
-      return refused('waystone-shared-confirmation-refused');
+      return refused('waystone-triple-confirmation-refused');
     });
     const sheet = await toAmount();
     const again = makeWallet();
@@ -1103,7 +1114,7 @@ describe('Send', () => {
     mockGate.mockResolvedValue(undefined);
     wallet.send = jest.fn(async () => {
       await confirm(PAYMENT);
-      return refused('waystone-shared-confirmation-refused');
+      return refused('waystone-triple-confirmation-refused');
     });
     const sheet = await toAmount();
     const again = makeWallet();
@@ -1140,7 +1151,7 @@ describe('Send', () => {
     mockGate.mockResolvedValue(undefined);
     wallet.send = jest.fn(async () => {
       await confirm(PAYMENT);
-      return refused('waystone-shared-confirmation-refused');
+      return refused('waystone-triple-confirmation-refused');
     });
     const sheet = await toAmount();
     const again = makeWallet();
@@ -1184,7 +1195,7 @@ describe('Send', () => {
     mockGate.mockResolvedValue(undefined);
     wallet.send = jest.fn(async () => {
       await confirm(PAYMENT);
-      return refused('waystone-shared-confirmation-refused');
+      return refused('waystone-triple-confirmation-refused');
     });
     const sheet = await toAmount();
     const again = makeWallet();
@@ -1225,7 +1236,7 @@ describe('Send', () => {
     mockGate.mockResolvedValue(undefined);
     wallet.send = jest.fn(async () => {
       await confirm(PAYMENT);
-      return refused('waystone-shared-confirmation-refused');
+      return refused('waystone-triple-confirmation-refused');
     });
     const sheet = await toAmount();
     const again = makeWallet();
@@ -1249,7 +1260,7 @@ describe('Send', () => {
     await flush();
     expect(again.address).toHaveBeenCalledTimes(1);
     await act(async () =>
-      finishAddress(ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp521r1', welcomeGrant: null })),
+      finishAddress(ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp256k1+secp521r1+shrincs', welcomeGrant: null })),
     );
     await flush();
     expect(again.address).toHaveBeenCalledTimes(1);
@@ -1259,7 +1270,7 @@ describe('Send', () => {
     mockGate.mockResolvedValue(undefined);
     wallet.send = jest.fn(async () => {
       await confirm(PAYMENT);
-      return refused('waystone-shared-confirmation-refused');
+      return refused('waystone-triple-confirmation-refused');
     });
     // The read failed: the module keeps the config it had.
     mockRefreshFeatures.mockResolvedValue(undefined);
@@ -1280,7 +1291,7 @@ describe('Send', () => {
     mockGate.mockResolvedValue(undefined);
     wallet.send = jest.fn(async () => {
       await confirm(PAYMENT);
-      return refused('waystone-shared-confirmation-refused');
+      return refused('waystone-triple-confirmation-refused');
     });
     let answer!: () => void;
     mockRefreshFeatures.mockImplementation(
@@ -1318,7 +1329,7 @@ describe('Send', () => {
     mockGate.mockResolvedValue(undefined);
     wallet.send = jest.fn(async () => {
       await confirm(PAYMENT);
-      return refused('waystone-shared-confirmation-refused');
+      return refused('waystone-triple-confirmation-refused');
     });
     let answer!: () => void;
     mockRefreshFeatures.mockImplementation(
@@ -1356,7 +1367,7 @@ describe('Send', () => {
     mockGate.mockResolvedValue(undefined);
     wallet.send = jest.fn(async () => {
       await confirm(PAYMENT);
-      return refused('waystone-shared-confirmation-refused');
+      return refused('waystone-triple-confirmation-refused');
     });
     const sheet = await toAmount();
     amount(sheet, '2000');
@@ -1395,7 +1406,7 @@ describe('Send', () => {
     const sheet = await toAmount();
     amount(sheet, '2000');
     cleanup();
-    await act(async () => finish(refused('waystone-shared-confirmation-rejected')));
+    await act(async () => finish(refused('waystone-triple-confirmation-rejected')));
     expect(sheet).not.toBeInTheDocument();
     expect(mockConfirmationRejected).toHaveBeenCalledWith(SESSION);
   });
@@ -1460,6 +1471,40 @@ describe('registration, reload and an earlier disposable address', () => {
     expect(wallet.account.mock.invocationCallOrder[0]).toBeLessThan(wallet.address.mock.invocationCallOrder[0]);
     expect(screen.getByTestId('waystone-network-name')).toHaveTextContent(WAYSTONE_NETWORK_NAME);
     expect(screen.queryByTestId('waystone-stopped')).not.toBeInTheDocument();
+  });
+
+  // Hard cut of 2026-12-20 (DEV only): an account whose stable address is still the earlier single-key one, with coins on
+  // it, registers its triple address like any other earlier address. The coins of the earlier address stay behind: the
+  // balance is only what wallet-api lists for the triple address, and the earlier grant shows as wallet-api names it,
+  // never as a coin. Nothing of the earlier key is opened or offered.
+  it('registers the triple address of an account whose earlier stable address still holds coins (hard cut)', async () => {
+    const consumed = {
+      status: 'confirmed',
+      amountSats: 10_000,
+      address: 'bcrt1zearlierstableaddress',
+      txid: 'dd'.repeat(32),
+      height: 90,
+      confirmations: 40,
+      reason: null,
+    };
+    wallet.account
+      .mockResolvedValueOnce(refused('waystone-live-address-mismatch'))
+      .mockResolvedValue(ok(account({ utxos: [], payments: [], incoming: [], welcomeGrant: consumed })));
+    await renderSection();
+    expect(mockOpen).toHaveBeenCalledTimes(1);
+    expect(wallet.address).toHaveBeenCalledTimes(1);
+    expect(wallet.account.mock.invocationCallOrder[0]).toBeLessThan(wallet.address.mock.invocationCallOrder[0]);
+    expect(screen.getByTestId('waystone-network-name')).toHaveTextContent(WAYSTONE_NETWORK_NAME);
+    expect(screen.getByTestId('waystone-balance')).toHaveTextContent('0 sats');
+    expect(screen.queryByTestId('waystone-coin')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('waystone-incoming-row')).not.toBeInTheDocument();
+    expect(screen.getByTestId('waystone-grant')).toHaveAttribute('data-status', 'confirmed');
+  });
+
+  it('opens the triple wallet alike for a fresh wallet and for one that had an earlier address, with no key choice', async () => {
+    await renderSection();
+    const fresh = mockOpen.mock.calls[0][0] as Record<string, unknown>;
+    expect(Object.keys(fresh).sort()).toEqual(['api', 'config', 'confirm', 'keys']);
   });
 
   it('replaces nothing where wallet-api keeps another stable address (409): it stops and says why', async () => {
@@ -1728,11 +1773,11 @@ describe('Waystone next to Bitcoin on the Receive and Send pages', () => {
 
   it('says why when Waystone stopped while the sheet was open', async () => {
     readyFor(SESSION.token);
-    wallet.address.mockResolvedValue(refused('waystone-shared-locked'));
+    wallet.address.mockResolvedValue(refused('waystone-triple-locked'));
     renderChoice('send');
     await chooseWaystone();
     expect(within(screen.getByRole('dialog', { name: 'Send on Waystone' })).getByRole('alert')).toHaveTextContent(
-      WAYSTONE_ERROR_TEXT['waystone-shared-locked'],
+      WAYSTONE_ERROR_TEXT['waystone-triple-locked'],
     );
     fireEvent.keyDown(document, { key: 'Escape' });
     // Stopped: the page offers it no more.
@@ -1745,7 +1790,7 @@ describe('Waystone next to Bitcoin on the Receive and Send pages', () => {
     renderChoice('receive');
     await chooseWaystone();
     expect(within(screen.getByRole('dialog', { name: 'Receive on Waystone' })).getByRole('alert')).toHaveTextContent(
-      WAYSTONE_ERROR_TEXT['waystone-shared-unavailable'],
+      WAYSTONE_ERROR_TEXT['waystone-triple-unavailable'],
     );
   });
 
@@ -1753,7 +1798,7 @@ describe('Waystone next to Bitcoin on the Receive and Send pages', () => {
     wallet.account
       .mockResolvedValueOnce(ok(account()))
       .mockResolvedValueOnce(ok(account()))
-      .mockResolvedValue(refused('waystone-shared-locked'));
+      .mockResolvedValue(refused('waystone-triple-locked'));
     jest.useFakeTimers();
     await renderSection();
     await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
@@ -1828,7 +1873,7 @@ describe('reads and answers in flight', () => {
     const registered: WaystoneAddress = {
       address: OWN,
       scriptPubKey: '5220',
-      keyType: 'secp521r1',
+      keyType: 'secp256k1+secp521r1+shrincs',
       welcomeGrant: null,
     };
     await act(async () => finishAddress(ok(registered)));
@@ -2324,7 +2369,7 @@ describe('the account reads within wallet-api budget', () => {
     expect(first.dispose).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('waystone-balance')).toBeInTheDocument();
     // The left payment ends with a refusal that would stop Waystone: the new session's wallet goes on.
-    await act(async () => finish(refused('waystone-shared-locked')));
+    await act(async () => finish(refused('waystone-triple-locked')));
     await flush();
     expect(later.dispose).not.toHaveBeenCalled();
     expect(first.dispose).toHaveBeenCalledTimes(1);

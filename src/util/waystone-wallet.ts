@@ -239,7 +239,8 @@ function disposeQuietly(wallet: WaystoneTripleWallet): void {
  * session's key ring and the confirmation of each payment. It answers why not where the environment, the switch, the
  * lock or the client does not allow it; otherwise the package makes the wallet's triple identity from the ring
  * (`WaystoneTripleWallet.open`), which may take a moment: every call of the answered wallet waits for it, and a refusal
- * of the package is the answer of each call. There is no other identity and no fallback.
+ * of the package is the answer of the calls that waited; the next call tries again. There is no other identity and no
+ * fallback.
  */
 export function openWaystoneWallet(options: {
   api: unknown;
@@ -256,33 +257,51 @@ export function openWaystoneWallet(options: {
   const abort = new AbortController();
   let disposed = false;
   let opened: WaystoneTripleWallet | undefined;
-  // Started at once and only once: the identity is the same for every call of this session. A refusal stays the answer.
-  const making: Promise<WaystoneTripleWallet> = (async () => {
-    const wallet = await WaystoneTripleWallet.open(
-      {
-        api: calls,
-        keys: options.keys as KeyRing,
-        env: pageEnv(),
-        config: options.config,
-        confirmPayment: (payment) => options.confirm(payment),
-      },
-      { signal: abort.signal },
-    );
+  const ended = () => Object.assign(new Error(DISPOSED_CODE), { code: DISPOSED_CODE });
+  const keys = options.keys;
+  // Started at once; every call waits for the same generation, so the identity is made once per session. A refused
+  // generation is the answer of the calls that waited for it, and the next call (Try again) starts a new one.
+  let making: Promise<WaystoneTripleWallet> | undefined;
+  const make = (): Promise<WaystoneTripleWallet> => {
+    if (making) return making;
+    const attempt = generate();
+    making = attempt;
+    attempt.catch(() => {
+      if (making === attempt) making = undefined;
+    });
+    return attempt;
+  };
+  const generate = async (): Promise<WaystoneTripleWallet> => {
+    let wallet: WaystoneTripleWallet;
+    try {
+      wallet = await WaystoneTripleWallet.open(
+        {
+          api: calls,
+          keys,
+          env: pageEnv(),
+          config: options.config,
+          confirmPayment: (payment) => options.confirm(payment),
+        },
+        { signal: abort.signal },
+      );
+    } catch (error) {
+      // A generation the end of the session cancelled is that end, whatever the package threw for it.
+      throw disposed ? ended() : error;
+    }
     // The session ended while the keys were made: the wallet is dropped at once and never used.
     if (disposed) {
       disposeQuietly(wallet);
-      throw Object.assign(new Error(DISPOSED_CODE), { code: DISPOSED_CODE });
+      throw ended();
     }
     opened = wallet;
     return wallet;
-  })();
-  // A refusal is read by the calls; an unread one is no unhandled rejection.
-  making.catch(() => undefined);
+  };
+  void make();
 
   const call = <T>(run: (wallet: WaystoneTripleWallet) => Promise<T>) =>
     result(async () => {
-      if (disposed) throw Object.assign(new Error(DISPOSED_CODE), { code: DISPOSED_CODE });
-      return run(await making);
+      if (disposed) throw ended();
+      return run(await make());
     });
 
   return {

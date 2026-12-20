@@ -153,6 +153,8 @@ export const WAYSTONE_STOPPING_CODES: ReadonlySet<WaystoneErrorCode> = new Set<W
   'waystone-live-address-mismatch',
   'waystone-triple-unavailable',
   'waystone-triple-locked',
+  // The package refuses the identity's key type: there is no other, so Waystone stops (no fallback).
+  'waystone-triple-key-type',
   // wallet-api keeps another stable address for the account (409 WaystoneStableAddressLocked) and never replaces it.
   'waystone-stable-address-locked',
 ]);
