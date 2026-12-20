@@ -630,6 +630,76 @@ test.describe('KYC area e2e', () => {
     await expect(page.getByText(STEP_PROMPT)).toHaveCount(0);
   });
 
+  // The KYC info checks the account's address against the other accounts (KycService.verifyUserDuplication). An
+  // address another, higher-ranked account also holds is answered 409 with ACCOUNT_MERGE_REQUESTED when a merge
+  // request went out (the screen shows the link hint) and with ACCOUNT_EXISTS when the accounts cannot be merged
+  // (the screen shows the message).
+  async function kycMailConflict(page: Page, tag: string): Promise<{ existingId: number; userDataId: number }> {
+    const user = await createUser({ tag: `${tag}-b`, kycLevel: 0, language: 'EN' });
+    const existing = await createUser({ tag: `${tag}-a`, kycLevel: 20, language: 'EN' });
+
+    // The first KYC visit completes the account's contact step with its address.
+    await openScreen(page, '/kyc', user.jwt);
+    await expect(page.getByRole('button', { name: /^(Start|Continue)$/ })).toBeVisible({ timeout: 25000 });
+    await waitForRow(
+      `SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'ContactData' AND status = 'Completed'`,
+      [user.userDataId],
+      20000,
+    );
+
+    // Starting state: the other account, which ranks first (KYC level 20), holds the same address.
+    await withDb(async (client) => {
+      await client.query(`UPDATE user_data SET mail = (SELECT mail FROM user_data WHERE id = $2) WHERE id = $1`, [
+        existing.userDataId,
+        user.userDataId,
+      ]);
+    });
+
+    return { existingId: existing.userDataId, userDataId: user.userDataId };
+  }
+
+  test('/kyc mail conflict with a mergeable account shows the link hint (code ACCOUNT_MERGE_REQUESTED)', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const { existingId, userDataId } = await kycMailConflict(page, 'kyc-mail-merge');
+    await page.reload();
+
+    await expect(page.getByText('It looks like you already have an account with DFX.')).toBeVisible({
+      timeout: 25000,
+    });
+    await expect(page.getByRole('button', { name: 'OK' })).toBeVisible();
+    await waitForRow(
+      `SELECT id FROM account_merge WHERE "masterId" = $1 AND "slaveId" = $2 ORDER BY id DESC LIMIT 1`,
+      [existingId, userDataId],
+      20000,
+    );
+  });
+
+  test('/kyc mail conflict with an account that cannot be merged shows the message (code ACCOUNT_EXISTS)', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+
+    const { existingId, userDataId } = await kycMailConflict(page, 'kyc-mail-exists');
+    // Starting state: both accounts carry different verified names, which refuses the merge (no merge request).
+    await withDb(async (client) => {
+      await client.query(`UPDATE user_data SET "verifiedName" = 'E2E Alpha Existing' WHERE id = $1`, [existingId]);
+      await client.query(`UPDATE user_data SET "verifiedName" = 'E2E Beta Visitor' WHERE id = $1`, [userDataId]);
+    });
+    await page.reload();
+
+    await expect(page.getByText('Account already exists')).toBeVisible({ timeout: 25000 });
+    await expect(page.getByText('It looks like you already have an account with DFX.')).toHaveCount(0);
+    const merges = await queryOne<{ n: number }>(
+      `SELECT COUNT(*)::int AS n FROM account_merge
+       WHERE ("masterId" = $1 AND "slaveId" = $2) OR ("masterId" = $2 AND "slaveId" = $1)`,
+      [existingId, userDataId],
+    );
+    expect(merges?.n).toBe(0);
+  });
+
   test('/account phone change starts its KYC step without the step confirmation', async ({ page }) => {
     const user = await createUser({ tag: 'kyc-step-app', kycLevel: 0, language: 'EN', completePersonalData: true });
     const before = await lastKycStepId(user.userDataId, 'PhoneChange');
