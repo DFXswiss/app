@@ -36,10 +36,10 @@ function validateSwissPaymentText(value?: string): true | string {
 export const SwissPaymentTextValidation = Validations.Custom(validateSwissPaymentText);
 export const RequiredSwissPaymentTextValidation = [Validations.Required, SwissPaymentTextValidation];
 
-// Creditor / payout zip. The DFX API enforces the zip limit of the payout path that is active (8 characters
-// while OLKYPAY pays out, CLIENT_INVALID_ZIPCODE; otherwise the longer limit of Bank Frick) on the creditor
-// zip of every refund and chargeback request. This rule is input help only: it keeps 8 characters, which
-// every payout bank accepts, so it is stricter than the API while Bank Frick pays out. Keep it at 8.
+// Creditor / payout zip. The DFX API refuses a creditor zip of a refund or chargeback that is longer than
+// Bank Frick accepts (11 characters after conversion to the SWIFT character set). This rule is input help
+// only: it keeps 8 characters, which OLKYPAY also accepts (CLIENT_INVALID_ZIPCODE above 8), so it is
+// stricter than the API. Keep it at 8.
 export const ZipValidation = [Validations.Required, Validations.Custom((v) => !v || v.length <= 8 || 'pattern')];
 
 // KYC / address zip. Must accept international formats — US ZIP+4 "90210-1234" (10),
