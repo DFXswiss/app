@@ -230,10 +230,17 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
           const reopen = async () => {
             await page.reload();
             if (kind === 'password') {
-              await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
-              await page.getByRole('button', { name: 'Log in' }).click();
-              await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30_000 });
+              // A reload of the tab restores the session straight into the unlock step (passkey-reload.ts, as
+              // passkey-reload-pages.spec.ts proves); a login card shows only where no session was restored.
+              const login = page.getByText('Log in with your passkey');
+              const unlock = page.getByRole('heading', { name: UNLOCK_HEADING });
+              await expect(login.or(unlock).first()).toBeVisible({ timeout: 60_000 });
+              if (await login.isVisible()) await page.getByRole('button', { name: 'Log in' }).click();
+              await expect(unlock).toBeVisible({ timeout: 30_000 });
               await expect(section).toHaveCount(0);
+              // The step proposes keeping the wallet unlocked on this device; the case declines, so the next reload
+              // goes through the unlock step again.
+              await setKeepUnlocked(page, false);
               await submitPassword(page, PASSWORD);
               await expectDesk(page);
               return;

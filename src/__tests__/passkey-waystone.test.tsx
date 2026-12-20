@@ -797,10 +797,17 @@ describe('Send', () => {
 
   // CONTRIBUTING.md "Password wallets are equal to PRF wallets": a password account (a passkey without PRF, its seed
   // opened with the wallet password) has the same unlocked key ring, from which the package derives the triple identity;
-  // its payment is confirmed by the gate of that session (for a password account its password, wallet-client.ts).
+  // its payment is confirmed by the gate of that session, which is the session's passkey as for a PRF wallet (no PRF
+  // output and no password are asked; only an e-mail account confirms with its password, wallet-client.ts).
   it('a password session opens the triple wallet with its key ring, registers and pays through its own gate', async () => {
     const password = { id: 'password-wallet' } as unknown as NonNullable<OpenPasskey['password']>;
-    const passwordSession: OpenPasskey = { token: 'token-password', bitcoinNetwork: 'regtest', keys: KEYS, password };
+    const passwordSession: OpenPasskey = {
+      token: 'token-password',
+      credentialId: 'cred-without-prf',
+      bitcoinNetwork: 'regtest',
+      keys: KEYS,
+      password,
+    };
     const sheet = await toAmount(passwordSession);
     expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ api: API, keys: KEYS }));
     expect(wallet.address).toHaveBeenCalledTimes(1);
