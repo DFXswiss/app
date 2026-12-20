@@ -185,8 +185,11 @@ export const GRANT_STATUS_TEXT: Record<WaystoneWelcomeGrant['status'], string> =
 };
 
 /**
- * A grant wallet-api names as retired (DFXswiss/wallet-api#231, hard cut): it went to an earlier address of the wallet,
- * stays consumed there and is no receipt of this address, so the wallet says so instead of its status, without a link.
+ * A grant wallet-api names as retired (DFXswiss/wallet-api#231, hard cut): its address is not the wallet's current one.
+ * wallet-api decides that from the address alone, whatever the grant's status (pending, queued, confirmed or failed),
+ * and a paid output may have been spent since. So the wallet says only that the account's one grant belongs to an
+ * earlier address and that no new one is available, without its status, amount or link: it is no receipt of this
+ * address.
  */
 export const GRANT_RETIRED_TEXT =
   'The starting test coins went to an earlier address of this wallet and stay there. This wallet gets none again.';

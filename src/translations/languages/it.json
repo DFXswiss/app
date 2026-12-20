@@ -1623,7 +1623,7 @@
     "The DFX server keeps another stable Waystone address for this wallet and does not replace it. Waystone stopped.": "Il server DFX conserva un altro indirizzo Waystone fisso per questo wallet e non lo sostituisce. Waystone si è fermato.",
     "This payment was prepared for an earlier address of this wallet. Nothing was sent. Please start the payment again.": "Questo pagamento è stato preparato per un indirizzo precedente di questo wallet. Non è stato inviato nulla. Avvia di nuovo il pagamento.",
     "The DFX server refused the key of this wallet. Waystone stopped.": "Il server DFX ha rifiutato la chiave di questo wallet. Waystone si è fermato.",
-    "The starting test coins went to an earlier address of this wallet and stay there. This wallet gets none again.": "I coin di test iniziali sono andati a un indirizzo precedente di questo wallet e vi restano. Questo wallet non ne riceve altri."
+    "The one-time grant is linked to an earlier address of this wallet. No new grant is available.": "La concessione unica è legata a un indirizzo precedente di questo wallet. Non è disponibile una nuova concessione."
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'acquisto in questo wallet non è ancora disponibile.",

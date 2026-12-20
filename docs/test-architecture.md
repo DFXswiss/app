@@ -1698,14 +1698,18 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   the account's one grant, and the screen shows a balance of 0 sats, nothing received, the grant only as one of an
   earlier address and the triple address in Receive, also after a reload. Its starting state is the earlier address
   row and its paid grant row, written before the visitor opens the wallet; it needs the wallet-api of #231 in the
-  harness. What is replaced: there is no Waystone node, submission queue or grant reserve, and no sync service runs in the shared
+  harness. A green run of that case does not prove that the earlier address is the wallet's real earlier single-key
+  address (the row has a random address in the shape of one, no key of the visitor's seed), that wallet-api#231 marks
+  an earlier address as funded from coins the sync service recorded (`funded` comes here only from the planted
+  `confirmed` grant row, no `waystone_incoming` or `waystone_utxo` row), or any payout or spend on a chain. What is
+  replaced: there is no Waystone node, submission queue or grant reserve, and no sync service runs in the shared
   mode. The case writes the one row of `waystone_node_state` as `ok`, checked now, as the visitor's starting condition
   (a network that is up), again every 15 s while the case runs because wallet-api admits a registration only while that
   row is younger than 60 s, and puts the earlier row back afterwards; in production the sync service writes it from the
   node every few seconds. The refusal is wallet-api's database refusing the insert, a `CHECK (false) NOT VALID` constraint on
   `waystone_live_address` that the case adds and drops, so wallet-api answers 500. The address and the grant row are
-  wallet-api's own writes. A green run does not prove any node, sync, mining, submission or payout of the grant (it
-  stays `pending`; the opt-in acceptance `waystone-dev.acceptance.ts` pays and confirms it on the deployed DEV),
+  wallet-api's own writes. A green run does not prove any node, sync, mining, submission or payout of the grant (in the
+  first case it stays `pending`, in the hard-cut case it is a planted `confirmed` row; the opt-in acceptance `waystone-dev.acceptance.ts` pays and confirms it on the deployed DEV),
   payments, which real failure would refuse a registration in production, or the silent reopen after a confirmation
   setting that changed, which needs wallet-api's `transactionPasskeyConfirmation` to change during a session; the unit
   tests of `passkey-waystone.tsx` cover that path.

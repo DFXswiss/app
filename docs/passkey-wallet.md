@@ -887,7 +887,9 @@ Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
   Wegwerf-Schlüssel.
 - **Harter Schnitt (Owner-Entscheid vom 2026-12-20, nur DEV):** Für alle Konten, neue wie bestehende, gilt nur noch die
   Dreifach-Identität. Coins auf einer früheren Adresse bleiben dort; die Wallet migriert und sammelt sie nicht ein und
-  zeigt sie nicht mehr an.
+  zeigt sie nicht mehr an. Guthaben, Coins und Empfangenes gelten nur für die Dreifach-Adresse; die Zahlungsliste des
+  Kontos bleibt, wie wallet-api sie führt (DFXswiss/wallet-api#231, README „Triple key“). Ein früherer Schlüssel oder
+  eine frühere Empfangsadresse wird nie angeboten.
 - **Registrierung:** bei jeder Registrierung, Anmeldung, Entsperrung und jedem Neuladen. Ein neues Konto bekommt von
   wallet-api einmal 10'000 Test-Sats als echte Zahlung auf der Kette (DFXswiss/wallet-api#224); ein Konto, das schon eine
   Startgutschrift hatte, bekommt keine zweite. Die Wallet zeigt nur ihren Zustand (**Starting test coins**) und zählt
@@ -897,9 +899,9 @@ Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
   ersetzt (409 `WaystoneStableAddressLocked`), hört Waystone mit diesem Satz auf, statt endlos „Try again“ anzubieten.
   Lehnt das Paket den Schlüsseltyp ab oder lehnt wallet-api den Schlüssel der Wallet ab (`WaystoneKeyTypeRetired`,
   `WaystoneStableAddressRequired`), hört Waystone ebenfalls auf; eine andere Identität gibt es nicht. Eine
-  Startgutschrift, die wallet-api als die einer früheren Adresse nennt (`welcomeGrant.retired`), zeigt die Wallet nur
-  mit dem Satz, dass sie an eine frühere Adresse ging und dort bleibt, ohne Status und ohne Link: Sie ist kein Eingang
-  der Dreifach-Adresse und zählt nie zum Guthaben. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
+  Startgutschrift, die wallet-api als die einer früheren Adresse nennt (`welcomeGrant.retired`, unabhängig von ihrem
+  Status), zeigt die Wallet nur mit dem Satz, dass die einmalige Startgutschrift zu einer früheren Adresse gehört und es
+  keine neue gibt, ohne Status, Betrag und Link: Sie ist kein Eingang der Dreifach-Adresse und zählt nie zum Guthaben. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
   schon beim ersten Öffnen, bleibt der Hinweis mit **Try again** stehen, und die Wallet führt den ganzen Start (Lesen,
   Registrierung derselben Adresse, Lesen) von selbst erneut aus, solange die Seite sichtbar ist und nicht vor der
   Wartezeit, die wallet-api nennt: nach 15 s, 30 s, 1 min, 2 min und danach alle 5 min, damit die Registrierungen das

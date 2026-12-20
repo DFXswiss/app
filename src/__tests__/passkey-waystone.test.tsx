@@ -1531,6 +1531,28 @@ describe('registration, reload and an earlier disposable address', () => {
     expect(screen.queryByTestId('waystone-grant-link')).not.toBeInTheDocument();
   });
 
+  // wallet-api#231 names a grant retired by its address alone, whatever its status: a grant superseded before it was
+  // paid (failed, with wallet-api's reason), one still pending or queued, all read the same, without their status.
+  it.each([
+    ['pending', { txid: null, height: null, confirmations: 0, reason: null }],
+    ['queued', { txid: 'ab'.repeat(32), height: null, confirmations: 0, reason: null }],
+    ['failed', { txid: null, height: null, confirmations: null, reason: 'superseded by the triple key' }],
+  ] as const)(
+    'shows a retired %s grant only as one of an earlier address, without status, reason or link',
+    async (status, rest) => {
+      const grant = { status, amountSats: 10_000, address: 'bcrt1zearlier', retired: true, ...rest };
+      wallet.account.mockResolvedValue(ok(account({ utxos: [], payments: [], incoming: [], welcomeGrant: grant })));
+      await renderSection();
+      const row = screen.getByTestId('waystone-grant');
+      expect(row).toHaveAttribute('data-retired', 'true');
+      expect(row).toHaveTextContent(`Starting test coins${GRANT_RETIRED_TEXT}`);
+      expect(row).not.toHaveTextContent('10000');
+      expect(row).not.toHaveTextContent('superseded');
+      expect(screen.queryByTestId('waystone-grant-link')).not.toBeInTheDocument();
+      expect(screen.getByTestId('waystone-balance')).toHaveTextContent('0 sats');
+    },
+  );
+
   it('shows a grant that is not retired with its status and link, also where retired is no boolean true', async () => {
     const grant = {
       status: 'confirmed',

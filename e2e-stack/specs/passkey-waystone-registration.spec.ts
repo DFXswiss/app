@@ -64,8 +64,7 @@ const LIVE = '/v1/wallet/waystone/regtest/live/';
 const REQUEST_FAILED = 'The DFX server did not answer. Please try again in a moment.';
 const NETWORK_NAME = 'Official public test network of waystone.info';
 const GRANT_PENDING = '10000 sats are being prepared for this wallet.';
-const GRANT_RETIRED =
-  'The starting test coins went to an earlier address of this wallet and stay there. This wallet gets none again.';
+const GRANT_RETIRED = 'The one-time grant is linked to an earlier address of this wallet. No new grant is available.';
 /** The one key type of the wallet's Waystone identity since the hard cut (DFXswiss/packages#392). */
 const TRIPLE_KEY_TYPE = 'secp256k1+secp521r1+shrincs';
 

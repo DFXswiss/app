@@ -115,7 +115,7 @@ test.describe('the Waystone section of /wallet', () => {
     const grant = section(page).getByTestId('waystone-grant');
     await expect(grant).toHaveAttribute('data-retired', 'true');
     await expect(grant).toContainText(
-      'The starting test coins went to an earlier address of this wallet and stay there. This wallet gets none again.',
+      'The one-time grant is linked to an earlier address of this wallet. No new grant is available.',
     );
     await expect(section(page).getByTestId('waystone-grant-link')).toHaveCount(0);
     await expect(section(page).getByTestId('waystone-balance')).toHaveText('0 sats');
