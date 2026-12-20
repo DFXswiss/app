@@ -1181,12 +1181,220 @@ export function DangerNotice({
   );
 }
 
-function GroupedAddress({ address }: { address: string }): JSX.Element {
+export function GroupedAddress({ address }: { address: string }): JSX.Element {
   return (
     <span className="passkey-review-to font-mono text-sm leading-[1.43] text-dfxBlue-800" aria-label={address}>
       <span className="addr-long">{addressGroups(address).join(' ')}</span>
       <span className="addr-short">{shortMiddle(address)}</span>
     </span>
+  );
+}
+
+// The page structure every network's Send shares after its amount step (Bitcoin Onchain's PasskeySendPanel, Waystone of
+// Testnet): the review of the payment (the amount, its lines, Confirm and send and Back at the foot) and the result
+// (the check mark, the heading, the amount, its lines, Done). A network fills in only its own lines.
+export const SEND_PRIMARY =
+  'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
+export const SEND_QUIET =
+  'min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800';
+export const SEND_FLOW = 'mx-auto flex w-full max-w-[520px] flex-col';
+export const SEND_ACTIONS =
+  'mt-auto grid gap-2 bg-[linear-gradient(180deg,rgba(255,255,255,0),#ffffff_24%)] pt-4 pb-6 group-data-[send-desk]:mt-0 group-data-[send-desk]:bg-none';
+
+// One line of a review or a result: its label and its value; `testId` names the value.
+export type SendLine = { label: string; value: ReactNode; testId?: string };
+
+// `columns`: the grid of a line; a network whose labels are long and whose values are short (amounts) lets both share
+// the line, so neither is cut.
+export function SendLines({
+  lines,
+  className = '',
+  columns = 'grid-cols-[auto_minmax(0,1fr)]',
+}: {
+  lines: SendLine[];
+  className?: string;
+  columns?: string;
+}): JSX.Element {
+  return (
+    <dl className={`overflow-hidden rounded-[16px] bg-dfxGray-300 ${className}`}>
+      {lines.map(({ label, value, testId }) => (
+        <div
+          key={label}
+          className={`grid min-h-[44px] ${columns} items-center gap-3 border-t border-dfxGray-400 px-4 py-2 first:border-t-0`}
+        >
+          <dt className="text-base text-dfxBlue-400">{label}</dt>
+          <dd data-testid={testId} className="min-w-0 text-right text-base font-semibold text-dfxBlue-800">
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+// The amount of a review, large and centred; `extra` under it (its value in the display currency).
+export function SendAmount({
+  value,
+  extra,
+  tight = false,
+}: {
+  value: ReactNode;
+  extra?: ReactNode;
+  tight?: boolean;
+}): JSX.Element {
+  return (
+    <div className={`grid justify-items-center gap-1 text-center ${tight ? 'pb-0 pt-2' : 'pb-2 pt-4'}`}>
+      <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">{value}</p>
+      {extra}
+    </div>
+  );
+}
+
+// The review step of a Send: its frame, the heading where the page bar shows none, the network's content and the
+// actions at the foot.
+export function SendReviewFrame({
+  scrollRef,
+  heading,
+  children,
+  actions,
+  back,
+}: {
+  scrollRef?: RefObject<HTMLDivElement | null>;
+  heading: ReactNode;
+  children: ReactNode;
+  // The primary action (Confirm and send, or Try again) and the way back under it.
+  actions: ReactNode;
+  back: ReactNode;
+}): JSX.Element {
+  return (
+    <SendStageFrame
+      scrollRef={scrollRef}
+      className={`${SEND_FLOW} passkey-send-review gap-4 [container-type:inline-size] data-[send-desk]:min-h-0`}
+      testId="passkey-send-review"
+    >
+      {heading}
+      {children}
+      <div className={`passkey-review-actions ${SEND_ACTIONS}`}>
+        {actions}
+        {back}
+      </div>
+    </SendStageFrame>
+  );
+}
+
+// The transaction of a result with its Copy button, as every network's result line shows it.
+export function SendTxid({
+  txid,
+  copied,
+  onCopy,
+  testId = 'passkey-send-txid',
+}: {
+  txid: string;
+  copied: boolean;
+  onCopy: () => void;
+  testId?: string;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  return (
+    <span className="flex min-w-0 items-center justify-end gap-2">
+      <span
+        data-testid={testId}
+        className="min-w-0 truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]"
+        title={txid}
+      >
+        {shortMiddle(txid)}
+      </span>
+      <button
+        type="button"
+        aria-label={translate('screens/home', 'Copy transaction ID')}
+        onClick={onCopy}
+        className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          className={TILE_ICON}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          data-testid={copied ? 'passkey-send-copied-icon' : undefined}
+        >
+          {/* A check while the copy is confirmed, the copy mark otherwise. */}
+          <path d={copied ? 'M5 12l5 5 9-10' : 'M9 9h10v10H9zM5 15V5h10'} />
+        </svg>
+      </button>
+    </span>
+  );
+}
+
+// The result of a Send: the check mark, the heading (it takes the focus), the amount, the network's lines and Done.
+export function SendDoneFrame({
+  scrollRef,
+  headingRef,
+  headingId,
+  title,
+  amount,
+  extra,
+  notice,
+  lines,
+  after,
+  doneLabel,
+  onDone,
+}: {
+  scrollRef?: RefObject<HTMLDivElement | null>;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
+  headingId?: string;
+  title: string;
+  amount: ReactNode;
+  extra?: ReactNode;
+  notice?: ReactNode;
+  lines: SendLine[];
+  after?: ReactNode;
+  doneLabel: string;
+  onDone: () => void;
+}): JSX.Element {
+  return (
+    <SendStageFrame
+      scrollRef={scrollRef}
+      className={`${SEND_FLOW} passkey-send-done data-[send-desk]:justify-center`}
+      testId="passkey-send-done"
+    >
+      <div className="passkey-send-done-content grid grid-cols-1 flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] group-data-[send-desk]:flex-none group-data-[send-desk]:place-content-start">
+        <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
+          <svg
+            viewBox="0 0 24 24"
+            className="passkey-send-done-check h-9 w-9"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.25"
+          >
+            <path d="M5 12l5 5 9-10" />
+          </svg>
+        </span>
+        <div className="grid justify-items-center gap-1 pb-2 pt-4 text-center">
+          <h2
+            ref={headingRef}
+            id={headingId}
+            tabIndex={-1}
+            className="text-base font-semibold leading-[1.5] text-dfxBlue-800 focus:outline-none"
+          >
+            <span role="status">{title}</span>
+          </h2>
+          <p className="passkey-send-done-amount font-bold leading-[1.1] tabular-nums text-dfxBlue-800">{amount}</p>
+          {extra}
+        </div>
+        {notice}
+        <SendLines lines={lines} className="w-full text-left" />
+        {after}
+      </div>
+      <div className={`passkey-send-done-actions ${SEND_ACTIONS}`}>
+        <button type="button" className={SEND_PRIMARY} onClick={onDone}>
+          {doneLabel}
+        </button>
+      </div>
+    </SendStageFrame>
   );
 }
 
@@ -2278,104 +2486,43 @@ export function PasskeySendPanel({
     const review = done.review;
     const doneFiat = fiatOf(review);
     return (
-      <SendStageFrame
+      <SendDoneFrame
         scrollRef={scrollRef}
-        className={`${flow} passkey-send-done data-[send-desk]:justify-center`}
-        testId="passkey-send-done"
-      >
-        <div className="passkey-send-done-content grid grid-cols-1 flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] group-data-[send-desk]:flex-none group-data-[send-desk]:place-content-start">
-          <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
-            <svg
-              viewBox="0 0 24 24"
-              className="passkey-send-done-check h-9 w-9"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.25"
-            >
-              <path d="M5 12l5 5 9-10" />
-            </svg>
-          </span>
-          <div className="grid justify-items-center gap-1 pb-2 pt-4 text-center">
-            <h2
-              ref={doneHeadingRef}
-              id={sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined}
-              tabIndex={-1}
-              className="text-base font-semibold leading-[1.5] text-dfxBlue-800 focus:outline-none"
-            >
-              <span role="status">{t('Payment sent')}</span>
-            </h2>
-            <p className="passkey-send-done-amount font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
-              {shownAmount(review.amount)}
-            </p>
-            {doneFiat ? fiatLine(doneFiat.amount, doneFiat.testValue, 'pt-1', 'passkey-send-done-fiat') : null}
-          </div>
-          {result.alreadySubmitted ? (
+        headingRef={doneHeadingRef}
+        headingId={sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined}
+        title={t('Payment sent')}
+        amount={shownAmount(review.amount)}
+        extra={doneFiat ? fiatLine(doneFiat.amount, doneFiat.testValue, 'pt-1', 'passkey-send-done-fiat') : null}
+        notice={
+          result.alreadySubmitted ? (
             <p className="text-sm leading-[1.43] text-dfxBlue-800">{t('This payment was already submitted.')}</p>
-          ) : null}
-          <dl className="w-full overflow-hidden rounded-[16px] bg-dfxGray-300 text-left">
-            {(
-              [
-                [
-                  t('To'),
-                  <span
-                    key="to"
-                    className="block truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]"
-                  >
-                    {shortMiddle(review.destination)}
-                  </span>,
-                ],
-                [t('Status'), <span key="status">{t('Waiting for confirmation')}</span>],
-                [
-                  t('Transaction'),
-                  <span key="tx" className="flex min-w-0 items-center justify-end gap-2">
-                    <span
-                      data-testid="passkey-send-txid"
-                      className="min-w-0 truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]"
-                    >
-                      {shortMiddle(result.txid)}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={t('Copy transaction ID')}
-                      onClick={() => void copy(result.txid, TXID_COPIED)}
-                      className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
-                    >
-                      <svg
-                        viewBox="0 0 24 24"
-                        className={TILE_ICON}
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.75"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                        data-testid={copied?.ok ? 'passkey-send-copied-icon' : undefined}
-                      >
-                        {/* A check while the copy is confirmed, the copy mark otherwise. */}
-                        <path d={copied?.ok ? 'M5 12l5 5 9-10' : 'M9 9h10v10H9zM5 15V5h10'} />
-                      </svg>
-                    </button>
-                  </span>,
-                ],
-              ] as [string, JSX.Element][]
-            ).map(([label, value]) => (
-              <div
-                key={label}
-                className="grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 border-t border-dfxGray-400 px-4 py-2 first:border-t-0"
-              >
-                <dt className="text-base text-dfxBlue-400">{label}</dt>
-                <dd className="min-w-0 text-right text-base font-semibold text-dfxBlue-800">{value}</dd>
-              </div>
-            ))}
-          </dl>
-          <CopyStatus feedback={copied} text={(key) => t(key)} testId="passkey-send-copy-status" />
-        </div>
-        <div className={`passkey-send-done-actions ${actions}`}>
-          <button type="button" className={primary} onClick={onDone}>
-            {t('Done')}
-          </button>
-        </div>
-      </SendStageFrame>
+          ) : null
+        }
+        lines={[
+          {
+            label: t('To'),
+            value: (
+              <span className="block truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]">
+                {shortMiddle(review.destination)}
+              </span>
+            ),
+          },
+          { label: t('Status'), value: <span>{t('Waiting for confirmation')}</span> },
+          {
+            label: t('Transaction'),
+            value: (
+              <SendTxid
+                txid={result.txid}
+                copied={copied?.ok === true}
+                onCopy={() => void copy(result.txid, TXID_COPIED)}
+              />
+            ),
+          },
+        ]}
+        after={<CopyStatus feedback={copied} text={(key) => t(key)} testId="passkey-send-copy-status" />}
+        doneLabel={t('Done')}
+        onDone={onDone}
+      />
     );
   }
 
@@ -2439,20 +2586,68 @@ export function PasskeySendPanel({
         ]
       : [];
     return (
-      <SendStageFrame
+      <SendReviewFrame
         scrollRef={scrollRef}
-        className={`${flow} passkey-send-review gap-4 [container-type:inline-size] data-[send-desk]:min-h-0`}
-        testId="passkey-send-review"
+        heading={
+          sendPageStep ? null : (
+            <h2
+              ref={reviewHeadingRef}
+              tabIndex={-1}
+              className="text-[20px] font-bold leading-[1.3] text-dfxBlue-800 focus:outline-none"
+            >
+              {t('Check the payment')}
+            </h2>
+          )
+        }
+        actions={
+          stage === 'review-error' ? (
+            prepareFinal ? null : (
+              <button
+                type="button"
+                className={primary}
+                onClick={() => void prepareSend(startFeeRate(), satsAmount as string)}
+              >
+                {t('Try again')}
+              </button>
+            )
+          ) : stage === 'send-failed' ? (
+            retryable && resubmit ? (
+              <button
+                type="button"
+                className={primary}
+                onClick={() => void retrySubmit(resubmit, review as SendReview)}
+              >
+                {t('Try again')}
+              </button>
+            ) : null
+          ) : (
+            <>
+              <button
+                type="button"
+                className={primary}
+                disabled={busyReview || customPending || reviewStale || highFeeOpen}
+                aria-describedby={
+                  customError !== undefined && customOpen
+                    ? customErrorId
+                    : customPending
+                      ? applyHintId
+                      : highFeeOpen
+                        ? highFeeId
+                        : undefined
+                }
+                onClick={() => decide(true)}
+              >
+                {t(stage === 'submitting' ? 'Sending…' : 'Confirm and send')}
+              </button>
+            </>
+          )
+        }
+        back={
+          <button type="button" className={quiet} disabled={busyReview} onClick={() => decide(false)}>
+            {t('Back')}
+          </button>
+        }
       >
-        {sendPageStep ? null : (
-          <h2
-            ref={reviewHeadingRef}
-            tabIndex={-1}
-            className="text-[20px] font-bold leading-[1.3] text-dfxBlue-800 focus:outline-none"
-          >
-            {t('Check the payment')}
-          </h2>
-        )}
         {stage === 'review-error' ? (
           <DangerNotice
             testId="passkey-send-review-error"
@@ -2487,14 +2682,13 @@ export function PasskeySendPanel({
           <>
             {review ? (
               // With the line that asks for Apply the amount takes less room, so the review still fits 1280×720.
-              <div
-                className={`grid justify-items-center gap-1 text-center ${customPending ? 'pb-0 pt-2' : 'pb-2 pt-4'}`}
-              >
-                <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
-                  {shownAmount(review.amount)}
-                </p>
-                {shownFiat ? fiatLine(shownFiat.amount, shownFiat.testValue, 'pt-1', 'passkey-review-fiat') : null}
-              </div>
+              <SendAmount
+                tight={customPending}
+                value={shownAmount(review.amount)}
+                extra={
+                  shownFiat ? fiatLine(shownFiat.amount, shownFiat.testValue, 'pt-1', 'passkey-review-fiat') : null
+                }
+              />
             ) : null}
             <fieldset disabled={busyReview} className="m-0 min-w-0 border-0 p-0">
               <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">{t('Network fee')}</legend>
@@ -2670,17 +2864,7 @@ export function PasskeySendPanel({
         ) : null}
         {review ? (
           <>
-            <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
-              {rows.map(([label, value]) => (
-                <div
-                  key={label}
-                  className="grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 border-t border-dfxGray-400 px-4 py-2 first:border-t-0"
-                >
-                  <dt className="text-base text-dfxBlue-400">{label}</dt>
-                  <dd className="min-w-0 text-right text-base font-semibold text-dfxBlue-800">{value}</dd>
-                </div>
-              ))}
-            </dl>
+            <SendLines lines={rows.map(([label, value]) => ({ label, value }))} />
             {highFee.length > 0 ? (
               // A warning, not a refusal: the payment can be sent once the user confirms the fee explicitly.
               <div
@@ -2705,51 +2889,7 @@ export function PasskeySendPanel({
             ) : null}
           </>
         ) : null}
-        <div className={`passkey-review-actions ${actions}`}>
-          {stage === 'review-error' ? (
-            prepareFinal ? null : (
-              <button
-                type="button"
-                className={primary}
-                onClick={() => void prepareSend(startFeeRate(), satsAmount as string)}
-              >
-                {t('Try again')}
-              </button>
-            )
-          ) : stage === 'send-failed' ? (
-            retryable && resubmit ? (
-              <button
-                type="button"
-                className={primary}
-                onClick={() => void retrySubmit(resubmit, review as SendReview)}
-              >
-                {t('Try again')}
-              </button>
-            ) : null
-          ) : (
-            <button
-              type="button"
-              className={primary}
-              disabled={busyReview || customPending || reviewStale || highFeeOpen}
-              aria-describedby={
-                customError !== undefined && customOpen
-                  ? customErrorId
-                  : customPending
-                    ? applyHintId
-                    : highFeeOpen
-                      ? highFeeId
-                      : undefined
-              }
-              onClick={() => decide(true)}
-            >
-              {t(stage === 'submitting' ? 'Sending…' : 'Confirm and send')}
-            </button>
-          )}
-          <button type="button" className={quiet} disabled={busyReview} onClick={() => decide(false)}>
-            {t('Back')}
-          </button>
-        </div>
-      </SendStageFrame>
+      </SendReviewFrame>
     );
   }
 

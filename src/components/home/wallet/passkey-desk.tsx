@@ -127,8 +127,6 @@ import {
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
-import PasskeyWaystone, { PasskeyWaystoneChoice } from './passkey-waystone';
-import type { WaystoneSheet } from './passkey-waystone-entry';
 import { businessPending, linkDfxAccountAtLogin, type BusinessEntry } from './passkey-business';
 import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
@@ -1910,14 +1908,6 @@ export default function PasskeyDesk({
     );
   }
 
-  // Waystone next to Bitcoin on the primary Receive and Send pages (DEV, shared mode, passkey-waystone.tsx): online only,
-  // like the section, and its sheet opens on the page itself. Nothing shows for every other wallet, page or environment.
-  // An arrow function after the early return of a desk without an open wallet, so `open` is the open session here.
-  const waystoneChoice = (sheet: WaystoneSheet): JSX.Element | null =>
-    online ? (
-      <PasskeyWaystoneChoice open={open} walletApi={walletApi} sheet={sheet} bitcoinLabel={t(bitcoinLabel(network))} />
-    ) : null;
-
   // Switch walletExpertMode: the networks of the account's mode on Receive and Send (passkey-network-receive.tsx). Bitcoin
   // Onchain of Mainnet only on Bitcoin itself, or on the regtest chain of a build that never deploys (local development
   // and Jest `loc`, the end-to-end, visual and full-stack builds `test`), which names it so; a test chain of a hosted
@@ -2023,7 +2013,6 @@ export default function PasskeyDesk({
       return (
         <>
           {pageAlert()}
-          {current === 'receive' && waystoneChoice('receive')}
           <PasskeyReceivePanel
             scrollRef={scrollRef}
             families={shownFamilies}
@@ -2064,7 +2053,6 @@ export default function PasskeyDesk({
     return (
       <>
         {pageAlert()}
-        {current === 'send' && waystoneChoice('send')}
         {bitcoinSendPanel()}
       </>
     );
@@ -2231,7 +2219,13 @@ export default function PasskeyDesk({
       />
       {mode === undefined && modeLoadingView}
       {mode === 'testnet' && (
-        <PasskeyTestnetAssets open={open} walletApi={walletApi} online={online} mutinynet={networkSources.mutinynet} />
+        <PasskeyTestnetAssets
+          open={open}
+          walletApi={walletApi}
+          online={online}
+          mutinynet={networkSources.mutinynet}
+          onCopyAddress={(address) => void copyAddress(address)}
+        />
       )}
       {mainnetShown && hostedChain && (
         <section data-testid="passkey-mainnet-unavailable" className="mt-6">
@@ -2265,12 +2259,8 @@ export default function PasskeyDesk({
               }}
             />
           )}
-          {/* Waystone, the official public test network of waystone.info (DEV only, wallet-api switch waystoneRegtest):
-          passkey-waystone.tsx shows nothing where util/waystone-wallet.ts opens no Waystone wallet. Online only. With
-          the switch walletExpertMode it is a network of Testnet and shows only there (passkey-testnet-home.tsx). */}
-          {online && !expertModeOn() && (
-            <PasskeyWaystone key={open.token} open={open} walletApi={walletApi} busy={busy || submissionPending} />
-          )}
+          {/* Waystone is only a network of Testnet (passkey-testnet-assets.tsx): Mainnet, and a wallet without Expert
+          mode or with its switch off, shows nothing of it. */}
           {bitcoinHome && expanded && !assetListShown && (
             <section id="passkey-wallet-details" className="mt-6">
               <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>

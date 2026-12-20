@@ -333,8 +333,11 @@ async function pay(
   const sheet = await sendTo(from, to);
   const feeSats = await reviewOf(sheet, amountSats, spendable);
   await sheet.getByTestId('waystone-confirm').click();
-  await expect(sheet.getByRole('heading', { name: 'The payment is pending.' })).toBeVisible({ timeout: 120_000 });
-  const txid = (await sheet.getByTestId('waystone-sent-txid').innerText()).replace(/^.*:\s*/, '').trim();
+  // The result in the structure of every network's Send: Payment sent, the amount, Waiting for confirmation and the
+  // transaction (its full txid in the title of the shortened one).
+  await expect(sheet.getByText('Payment sent', { exact: true })).toBeVisible({ timeout: 120_000 });
+  await expect(sheet.getByTestId('passkey-send-done')).toContainText(`${amountSats} sats`);
+  const txid = ((await sheet.getByTestId('waystone-sent-txid').getAttribute('title')) ?? '').trim();
   expect(txid).toMatch(TXID);
   // Done leads back to /wallet.
   await sheet.getByRole('button', { name: 'Done' }).click();
@@ -558,7 +561,7 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
     expect(coins).toHaveLength(2);
     const sheet = await sendTo(a, addressB);
     await reviewOf(sheet, Math.max(...coins) + 1, balanceA());
-    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await sheet.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(sheet.getByRole('alert')).toHaveText(
       'The payment was not confirmed. Nothing was sent. Its coins stay reserved for up to 10 minutes.',
     );

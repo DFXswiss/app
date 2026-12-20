@@ -11,7 +11,6 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 jest.mock('../components/home/wallet/passkey-waystone', () => ({
-  WAYSTONE_NETWORK_NAME: 'Official public test network of waystone.info',
   WaystoneNetworkSource: ({ children }: { children: (network: unknown) => JSX.Element }) =>
     children(mockWaystoneNetwork()),
 }));
@@ -28,6 +27,7 @@ import type { PasskeyTx } from '../components/home/wallet/passkey-wallet-history
 const SESSION = { token: 'token-1', credentialId: 'c', bitcoinNetwork: 'mainnet' } as unknown as OpenPasskey;
 const TXID = 'b'.repeat(64);
 const WAYSTONE_TX = 'c'.repeat(64);
+const WAYSTONE_ADDRESS = 'bcrt1zwaystoneaddressofthiswallet0000';
 
 const waystoneRow: PasskeyTx = {
   txid: WAYSTONE_TX,
@@ -54,9 +54,13 @@ function row(network: string): HTMLElement {
 
 beforeEach(() => {
   resetModeState();
-  mockWaystoneNetwork
-    .mockReset()
-    .mockReturnValue({ status: 'ready', confirmedSats: 10000, unconfirmedSats: 0, history: [waystoneRow] });
+  mockWaystoneNetwork.mockReset().mockReturnValue({
+    status: 'ready',
+    address: WAYSTONE_ADDRESS,
+    confirmedSats: 10000,
+    unconfirmedSats: 0,
+    history: [waystoneRow],
+  });
 });
 
 describe('PasskeyTestnetAssets', () => {
@@ -153,6 +157,49 @@ describe('PasskeyTestnetAssets', () => {
     mockWaystoneNetwork.mockReturnValue({ status: 'unavailable', text: 'Waystone stopped.' });
     render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online />);
     expect(row('waystone')).toHaveTextContent('Waystone is not available for this wallet right now.');
+  });
+});
+
+describe('the same row as Mainnet', () => {
+  it("expands a ready row to the wallet's address on that network with Copy, and only a ready one", async () => {
+    const onCopy = jest.fn();
+    const read = jest.fn().mockResolvedValue({ address: 'tb1qmutinynetownaddress00', balanceSats: 1, history: [] });
+    render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online mutinynet={read} onCopyAddress={onCopy} />);
+    await act(async () => undefined);
+    for (const [network, address] of [
+      ['waystone', WAYSTONE_ADDRESS],
+      ['mutinynet', 'tb1qmutinynetownaddress00'],
+    ]) {
+      const header = within(row(network)).getByRole('button', { expanded: false });
+      fireEvent.click(header);
+      expect(header).toHaveAttribute('aria-expanded', 'true');
+      const panel = within(row(network)).getByTestId('passkey-asset-address');
+      expect(within(panel).getByTitle(address)).toBeInTheDocument();
+      fireEvent.click(within(panel).getByRole('button', { name: /^Copy address/ }));
+      expect(onCopy).toHaveBeenLastCalledWith(address);
+    }
+  });
+
+  it('offers no expansion where the network has no address of the wallet (unavailable, error, loading)', async () => {
+    mockWaystoneNetwork.mockReturnValue({ status: 'loading' });
+    render(
+      <PasskeyTestnetAssets
+        open={SESSION}
+        walletApi={{}}
+        online
+        mutinynet={jest.fn().mockResolvedValue(undefined)}
+        onCopyAddress={jest.fn()}
+      />,
+    );
+    await act(async () => undefined);
+    expect(within(row('waystone')).queryByRole('button')).toBeNull();
+    expect(within(row('mutinynet')).queryByRole('button')).toBeNull();
+  });
+
+  it('names Waystone with the short naming of every row: no subtitle of its own', async () => {
+    render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online />);
+    expect(row('waystone')).toHaveTextContent(/^Waystone/);
+    expect(screen.queryByText('Official public test network of waystone.info')).toBeNull();
   });
 });
 

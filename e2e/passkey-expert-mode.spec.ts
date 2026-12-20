@@ -204,6 +204,11 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(page.getByTestId('waystone')).toHaveCount(0);
       await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1);
       await shot(page, `passkey-expert-${size}-testnet-home-waystone.png`);
+      // The same row as every asset: it expands to the wallet's Waystone address with Copy.
+      await assetRow(page, 'waystone').getByRole('button', { expanded: false }).click();
+      await expect(assetRow(page, 'waystone').getByTestId('passkey-asset-address')).toBeVisible();
+      await expect(assetRow(page, 'waystone').getByRole('button', { name: /^Copy address/ })).toBeVisible();
+      await shot(page, `passkey-expert-${size}-testnet-waystone-expanded.png`);
       // The common history: Waystone's rows with their transactions on the explorer of waystone.info.
       const history = page.getByRole('region', { name: 'History' });
       const link = history.locator('[data-testid="passkey-history-link"][data-network="waystone"]').first();
@@ -237,6 +242,11 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(send.getByTestId('waystone-review-fee')).toHaveText('1670 sats');
       await expect(send.getByTestId('waystone-review-change')).toHaveText('6330 sats');
       await shot(page, `passkey-expert-${size}-send-waystone-review.png`);
+      // The result in the structure of every network's Send.
+      await send.getByTestId('waystone-confirm').click();
+      await expect(send.getByTestId('passkey-send-done')).toBeVisible();
+      await expect(send.getByText('Payment sent', { exact: true })).toBeVisible();
+      await shot(page, `passkey-expert-${size}-send-waystone-done.png`);
     });
   });
 }

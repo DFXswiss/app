@@ -862,6 +862,15 @@ Passkey-Wallet nicht bezahlt.
 
 ## Waystone (nur DEV)
 
+**Seit DFXswiss/app#2315 gibt es keine Waystone-Oberfläche eigener Art mehr:** keinen Abschnitt auf der Startseite,
+keine eigene Netzwahl und keine eigenen Fenster für Receive und Send. Waystone ist eine Zeile der einen Anlagenliste von
+Testnet im Expertenmodus (`passkey-testnet-assets.tsx`), seine Zahlungen und Eingänge sind Zeilen des gemeinsamen
+Verlaufs mit ihren Links zu waystone.info, Receive zeigt die Einzahlungsansicht jedes Netzes und Send die Schritte,
+die Prüfung und das Ergebnis jedes Netzes (`SendReviewFrame`, `SendDoneFrame` in `passkey-transfer.tsx`). Ohne
+Expertenmodus, auf Mainnet und mit dem Schalter `walletExpertMode` aus zeigt und liest die Wallet nichts von Waystone.
+Das Protokoll unten (Konto, Registrierung, Begrüssungsguthaben, Zahlung, Bestätigung, Abfragen) gilt unverändert; wo
+es einen Abschnitt oder ein Fenster nennt, ist heute die Zeile, der Verlauf oder die Seite gemeint.
+
 Waystone ist ein Netzwerk der Wallet selbst, nur auf DEV (auf dev-app.dfx.swiss selbst, mit dem DEV-Build oder dem
 Test-Build, den der Full-Stack-Harness dort gegen wallet-api von DEV ausliefert), nie lokal, auf STG oder in Produktion,
 und nur, solange der Schalter `waystoneRegtest` von wallet-api an ist. So hat es der Owner am
@@ -1099,20 +1108,20 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   Copy, Share und der Weg zurück oben links. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
   gleich aus. Mainnet bietet zusätzlich **Bank purchase**, Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
   aber nur, wenn es zum Modus gehört. **Send** zeigt dieselbe Wahl: Mainnet beginnt mit Bitcoin Onchain und seinem
-  Sendefenster, Spark und Lightning senden noch nicht; auf Testnet öffnet Waystone sein Sendefenster über der Seite,
-  Mutinynet sendet noch nicht.
-- **Kein Mischen der Modi:** Die Startseite zeigt auf Testnet nur Mutinynet (sein Guthaben und **Receive**) und Waystone
-  (dessen Abschnitt mit Guthaben, Coins und Verlauf), keine Summe, kein Diagramm, keine Anlagen, keine Bankguthaben und keinen Mainnet-Verlauf; offline
+  Sendefenster, Spark und Lightning senden noch nicht; auf Testnet zeigt Waystone seine Schritte auf der Seite selbst,
+  mit derselben Prüfung und demselben Ergebnis wie Bitcoin, Mutinynet sendet noch nicht.
+- **Kein Mischen der Modi:** Die Startseite zeigt auf Testnet dieselbe Anlagenliste und denselben Verlauf wie Mainnet,
+  mit genau zwei Zeilen, Bitcoin Testnet (Mutinynet) und Waystone (jede mit eigenem Zustand und, sobald bereit, mit
+  ihrer Adresse zum Aufklappen), und einen Hinweis auf Testnet; keine Summe, kein Diagramm, keine Anlagen, keine Bankguthaben und keinen Mainnet-Verlauf; offline
   zeigt sie auf Testnet nicht die gespeicherte Mainnet-Ansicht. Receive und Send entstehen für jeden Modus und jede
   Sitzung neu, eine späte Antwort nach einem Wechsel wird verworfen, und während eine Zahlung gesendet wird, lässt sich
   der Modus nicht ändern. Kaufen und Verkaufen mit der Bank (`/wallet/buy`, `/wallet/sell`) gehören zu Mainnet: auf
   Testnet sagt die Seite das und meldet sich bei DFX nicht an. Eine Transaktionsseite (`/wallet/tx/…`) zeigt eine
   Transaktion von Mainnet nur auf Mainnet; auf Testnet führt sie zur Startseite, und ein direkter Link liest den Modus
-  zuerst. Receive und Send des Waystone-Abschnitts öffnen die Receive- und Send-Seite mit Waystone
-  gewählt; ein eigenes Waystone-Fenster für Receive oder eine eigene Waystone-Wahl gibt es dann nicht mehr.
+  zuerst. Receive und Send sind die beiden Knöpfe der Startseite, für jedes Netz.
 
 Ist der Schalter aus, zeigt die Wallet alles wie zuvor: keine Wahl in den Einstellungen, die Empfangsseite mit ihren
-Familien und der Wahl zwischen Spark- und Lightning-Adresse, und Waystone mit seinem Abschnitt und seiner Netzwahl.
+Familien und der Wahl zwischen Spark- und Lightning-Adresse, und nichts von Waystone.
 `window.__dfxWalletExpertModeOff` schaltet den Schalter zur Laufzeit aus, nie ein, und wird nur in einem
 Entwicklungs-Build und einem Build des Test-Schaltersatzes (`test.json`) gelesen: Die Specs des visuellen Gates zeigen
 die Wallet so wie ein Build mit dem Schalter aus (`e2e/visual/fixtures.ts`), `e2e/passkey-expert-mode.spec.ts` hebt das

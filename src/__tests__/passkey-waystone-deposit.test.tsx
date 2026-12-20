@@ -26,13 +26,9 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
   }),
 }));
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import PasskeyWaystone, {
-  WaystoneDepositSource,
-  type WaystoneDeposit,
-} from '../components/home/wallet/passkey-waystone';
+import { act, render, screen } from '@testing-library/react';
+import { WaystoneDepositSource, type WaystoneDeposit } from '../components/home/wallet/passkey-waystone';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
-import { setWaystoneReady } from '../components/home/wallet/passkey-waystone-entry';
 
 const OWN = 'bcrt1zqpzry9x8gf2tvdw0s3jn54khce6mua7l';
 const SESSION = {
@@ -86,9 +82,6 @@ beforeEach(() => {
   mockAllowed.mockReturnValue(true);
   mockFeature.mockReturnValue(true);
   mockOpen.mockReset();
-});
-afterEach(() => {
-  act(() => setWaystoneReady(undefined));
 });
 
 describe('WaystoneDepositSource', () => {
@@ -161,36 +154,5 @@ describe('WaystoneDepositSource', () => {
     });
     await flush();
     expect(shown[shown.length - 1]).toEqual({ status: 'ready', address: OWN });
-  });
-});
-
-describe('the Waystone section of Testnet', () => {
-  it('shows its fallback where the wallet offers no Waystone and where the section hides', async () => {
-    mockAllowed.mockReturnValue(false);
-    const view = render(<PasskeyWaystone open={SESSION} walletApi={{}} fallback={<p>Waystone is not available</p>} />);
-    expect(screen.getByText('Waystone is not available')).toBeInTheDocument();
-    view.unmount();
-    mockAllowed.mockReturnValue(true);
-    mockFeature.mockReturnValue(false);
-    render(<PasskeyWaystone open={SESSION} walletApi={{}} fallback={<p>Waystone is not available</p>} />);
-    await flush();
-    expect(screen.getByText('Waystone is not available')).toBeInTheDocument();
-  });
-
-  it('shows nothing where it offers no Waystone and has no fallback', () => {
-    mockAllowed.mockReturnValue(false);
-    const { container } = render(<PasskeyWaystone open={SESSION} walletApi={{}} />);
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it('opens Receive and Send of the wallet pages instead of its own sheets', async () => {
-    mockOpen.mockReturnValue({ kind: 'open', wallet: wallet() });
-    const onAction = jest.fn();
-    render(<PasskeyWaystone open={SESSION} walletApi={{}} onAction={onAction} />);
-    await flush();
-    fireEvent.click(screen.getByRole('button', { name: 'Receive' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(onAction.mock.calls).toEqual([['receive'], ['send']]);
-    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

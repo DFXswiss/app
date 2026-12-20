@@ -13,7 +13,7 @@ import {
 } from './passkey-network-receive';
 import type { OpenPasskey } from './passkey-session';
 import PasskeyWalletHistory, { type PasskeyTx } from './passkey-wallet-history';
-import { WAYSTONE_NETWORK_NAME, WaystoneNetworkSource, type WaystoneNetwork } from './passkey-waystone';
+import { WaystoneNetworkSource, type WaystoneNetwork } from './passkey-waystone';
 
 // Testnet of Expert mode (switch walletExpertMode) on the wallet's one home page: the same asset list and the same
 // history as Mainnet, fed by one adapter per test network instead of the registry: Bitcoin Testnet (Mutinynet), read on
@@ -36,26 +36,42 @@ type Translate = (key: string, params?: Record<string, string>) => string;
 
 // The asset row of Mutinynet from its adapter's state.
 export function mutinynetRow(state: MutinynetState | undefined, t: Translate): NetworkAssetItem {
-  const base = { network: 'mutinynet', title: t('Bitcoin'), subtitle: t(NETWORK_LABELS.mutinynet) };
+  // As a registry row of Mainnet names its asset and network: Bitcoin on Bitcoin Testnet (Mutinynet).
+  const base = { network: 'mutinynet', title: t('Bitcoin'), subtitle: t(NETWORK_LABELS.mutinynet), symbol: 'BTC' };
   const unavailable = t(NETWORK_UNAVAILABLE, { network: t(NETWORK_LABELS.mutinynet) });
   if (!state || state.status === 'unavailable') return { ...base, state: 'unavailable', detail: unavailable };
   if (state.status === 'loading') return { ...base, state: 'loading' };
   if (state.status === 'error')
     return { ...base, state: 'error', detail: t(MUTINYNET_READ_FAILED), onRetry: state.retry };
-  return { ...base, state: 'ready', balance: formatBtc(state.account.balanceSats) };
+  return {
+    ...base,
+    state: 'ready',
+    balance: formatBtc(state.account.balanceSats),
+    address: { family: 'bitcoin', label: t(NETWORK_LABELS.mutinynet), address: state.account.address },
+  };
 }
 
 // The asset row of Waystone from its adapter's state.
 export function waystoneRow(network: WaystoneNetwork, t: Translate): NetworkAssetItem {
-  const base = { network: 'waystone', title: t(NETWORK_LABELS.waystone), subtitle: t(WAYSTONE_NETWORK_NAME) };
+  // The same short naming: the asset and its network, both Waystone (the subtitle that only repeats the name is left
+  // out as on every row).
+  const base = { network: 'waystone', title: t(NETWORK_LABELS.waystone), subtitle: t(NETWORK_LABELS.waystone) };
   const unavailable = t(NETWORK_UNAVAILABLE, { network: t(NETWORK_LABELS.waystone) });
   if (network.status === 'unavailable') return { ...base, state: 'unavailable', detail: unavailable };
   if (network.status === 'loading') return { ...base, state: 'loading' };
-  if (network.status === 'error') return { ...base, state: 'error', detail: t(network.text), onRetry: network.retry };
+  if (network.status === 'error') {
+    // wallet-api's wait, where it named one, as the Waystone wallet of #2314 says it.
+    const wait =
+      network.retryAfter !== undefined
+        ? ` ${t('Please try again in {{seconds}} seconds.', { seconds: String(network.retryAfter) })}`
+        : '';
+    return { ...base, state: 'error', detail: `${t(network.text)}${wait}`, onRetry: network.retry };
+  }
   return {
     ...base,
     state: 'ready',
     balance: t('{{sats}} sats', { sats: String(network.confirmedSats) }),
+    address: { family: 'waystone', label: t(NETWORK_LABELS.waystone), address: network.address },
     detail:
       network.unconfirmedSats > 0
         ? t('plus {{sats}} sats not confirmed yet', { sats: String(network.unconfirmedSats) })
@@ -97,19 +113,26 @@ export default function PasskeyTestnetAssets({
   walletApi,
   online,
   mutinynet,
+  onCopyAddress,
 }: {
   open: OpenPasskey;
   walletApi: unknown;
   online: boolean;
   // Mutinynet of the unlocked wallet (wallet-client.ts mutinynetAccount); absent: not available (locked, Bitcoin off).
   mutinynet?: MutinynetRead;
+  // Copy of an address of an expanded row, as the desk copies every address of its asset list.
+  onCopyAddress?: (address: string) => void;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t: Translate = (key, params) => translate('screens/home', key, params);
   const view = (mutinynetState: MutinynetState | undefined, waystone: WaystoneNetwork) => (
     <section data-testid="passkey-testnet" className="contents">
       <PasskeyTestnetNotice className="mt-4 px-4" />
-      <PasskeyAssetList currency="CHF" networkRows={[mutinynetRow(mutinynetState, t), waystoneRow(waystone, t)]} />
+      <PasskeyAssetList
+        currency="CHF"
+        networkRows={[mutinynetRow(mutinynetState, t), waystoneRow(waystone, t)]}
+        onCopyAddress={onCopyAddress}
+      />
       <PasskeyWalletHistory
         history={{
           items: testnetHistory(

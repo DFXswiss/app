@@ -118,14 +118,11 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => mockClient,
 }));
 // The Waystone network of the wallet has its own tests (passkey-waystone.test.tsx); here only where the desk puts it.
-const mockWaystoneSection = jest.fn();
-const mockWaystoneChoice = jest.fn();
 const mockWaystoneDeposit = jest.fn();
 const mockWaystoneNetwork = jest.fn();
 const mockWaystoneSend = jest.fn();
 jest.mock('../components/home/wallet/passkey-waystone', () => ({
   __esModule: true,
-  WAYSTONE_NETWORK_NAME: 'Official public test network of waystone.info',
   // Expert mode, Testnet: Waystone's asset row and history rows (its adapter), and its steps on the Send page.
   WaystoneNetworkSource: ({ children }: { children: (network: unknown) => JSX.Element }) =>
     children(mockWaystoneNetwork()),
@@ -138,14 +135,6 @@ jest.mock('../components/home/wallet/passkey-waystone', () => ({
         </button>
       </div>
     );
-  },
-  default: (props: { open: { token: string }; walletApi: unknown }) => {
-    mockWaystoneSection(props);
-    return <div data-testid="waystone-section-stub" data-token={props.open.token} />;
-  },
-  PasskeyWaystoneChoice: (props: { open: { token: string }; sheet: string; bitcoinLabel: string }) => {
-    mockWaystoneChoice(props);
-    return <div data-testid="waystone-choice-stub" data-sheet={props.sheet} data-label={props.bitcoinLabel} />;
   },
   // Expert mode: the Waystone deposit of the one receive flow and the Waystone send sheet of the Send page.
   WaystoneDepositSource: ({ children }: { children: (deposit: unknown) => JSX.Element }) =>
@@ -628,58 +617,27 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
-  // Where the desk puts the Waystone network (passkey-waystone.tsx): the section on the home page of the open wallet,
-  // online only, and Waystone next to Bitcoin on the primary Receive and Send pages only, online only. What they show
-  // and do is tested in passkey-waystone.test.tsx.
-  describe('Waystone', () => {
-    it('puts the Waystone section on the home page with the session and its client', async () => {
-      open();
-      await renderDesk();
-      expect(screen.getByTestId('waystone-section-stub')).toHaveAttribute('data-token', 'wallet-token');
-      expect(mockWaystoneSection).toHaveBeenLastCalledWith(
-        expect.objectContaining({ open: expect.objectContaining({ token: 'wallet-token' }) }),
-      );
-      expect(screen.queryByTestId('waystone-choice-stub')).not.toBeInTheDocument();
-    });
-
-    it.each([
-      ['/wallet/receive', 'receive'],
-      ['/wallet/send', 'send'],
-    ])('offers Waystone next to the Bitcoin of the wallet on %s', async (path, sheet) => {
-      open();
-      await renderDesk({}, path);
-      const choice = screen.getByTestId('waystone-choice-stub');
-      expect(choice).toHaveAttribute('data-sheet', sheet);
-      expect(choice.getAttribute('data-label')).toMatch(/^Bitcoin/);
-      expect(mockWaystoneChoice).toHaveBeenLastCalledWith(
-        expect.objectContaining({ open: expect.objectContaining({ token: 'wallet-token' }), sheet }),
-      );
-      expect(screen.queryByTestId('waystone-section-stub')).not.toBeInTheDocument();
-    });
-
-    it.each(['/wallet/receive/address', '/wallet/send/address', '/wallet/buy', '/wallet/sell'])(
-      'offers no Waystone on %s',
+  // Waystone is only a network of Testnet in Expert mode (passkey-testnet-assets.tsx). With the switch walletExpertMode
+  // off, or an account without Expert mode, no page of the wallet shows or reads anything of it: no section, card or
+  // network choice of its own comes back.
+  describe('Waystone outside Testnet', () => {
+    it.each(['/wallet', '/wallet/receive', '/wallet/send', '/wallet/receive/address', '/wallet/send/address'])(
+      'shows and reads nothing of Waystone on %s with the switch walletExpertMode off',
       async (path) => {
+        mockWaystoneNetwork.mockClear();
+        mockWaystoneDeposit.mockClear();
+        mockWaystoneSend.mockClear();
         open();
         await renderDesk({}, path);
-        expect(screen.queryByTestId('waystone-choice-stub')).not.toBeInTheDocument();
+        await act(async () => undefined);
+        expect(screen.queryByText(/Waystone/)).not.toBeInTheDocument();
+        expect(screen.queryByTestId('waystone')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('passkey-testnet')).not.toBeInTheDocument();
+        expect(mockWaystoneNetwork).not.toHaveBeenCalled();
+        expect(mockWaystoneDeposit).not.toHaveBeenCalled();
+        expect(mockWaystoneSend).not.toHaveBeenCalled();
       },
     );
-
-    it('offers neither the section nor the choice while the browser is offline', async () => {
-      const onLine = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
-      try {
-        open();
-        const view = await renderDesk();
-        expect(screen.queryByTestId('waystone-section-stub')).not.toBeInTheDocument();
-        view.unmount();
-        open();
-        await renderDesk({}, '/wallet/receive');
-        expect(screen.queryByTestId('waystone-choice-stub')).not.toBeInTheDocument();
-      } finally {
-        onLine.mockRestore();
-      }
-    });
   });
 
   // Switch walletPullToRefresh: in the installed app the reload button of the home and pull to reload run the reload of
@@ -7413,7 +7371,6 @@ describe('PasskeyDesk in Expert mode', () => {
     mockConnect.mockReset().mockResolvedValue(undefined);
     mockTradeCalls.mockReset();
     mockInvitationPending = false;
-    mockWaystoneSection.mockReset();
     mockWaystoneDeposit.mockReset().mockReturnValue({ status: 'ready', address: 'bcrt1zwaystoneaddress' });
     mockWaystoneNetwork
       .mockReset()
@@ -7442,8 +7399,8 @@ describe('PasskeyDesk in Expert mode', () => {
     await act(async () => settings.resolve(OFF));
     await waitFor(() => expect(screen.queryByTestId('passkey-mode-loading')).toBeNull());
     await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
-    // The Waystone section is a network of Testnet: Mainnet never shows it.
-    expect(screen.queryByTestId('waystone-section-stub')).toBeNull();
+    // Waystone is a network of Testnet: Mainnet never shows or reads it.
+    expect(screen.queryByText(/Waystone/)).toBeNull();
   });
 
   it('is off by default, turns on, chooses Testnet and back, sending only the changed field', async () => {
@@ -7474,7 +7431,7 @@ describe('PasskeyDesk in Expert mode', () => {
     // and there is no Waystone section of its own.
     expect(totalButton()).not.toHaveTextContent('CHF');
     expect(testnetRows()).toEqual(['mutinynet', 'waystone']);
-    expect(screen.queryByTestId('waystone-section-stub')).toBeNull();
+    expect(screen.queryByTestId('waystone')).toBeNull();
 
     mockSaveWalletMode.mockResolvedValueOnce({ currency: 'CHF', expertMode: false, networkMode: 'mainnet' });
     await click('Off', within(settingsDialog()).getByRole('group', { name: 'Expert mode' }));
@@ -7482,6 +7439,9 @@ describe('PasskeyDesk in Expert mode', () => {
     await waitFor(() => expect(within(settingsDialog()).queryByRole('group', { name: 'Network' })).toBeNull());
     expect(screen.queryByTestId('passkey-testnet')).toBeNull();
     await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    // Expert mode off again: Mainnet without any Waystone, no old Waystone card.
+    expect(screen.queryByText(/Waystone/)).toBeNull();
+    expect(screen.queryByTestId('waystone')).toBeNull();
     expect(mockSaveWalletMode.mock.calls).toEqual([
       [{ expertMode: true }],
       [{ networkMode: 'testnet' }],

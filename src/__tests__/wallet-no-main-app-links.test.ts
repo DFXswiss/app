@@ -28,14 +28,9 @@ export const ALLOWED_EXITS: Record<string, string> = {
   'passkey-tx-detail.tsx href={explorer}': 'external block explorer',
   // A chain transaction of a history entry opens on the same public block explorer (businessExplorerTxUrl).
   'passkey-business-detail.tsx href={explorer}': 'external block explorer',
-  // The Waystone network of the main wallet (wallet-api switch waystoneRegtest, DEV only) links a payment, a coin and the
-  // welcome grant on the explorer of waystone.info: another site in a new tab, not the main app. waystoneExplorerLink
-  // (util/waystone-wallet.ts) builds the link only in the shared mode, only where wallet-api names exactly
-  // https://waystone.info/, and only for a txid of 64 hexadecimal characters, so it never names a path of the app.
-  // ExplorerLink renders the href it is given; every caller passes waystoneExplorerLink(account, 'tx', …).
-  'passkey-waystone.tsx href={url}': 'https://waystone.info/ explorer of the official public test network',
   // The common history of Testnet (Expert mode) links each row on its network's explorer in a new tab: Waystone's rows
-  // with waystoneExplorerLink (above), Mutinynet's with mutinynetExplorerLink (passkey-testnet-assets.tsx), which builds
+  // with waystoneExplorerLink (util/waystone-wallet.ts: only in the shared mode, only where wallet-api names exactly
+  // https://waystone.info/, only for a txid of 64 hexadecimal characters), Mutinynet's with mutinynetExplorerLink (passkey-testnet-assets.tsx), which builds
   // only https://mutinynet.com/tx/<64 hexadecimal characters>. Every other row has no href and keeps its wallet page.
   'passkey-wallet-history.tsx href={tx.href}': 'https://waystone.info/ and https://mutinynet.com/ explorers of Testnet',
   // The exit guide of "Open your wallet outside DFX" opens on docs.dfx.swiss in a new tab: another site, not the main
@@ -192,14 +187,22 @@ describe('the passkey wallet has no way into the main app', () => {
     expect(adapter).toContain(
       "if (waystoneMode(account) !== 'shared' || account?.explorerUrl !== WAYSTONE_EXPLORER_URL) return undefined; if (!hash || !HASH.test(hash)) return undefined; return `${WAYSTONE_EXPLORER_URL}${kind}/${hash}`;",
     );
+    // Every href of a Waystone row of the common history is built by waystoneExplorerLink, and every Mutinynet row's by
+    // mutinynetExplorerLink, which builds only https://mutinynet.com/tx/<64 hexadecimal characters>.
     const waystone = readFileSync(join(WALLET_DIR, 'passkey-waystone.tsx'), 'utf8').replace(/\s+/g, ' ');
-    const links = [...waystone.matchAll(/<ExplorerLink url=\{([^}]+)\}/g)].map((match) => match[1]);
-    expect(links).toEqual([
-      "waystoneExplorerLink(account, 'tx', payment.txid)",
+    const hrefs = [...waystone.matchAll(/href: (\w+\([^)]*\)),/g)].map((match) => match[1]);
+    expect(hrefs).toEqual([
       "waystoneExplorerLink(account, 'tx', grant.txid)",
-      "waystoneExplorerLink(account, 'tx', utxo.txid)",
+      "waystoneExplorerLink(account, 'tx', payment.txid)",
       "waystoneExplorerLink(account, 'tx', row.txid)",
     ]);
+    const testnet = readFileSync(join(WALLET_DIR, 'passkey-testnet-assets.tsx'), 'utf8').replace(/\s+/g, ' ');
+    expect([...testnet.matchAll(/href: (\w+\([^)]*\)),/g)].map((match) => match[1])).toEqual([
+      'mutinynetExplorerLink(tx.txid)',
+    ]);
+    expect(testnet).toContain("export const MUTINYNET_EXPLORER_URL = 'https://mutinynet.com/';");
+    expect(testnet).toContain('const HASH = /^[0-9a-f]{64}$/i;');
+    expect(testnet).toContain('return txid && HASH.test(txid) ? `${MUTINYNET_EXPLORER_URL}tx/${txid}` : undefined;');
   });
 
   // Mutation proof: each form of a way out that the check must catch, in a file of its own.
