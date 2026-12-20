@@ -1698,9 +1698,12 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   the account's one grant, and the screen shows a balance of 0 sats, nothing received, the grant only as one of an
   earlier address and the triple address in Receive, also after a reload. It runs once with a PRF passkey and once
   with a password account (a passkey without PRF) that does not keep the wallet unlocked, so each reload goes through
-  the unlock step with its password before the triple identity exists. Its starting state is the earlier address
-  row and its paid grant row, written before the visitor opens the wallet; it needs the wallet-api of #231 in the
-  harness. A green run of that case does not prove that the earlier address is the wallet's real earlier single-key
+  the unlock step with its password before the triple identity exists. The wallet is created on wallet-api-dev, which
+  has Waystone switched on but no Waystone path and answers every live route with 503 `WaystoneNodeUnavailable`; the
+  case first checks that the section shows the network as unreachable and that wallet-api was only read and holds no
+  address, grant or archived address for the account. Its starting state is the earlier address row and its paid
+  grant row, written after that check and before the visitor opens the wallet again on wallet-api-dev-waystone; it
+  needs the wallet-api of #231 in the harness. A green run of that case does not prove that the earlier address is the wallet's real earlier single-key
   address (the row has a random address in the shape of one, no key of the visitor's seed), that wallet-api#231 marks
   an earlier address as funded from coins the sync service recorded (`funded` comes here only from the planted
   `confirmed` grant row, no `waystone_incoming` or `waystone_utxo` row), or any payout or spend on a chain. What is

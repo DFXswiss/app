@@ -16,8 +16,11 @@
  * (secp256k1 + P-521 + SHRINCS), wallet-api archives the earlier address with its coins left behind and keeps the
  * account's one grant, so no second grant is paid; the section shows a balance of 0 sats, nothing received, the grant
  * only as one of an earlier address, and Receive the triple address, also after a reload. It runs with a PRF passkey and
- * with a password account (a passkey without PRF), whose reloads go through the unlock step with its password. This
- * needs the wallet-api of #231 in the harness (its `develop` after the merge, or the override of the run).
+ * with a password account (a passkey without PRF), whose reloads go through the unlock step with its password. Before
+ * the starting state is written, the wallet is created on wallet-api-dev, which has Waystone switched on but no Waystone
+ * path: the case checks that the section shows the network as unreachable and that wallet-api was only read (503) and
+ * holds no address, no grant and no archived address for the account. This needs the wallet-api of #231 in the harness
+ * (its `develop` after the merge, or the override of the run).
  *
  * What the case writes, and why it is no outcome (CONTRIBUTING.md, "Real tests": a row in the database may be the
  * visitor's starting state, never the outcome):
@@ -74,6 +77,7 @@ const ORIGIN = `https://${HOSTED.dev.appHost}`;
 const LIVE = '/v1/wallet/waystone/regtest/live/';
 const REQUEST_FAILED = 'The DFX server did not answer. Please try again in a moment.';
 const NETWORK_NAME = 'Official public test network of waystone.info';
+const NODE_UNAVAILABLE = 'The Waystone network cannot be reached right now. Nothing was sent.';
 const GRANT_PENDING = '10000 sats are being prepared for this wallet.';
 const GRANT_RETIRED = 'The one-time grant is linked to an earlier address of this wallet. No new grant is available.';
 /** The one key type of the wallet's Waystone identity since the hard cut (DFXswiss/packages#392). */
@@ -202,7 +206,11 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
       const registrations = () => live.filter((call) => call.path === 'address' && call.method === 'POST');
       const section = page.getByTestId('waystone');
 
-      // The visitor's wallet, created on wallet-api in DEV outside the shared mode: Waystone shows nothing there yet.
+      // The visitor's wallet, created on wallet-api in DEV outside the shared mode (wallet-api-dev, compose.yml). That
+      // process has the switch waystoneRegtest on (dev config) but no Waystone path: without node variables it answers
+      // every live route, the account read included, with 503 WaystoneNodeUnavailable (wallet-api live.controller.ts),
+      // whatever `waystone_node_state` holds. So the section shows the network as unreachable, by that process's
+      // configuration, not by the state of an earlier case; its start stops at the read, so nothing is registered.
       await openWalletAt(page, ORIGIN);
       let accountId: string;
       if (kind === 'prf') {
@@ -217,8 +225,21 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
         await expectDesk(page);
         accountId = await accountOfDevice(device, 'dev');
       }
-      await expect(section).toHaveCount(0);
+      // The visible state while the network cannot be reached: the notice with Try again, no network name, no grant, no
+      // Receive address. wallet-api was only read (503), never asked to register, and wrote no address and no grant.
+      await expect(section.getByTestId('waystone-node-unavailable')).toContainText(NODE_UNAVAILABLE, {
+        timeout: 60_000,
+      });
+      await expect(section.getByTestId('waystone-retry')).toBeVisible();
+      await expect(section.getByTestId('waystone-network-name')).toHaveCount(0);
+      await expect(section.getByTestId('waystone-grant')).toHaveCount(0);
+      await expect.poll(() => live.some((call) => call.path === 'account' && call.status() === 503)).toBe(true);
+      expect(live.every((call) => call.path === 'account' && call.method === 'GET')).toBe(true);
+      expect(live.every((call) => call.status() === undefined || call.status() === 503)).toBe(true);
       expect(registrations()).toEqual([]);
+      expect(await waystoneAddresses(accountId)).toEqual([]);
+      expect(await waystoneGrants(accountId)).toEqual([]);
+      expect(await waystoneRetiredAddresses(accountId)).toEqual([]);
 
       // The starting state: the earlier stable address of the account and its grant, paid and confirmed there.
       const earlier = await withEarlierWaystoneAddress(accountId);
