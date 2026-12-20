@@ -14,7 +14,7 @@
  *   shows the wallet's login form and an offline start of `/` (no DFX session) what rootLoginRedirect selects: the
  *   login card at /login, or the start page with its tiles when it is off; back online without a reload, the page
  *   asks the DFX API for the languages and the countries again and gets them, and the screen stays;
- * - a PRF wallet on the DEV build (http://localhost:3003, as passkey-reload.spec.ts: only wallet-api's `dev`
+ * - a PRF wallet on the isolated loc build (http://localhost:3005, as passkey-reload.spec.ts: only wallet-api's `dev`
  *   environment has `sessionReloadSecret` on, so only there a PRF wallet keeps its reload entry and display copy): a
  *   reload while the browser is offline shows the offline view ("Last synchronized on") from the kept state, and back
  *   online, without a reload, the wallet opens again from wallet-api.
@@ -160,8 +160,8 @@ test.describe('Offline start of the app', () => {
     }
   });
 
-  test.describe('PRF wallet on the DEV build', () => {
-    const ENV = 'dev';
+  test.describe('PRF wallet on the isolated loc build', () => {
+    const ENV = 'locdev';
 
     test.beforeEach(async () => {
       await setWalletApiReachable(true, ENV);

@@ -1642,6 +1642,8 @@
     "Choose the network to receive on.": "Scegli la rete su cui ricevere.",
     "Choose the network to send on.": "Scegli la rete su cui inviare.",
     "Your Lightning address could not be loaded.": "Non è stato possibile caricare il tuo indirizzo Lightning.",
+    "Your Bitcoin Testnet address could not be loaded.": "Non è stato possibile caricare il tuo indirizzo Bitcoin Testnet.",
+    "Loading balance …": "Caricamento del saldo …",
     "Buying and selling with your bank is only available on Mainnet.": "L’acquisto e la vendita con la tua banca sono disponibili solo su Mainnet.",
     "Expert mode was turned off on another device. Your wallet is on Mainnet.": "La modalità esperto è stata disattivata su un altro dispositivo. Il tuo wallet è su Mainnet.",
     "Too many changes. Please try again in a minute.": "Troppe modifiche. Riprova tra un minuto."

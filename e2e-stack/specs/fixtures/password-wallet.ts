@@ -18,11 +18,11 @@ import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from 
  * password account, and the personal password opens its seed on the device. The helpers drive the screens the way a
  * visitor does; they plant no session, no seed and no answer.
  *
- * The harness runs the password wallet on two builds: mostly on the DEV build of the app (http://localhost:3003)
- * against wallet-api in DEV behind front-api-dev (the password pair, PASSWORD_ENV), and in some cases on the loc build
+ * The harness runs the password wallet on two builds: mostly on the isolated loc build of the app (compose.yml frontend-locdev) (http://localhost:3005)
+ * against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (the password pair, PASSWORD_ENV), and in some cases on the loc build
  * against the wallet-api of the loc build (LOC_WALLET_API_URL; passwordWalletOn with target `loc`). The password cases
  * that need the DFX sign-in of the wallet run there: PW-IN-007 / PW-XI-006 in passkey-invitation.spec.ts and PW-TR-006
- * in passkey-wallet.spec.ts. The loc build signs the `loc` login text of the harness's `api`, while the DEV build signs
+ * in passkey-wallet.spec.ts. The loc build signs the `loc` login text of the harness's `api`, while the isolated loc build signs
  * in only through `api-dev-login` once the harness's API image has DFXswiss/backend#6964 (compose.yml).
  *
  * The cases follow every switch they depend on: the app switches as the harness builds hold them
@@ -33,7 +33,7 @@ import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from 
  */
 
 /** The hosted build and wallet-api pair of the password wallet. */
-export const PASSWORD_ENV = 'dev' satisfies WalletApiEnv;
+export const PASSWORD_ENV = 'locdev' satisfies WalletApiEnv;
 /** A password the wallet package accepts (at least 10 characters). */
 export const PASSWORD = 'correct horse battery';
 export const NEW_PASSWORD = 'staple battery horse 2';

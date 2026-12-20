@@ -45,7 +45,10 @@ async function openWaystone(
   const routes = await installWaystoneRoutes(page, patch);
   // The sheets over /wallet show the page behind them: wait for its last part, the wallet's Bitcoin account and its
   // history, as registerUnlockedDesk does for the same page.
-  const account = page.waitForResponse((response) => response.url().endsWith('/bitcoin/BitcoinRegtest/account'));
+  // The DEV host's build is Bitcoin mainnet (DFXswiss/packages#393); the gate's local host is BitcoinRegtest.
+  const account = page.waitForResponse((response) =>
+    /\/bitcoin\/(Bitcoin|BitcoinRegtest)\/account$/.test(response.url()),
+  );
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
   await account;

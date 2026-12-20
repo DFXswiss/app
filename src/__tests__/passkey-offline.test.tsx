@@ -21,6 +21,8 @@ const mockClient = {
   // The settings routes of the switch walletDataCentral (GET and POST wallet/settings).
   walletSettings: jest.fn(),
   saveWalletSettings: jest.fn(),
+  // Mutinynet of the Testnet (switch walletExpertMode): not offered by this wallet-api.
+  mutinynetAccount: jest.fn(),
 };
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -740,6 +742,7 @@ describe('PasskeyDesk offline', () => {
     FeatureFlags.walletExpertMode = true;
     resetModeState();
     mockClient.walletSettings.mockResolvedValue({ currency: 'CHF', expertMode: true, networkMode: 'testnet' });
+    mockClient.mutinynetAccount.mockResolvedValue(undefined);
     open();
     await renderDesk();
     await waitFor(() => expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument());
@@ -750,6 +753,12 @@ describe('PasskeyDesk offline', () => {
     expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
     expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument();
     expect(screen.queryByText('Received Bitcoin')).not.toBeInTheDocument();
+    // Offline, Mutinynet is not available either; nothing is read for it.
+    mockClient.mutinynetAccount.mockClear();
+    const rows = screen.getAllByTestId('passkey-testnet-network');
+    expect(rows[0]).toHaveAttribute('data-network', 'mutinynet');
+    expect(rows[0]).toHaveAttribute('data-state', 'unavailable');
+    expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
   });
 
   it('shows the offline view when wallet-api cannot be reached, and Try again loads again', async () => {
