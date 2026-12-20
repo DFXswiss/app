@@ -610,7 +610,7 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'waystone-regtest-unavailable': null,
   'waystone-request-failed': null,
   // Added in @dfx.swiss/wallet 1.2.0-beta.6 (DFXswiss/packages#387): the derivation of the stable Waystone key refuses a
-  // seed of another length. Only the Waystone network reaches it, through WaystoneSharedWallet, and shows its own
+  // seed of another length. Only the Waystone network reaches it, through WaystoneTripleWallet, and shows its own
   // sentence; here it is the general one.
   'invalid-seed': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,

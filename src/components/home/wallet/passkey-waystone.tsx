@@ -44,12 +44,14 @@ import { createWalletClient } from './wallet-client';
 // payment confirmation, the submission) and the payments with their status and links to the explorer of waystone.info.
 //
 // It shows only on the home page of an open, unlocked wallet, never offline, and only where util/waystone-wallet.ts opens
-// the wallet's stable Waystone wallet (DEV, switch waystoneRegtest, the package's WaystoneSharedWallet). It reads the
-// account first and goes on only when the answer names the shared mode, the official public test network of
-// waystone.info: then it registers the wallet's address (wallet-api pays the welcome grant of a new wallet once, as a
-// real payment on the chain). An account that still holds an earlier disposable address is the one exception: its
-// answer names no mode the package lets through, so the stable address is registered first (wallet-api honours it only
-// in the shared mode) and the account is read again. Only an answer in the shared mode names the network; before it the
+// the wallet's stable Waystone wallet (DEV, switch waystoneRegtest, the package's WaystoneTripleWallet: secp256k1 +
+// P-521 + SHRINCS, the only identity, hard cut of 2026-12-20). While the package makes its keys the section says it
+// loads. It reads the account first and goes on only when the answer names the shared mode, the official public test
+// network of waystone.info: then it registers the wallet's address (wallet-api pays the welcome grant of a new wallet
+// once, as a real payment on the chain; never again for an account that had one). An account that still holds an
+// earlier address (disposable, or the earlier single-key stable one) is the one exception: the package refuses its
+// answer as another address, so the triple address is registered first (wallet-api honours it only in the shared mode
+// and replaces the earlier one; its coins stay behind) and the account is read again. Only an answer in the shared mode names the network; before it the
 // section is the neutral "Waystone"; any other mode shows nothing. There is no faucet, no key choice and nothing a user
 // claims.
 
@@ -131,13 +133,13 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-live-submit-refused': 'The DFX server refused the signed payment. Nothing was sent.',
   'waystone-live-prepare-mismatch': 'The prepared payment did not match your input, so nothing was signed.',
   'waystone-request-failed': 'The DFX server did not answer. Please try again in a moment.',
-  'waystone-shared-unavailable': 'Waystone is not available in this environment.',
-  'waystone-shared-key-type': 'Waystone failed. Nothing was sent.',
-  'waystone-shared-locked': 'The wallet is locked. Open it again to use Waystone.',
-  'waystone-shared-confirmation-refused': WAYSTONE_REVIEW_CANCELLED,
-  'waystone-shared-confirmation-rejected':
+  'waystone-triple-unavailable': 'Waystone is not available in this environment.',
+  'waystone-triple-key-type': 'Waystone failed. Nothing was sent.',
+  'waystone-triple-locked': 'The wallet is locked. Open it again to use Waystone.',
+  'waystone-triple-confirmation-refused': WAYSTONE_REVIEW_CANCELLED,
+  'waystone-triple-confirmation-rejected':
     'The DFX server did not accept the confirmation of this payment. Nothing was sent. Please send it again.',
-  'waystone-shared-txid-mismatch':
+  'waystone-triple-txid-mismatch':
     'The DFX server answered another transaction than the one you confirmed. Check the payments before you send again.',
   'waystone-stable-address-locked':
     'The DFX server keeps another stable Waystone address for this wallet and does not replace it. Waystone stopped.',
@@ -149,8 +151,8 @@ export const WAYSTONE_STOPPING_CODES: ReadonlySet<WaystoneErrorCode> = new Set<W
   'waystone-feature-disabled',
   'waystone-regtest-unavailable',
   'waystone-live-address-mismatch',
-  'waystone-shared-unavailable',
-  'waystone-shared-locked',
+  'waystone-triple-unavailable',
+  'waystone-triple-locked',
   // wallet-api keeps another stable address for the account (409 WaystoneStableAddressLocked) and never replaces it.
   'waystone-stable-address-locked',
 ]);
@@ -419,17 +421,17 @@ function SendSheet({
       // wallet-api did not take the confirmation (rejected), or the package needed one where this tab's kept state
       // read the feature as off (refused after a skipped gate): the kept state of the confirmation feature is
       // forgotten, so the next payment reads it again and confirms (as for a Bitcoin submit).
-      if (code === 'waystone-shared-confirmation-rejected') onConfirmationRejected();
-      if (code === 'waystone-shared-confirmation-refused') onConfirmationRefused();
+      if (code === 'waystone-triple-confirmation-rejected') onConfirmationRejected();
+      if (code === 'waystone-triple-confirmation-refused') onConfirmationRefused();
     }
     if (!alive.current) return;
     if (result.kind === 'error') {
       const { code } = result;
-      if (code === 'waystone-shared-txid-mismatch') onSent();
+      if (code === 'waystone-triple-txid-mismatch') onSent();
       setStage(code === 'waystone-live-destination-invalid' ? { step: 'recipient' } : { step: 'amount', destination });
       if (code === 'waystone-live-amount-invalid') setInvalidAmount(true);
       const text =
-        code === 'waystone-shared-confirmation-refused'
+        code === 'waystone-triple-confirmation-refused'
           ? (gateText() ?? WAYSTONE_ERROR_TEXT[code])
           : WAYSTONE_ERROR_TEXT[code];
       setNotice({ text, retryAfter: result.retryAfter });
@@ -715,7 +717,7 @@ function WaystonePageSheet({
         ) : phase.step === 'hidden' ? (
           // The session's Waystone is no longer offered (switch off, lock, another mode).
           <p role="alert" className={`${small} text-dfxRedBlue-400`}>
-            {t(WAYSTONE_ERROR_TEXT['waystone-shared-unavailable'])}
+            {t(WAYSTONE_ERROR_TEXT['waystone-triple-unavailable'])}
           </p>
         ) : notice ? (
           <>
@@ -827,8 +829,9 @@ function useWaystone(
     setNotice({ text: WAYSTONE_ERROR_TEXT[result.code], retryAfter: result.retryAfter });
   }
 
-  // `legacy`: the first read of an open, where an account that still holds an earlier disposable address is no refusal
-  // (the package answers it as another address) but the cue to register the stable address first.
+  // `legacy`: the first read of an open, where an account that still holds an earlier address (disposable, or the
+  // earlier single-key stable one) is no refusal (the package answers it as another address) but the cue to register the
+  // triple address first.
   // `keepNotice`: a read inside a start the poll repeats leaves the shown refusal, the node-down view and their Try again
   // in place; the start sets both from the account once it ended ready, or a new refusal replaces them.
   async function read(
@@ -868,10 +871,11 @@ function useWaystone(
   // sign-in, a new wallet or a reload alike) is what lets wallet-api pay the welcome grant of a new wallet. The account
   // is read again after it, and only an answer in the shared mode makes Waystone ready.
   //
-  // An account that still holds an earlier disposable address (the old page /wallet/waystone): the package refuses its
-  // account answer, so the stable address is registered first. wallet-api replaces a disposable address with it but never
-  // a stable one: a stable address of the account is locked (409 WaystoneStableAddressLocked, DFXswiss/wallet-api#224),
-  // which shows as a refusal of the registration and replaces nothing.
+  // An account that still holds an earlier address (a disposable one of the old page /wallet/waystone, or the earlier
+  // single-key stable one): the package refuses its account answer, so the triple address is registered first. Under the
+  // hard cut wallet-api replaces such an address with it once (DFXswiss/wallet-api#231); its coins stay behind, it pays
+  // no second welcome grant, and the app offers nothing of the earlier key. A stable address wallet-api does not replace
+  // is locked (409 WaystoneStableAddressLocked), which stops Waystone and replaces nothing.
   //
   // One start of a wallet at a time: the poll may start a wallet whose start has not ended ready yet (below), and a
   // second start while the first one runs would only register the same address twice.
