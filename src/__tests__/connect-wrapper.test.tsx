@@ -143,6 +143,7 @@ jest.mock('../components/home/wallet/connect-metamask', () => mockMarker('metama
 jest.mock('../components/home/wallet/connect-ledger', () => mockMarker('ledger'));
 jest.mock('../components/home/wallet/connect-bitbox', () => mockMarker('bitbox'));
 jest.mock('../components/home/wallet/connect-trezor', () => mockMarker('trezor'));
+jest.mock('../components/home/connect-agent', () => mockMarker('agent'));
 jest.mock('../components/home/wallet/connect-cli', () => mockMarker('cli'));
 jest.mock('../components/home/wallet/connect-taro', () => mockMarker('taro'));
 jest.mock('../components/home/wallet/connect-wallet-connect', () => mockMarker('wallet-connect'));
@@ -253,6 +254,16 @@ afterAll(() => {
 });
 
 describe('ConnectWrapper', () => {
+  it('uses the agent form only for its own Ethereum login choice', async () => {
+    render(
+      <Suspense fallback={null}>
+        <ConnectWrapper {...connectProps(WalletType.CLI_ETH)} isConnect={false} agentLogin />
+      </Suspense>,
+    );
+    expect(await screen.findByTestId('connect-agent')).toBeInTheDocument();
+    expect(screen.queryByTestId('connect-cli')).toBeNull();
+  });
+
   it('reads module specifiers from the syntax tree', () => {
     const specifier = './wallet/connect-passkey';
 

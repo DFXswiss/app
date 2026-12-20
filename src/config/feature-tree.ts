@@ -1646,6 +1646,13 @@ export const FeatureTree: Page[] = [
         // The passkey wallet serves Bitcoin only; a sign-in for another blockchain hides the tile.
         blockchains: [Blockchain.BITCOIN],
       },
+      {
+        id: 'login-with-agent',
+        title: 'AI agent',
+        img: '/images/wallets/ai-agent.svg',
+        wallet: { type: WalletType.CLI_ETH, blockchain: Blockchain.ETHEREUM, agentLogin: true },
+        blockchains: [Blockchain.ETHEREUM],
+      },
     ],
   },
 

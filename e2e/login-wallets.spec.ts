@@ -79,6 +79,23 @@ async function expectChoices(page: Page, names: string[]): Promise<void> {
 }
 
 test.describe('Login wallet selection', () => {
+  test('shows the AI agent key file, creation and password mismatch on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installRoutes(page);
+    await page.goto('/login?lang=en');
+    await page.getByRole('button', { name: 'AI agent', exact: true }).click();
+    await expect(page.getByLabel('Encrypted key file')).toBeVisible();
+    await expect(page).toHaveScreenshot('agent-open.png', { fullPage: true, animations: 'disabled' });
+    await page.getByRole('button', { name: 'Create an agent wallet' }).click();
+    await expect(page.getByLabel('Repeat the key file password')).toBeVisible();
+    await expect(page).toHaveScreenshot('agent-new.png', { fullPage: true, animations: 'disabled' });
+    await page.getByLabel('New password', { exact: false }).fill('example mismatch');
+    await page.getByLabel('Repeat the key file password').fill('different');
+    await page.getByRole('button', { name: 'Create wallet and save file' }).click();
+    await expect(page.getByText('Use at least 16 characters and enter the same password twice.')).toBeVisible();
+    await expect(page).toHaveScreenshot('agent-mismatch.png', { fullPage: true, animations: 'disabled' });
+  });
+
   test('starts with the DFX Wallet, followed by MetaMask and hardware wallets, without Alby', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 1040 });
     await installRoutes(page);

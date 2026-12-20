@@ -132,6 +132,7 @@ jest.mock('../components/home/connect-wrapper', () => ({
     onLogin: () => void;
     onCancel: () => void;
     onSwitch: (type: string) => void;
+    agentLogin?: boolean;
     loginReturn?: string;
   }) => {
     const mounted = jest.requireActual<typeof import('react')>('react').useRef(false);
@@ -147,6 +148,7 @@ jest.mock('../components/home/connect-wrapper', () => ({
     const chain = props.blockchain === undefined ? 'undefined' : props.blockchain;
     return (
       <div>
+        {props.agentLogin && <span>agent login</span>}
         <span>{`wallet:${props.wallet}`}</span>
         <span>{`chain:${chain}`}</span>
         <span>{`connect:${props.isConnect ? 'yes' : 'no'}`}</span>
@@ -188,7 +190,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 jest.mock('../contexts/wallet.context', () => ({
-  WalletType: { ADDRESS: 'Address', MAIL: 'Mail', META_MASK: 'MetaMask', PASSKEY: 'Passkey' },
+  WalletType: { ADDRESS: 'Address', CLI_ETH: 'CliEth', MAIL: 'Mail', META_MASK: 'MetaMask', PASSKEY: 'Passkey' },
   supportsBlockchain: (wallet: string, blockchain: string) => mockState.blocked !== `${wallet}|${blockchain}`,
   useWalletContext: () => ({ isInitialized: mockState.isInitialized, activeWallet: mockState.activeWallet }),
 }));
@@ -455,7 +457,12 @@ function signIn(container: HTMLElement, src: string): void {
 }
 
 describe('HomeScreen', () => {
+  const initialAgentLogin = FeatureFlags.agentWalletLogin;
+  afterEach(() => {
+    FeatureFlags.agentWalletLogin = initialAgentLogin;
+  });
   beforeEach(() => {
+    FeatureFlags.agentWalletLogin = true;
     reset();
   });
 
@@ -851,7 +858,7 @@ describe('HomeScreen', () => {
       const tiles = Array.from(root.container.querySelectorAll('[data-dfx-tile]')).map((tile) =>
         tile.getAttribute('data-dfx-tile'),
       );
-      expect(tiles).toEqual(['login-with-crypto-wallet', 'login-with-mail', 'login-with-passkey']);
+      expect(tiles).toEqual(['login-with-crypto-wallet', 'login-with-mail', 'login-with-passkey', 'login-with-agent']);
       expect(screen.getByRole('button', { name: 'Crypto wallet' })).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Email' })).toBeEnabled();
       expect(screen.getByRole('button', { name: 'Passkey' })).toBeEnabled();
@@ -972,6 +979,48 @@ describe('HomeScreen', () => {
     );
   });
 
+  describe('AI agent login', () => {
+    const original = FeatureFlags.agentWalletLogin;
+    beforeEach(() => {
+      FeatureFlags.agentWalletLogin = true;
+      mockState.pages.login = FeatureTree.find((page) => page.id === 'login') as unknown as TestPage;
+      mockState.appParams = {};
+    });
+    afterEach(() => {
+      FeatureFlags.agentWalletLogin = original;
+    });
+
+    it('adds the robot after Passkey and opens the agent connector without a redirect', () => {
+      const { container } = setup('/login', true);
+      const button = screen.getByRole('button', { name: 'AI agent' });
+      expect(container.querySelectorAll('[data-dfx-tile]')[3]).toBe(button);
+      expect(button.querySelector('img')).toHaveAttribute('src', '/images/wallets/ai-agent.svg');
+      fireEvent.click(button);
+      expect(screen.getByText('agent login')).toBeInTheDocument();
+      expect(screen.getByText('wallet:CliEth')).toBeInTheDocument();
+      expect(screen.getByText('chain:Ethereum')).toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('switch-wallet'));
+      expect(screen.queryByText('agent login')).toBeNull();
+      pressBack();
+      expect(screen.getByRole('button', { name: 'AI agent' })).toBeInTheDocument();
+    });
+
+    it.each(['off', 'embedded', 'redirect', 'blockchain', 'wallets'])(
+      'hides the agent when constrained by %s',
+      (mode) => {
+        FeatureFlags.agentWalletLogin = mode !== 'off';
+        mockState.isEmbedded = mode === 'embedded';
+        mockState.canClose = mode === 'redirect';
+        if (mode === 'blockchain') mockState.appParams.blockchain = 'Bitcoin';
+        if (mode === 'wallets') mockState.appParams.wallets = 'Mail,Passkey';
+        setup('/login', true);
+        expect(screen.queryByRole('button', { name: 'AI agent' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
+      },
+    );
+  });
+
   it('opens /wallet from the passkey tile of the real login page instead of a sign-in in place', () => {
     const login = FeatureTree.find((candidate) => candidate.id === 'login');
     if (login == null) throw new Error('real login page missing');
@@ -982,7 +1031,7 @@ describe('HomeScreen', () => {
 
     const passkeyChoice = screen.getByRole('button', { name: 'Passkey' });
     expect(passkeyChoice).toHaveAttribute('data-dfx-tile', 'login-with-passkey');
-    expect(root.container.querySelectorAll('[data-dfx-tile]')).toHaveLength(3);
+    expect(root.container.querySelectorAll('[data-dfx-tile]')).toHaveLength(4);
     expect(root.container.querySelectorAll('[data-dfx-tile]')[2]).toBe(passkeyChoice);
     // The passkey icon in the field of its neighbours instead of the tile's picture.
     expectPasskeyGlyph(passkeyChoice);

@@ -876,6 +876,62 @@ test.describe('Auth area e2e', () => {
     expect(normPath(new URL(page.url()).pathname)).toBe('/account');
   });
 
+  test('an AI agent creates a key file and signs back in from a clean browser context', async ({ page, browser }) => {
+    test.setTimeout(90000);
+    const tile = '[data-dfx-tile="login-with-agent"]';
+    await page.goto('/login?lang=en');
+    if (!testSwitch('agentWalletLogin')) {
+      await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible();
+      await expect(page.locator(tile)).toHaveCount(0);
+      return;
+    }
+    await page.locator(tile).click();
+    await page.getByRole('button', { name: 'Create an agent wallet' }).click();
+    const password = ethers.hexlify(ethers.randomBytes(24));
+    await page.getByLabel('New password', { exact: false }).fill(password);
+    await page.getByLabel('Repeat the key file password').fill(password);
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Create wallet and save file' }).click();
+    const saved = await download;
+    const keyFile = await saved.path();
+    const address = saved.suggestedFilename().slice('dfx-agent-'.length, -'.json'.length);
+    expect(ethers.isAddress(address)).toBe(true);
+    const sql = 'SELECT id, "userDataId" FROM "user" WHERE LOWER(address) = LOWER($1)';
+    expect(await queryRows(sql, [address])).toHaveLength(0);
+
+    async function signIn(tab: Page) {
+      await tab.getByLabel('Encrypted key file').setInputFiles(keyFile);
+      await tab.getByLabel('Key file password', { exact: true }).fill(password);
+      const response = tab.waitForResponse(
+        (res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/v1/auth',
+      );
+      await tab.locator('[data-dfx-agent="login"] button[type="submit"]').click();
+      const result = await response;
+      expect(result.ok()).toBe(true);
+      const body = result.request().postDataJSON();
+      expect(body.address.toLowerCase()).toBe(address.toLowerCase());
+      expect(JSON.stringify(body).includes(password)).toBe(false);
+      expect(Object.keys(body).some((key) => /private|password|cipher|keystore/i.test(key))).toBe(false);
+      await expect.poll(() => normPath(new URL(tab.url()).pathname), { timeout: 20000 }).toBe('/account');
+    }
+
+    await signIn(page);
+    const account = await waitForRow<{ id: number; userDataId: number }>(sql, [address], 20000);
+    trackRow('user_data', account.userDataId);
+    const fresh = await browser.newContext();
+    try {
+      const returning = await fresh.newPage();
+      await isolateFromExternalHosts(returning);
+      await returning.goto(new URL('/login?lang=en', page.url()).href);
+      await returning.locator(tile).click();
+      await signIn(returning);
+      expect(await queryRows(sql, [address])).toEqual([account]);
+    } finally {
+      await fresh.close();
+      await saved.delete();
+    }
+  });
+
   test('command-line wallet login trims a signature pasted with surrounding whitespace', async ({ page }) => {
     test.setTimeout(90000);
 
