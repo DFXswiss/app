@@ -806,8 +806,16 @@ export function WaystoneSendView({
   const { translate } = useSettingsContext();
   const t: Translate = (key, params) => translate('screens/home', key, params);
   const ready = readyWaystone(state);
-  // A send needs the network: while it does not answer the page says so as for every other refusal.
-  if (ready && !state.nodeDown) return sendSheetOf(state, ready, onDone, t);
+  // The wallet whose steps were shown: once they are on the page they stay while Waystone is ready, also when a read
+  // in between says the network is down (the poll, the read after a payment), so an open review, a confirmation that
+  // runs and a result are never taken away (as the sheet of #2314 kept them). Its refusals show inside the steps.
+  const shownFor = useRef<WaystoneWallet | undefined>(undefined);
+  if (ready && (shownFor.current === ready.wallet || !state.nodeDown)) {
+    shownFor.current = ready.wallet;
+    return sendSheetOf(state, ready, onDone, t);
+  }
+  // Before the steps start, a send needs the network: while it does not answer the page says so as for every other
+  // refusal.
   const shown = waystoneNetwork(state, t);
   return unavailable(shown.status === 'ready' ? { status: 'loading' } : shown);
 }

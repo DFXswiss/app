@@ -1579,8 +1579,6 @@
     "Payments": "Zahlungen",
     "Coins": "Coins",
     "Waystone": "Waystone",
-    "Official public test network of waystone.info": "Offizielles öffentliches Testnetz von waystone.info",
-    "TEST NETWORK – no value": "TESTNETZ – ohne Wert",
     "Test coins on this network have no value.": "Test-Coins in diesem Netz haben keinen Wert.",
     "Test coins come only from the operator of this network. There is no public faucet.": "Test-Coins gibt es nur vom Betreiber dieses Netzes. Es gibt keinen öffentlichen Faucet.",
     "Waystone is switched off. Nothing was sent.": "Waystone ist ausgeschaltet. Es wurde nichts gesendet.",

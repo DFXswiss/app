@@ -178,11 +178,12 @@ async function front(wallet: Wallet): Promise<Page> {
   return wallet.page;
 }
 
-/** Waystone's row in the shared mode: ready, under the official network's name, before anything else is asserted. */
+/** Waystone's row in the shared mode: ready, before anything else is asserted. */
 async function expectShared(page: Page): Promise<void> {
   onDev(page);
   await expect(waystoneRow(page)).toHaveAttribute('data-state', 'ready', { timeout: 120_000 });
-  await expect(waystoneRow(page)).toContainText('Official public test network of waystone.info');
+  // The row names its asset and network as every row does: Waystone, no promotional subtitle.
+  await expect(waystoneRow(page)).toContainText('Waystone');
 }
 
 /** A new wallet on its own device (browser context and virtual authenticator with PRF), registered as a visitor does. */

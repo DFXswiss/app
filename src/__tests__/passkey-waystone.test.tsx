@@ -2582,6 +2582,43 @@ describe('Waystone as a network of the shared Testnet', () => {
       expect(onDone).toHaveBeenCalledTimes(1);
     });
 
+    it.each(['review', 'confirming', 'done'] as const)(
+      'keeps the steps at %s when a read in between says the network is down',
+      async (stage) => {
+        jest.useFakeTimers();
+        if (stage === 'confirming') mockGate.mockReturnValue(new Promise(() => undefined));
+        wallet.send = sendThroughConfirm();
+        renderPanel();
+        await flush();
+        const panel = screen.getByTestId('waystone-send-inline');
+        const field = within(panel).getByLabelText('Waystone address') as HTMLInputElement;
+        field.value = DEST;
+        fireEvent.keyDown(field, { key: 'Enter' });
+        fireEvent.change(within(panel).getByLabelText('Amount in sats (at least 1000)'), { target: { value: '2000' } });
+        fireEvent.click(within(panel).getByRole('button', { name: 'Continue' }));
+        await flush();
+        if (stage !== 'review') {
+          fireEvent.click(within(panel).getByTestId('waystone-confirm'));
+          await flush();
+        }
+        // The poll (and the read after a payment) now answers the network as down.
+        wallet.account.mockResolvedValue(ok(account({ node: { status: 'unavailable', height: null } })));
+        await act(async () => jest.advanceTimersByTime(WAYSTONE_POLL_MS));
+        await flush();
+        expect(screen.queryByTestId('send-state')).toBeNull();
+        expect(screen.getByTestId('waystone-send')).toHaveAttribute('data-stage', stage);
+        if (stage === 'done') expect(screen.getByTestId('waystone-sent-txid')).toHaveAttribute('title', TX_C);
+      },
+    );
+
+    it('says before the steps start that the network does not answer', async () => {
+      wallet.account.mockResolvedValue(ok(account({ node: { status: 'unavailable', height: null } })));
+      renderPanel();
+      await flush();
+      expect(screen.getByTestId('send-state')).toHaveTextContent('error');
+      expect(screen.queryByTestId('waystone-send-inline')).toBeNull();
+    });
+
     it("shows the page's own states where Waystone cannot send", async () => {
       mockAllowed.mockReturnValue(false);
       renderPanel();

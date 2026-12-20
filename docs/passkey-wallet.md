@@ -879,11 +879,10 @@ waystone.info als normales Netzwerk der Wallet. Die frühere Seite /wallet/wayst
 Einstellungen, ihrem P2MR-Experiment, der Live-Wallet mit Wegwerf-Schlüsseln und der Offline-Demo gibt es nicht mehr;
 die Adresse antwortet wie jede unbekannte Seite.
 
-Auf der Startseite steht unter den Guthaben ein Abschnitt **Waystone**. Er liest zuerst das Konto bei wallet-api. Erst
-wenn die Antwort den gemeinsamen Modus nennt (`mode: 'shared'`), registriert er die feste Waystone-Adresse der Wallet und
-zeigt den Namen **Official public test network of waystone.info** (deutsch **Offizielles öffentliches Testnetz von
-waystone.info**). Vorher heisst er nur **Waystone**; in jedem anderen Modus, ohne Modus und ohne Internet zeigt die
-Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
+Auf Testnet steht Waystone als Zeile **Waystone** in der einen Anlagenliste. Sie liest zuerst das Konto bei wallet-api.
+Erst wenn die Antwort den gemeinsamen Modus nennt (`mode: 'shared'`), registriert die Wallet ihre feste Waystone-Adresse
+und die Zeile ist bereit (Guthaben, aufklappbar zur Adresse mit Copy); in jedem anderen Modus, ohne Modus, gesperrt und
+ohne Internet ist sie nicht verfügbar. Das Wort Regtest steht auf keinem Waystone-Text.
 
 - **Schlüssel:** Die Adresse kommt aus dem Schlüsselbund der entsperrten Wallet (`WaystoneTripleWallet` von
   `@dfx.swiss/wallet`, DFXswiss/packages#392): drei Schlüssel, secp256k1, P-521 und SHRINCS (zustandslos), in einem
@@ -1102,8 +1101,11 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   Mutinynet (ein Schwester-Schlüsselbund, den das Sperren der Wallet mitlöscht): die Wallet meldet seine
   Bitcoin-Adressen bei wallet-api an und liest das Konto auf `BitcoinMutinynet`. Bietet wallet-api Mutinynet nicht an
   (404 `EsploraNotConfigured`, 403 `WalletFamilyDisabled`) oder ist die Wallet gesperrt, ist es nicht verfügbar.
+- **Ein Hinweis auf Testnet:** Auf jedem Bildschirm des Modus Testnet (Startseite, Receive, Send) steht einmal
+  **Testnet: test coins have no value and cannot be exchanged for money.**; kein Netz hat einen Hinweis oder eine
+  Kennzeichnung eigener Art.
 - **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der Netze des Modus, danach dieselbe Ansicht für
-  jedes Netz: der Name des Netzes (ein Testnetz mit **TEST NETWORK – no value**), der QR-Code genau des Textes, den
+  jedes Netz: der Name des Netzes, der QR-Code genau des Textes, den
   **Copy** und **Share** weitergeben, dieser Text (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück),
   Copy, Share und der Weg zurück oben links. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
   gleich aus. Mainnet bietet zusätzlich **Bank purchase**, Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
