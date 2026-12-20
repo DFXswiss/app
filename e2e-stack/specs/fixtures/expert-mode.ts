@@ -16,9 +16,9 @@ export async function switchExpertModeOff(context: BrowserContext): Promise<void
 }
 
 /**
- * The switch walletExpertMode on (src/config/features/*.json decides it per build), whatever the build's switch set
- * says. Lifts the switch-off of the page fixture
- * (registered after it, so it runs after it on every load of the context).
+ * Lifts the runtime switch-off of the page fixture (registered after it, so it runs after it on every load of the
+ * context): Expert mode then follows the switch walletExpertMode of the build's switch set (src/config/features/*.json;
+ * the harness builds with test.json). It never switches it on where that set has it off.
  */
 export async function switchExpertModeOn(page: Page): Promise<void> {
   await page.context().addInitScript(() => {

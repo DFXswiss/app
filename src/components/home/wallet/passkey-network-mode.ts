@@ -33,9 +33,10 @@ export type NetworkMode = 'mainnet' | 'testnet';
 
 export const NETWORK_MODES: readonly NetworkMode[] = ['mainnet', 'testnet'];
 
-// Whether the session's Bitcoin chain is a test chain of a hosted build (DEV's wallet chain until it runs Bitcoin
-// itself) while Expert mode is on: its coins, payments and transactions never show under Mainnet. A build that never
-// deploys (local development and Jest `loc`, the test builds `test`) may run a regtest chain, which it names so.
+// Whether the session's Bitcoin chain is a test chain of a hosted build while Expert mode is on: its coins, payments and
+// transactions never show under Mainnet. With the pinned @dfx.swiss/wallet every hosted build is on Bitcoin mainnet
+// (walletApiBitcoinNetwork), so this guards a hosted test chain that no build has today. A build that never deploys
+// (local development and Jest `loc`, the test builds `test`) may run a regtest chain, which it names so.
 export function hostedTestChain(network: string, environment: string = FEATURE_ENVIRONMENT): boolean {
   return expertModeOn() && network !== 'mainnet' && environment !== 'loc' && environment !== 'test';
 }
