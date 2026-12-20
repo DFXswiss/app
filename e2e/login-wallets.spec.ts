@@ -54,6 +54,28 @@ async function stubPasskeyPlatform(page: Page): Promise<void> {
   });
 }
 
+// The device's prompt stays open and every call of navigator.credentials.get is counted; wallet-api hands out its
+// challenge, so a login that starts reaches the prompt.
+async function countPasskeyPrompts(page: Page): Promise<() => Promise<number | undefined>> {
+  await page.addInitScript(() => {
+    const counted = window as unknown as { __passkeyPrompts?: number };
+    counted.__passkeyPrompts = 0;
+    navigator.credentials.get = (() => {
+      counted.__passkeyPrompts = (counted.__passkeyPrompts ?? 0) + 1;
+      return new Promise(() => undefined);
+    }) as CredentialsContainer['get'];
+  });
+  await page.route('**/v1/wallet/authenticate/begin', (route) =>
+    fulfillJson(route, {
+      challengeId: '11111111-1111-4111-8111-111111111111',
+      challenge: Buffer.from(Array.from({ length: 32 }, (_, index) => index + 1)).toString('base64url'),
+      rpId: 'localhost',
+      timeout: 600000,
+    }),
+  );
+  return () => page.evaluate(() => (window as unknown as { __passkeyPrompts?: number }).__passkeyPrompts);
+}
+
 async function expectLocalWalletLogos(page: Page, fileNames: string[]): Promise<void> {
   const localWalletIcons = page.locator('.dfx-wallet-auth-choices img[src^="/images/wallets/"]');
   await expect(localWalletIcons).toHaveCount(fileNames.length);
@@ -228,23 +250,7 @@ test.describe('Login wallet selection', () => {
   test('opens the passkey prompt on /wallet from the Passkey tile of /login and keeps the query', async ({ page }) => {
     await stubPasskeyPlatform(page);
     await installRoutes(page);
-    // The device's prompt stays open and is counted; wallet-api hands out its challenge.
-    await page.addInitScript(() => {
-      const counted = window as unknown as { __passkeyPrompts?: number };
-      counted.__passkeyPrompts = 0;
-      navigator.credentials.get = (() => {
-        counted.__passkeyPrompts = (counted.__passkeyPrompts ?? 0) + 1;
-        return new Promise(() => undefined);
-      }) as CredentialsContainer['get'];
-    });
-    await page.route('**/v1/wallet/authenticate/begin', (route) =>
-      fulfillJson(route, {
-        challengeId: '11111111-1111-4111-8111-111111111111',
-        challenge: Buffer.from(Array.from({ length: 32 }, (_, index) => index + 1)).toString('base64url'),
-        rpId: 'localhost',
-        timeout: 600000,
-      }),
-    );
+    const prompts = await countPasskeyPrompts(page);
     await page.goto('/login?feature=Passkey&lang=en');
 
     await page.getByRole('button', { name: 'Passkey', exact: true }).click();
@@ -258,9 +264,7 @@ test.describe('Login wallet selection', () => {
     await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toHaveCount(0);
     // The prompt itself opened, once, without a click on Log in.
-    await expect
-      .poll(() => page.evaluate(() => (window as unknown as { __passkeyPrompts?: number }).__passkeyPrompts))
-      .toBe(1);
+    await expect.poll(prompts).toBe(1);
     // No screenshot: this view is the baseline passkey-login-preparing-ceremony.png of passkey-login.spec.ts.
   });
 
@@ -268,9 +272,12 @@ test.describe('Login wallet selection', () => {
   test('shows the login card of /wallet opened directly, without a prompt', async ({ page }) => {
     await stubPasskeyPlatform(page);
     await installRoutes(page);
+    const prompts = await countPasskeyPrompts(page);
     await page.goto('/wallet?feature=Passkey&lang=en');
     await expect(page.getByText('Log in with your passkey')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    // The login card is the settled view: no prompt opened on the way to it.
+    expect(await prompts()).toBe(0);
   });
 
   test('offers no entry into the passkey wallet to an integrator sign-in with a redirect-uri', async ({ page }) => {

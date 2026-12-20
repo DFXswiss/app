@@ -4619,6 +4619,7 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
 
   it('opens the prompt once also under StrictMode', async () => {
     mockCheckPasskeyPlatform.mockResolvedValue(READY);
+    const card = watchLoginCard();
     render(
       <StrictMode>
         <ConnectPasskey
@@ -4634,6 +4635,8 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     await act(async () => undefined);
     expect(mockLogin).toHaveBeenCalledTimes(1);
     expect(preparingStatus()).toBeDefined();
+    expect(card.shown()).toBe(false);
+    card.stop();
   });
 
   it('opens the prompt without a restore while the switch walletReload is off', async () => {

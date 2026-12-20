@@ -6,9 +6,9 @@ import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags
 // click is the choice of the passkey sign-in, so /wallet opens the passkey prompt itself instead of waiting for Log in
 // on its login card. It travels in the history state of the navigation, never in the URL, so no link of another site,
 // no bookmark and no typed /wallet can open a passkey prompt. ConnectPasskey reads it once when it mounts on /wallet
-// and takes it out of the history entry in the same commit, before any prompt can start. A reload, Back or Forward
-// after that finds no request. One that comes earlier, while the wallet screen is still loading (its code, the
-// session), keeps the request in the history entry, and so does a Back before that and a later Forward: the prompt
+// and takes it out of the history entry in the effect of its first render, before any prompt can start. A reload, Back
+// or Forward after that finds no request. One that comes earlier, while the wallet screen is still loading (its code,
+// the session), keeps the request in the history entry, and so does a Back before that and a later Forward: the prompt
 // then opens once on the next load of the screen, since none had opened before. That is intended (the request has not
 // been used); a prompt refused for want of the click's user activation (the check of @dfx.swiss/wallet,
 // 'user-activation-missing', or the browser's NotAllowedError) ends on the login card with its own Log in

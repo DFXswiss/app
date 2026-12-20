@@ -3293,9 +3293,11 @@ session. A reload of the still open tab keeps an e-mail session like any other, 
 locked with `email`: with "Keep the wallet unlocked on this device" the kept data key opens it, otherwise it asks for
 the password, "Enter the password of your e-mail wallet.").
 
-The e-mail login (DFXswiss/app#2065) carries this case. No opening starts a passkey ceremony by itself: it removes the
-kept entry and shows the start screen, where an e-mail account chooses "Use e-mail and password" (a new tab keeps no
-address and no mark of the account kind, by the rules of this section). Inside a tab, an e-mail account goes back to its
+The e-mail login (DFXswiss/app#2065) carries this case. No opening starts a passkey ceremony by itself, with one
+exception: a reload, Back or Forward before the wallet screen mounted keeps the request of the Passkey tile of `/login`
+(`walletPasskeyTilePrompt` under [Feature configuration](#feature-configuration)). An opening removes the kept entry and
+shows the start screen, where an e-mail account chooses "Use e-mail and password" (a new tab keeps no address and no
+mark of the account kind, by the rules of this section). Inside a tab, an e-mail account goes back to its
 e-mail login step and never to the passkey login (`connect-passkey.tsx`): after every lock of an open e-mail session,
 also the lock without a sentence before the back/forward cache (`lockForBackForwardCache`), the e-mail step shows with
 the address the tab knows; the password step of an e-mail session a reload reopened, which the same page leaves when it
