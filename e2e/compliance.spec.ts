@@ -114,12 +114,17 @@ const organizationAccount = (data: SupportAnswer): SupportAnswer => ({
   },
 });
 
-// The account answer as the API gives it to a Compliance session: the Compliance staff actions on the account, the
-// account's own fields (its read permissions) kept.
-const complianceAccount = (data: SupportAnswer): SupportAnswer => ({
-  ...data,
-  permissions: withAccountPermissions(without(data.permissions, ACCOUNT_STAFF_FIELDS), 'Compliance', data.userData),
-});
+// The account answer as the API gives it to a session of the role: the role's staff actions on the account as it is
+// answered (its organization fields only for an organization account with a linked organization), the account's own
+// fields (its read permissions) kept.
+const accountForRole =
+  (role: string) =>
+  (data: SupportAnswer): SupportAnswer => ({
+    ...data,
+    permissions: withAccountPermissions(without(data.permissions, ACCOUNT_STAFF_FIELDS), role, data.userData),
+  });
+const complianceAccount = accountForRole('Compliance');
+const adminAccount = accountForRole('Admin');
 
 // Opens the dossier of the test customer as a Compliance session. The browser holds an unsigned Compliance token, which
 // the API refuses, so every API request is forwarded with the real Admin token; the two answers that depend on the
@@ -419,7 +424,10 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       });
     });
 
-    const withOrganization = (page: Page) => changeAccountAnswer(page, organizationAccount);
+    // The Admin shots of the organization: the account gets a linked organization, and its permissions are the
+    // Admin's on such an account, which the real API cannot answer for the personal test account.
+    const withOrganization = (page: Page) =>
+      changeAccountAnswer(page, (data) => adminAccount(organizationAccount(data)));
 
     test('shows the organization data with its edit entry point', async ({ page }) => {
       await withOrganization(page);
