@@ -144,6 +144,10 @@ async function createWallet(page: Page, kind: Kind, device: VirtualPasskeyDevice
   if (kind === 'password') {
     await startPasswordRegistration(page, name);
     await setKeepUnlocked(page, false);
+    await expect(
+      page.getByLabel(KEEP_UNLOCKED),
+      'the password account declines keeping the wallet unlocked',
+    ).not.toBeChecked();
     await submitNewPassword(page, PASSWORD);
     await expectDesk(page);
     return accountOfDevice(device, 'dev');
@@ -154,7 +158,10 @@ async function createWallet(page: Page, kind: Kind, device: VirtualPasskeyDevice
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByLabel('Confirm password').fill(PASSWORD);
   await page.getByLabel('Wallet name').fill(name);
-  await page.getByLabel('Keep the wallet unlocked on this device for 7 days.').uncheck();
+  // The e-mail create step offers the same choice (PASSKEY_EMAIL_REMEMBER), checked at first; the case declines it.
+  const keep = page.getByLabel(KEEP_UNLOCKED);
+  await keep.uncheck();
+  await expect(keep, 'the e-mail account declines keeping the wallet unlocked').not.toBeChecked();
   const registered = page.waitForResponse((response) => response.url().endsWith('/v1/wallet/email/register'));
   await page.getByRole('button', { name: 'Create wallet' }).click();
   const answer = await registered;
@@ -174,9 +181,16 @@ async function reopen(page: Page, kind: Kind): Promise<void> {
   if (kind !== 'prf') {
     // A reload of the tab restores the session straight into the unlock step (passkey-reload.ts); a login card shows
     // only where no session was restored.
+    // The account never kept the wallet unlocked (declined at creation and at every unlock), so an open desk here is a
+    // broken lock guarantee and fails at once with that reason instead of waiting for a locked screen.
     const login = page.getByText('Log in with your passkey');
     const unlock = page.getByRole('heading', { name: UNLOCK_HEADING });
-    await expect(login.or(unlock).first()).toBeVisible({ timeout: 60_000 });
+    const desk = page.getByRole('button', { name: 'Settings' });
+    await expect(login.or(unlock).or(desk).first()).toBeVisible({ timeout: 60_000 });
+    expect(
+      await desk.isVisible(),
+      `the ${kind} account opened unlocked after a reload although keeping it unlocked was declined`,
+    ).toBe(false);
     if (await login.isVisible()) await page.getByRole('button', { name: 'Log in' }).click();
     await expect(unlock).toBeVisible({ timeout: 30_000 });
     await expect(testnetRow(page, 'waystone')).toHaveCount(0);
