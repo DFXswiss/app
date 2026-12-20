@@ -625,10 +625,12 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
       });
   }
 
+  // Bound as onBack only while a step, the link hint or the consent is shown (useLayoutOptions below), so without a
+  // step one of the other two is shown.
   const handleBack = () => {
     if (stepInProgress) {
       setStepInProgress(undefined);
-    } else if (showLinkHint || consentClient) {
+    } else {
       onLoad(false);
     }
   };
