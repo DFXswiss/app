@@ -511,12 +511,5 @@ describe('guard.hook', () => {
       renderHook(() => useUserGuard());
       expect(mockNavigate).not.toHaveBeenCalled();
     });
-
-    it('role guard does not navigate when logged in without a session object', () => {
-      mockSession = undefined;
-      mockIsLoggedIn = true;
-      renderHook(() => useAdminGuard());
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
   });
 });

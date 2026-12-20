@@ -23,9 +23,7 @@ export function staffCapabilitiesForRole(role: string | undefined): Record<strin
       ? ['Support', 'Compliance']
       : role === 'Support'
         ? ['Support']
-        : role === 'Marketing'
-          ? ['Marketing']
-          : [];
+        : [];
 
   return {
     canOpenAdminArea: admin,

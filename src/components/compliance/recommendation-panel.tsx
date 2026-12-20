@@ -17,10 +17,10 @@ interface RecommendationPanelProps {
   userDataId: string;
   navigate: NavigateFunction;
   // Whether the API lets the session change the referral code (permissions.canEditUsedRef of GET support/:id).
-  canEditUsedRef?: boolean;
+  canEditUsedRef: boolean;
   // Whether the API offers the session the reset of a pending recommendation request
   // (permissions.canShowResetRecommendation of GET support/:id).
-  canShowResetRecommendation?: boolean;
+  canShowResetRecommendation: boolean;
 }
 
 export function RecommendationPanel(props: RecommendationPanelProps): JSX.Element {
@@ -31,12 +31,10 @@ function RecommendationPanelBody({
   kycSteps,
   userDataId,
   navigate,
-  canEditUsedRef = false,
-  canShowResetRecommendation = false,
+  canEditUsedRef: canEditRef,
+  canShowResetRecommendation: canReset,
 }: RecommendationPanelProps): JSX.Element {
   const recommendations = kycSteps?.filter((s) => s.name === 'Recommendation') || [];
-  const canEditRef = canEditUsedRef;
-  const canReset = canShowResetRecommendation;
   const { getUserData } = useCompliance();
 
   const [fetched, setFetched] = useState<{ id: string; users: UserInfo[] } | undefined>(undefined);
