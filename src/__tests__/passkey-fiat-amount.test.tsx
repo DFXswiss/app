@@ -274,11 +274,9 @@ describe('the prices of one bitcoin', () => {
   });
 
   it('asks without a blockchain when the page names none', async () => {
-    const load = jest.fn(
-      async (_sats: string, currency: string): Promise<FiatValueAnswer> => ({
-        value: PRICES[currency.toUpperCase() as WalletCurrency],
-      }),
-    );
+    const load = jest.fn(async (_sats: string, currency: string): Promise<FiatValueAnswer> => ({
+      value: PRICES[currency.toUpperCase() as WalletCurrency],
+    }));
     const fiat: SendFiat = { currency: 'CHF', load };
     const { result } = renderHook(() => useBtcPrices(fiat, true));
     await act(async () => undefined);
