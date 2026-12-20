@@ -81,7 +81,11 @@ function list(patch: Partial<Payments> = {}): Payments {
 }
 
 function spark(payments: Payments, status = 'running'): PasskeySpark {
-  return { status: 'open', wallet: { session: { status, attempt: 0 }, payments, ...actions } as unknown as Wallet };
+  return {
+    status: 'open',
+    wallet: { session: { status, attempt: 0 }, payments, ...actions } as unknown as Wallet,
+    confirmation: 'passkey',
+  };
 }
 
 function show(state: PasskeySpark | undefined) {

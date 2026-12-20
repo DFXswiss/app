@@ -801,8 +801,9 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   session confirm with the passkey of the session alike. An e-mail account has no passkey: its Spark session gets the
   package's `emailSparkSendConfirmer`, so the confirming click asks the wallet password (the prompt of
   `passkey-confirm-password.tsx`, checked on the device, asked again after a wrong one) and its key signs the challenge
-  bound to the send, as for a Bitcoin payment. `src/__tests__/passkey-spark-send.test.tsx` and
-  `src/__tests__/wallet-client.test.ts` test both positions.
+  bound to the send, as for a Bitcoin payment. The send page then names the wallet password, never the passkey, on the
+  confirm step, while the confirmation is asked and in its failures. `src/__tests__/passkey-spark-send.test.tsx`,
+  `src/__tests__/passkey-spark-send-email.test.tsx` and `src/__tests__/wallet-client.test.ts` test both positions.
 - The destination check of the send page has no switch in these files: it follows wallet-api's own switch
   (`features.destinationCheck` of `GET /v1/wallet/config`). While wallet-api
   reports it on, the scanned, pasted or typed text goes to `POST /v1/wallet/destination` and its answer decides the

@@ -4035,6 +4035,38 @@ test.describe('Passkey Lightning payment states', () => {
     await shot(page, 'passkey-lightning-swapping.png');
   });
 
+  // The header Back leaves a payment that is still under way, and the next code is entered: wallet-api answers it as
+  // a Spark address. Its view pays nothing while the earlier payment is not over.
+  async function enterNextCode(page: Page): Promise<void> {
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.route('**/v1/wallet/destination', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LN_ADDRESS) }),
+    );
+    await region(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Enter address' });
+    await dialog.getByRole('textbox', { name: 'Address or invoice' }).fill(String(LN_ADDRESS.normalized));
+    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+  }
+
+  test('says that the earlier payment is being closed while it was not confirmed', async ({ page }) => {
+    await startLightning(page, { ...SPARK_RUNNING, send: 'hold' });
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toBeVisible();
+    await enterNextCode(page);
+    await expect(page.getByTestId('passkey-spark-send-earlier')).toHaveText('The earlier payment is being closed.');
+    await shot(page, 'passkey-lightning-earlier.png');
+  });
+
+  test('says that the earlier payment the user confirmed is on its way', async ({ page }) => {
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'swap', swap: 'hold' } });
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-swapping')).toBeVisible();
+    await enterNextCode(page);
+    await expect(page.getByTestId('passkey-spark-send-earlier-on-way')).toHaveText(
+      'The earlier payment is on its way.',
+    );
+    await shot(page, 'passkey-lightning-earlier-on-way.png');
+  });
+
   test('says that a payment needing a swap above the cap cannot be made, before anything is asked', async ({
     page,
   }) => {

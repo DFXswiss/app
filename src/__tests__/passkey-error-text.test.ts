@@ -38,6 +38,8 @@ import {
   passkeyErrorMessage,
   passkeyErrorText,
   passkeyLoginErrorText,
+  passwordConfirmationText,
+  PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED,
   PASSKEY_ERROR_SWAP_CAP,
   resetUnshownErrorCode,
   SPARK_SEND_REFUSAL_TEXTS,
@@ -363,6 +365,31 @@ describe('the confirmation of an e-mail session', () => {
   it('marks nothing that is no object', () => {
     expect(() => markPasswordConfirmation(undefined)).not.toThrow();
     expect(() => markPasswordConfirmation('text')).not.toThrow();
+  });
+
+  // A Lightning send reaches the page as a code of the package's state, not as an error the client marked.
+  it('words every code of a Lightning send whose text names the passkey as the password confirmation', () => {
+    expect(passwordConfirmationText('passkey-declined')).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED);
+    for (const code of [
+      'TransactionConfirmationRequired',
+      'TransactionConfirmationInvalid',
+      'confirmation-required',
+      'transaction-confirmation-restart',
+      'passkey-challenge-expired',
+      'passkey-challenge-used',
+      'passkey-not-started',
+      'ChallengeInvalid',
+    ]) {
+      expect([code, passwordConfirmationText(code)]).toEqual([code, PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED]);
+      expect(passkeyErrorMessage({ code })).toMatch(/passkey/i);
+    }
+    // Every other code keeps its own text, which names no passkey.
+    expect(passwordConfirmationText('spark-send-expired')).toBeUndefined();
+    expect(passwordConfirmationText('toString')).toBeUndefined();
+    expect(passwordConfirmationText(undefined)).toBeUndefined();
+    for (const text of [PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED, PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED]) {
+      expect(text).not.toMatch(/passkey/i);
+    }
   });
 });
 

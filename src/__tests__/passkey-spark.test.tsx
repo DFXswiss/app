@@ -42,6 +42,7 @@ import {
   SPARK_RETRYING,
   SPARK_STOP_TEXTS,
   SPARK_UNAVAILABLE,
+  sparkConfirmationOf,
   sparkOn,
   sparkStatusText,
   usePasskeySpark,
@@ -172,10 +173,35 @@ describe('PasskeySparkScope', () => {
     });
     // The lookup routes of scan to pay go with the wallet, with the session of this wallet, and the device's own
     // requests of a third-party server for the same config (owner decision D2).
-    expect(seen).toEqual({ status: 'open', wallet, lookups: mockLookups, deviceLnurl: mockDeviceLnurl });
+    expect(seen).toEqual({
+      status: 'open',
+      wallet,
+      lookups: mockLookups,
+      deviceLnurl: mockDeviceLnurl,
+      confirmation: 'passkey',
+    });
     expect(mockSparkLnurl.mock.calls).toEqual([[{ families: { spark: true }, sparkNetwork: 'regtest' }]]);
     expect(mockUseWalletApi).toHaveBeenLastCalledWith('wallet-token');
     expect(session.disconnect).not.toHaveBeenCalled();
+  });
+
+  // Owner decision of 2026-12-15: an e-mail account has no passkey and confirms a Lightning send with its wallet
+  // password (sparkSession of wallet-client.ts), so the send page must not name a passkey for it.
+  it('names the wallet password as the confirmation of an e-mail session, the passkey for every other', async () => {
+    mockSparkSession.mockReturnValue(device());
+    const view = render(scope(passkey({ email: { address: 'person@example.com' } }), SPARK_ON));
+    await settle();
+    expect((seen as Extract<PasskeySpark, { status: 'open' }>).confirmation).toBe('password');
+
+    // A reload of an e-mail session keeps no address: still an e-mail session.
+    view.rerender(scope(passkey({ token: 'kept', email: {} }), SPARK_ON));
+    await settle();
+    expect((seen as Extract<PasskeySpark, { status: 'open' }>).confirmation).toBe('password');
+
+    view.rerender(scope(passkey({ token: 'passkey-token' }), SPARK_ON));
+    await settle();
+    expect((seen as Extract<PasskeySpark, { status: 'open' }>).confirmation).toBe('passkey');
+    expect(sparkConfirmationOf({})).toBe('passkey');
   });
 
   it('hands on new lookup routes when the session of the wallet answers other ones', async () => {
@@ -395,6 +421,7 @@ describe('PasskeySparkScope', () => {
       wallet: expect.anything(),
       lookups: mockLookups,
       deviceLnurl: mockDeviceLnurl,
+      confirmation: 'passkey',
     });
     expect(screen.getByRole('status')).not.toHaveTextContent(SPARK_UNAVAILABLE);
   });
@@ -417,7 +444,12 @@ describe('PasskeySparkScope', () => {
         blockchain: BLOCKCHAIN,
       });
       // Without scripted requests of the device the wallet offers none.
-      expect(seen).toEqual({ status: 'open', wallet: expect.anything(), lookups: mockLookups });
+      expect(seen).toEqual({
+        status: 'open',
+        wallet: expect.anything(),
+        lookups: mockLookups,
+        confirmation: 'passkey',
+      });
       view.unmount();
     });
 
@@ -428,7 +460,13 @@ describe('PasskeySparkScope', () => {
       render(scope(passkey(), SPARK_ON));
       await settle();
       expect(mockSparkLnurl).not.toHaveBeenCalled();
-      expect(seen).toEqual({ status: 'open', wallet: expect.anything(), lookups: mockLookups, deviceLnurl: scripted });
+      expect(seen).toEqual({
+        status: 'open',
+        wallet: expect.anything(),
+        lookups: mockLookups,
+        deviceLnurl: scripted,
+        confirmation: 'passkey',
+      });
       delete window.__dfxHandbookSparkLnurl;
     });
 
@@ -465,6 +503,7 @@ describe('sparkStatusText', () => {
   const open = (session: Partial<Wallet['session']>): PasskeySpark => ({
     status: 'open',
     wallet: walletState({ session }),
+    confirmation: 'passkey',
   });
 
   it('says nothing while the session runs', () => {

@@ -109,6 +109,8 @@ import PasskeySparkSend, {
   SPARK_SEND_RENEWED,
   SPARK_SEND_UNKNOWN,
   SPARK_SEND_EARLIER,
+  SPARK_SEND_EARLIER_ON_WAY,
+  SPARK_SEND_EARLIER_SENT,
   SPARK_AMOUNT_OTHER,
   SPARK_FEE_BINDING,
   SPARK_NEW_OFFER,
@@ -215,6 +217,7 @@ function spark(
   return {
     status: 'open',
     wallet: { session: { status, attempt: 0 }, sending, sends, ...actions } as unknown as Wallet,
+    confirmation: 'passkey',
   };
 }
 
@@ -1986,16 +1989,99 @@ describe('PasskeySparkSend: scan to pay of a third-party server, fetched by the 
 });
 
 // A send of an earlier scanned code that is still on its way (signed, being published) when the view of another code
-// opens: it is neither declined nor cleared, the view waits for it and shows nothing of it.
+// opens: it is neither declined nor cleared, the view says that it is on its way, shows nothing of its code and then
+// how it ended.
 describe('PasskeySparkSend: a send of an earlier code on its way', () => {
-  it('waits for it without declining or clearing it, and shows nothing of it', async () => {
-    const other = `lnbcrt100u1p${'z'.repeat(120)}`;
-    await show(spark({ stage: 'signing', request: { destination: other } } as Sending), invoice);
+  const other = `lnbcrt100u1p${'z'.repeat(120)}`;
+  const earlierDone = (outcome: string, patch: Record<string, unknown> = {}): Sending =>
+    ({ ...(done(outcome, patch) as object), request: { destination: other } }) as unknown as Sending;
 
+  it.each(['verifying', 'swapping', 'signing', 'following'])(
+    'says that it is on its way while %s, without declining or clearing it, and shows nothing of it',
+    async (stage) => {
+      await show(spark({ stage, request: { destination: other } } as Sending), invoice);
+
+      expect(screen.getByTestId('passkey-spark-send-earlier-on-way')).toHaveTextContent(SPARK_SEND_EARLIER_ON_WAY);
+      expect(screen.queryByText(SPARK_SEND_EARLIER)).not.toBeInTheDocument();
+      expect(screen.queryByText(other)).not.toBeInTheDocument();
+      expect(actions.declineSend).not.toHaveBeenCalled();
+      // Only the clean start of the view, which the package ignores while the send is under way.
+      expect(actions.resetSend).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('says that one not confirmed yet is being closed while it is prepared', async () => {
+    await show(spark({ stage: 'preparing', request: { destination: other } } as Sending), invoice);
     expect(screen.getByTestId('passkey-spark-send-earlier')).toHaveTextContent(SPARK_SEND_EARLIER);
-    expect(screen.queryByText(other)).not.toBeInTheDocument();
-    expect(actions.declineSend).not.toHaveBeenCalled();
-    // Only the clean start of the view, which the package ignores while the send is under way.
+    expect(screen.queryByText(SPARK_SEND_EARLIER_ON_WAY)).not.toBeInTheDocument();
+  });
+
+  it('clears one that ended before this view saw it on its way, as before', async () => {
+    await show(spark(earlierDone('published')), invoice);
+    expect(screen.getByTestId('passkey-spark-send-earlier')).toHaveTextContent(SPARK_SEND_EARLIER);
+    // The clean start of the view and the clearing of the ended send.
+    expect(actions.resetSend).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['published', {}, SPARK_SEND_EARLIER_SENT],
+    ['failed', { errorCode: 'expired' }, 'The payment failed. Nothing was sent.'],
+    ['refused', {}, 'The payment was refused. Nothing was sent.'],
+    ['unknown', {}, SPARK_SEND_UNKNOWN],
+  ])('shows how it ended (%s) once it ends, and goes on with this code on Continue', async (outcome, patch, text) => {
+    const view = await show(spark({ stage: 'signing', request: { destination: other } } as Sending), invoice);
+    rerender(view, spark(earlierDone(outcome, patch)), invoice);
+    await act(async () => undefined);
+
+    const ended = screen.getByTestId('passkey-spark-send-earlier-end');
+    expect(ended).toHaveAttribute('data-outcome', outcome);
+    expect(ended).toHaveTextContent(text);
+    if (outcome === 'failed') expect(ended).toHaveTextContent(PASSKEY_ERROR_INVOICE_EXPIRED);
+    expect(ended).not.toHaveTextContent(other);
+    // Not cleared unseen: only the clean start of the view.
     expect(actions.resetSend).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(actions.resetSend).toHaveBeenCalledTimes(2);
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it('shows the amounts wallet-api stored with a paid one, and none it did not store', async () => {
+    const view = await show(spark({ stage: 'following', request: { destination: other } } as Sending), invoice);
+    rerender(view, spark(earlierDone('published', { amountSat: null, feeSat: null })), invoice);
+    await act(async () => undefined);
+    const ended = screen.getByTestId('passkey-spark-send-earlier-end');
+    expect(ended).toHaveTextContent(SPARK_SEND_EARLIER_SENT);
+    expect(within(ended).queryByText('Amount', { selector: 'dt' })).not.toBeInTheDocument();
+
+    rerender(view, spark(earlierDone('published')), invoice);
+    expect(
+      within(screen.getByTestId('passkey-spark-send-earlier-end')).getByText('Fee', { selector: 'dt' }),
+    ).toBeTruthy();
+  });
+
+  it('shows the sentence of a failure, offers no Try again of it, and leaves by Back', async () => {
+    const view = await show(spark({ stage: 'signing', request: { destination: other } } as Sending), invoice);
+    rerender(
+      view,
+      spark({
+        stage: 'failed',
+        request: { destination: other },
+        code: 'PricesNotSynced',
+        userMessage: 'Prices are not available right now.',
+        retryable: true,
+      } as Sending),
+      invoice,
+    );
+    await act(async () => undefined);
+
+    const ended = screen.getByTestId('passkey-spark-send-earlier-end');
+    expect(ended).toHaveAttribute('data-outcome', 'error');
+    expect(within(ended).getByRole('alert')).toHaveTextContent(SPARK_SEND_FAILED);
+    expect(within(ended).getByRole('alert')).toHaveTextContent('Prices are not available right now.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(actions.retrySend).not.toHaveBeenCalled();
   });
 });

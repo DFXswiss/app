@@ -65,6 +65,7 @@ function spark(receiving: Receiving = { status: 'idle' }, status = 'running'): P
   return {
     status: 'open',
     wallet: { session: { status, attempt: 0 }, receiving, receive, resetReceive } as unknown as Wallet,
+    confirmation: 'passkey',
   };
 }
 

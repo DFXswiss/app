@@ -1706,6 +1706,8 @@
     "The invoice of the receiver does not match the payment request. Nothing was paid.": "La fattura del destinatario non corrisponde alla richiesta di pagamento. Non è stato pagato nulla.",
     "This payment request cannot be paid. Nothing was paid.": "Questa richiesta di pagamento non può essere pagata. Non è stato pagato nulla.",
     "The earlier payment is being closed.": "Il pagamento precedente è in chiusura.",
+    "The earlier payment is on its way.": "Il pagamento precedente è in corso di invio.",
+    "The earlier payment was sent.": "Il pagamento precedente è stato inviato.",
     "Get a new invoice": "Ottieni una nuova fattura",
     "The invoice no longer matches the payment request you saw, or it has run out. Nothing was signed. Get a new invoice.": "La fattura non corrisponde più alla richiesta di pagamento che hai visto, oppure è scaduta. Non è stato firmato nulla. Ottieni una nuova fattura.",
     "Other payment requests are still being looked up. Please wait a moment and try again.": "Altre richieste di pagamento sono ancora in fase di ricerca. Attendi un momento e riprova.",

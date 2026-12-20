@@ -2552,6 +2552,18 @@
       "description": "After the confirmation the leaf swap runs: Exchanging sats with the service provider…"
     },
     {
+      "id": "lightning-earlier",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier",
+      "description": "The view of the next code while the earlier payment, not confirmed yet, is still being prepared: The earlier payment is being closed."
+    },
+    {
+      "id": "lightning-earlier-on-way",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier-on-way",
+      "description": "The view of the next code while the earlier payment the user confirmed is on its way: The earlier payment is on its way."
+    },
+    {
       "id": "lightning-swap-cap",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-swap-cap",

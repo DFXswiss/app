@@ -33,6 +33,7 @@ function spark(open: Listed[], status = 'running'): PasskeySpark {
   return {
     status: 'open',
     wallet: { session: { status }, sends: { open, recent: [], loadedAt: 1, loading: false } } as unknown as Wallet,
+    confirmation: 'passkey',
   };
 }
 

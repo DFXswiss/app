@@ -52,10 +52,26 @@ export function sparkOn(config: SparkSessionConfig | undefined): boolean {
 // `unavailable`: the session could not be built or started on this device (for example a network wallet-api names
 // that this environment does not allow, or the signer module that did not load). `lookups`: wallet-api's LNURL lookup
 // of scan to pay with the session of the open wallet (passkey-spark-lookup.tsx). `deviceLnurl`: the device's own requests
-// of a third-party Lightning address or LNURL-pay (passkey-spark-device-lnurl.tsx, owner decision D2).
+// of a third-party Lightning address or LNURL-pay (passkey-spark-device-lnurl.tsx, owner decision D2). `confirmation`:
+// what confirms a send of this session (sparkConfirmationOf), so the send page names the passkey only where one is asked.
 export type PasskeySpark =
   | { status: 'unavailable' }
-  | { status: 'open'; wallet: SparkWalletInterface; lookups?: SparkLookups; deviceLnurl?: SparkLnurlDevice };
+  | {
+      status: 'open';
+      wallet: SparkWalletInterface;
+      lookups?: SparkLookups;
+      deviceLnurl?: SparkLnurlDevice;
+      confirmation: SparkConfirmation;
+    };
+
+// What confirms a Lightning send of the open wallet, as sparkSession of wallet-client.ts builds its gate: an e-mail
+// session has no passkey and confirms with its wallet password (`password`), every other session with its passkey. An
+// e-mail account never reads passkey wording (owner decision of 2026-12-15, CONTRIBUTING.md).
+export type SparkConfirmation = 'passkey' | 'password';
+
+export function sparkConfirmationOf(open: Pick<OpenPasskey, 'email'>): SparkConfirmation {
+  return open.email ? 'password' : 'passkey';
+}
 
 const SparkContext = createContext<PasskeySpark | undefined>(undefined);
 
@@ -192,6 +208,7 @@ function SparkLink({
 
   // The lookup routes of scan to pay, with the session of this wallet (GET and POST /v1/wallet/lnurl/lookups).
   const { createLnurlLookup, getLnurlLookup, renewLnurlLookup } = useWalletApi(token);
+  const confirmation = sparkConfirmationOf(open);
 
   useEffect(() => {
     onChange(
@@ -202,9 +219,10 @@ function SparkLink({
             wallet,
             lookups: { createLnurlLookup, getLnurlLookup, renewLnurlLookup },
             ...(deviceLnurl ? { deviceLnurl } : {}),
+            confirmation,
           },
     );
-  }, [wallet, unavailable, createLnurlLookup, getLnurlLookup, renewLnurlLookup, deviceLnurl]);
+  }, [wallet, unavailable, createLnurlLookup, getLnurlLookup, renewLnurlLookup, deviceLnurl, confirmation]);
   useEffect(() => () => onChange(undefined), []);
 
   return null;

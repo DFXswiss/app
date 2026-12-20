@@ -928,6 +928,29 @@ const PASSKEY_WORDED_CONFIRMATION_CODES = new Set([
   'credential-required',
 ]);
 
+// The codes of a Lightning send whose texts above speak of the passkey (its prompt gave nothing, ran out or was not
+// started, wallet-api closed the send for want of it or could not verify its answer), besides the codes above. A
+// Lightning send reaches the page as the package's `sending` state, a code without the error the wallet client could
+// mark, so the send page asks passwordConfirmationText for an e-mail session.
+const SPARK_PASSWORD_CONFIRMATION_TEXTS: Readonly<Record<string, string>> = {
+  'passkey-declined': PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED,
+  'transaction-confirmation-restart': PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+  'passkey-challenge-expired': PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+  'passkey-challenge-used': PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+  'passkey-not-started': PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+  ChallengeInvalid: PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+};
+
+/**
+ * The text of a code of an e-mail session's confirmation whose own text speaks of the passkey, in the words of the
+ * password confirmation (owner decision of 2026-12-15); undefined for every other code, whose text names no passkey.
+ */
+export function passwordConfirmationText(code: string | undefined): string | undefined {
+  if (code === undefined) return undefined;
+  if (PASSKEY_WORDED_CONFIRMATION_CODES.has(code)) return PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED;
+  return has(SPARK_PASSWORD_CONFIRMATION_TEXTS, code) ? SPARK_PASSWORD_CONFIRMATION_TEXTS[code] : undefined;
+}
+
 // The mark the wallet client puts on every failure of an e-mail session's confirmation and its submit
 // (markPasswordConfirmation), on the error and on each error it wraps.
 const PASSWORD_CONFIRMATION_MARK = 'passwordConfirmation';

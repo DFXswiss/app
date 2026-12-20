@@ -16,6 +16,7 @@ import {
   PASSKEY_ERROR_LNURL_MISMATCH,
   PASSKEY_ERROR_SEND_TOO_LARGE,
   passkeyErrorMessage,
+  passwordConfirmationText,
   SPARK_SEND_FAILURE_TEXTS,
   SPARK_SEND_REFUSAL_TEXTS,
   SPARK_SEND_SWAP_ERROR_TEXTS,
@@ -51,9 +52,16 @@ import { TEST_VALUE_HINT } from './passkey-wallet-card';
 // keeps only the package's record of what the user started here (`sendRecords` of wallet-client.ts; CONTRIBUTING.md,
 // "The device never stores wallet data", item 4), until the payment ends, the sign-out, or a week at the latest.
 
-// Shown while a send of an earlier view of this page is still under way (a confirm step that was left is declined,
-// one that ended is cleared) before this view starts its own.
+// Shown while a send of an earlier view of this page that the user has not confirmed is still under way (a confirm step
+// that was left is declined, one that ended is cleared) before this view starts its own.
 export const SPARK_SEND_EARLIER = 'The earlier payment is being closed.';
+// A send of an earlier view that the user confirmed and that is on its way (verified, swapped, signed or followed): it
+// is not closed but followed by the package to its end, and this view shows that end before it starts its own.
+export const SPARK_SEND_EARLIER_ON_WAY = 'The earlier payment is on its way.';
+export const SPARK_SEND_EARLIER_SENT = 'The earlier payment was sent.';
+
+// The stages of a send after the user's yes: it is followed to its end, never declined or cleared.
+const ON_ITS_WAY_STAGES: readonly string[] = ['verifying', 'swapping', 'signing', 'following'];
 
 // The passkey confirmation of a Lightning payment while wallet-api's transactionPasskeyConfirmation is on: the click
 // on the confirming button opens the prompt (`confirmSend()` of the hook), the package sends the assertion to
@@ -69,6 +77,13 @@ export const TRANSACTION_CONFIRMATION_RESTART = 'transaction-confirmation-restar
 export const PASSKEY_RESTART = 'Nothing was sent yet. Confirm this payment with your passkey.';
 // On a confirm step whose click opens the passkey prompt.
 export const PASSKEY_REQUIRED_HINT = 'Your passkey is asked when you confirm.';
+// The same steps for an e-mail account, which has no passkey and confirms with its wallet password (the password gate
+// of sparkEmailConfirmer in wallet-client.ts), never the passkey (owner decision of 2026-12-15, CONTRIBUTING.md). They
+// reuse the app's texts of that confirmation: the introduction of its password prompt (PASSKEY_CONFIRM_PASSWORD_INTRO
+// of passkey-confirm-password.tsx, a test pins it) on the confirm step and while the prompt is open, and wallet-api's
+// neutral sentence of a confirmation it asks for when the payment starts again.
+export const PASSWORD_REQUIRED_HINT = 'Enter the password of your wallet to confirm this payment.';
+export const PASSWORD_RESTART = 'Please confirm this payment. Nothing was sent.';
 export const SPARK_SEND_FAILED = 'The payment could not be completed';
 export const SPARK_SEND_UNKNOWN = 'The result of this payment is not known yet. Do not pay it again.';
 export const SPARK_SEND_INCOMPLETE = 'This payment cannot be confirmed: its amount, fee or total is missing.';
@@ -105,7 +120,12 @@ const NOT_PAID: Record<string, string> = {
   expired: 'The payment expired. Nothing was sent.',
 };
 
+// The codes of a send whose confirmed fee no longer held: a package that costs more was not signed.
+const FEE_CHANGED_CODES: readonly string[] = ['spark-fee-increased', 'confirmed-payment-changed'];
+
 type Unit = 'sats' | 'fiat';
+type SparkSending = SparkWalletInterface['sending'];
+type FailedSend = Extract<SparkSending, { stage: 'failed' }>;
 
 export interface SparkSendEntry {
   // The destination answer names the amount (of the invoice, or of the code): none is entered.
@@ -220,7 +240,15 @@ export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
       </div>
     );
   }
-  return <SparkSendFlow {...props} wallet={spark.wallet} lookups={spark.lookups} deviceLnurl={spark.deviceLnurl} />;
+  return (
+    <SparkSendFlow
+      {...props}
+      wallet={spark.wallet}
+      lookups={spark.lookups}
+      deviceLnurl={spark.deviceLnurl}
+      byPassword={spark.confirmation === 'password'}
+    />
+  );
 }
 
 // The codes of a send of a lookup that ended because its invoice ran out or no longer passed the check of the device
@@ -283,6 +311,66 @@ function Rows({ rows }: { rows: [string, string][] }): JSX.Element {
   );
 }
 
+// How a send of an earlier view ended that the user had confirmed and this view followed on its way: paid, not paid
+// with the reason, not known yet, or failed with its sentence. Continue starts this view's own payment; Back leaves it.
+function SparkEarlierEnd({
+  sending,
+  failureText,
+  onContinue,
+  onBack,
+}: {
+  sending: Extract<SparkSending, { stage: 'done' | 'failed' }>;
+  failureText: (failed: FailedSend) => string;
+  onContinue: () => void;
+  onBack: () => void;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const t = (key: string) => translate('screens/home', key);
+  let notice: JSX.Element;
+  let outcome: string;
+  if (sending.stage === 'failed') {
+    outcome = 'error';
+    notice = <DangerNotice title={t(SPARK_SEND_FAILED)} hint={t(failureText(sending))} />;
+  } else {
+    const { result } = sending;
+    outcome = result.outcome;
+    const notPaid = NOT_PAID[result.outcome];
+    const endText = sparkSendEndText(result.send);
+    if (result.outcome === 'published') {
+      const sent: [string, string][] = [];
+      if (result.send.amountSat !== null) sent.push([t('Amount'), `${result.send.amountSat} ${t('sats')}`]);
+      if (result.send.feeSat !== null) sent.push([t('Fee'), `${result.send.feeSat} ${t('sats')}`]);
+      notice = (
+        <>
+          <p role="status" className="pt-4 text-center text-base font-semibold text-dfxBlue-800">
+            {t(SPARK_SEND_EARLIER_SENT)}
+          </p>
+          {sent.length > 0 ? <Rows rows={sent} /> : null}
+        </>
+      );
+    } else if (notPaid !== undefined) {
+      notice = <DangerNotice title={t(notPaid)} hint={endText === undefined ? undefined : t(endText)} />;
+    } else {
+      notice = (
+        <p role="status" className="rounded-[16px] bg-[#fcf6e1] p-3 text-sm text-dfxBlue-800">
+          {t(SPARK_SEND_UNKNOWN)}
+        </p>
+      );
+    }
+  }
+  return (
+    <div className="grid gap-3" data-testid="passkey-spark-send-earlier-end" data-outcome={outcome}>
+      {notice}
+      <button type="button" className={PRIMARY} onClick={onContinue}>
+        {t('Continue')}
+      </button>
+      <button type="button" className={QUIET} onClick={onBack}>
+        {t('Back')}
+      </button>
+    </div>
+  );
+}
+
 function SparkSendFlow({
   destination,
   currency,
@@ -292,10 +380,13 @@ function SparkSendFlow({
   wallet,
   lookups,
   deviceLnurl,
+  byPassword,
 }: SparkSendProps & {
   wallet: SparkWalletInterface;
   lookups?: SparkLookups;
   deviceLnurl?: SparkLnurlDevice;
+  // An e-mail session: its sends are confirmed with the wallet password, and no text names a passkey.
+  byPassword: boolean;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const { getPrices } = useWalletApi();
@@ -315,10 +406,11 @@ function SparkSendFlow({
 
   // A view with a destination shows no send of another scanned code. A send the wallet is still on whose request names
   // another destination or scanned text than this view (a confirm step of an earlier code that was left, a payment of
-  // it that ended), and that this view did not start itself (`ownSend`), is not shown here: one that waits for its
-  // confirmation is declined unsigned, one that ended is cleared, one on its way is waited for. Then the view starts
-  // clean. Without a destination the view starts nothing by itself: it shows what wallet-api lists as unfinished, or the
-  // send the wallet is still on.
+  // it that ended), and that this view did not start itself (`ownSend`), is not paid here: one that waits for its
+  // confirmation is declined unsigned and one that ended is cleared (SPARK_SEND_EARLIER). One the user confirmed and
+  // that is on its way (`earlierOnWay`) is followed by the package to its end: the view says so
+  // (SPARK_SEND_EARLIER_ON_WAY), then shows how it ended, and starts clean when the user goes on. Without a destination
+  // the view starts nothing by itself: it shows what wallet-api lists as unfinished, or the send the wallet is still on.
   const ownSend = useRef(false);
   const checkedNow = wallet.destination;
   const scannedNow =
@@ -332,15 +424,20 @@ function SparkSendFlow({
     !ownSend.current &&
     sent !== undefined &&
     namesAnotherCode(sent, destination, scannedNow);
+  // The earlier send was seen on its way after the user's yes: its end is shown, never cleared unseen.
+  const earlierOnWay = useRef(false);
+  if (!earlier) earlierOnWay.current = false;
+  else if (ON_ITS_WAY_STAGES.includes(sending.stage)) earlierOnWay.current = true;
+  const followedEarlier = earlier && earlierOnWay.current;
   // A new destination starts with a clean send (the package keeps a send that is under way). Once, when the view opens.
   useEffect(() => {
     if (destination) wallet.resetSend();
   }, []);
   useEffect(() => {
-    if (!earlier) return;
+    if (!earlier || followedEarlier) return;
     if (sending.stage === 'confirming') wallet.declineSend();
     else if (sending.stage === 'done' || sending.stage === 'failed') wallet.resetSend();
-  }, [earlier, sending.stage]);
+  }, [earlier, followedEarlier, sending.stage]);
   const startSend = (run: () => Promise<void>): void => {
     ownSend.current = true;
     void run();
@@ -416,6 +513,16 @@ function SparkSendFlow({
     resetSend();
   }, [renewing, sending.stage, resetSend]);
 
+  // The sentence of a failed send. An e-mail session reads the words of its password confirmation for every code whose
+  // own text speaks of the passkey, also in place of wallet-api's sentence of such a code (passwordConfirmationText).
+  const failureText = (failed: FailedSend): string => {
+    const password = byPassword ? passwordConfirmationText(failed.code) : undefined;
+    if (password !== undefined) return password;
+    if (failed.code === PASSKEY_DECLINED) return PASSKEY_NOT_CONFIRMED;
+    if (FEE_CHANGED_CODES.includes(failed.code)) return PASSKEY_ERROR_FEE_CHANGED;
+    return failed.userMessage ?? passkeyErrorMessage({ code: failed.code });
+  };
+
   const leave = (): void => {
     wallet.resetSend();
     onBack();
@@ -433,12 +540,28 @@ function SparkSendFlow({
       {t('Back')}
     </button>
   );
+  // What the confirmation is called: the passkey of a passkey session, the wallet password of an e-mail session.
+  const restartText = byPassword ? PASSWORD_RESTART : PASSKEY_RESTART;
+  const requiredHint = byPassword ? PASSWORD_REQUIRED_HINT : PASSKEY_REQUIRED_HINT;
   const status = (text: string, testId: string): JSX.Element => (
     <p role="status" className="py-6 text-center text-dfxGray-800" data-testid={testId}>
       {t(text)}
     </p>
   );
 
+  if (followedEarlier) {
+    if (sending.stage !== 'done' && sending.stage !== 'failed') {
+      return status(SPARK_SEND_EARLIER_ON_WAY, 'passkey-spark-send-earlier-on-way');
+    }
+    return (
+      <SparkEarlierEnd
+        sending={sending}
+        failureText={failureText}
+        onContinue={() => wallet.resetSend()}
+        onBack={leave}
+      />
+    );
+  }
   if (earlier) return status(SPARK_SEND_EARLIER, 'passkey-spark-send-earlier');
   if (renewing !== undefined) return status(SPARK_LOOKUP_LOOKING, 'passkey-spark-send-renewing');
 
@@ -627,7 +750,7 @@ function SparkSendFlow({
             className="text-sm leading-[1.43] text-dfxBlue-800"
             data-testid={passkeyRestart ? 'passkey-spark-send-passkey-restart' : 'passkey-spark-send-passkey-asked'}
           >
-            {t(passkeyRestart ? PASSKEY_RESTART : PASSKEY_REQUIRED_HINT)}
+            {t(passkeyRestart ? restartText : requiredHint)}
           </p>
         ) : null}
       </>
@@ -797,12 +920,13 @@ function SparkSendFlow({
   if (sending.stage === 'failed') {
     const openSendId = sending.openSendId;
     // The passkey confirmation: the prompt gave no assertion, so the package signed nothing and closed the
-    // send; Try again starts the same payment intent again and asks the passkey after the new confirmation.
-    const declined = sending.code === PASSKEY_DECLINED;
+    // send; Try again starts the same payment intent again and asks the passkey after the new confirmation. An e-mail
+    // session reads no passkey in its title either.
+    const declined = sending.code === PASSKEY_DECLINED && !byPassword;
     // The first restart is on its way (see above): a step of the payment, not a failure.
-    if (restartPending && passkeyRestart && !restartEnded) return status(PASSKEY_RESTART, 'passkey-spark-send-restart');
+    if (restartPending && passkeyRestart && !restartEnded) return status(restartText, 'passkey-spark-send-restart');
     // The confirmed fee is binding: a package that costs more was not signed. A new payment shows the fee that holds.
-    const feeChanged = sending.code === 'spark-fee-increased' || sending.code === 'confirmed-payment-changed';
+    const feeChanged = FEE_CHANGED_CODES.includes(sending.code);
     // The same for the package after a leaf swap: not the confirmed payment, so not signed; a new payment shows it.
     const swapChanged = sending.code === 'spark-swap-changed';
     // A payment that needs a swap above the cap fails the same way when it is tried again as it is: the way out is a
@@ -821,13 +945,7 @@ function SparkSendFlow({
       <div className="grid gap-3" data-testid="passkey-spark-send-failed" data-code={sending.code}>
         <DangerNotice
           title={t(declined ? PASSKEY_NOT_CONFIRMED_TITLE : SPARK_SEND_FAILED)}
-          hint={t(
-            declined
-              ? PASSKEY_NOT_CONFIRMED
-              : feeChanged
-                ? PASSKEY_ERROR_FEE_CHANGED
-                : (sending.userMessage ?? passkeyErrorMessage({ code: sending.code })),
-          )}
+          hint={t(failureText(sending))}
         />
         {renewLookup !== undefined ? (
           <button
@@ -874,8 +992,11 @@ function SparkSendFlow({
   if (sending.stage === 'checking' || sending.stage === 'preparing') {
     return status('Preparing the payment…', 'passkey-spark-send-preparing');
   }
-  // The passkey confirmation: wallet-api checks the assertion of the click before the package signs.
-  if (sending.stage === 'verifying') return status(PASSKEY_PROMPT, 'passkey-spark-send-verifying');
+  // The passkey confirmation: wallet-api checks the assertion of the click before the package signs. An e-mail session's
+  // password prompt is open meanwhile.
+  if (sending.stage === 'verifying') {
+    return status(byPassword ? PASSWORD_REQUIRED_HINT : PASSKEY_PROMPT, 'passkey-spark-send-verifying');
+  }
   // The confirmed leaf swap runs; the package that follows is signed without a second question.
   if (sending.stage === 'swapping') return status(SPARK_SWAPPING, 'passkey-spark-send-swapping');
   // The send of a lookup on its way: the receiver the user confirmed, until the package follows it to its end.

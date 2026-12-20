@@ -5,7 +5,7 @@
 // view of another scanned code never shows the confirmation of the earlier one.
 import type { SparkWalletPreparedSend, SparkWalletSendRequest, WalletDestination } from '@dfx.swiss/core';
 import { SparkWalletStore } from '@dfx.swiss/react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 
 const mockSpark: { current: unknown } = { current: undefined };
@@ -35,7 +35,12 @@ jest.mock('../components/home/wallet/passkey-scanned-destination', () => ({
   scannedReceiver: (paid: { invoice: string }) => paid.invoice,
 }));
 
-import PasskeySparkSend, { namesAnotherCode, SPARK_SEND_EARLIER } from '../components/home/wallet/passkey-spark-send';
+import PasskeySparkSend, {
+  namesAnotherCode,
+  SPARK_SEND_EARLIER,
+  SPARK_SEND_EARLIER_ON_WAY,
+  SPARK_SEND_EARLIER_SENT,
+} from '../components/home/wallet/passkey-spark-send';
 import { LightningBackContext } from '../components/home/wallet/passkey-send-back';
 
 const INVOICE_A = `lnbc10u1p${'a'.repeat(120)}`;
@@ -67,9 +72,11 @@ function preparedOf(request: SparkWalletSendRequest, id: string): SparkWalletPre
 }
 
 // A session as the package's: it prepares the send, asks the confirm step and ends the send by the user's decision.
-function fakeSession() {
+// With `onItsWay`, a confirmed send reports `signing` and ends only when the case settles it (`end`).
+function fakeSession(onItsWay = false) {
   const decisions: { request: SparkWalletSendRequest; decision: unknown }[] = [];
   let next = 0;
+  let settleSend: ((ending: { paid: boolean }) => void) | undefined;
   const session = {
     sessionState: { status: 'running', attempt: 0 },
     on: () => () => undefined,
@@ -79,16 +86,30 @@ function fakeSession() {
     send: async (
       request: SparkWalletSendRequest,
       confirm: (prepared: SparkWalletPreparedSend, approval: unknown) => Promise<unknown>,
+      options: { onProgress: (progress: unknown) => void },
     ) => {
       next += 1;
       const prepared = preparedOf(request, `send-${next}`);
       const decision = await confirm(prepared, { passkeyRequired: false, approve: () => undefined });
       decisions.push({ request, decision });
       if (decision !== true) throw Object.assign(new Error('declined'), { code: 'user-declined' });
-      return { send: { id: prepared.id }, outcome: 'published', final: true, mayPayAgain: false };
+      if (onItsWay) {
+        options.onProgress({ stage: 'signing', clientRequestId: prepared.clientRequestId, sendId: prepared.id });
+        const ending = await new Promise<{ paid: boolean }>((resolve) => {
+          settleSend = resolve;
+        });
+        if (!ending.paid) throw Object.assign(new Error('failed'), { code: 'spark-signer-timeout' });
+      }
+      return {
+        send: { id: prepared.id, amountSat: prepared.amountSat, feeSat: prepared.feeSat },
+        outcome: 'published',
+        final: true,
+        mayPayAgain: false,
+      };
     },
   };
-  return { session, decisions };
+  const end = (ending: { paid: boolean }): void => settleSend?.(ending);
+  return { session, decisions, end };
 }
 
 function useStoreWallet(store: SparkWalletStore) {
@@ -116,7 +137,7 @@ function useStoreWallet(store: SparkWalletStore) {
 // camera), and the camera, which opens the view again for the next scanned code.
 function Page({ store, onCamera }: { store: SparkWalletStore; onCamera: () => void }): JSX.Element {
   const wallet = useStoreWallet(store);
-  mockSpark.current = { status: 'open', wallet };
+  mockSpark.current = { status: 'open', wallet, confirmation: 'passkey' };
   const back = useRef<(() => void) | undefined>(undefined);
   const register = useCallback((run: (() => void) | undefined) => {
     back.current = run;
@@ -163,8 +184,8 @@ async function settle(): Promise<void> {
   });
 }
 
-function setup() {
-  const { session, decisions } = fakeSession();
+function setup(onItsWay = false) {
+  const { session, decisions, end } = fakeSession(onItsWay);
   const answers: Record<string, WalletDestination> = {
     'code A': answerOf(INVOICE_A, 1000),
     'code B': answerOf(INVOICE_B, 2000),
@@ -177,7 +198,7 @@ function setup() {
   store.start();
   const onCamera = jest.fn();
   render(<Page store={store} onCamera={onCamera} />);
-  return { store, decisions, onCamera };
+  return { store, decisions, onCamera, end };
 }
 
 async function scan(store: SparkWalletStore, input: string): Promise<void> {
@@ -249,6 +270,63 @@ describe('leaving the confirm step of a Lightning payment', () => {
     await settle();
     expect(onCamera).toHaveBeenCalledTimes(1);
     expect(decisions).toEqual([]);
+  });
+});
+
+// A payment the user confirmed is on its way when the header Back leaves its view: the package follows it to its end
+// and never closes it, so the view of the next code says that it is on its way and then how it ended, before it offers
+// its own payment.
+describe('a confirmed payment of an earlier code on its way', () => {
+  async function confirmAndLeave(store: SparkWalletStore): Promise<void> {
+    await scan(store, 'code A');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    await settle();
+    expect(store.getSnapshot().sending.stage).toBe('signing');
+    fireEvent.click(screen.getByRole('button', { name: 'Header back' }));
+    await settle();
+    await scan(store, 'code B');
+  }
+
+  it('says that it is on its way, not that it is being closed, and shows that it was sent', async () => {
+    const { store, decisions, end } = setup(true);
+    await confirmAndLeave(store);
+
+    expect(screen.getByTestId('passkey-spark-send-earlier-on-way')).toHaveTextContent(SPARK_SEND_EARLIER_ON_WAY);
+    expect(screen.queryByText(SPARK_SEND_EARLIER)).not.toBeInTheDocument();
+    expect(decisions).toEqual([{ request: expect.objectContaining({ destination: INVOICE_A }), decision: true }]);
+
+    await act(async () => end({ paid: true }));
+    await settle();
+    // Its end stays on the screen: it is not cleared unseen.
+    expect(store.getSnapshot().sending.stage).toBe('done');
+    const ended = screen.getByTestId('passkey-spark-send-earlier-end');
+    expect(ended).toHaveAttribute('data-outcome', 'published');
+    expect(ended).toHaveTextContent(SPARK_SEND_EARLIER_SENT);
+    expect(ended).toHaveTextContent('1000 sats');
+    expect(ended).not.toHaveTextContent(INVOICE_B);
+
+    // Continue: the view of code B starts its own payment.
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await settle();
+    expect(store.getSnapshot().sending.stage).toBe('idle');
+    expect(screen.getByTestId('passkey-spark-send-entry')).toHaveTextContent(INVOICE_B);
+  });
+
+  it('shows that it failed, with its sentence, and leaves by Back', async () => {
+    const { store, end, onCamera } = setup(true);
+    await confirmAndLeave(store);
+    await act(async () => end({ paid: false }));
+    await settle();
+
+    const ended = screen.getByTestId('passkey-spark-send-earlier-end');
+    expect(ended).toHaveAttribute('data-outcome', 'error');
+    expect(within(ended).getByRole('alert')).toHaveTextContent('The payment could not be completed');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    const calls = onCamera.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onCamera).toHaveBeenCalledTimes(calls + 1);
   });
 });
 
