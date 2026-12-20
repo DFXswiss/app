@@ -268,10 +268,11 @@ export function openWaystoneWallet(options: {
   let making: Promise<WaystoneTripleWallet> | undefined;
   const make = (): Promise<WaystoneTripleWallet> => {
     if (making) return making;
+    // Only this function sets `making`, and only while it is unset, so the attempt that failed is the one it holds.
     const attempt = generate();
     making = attempt;
     attempt.catch(() => {
-      if (making === attempt) making = undefined;
+      making = undefined;
     });
     return attempt;
   };
