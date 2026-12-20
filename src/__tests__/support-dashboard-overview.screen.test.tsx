@@ -877,7 +877,10 @@ describe('SupportDashboardOverviewScreen statistics', () => {
     mockGetIssueStatistics.mockRejectedValue(new Error('stats down'));
     mockGetIssueList.mockImplementation(async (params?: { take?: number }) => {
       if (params?.take === 1000) {
-        return { data: [issue({ id: 1, created: NOW.toISOString() }), issue({ id: 2, created: NOW.toISOString() })], total: 2 };
+        return {
+          data: [issue({ id: 1, created: NOW.toISOString() }), issue({ id: 2, created: NOW.toISOString() })],
+          total: 2,
+        };
       }
       return { data: [], total: 0 };
     });
@@ -1186,4 +1189,3 @@ describe('SupportDashboardOverviewScreen wait-filter persistence', () => {
     expect(within(section('waiting')).getByText('Thirteen hours waiting')).toBeInTheDocument();
   });
 });
-
