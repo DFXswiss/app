@@ -43,12 +43,13 @@ import {
 } from './passkey-transfer';
 import { loadedWalletConfig, refreshWalletFeatures, useWalletFeature } from './passkey-wallet-features';
 import type { PasskeyTx } from './passkey-wallet-history';
+import { useSendPageStep } from './passkey-wallet-page';
 import { createWalletClient } from './wallet-client';
 
 // Waystone, the official public test network of waystone.info, as one network of Testnet in Expert mode (switch
 // walletExpertMode, DFXswiss/app#2315): the protocol of #2314 - the wallet's own stable triple address (secp256k1 +
-// P-521 + SHRINCS, the only identity since the hard cut of 2026-12-20), registered on every open of the unlocked wallet
-// (wallet-api pays the welcome grant of a new account once, as a real payment on the chain; never again), its balance
+// P-521 + SHRINCS, the only identity since the hard cut of 2026-12-20), registered each time a view of Testnet with
+// Waystone opens in an unlocked session (its asset row, its deposit view, its Send steps; wallet-api pays the welcome grant of a new account once, as a real payment on the chain; never again), its balance
 // from the coins wallet-api reports, the review of a payment the package checked with its fee, the wallet's standard
 // payment confirmation, and the explorer links of waystone.info - behind the wallet's shared screens only: an asset row
 // and the rows of the common history (WaystoneNetworkSource, passkey-testnet-assets.tsx), the deposit view of the one
@@ -63,12 +64,12 @@ type Translate = (key: string, params?: Record<string, string>) => string;
 export const WAYSTONE_TITLE = 'Waystone';
 
 /**
- * How long the section waits after one read of the account ends before it reads again, while the page is visible.
+ * How long Waystone waits after one read of the account ends before it reads again, while the page is visible.
  * wallet-api admits 600 account reads per wallet account in a sliding hour (WAYSTONE_LIVE_READS_PER_HOUR,
  * DFXswiss/wallet-api src/waystone/waystone-regtest.limiter.ts) and refuses more with 429 (a refused read does not
  * count): 15 s are at most 240 reads an hour, which leaves room for a second window of the same wallet and the reads of
  * a payment. That 429 names its wait as `retryAfter` in its body (and as `Retry-After`), which the adapter passes on, so
- * the section waits at least that long.
+ * Waystone waits at least that long.
  */
 export const WAYSTONE_POLL_MS = 15_000;
 
@@ -83,7 +84,7 @@ export const WAYSTONE_POLL_MS = 15_000;
 export const WAYSTONE_START_REPEAT_MS: readonly number[] = [15_000, 30_000, 60_000, 120_000, 300_000];
 
 /**
- * The longest wait the section takes from wallet-api's `retryAfter`: its window is one hour, and a longer value (or one
+ * The longest wait Waystone takes from wallet-api's `retryAfter`: its window is one hour, and a longer value (or one
  * a timer cannot hold) is no reason to wait longer.
  */
 export const WAYSTONE_RETRY_AFTER_MAX_MS = 3_600_000;
@@ -214,7 +215,7 @@ type SendStage =
   | { step: 'confirming'; payment: WaystoneConfirmable }
   | { step: 'done'; sent: WaystoneSent; payment?: WaystoneConfirmable };
 
-/** The section's hand-over to the sheet: the sheet that is open answers the package's review. */
+/** The hand-over of the open Send steps: only the steps on the page answer the package's review. */
 type ReviewHandler = (payment: WaystoneConfirmable) => Promise<void>;
 
 class ReviewCancelled extends Error {
@@ -268,7 +269,7 @@ function SendSheet({
   const [notice, setNotice] = useState<Notice>();
   const [invalidAmount, setInvalidAmount] = useState(false);
   const { copy, feedback } = useCopyFeedback();
-  // The sheet ignores an answer that comes after it was closed; a review still open is cancelled then.
+  // The steps ignore an answer that comes after the page was left; a review still open is cancelled then.
   const alive = useRef(true);
   const openReview = useRef<PendingReview | undefined>(undefined);
   // The payment the user confirmed: its amount and recipient show on the result.
@@ -277,7 +278,7 @@ function SendSheet({
   useEffect(() => {
     registerReview(
       (payment) =>
-        // Only the open sheet answers: it unregisters this handler before it closes.
+        // Only the open steps answer: they unregister this handler before they end.
         new Promise<void>((resolve, reject) => {
           const review: PendingReview = {
             payment,
@@ -304,6 +305,43 @@ function SendSheet({
   }, []);
 
   const busy = stage.step === 'checking' || stage.step === 'confirming';
+  // The wallet's Send page (PasskeyWalletPage), as Bitcoin's steps tell it: the heading of the step (after the recipient
+  // the network is fixed, so the page's network choice and notice step aside), the way back of the step (amount ->
+  // recipient, review -> cancelled review, result -> Done), and the page held while the payment is checked or confirmed,
+  // so no network choice and no way back can leave a running payment or its result.
+  const sendPageStep = useSendPageStep();
+  const reportStep = sendPageStep?.report;
+  const setStepBack = sendPageStep?.setBack;
+  const setPageBusy = sendPageStep?.setBusy;
+  useEffect(() => {
+    if (!reportStep) return;
+    if (stage.step === 'recipient') reportStep(undefined);
+    else if (stage.step === 'amount' || stage.step === 'checking') reportStep('Send', { inset: true });
+    else if (stage.step === 'review' || stage.step === 'confirming') reportStep('Check the payment');
+    else reportStep(null);
+  }, [stage.step, reportStep]);
+  useEffect(() => {
+    if (!setStepBack) return;
+    if (stage.step === 'amount') {
+      setStepBack(() => {
+        setNotice(undefined);
+        setStage({ step: 'recipient' });
+      });
+    } else if (stage.step === 'review') setStepBack(stage.review.cancel);
+    else if (stage.step === 'done') setStepBack(onClose);
+    else setStepBack(undefined);
+  }, [stage, setStepBack]);
+  useEffect(() => {
+    setPageBusy?.(busy);
+  }, [busy, setPageBusy]);
+  useEffect(
+    () => () => {
+      reportStep?.(undefined);
+      setStepBack?.(undefined);
+      setPageBusy?.(false);
+    },
+    [],
+  );
   // The review and the result take the focus when they appear, so a screen reader announces them.
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const doneHeading = useRef<HTMLHeadingElement>(null);
@@ -326,7 +364,7 @@ function SendSheet({
     // The package prepares and checks the payment, then asks for the review (registerReview above) and the
     // confirmation, then signs and submits.
     const result = await wallet.send({ destination, amountSats: sats });
-    // What the answer means for the wallet holds also when the sheet was closed meanwhile; only the sheet's own view
+    // What the answer means for the wallet holds also when the page was left meanwhile; only the steps' own view
     // needs it open.
     if (result.kind === 'error') {
       const { code } = result;
@@ -433,13 +471,15 @@ function SendSheet({
     return frame(
       <SendReviewFrame
         heading={
-          <h2
-            ref={reviewHeading}
-            tabIndex={-1}
-            className="text-[20px] font-bold leading-[1.3] text-dfxBlue-800 focus:outline-none"
-          >
-            {t('Check the payment')}
-          </h2>
+          sendPageStep ? null : (
+            <h2
+              ref={reviewHeading}
+              tabIndex={-1}
+              className="text-[20px] font-bold leading-[1.3] text-dfxBlue-800 focus:outline-none"
+            >
+              {t('Check the payment')}
+            </h2>
+          )
         }
         actions={
           <button
@@ -478,9 +518,7 @@ function SendSheet({
             ]}
           />
         </div>
-        <p className={`${small} text-dfxGray-800`}>
-          {t('Test coins without value. Your wallet asks you to confirm before anything is signed.')}
-        </p>
+        <p className={`${small} text-dfxGray-800`}>{t('Your wallet asks you to confirm before anything is signed.')}</p>
         {!pending && (
           <p role="status" className={`${small} text-dfxBlue-800`}>
             {t('Waiting for your confirmation …')}
@@ -494,6 +532,7 @@ function SendSheet({
     return frame(
       <SendDoneFrame
         headingRef={doneHeading}
+        headingId={sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined}
         title={t('Payment sent')}
         amount={payment ? sats(payment.amountSats) : null}
         lines={[
@@ -535,7 +574,7 @@ function SendSheet({
  * What the one receive flow of every network (switch walletExpertMode, passkey-network-receive.tsx) shows for Waystone:
  * the wallet's own Waystone address once Waystone is ready in the shared mode, loading until then, the refusal with Try
  * again while the start can still end ready, and unavailable where the wallet offers no Waystone (another environment,
- * wallet-api's switch off, another mode) or Waystone stopped. The same wallet, registration and grant as the section:
+ * wallet-api's switch off, another mode) or Waystone stopped. The same wallet, registration and grant as the asset row:
  * opening the deposit registers the same address again, which pays no second grant.
  */
 export type WaystoneDeposit =
@@ -820,7 +859,7 @@ export function WaystoneSendView({
   return unavailable(shown.status === 'ready' ? { status: 'loading' } : shown);
 }
 
-/** What the section and the sheet of a Receive or Send page share: the Waystone wallet of the session and its state. */
+/** What the asset row, the deposit view and the Send steps share: the Waystone wallet of the session and its state. */
 export interface WaystoneState {
   phase: Phase;
   wallet: WaystoneWallet | undefined;
@@ -839,21 +878,16 @@ export interface WaystoneState {
 
 // The Waystone wallet of the open session: opened while the switch is on, the account read first, the stable address
 // registered, the account read again every WAYSTONE_POLL_MS while the page is visible, and the payment confirmation.
-// Another session, a lock, the switch going off or leaving the page ends its use.
-// `repeatStart`: a first start that ended in a refusal Waystone does not stop at (the server or the network did not
-// answer) is run again by the poll's timer, as the start of a quietly reopened wallet is; the page check passes false,
-// because it tries again itself, a bounded number of times.
+// Another session, a lock, the switch going off or leaving the page ends its use. A first start that ended in a refusal
+// Waystone does not stop at (the server or the network did not answer) is run again by the poll's timer, as the start
+// of a quietly reopened wallet is.
 // Exported for the protocol tests of #2314 (passkey-waystone.test.tsx), which drive it directly.
-export function useWaystone(
-  open: OpenPasskey,
-  walletApi: unknown,
-  initial: Phase = { step: 'hidden' },
-  repeatStart = true,
-): WaystoneState {
+export function useWaystone(open: OpenPasskey, walletApi: unknown, initial: Phase = { step: 'hidden' }): WaystoneState {
   // wallet-api's switch, from the config the wallet loads once; off until it reads exactly true.
   const switchedOn = useWalletFeature(WAYSTONE_FEATURE);
   const [wallet, setWallet] = useState<WaystoneWallet>();
-  // The section starts hidden until the adapter opened the wallet: nothing of Waystone flashes where it is not offered.
+  // Hidden until the adapter opened the wallet (unless the caller starts it loading): nothing of Waystone flashes where
+  // it is not offered.
   const [phase, setPhase] = useState<Phase>(initial);
   const [account, setAccount] = useState<WaystoneAccount>();
   const [address, setAddress] = useState<WaystoneAddress>();
@@ -878,7 +912,7 @@ export function useWaystone(
   // How often the poll has repeated the start of the current wallet since its start last ended ready
   // (WAYSTONE_START_REPEAT_MS).
   const startRepeats = useRef(0);
-  // The review of the open Send sheet, and the text of the last failed confirmation.
+  // The review of the open Send steps, and the text of the last failed confirmation.
   const review = useRef<ReviewHandler | undefined>(undefined);
   const gateFailure = useRef<string | undefined>(undefined);
   const api = useRef(walletApi);
@@ -1011,7 +1045,7 @@ export function useWaystone(
   // One Waystone wallet per session and key ring while the switch is on; another session, a lock, the switch going off
   // or leaving the wallet ends its use.
   useEffect(() => {
-    // A quiet reopen keeps what is shown (an open sheet with its text stays); the new wallet registers the same stable
+    // A quiet reopen keeps what is shown (open Send steps with their text stay); the new wallet registers the same stable
     // address again (no new grant: wallet-api pays it once per account) and reads the account. Only the open that the
     // fresh config asked for is quiet, and only for the session and key ring it was asked for.
     const asked = reopenQuietly.current;
@@ -1069,7 +1103,7 @@ export function useWaystone(
   // A repeated start registers again, a live write of wallet-api's smaller budget: its waits grow
   // (WAYSTONE_START_REPEAT_MS) until a start ends ready or another wallet opens; the reads of a ready wallet keep
   // WAYSTONE_POLL_MS.
-  const startRefused = repeatStart && phase.step === 'loading' && notice !== undefined;
+  const startRefused = phase.step === 'loading' && notice !== undefined;
   useEffect(() => {
     if (!wallet || !visible || (phase.step !== 'ready' && !startRefused)) return;
     let ended = false;
@@ -1158,7 +1192,7 @@ export function readyWaystone(
   return { wallet, account, address };
 }
 
-// The Send sheet on the state of a Waystone wallet that is ready.
+// The Send steps on the state of a Waystone wallet that is ready.
 function sendSheetOf(
   state: WaystoneState,
   ready: { wallet: WaystoneWallet; account: WaystoneAccount },

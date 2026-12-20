@@ -555,6 +555,18 @@ describe('PasskeyNetworkSend', () => {
     expect(choice()).toBeInTheDocument();
   });
 
+  it('steps the choice and the notice of Testnet aside once Waystone is past its recipient, so its payment cannot be left', () => {
+    const step = { report: jest.fn(), setBack: jest.fn(), barHidden: false, formShown: true };
+    render(
+      <SendPageStepContext.Provider value={step}>
+        <PasskeyNetworkSend mode="testnet" preselected="waystone" sources={sources()} bitcoin={null} />
+      </SendPageStepContext.Provider>,
+    );
+    expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+    expect(screen.queryByTestId('passkey-testnet-notice')).toBeNull();
+    expect(screen.getByTestId('waystone-send-inline-stub')).toBeInTheDocument();
+  });
+
   it('opens a network named by the link', () => {
     renderSend('testnet', {}, 'waystone');
     expect(screen.getByTestId('waystone-send-inline-stub')).toBeInTheDocument();

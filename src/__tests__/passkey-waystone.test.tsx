@@ -109,6 +109,7 @@ import {
 } from '../components/home/wallet/passkey-waystone';
 import { waystoneEnvironmentAllowed, waystoneIncoming } from '../util/waystone-wallet';
 import type { PasskeyTx } from '../components/home/wallet/passkey-wallet-history';
+import { SendPageStepContext } from '../components/home/wallet/passkey-wallet-page';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import type {
   WaystoneAccount,
@@ -2617,6 +2618,101 @@ describe('Waystone as a network of the shared Testnet', () => {
       await flush();
       expect(screen.getByTestId('send-state')).toHaveTextContent('error');
       expect(screen.queryByTestId('waystone-send-inline')).toBeNull();
+    });
+
+    it('tells the Send page its step, its way back and that a running payment holds the page', async () => {
+      let finish!: (value: WaystoneResult<never>) => void;
+      const step = { report: jest.fn(), setBack: jest.fn(), setBusy: jest.fn(), barHidden: false, formShown: false };
+      wallet.send = jest.fn(async () => {
+        await confirm(PAYMENT);
+        return new Promise<WaystoneResult<never>>((resolve) => {
+          finish = resolve;
+        });
+      });
+      const onDone = jest.fn();
+      render(
+        <SendPageStepContext.Provider value={step}>
+          <WaystoneSendPanel
+            open={SESSION}
+            walletApi={API}
+            onDone={onDone}
+            unavailable={(state) => <p data-testid="send-state">{state.status}</p>}
+          />
+        </SendPageStepContext.Provider>,
+      );
+      await flush();
+      // The recipient: the page keeps its own heading, network choice and way back.
+      expect(step.report).toHaveBeenLastCalledWith(undefined);
+      expect(step.setBack).toHaveBeenLastCalledWith(undefined);
+      const panel = screen.getByTestId('waystone-send-inline');
+      const field = within(panel).getByLabelText('Waystone address') as HTMLInputElement;
+      field.value = DEST;
+      fireEvent.keyDown(field, { key: 'Enter' });
+      await flush();
+      // The amount: the network is fixed (the choice steps aside); Back returns to the recipient.
+      expect(step.report).toHaveBeenLastCalledWith('Send', { inset: true });
+      const backToRecipient = step.setBack.mock.calls[step.setBack.mock.calls.length - 1][0] as () => void;
+      act(() => backToRecipient());
+      expect(screen.getByTestId('waystone-send')).toHaveAttribute('data-stage', 'recipient');
+      fireEvent.keyDown(within(panel).getByLabelText('Waystone address'), { key: 'Enter' });
+      (within(panel).getByLabelText('Waystone address') as HTMLInputElement).value = DEST;
+      fireEvent.keyDown(within(panel).getByLabelText('Waystone address'), { key: 'Enter' });
+      await flush();
+      fireEvent.change(within(panel).getByLabelText('Amount in sats (at least 1000)'), { target: { value: '2000' } });
+      fireEvent.click(within(panel).getByRole('button', { name: 'Continue' }));
+      await flush();
+      // The review: the page names it (no heading of the steps' own), Back cancels it.
+      expect(step.report).toHaveBeenLastCalledWith('Check the payment');
+      expect(within(panel).queryByRole('heading', { name: 'Check the payment' })).toBeNull();
+      // Confirming: the page is held, no way back can leave the payment.
+      fireEvent.click(within(panel).getByTestId('waystone-confirm'));
+      await flush();
+      expect(step.setBusy).toHaveBeenLastCalledWith(true);
+      expect(step.setBack).toHaveBeenLastCalledWith(undefined);
+      await act(async () =>
+        finish(ok({ paymentId: 'p9', txid: TX_C, status: 'queued', confirmedTxid: TX_C }) as never),
+      );
+      await flush();
+      // The result: the page's bar steps aside, Back is Done, and the page is free again.
+      expect(step.report).toHaveBeenLastCalledWith(null);
+      expect(step.setBusy).toHaveBeenLastCalledWith(false);
+      const done = step.setBack.mock.calls[step.setBack.mock.calls.length - 1][0] as () => void;
+      act(() => done());
+      expect(onDone).toHaveBeenCalledTimes(1);
+    });
+
+    it("cancels the review with the page's way back: nothing is signed", async () => {
+      const step = { report: jest.fn(), setBack: jest.fn(), setBusy: jest.fn(), barHidden: false, formShown: false };
+      let outcome: unknown;
+      wallet.send = jest.fn(async () => {
+        try {
+          await confirm(PAYMENT);
+          outcome = 'confirmed';
+        } catch {
+          outcome = 'cancelled';
+        }
+        return refused('waystone-triple-confirmation-refused');
+      });
+      render(
+        <SendPageStepContext.Provider value={step}>
+          <WaystoneSendPanel open={SESSION} walletApi={API} onDone={jest.fn()} unavailable={() => <p />} />
+        </SendPageStepContext.Provider>,
+      );
+      await flush();
+      const panel = screen.getByTestId('waystone-send-inline');
+      const field = within(panel).getByLabelText('Waystone address') as HTMLInputElement;
+      field.value = DEST;
+      fireEvent.keyDown(field, { key: 'Enter' });
+      fireEvent.change(within(panel).getByLabelText('Amount in sats (at least 1000)'), { target: { value: '2000' } });
+      fireEvent.click(within(panel).getByRole('button', { name: 'Continue' }));
+      await flush();
+      expect(screen.getByTestId('waystone-send')).toHaveAttribute('data-stage', 'review');
+      const back = step.setBack.mock.calls[step.setBack.mock.calls.length - 1][0] as () => void;
+      await act(async () => back());
+      await flush();
+      expect(outcome).toBe('cancelled');
+      expect(mockGate).not.toHaveBeenCalled();
+      expect(screen.getByTestId('waystone-send')).toHaveAttribute('data-stage', 'amount');
     });
 
     it("shows the page's own states where Waystone cannot send", async () => {
