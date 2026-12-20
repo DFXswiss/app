@@ -36,6 +36,7 @@ const mockClient = {
   passwordWords: jest.fn(),
   walletSettings: jest.fn(),
   saveWalletSettings: jest.fn(),
+  saveWalletMode: jest.fn(),
   lightningAddress: jest.fn(),
 };
 const mockCheckPasskeyPlatform = jest.fn();
@@ -118,6 +119,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 // The Waystone network of the wallet has its own tests (passkey-waystone.test.tsx); here only where the desk puts it.
 const mockWaystoneSection = jest.fn();
 const mockWaystoneChoice = jest.fn();
+const mockWaystoneDeposit = jest.fn();
 jest.mock('../components/home/wallet/passkey-waystone', () => ({
   __esModule: true,
   default: (props: { open: { token: string }; walletApi: unknown }) => {
@@ -128,6 +130,12 @@ jest.mock('../components/home/wallet/passkey-waystone', () => ({
     mockWaystoneChoice(props);
     return <div data-testid="waystone-choice-stub" data-sheet={props.sheet} data-label={props.bitcoinLabel} />;
   },
+  // Expert mode: the Waystone deposit of the one receive flow and the Waystone send sheet of the Send page.
+  WaystoneDepositSource: ({ children }: { children: (deposit: unknown) => JSX.Element }) =>
+    children(mockWaystoneDeposit()),
+  WaystonePageSheet: (props: { sheet: string }) => (
+    <div data-testid="waystone-page-sheet-stub" data-sheet={props.sheet} />
+  ),
 }));
 jest.mock('../components/home/wallet/passkey-transfer', () => {
   const actual = jest.requireActual('../components/home/wallet/passkey-transfer');
@@ -228,6 +236,8 @@ import * as walletActionsModule from '../components/home/wallet/passkey-wallet-a
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
 import { dropWalletDisplay } from '../components/home/wallet/passkey-offline';
+import * as featureFlagsModule from '../config/feature-flags';
+import { resetModeState } from '../components/home/wallet/passkey-network-mode';
 import { retryKeptPayment, walletAnswerText } from '../components/home/wallet/passkey-submit';
 
 const onCancel = jest.fn();
@@ -248,6 +258,8 @@ beforeEach(() => {
   FeatureFlags.walletSettingsGroups = false;
   FeatureFlags.walletExit = true;
   FeatureFlags.walletDataCentral = false;
+  // Expert mode (switch walletExpertMode) is off: the block "PasskeyDesk in Expert mode" switches it on.
+  FeatureFlags.walletExpertMode = false;
   FeatureFlags.walletOfflineView = false;
   FeatureFlags.walletBusinessHistory = true;
   FeatureFlags.walletTradePages = true;
@@ -7283,6 +7295,342 @@ describe('PasskeyDesk with the display currency on wallet-api', () => {
     view.unmount();
     await act(async () => saving.resolve({ currency: 'EUR' }));
     expect(mockSaveWalletSettings).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PasskeyDesk in Expert mode', () => {
+  const configuredEnvironment = featureFlagsModule.FEATURE_ENVIRONMENT;
+  const mockGetWalletSettings = jest.fn();
+  const mockSaveWalletMode = jest.fn();
+
+  function deferred<T>() {
+    let resolve: (value: T) => void = () => undefined;
+    let reject: (reason: unknown) => void = () => undefined;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function settingsDialog(): HTMLElement {
+    return screen.getByRole('dialog', { name: 'Settings' });
+  }
+
+  const TESTNET = { currency: 'CHF', expertMode: true, networkMode: 'testnet' };
+  const MAINNET = { currency: 'CHF', expertMode: true, networkMode: 'mainnet' };
+
+  async function home(answer: unknown = { currency: 'CHF' }) {
+    mockGetWalletSettings.mockResolvedValue(answer);
+    open(ring(), { bitcoinNetwork: 'mainnet' });
+    const view = await renderDesk();
+    await act(async () => undefined);
+    return view;
+  }
+
+  function networkButtons(): string[] {
+    return within(screen.getByRole('group', { name: 'Network' }))
+      .getAllByRole('button')
+      .map((button) => button.textContent ?? '');
+  }
+
+  beforeEach(() => {
+    FeatureFlags.walletExpertMode = true;
+    jest.useRealTimers();
+    setOpenPasskey(undefined);
+    resetModeState();
+    localStorage.clear();
+    sessionStorage.clear();
+    clearChartCache();
+    mockUseWalletApi.mockImplementation(() => ({
+      getConfig: mockGetConfig,
+      getBitcoinAccount: (_blockchain: string, body: { addresses?: string[]; receiveAddresses?: string[] }) =>
+        mockGetAccount(_blockchain, body),
+      getBitcoinFees: mockGetFees,
+      getBitcoinBalanceHistory: (...args: unknown[]) => mockGetBalanceHistory(...args),
+      getBtcPriceHistory: (...args: unknown[]) => mockGetPriceHistory(...args),
+    }));
+    mockClient.walletSettings.mockImplementation((session: OpenPasskey) => mockGetWalletSettings(session.token));
+    mockClient.saveWalletMode.mockImplementation((_session: OpenPasskey, patch: unknown) => mockSaveWalletMode(patch));
+    mockGetWalletSettings.mockReset();
+    mockGetWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    mockSaveWalletMode.mockReset();
+    const pendingSend = getDeskSend();
+    if (pendingSend?.operation) {
+      if (pendingSend.kind === 'desk') settleDeskSend(pendingSend.session, pendingSend.operation, undefined);
+      else settleSellPayment(pendingSend.session, pendingSend.operation);
+    }
+    mockGetBalanceHistory.mockReset();
+    mockGetBalanceHistory.mockImplementation(balanceHistory);
+    mockGetPriceHistory.mockReset();
+    mockGetPriceHistory.mockResolvedValue([{ time: 0, price: 80000 }]);
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: true, spark: true } });
+    mockGetAccount.mockImplementation(
+      (_blockchain: string, body: { addresses?: string[]; receiveAddresses?: string[] }) => account(2)(body),
+    );
+    mockClient.bitcoinSend.mockImplementation((session: unknown) => ({
+      receiveAccount: () =>
+        mockGetAccount(mockChains[(session as OpenPasskey).bitcoinNetwork], { receiveAddresses: mockReceiveAddresses }),
+    }));
+    mockClient.syncAddresses.mockResolvedValue(undefined);
+    mockClient.deviceUnlockUntil.mockResolvedValue(undefined);
+    mockOwnSession = false;
+    mockIsOwnSession.mockImplementation(() => mockOwnSession);
+    mockConnect.mockResolvedValue(undefined);
+    mockInvitationPending = false;
+    mockWaystoneSection.mockReset();
+    mockWaystoneDeposit.mockReset().mockReturnValue({ status: 'ready', address: 'bcrt1zwaystoneaddress' });
+    mockNavigate.mockImplementation((to: string | number, options?: NavigateOptions) => {
+      if (typeof to === 'number') routerNavigate(to);
+      else routerNavigate(to, options);
+    });
+  });
+
+  afterEach(() => {
+    (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = configuredEnvironment;
+  });
+
+  it('reads the mode with the session token and shows neither mode until wallet-api answers', async () => {
+    const settings = deferred<unknown>();
+    mockGetWalletSettings.mockReturnValue(settings.promise);
+    open(ring(), { bitcoinNetwork: 'mainnet' });
+    await renderDesk();
+    expect(mockGetWalletSettings).toHaveBeenCalledWith('wallet-token');
+    expect(screen.getByTestId('passkey-mode-loading')).toBeInTheDocument();
+    expect(totalButton()).not.toHaveTextContent('CHF');
+    expect(screen.queryByTestId('passkey-testnet')).toBeNull();
+    expect(screen.queryByText('Your wallet')).toBeNull();
+    await act(async () => settings.resolve({ currency: 'CHF' }));
+    await waitFor(() => expect(screen.queryByTestId('passkey-mode-loading')).toBeNull());
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    // The Waystone section is a network of Testnet: Mainnet never shows it.
+    expect(screen.queryByTestId('waystone-section-stub')).toBeNull();
+  });
+
+  it('is off by default (an older wallet-api), turns on, chooses Testnet and back, sending only the changed field', async () => {
+    await home();
+    await click('Settings');
+    const expert = within(settingsDialog()).getByRole('group', { name: 'Expert mode' });
+    expect(within(expert).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(settingsDialog()).queryByRole('group', { name: 'Network' })).toBeNull();
+
+    const on = deferred<unknown>();
+    mockSaveWalletMode.mockReturnValueOnce(on.promise);
+    await click('On', expert);
+    expect(mockSaveWalletMode).toHaveBeenCalledWith({ expertMode: true });
+    expect(mockClient.saveWalletMode).toHaveBeenCalledWith(expect.objectContaining({ token: 'wallet-token' }), {
+      expertMode: true,
+    });
+    // Not shown as made until wallet-api stored it.
+    expect(within(expert).getByRole('button', { name: 'On' })).toBeDisabled();
+    await act(async () => on.resolve(MAINNET));
+    const network = within(settingsDialog()).getByRole('group', { name: 'Network' });
+    expect(within(network).getByRole('button', { name: 'Mainnet' })).toHaveAttribute('aria-pressed', 'true');
+
+    mockSaveWalletMode.mockResolvedValueOnce(TESTNET);
+    await click('Testnet', network);
+    expect(mockSaveWalletMode).toHaveBeenLastCalledWith({ networkMode: 'testnet' });
+    await waitFor(() => expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument());
+    // Nothing of Mainnet: no total, no chart, no Mainnet history; the Waystone section of Testnet.
+    expect(totalButton()).not.toHaveTextContent('CHF');
+    expect(screen.getByTestId('waystone-section-stub')).toBeInTheDocument();
+
+    mockSaveWalletMode.mockResolvedValueOnce({ currency: 'CHF', expertMode: false, networkMode: 'mainnet' });
+    await click('Off', within(settingsDialog()).getByRole('group', { name: 'Expert mode' }));
+    expect(mockSaveWalletMode).toHaveBeenLastCalledWith({ expertMode: false });
+    await waitFor(() => expect(within(settingsDialog()).queryByRole('group', { name: 'Network' })).toBeNull());
+    expect(screen.queryByTestId('passkey-testnet')).toBeNull();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    expect(mockSaveWalletMode.mock.calls).toEqual([
+      [{ expertMode: true }],
+      [{ networkMode: 'testnet' }],
+      [{ expertMode: false }],
+    ]);
+  });
+
+  it('restores Testnet after a reload from wallet-api and keeps nothing of it on the device', async () => {
+    const first = await home(TESTNET);
+    expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument();
+    first.unmount();
+    resetModeState();
+    await renderDesk();
+    await act(async () => undefined);
+    expect(mockGetWalletSettings).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument();
+    const stored = [...Object.keys(localStorage), ...Object.keys(sessionStorage)].join(' ');
+    expect(stored).not.toMatch(/expert|networkMode|testnet/i);
+  });
+
+  it('keeps accounts apart: another session reads its own mode and a late answer of the first one is dropped', async () => {
+    const firstAnswer = deferred<unknown>();
+    const secondAnswer = deferred<unknown>();
+    mockGetWalletSettings.mockImplementation((token: string) =>
+      token === 'wallet-token' ? firstAnswer.promise : secondAnswer.promise,
+    );
+    open(ring(), { bitcoinNetwork: 'mainnet' });
+    await renderDesk();
+    await act(async () => {
+      open(ring(), { token: 'other-token', bitcoinNetwork: 'mainnet' });
+    });
+    await act(async () => firstAnswer.resolve(TESTNET));
+    expect(screen.queryByTestId('passkey-testnet')).toBeNull();
+    expect(screen.getByTestId('passkey-mode-loading')).toBeInTheDocument();
+    await act(async () => secondAnswer.resolve({ currency: 'CHF' }));
+    await waitFor(() => expect(screen.queryByTestId('passkey-mode-loading')).toBeNull());
+    expect(screen.queryByTestId('passkey-testnet')).toBeNull();
+  });
+
+  it('shows Expert mode disabled with its reason where wallet-api has walletSettings off, on Mainnet', async () => {
+    mockGetWalletSettings.mockRejectedValue({ code: 'WalletFeatureDisabled', statusCode: 403 });
+    open(ring(), { bitcoinNetwork: 'mainnet' });
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    await click('Settings');
+    expect(within(settingsDialog()).getByTestId('passkey-settings-expert-unavailable')).toBeInTheDocument();
+    for (const button of within(within(settingsDialog()).getByRole('group', { name: 'Expert mode' })).getAllByRole(
+      'button',
+    )) {
+      expect(button).toBeDisabled();
+    }
+  });
+
+  it('reads the mode again on Try again after a failed read', async () => {
+    mockGetWalletSettings.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(TESTNET);
+    open(ring(), { bitcoinNetwork: 'mainnet' });
+    await renderDesk();
+    await click('Settings');
+    expect(within(settingsDialog()).getByRole('alert')).toHaveTextContent('Your network setting could not be loaded.');
+    await click('Try again', settingsDialog());
+    await waitFor(() => expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument());
+    expect(mockGetWalletSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('changes no mode while a payment of the wallet is being submitted', async () => {
+    await home(MAINNET);
+    await click('Settings');
+    await act(async () => {
+      reserveDeskSend(getOpenPasskey() as OpenPasskey, new Promise(() => undefined), { status: 'submitting' } as never);
+    });
+    const network = within(settingsDialog()).getByRole('group', { name: 'Network' });
+    expect(within(network).getByRole('button', { name: 'Testnet' })).toBeDisabled();
+    fireEvent.click(within(network).getByRole('button', { name: 'Testnet' }));
+    expect(mockSaveWalletMode).not.toHaveBeenCalled();
+  });
+
+  it('offers the three networks of Mainnet on Receive and Bitcoin Onchain under its real name', async () => {
+    await home();
+    await browse('/wallet/receive');
+    expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+    await click('Spark', screen.getByRole('group', { name: 'Network' }));
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'spark1identityaddress000000');
+    await click('Bitcoin Onchain', screen.getByRole('group', { name: 'Network' }));
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1qreceiveaddress2');
+    // The Lightning address is unavailable while wallet-api's config has no feature lightningAddress.
+    await click('Lightning', screen.getByRole('group', { name: 'Network' }));
+    expect(screen.getByTestId('passkey-deposit-unavailable')).toBeInTheDocument();
+  });
+
+  it('names a test chain of a hosted environment never as Bitcoin Onchain: it is unavailable there', async () => {
+    // A DEV build (scripts/build.sh dev) whose wallet-api still runs regtest.
+    (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
+    mockGetWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    open(ring(), { bitcoinNetwork: 'regtest' });
+    await renderDesk({}, '/wallet/receive/address');
+    await act(async () => undefined);
+    expect(networkButtons()[0]).toBe('Bitcoin Onchain');
+    expect(screen.getByTestId('passkey-deposit-unavailable')).toHaveTextContent(
+      'Bitcoin Onchain is not available for this wallet right now.',
+    );
+    expect(screen.queryByText(/regtest/i)).toBeNull();
+  });
+
+  it('names the regtest chain of a local or test build by its name', async () => {
+    mockGetWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    open(ring(), { bitcoinNetwork: 'regtest' });
+    await renderDesk({}, '/wallet/receive');
+    await act(async () => undefined);
+    expect(networkButtons()[0]).toBe('Bitcoin Regtest');
+    // The same in the end-to-end, visual and full-stack builds, which never deploy.
+    (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'test';
+    await browse('/wallet/receive/address');
+    expect(networkButtons()[0]).toBe('Bitcoin Regtest');
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1qreceiveaddress2');
+  });
+
+  it('offers the two networks of Testnet and opens no network of Mainnet by a link', async () => {
+    await home(TESTNET);
+    await browse('/wallet/receive?network=bitcoin');
+    expect(networkButtons()).toEqual(['Bitcoin Testnet (Mutinynet)', 'Waystone']);
+    for (const button of within(screen.getByRole('group', { name: 'Network' })).getAllByRole('button')) {
+      expect(button).toHaveAttribute('aria-pressed', 'false');
+    }
+    expect(screen.queryByTestId('passkey-receive-card')).toBeNull();
+    await browse('/wallet/receive/address');
+    expect(screen.queryByTestId('passkey-receive-card')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Bank purchase' })).toBeNull();
+    await browse('/wallet/receive?network=waystone');
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1zwaystoneaddress');
+  });
+
+  it('opens Receive and Send of the Waystone section as the wallet pages with Waystone chosen', async () => {
+    await home(TESTNET);
+    const props = mockWaystoneSection.mock.calls[mockWaystoneSection.mock.calls.length - 1][0] as {
+      onAction: (sheet: string) => void;
+    };
+    await act(async () => props.onAction('receive'));
+    expect(pathname()).toBe('/wallet/receive');
+    expect(routerLocation.search).toBe('?network=waystone');
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1zwaystoneaddress');
+    await browse('/wallet');
+    await act(async () => props.onAction('send'));
+    expect(pathname()).toBe('/wallet/send');
+    expect(routerLocation.search).toBe('?network=waystone');
+    expect(screen.getByTestId('waystone-page-sheet-stub')).toHaveAttribute('data-sheet', 'send');
+  });
+
+  it('shows the Mainnet send panel only on Mainnet, on Bitcoin Onchain', async () => {
+    const view = await home(MAINNET);
+    await browse('/wallet/send');
+    expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+    expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+    view.unmount();
+    resetModeState();
+    await home(TESTNET);
+    await browse('/wallet/send?network=bitcoin');
+    expect(networkButtons()).toEqual(['Bitcoin Testnet (Mutinynet)', 'Waystone']);
+    expect(screen.queryByTestId('send-panel')).toBeNull();
+    await browse('/wallet/send/address');
+    expect(screen.queryByTestId('send-panel')).toBeNull();
+  });
+
+  it('shows the loading state on Receive and Send while the mode is read', async () => {
+    mockGetWalletSettings.mockReturnValue(new Promise(() => undefined));
+    open(ring(), { bitcoinNetwork: 'mainnet' });
+    await renderDesk({}, '/wallet/receive');
+    expect(screen.getByTestId('passkey-mode-loading')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+    await browse('/wallet/send');
+    expect(screen.getByTestId('passkey-mode-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('send-panel')).toBeNull();
+  });
+
+  it('says that sending is not available where the wallet has no Bitcoin family', async () => {
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: false, evm: true, spark: true } });
+    await home(MAINNET);
+    await browse('/wallet/send');
+    expect(screen.getByTestId('passkey-send-unavailable')).toHaveTextContent(
+      'Bitcoin Onchain is not available for this wallet right now.',
+    );
+  });
+
+  it('opens no page from the Waystone section while a payment of the wallet is being submitted', async () => {
+    await home(TESTNET);
+    reserveDeskSend(getOpenPasskey() as OpenPasskey, new Promise(() => undefined), { status: 'submitting' } as never);
+    const props = mockWaystoneSection.mock.calls[mockWaystoneSection.mock.calls.length - 1][0] as {
+      onAction: (sheet: string) => void;
+    };
+    await act(async () => props.onAction('send'));
+    expect(pathname()).toBe('/wallet');
   });
 });
 

@@ -116,13 +116,13 @@ export function PasskeyDepositView({
   label,
   state,
   buy,
-  dfxUnreachable = false,
+  dfxUnreachable,
 }: {
   label: string;
   state: DepositState;
   // Mainnet only: Bank purchase, usable once the address shows.
   buy?: { onClick: () => void; disabled: boolean };
-  dfxUnreachable?: boolean;
+  dfxUnreachable: boolean;
 }): JSX.Element {
   const t = useT();
   const ready = state.status === 'ready' ? state : undefined;

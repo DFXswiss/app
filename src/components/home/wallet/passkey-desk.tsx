@@ -4,7 +4,7 @@ import { SpinnerSize, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swi
 import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformReport } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject, type JSX } from 'react';
 import { useLocation } from 'react-router-dom';
-import { FeatureFlags } from '../../../config/feature-flags';
+import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyAssetList, { type AssetAddresses } from './passkey-asset-list';
@@ -1907,9 +1907,11 @@ export default function PasskeyDesk({
     ) : null;
 
   // Switch walletExpertMode: the networks of the account's mode on Receive and Send (passkey-network-receive.tsx). Bitcoin
-  // Onchain of Mainnet only on Bitcoin itself, or on the regtest chain of a local development run, which is named so;
-  // a test chain of a hosted environment never shows under the name of Mainnet.
-  const localChain = walletEnvForHost(window.location.hostname) === 'loc';
+  // Onchain of Mainnet only on Bitcoin itself, or on the regtest chain of a build that never deploys (local development
+  // and Jest `loc`, the end-to-end, visual and full-stack builds `test`), which names it so; a test chain of a hosted
+  // build (DEV, STG, PRD) never shows under the name of Mainnet.
+  const build: string = FEATURE_ENVIRONMENT;
+  const localChain = build === 'loc' || build === 'test';
   const networkSources: NetworkSources = {
     bitcoinLabel: network === 'mainnet' || !localChain ? 'Bitcoin Onchain' : bitcoinLabel(network),
     bitcoin:

@@ -251,7 +251,7 @@ function ExpertModeChoice({
           {t(ready.error)}
         </p>
       )}
-      {on && (
+      {ready?.settings.expertMode && (
         <>
           <p id="passkey-settings-network-mode" className="px-4 pb-2 pt-1 text-base font-medium">
             {t('Network')}
@@ -260,11 +260,11 @@ function ExpertModeChoice({
             {NETWORK_MODES.map((mode) => (
               <button
                 key={mode}
-                aria-pressed={ready?.settings.networkMode === mode}
+                aria-pressed={ready.settings.networkMode === mode}
                 disabled={disabled}
-                className={`${choice(ready?.settings.networkMode === mode)} disabled:opacity-60`}
+                className={`${choice(ready.settings.networkMode === mode)} disabled:opacity-60`}
                 onClick={() => {
-                  if (ready?.settings.networkMode !== mode) expert.onNetworkMode(mode);
+                  if (ready.settings.networkMode !== mode) expert.onNetworkMode(mode);
                 }}
               >
                 {t(MODE_LABELS[mode])}
