@@ -7,12 +7,14 @@
  * - on: the challenge is asked once for the account's own identity, every address upsert answers 200, and wallet-api
  *   holds the Spark address next to the Bitcoin one;
  * - off: no challenge is asked and no Spark address is sent or stored.
- * It runs on the DEV pair (wallet-api-dev, where the spark family is on) and the STG pair (wallet-api-stg), with a PRF
- * passkey and with a password account (the password pair is DEV), the two paths that sync the addresses.
- * A second group (Review 2 of #2296, defect 2) runs on the DEV pair only and needs its spark family on: the page itself
- * answers the challenge request with a challenge for a foreign identity (failure injection inside the browser, wallet-api
- * is not changed). A PRF account and a password account both open, the failure shows, nothing is signed or stored for
- * Spark, and after the injection ends the next sign-in stores the Spark address with its proof (recovery).
+ * It runs on the DEV pair (wallet-api-dev, where the spark family is on) and the STG pair (wallet-api-stg) with a PRF
+ * passkey, where the Bitcoin address is a mainnet one (no hosted Regtest), and with a password account on the isolated
+ * loc build of DEV's profile (the password pair, fixtures/password-wallet.ts), the two paths that sync the addresses.
+ * A second group (Review 2 of #2296, defect 2) needs the spark family on, the PRF case on the DEV pair and the password
+ * case on the password pair: the page itself answers the challenge request with a challenge for a foreign identity
+ * (failure injection inside the browser, wallet-api is not changed). A PRF account and a password account both open,
+ * the failure shows, nothing is signed or stored for Spark, and after the injection ends the next sign-in stores the
+ * Spark address with its proof (recovery).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts.
  *
@@ -166,7 +168,10 @@ test.describe('Passkey wallet: the Spark address is stored with the proof of its
       await openWalletAt(page, `https://${appHost}`);
       await registerWallet(page, `E2E spark proof ${env}`);
 
-      await expectAddressSync(sync, env, env === 'dev' ? await accountOfDevice(device, env) : undefined);
+      const accountId = env === 'dev' ? await accountOfDevice(device, env) : undefined;
+      await expectAddressSync(sync, env, accountId);
+      // The STG and DEV builds are Bitcoin mainnet, as deployed (no hosted Regtest): their Bitcoin address is a mainnet one.
+      if (accountId) expect((await registeredAddresses(accountId, 'dev')).bitcoin).toMatch(/^bc1q[02-9ac-hj-np-z]+$/);
     });
   }
 
@@ -190,7 +195,8 @@ test.describe('Passkey wallet: the Spark address is stored with the proof of its
  * package refuses to sign it (`spark-identity-challenge-invalid`) and sends no Spark address. A PRF account and a
  * password account both open their wallet with the Bitcoin address stored, the desk shows the failure of its own sync
  * again, and nothing is signed for the foreign identity. Once the answers are wallet-api's again, the next sign-in
- * stores the Spark address with its proof. Runs on the DEV pair, whose spark family is on (README, "Spark in DEV").
+ * stores the Spark address with its proof. The PRF case runs on the DEV pair and the password case on the password pair
+ * (the isolated loc build of DEV's profile on DEV's database); each checks that its wallet-api has the spark family on.
  */
 test.describe('Passkey wallet: a failed Spark identity proof after the seed check opens the wallet of either account', () => {
   const FALLBACK = 'Something went wrong. Your bitcoin is safe. Please try again.';
@@ -234,30 +240,35 @@ test.describe('Passkey wallet: a failed Spark identity proof after the seed chec
     sync: ReturnType<typeof recordAddressSync>,
     accountId: string,
     asked: () => number,
+    env: WalletApiEnv,
   ): Promise<void> {
     // The desk is open (the caller waited for it), the failure was on the screen, and no Spark address was sent.
     await shown;
     expect(asked()).toBeGreaterThan(0);
-    await expect.poll(() => registeredAddresses(accountId, 'dev'), { timeout: 30_000 }).toHaveProperty('bitcoin');
+    await expect.poll(() => registeredAddresses(accountId, env), { timeout: 30_000 }).toHaveProperty('bitcoin');
     expect(sync.addresses.map((answer) => answer.chain)).not.toContain('spark');
     expect(sync.addresses.filter((answer) => answer.proof)).toEqual([]);
-    expect(await registeredAddresses(accountId, 'dev')).not.toHaveProperty('spark');
+    expect(await registeredAddresses(accountId, env)).not.toHaveProperty('spark');
   }
 
-  async function expectSparkStored(sync: ReturnType<typeof recordAddressSync>, accountId: string): Promise<void> {
-    await expect.poll(() => registeredAddresses(accountId, 'dev'), { timeout: 30_000 }).toHaveProperty('spark');
-    expect((await registeredAddresses(accountId, 'dev')).spark).toMatch(/^spark1[02-9ac-hj-np-z]+$/);
+  async function expectSparkStored(
+    sync: ReturnType<typeof recordAddressSync>,
+    accountId: string,
+    env: WalletApiEnv,
+  ): Promise<void> {
+    await expect.poll(() => registeredAddresses(accountId, env), { timeout: 30_000 }).toHaveProperty('spark');
+    expect((await registeredAddresses(accountId, env)).spark).toMatch(/^spark1[02-9ac-hj-np-z]+$/);
     expect(sync.addresses.filter((answer) => answer.chain === 'spark').map((answer) => answer.status)).toEqual([200]);
     expect(sync.challenges.map((answer) => answer.status)).toEqual([201]);
   }
 
   test.beforeEach(async () => {
     await setWalletApiReachable(true, 'dev');
-    expect(await sparkFamilyOn('dev'), "wallet-api in DEV has the spark family on (its config's families)").toBe(true);
   });
 
   test('DEV: a PRF wallet opens and stores its Spark address at the next sign-in', async ({ page }) => {
     test.setTimeout(240_000);
+    expect(await sparkFamilyOn('dev'), "wallet-api in DEV has the spark family on (its config's families)").toBe(true);
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page);
     const refusal = await refuseOwnIdentity(page);
@@ -267,20 +278,24 @@ test.describe('Passkey wallet: a failed Spark identity proof after the seed chec
     const shown = failureShown(page);
     await registerWallet(page, 'E2E spark proof refused PRF');
     const accountId = await accountOfDevice(device, 'dev');
-    await expectOpenedWithoutSpark(shown, failing, accountId, refusal.asked);
+    await expectOpenedWithoutSpark(shown, failing, accountId, refusal.asked, 'dev');
 
     await refusal.stop();
     await signOutWallet(page);
     const recovered = recordAddressSync(page);
     await loginWallet(page);
-    await expectSparkStored(recovered, accountId);
+    await expectSparkStored(recovered, accountId, 'dev');
   });
 
   test(`${PASSWORD_ENV.toUpperCase()}: a password wallet opens and stores its Spark address at the next sign-in`, async ({
     page,
   }) => {
     test.setTimeout(240_000);
-    expect(await passwordWalletOn(page), 'the password account is on in the DEV pair').toBe(true);
+    expect(await passwordWalletOn(page), 'the password account is on in the password pair').toBe(true);
+    expect(
+      await sparkFamilyOn(PASSWORD_ENV),
+      "wallet-api of the password pair has the spark family on (its config's families)",
+    ).toBe(true);
     // registerPasswordWallet in its steps, so the refusal is added after the route of the hosted names.
     const { device } = await openPasswordDevice(page);
     const refusal = await refuseOwnIdentity(page);
@@ -293,12 +308,12 @@ test.describe('Passkey wallet: a failed Spark identity proof after the seed chec
     // Before the fix the password step stayed on the screen: the ring was wiped and the wallet locked.
     await expectDesk(page);
     const accountId = await accountOfDevice(device);
-    await expectOpenedWithoutSpark(shown, failing, accountId, refusal.asked);
+    await expectOpenedWithoutSpark(shown, failing, accountId, refusal.asked, PASSWORD_ENV);
 
     await refusal.stop();
     await signOut(page);
     const recovered = recordAddressSync(page);
     await loginWithPassword(page);
-    await expectSparkStored(recovered, accountId);
+    await expectSparkStored(recovered, accountId, PASSWORD_ENV);
   });
 });

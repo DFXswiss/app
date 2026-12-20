@@ -187,11 +187,12 @@ function listedText(texts: Record<string, string>, key: string | null | undefine
 
 // wallet-api names the chain of a chain transaction by its DFX blockchain (`blockchain` of src/bitcoin/bitcoin-network.ts
 // there, or the input or output blockchain the DFX API reports). Only the Bitcoin chains have an explorer the wallet
-// knows (bitcoinExplorerTxUrl); any other chain, and a regtest one, gets no link.
+// knows (bitcoinExplorerTxUrl, Mutinynet's included); any other chain, and a regtest one, gets no link.
 const EXPLORER_NETWORKS: Record<string, PasskeyBitcoinNetwork> = {
   Bitcoin: 'mainnet',
   BitcoinTestnet4: 'testnet4',
   BitcoinRegtest: 'regtest',
+  BitcoinMutinynet: 'mutinynet',
 };
 
 // The block-explorer address of a chain transaction of an entry, or undefined when its chain has no public explorer.
