@@ -131,14 +131,18 @@ function txidOf(tx: RawTx): string {
   return Buffer.from(createHash('sha256').update(once).digest()).reverse().toString('hex');
 }
 
-export type WaystoneGrantFixture = 'confirmed' | 'pending' | 'failed';
+export type WaystoneGrantFixture = 'confirmed' | 'pending' | 'failed' | 'retired';
+
+/** The earlier single-key stable address of an account from before the hard cut, the address of a retired grant. */
+const EARLIER_ADDRESS = p2mrAddress(hexToBytes('33'.repeat(32)), 'regtest');
 
 /** How the Waystone routes answer; the test may change it between two steps (the next answer follows it). */
 export interface WaystoneFixture {
   // `shared` (default) or another mode of wallet-api's account answer.
   mode: 'shared' | 'isolated';
   // The welcome grant of the account: confirmed with two coins and a history (default), pending (a new wallet without
-  // coins) or failed.
+  // coins), failed, or retired (paid to the account's earlier single-key address before the hard cut,
+  // DFXswiss/wallet-api#231: the triple address has no coins and nothing received).
   grant: WaystoneGrantFixture;
   // The node of wallet-api's account answer.
   node: 'ok' | 'unavailable';
@@ -191,6 +195,18 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
         height: null,
         confirmations: 0,
         reason: null,
+      };
+    }
+    if (fixture.grant === 'retired') {
+      return {
+        status: 'confirmed',
+        amountSats: 10000,
+        address: EARLIER_ADDRESS,
+        txid: GRANT_TXID,
+        height: 101,
+        confirmations: 6,
+        reason: null,
+        retired: true,
       };
     }
     if (fixture.grant === 'failed') {

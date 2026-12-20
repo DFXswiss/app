@@ -1496,9 +1496,25 @@ describe('registration, reload and an earlier disposable address', () => {
       reason: null,
       retired: true,
     };
+    // DFXswiss/wallet-api#231: until the triple address is registered, the account has no address, a balance of 0, no
+    // coins and no incoming outputs, and names the consumed grant of the earlier address as retired.
     wallet.account
-      .mockResolvedValueOnce(refused('waystone-live-address-mismatch'))
-      .mockResolvedValue(ok(account({ utxos: [], payments: [], incoming: [], welcomeGrant: consumed })));
+      .mockResolvedValueOnce(
+        ok(
+          account({
+            address: null,
+            keyType: null,
+            balanceSats: 0,
+            utxos: [],
+            payments: [],
+            incoming: [],
+            welcomeGrant: consumed,
+          }),
+        ),
+      )
+      .mockResolvedValue(
+        ok(account({ balanceSats: 0, utxos: [], payments: [], incoming: [], welcomeGrant: consumed })),
+      );
     await renderSection();
     expect(mockOpen).toHaveBeenCalledTimes(1);
     expect(wallet.address).toHaveBeenCalledTimes(1);

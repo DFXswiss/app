@@ -50,11 +50,12 @@ import { createWalletClient } from './wallet-client';
 // loads. It reads the account first and goes on only when the answer names the shared mode, the official public test
 // network of waystone.info: then it registers the wallet's address (wallet-api pays the welcome grant of a new wallet
 // once, as a real payment on the chain; never again for an account that had one). An account that still holds an
-// earlier address (disposable, or the earlier single-key stable one) is the one exception: the package refuses its
-// answer as another address, so the triple address is registered first (wallet-api honours it only in the shared mode
-// and replaces the earlier one; its coins stay behind) and the account is read again. Only an answer in the shared mode names the network; before it the
-// section is the neutral "Waystone"; any other mode shows nothing. There is no faucet, no key choice and nothing a user
-// claims.
+// earlier address (disposable, or the earlier single-key stable one) registers its triple address the same way:
+// wallet-api answers it with no address until then (or, before the hard cut, with the earlier address, which the
+// package refuses and the section takes as the cue to register first), replaces the earlier address once, and keeps its
+// coins behind; the account is read again after the registration. Only an answer in the shared mode names the network;
+// before it the section is the neutral "Waystone"; any other mode shows nothing. There is no faucet, no key choice and
+// nothing a user claims.
 
 type Translate = (key: string, params?: Record<string, string>) => string;
 
@@ -847,9 +848,9 @@ function useWaystone(
     setNotice({ text: WAYSTONE_ERROR_TEXT[result.code], retryAfter: result.retryAfter });
   }
 
-  // `legacy`: the first read of an open, where an account that still holds an earlier address (disposable, or the
-  // earlier single-key stable one) is no refusal (the package answers it as another address) but the cue to register the
-  // triple address first.
+  // `legacy`: the first read of an open, where an answer that names another address than the wallet's (the package
+  // refuses it as `waystone-live-address-mismatch`, as a wallet-api before the hard cut answers an account that still
+  // holds an earlier disposable address) is no refusal but the cue to register the triple address first.
   // `keepNotice`: a read inside a start the poll repeats leaves the shown refusal, the node-down view and their Try again
   // in place; the start sets both from the account once it ended ready, or a new refusal replaces them.
   async function read(
@@ -890,10 +891,13 @@ function useWaystone(
   // is read again after it, and only an answer in the shared mode makes Waystone ready.
   //
   // An account that still holds an earlier address (a disposable one of the old page /wallet/waystone, or the earlier
-  // single-key stable one): the package refuses its account answer, so the triple address is registered first. Under the
-  // hard cut wallet-api replaces such an address with it once (DFXswiss/wallet-api#231); its coins stay behind, it pays
-  // no second welcome grant, and the app offers nothing of the earlier key. A stable address wallet-api does not replace
-  // is locked (409 WaystoneStableAddressLocked), which stops Waystone and replaces nothing.
+  // single-key stable one). Under the hard cut wallet-api answers it with `address: null`, a balance of 0, no coins and
+  // no incoming outputs until the triple address is registered (DFXswiss/wallet-api#231), and the package passes that
+  // answer on; the start then registers the triple address as for a new wallet, and wallet-api replaces the earlier
+  // address with it once. Its coins stay behind, it pays no second welcome grant (an earlier grant comes back as
+  // `retired`), and the app offers nothing of the earlier key. A wallet-api that names the earlier address instead is
+  // refused by the package as another address, which the first read takes as the same cue (`legacy`). A stable address
+  // wallet-api does not replace is locked (409 WaystoneStableAddressLocked), which stops Waystone and replaces nothing.
   //
   // One start of a wallet at a time: the poll may start a wallet whose start has not ended ready yet (below), and a
   // second start while the first one runs would only register the same address twice.

@@ -1691,8 +1691,14 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `wallet-link-dev`. It proves the first opening's registration of the stable Waystone address after a refusal: the
   refusal with Try again on the screen, the section repeating the registration by itself until wallet-api stores it,
   then the official network name and the grant's state, exactly one stable address and one welcome grant row in
-  wallet-api's database, the same address in Receive, and the same address and single grant after a reload.
-  What is replaced: there is no Waystone node, submission queue or grant reserve, and no sync service runs in the shared
+  wallet-api's database, the same address in Receive, and the same address and single grant after a reload. A second
+  case proves the hard cut of the DFX test network v2 (DFXswiss/wallet-api#231, DFXswiss/packages#392): an account
+  whose stable address is still the earlier single-key one, with its grant paid there, opens the wallet; the section
+  registers the triple address, wallet-api archives the earlier one in `waystone_retired_address` (funded) and keeps
+  the account's one grant, and the screen shows a balance of 0 sats, nothing received, the grant only as one of an
+  earlier address and the triple address in Receive, also after a reload. Its starting state is the earlier address
+  row and its paid grant row, written before the visitor opens the wallet; it needs the wallet-api of #231 in the
+  harness. What is replaced: there is no Waystone node, submission queue or grant reserve, and no sync service runs in the shared
   mode. The case writes the one row of `waystone_node_state` as `ok`, checked now, as the visitor's starting condition
   (a network that is up), again every 15 s while the case runs because wallet-api admits a registration only while that
   row is younger than 60 s, and puts the earlier row back afterwards; in production the sync service writes it from the

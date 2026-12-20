@@ -310,6 +310,9 @@ describe('openWaystoneWallet', () => {
     // Each call reaches the client on its own object (Jest records the `this` of every call in `mock.instances`).
     await options.api.waystoneLiveAccount();
     expect(api.waystoneLiveAccount.mock.instances[0]).toBe(api);
+    await options.api.waystoneLivePrepare({ destination: 'bcrt1zdest', amountSats: 2_000 });
+    expect(api.waystoneLivePrepare).toHaveBeenCalledWith({ destination: 'bcrt1zdest', amountSats: 2_000 });
+    expect(api.waystoneLivePrepare.mock.instances[0]).toBe(api);
     await options.api.waystoneLiveSubmit({ prepareId: 'prep-1' });
     expect(api.waystoneLiveSubmit).toHaveBeenCalledWith({ prepareId: 'prep-1' });
 

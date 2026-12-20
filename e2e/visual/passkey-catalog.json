@@ -3044,6 +3044,12 @@
       "description": "/wallet in the shared mode with a welcome grant that could not be sent: its state and wallet-api's reason, a balance of 0 sats"
     },
     {
+      "id": "waystone-section-grant-retired",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-grant-retired",
+      "description": "/wallet in the shared mode after the hard cut: the grant of the account's earlier address as such, without status or link, a balance of 0 sats"
+    },
+    {
       "id": "waystone-section-node-unavailable",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-node-unavailable",

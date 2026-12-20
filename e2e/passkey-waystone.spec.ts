@@ -107,6 +107,21 @@ test.describe('the Waystone section of /wallet', () => {
     });
   }
 
+  test('shows a grant of an earlier address as such, without status or link, and no balance from it', async ({
+    page,
+  }) => {
+    await openWaystone(page, SECTION_VIEWPORT, { grant: 'retired' });
+    await expectShared(page);
+    const grant = section(page).getByTestId('waystone-grant');
+    await expect(grant).toHaveAttribute('data-retired', 'true');
+    await expect(grant).toContainText(
+      'The starting test coins went to an earlier address of this wallet and stay there. This wallet gets none again.',
+    );
+    await expect(section(page).getByTestId('waystone-grant-link')).toHaveCount(0);
+    await expect(section(page).getByTestId('waystone-balance')).toHaveText('0 sats');
+    await expect(section(page)).toHaveScreenshot('passkey-waystone-section-grant-retired.png');
+  });
+
   test('says when the network cannot be reached and keeps Send closed', async ({ page }) => {
     await openWaystone(page, SECTION_VIEWPORT, { node: 'unavailable' });
     await expect(section(page).getByTestId('waystone-node-unavailable')).toBeVisible();
