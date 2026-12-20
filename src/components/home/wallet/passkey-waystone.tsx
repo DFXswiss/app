@@ -606,6 +606,9 @@ interface PasskeyWaystoneProps {
   // Switch walletExpertMode: Receive and Send of the section open the wallet's own Receive and Send pages with Waystone
   // chosen (the one receive flow of every network) instead of the section's own sheets.
   onAction?: (sheet: WaystoneSheet) => void;
+  // Switch walletExpertMode: what shows in place of the section where the wallet offers no Waystone (another
+  // environment, wallet-api's switch off, another mode), so Testnet always names its network.
+  fallback?: JSX.Element;
 }
 
 /**
@@ -789,7 +792,7 @@ function waystoneDeposit(state: WaystoneState): WaystoneDeposit {
 
 // LOC, STG and PRD (build or page) render nothing and read nothing for Waystone.
 export default function PasskeyWaystone(props: PasskeyWaystoneProps): JSX.Element | null {
-  return waystoneEnvironmentAllowed() ? <WaystoneSection {...props} /> : null;
+  return waystoneEnvironmentAllowed() ? <WaystoneSection {...props} /> : (props.fallback ?? null);
 }
 
 /** What the section and the sheet of a Receive or Send page share: the Waystone wallet of the session and its state. */
@@ -1152,7 +1155,13 @@ function sendSheetOf(
   );
 }
 
-function WaystoneSection({ open, walletApi, busy = false, onAction }: PasskeyWaystoneProps): JSX.Element | null {
+function WaystoneSection({
+  open,
+  walletApi,
+  busy = false,
+  onAction,
+  fallback,
+}: PasskeyWaystoneProps): JSX.Element | null {
   const { translate } = useSettingsContext();
   const t: Translate = (key, params) => translate('screens/home', key, params);
   const state = useWaystone(open, walletApi);
@@ -1164,7 +1173,7 @@ function WaystoneSection({ open, walletApi, busy = false, onAction }: PasskeyWay
   const { phase, account, address, notice, nodeDown, retry } = state;
 
   // Nothing of Waystone where the wallet does not offer it, nor where wallet-api names another mode than shared.
-  if (phase.step === 'hidden') return null;
+  if (phase.step === 'hidden') return fallback ?? null;
 
   const readyState = readyWaystone(state);
   const shared = readyState !== undefined;

@@ -7355,6 +7355,7 @@ describe('PasskeyDesk in Expert mode', () => {
     mockGetWalletSettings.mockReset();
     mockGetWalletSettings.mockResolvedValue({ currency: 'CHF' });
     mockSaveWalletMode.mockReset();
+    mockClient.lightningAddress.mockReset();
     const pendingSend = getDeskSend();
     if (pendingSend?.operation) {
       if (pendingSend.kind === 'desk') settleDeskSend(pendingSend.session, pendingSend.operation, undefined);
@@ -7376,7 +7377,8 @@ describe('PasskeyDesk in Expert mode', () => {
     mockClient.deviceUnlockUntil.mockResolvedValue(undefined);
     mockOwnSession = false;
     mockIsOwnSession.mockImplementation(() => mockOwnSession);
-    mockConnect.mockResolvedValue(undefined);
+    mockConnect.mockReset().mockResolvedValue(undefined);
+    mockTradeCalls.mockReset();
     mockInvitationPending = false;
     mockWaystoneSection.mockReset();
     mockWaystoneDeposit.mockReset().mockReturnValue({ status: 'ready', address: 'bcrt1zwaystoneaddress' });
@@ -7532,6 +7534,67 @@ describe('PasskeyDesk in Expert mode', () => {
     await click('Bitcoin Onchain', screen.getByRole('group', { name: 'Network' }));
     await click('Bank purchase');
     await waitFor(() => expect(pathname()).toBe('/wallet/buy'));
+  });
+
+  it('offers the registered Lightning address of the wallet as a network of its own, whole', async () => {
+    mockGetConfig.mockResolvedValue({
+      families: { bitcoin: true, evm: false, spark: true },
+      features: { lightningAddress: true },
+    });
+    mockClient.lightningAddress.mockResolvedValue({ status: 'registered', address: 'satoshi@dfx.swiss' });
+    await home(MAINNET);
+    await browse('/wallet/receive?network=lightning');
+    await waitFor(() =>
+      expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'satoshi@dfx.swiss'),
+    );
+    expect(mockClient.lightningAddress).toHaveBeenCalledWith(
+      expect.objectContaining({ token: 'wallet-token' }),
+      expect.anything(),
+    );
+    // No Spark/Lightning switch of the Spark family in Expert mode: Lightning is a choice of its own.
+    expect(screen.queryByTestId('passkey-receive-kind')).toBeNull();
+  });
+
+  it('shows no coins of a hosted test chain on the Mainnet home: Bitcoin Onchain is unavailable there', async () => {
+    (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
+    mockGetWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    open(ring(), { bitcoinNetwork: 'regtest' });
+    await renderDesk();
+    await act(async () => undefined);
+    expect(screen.getByTestId('passkey-mainnet-unavailable')).toHaveTextContent(
+      'Bitcoin Onchain is not available for this wallet right now.',
+    );
+    expect(totalButton()).not.toHaveTextContent('CHF');
+    expect(screen.queryByText('Received Bitcoin')).toBeNull();
+  });
+
+  it('shows the Bitcoin reuse hint only under Bitcoin Onchain', async () => {
+    mockGetAccount.mockImplementation((_blockchain: string, body: { receiveAddresses?: string[] }) =>
+      account(50)(body),
+    );
+    await home(MAINNET);
+    await browse('/wallet/receive');
+    expect(screen.queryByTestId('passkey-receive-reuse')).toBeNull();
+    await click('Spark', screen.getByRole('group', { name: 'Network' }));
+    expect(screen.queryByTestId('passkey-receive-reuse')).toBeNull();
+    await click('Bitcoin Onchain', screen.getByRole('group', { name: 'Network' }));
+    expect(screen.getByTestId('passkey-receive-reuse')).toBeInTheDocument();
+  });
+
+  it('keeps the bank purchase and sale on Mainnet: Testnet shows why, loading shows nothing, no DFX sign-in', async () => {
+    const settings = deferred<unknown>();
+    mockGetWalletSettings.mockReturnValue(settings.promise);
+    open(ring(), { bitcoinNetwork: 'mainnet' });
+    await renderDesk({}, '/wallet/buy');
+    expect(screen.getByTestId('passkey-mode-loading')).toHaveTextContent('Loading your network setting …');
+    await act(async () => settings.resolve(TESTNET));
+    expect(screen.getByTestId('passkey-trade-testnet')).toHaveTextContent(
+      'Buying and selling with your bank is only available on Mainnet.',
+    );
+    await browse('/wallet/sell');
+    expect(screen.getByTestId('passkey-trade-testnet')).toBeInTheDocument();
+    expect(mockConnect).not.toHaveBeenCalled();
+    expect(mockTradeCalls).not.toHaveBeenCalled();
   });
 
   it('names a test chain of a hosted environment never as Bitcoin Onchain: it is unavailable there', async () => {

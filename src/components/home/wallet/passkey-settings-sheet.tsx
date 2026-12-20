@@ -200,19 +200,27 @@ function ExpertModeChoice({
   const ready = state?.status === 'ready' ? state : undefined;
   const on = ready?.settings.expertMode === true;
   const disabled = busy || ready === undefined || ready.saving !== undefined;
+  // Where Expert mode cannot be stored it is off: Off shows as the choice, disabled, with the reason as its description.
+  const unavailable = state?.status === 'unavailable';
+  const pressed = (value: boolean) => (ready !== undefined ? on === value : unavailable && !value);
   const line = 'px-4 pb-3 text-sm leading-[1.43]';
   return (
     <div data-testid="passkey-settings-expert">
       <p id="passkey-settings-expert-mode" className="px-4 pb-2 pt-1 text-base font-medium">
         {t('Expert mode')}
       </p>
-      <div role="group" aria-labelledby="passkey-settings-expert-mode" className={choices}>
+      <div
+        role="group"
+        aria-labelledby="passkey-settings-expert-mode"
+        aria-describedby={unavailable ? 'passkey-settings-expert-unavailable' : undefined}
+        className={choices}
+      >
         {[false, true].map((value) => (
           <button
             key={String(value)}
-            aria-pressed={ready !== undefined && on === value}
+            aria-pressed={pressed(value)}
             disabled={disabled}
-            className={`${choice(ready !== undefined && on === value)} disabled:opacity-60`}
+            className={`${choice(pressed(value))} disabled:opacity-60`}
             onClick={() => {
               if (on !== value) expert.onExpertMode(value);
             }}
@@ -226,8 +234,12 @@ function ExpertModeChoice({
           {t(MODE_LOADING)}
         </p>
       )}
-      {state?.status === 'unavailable' && (
-        <p data-testid="passkey-settings-expert-unavailable" className={`${line} text-dfxBlue-400`}>
+      {unavailable && (
+        <p
+          id="passkey-settings-expert-unavailable"
+          data-testid="passkey-settings-expert-unavailable"
+          className={`${line} text-dfxBlue-400`}
+        >
           {t(MODE_UNAVAILABLE)}
         </p>
       )}

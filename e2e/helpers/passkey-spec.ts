@@ -466,22 +466,6 @@ export async function openReceive(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Receive', exact: true }).click();
   await expect(page).toHaveURL(/\/wallet\/receive\?feature=Passkey(?:&|$)/);
   await expect(page).not.toHaveURL(/\/wallet\/receive\/address/);
-  await chooseNetwork(page, GATE_BITCOIN);
-}
-
-// The gate builds with test.json, where the switch walletExpertMode is on: Receive and Send start with the choice of the
-// networks of the account's mode (passkey-network-receive.tsx). The gate's wallet is on Mainnet (wallet-api's settings
-// are not mocked unless a spec says so), and its Bitcoin network is the regtest chain of a build that never deploys,
-// named by its chain.
-export const GATE_BITCOIN = 'Bitcoin Regtest';
-export const MAINNET_CHOICES = [GATE_BITCOIN, 'Spark', 'Lightning'];
-export const TESTNET_CHOICES = ['Bitcoin Testnet (Mutinynet)', 'Waystone'];
-
-/** Chooses a network of the Receive or Send page and waits until it is the chosen one. */
-export async function chooseNetwork(page: Page, name: string): Promise<void> {
-  const choice = page.getByRole('group', { name: 'Network' }).getByRole('button', { name, exact: true });
-  if ((await choice.getAttribute('aria-pressed')) !== 'true') await choice.click();
-  await expect(choice).toHaveAttribute('aria-pressed', 'true');
 }
 
 export async function openSend(page: Page): Promise<void> {
@@ -936,9 +920,7 @@ export async function expectReceiveCanvas(page: Page, receive: Locator, kind: 'd
   if (kind === 'desk') {
     nearReceive(cardBox.x, 380);
     nearReceive(cardBox.width, 520);
-    // Below the header: the network choice (56 px) and the chosen network's name (32 px) of the one receive flow
-    // (switch walletExpertMode, on in test.json), then the card.
-    nearReceive(cardBox.y, 164);
+    nearReceive(cardBox.y, 76);
     nearReceive(cardBox.y + cardBox.height, 608);
     nearReceive(copyBox.y, 624);
     nearReceive(copyBox.y + copyBox.height, 696);

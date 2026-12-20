@@ -8,10 +8,15 @@ import {
   type LightningAddressState,
 } from './passkey-lightning-address';
 import {
+  ensureModeRead,
+  expertModeOn,
   MODE_LABELS,
+  MODE_LOADING,
   modeEpoch,
   NETWORK_LABELS,
   networksOf,
+  shownMode,
+  useModeState,
   type NetworkMode,
   type WalletNetwork,
 } from './passkey-network-mode';
@@ -35,6 +40,8 @@ export const ADDRESS_LOADING = 'Loading address …';
 export const CHOOSE_RECEIVE = 'Choose the network to receive on.';
 export const CHOOSE_SEND = 'Choose the network to send on.';
 export const LIGHTNING_READ_FAILED = 'Your Lightning address could not be loaded.';
+// The bank purchase and sale of /wallet/buy and /wallet/sell belong to Mainnet: a link to them on Testnet shows this.
+export const TRADE_MAINNET_ONLY = 'Buying and selling with your bank is only available on Mainnet.';
 
 // What the deposit view of a network shows. `whole`: the text is a name (a Lightning address), shown in one piece.
 export type DepositState =
@@ -286,6 +293,7 @@ export function PasskeyNetworkReceive({
   onBuy,
   buyDisabled = false,
   dfxUnreachable = false,
+  bitcoinNote,
 }: {
   mode: NetworkMode;
   preselected?: WalletNetwork;
@@ -294,6 +302,8 @@ export function PasskeyNetworkReceive({
   onBuy: () => void;
   buyDisabled?: boolean;
   dfxUnreachable?: boolean;
+  // A note of Bitcoin Onchain under its deposit view (every receive address used), only while Bitcoin shows.
+  bitcoinNote?: ReactNode;
 }): JSX.Element {
   const t = useT();
   const [chosen, setChosen] = useState<WalletNetwork | undefined>(preselected);
@@ -356,6 +366,9 @@ export function PasskeyNetworkReceive({
           <div key={chosen} className="contents">
             {deposit(chosen)}
           </div>
+          {chosen === 'bitcoin' && sources.bitcoin && bitcoinNote ? (
+            <div className="shrink-0">{bitcoinNote}</div>
+          ) : null}
         </>
       ) : (
         <p data-testid="passkey-network-hint" className="shrink-0 px-5 pt-2 text-center text-sm text-dfxGray-800">
@@ -423,6 +436,40 @@ export function PasskeyNetworkSend({
       {chosen && mode === 'testnet' && <NetworkIdentity network={chosen} label={label(chosen)} mode={mode} />}
       {body}
     </div>
+  );
+}
+
+// A page that shows Mainnet's data only (a transaction page, opened from the history or by its link; switch
+// walletExpertMode): it waits for the account's mode, which it reads itself where no page of the session has, and on
+// Testnet leaves for the wallet home instead of showing a transaction of Mainnet. Without the switch it is the page.
+export function PasskeyMainnetOnly({
+  token,
+  read,
+  onTestnet,
+  children,
+}: {
+  token: string;
+  read: () => Promise<unknown>;
+  onTestnet: () => void;
+  children: ReactNode;
+}): JSX.Element {
+  const t = useT();
+  const mode = shownMode(useModeState(), token);
+  const readRef = useRef(read);
+  readRef.current = read;
+  const onTestnetRef = useRef(onTestnet);
+  onTestnetRef.current = onTestnet;
+  useEffect(() => {
+    if (expertModeOn()) ensureModeRead(token, () => readRef.current());
+  }, [token]);
+  useEffect(() => {
+    if (mode === 'testnet') onTestnetRef.current();
+  }, [mode]);
+  if (mode === 'mainnet') return <>{children}</>;
+  return (
+    <p role="status" data-testid="passkey-mode-loading" className="px-4 pt-8 text-center text-base text-dfxGray-800">
+      {t(MODE_LOADING)}
+    </p>
   );
 }
 

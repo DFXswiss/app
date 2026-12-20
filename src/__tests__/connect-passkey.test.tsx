@@ -99,8 +99,11 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
     seedState: (...args: unknown[]) => mockSeedState(...args),
     createPasswordWallet: (...args: unknown[]) => mockCreatePasswordWallet(...args),
     unlockWithPassword: (...args: unknown[]) => mockUnlockWithPassword(...args),
+    walletSettings: (...args: unknown[]) => mockWalletSettings(...args),
   }),
 }));
+// The account's settings (switch walletExpertMode): only the cases of the transaction page in Expert mode read them.
+const mockWalletSettings = jest.fn();
 
 // The guards of the wallet (idle lock, session end, one tab): passkey-guard.test.ts covers them; here the screen
 // installs them once, claims the tab before a ceremony and shows what the claim answers. The install runs when
@@ -254,6 +257,7 @@ import {
 } from '../components/home/wallet/passkey-host';
 import { getWalletLockReason, lockOfflineView, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { resetModeState } from '../components/home/wallet/passkey-network-mode';
 
 const preparingStatus = (): HTMLElement | undefined =>
   screen.queryAllByRole('status').find((el) => el.textContent === 'Preparing your login…');
@@ -343,6 +347,16 @@ async function createWalletBack(): Promise<void> {
 }
 
 const DEFAULT_NAME = /^DFX Wallet \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+
+// Expert mode (switch walletExpertMode) is off in every case of this file but the block of the transaction page in Expert
+// mode; passkey-desk.test.tsx and passkey-network-receive.test.tsx cover it.
+const expertModeConfigured = FeatureFlags.walletExpertMode;
+beforeEach(() => {
+  FeatureFlags.walletExpertMode = false;
+});
+afterAll(() => {
+  FeatureFlags.walletExpertMode = expertModeConfigured;
+});
 
 describe('ConnectPasskey', () => {
   beforeEach(() => {
@@ -553,6 +567,40 @@ describe('ConnectPasskey', () => {
       await renderAuto(READY, false);
       expect(mockLogin).not.toHaveBeenCalled();
       expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    });
+  });
+
+  describe('the transaction page in Expert mode', () => {
+    beforeEach(() => {
+      FeatureFlags.walletExpertMode = true;
+      resetModeState();
+      mockWalletSettings.mockReset();
+      mockParams = { txid: 'abc' };
+      mockPathname = '/wallet/tx/abc';
+      mockState = { payment: true };
+      setOpenPasskey(session());
+    });
+
+    afterEach(() => {
+      mockPathname = '/login';
+      mockState = null;
+      mockNavigate.mockReset();
+    });
+
+    it('shows a transaction of Mainnet once the account is on Mainnet', async () => {
+      mockWalletSettings.mockResolvedValue({ currency: 'CHF' });
+      renderPasskey();
+      await act(async () => undefined);
+      expect(mockWalletSettings).toHaveBeenCalledWith(expect.objectContaining({ token: 'wallet-token' }));
+      expect(screen.getByTestId('tx-detail')).toHaveTextContent('abc');
+    });
+
+    it('leaves for the wallet home on Testnet and shows nothing of the transaction', async () => {
+      mockWalletSettings.mockResolvedValue({ currency: 'CHF', expertMode: true, networkMode: 'testnet' });
+      renderPasskey();
+      await act(async () => undefined);
+      expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet', { replace: true });
     });
   });
 

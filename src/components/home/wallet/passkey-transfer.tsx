@@ -937,12 +937,12 @@ export function useReceiveMain(
 // and the tiles. Another text is not on the clipboard: the feedback of the text copied before goes before it paints.
 export function ReceiveDeposit({
   shown,
-  whole = false,
+  whole,
   notice,
   buy,
 }: {
   shown: string | undefined;
-  whole?: boolean;
+  whole: boolean;
   notice?: ReactNode;
   buy?: { onClick: () => void; disabled: boolean };
 }): JSX.Element {

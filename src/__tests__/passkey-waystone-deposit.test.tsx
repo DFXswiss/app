@@ -165,6 +165,24 @@ describe('WaystoneDepositSource', () => {
 });
 
 describe('the Waystone section of Testnet', () => {
+  it('shows its fallback where the wallet offers no Waystone and where the section hides', async () => {
+    mockAllowed.mockReturnValue(false);
+    const view = render(<PasskeyWaystone open={SESSION} walletApi={{}} fallback={<p>Waystone is not available</p>} />);
+    expect(screen.getByText('Waystone is not available')).toBeInTheDocument();
+    view.unmount();
+    mockAllowed.mockReturnValue(true);
+    mockFeature.mockReturnValue(false);
+    render(<PasskeyWaystone open={SESSION} walletApi={{}} fallback={<p>Waystone is not available</p>} />);
+    await flush();
+    expect(screen.getByText('Waystone is not available')).toBeInTheDocument();
+  });
+
+  it('shows nothing where it offers no Waystone and has no fallback', () => {
+    mockAllowed.mockReturnValue(false);
+    const { container } = render(<PasskeyWaystone open={SESSION} walletApi={{}} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it('opens Receive and Send of the wallet pages instead of its own sheets', async () => {
     mockOpen.mockReturnValue({ kind: 'open', wallet: wallet() });
     const onAction = jest.fn();

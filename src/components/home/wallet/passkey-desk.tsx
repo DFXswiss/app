@@ -157,10 +157,12 @@ import PasskeyImportsSheet, {
 import { createWalletClient, type WalletClient } from './wallet-client';
 import type { LightningAddressState } from './passkey-lightning-address';
 import {
-  modeEnded,
+  expertModeOn,
+  MODE_LOADING,
   modeLoaded,
-  modeLoading,
   modeReadFailed,
+  modeReading,
+  modeStateOf,
   networkInMode,
   saveMode,
   shownMode,
@@ -168,7 +170,13 @@ import {
   type NetworkMode,
   type WalletNetwork,
 } from './passkey-network-mode';
-import { PasskeyNetworkReceive, PasskeyNetworkSend, type NetworkSources } from './passkey-network-receive';
+import {
+  NETWORK_UNAVAILABLE,
+  PasskeyNetworkReceive,
+  PasskeyNetworkSend,
+  TRADE_MAINNET_ONLY,
+  type NetworkSources,
+} from './passkey-network-receive';
 import PasskeyTestnetHome from './passkey-testnet-home';
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
@@ -1094,13 +1102,13 @@ export default function PasskeyDesk({
   useEffect(() => {
     const session = getOpenPasskey();
     const currency = FeatureFlags.walletDataCentral;
-    const expert = FeatureFlags.walletExpertMode;
+    const expert = expertModeOn();
     if ((!currency && !expert) || !session) return;
     if (currency) {
       settingsOff.current = false;
       setCurrentSymbol('CHF');
     }
-    if (expert) modeLoading(session.token);
+    if (expert) modeReading(session.token);
     const choice = ++currencyChoice.current;
     let current = true;
     createWalletClient()
@@ -1119,7 +1127,6 @@ export default function PasskeyDesk({
       );
     return () => {
       current = false;
-      if (expert) modeEnded(session.token);
     };
   }, [token, settingsRead]);
 
@@ -1161,7 +1168,9 @@ export default function PasskeyDesk({
   // startDfx reads: the replacement renders before busy=true does. An own session ends the attempt, so a session that
   // later stops being the wallet's own on the same page (expired, another account signed in) gets a new sign-in.
   useEffect(() => {
-    if (!isTradePage(page)) {
+    // Switch walletExpertMode: the bank purchase and sale are Mainnet's; on Testnet, and while the mode is read, a trade
+    // page signs in to nothing.
+    if (!isTradePage(page) || shownMode(modeState, token) !== 'mainnet') {
       pageAttempt.current = undefined;
       return;
     }
@@ -1172,7 +1181,7 @@ export default function PasskeyDesk({
     }
     if (pageAttempt.current === `${page}:${getOpenPasskey()?.token}`) return;
     startDfx(page, 'page');
-  }, [page, token, busy, deskSend, ownDfx]);
+  }, [page, token, busy, deskSend, ownDfx, modeState]);
 
   // An invitation link signs in to DFX as soon as the passkey is open, until a sign-in of the passkey wallet has
   // carried the invitation: it then belongs to the DFX account on the server, also when the customer buys only days
@@ -1735,11 +1744,10 @@ export default function PasskeyDesk({
     navigate({ pathname: WALLET_PATHS[action], search: `?network=${network}` }, { state });
   }
 
-  // Saves one field of the account's mode (passkey-network-mode.ts) for the open session; never while a payment of the
-  // wallet is being submitted, so no submitted payment changes its network or its page.
-  function chooseMode(patch: { expertMode: boolean } | { networkMode: NetworkMode }): void {
-    const session = getOpenPasskey();
-    if (!session || getDeskSend()?.operation || importPaymentInFlight(session)) return;
+  // Saves one field of the account's mode (passkey-network-mode.ts) for the open session. The settings disable the
+  // choice while a payment of the wallet is being submitted (busy), so no submitted payment changes its network or its
+  // page.
+  function chooseMode(session: OpenPasskey, patch: { expertMode: boolean } | { networkMode: NetworkMode }): void {
     void saveMode(session.token, patch, (body) => createWalletClient().saveWalletMode(session, body));
   }
 
@@ -1934,8 +1942,14 @@ export default function PasskeyDesk({
   const modeLoadingView = (
     <div role="status" data-testid="passkey-mode-loading" className="grid justify-items-center gap-3 pt-8 text-center">
       <StyledLoadingSpinner size={SpinnerSize.LG} />
+      <span className="sr-only">{t(MODE_LOADING)}</span>
     </div>
   );
+  // A test chain of a hosted build under Mainnet (DEV's wallet chain until it runs Bitcoin itself): its coins, chart,
+  // assets and history never show under the name of Mainnet; the home page says that Bitcoin Onchain is not available.
+  const hostedChain = expertModeOn() && network !== 'mainnet' && !localChain;
+  // Mainnet's Bitcoin on the home page: its total, chart, assets and history.
+  const bitcoinHome = mainnetShown && !hostedChain;
   // Expert mode's network page (Receive or Send), new for each mode, so nothing of a form or an address of the other mode
   // stays; while the mode is read, the loading state.
   function networkPage(current: WalletSubpage, sendPanel: JSX.Element): JSX.Element {
@@ -1950,6 +1964,7 @@ export default function PasskeyDesk({
         onBuy={() => onBank('buy')}
         buyDisabled={busy || submissionPending}
         dfxUnreachable={noteKind === 'dfx'}
+        bitcoinNote={reuseHint('passkey-receive-reuse')}
       />
     ) : (
       <PasskeyNetworkSend
@@ -1964,13 +1979,24 @@ export default function PasskeyDesk({
 
   function subpage(current: WalletSubpage): JSX.Element {
     if (current === 'ultra') return <PasskeyUltra />;
-    if (isTradePage(current)) return tradePage(current);
-    if (FeatureFlags.walletExpertMode && (current === 'receive' || current === 'receive-address')) {
+    if (isTradePage(current)) {
+      // Switch walletExpertMode: the bank purchase and sale are Mainnet's; never on Testnet, nothing while the mode is
+      // read. Without the switch the mode is always Mainnet.
+      if (mode === undefined) return modeLoadingView;
+      if (mode === 'testnet') {
+        return (
+          <p role="status" data-testid="passkey-trade-testnet" className="px-4 pt-4 text-base text-dfxGray-800">
+            {t(TRADE_MAINNET_ONLY)}
+          </p>
+        );
+      }
+      return tradePage(current);
+    }
+    if (expertModeOn() && (current === 'receive' || current === 'receive-address')) {
       return (
         <>
           {pageAlert()}
           {networkPage(current, <></>)}
-          <div className="shrink-0">{mode === 'mainnet' && reuseHint('passkey-receive-reuse')}</div>
         </>
       );
     }
@@ -2000,7 +2026,7 @@ export default function PasskeyDesk({
     }
     // Sending starts with the camera and keeps preparation, review and signing on the existing wallet-api path.
     const notSending = <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>;
-    if (FeatureFlags.walletExpertMode) {
+    if (expertModeOn()) {
       return (
         <>
           {pageAlert()}
@@ -2142,16 +2168,16 @@ export default function PasskeyDesk({
         onHome={onHome}
         // Mainnet's total and chart only while the wallet shows Mainnet (switch walletExpertMode): not on Testnet, and not
         // while the mode is read.
-        total={mainnetShown ? total : undefined}
+        total={bitcoinHome ? total : undefined}
         busy={busy || submissionPending}
         currency={currentSymbol}
         testValue={
-          mainnetShown ? (portfolioOn ? shownPortfolio?.data?.testValue : shownChart?.data?.testValue) : undefined
+          bitcoinHome ? (portfolioOn ? shownPortfolio?.data?.testValue : shownChart?.data?.testValue) : undefined
         }
-        syncing={mainnetShown && portfolioOn && shownPortfolio?.data?.state === 'syncing'}
+        syncing={bitcoinHome && portfolioOn && shownPortfolio?.data?.state === 'syncing'}
         chartAlways={portfolioOn}
         chart={
-          !mainnetShown ? undefined : portfolioOn ? (
+          !bitcoinHome ? undefined : portfolioOn ? (
             <PasskeyPortfolioChart
               history={shownPortfolioHistory?.data}
               failed={shownPortfolioHistory?.failed}
@@ -2172,7 +2198,7 @@ export default function PasskeyDesk({
         expanded={expanded}
         onExpandedChange={setExpanded}
         // With the asset list there are no details to show: its rows hold the addresses, the chart shows anyway.
-        collapsible={mainnetShown && !assetListShown}
+        collapsible={bitcoinHome && !assetListShown}
         onSettings={() => openSheet('settings')}
         // DFX Ultra opens from the settings; coming back from it focuses Settings again.
         focusSettings={leftPage === 'ultra'}
@@ -2194,9 +2220,19 @@ export default function PasskeyDesk({
           onAction={(network, action) => openNetworkPage(action, network)}
         />
       )}
+      {mainnetShown && hostedChain && (
+        <section data-testid="passkey-mainnet-unavailable" className="mt-6">
+          <div className="flex min-h-[60px] items-center justify-between gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-3">
+            <b className="font-semibold">{t('Bitcoin Onchain')}</b>
+            <span className="text-right text-sm leading-[1.43] text-dfxBlue-400">
+              {translate('screens/home', NETWORK_UNAVAILABLE, { network: t('Bitcoin Onchain') })}
+            </span>
+          </div>
+        </section>
+      )}
       {mainnetShown && (
         <>
-          {assetListShown && (
+          {bitcoinHome && assetListShown && (
             <PasskeyAssetList
               rows={shownPortfolio?.data && registry?.data ? assetRows(shownPortfolio.data, registry.data) : undefined}
               failed={shownPortfolio?.failed || registry?.failed}
@@ -2219,10 +2255,10 @@ export default function PasskeyDesk({
           {/* Waystone, the official public test network of waystone.info (DEV only, wallet-api switch waystoneRegtest):
           passkey-waystone.tsx shows nothing where util/waystone-wallet.ts opens no Waystone wallet. Online only. With
           the switch walletExpertMode it is a network of Testnet and shows only there (passkey-testnet-home.tsx). */}
-          {online && !FeatureFlags.walletExpertMode && (
+          {online && !expertModeOn() && (
             <PasskeyWaystone key={open.token} open={open} walletApi={walletApi} busy={busy || submissionPending} />
           )}
-          {expanded && !assetListShown && (
+          {bitcoinHome && expanded && !assetListShown && (
             <section id="passkey-wallet-details" className="mt-6">
               <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>
               <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">
@@ -2295,33 +2331,35 @@ export default function PasskeyDesk({
               </div>
             </section>
           )}
-          <PasskeyBusinessHistory
-            onOpen={openHistoryRow}
-            reload={historyReload}
-            onShown={setHistoryShown}
-            payments={paymentsShown}
-            fallback={
-              <PasskeyWalletHistory
-                history={
-                  shownHistory && {
-                    ...shownHistory,
-                    items: historyWithPayments(
-                      shownHistory.items,
-                      shownHistory.items.map((tx) => ({
-                        id: txPageId(tx, opaqueIds),
-                        txids: tx.txid ? [tx.txid] : [],
-                      })),
-                      paymentsShown.rows,
-                      paymentsShown.pageId,
-                      t,
-                    ),
+          {bitcoinHome && (
+            <PasskeyBusinessHistory
+              onOpen={openHistoryRow}
+              reload={historyReload}
+              onShown={setHistoryShown}
+              payments={paymentsShown}
+              fallback={
+                <PasskeyWalletHistory
+                  history={
+                    shownHistory && {
+                      ...shownHistory,
+                      items: historyWithPayments(
+                        shownHistory.items,
+                        shownHistory.items.map((tx) => ({
+                          id: txPageId(tx, opaqueIds),
+                          txids: tx.txid ? [tx.txid] : [],
+                        })),
+                        paymentsShown.rows,
+                        paymentsShown.pageId,
+                        t,
+                      ),
+                    }
                   }
-                }
-                pageId={(tx) => txPageId(tx, opaqueIds)}
-                onOpen={(id) => openHistoryRow(id)}
-              />
-            }
-          />
+                  pageId={(tx) => txPageId(tx, opaqueIds)}
+                  onOpen={(id) => openHistoryRow(id)}
+                />
+              }
+            />
+          )}
         </>
       )}
       {toastView}
@@ -2331,11 +2369,11 @@ export default function PasskeyDesk({
           busy={busy || submissionPending || importSending}
           emailAccount={open.email !== undefined}
           expert={
-            FeatureFlags.walletExpertMode
+            expertModeOn()
               ? {
-                  state: modeState?.token === open.token ? modeState : undefined,
-                  onExpertMode: (on) => chooseMode({ expertMode: on }),
-                  onNetworkMode: (next) => chooseMode({ networkMode: next }),
+                  state: modeStateOf(modeState, open.token),
+                  onExpertMode: (on) => chooseMode(open, { expertMode: on }),
+                  onNetworkMode: (next) => chooseMode(open, { networkMode: next }),
                   onRetry: () => setSettingsRead((count) => count + 1),
                 }
               : undefined

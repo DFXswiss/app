@@ -1638,7 +1638,10 @@
     "Loading address …": "Chargement de l’adresse …",
     "Choose the network to receive on.": "Choisissez le réseau sur lequel recevoir.",
     "Choose the network to send on.": "Choisissez le réseau sur lequel envoyer.",
-    "Your Lightning address could not be loaded.": "Votre adresse Lightning n’a pas pu être chargée."
+    "Your Lightning address could not be loaded.": "Votre adresse Lightning n’a pas pu être chargée.",
+    "Buying and selling with your bank is only available on Mainnet.": "L’achat et la vente avec votre banque ne sont disponibles que sur Mainnet.",
+    "Expert mode was turned off on another device. Your wallet is on Mainnet.": "Le mode expert a été désactivé sur un autre appareil. Votre wallet est sur Mainnet.",
+    "Too many changes. Please try again in a minute.": "Trop de modifications. Veuillez réessayer dans une minute."
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'achat dans ce wallet n'est pas encore disponible.",

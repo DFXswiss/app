@@ -601,6 +601,12 @@ describe('PasskeySettingsSheet with Expert mode', () => {
       'Expert mode cannot be saved for this wallet yet, so it stays off.',
     );
     for (const button of within(group('Expert mode')).getAllByRole('button')) expect(button).toBeDisabled();
+    // It is off: Off shows as the choice, described by the reason.
+    expect(within(group('Expert mode')).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(group('Expert mode')).getByRole('button', { name: 'On' })).toHaveAttribute('aria-pressed', 'false');
+    expect(group('Expert mode')).toHaveAccessibleDescription(
+      'Expert mode cannot be saved for this wallet yet, so it stays off.',
+    );
   });
 
   it('offers Try again after a failed read', () => {

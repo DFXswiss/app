@@ -1,6 +1,5 @@
 import type { JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { waystoneEnvironmentAllowed } from '../../../util/waystone-wallet';
 import { MODE_LABELS, NETWORK_LABELS, type WalletNetwork } from './passkey-network-mode';
 import { NETWORK_UNAVAILABLE, TESTNET_VALUE_LABEL } from './passkey-network-receive';
 import type { OpenPasskey } from './passkey-session';
@@ -29,6 +28,7 @@ export default function PasskeyTestnetHome({
   const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
   const row =
     'flex min-h-[60px] items-center justify-between gap-3 border-b border-dfxGray-400 px-4 py-3 last:border-b-0';
+  const card = 'mt-3 overflow-hidden rounded-[16px] bg-dfxGray-300';
   const unavailable = (network: WalletNetwork) => (
     <div className={row} data-testid="passkey-testnet-network" data-network={network} data-state="unavailable">
       <b className="font-semibold">{t(NETWORK_LABELS[network])}</b>
@@ -43,19 +43,21 @@ export default function PasskeyTestnetHome({
         {t(MODE_LABELS.testnet)}
       </h2>
       <p className="mt-1 text-sm font-bold leading-[1.43] text-dfxRedBlue-400">{t(TESTNET_VALUE_LABEL)}</p>
-      <div className="mt-3 overflow-hidden rounded-[16px] bg-dfxGray-300">
-        {/* Bitcoin Testnet (Mutinynet) comes with the Mutinynet key ring of the DFX packages (DFXswiss/packages#393). */}
-        {unavailable('mutinynet')}
-        {!waystoneEnvironmentAllowed() && unavailable('waystone')}
-      </div>
-      {online && (
+      {/* Bitcoin Testnet (Mutinynet) comes with the Mutinynet key ring of the DFX packages (DFXswiss/packages#393). */}
+      <div className={card}>{unavailable('mutinynet')}</div>
+      {/* Waystone's section, or the same unavailable entry where it shows nothing (another environment, wallet-api's
+          switch off, another mode, offline): Testnet always names both of its networks. */}
+      {online ? (
         <PasskeyWaystone
           key={open.token}
           open={open}
           walletApi={walletApi}
           busy={busy}
           onAction={(sheet) => onAction('waystone', sheet)}
+          fallback={<div className={card}>{unavailable('waystone')}</div>}
         />
+      ) : (
+        <div className={card}>{unavailable('waystone')}</div>
       )}
     </section>
   );

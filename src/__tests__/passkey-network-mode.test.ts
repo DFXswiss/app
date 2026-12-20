@@ -4,12 +4,17 @@ import {
   getModeState,
   MODE_NETWORKS,
   MODE_SAVE_FAILED,
-  modeEnded,
+  ensureModeRead,
+  expertModeOn,
+  MODE_OFF_ELSEWHERE,
+  MODE_RATE_LIMITED,
+  modeReading,
   modeEpoch,
   modeLoaded,
   modeLoading,
   modeReadFailed,
   modeSettingsOf,
+  modeStateOf,
   networkInMode,
   networksOf,
   resetModeState,
@@ -103,6 +108,28 @@ describe('modeSettingsOf and savedModeSettings', () => {
   });
 });
 
+describe('expertModeOn', () => {
+  afterEach(() => {
+    delete window.__dfxWalletExpertModeOff;
+  });
+
+  it('follows the switch, and the runtime switch-off only in a development or test build', () => {
+    expect(expertModeOn('test', 'loc')).toBe(true);
+    window.__dfxWalletExpertModeOff = true;
+    expect(expertModeOn('development', 'loc')).toBe(false);
+    expect(expertModeOn('production', 'test')).toBe(false);
+    // A production build of an environment that deploys ignores it: the override only switches off, never on.
+    expect(expertModeOn('production', 'dev')).toBe(true);
+    expect(shownMode(undefined, 'a')).toBe('mainnet');
+    FeatureFlags.walletExpertMode = false;
+    delete window.__dfxWalletExpertModeOff;
+    expect(expertModeOn('development', 'loc')).toBe(false);
+    // The defaults: Jest is a development run of `loc`.
+    FeatureFlags.walletExpertMode = true;
+    expect(expertModeOn()).toBe(true);
+  });
+});
+
 describe('shownMode', () => {
   it('is always Mainnet while the switch is off, without reading anything', () => {
     FeatureFlags.walletExpertMode = false;
@@ -152,17 +179,34 @@ describe('the mode of a session', () => {
     expect(getModeState()).toEqual({ token: 'b', status: 'loading' });
   });
 
-  it('ends only the session it names, or any without a name', () => {
+  it('gives the state of the session asked for, nothing of another one', () => {
+    expect(modeStateOf(undefined, 'a')).toBeUndefined();
     modeLoading('a');
-    modeEnded('b');
-    expect(getModeState()?.token).toBe('a');
-    modeEnded('a');
-    expect(getModeState()).toBeUndefined();
-    modeEnded(undefined);
-    expect(getModeState()).toBeUndefined();
-    modeLoading('c');
-    modeEnded(undefined);
-    expect(getModeState()).toBeUndefined();
+    expect(modeStateOf(getModeState(), 'a')).toEqual({ token: 'a', status: 'loading' });
+    expect(modeStateOf(getModeState(), 'b')).toBeUndefined();
+  });
+
+  it('keeps the mode of a session that reads it again, and loads for another session', () => {
+    modeLoading('a');
+    modeLoaded('a', { expertMode: true, networkMode: 'testnet' });
+    const epoch = modeEpoch();
+    modeReading('a');
+    expect(shownMode(getModeState(), 'a')).toBe('testnet');
+    expect(modeEpoch()).toBe(epoch);
+    modeReading('b');
+    expect(getModeState()).toEqual({ token: 'b', status: 'loading' });
+  });
+
+  it('reads the mode for a page only where no page of the session has', async () => {
+    const read = jest.fn().mockResolvedValue({ expertMode: true, networkMode: 'testnet' });
+    await act(async () => ensureModeRead('a', read));
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(shownMode(getModeState(), 'a')).toBe('testnet');
+    await act(async () => ensureModeRead('a', read));
+    expect(read).toHaveBeenCalledTimes(1);
+    const refused = jest.fn().mockRejectedValue(disabled());
+    await act(async () => ensureModeRead('b', refused));
+    expect(getModeState()).toEqual({ token: 'b', status: 'unavailable' });
   });
 
   it('raises the epoch with every change of the shown mode and tells its listeners', () => {
@@ -235,6 +279,23 @@ describe('saveMode', () => {
       saveMode('a', { networkMode: 'testnet' }, async () => ({ expertMode: true, networkMode: 'testnet' })),
     );
     expect(shownMode(getModeState(), 'a')).toBe('testnet');
+  });
+
+  it.each([
+    [{ code: 'NetworkModeRequiresExpertMode', statusCode: 400 }, DEFAULT_MODE, MODE_OFF_ELSEWHERE],
+    [
+      { code: 'WalletSettingsRateLimited', statusCode: 429 },
+      { expertMode: true, networkMode: 'mainnet' },
+      MODE_RATE_LIMITED,
+    ],
+    [{ code: 'NetworkModeInvalid', statusCode: 400 }, { expertMode: true, networkMode: 'mainnet' }, MODE_SAVE_FAILED],
+    [{ code: 'ExpertModeInvalid', statusCode: 400 }, { expertMode: true, networkMode: 'mainnet' }, MODE_SAVE_FAILED],
+    [{ code: 'SettingsEmpty', statusCode: 400 }, { expertMode: true, networkMode: 'mainnet' }, MODE_SAVE_FAILED],
+  ])('answers the refusal %j of a save with its own outcome', async (error, settings, text) => {
+    modeLoading('a');
+    modeLoaded('a', { expertMode: true, networkMode: 'mainnet' });
+    await act(async () => saveMode('a', { networkMode: 'testnet' }, () => Promise.reject(error)));
+    expect(getModeState()).toEqual({ token: 'a', status: 'ready', settings, error: text });
   });
 
   it('keeps the mode and says so when the save fails', async () => {

@@ -1049,8 +1049,10 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   bleiben. Eine Wahl gilt erst als getroffen, wenn wallet-api sie gespeichert hat; bis dahin warten die Schaltflächen.
   Nach dem Neuladen und auf einem anderen Gerät liest die Wallet den Modus erneut. Ein älteres wallet-api ohne diese
   Felder gilt als Expertenmodus aus und Mainnet. Antwortet wallet-api mit 403 `WalletFeatureDisabled` (Schalter
-  `walletSettings` aus) oder speichert es die Felder nicht, ist der Expertenmodus gesperrt und die Einstellungen sagen
-  warum; einen Expertenmodus nur für den Tab gibt es nicht. Schlägt das Lesen anders fehl, zeigt die Wallet Mainnet und
+  `walletSettings` aus), mit 404 (kein Einstellungsweg) oder speichert es die Felder nicht, ist der Expertenmodus aus,
+  gesperrt, und die Einstellungen sagen warum; einen Expertenmodus nur für den Tab gibt es nicht. Lehnt wallet-api eine
+  Netzwahl mit `NetworkModeRequiresExpertMode` ab (der Expertenmodus wurde auf einem anderen Gerät ausgeschaltet), zeigt
+  die Wallet den Expertenmodus aus und Mainnet und sagt das; 429 `WalletSettingsRateLimited` bittet um eine Minute. Schlägt das Lesen anders fehl, zeigt die Wallet Mainnet und
   die Einstellungen bieten **Try again**. Solange der Modus gelesen wird, zeigt die Wallet den Ladezustand und nichts von
   Mainnet oder Testnet.
 - **Netze je Modus, auf DEV, STG und PRD gleich:** Mainnet bietet genau **Bitcoin Onchain**, **Spark** und
@@ -1058,7 +1060,8 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   gleichwertige Wahl in dieser Reihenfolge. Was eine Umgebung nicht anbieten kann, zeigt denselben Zustand **… is not
   available for this wallet right now.**, nie ein anderes Netz an seiner Stelle. Regtest gibt es nur in Builds, die nie
   ausgeliefert werden (lokale Entwicklung und Jest `loc`, die Test-Builds `test`), dort mit seinem Namen **Bitcoin
-  Regtest**; eine Testkette eines ausgelieferten Builds erscheint nie unter dem Namen von Mainnet. Bitcoin Testnet
+  Regtest**; eine Testkette eines ausgelieferten Builds erscheint nie unter dem Namen von Mainnet, auch nicht auf der
+  Startseite: dort steht dann nur, dass Bitcoin Onchain nicht verfügbar ist, ohne Summe, Diagramm, Anlagen und Verlauf. Bitcoin Testnet
   (Mutinynet) bleibt nicht verfügbar, bis die App die veröffentlichten DFX-Pakete mit Mutinynet einbindet
   (DFXswiss/packages#393).
 - **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der Netze des Modus, danach dieselbe Ansicht für
@@ -1072,11 +1075,18 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   Coins und Verlauf), keine Summe, kein Diagramm, keine Anlagen, keine Bankguthaben und keinen Mainnet-Verlauf; offline
   zeigt sie auf Testnet nicht die gespeicherte Mainnet-Ansicht. Receive und Send entstehen für jeden Modus und jede
   Sitzung neu, eine späte Antwort nach einem Wechsel wird verworfen, und während eine Zahlung gesendet wird, lässt sich
-  der Modus nicht ändern. Receive und Send des Waystone-Abschnitts öffnen die Receive- und Send-Seite mit Waystone
+  der Modus nicht ändern. Kaufen und Verkaufen mit der Bank (`/wallet/buy`, `/wallet/sell`) gehören zu Mainnet: auf
+  Testnet sagt die Seite das und meldet sich bei DFX nicht an. Eine Transaktionsseite (`/wallet/tx/…`) zeigt eine
+  Transaktion von Mainnet nur auf Mainnet; auf Testnet führt sie zur Startseite, und ein direkter Link liest den Modus
+  zuerst. Receive und Send des Waystone-Abschnitts öffnen die Receive- und Send-Seite mit Waystone
   gewählt; ein eigenes Waystone-Fenster für Receive oder eine eigene Waystone-Wahl gibt es dann nicht mehr.
 
 Ist der Schalter aus, zeigt die Wallet alles wie zuvor: keine Wahl in den Einstellungen, die Empfangsseite mit ihren
 Familien und der Wahl zwischen Spark- und Lightning-Adresse, und Waystone mit seinem Abschnitt und seiner Netzwahl.
+`window.__dfxWalletExpertModeOff` schaltet den Schalter zur Laufzeit aus, nie ein, und wird nur in einem
+Entwicklungs-Build und einem Build des Test-Schaltersatzes (`test.json`) gelesen: Die Specs des visuellen Gates zeigen
+die Wallet so wie ein Build mit dem Schalter aus (`e2e/visual/fixtures.ts`), `e2e/passkey-expert-mode.spec.ts` hebt das
+auf und zeigt den Expertenmodus.
 
 ## Abbildungen
 

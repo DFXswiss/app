@@ -790,15 +790,15 @@
     },
     {
       "id": "receive-choose",
-      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-receive-choose",
-      "description": "/wallet/receive on Mainnet: the choice of Bitcoin, Spark and Lightning before a choice (no EVM)"
+      "description": "Several families, none chosen"
     },
     {
       "id": "receive-evm",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "description": "EVM address chosen",
-      "unreachable": "The EVM address of the Receive page shows only with the switch walletExpertMode off; the gate builds with the test switch set, where it is on and Mainnet offers Bitcoin, Spark and Lightning"
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-evm",
+      "description": "EVM address chosen"
     },
     {
       "id": "receive-reuse",
@@ -3064,9 +3064,9 @@
     },
     {
       "id": "waystone-desk-receive",
-      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-receive",
-      "description": "Receive of the Waystone section on Testnet: the deposit view of Waystone on /wallet/receive (QR code, address, Copy), the one receive flow of every network (desktop)"
+      "description": "Receive on Waystone: QR code, address and Copy (desktop)"
     },
     {
       "id": "waystone-desk-send-recipient",
@@ -3108,13 +3108,13 @@
       "id": "waystone-desk-choice",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-choice",
-      "description": "/wallet/receive on Testnet: the choice of Bitcoin Testnet (Mutinynet) and Waystone, none chosen (desktop)"
+      "description": "/wallet/receive in the shared mode: Waystone next to the Bitcoin of the wallet, Bitcoin current (desktop)"
     },
     {
       "id": "waystone-desk-choice-receive",
-      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-choice-receive",
-      "description": "/wallet/receive on Testnet with Waystone chosen: its deposit view on the page itself (desktop)"
+      "description": "/wallet/receive with Waystone chosen: its Receive sheet open on the page itself (desktop)"
     },
     {
       "id": "waystone-desk-page-sheet-loading",
@@ -3142,9 +3142,9 @@
     },
     {
       "id": "waystone-phone-receive",
-      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-receive",
-      "description": "Receive of the Waystone section on Testnet: the deposit view of Waystone on /wallet/receive (QR code, address, Copy), the one receive flow of every network (phone)"
+      "description": "Receive on Waystone: QR code, address and Copy (phone)"
     },
     {
       "id": "waystone-phone-send-recipient",
@@ -3186,13 +3186,13 @@
       "id": "waystone-phone-choice",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-choice",
-      "description": "/wallet/receive on Testnet: the choice of Bitcoin Testnet (Mutinynet) and Waystone, none chosen (phone)"
+      "description": "/wallet/receive in the shared mode: Waystone next to the Bitcoin of the wallet, Bitcoin current (phone)"
     },
     {
       "id": "waystone-phone-choice-receive",
-      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-choice-receive",
-      "description": "/wallet/receive on Testnet with Waystone chosen: its deposit view on the page itself (phone)"
+      "description": "/wallet/receive with Waystone chosen: its Receive sheet open on the page itself (phone)"
     },
     {
       "id": "waystone-phone-page-sheet-loading",
@@ -3325,6 +3325,42 @@
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-testnet",
       "description": "/wallet/send on Testnet: the choice of Mutinynet and Waystone, no Mainnet send panel (phone)"
+    },
+    {
+      "id": "expert-desk-testnet-home-waystone",
+      "source": "src/components/home/wallet/passkey-testnet-home.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-waystone",
+      "description": "/wallet on Testnet on the DEV host: Mutinynet unavailable and the Waystone section in the shared mode"
+    },
+    {
+      "id": "expert-desk-receive-waystone",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-waystone",
+      "description": "/wallet/receive?network=waystone on Testnet: the deposit view of Waystone (Receive of its section)"
+    },
+    {
+      "id": "expert-desk-send-waystone",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone",
+      "description": "/wallet/send?network=waystone on Testnet: the Waystone send sheet over the page (Send of its section)"
+    },
+    {
+      "id": "expert-phone-testnet-home-waystone",
+      "source": "src/components/home/wallet/passkey-testnet-home.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-waystone",
+      "description": "/wallet on Testnet on the DEV host: Mutinynet unavailable and the Waystone section in the shared mode (phone)"
+    },
+    {
+      "id": "expert-phone-receive-waystone",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-waystone",
+      "description": "/wallet/receive?network=waystone on Testnet: the deposit view of Waystone (Receive of its section) (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone",
+      "description": "/wallet/send?network=waystone on Testnet: the Waystone send sheet over the page (Send of its section) (phone)"
     }
   ]
 }

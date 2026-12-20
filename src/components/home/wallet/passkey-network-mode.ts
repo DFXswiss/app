@@ -1,12 +1,33 @@
 import { useSyncExternalStore } from 'react';
-import { FeatureFlags } from '../../../config/feature-flags';
+import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
 import { FEATURE_DISABLED, portfolioErrorCode } from './passkey-portfolio';
 
 // Expert mode of the passkey wallet (switch walletExpertMode, owner order of 2026-12-20): an account in Expert mode
 // chooses Mainnet or Testnet in the settings, and the wallet then shows the networks of that mode and nothing of the
 // other one. Both values belong to the wallet account and live on wallet-api (GET and POST /v1/wallet/settings, fields
 // expertMode and networkMode, DFXswiss/wallet-api#232), never on the device: a reload or another device reads them
-// again. Without Expert mode the wallet is on Mainnet. The switch off: always Mainnet, nothing is read for it.
+// again. Without Expert mode the wallet is on Mainnet. The switch off: always Mainnet, nothing is read for it, and the
+// wallet is the one before (no Expert mode in the settings, the receive panel of the families, Waystone's own section
+// and choice).
+
+declare global {
+  interface Window {
+    __dfxWalletExpertModeOff?: boolean;
+  }
+}
+
+// Whether the switch `walletExpertMode` is on. `window.__dfxWalletExpertModeOff` switches it off at runtime, never on:
+// it is read only in a development build and in a build of the test switch set (test.json), which no deploy builds, so
+// the visual gate and the full-stack harness keep the wallet as a build with the switch off has it (STG and PRD today)
+// beside the cases of Expert mode.
+export function expertModeOn(
+  nodeEnv: string | undefined = process.env.NODE_ENV,
+  environment: string = FEATURE_ENVIRONMENT,
+): boolean {
+  if (!FeatureFlags.walletExpertMode) return false;
+  const overridable = nodeEnv !== 'production' || environment === 'test';
+  return !(overridable && window.__dfxWalletExpertModeOff === true);
+}
 
 export type NetworkMode = 'mainnet' | 'testnet';
 
@@ -123,6 +144,11 @@ export function useModeState(): ModeState | undefined {
   return useSyncExternalStore(subscribeModeState, getModeState, getModeState);
 }
 
+// The mode state of the session `token`, nothing of another session.
+export function modeStateOf(current: ModeState | undefined, token: string): ModeState | undefined {
+  return current?.token === token ? current : undefined;
+}
+
 // The value that changes with every change of the shown mode; a reply compares it with the value of its start.
 export function modeEpoch(): number {
   return epoch;
@@ -131,7 +157,7 @@ export function modeEpoch(): number {
 // The mode the wallet of `token` shows: undefined while it is read (the wallet shows its loading state and neither
 // mode's data), Mainnet without Expert mode, without the switch and when the mode cannot be read or stored.
 export function shownMode(current: ModeState | undefined, token: string | undefined): NetworkMode | undefined {
-  if (!FeatureFlags.walletExpertMode) return 'mainnet';
+  if (!expertModeOn()) return 'mainnet';
   if (token === undefined || current?.token !== token) return undefined;
   return modeOfState(current);
 }
@@ -139,6 +165,23 @@ export function shownMode(current: ModeState | undefined, token: string | undefi
 // A new session starts to read its mode: what another session showed is gone at once.
 export function modeLoading(token: string): void {
   publish({ token, status: 'loading' });
+}
+
+// A page of the session reads its mode again (the desk on every opening): the mode shown for this session stays until
+// the answer, so going between the wallet's pages shows no loading; another session starts loading.
+export function modeReading(token: string): void {
+  if (state?.token !== token) modeLoading(token);
+}
+
+// A page that needs the mode (a transaction page opened by its link) reads it where no page of the session has; the
+// read of a session that already has its mode, or reads it, is not repeated.
+export function ensureModeRead(token: string, read: () => Promise<unknown>): void {
+  if (state?.token === token) return;
+  modeLoading(token);
+  read().then(
+    (answer) => modeLoaded(token, answer),
+    (error: unknown) => modeReadFailed(token, error),
+  );
 }
 
 // The settings answer of the session's read.
@@ -161,15 +204,26 @@ export function modeReadFailed(token: string, error: unknown): void {
   publish({ token, status: cannotStore(error) ? 'unavailable' : 'failed' });
 }
 
-// The session ended (lock, sign-out): nothing of its mode stays.
-export function modeEnded(token: string | undefined): void {
-  if (state === undefined || (token !== undefined && state.token !== token)) return;
-  publish(undefined);
+// The refusals of POST /v1/wallet/settings (DFXswiss/wallet-api#232) by their code, beside `cannotStore`:
+// NetworkModeRequiresExpertMode means that Expert mode is off on wallet-api (another device turned it off), so the wallet
+// shows Expert mode off and Mainnet as stored and says why; 429 WalletSettingsRateLimited asks to wait; ExpertModeInvalid,
+// NetworkModeInvalid, SettingsEmpty and every other failure keep the mode as it was with "could not be saved".
+export const MODE_OFF_ELSEWHERE = 'Expert mode was turned off on another device. Your wallet is on Mainnet.';
+export const MODE_RATE_LIMITED = 'Too many changes. Please try again in a minute.';
+const REQUIRES_EXPERT_MODE = 'NetworkModeRequiresExpertMode';
+const RATE_LIMITED = 'WalletSettingsRateLimited';
+
+function refusedSave(token: string, settings: ModeSettings, error: unknown): ModeState {
+  if (cannotStore(error)) return { token, status: 'unavailable' };
+  const code = portfolioErrorCode(error);
+  if (code === REQUIRES_EXPERT_MODE)
+    return { token, status: 'ready', settings: DEFAULT_MODE, error: MODE_OFF_ELSEWHERE };
+  return { token, status: 'ready', settings, error: code === RATE_LIMITED ? MODE_RATE_LIMITED : MODE_SAVE_FAILED };
 }
 
 // Saves one field and shows the account's mode once wallet-api stored it; until then the choice is not shown as made and
-// the controls wait. A refusal keeps the mode as it was and says so; 403 WalletFeatureDisabled (or an answer without the
-// fields) turns Expert mode into `unavailable`. An answer for another session, or of an older save, changes nothing.
+// the controls wait. A refusal says why (refusedSave); 403 WalletFeatureDisabled, 404 or an answer without the fields
+// turn Expert mode into `unavailable`. An answer for another session, or of an older save, changes nothing.
 export async function saveMode(
   token: string,
   patch: { expertMode: boolean } | { networkMode: NetworkMode },
@@ -185,8 +239,7 @@ export async function saveMode(
     answer = await save(patch);
   } catch (error) {
     if (state?.token !== token || id !== saves) return;
-    if (cannotStore(error)) return publish({ token, status: 'unavailable' });
-    return publish({ token, status: 'ready', settings: current.settings, error: MODE_SAVE_FAILED });
+    return publish(refusedSave(token, current.settings, error));
   }
   if (state?.token !== token || id !== saves) return;
   const saved = savedModeSettings(answer);

@@ -48,6 +48,7 @@ import {
   LIGHTNING_READ_FAILED,
   modeLabel,
   networkLabel,
+  PasskeyMainnetOnly,
   PasskeyNetworkReceive,
   PasskeyNetworkSend,
   TESTNET_VALUE_LABEL,
@@ -506,6 +507,48 @@ describe('PasskeyNetworkSend', () => {
   it('opens a network named by the link', () => {
     renderSend('testnet', {}, 'waystone');
     expect(screen.getByRole('dialog', { name: 'Send on Waystone' })).toBeInTheDocument();
+  });
+});
+
+describe('PasskeyMainnetOnly', () => {
+  function renderPage(read: () => Promise<unknown>, onTestnet = jest.fn()) {
+    render(
+      <PasskeyMainnetOnly token="token-1" read={read} onTestnet={onTestnet}>
+        <p>A transaction of Mainnet</p>
+      </PasskeyMainnetOnly>,
+    );
+    return onTestnet;
+  }
+
+  it('shows the page at once without the switch and reads nothing', () => {
+    FeatureFlags.walletExpertMode = false;
+    const read = jest.fn();
+    renderPage(read);
+    expect(screen.getByText('A transaction of Mainnet')).toBeInTheDocument();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('reads the mode itself, waits while it loads and shows the page on Mainnet', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const read = jest.fn(() => new Promise((resolve) => (answer = resolve)));
+    const onTestnet = renderPage(read);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('passkey-mode-loading')).toHaveTextContent('Loading your network setting …');
+    expect(screen.queryByText('A transaction of Mainnet')).toBeNull();
+    await act(async () => answer({ currency: 'CHF' }));
+    expect(screen.getByText('A transaction of Mainnet')).toBeInTheDocument();
+    expect(onTestnet).not.toHaveBeenCalled();
+  });
+
+  it('leaves for the wallet home on Testnet, without reading again where the mode is known', async () => {
+    modeLoading('token-1');
+    modeLoaded('token-1', { expertMode: true, networkMode: 'testnet' });
+    const read = jest.fn();
+    const onTestnet = renderPage(read);
+    await act(async () => undefined);
+    expect(read).not.toHaveBeenCalled();
+    expect(onTestnet).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('A transaction of Mainnet')).toBeNull();
   });
 });
 

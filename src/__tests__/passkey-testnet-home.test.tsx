@@ -12,8 +12,9 @@ jest.mock('../contexts/settings.context', () => ({
 jest.mock('../util/waystone-wallet', () => ({ waystoneEnvironmentAllowed: () => mockAllowed() }));
 jest.mock('../components/home/wallet/passkey-waystone', () => ({
   __esModule: true,
-  default: (props: { busy: boolean; onAction: (sheet: string) => void }) => {
+  default: (props: { busy: boolean; onAction: (sheet: string) => void; fallback: JSX.Element }) => {
     mockSection(props);
+    if (!mockAllowed()) return props.fallback;
     return (
       <div data-testid="waystone-section-stub" data-busy={String(props.busy)}>
         <button type="button" onClick={() => props.onAction('receive')}>
@@ -42,6 +43,7 @@ describe('PasskeyTestnetHome', () => {
     const section = screen.getByRole('region', { name: 'Testnet' });
     expect(section).toHaveTextContent('TEST NETWORK – no value');
     const rows = within(section).getAllByTestId('passkey-testnet-network');
+    // Waystone is its section here; its unavailable entry is only the section's fallback.
     expect(rows.map((row) => row.getAttribute('data-network'))).toEqual(['mutinynet']);
     expect(rows[0]).toHaveTextContent('Bitcoin Testnet (Mutinynet) is not available for this wallet right now.');
     expect(screen.getByTestId('waystone-section-stub')).toHaveAttribute('data-busy', 'true');
@@ -51,14 +53,18 @@ describe('PasskeyTestnetHome', () => {
     expect(screen.queryByText(/CHF|EUR|USD/)).toBeNull();
   });
 
-  it('lists Waystone as unavailable where the environment offers none, and shows no section offline', () => {
+  it('lists Waystone as unavailable where its section shows nothing, and offline', () => {
     mockAllowed.mockReturnValue(false);
-    render(<PasskeyTestnetHome open={SESSION} walletApi={{}} busy={false} online={false} onAction={jest.fn()} />);
-    expect(screen.getAllByTestId('passkey-testnet-network').map((row) => row.getAttribute('data-network'))).toEqual([
-      'mutinynet',
-      'waystone',
-    ]);
+    const view = render(<PasskeyTestnetHome open={SESSION} walletApi={{}} busy={false} online onAction={jest.fn()} />);
+    const networks = () =>
+      screen.getAllByTestId('passkey-testnet-network').map((row) => row.getAttribute('data-network'));
+    expect(networks()).toEqual(['mutinynet', 'waystone']);
     expect(screen.queryByTestId('waystone-section-stub')).toBeNull();
+    view.unmount();
+    mockSection.mockReset();
+    mockAllowed.mockReturnValue(true);
+    render(<PasskeyTestnetHome open={SESSION} walletApi={{}} busy={false} online={false} onAction={jest.fn()} />);
+    expect(networks()).toEqual(['mutinynet', 'waystone']);
     expect(mockSection).not.toHaveBeenCalled();
   });
 });
