@@ -1685,22 +1685,27 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   write (the general sentence, the code in the next diagnostic), not which real failure would cause a 500 in
   production.
 - **Waystone registration in the harness: wallet-api in DEV in the shared mode, without a node.**
-  `e2e-stack/specs/passkey-waystone-registration.spec.ts` opens a new passkey wallet on `https://dev-app.dfx.swiss` (the
+  `e2e-stack/specs/passkey-waystone-registration.spec.ts` opens a new wallet (a PRF passkey, a password account and an
+  e-mail and password account, each not kept unlocked) on `https://dev-app.dfx.swiss` (the
   DEV build, the only host where the app opens Waystone) against `wallet-api-dev-waystone`, the wallet-api image with
   `ENVIRONMENT=dev` and `WAYSTONE_REGTEST_MODE=shared` on `wallet-db-dev`, reached through the upstream `waystone` of
-  `wallet-link-dev`. It proves the first opening's registration of the stable Waystone address after a refusal: the
-  refusal with Try again on the screen, the section repeating the registration by itself until wallet-api stores it,
-  then the official network name and the grant's state, exactly one stable address and one welcome grant row in
+  `wallet-link-dev`. Waystone is a network of Testnet in Expert mode (DFXswiss/app#2315): each case turns on Settings ->
+  Expert mode -> Testnet (switch `walletExpertMode` on, wallet-api's settings of DFXswiss/wallet-api#232) and reads
+  Waystone through the shared screens only: its asset row (state, alert, Try again, balance), the common history (the
+  welcome grant's row with its state) and the deposit view of the one Receive flow. It proves the first opening's
+  registration of the stable Waystone address after a refusal: the refusal with Try again in Waystone's row, the wallet
+  repeating the registration by itself until wallet-api stores it, then the row ready and the grant's state, exactly one stable address and one welcome grant row in
   wallet-api's database, the same address in Receive, and the same address and single grant after a reload. A second
   case proves the hard cut of the DFX test network v2 (DFXswiss/wallet-api#231, DFXswiss/packages#392): an account
-  whose stable address is still the earlier single-key one, with its grant paid there, opens the wallet; the section
+  whose stable address is still the earlier single-key one, with its grant paid there, opens the wallet; it
   registers the triple address, wallet-api archives the earlier one in `waystone_retired_address` (funded) and keeps
   the account's one grant, and the screen shows a balance of 0 sats, nothing received, the grant only as one of an
-  earlier address and the triple address in Receive, also after a reload. It runs once with a PRF passkey and once
-  with a password account (a passkey without PRF) that does not keep the wallet unlocked, so each reload goes through
-  the unlock step with its password before the triple identity exists. The wallet is created on wallet-api-dev, which
+  earlier address and the triple address in Receive, also after a reload. Each case runs for a PRF passkey, a password
+  account (a passkey without PRF) and an e-mail and password account; the last two do not keep the wallet unlocked, so
+  each reload goes through the unlock step with the password before the triple identity exists, and no Waystone row
+  shows before it. The wallet is created on wallet-api-dev, which
   has Waystone switched on but no Waystone path and answers every live route with 503 `WaystoneNodeUnavailable`; the
-  case first checks that the section shows the network as unreachable and that wallet-api was only read and holds no
+  case first checks that Waystone's row shows the network as unreachable and that wallet-api was only read and holds no
   address, grant or archived address for the account. Its starting state is the earlier address row and its paid
   grant row, written after that check and before the visitor opens the wallet again on wallet-api-dev-waystone; it
   needs the wallet-api of #231 in the harness. A green run of that case does not prove that the earlier address is the wallet's real earlier single-key

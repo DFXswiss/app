@@ -322,7 +322,9 @@ which passes them to `WALLET_LINK_WAYSTONE` (`whileWalletApiDevWaystone`):
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `wallet-api-dev-waystone` | a third wallet-api process in DEV on `wallet-db-dev`, with `WAYSTONE_REGTEST_MODE=shared`: the live Waystone routes answer in the shared mode, so a wallet registers its stable Waystone address and gets its welcome grant row; no node, queue or reserve key |
 
-`specs/passkey-waystone-registration.spec.ts` runs on it. The harness has no Waystone node and no sync service in the shared
+`specs/passkey-waystone-registration.spec.ts` runs on it, for a PRF, a password and an e-mail and password account, each
+through Settings → Expert mode → Testnet (`switchExpertModeOn`, `enterTestnet` of `specs/fixtures/expert-mode.ts`) and
+the shared asset row, deposit view and common history. The harness has no Waystone node and no sync service in the shared
 mode: nothing is mined, submitted or paid, and the grant stays `pending`. Before the visitor acts, the case writes the
 starting condition of a network that is up, the one row of `waystone_node_state` (`withWaystoneNetworkUp`), and puts the
 earlier row back afterwards; wallet-api admits a registration only while that row is younger than 60 s, so the fixture
@@ -428,13 +430,13 @@ What the run does:
 1. It creates two fresh passkey wallets, each in its own browser context with its own virtual authenticator.
    Each turns on Settings → Expert mode and chooses Testnet (switch `walletExpertMode`, DFXswiss/app#2315), where
    Waystone is a network; wallet-api stores the choice, and every reload below checks that the wallet opens on Testnet
-   again. The section's Receive and Send open the wallet's Receive and Send pages with Waystone chosen.
+   again. Waystone is a row of the one asset list; Receive and Send are the desk's own buttons, followed by the Network
+   choice of Testnet; its grant, transfers and payments are rows of the one common history with links to waystone.info.
 2. It waits for each wallet's welcome grant of 10,000 sats on the chain, then reloads both (waiting for the desk or the
    login, whichever comes) and checks that the address, the balance and the single grant are unchanged.
-3. It checks Receive with the QR code and Copy, in the Waystone section of `/wallet` and through the Network choice of
-   `/wallet/receive`.
-4. It sends 4000 sats from A to B from the Waystone section and 4000 sats from B to A through the Network choice of
-   `/wallet/send`, each confirmed with the wallet's passkey. It reads each fee from the device's review and derives the
+3. It checks Receive with the QR code and Copy through the Network choice of `/wallet/receive` (Waystone's deposit view).
+4. It sends 4000 sats from A to B and 4000 sats from B to A through the Network choice of `/wallet/send` (the same
+   review and result as every network), each confirmed with the wallet's passkey. It reads each fee from the device's review and derives the
    change and the confirmed balances from it, and checks the payments, the received transfers and the explorer links.
 5. It checks the refusal of an address of another network and of an amount above the balance.
 6. It cancels a review and checks that the wallet says the coins stay reserved for up to 10 minutes and that a retry at

@@ -202,17 +202,25 @@ export default function PasskeyWalletHistory({
             }
             // An entry with a page id opens its own page; the button carries keyboard and focus. An entry without one
             // (with opaque links: no historyId) is shown without a link.
+            // Every row names its network, kind and status the same way (data attributes), with or without a link.
+            const marks = {
+              'data-testid': 'passkey-history-row',
+              'data-network': tx.networkKey,
+              'data-kind': tx.kind,
+              'data-status': tx.status,
+            };
             return onOpen && id ? (
               <button
                 key={key}
                 type="button"
+                {...marks}
                 className={`${row} w-full cursor-pointer hover:bg-dfxGray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2`}
                 onClick={() => onOpen(id)}
               >
                 {content}
               </button>
             ) : (
-              <div key={key} className={row}>
+              <div key={key} {...marks} className={row}>
                 {content}
               </div>
             );

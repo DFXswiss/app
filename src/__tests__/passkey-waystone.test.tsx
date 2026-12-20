@@ -89,6 +89,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { useEffect, useState, type JSX } from 'react';
 import { SEND_RECIPIENT_TEXTS } from '../components/home/wallet/passkey-transfer';
 import {
+  GRANT_RETIRED_TEXT,
   GRANT_STATUS_TEXT,
   WAYSTONE_ERROR_TEXT,
   WAYSTONE_POLL_MS,
@@ -554,8 +555,8 @@ describe('the shared mode', () => {
   // The grant is wallet-api's state, never balance: a row of the history while it is no incoming output of the address
   // (pending, queued or failed); confirmed, it is the incoming output wallet-api lists (received transfers below).
   it.each([
-    ['pending', 'Not confirmed yet'],
-    ['queued', 'Not confirmed yet'],
+    ['pending', '10000 sats are being prepared for this wallet.'],
+    ['queued', '10000 sats were sent and wait for a block.'],
     ['failed', GRANT_STATUS_TEXT.failed],
   ] as const)('shows the welcome grant %s as its state only, never as balance', async (status, text) => {
     const grant = {
@@ -1539,7 +1540,22 @@ describe('Send', () => {
   });
 });
 
+// The sentence of a retired grant, as the catalogs translate it: a literal, so a constant that keeps an older text (or
+// loses its translations) fails here.
+const RETIRED_SENTENCE =
+  'The one-time grant is linked to an earlier address of this wallet. No new grant is available.';
+
 describe('registration, reload and an earlier disposable address', () => {
+  it('renders the retired sentence that every catalog translates', () => {
+    expect(GRANT_RETIRED_TEXT).toBe(RETIRED_SENTENCE);
+    for (const language of ['de', 'fr', 'it']) {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const catalog = require(`../translations/languages/${language}.json`) as Record<string, Record<string, string>>;
+      expect(catalog['screens/home'][RETIRED_SENTENCE]).toEqual(expect.any(String));
+      expect(catalog['screens/home'][RETIRED_SENTENCE]).not.toBe(RETIRED_SENTENCE);
+    }
+  });
+
   it('registers the stable address on the first open of a new wallet and shows its pending grant', async () => {
     const grant = {
       status: 'pending',
@@ -1632,9 +1648,11 @@ describe('registration, reload and an earlier disposable address', () => {
     expect(screen.getByTestId('waystone-balance')).toHaveTextContent('0 sats');
     expect(screen.queryByTestId('waystone-coin')).not.toBeInTheDocument();
     expect(screen.queryByTestId('waystone-incoming-row')).not.toBeInTheDocument();
-    // The consumed grant of the earlier address is no receipt of this one: no row, status or link of it.
-    expect(screen.queryByTestId('waystone-grant')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Starting test coins/)).not.toBeInTheDocument();
+    // The consumed grant of the earlier address is no receipt of this one: its own sentence, no status, no link.
+    const grant = screen.getByTestId('waystone-grant');
+    expect(grant).toHaveAttribute('data-status', 'retired');
+    expect(grant).toHaveTextContent(RETIRED_SENTENCE);
+    expect(grant).not.toHaveTextContent('confirmed in block');
     expect(screen.queryByTestId('waystone-grant-link')).not.toBeInTheDocument();
   });
 
@@ -1645,15 +1663,19 @@ describe('registration, reload and an earlier disposable address', () => {
     ['queued', { txid: 'ab'.repeat(32), height: null, confirmations: 0, reason: null }],
     ['failed', { txid: null, height: null, confirmations: null, reason: 'superseded by the triple key' }],
   ] as const)(
-    'shows nothing of a retired %s grant of an earlier address: no row, status, reason or link',
+    'shows a retired %s grant only as one of an earlier address, without status, reason or link',
     async (status, rest) => {
       const grant = { status, amountSats: 10_000, address: 'bcrt1zearlier', retired: true, ...rest };
       wallet.account.mockResolvedValue(ok(account({ utxos: [], payments: [], incoming: [], welcomeGrant: grant })));
       await renderSection();
-      // No receipt of this address: no row, no amount, no link (the history shows nothing of it).
-      expect(screen.queryByTestId('waystone-grant')).not.toBeInTheDocument();
-      expect(screen.queryByText(/Starting test coins/)).not.toBeInTheDocument();
-      expect(screen.queryByText(/10000/)).not.toBeInTheDocument();
+      // No receipt of this address: one row with its own sentence, no status, amount or link.
+      const row = screen.getByTestId('waystone-grant');
+      expect(row).toHaveAttribute('data-status', 'retired');
+      expect(row).toHaveTextContent(`Starting test coins`);
+      expect(row).toHaveTextContent(RETIRED_SENTENCE);
+      expect(row).not.toHaveTextContent('10000');
+      expect(row).not.toHaveTextContent('superseded');
+      expect(screen.queryByTestId('waystone-grant-link')).not.toBeInTheDocument();
       expect(screen.getByTestId('waystone-balance')).toHaveTextContent('0 sats');
     },
   );
@@ -2484,7 +2506,7 @@ describe('Waystone as a network of the shared Testnet', () => {
     expect(down.shown()).toMatchObject({ status: 'error', text: WAYSTONE_ERROR_TEXT['waystone-node-unavailable'] });
   });
 
-  it('shows a pending or failed welcome grant in the history until it is an incoming output, a retired one never', () => {
+  it('shows a pending or failed welcome grant in the history until it is an incoming output, a retired one by its sentence only', () => {
     const t = (key: string, params?: Record<string, string>) =>
       key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => params?.[name] ?? '');
     const grant = { status: 'queued', amountSats: 10_000, txid: TX_A, height: null, address: OWN };
@@ -2507,7 +2529,10 @@ describe('Waystone as a network of the shared Testnet', () => {
       undefined,
       t,
     );
-    expect(retired.filter((tx) => tx.title === 'Starting test coins')).toEqual([]);
+    expect(retired).toEqual([
+      expect.objectContaining({ status: 'retired', statusLabel: GRANT_RETIRED_TEXT, amount: '' }),
+    ]);
+    expect(retired[0].href).toBeUndefined();
   });
 
   describe('Send on the wallet page', () => {

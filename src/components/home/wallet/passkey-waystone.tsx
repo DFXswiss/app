@@ -172,6 +172,13 @@ export const GRANT_STATUS_TEXT: Record<WaystoneWelcomeGrant['status'], string> =
   failed: 'The starting test coins could not be sent.',
 };
 
+/**
+ * A grant wallet-api names as retired (DFXswiss/wallet-api#231, hard cut): its address is not the wallet's current one.
+ * The history says only that the account's one grant belongs to an earlier address and that no new one is available.
+ */
+export const GRANT_RETIRED_TEXT =
+  'The one-time grant is linked to an earlier address of this wallet. No new grant is available.';
+
 // What reached the wallet's address (wallet-api's `incoming`): from another wallet, the change of an own payment, or the
 // welcome grant.
 export const INCOMING_KIND_TEXT: Record<WaystoneIncoming['kind'], string> = {
@@ -588,8 +595,9 @@ export type WaystoneNetwork =
 
 // The common history's rows of Waystone: what reached the address (wallet-api's `incoming`: received, change, the
 // welcome grant) and the payments the wallet sent, each with its transaction on the explorer of waystone.info. A welcome
-// grant that is not an incoming output yet shows as pending (or failed); a retired one is no receipt of this address and
-// shows nothing.
+// grant that is not an incoming output yet shows with its state's sentence (pending, queued or failed). A grant wallet-api
+// names retired (DFXswiss/wallet-api#231) is no receipt of this address: one row that says only that the account's one
+// grant belongs to an earlier address, without its status, amount or link.
 export function waystoneHistory(
   account: WaystoneAccount,
   address: WaystoneAddress | undefined,
@@ -601,7 +609,21 @@ export function waystoneHistory(
   const rows: PasskeyTx[] = [];
   const incoming = waystoneIncoming(account);
   const grant = waystoneWelcomeGrant(account) ?? waystoneWelcomeGrant(address);
-  if (grant && !waystoneGrantRetired(grant) && grant.status !== 'confirmed') {
+  if (grant && waystoneGrantRetired(grant)) {
+    rows.push({
+      type: 'receive',
+      title: t(INCOMING_KIND_TEXT.welcomeGrant),
+      date: '',
+      amount: '',
+      direction: 'in',
+      fiatValue: '',
+      statusLabel: GRANT_RETIRED_TEXT,
+      network,
+      networkKey: 'waystone',
+      kind: 'welcomeGrant',
+      status: 'retired',
+    });
+  } else if (grant && grant.status !== 'confirmed') {
     const listed = grant.txid !== null && grant.txid !== undefined && incoming.some((row) => row.txid === grant.txid);
     if (!listed) {
       rows.push({
@@ -613,7 +635,8 @@ export function waystoneHistory(
         direction: 'in',
         fiatValue: '',
         pending: grant.status !== 'failed',
-        pendingLabel: 'Not confirmed yet',
+        // The state's own sentence, as the grant of #2314 says it (its amount filled in).
+        pendingLabel: t(GRANT_STATUS_TEXT[grant.status], { sats: String(grant.amountSats), height: '' }),
         statusLabel: grant.status === 'failed' ? GRANT_STATUS_TEXT.failed : undefined,
         network,
         networkKey: 'waystone',
