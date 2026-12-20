@@ -79,7 +79,6 @@ import {
   paymentRefusal,
   submitFailureCode,
 } from '../components/home/wallet/passkey-submit';
-import { ApiErrorCode, getKycErrorFromApiError, hasApiErrorCode } from '../util/api-error';
 import { displayWalletAddress } from '../util/lnurl';
 
 enum Side {
@@ -624,21 +623,16 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
       })
       .catch((error: ApiError) => {
         if (!isRunning || generation !== quoteGeneration.current) return;
-        if (hasApiErrorCode(error, ApiErrorCode.IDENT_DATA_INCOMPLETE)) {
-          navigate('/profile');
+        // PUT /v1/sell/paymentInfos sends no coded KYC or ident-data rejection: its KYC limits come in the quote's
+        // error field (validateSell), so every rejection here is shown with its message.
+        if (plainQuote) showQuote(plainQuote);
+        else setPaymentInfo(undefined);
+        setIsQuoteFinal(false);
+        if (error.statusCode === 401) {
+          // The login was rejected: a retry would resend the same request, so ask for a new sign-in.
+          setErrorMessage(SESSION_EXPIRED_ERROR);
         } else {
-          if (plainQuote) showQuote(plainQuote);
-          else setPaymentInfo(undefined);
-          setIsQuoteFinal(false);
-          const kycErrorFromCode = getKycErrorFromApiError(error);
-          if (error.statusCode === 401) {
-            // The login was rejected: a retry would resend the same request, so ask for a new sign-in.
-            setErrorMessage(SESSION_EXPIRED_ERROR);
-          } else if (kycErrorFromCode) {
-            setKycError(kycErrorFromCode);
-          } else {
-            setErrorMessage(error.message ?? 'Unknown error');
-          }
+          setErrorMessage(error.message ?? 'Unknown error');
         }
       })
       .finally(() => {

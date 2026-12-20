@@ -1,4 +1,3 @@
-const mockNavigate = jest.fn();
 const mockGetBalances = jest.fn();
 let mockCurrencies: unknown[] | undefined;
 let mockSession: { address?: string } | undefined;
@@ -39,7 +38,6 @@ jest.mock('src/hooks/app-params.hook', () => ({
   useAppParams: () => ({ wallet: undefined, availableBlockchains: mockAvailableBlockchains }),
 }));
 jest.mock('src/hooks/blockchain.hook', () => ({ useBlockchain: () => ({ toString: (b: string) => `chain ${b}` }) }));
-jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('src/hooks/tx-helper.hook', () => ({ useTxHelper: () => ({ getBalances: mockGetBalances }) }));
 
 import { act, renderHook, waitFor } from '@testing-library/react';
@@ -69,7 +67,6 @@ const form = (values: Partial<OrderFormData> = {}): OrderFormData =>
 
 describe('useOrder', () => {
   beforeEach(() => {
-    mockNavigate.mockReset();
     mockGetBalances.mockReset();
     mockCurrencies = undefined;
     mockSession = undefined;

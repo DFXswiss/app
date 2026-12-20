@@ -1,5 +1,3 @@
-const mockNavigate = jest.fn();
-
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin' },
   FiatPaymentMethod: { BANK: 'Bank', CARD: 'Card', INSTANT: 'Instant' },
@@ -20,12 +18,13 @@ jest.mock('src/hooks/app-params.hook', () => ({
   useAppParams: () => ({ wallet: undefined, availableBlockchains: [] }),
 }));
 jest.mock('src/hooks/blockchain.hook', () => ({ useBlockchain: () => ({ toString: String }) }));
-jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('src/hooks/tx-helper.hook', () => ({ useTxHelper: () => ({ getBalances: jest.fn() }) }));
 
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { OrderFormData, OrderType, useOrder } from 'src/hooks/order.hook';
 
+// The custody order behind the order interfaces sends no coded rejection the hook acts on, so every rejection shows
+// its message.
 describe('useOrder: rejection of the payment info', () => {
   const form = { sourceAmount: '100' } as unknown as OrderFormData;
 
@@ -41,37 +40,22 @@ describe('useOrder: rejection of the payment info', () => {
     return view.result.current;
   }
 
-  beforeEach(() => mockNavigate.mockClear());
-
-  it('opens the profile for the code IDENT_DATA_INCOMPLETE', async () => {
-    const result = await fetchRejectedWith({
-      statusCode: 400,
-      message: 'Ident data incomplete',
-      code: 'IDENT_DATA_INCOMPLETE',
-    });
-
-    expect(mockNavigate).toHaveBeenCalledWith('/profile');
-    expect(result.paymentInfoError).toBeUndefined();
-  });
-
-  it('shows the message of a rejection without the code, also when its text is the old one', async () => {
+  it('shows the message of a rejection', async () => {
     const result = await fetchRejectedWith({ statusCode: 400, message: 'Ident data incomplete' });
 
-    expect(mockNavigate).not.toHaveBeenCalled();
     expect(result.paymentInfoError).toBe('Ident data incomplete');
+    expect(result.paymentInfo).toBeUndefined();
   });
 
-  it('shows the message of a rejection with another code', async () => {
+  it('shows the message of a rejection with a code', async () => {
     const result = await fetchRejectedWith({ statusCode: 400, message: 'KycRequired', code: 'KycRequired' });
 
-    expect(mockNavigate).not.toHaveBeenCalled();
     expect(result.paymentInfoError).toBe('KycRequired');
   });
 
   it('falls back to Unknown error for a rejection without message and code', async () => {
     const result = await fetchRejectedWith({ statusCode: 500 });
 
-    expect(mockNavigate).not.toHaveBeenCalled();
     expect(result.paymentInfoError).toBe('Unknown error');
   });
 });

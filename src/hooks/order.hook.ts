@@ -18,11 +18,9 @@ import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { AssetBalance } from 'src/contexts/balance.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { OrderPaymentData, OrderPaymentInfo } from 'src/dto/order.dto';
-import { ApiErrorCode, hasApiErrorCode } from 'src/util/api-error';
 import { deepEqual } from 'src/util/utils';
 import { useAppParams } from './app-params.hook';
 import { useBlockchain } from './blockchain.hook';
-import { useNavigation } from './navigation.hook';
 import { useTxHelper } from './tx-helper.hook';
 
 export enum OrderType {
@@ -97,7 +95,6 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
   const { user } = useUserContext();
   const { session } = useAuthContext();
   const { getBalances } = useTxHelper();
-  const { navigate } = useNavigation();
   const { translate } = useSettingsContext();
   const { toString: blockchainToString } = useBlockchain();
   const { isEmbedded, isDfxHosted } = useAppHandlingContext();
@@ -242,12 +239,10 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
             !editedSource && setValue('sourceAmount', undefined);
             editedSource && setValue('targetAmount', undefined);
             lastFetchedDataRef.current = null;
-            if (hasApiErrorCode(error, ApiErrorCode.IDENT_DATA_INCOMPLETE)) {
-              navigate('/profile');
-            } else {
-              setPaymentInfo(undefined);
-              setPaymentInfoError(error.message ?? 'Unknown error');
-            }
+            // The custody order of the order interfaces sends no ident-data rejection (its withdrawal creates the sale
+            // through the same payment info path as PUT /v1/sell/paymentInfos), so every rejection shows its message.
+            setPaymentInfo(undefined);
+            setPaymentInfoError(error.message ?? 'Unknown error');
           }
         })
         .finally(() => isRunning && setIsFetchingPaymentInfo(false));

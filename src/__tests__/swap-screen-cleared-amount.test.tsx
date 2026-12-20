@@ -891,18 +891,8 @@ describe('SwapScreen', () => {
     expect(screen.getByTestId('input-amount-error')).toBeInTheDocument();
   });
 
-  it('navigates to profile when ident data is incomplete', async () => {
-    mockReceiveFor.mockRejectedValue({
-      statusCode: 400,
-      message: 'Ident data incomplete',
-      code: 'IDENT_DATA_INCOMPLETE',
-    });
-    render(<SwapScreen />);
-    await flushQuote();
-    expect(mockNavigate).toHaveBeenCalledWith('/profile');
-  });
-
-  it('shows the message of an ident data rejection without its code instead of navigating', async () => {
+  // PUT /v1/swap/paymentInfos sends no ident-data rejection; any rejection, also one with that text, shows its message.
+  it('shows the message of a rejection instead of navigating', async () => {
     mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'Ident data incomplete' });
     render(<SwapScreen />);
     await flushQuote();
@@ -924,15 +914,13 @@ describe('SwapScreen', () => {
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
   });
 
-  it('maps a KYC HTTP rejection onto QuoteErrorHint by its code', async () => {
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired', code: 'KycRequired' });
-    render(<SwapScreen />);
-    await flushQuote();
-    expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
-  });
-
-  it('shows a KYC HTTP message without a code as a plain error', async () => {
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+  // The KYC limits of a swap come in the quote's error field; an HTTP rejection, with or without a code, is shown as a
+  // plain error.
+  it.each([
+    [{ statusCode: 400, message: 'KycRequired', code: 'KycRequired' }],
+    [{ statusCode: 400, message: 'KycRequired' }],
+  ])('shows the KYC HTTP rejection %p as a plain error', async (rejection) => {
+    mockReceiveFor.mockRejectedValue(rejection);
     render(<SwapScreen />);
     await flushQuote();
     expect(screen.queryByTestId('quote-error')).not.toBeInTheDocument();

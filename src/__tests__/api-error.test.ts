@@ -18,13 +18,7 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 import { TransactionError } from '@dfx.swiss/react';
-import {
-  ApiErrorCode,
-  getApiErrorCode,
-  getKycErrorFromApiError,
-  getKycErrorFromMessage,
-  hasApiErrorCode,
-} from '../util/api-error';
+import { ApiErrorCode, getApiErrorCode, getKycErrorFromMessage, hasApiErrorCode } from '../util/api-error';
 
 describe('getKycErrorFromMessage', () => {
   it('does not map PersonalIbanCurrencyNotSupported (handled by getPersonalIbanErrorMessage)', () => {
@@ -51,24 +45,28 @@ describe('getApiErrorCode', () => {
     );
   });
 
-  it.each([undefined, null, 'IDENT_DATA_INCOMPLETE', 42, {}, { code: 7 }, { message: 'IDENT_DATA_INCOMPLETE' }])(
-    'reads no code from %p',
-    (error) => {
-      expect(getApiErrorCode(error)).toBeUndefined();
-    },
-  );
+  it.each([
+    undefined,
+    null,
+    'PAYMENT_LINK_NOT_ASSIGNED',
+    42,
+    {},
+    { code: 7 },
+    { message: 'PAYMENT_LINK_NOT_ASSIGNED' },
+  ])('reads no code from %p', (error) => {
+    expect(getApiErrorCode(error)).toBeUndefined();
+  });
 });
 
 describe('hasApiErrorCode', () => {
   it('is true only for the code itself', () => {
-    expect(hasApiErrorCode({ code: 'IDENT_DATA_INCOMPLETE' }, ApiErrorCode.IDENT_DATA_INCOMPLETE)).toBe(true);
-    expect(hasApiErrorCode({ code: 'PAYMENT_LINK_NOT_ASSIGNED' }, ApiErrorCode.IDENT_DATA_INCOMPLETE)).toBe(false);
+    expect(hasApiErrorCode({ code: 'PAYMENT_LINK_NOT_ASSIGNED' }, ApiErrorCode.PAYMENT_LINK_NOT_ASSIGNED)).toBe(true);
+    expect(
+      hasApiErrorCode({ code: 'PAYMENT_LINK_NOT_ASSIGNED' }, ApiErrorCode.TRANSACTION_REQUEST_ALREADY_CONFIRMED),
+    ).toBe(false);
   });
 
   it('is false for an error that only carries the old message', () => {
-    expect(
-      hasApiErrorCode({ statusCode: 400, message: 'Ident data incomplete' }, ApiErrorCode.IDENT_DATA_INCOMPLETE),
-    ).toBe(false);
     expect(
       hasApiErrorCode(
         { statusCode: 409, message: 'Transaction request is already confirmed' },
@@ -83,53 +81,7 @@ describe('hasApiErrorCode', () => {
     ).toBe(false);
   });
 
-  it('names the codes the API sends', () => {
-    expect(Object.values(ApiErrorCode)).toEqual([
-      'IDENT_DATA_INCOMPLETE',
-      'TRANSACTION_REQUEST_ALREADY_CONFIRMED',
-      'PAYMENT_LINK_NOT_ASSIGNED',
-    ]);
-  });
-});
-
-describe('getKycErrorFromApiError', () => {
-  it.each(['EmailRequired', 'RecommendationRequired', 'KycRequired', 'PaymentMethodNotAllowed'])(
-    'maps the code %s to the TransactionError of the same value',
-    (code) => {
-      expect(getKycErrorFromApiError({ statusCode: 400, message: 'any text', code })).toBe(code);
-    },
-  );
-
-  it.each([
-    [{ statusCode: 400, message: 'KycRequired' }],
-    // TransactionError values the API never sends as the code of an HTTP error
-    [{ statusCode: 400, message: 'x', code: 'TradingNotAllowed' }],
-    [{ statusCode: 400, message: 'x', code: 'KycDataRequired' }],
-    [{ statusCode: 400, message: 'x', code: 'KycRequiredInstant' }],
-    [{ statusCode: 400, message: 'x', code: 'LimitExceeded' }],
-    [{ statusCode: 400, message: 'x', code: 'BankTransactionMissing' }],
-    [{ statusCode: 400, message: 'x', code: 'BankTransactionOrVideoMissing' }],
-    [{ statusCode: 400, message: 'x', code: 'VideoIdentRequired' }],
-    [{ statusCode: 400, message: 'x', code: 'NationalityNotAllowed' }],
-    [{ statusCode: 400, message: 'KycRequired', code: 'IDENT_DATA_INCOMPLETE' }],
-    [{ statusCode: 400, message: 'x', code: 'IbanCurrencyMismatch' }],
-    [{ statusCode: 400, message: 'x', code: 'AmountTooLow' }],
-    [{ statusCode: 400, message: 'x', code: 'PersonalIbanCurrencyNotSupported' }],
-    [{ statusCode: 500 }],
-    [undefined],
-  ])('maps no KYC error for %p', (error) => {
-    expect(getKycErrorFromApiError(error)).toBeUndefined();
-  });
-
-  // Parity with the message mapping it replaces: every KYC or trade rejection the API sends as an HTTP error, with
-  // the message and the code it sends, maps to the same TransactionError as before.
-  it.each([
-    ['EmailRequired', 'EmailRequired'],
-    ['RecommendationRequired', 'RecommendationRequired'],
-    ['KycRequired', 'KycRequired'],
-    ['KYC required', 'KycRequired'],
-    ['PaymentMethodNotAllowed', 'PaymentMethodNotAllowed'],
-  ])('maps the API rejection "%s" (code %s) as the message mapping did', (message, code) => {
-    expect(getKycErrorFromApiError({ statusCode: 400, message, code })).toBe(getKycErrorFromMessage(message));
+  it('names the codes the app acts on', () => {
+    expect(Object.values(ApiErrorCode)).toEqual(['TRANSACTION_REQUEST_ALREADY_CONFIRMED', 'PAYMENT_LINK_NOT_ASSIGNED']);
   });
 });

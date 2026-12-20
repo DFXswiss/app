@@ -1,11 +1,10 @@
 import { TransactionError } from '@dfx.swiss/react';
 
 /**
- * The stable codes the DFX API puts into the `code` field of a rejection; the app branches on them, not on messages.
- * KYC and trade rejections keep their TransactionError value as code (see getKycErrorFromApiError).
+ * The stable codes the DFX API puts into the `code` field of a rejection the app acts on; the app branches on them,
+ * not on messages.
  */
 export enum ApiErrorCode {
-  IDENT_DATA_INCOMPLETE = 'IDENT_DATA_INCOMPLETE',
   TRANSACTION_REQUEST_ALREADY_CONFIRMED = 'TRANSACTION_REQUEST_ALREADY_CONFIRMED',
   PAYMENT_LINK_NOT_ASSIGNED = 'PAYMENT_LINK_NOT_ASSIGNED',
 }
@@ -22,28 +21,11 @@ export function hasApiErrorCode(error: unknown, code: ApiErrorCode): boolean {
   return getApiErrorCode(error) === code;
 }
 
-/** The KYC or trade rejection an API error stands for, read from its code; undefined for every other error. */
-export function getKycErrorFromApiError(error: unknown): TransactionError | undefined {
-  const code = getApiErrorCode(error);
-  if (!code) return undefined;
-
-  // The four KYC and trade rejections the API answers as an HTTP error with a code instead of a quote with an error
-  // field; their code is the TransactionError value.
-  const kycErrors: TransactionError[] = [
-    TransactionError.EMAIL_REQUIRED,
-    TransactionError.RECOMMENDATION_REQUIRED,
-    TransactionError.KYC_REQUIRED,
-    TransactionError.PAYMENT_METHOD_NOT_ALLOWED,
-  ];
-
-  return kycErrors.find((kycError) => kycError === code);
-}
-
 /**
  * Maps API error messages to TransactionError enum values.
  *
- * @deprecated Reads the message text. Use getKycErrorFromApiError, which reads the code. Only the buy screens still
- * call this, in the quote branch that also handles the personal IBAN errors; it goes when they move to the code.
+ * @deprecated Reads the message text. Only the buy screens still call this, in the quote branch that also handles the
+ * personal IBAN errors; it goes when they read the code the API sends with these rejections.
  */
 export function getKycErrorFromMessage(message?: string): TransactionError | undefined {
   if (!message) return undefined;
