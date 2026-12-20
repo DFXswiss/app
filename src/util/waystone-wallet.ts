@@ -33,8 +33,8 @@ import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 // or a secret and does no cryptography of its own.
 //
 // Hard cut (owner decision of 2026-12-20, DEV only): this is the only Waystone identity of the wallet. There is no other
-// key type, no option and no fallback: not the earlier single-key stable identity (`WaystoneSharedWallet`), not the
-// disposable keys of the package's live wallet, whatever address wallet-api still holds for the account. Coins of an
+// key type, no option and no fallback: not the earlier single-key stable identity of the package, not the disposable
+// keys of its live wallet, whatever address wallet-api still holds for the account (src/__tests__/waystone-hard-cut). Coins of an
 // earlier address stay behind on it; nothing is migrated or swept.
 //
 // The payment confirmation (DFXswiss/wallet-api#224 with the owner's correction of 2026-12-18): the package prepares and
