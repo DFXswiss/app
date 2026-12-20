@@ -129,6 +129,12 @@ describe('the conversion of a fiat amount', () => {
     expect(switchEntryUnit('12', 'CHF', 'btc', () => undefined)).toEqual({ text: '' });
   });
 
+  it('keeps the text and the kept sats of a switch to the same unit', () => {
+    expect(switchEntryUnit('9.88', 'CHF', 'CHF', prices, '.', '.', '12345')).toEqual({ text: '9.88', sats: '12345' });
+    // Not even a text that is no amount is cleared: nothing is converted.
+    expect(switchEntryUnit('abc', 'btc', 'btc', prices)).toEqual({ text: 'abc', sats: undefined });
+  });
+
   it('checks the balance in whole sats; Send everything and an unknown balance pass', () => {
     expect(exceedsBalance('150001', '150000')).toBe(true);
     expect(exceedsBalance('150000', '150000')).toBe(false);
@@ -243,6 +249,59 @@ describe('the prices of one bitcoin', () => {
     unmount();
     await act(async () => {
       for (const { resolve } of pending) resolve({ value: '80000' });
+    });
+    expect(before).toEqual({});
+  });
+
+  it('asks a currency again on the next entry after its answer named no usable price', async () => {
+    const load = jest.fn(async (_sats: string, currency: string): Promise<FiatValueAnswer> => {
+      if (currency === 'eur' && load.mock.calls.length <= 3) return { value: '0' };
+      return { value: PRICES[currency.toUpperCase() as WalletCurrency] };
+    });
+    const fiat: SendFiat = { currency: 'CHF', load, blockchain: 'BitcoinRegtest' };
+    const { result, rerender } = renderHook(({ active }) => useBtcPrices(fiat, active), {
+      initialProps: { active: true },
+    });
+    await act(async () => undefined);
+    expect(result.current.EUR).toBeUndefined();
+    expect(result.current.CHF).toEqual({ price: '80000', testValue: false, stale: false });
+    rerender({ active: false });
+    rerender({ active: true });
+    await act(async () => undefined);
+    expect(load).toHaveBeenCalledTimes(4);
+    expect(load).toHaveBeenLastCalledWith(SATS_PER_BTC, 'eur', 'BitcoinRegtest');
+    expect(result.current.EUR).toEqual({ price: '74000', testValue: false, stale: false });
+  });
+
+  it('asks without a blockchain when the page names none', async () => {
+    const load = jest.fn(
+      async (_sats: string, currency: string): Promise<FiatValueAnswer> => ({
+        value: PRICES[currency.toUpperCase() as WalletCurrency],
+      }),
+    );
+    const fiat: SendFiat = { currency: 'CHF', load };
+    const { result } = renderHook(() => useBtcPrices(fiat, true));
+    await act(async () => undefined);
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(load).toHaveBeenCalledWith(SATS_PER_BTC, 'chf', undefined);
+    expect(result.current.CHF).toEqual({ price: '80000', testValue: false, stale: false });
+  });
+
+  it('drops the failures that arrive after the panel is gone', async () => {
+    const rejects: ((error: Error) => void)[] = [];
+    const load = jest.fn(
+      () =>
+        new Promise<FiatValueAnswer>((_resolve, reject) => {
+          rejects.push(reject);
+        }),
+    );
+    const fiat: SendFiat = { currency: 'CHF', load, blockchain: 'BitcoinRegtest' };
+    const { result, unmount } = renderHook(() => useBtcPrices(fiat, true));
+    expect(load).toHaveBeenCalledTimes(3);
+    const before = result.current;
+    unmount();
+    await act(async () => {
+      for (const reject of rejects) reject(new Error('PricesNotSynced'));
     });
     expect(before).toEqual({});
   });
