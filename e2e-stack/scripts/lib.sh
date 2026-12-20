@@ -70,6 +70,37 @@ build_tests_image() {
   compose build tests
 }
 
+# The app builds of the hosted relying parties and the isolated loc profiles (compose.yml: frontend-stg, frontend-dev,
+# frontend-locdev, frontend-locstg; images/frontend/Dockerfile). Each runs a whole `react-app-rewired build`, and one
+# `compose build` call builds all the services it names at once: four at once ran the CI runner out of memory (run
+# 50645985752 of full-stack-e2e.yml, step "Bring the stack up", exit 137 and 143), two at once did not. So they are
+# built in batches of at most APP_BUILD_BATCH_MAX, one batch after the other. Each batch is the same `compose build`
+# as before (same Dockerfile, build args, layer cache and dependency layer shared with `frontend`), always from this
+# checkout. No two of them can share an image: each bakes its own API and public URL into the bundle (build args).
+APP_BUILD_BATCH_MAX=2
+APP_BUILD_BATCHES=(
+  "frontend-stg frontend-dev"
+  "frontend-locdev frontend-locstg"
+)
+
+# Builds APP_BUILD_BATCHES in order; the first batch that fails (or names more than APP_BUILD_BATCH_MAX services)
+# ends it with status 1, and no later batch is built.
+build_app_images() {
+  local batch services
+  for batch in "${APP_BUILD_BATCHES[@]}"; do
+    read -r -a services <<< "$batch"
+    if (( ${#services[@]} == 0 || ${#services[@]} > APP_BUILD_BATCH_MAX )); then
+      log_error "App build batch '${batch}' names ${#services[@]} services; at most ${APP_BUILD_BATCH_MAX} build at once."
+      return 1
+    fi
+    log_info "Building the app images ${batch} (at most ${APP_BUILD_BATCH_MAX} app builds at once)..."
+    if ! compose build "${services[@]}"; then
+      log_error "Building the app images ${batch} failed."
+      return 1
+    fi
+  done
+}
+
 # ANSI colors (disabled when stdout is not a TTY)
 if [[ -t 1 ]]; then
   _C_INFO=$'\033[0;32m'

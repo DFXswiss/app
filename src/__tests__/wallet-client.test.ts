@@ -45,6 +45,9 @@ const mockCeremoniesCreated = jest.fn((_env: unknown) => undefined);
 const mockSendCreated = jest.fn((_deps: unknown) => undefined);
 // BitcoinSend.submit of the sends the client builds, and wallet-api's GET /v1/wallet/config.
 const mockSendSubmit = jest.fn();
+// BitcoinSend.receiveAccount (the account read of a ring) and WalletApi.saveWalletSettings (DFXswiss/packages#393).
+const mockReceiveAccount = jest.fn();
+const mockSaveSettings = jest.fn();
 const mockConfig = jest.fn();
 const mockImportsCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 const mockNetwork = jest.fn((_env: unknown) => 'regtest');
@@ -75,7 +78,11 @@ jest.mock('@dfx.swiss/wallet', () => ({
   },
   BitcoinSend: function BitcoinSend(deps: unknown) {
     mockSendCreated(deps);
-    return { deps, submit: (...args: unknown[]) => mockSendSubmit(...args) };
+    return {
+      deps,
+      submit: (...args: unknown[]) => mockSendSubmit(...args),
+      receiveAccount: () => mockReceiveAccount(deps),
+    };
   },
   PasswordWallet: function PasswordWallet(deps: unknown, session: unknown) {
     mockPasswordWalletCreated(deps, session);
@@ -112,6 +119,7 @@ jest.mock('@dfx.swiss/core', () => ({
       sparkLightningAddress: mockSparkLightningAddress,
       walletSeed: mockWalletSeed,
       config: mockConfig,
+      saveWalletSettings: mockSaveSettings,
     };
     mockWalletApiCreated(http, api);
     return api;
@@ -181,27 +189,53 @@ describe('createWalletClient', () => {
       FeatureFlags.walletDataCentral = true;
     });
 
-    it('reads and saves the settings and renames a wallet below wallet/ with the session token', async () => {
+    it('reads the settings as answered and renames a wallet below wallet/, and saves the currency with WalletApi', async () => {
       apiConfig.url = 'https://api.example.test/';
-      mockHttpRequest.mockResolvedValueOnce({ currency: 'EUR' }).mockResolvedValueOnce({ currency: 'USD' });
+      // The read keeps an answer as it came: one without expertMode (a wallet-api before DFXswiss/wallet-api#232) stays
+      // without it, which WalletApi.walletSettings would fill with false.
+      mockHttpRequest.mockResolvedValueOnce({ currency: 'EUR' });
       mockHttpRequest.mockResolvedValueOnce({ id: 'xpub/1', name: 'Vault' }).mockResolvedValueOnce({ id: 'a' });
+      mockSaveSettings.mockResolvedValueOnce({ currency: 'USD', expertMode: false, networkMode: 'mainnet' });
       const client = createWalletClient();
 
       await expect(client.walletSettings(session)).resolves.toEqual({ currency: 'EUR' });
-      await expect(client.saveWalletSettings(session, 'USD')).resolves.toEqual({ currency: 'USD' });
+      await expect(client.saveWalletSettings(session, 'USD')).resolves.toEqual({
+        currency: 'USD',
+        expertMode: false,
+        networkMode: 'mainnet',
+      });
       await expect(client.renameWallet(session, 'xpub/1', 'Vault')).resolves.toEqual({ id: 'xpub/1', name: 'Vault' });
       await client.renameWallet(session, 'a', null);
 
       expect(mockHttpRequest.mock.calls.map(([config]) => config)).toEqual([
         { url: 'wallet/settings', method: 'GET', token: 'wallet-token' },
-        { url: 'wallet/settings', method: 'POST', data: { currency: 'USD' }, token: 'wallet-token' },
         { url: 'wallet/wallets/xpub%2F1/name', method: 'POST', data: { name: 'Vault' }, token: 'wallet-token' },
         { url: 'wallet/wallets/a/name', method: 'POST', data: { name: null }, token: 'wallet-token' },
       ]);
+      // The save names only the currency, with the session token.
+      expect(mockSaveSettings.mock.calls).toEqual([[{ currency: 'USD' }, 'wallet-token']]);
       // Each on a DfxHttpClient on the versioned DFX API URL, the one WalletApi uses.
       for (const [options] of mockHttpCreated.mock.calls) {
         expect(options).toEqual({ apiUrl: `https://api.example.test/${Api.version}` });
       }
+    });
+
+    // Switch walletExpertMode: a save names exactly the one field that changed, never the whole settings, so the currency
+    // and a concurrent change of another field stay as wallet-api stores them.
+    it('saves Expert mode and the network mode one field at a time with WalletApi', async () => {
+      const stored = { currency: 'CHF', expertMode: true, networkMode: 'testnet' };
+      mockSaveSettings.mockReset().mockResolvedValue(stored);
+      const client = createWalletClient();
+      await expect(client.saveWalletMode(session, { expertMode: true })).resolves.toEqual(stored);
+      await client.saveWalletMode(session, { networkMode: 'testnet' });
+      await client.saveWalletMode(session, { expertMode: false });
+      expect(mockSaveSettings.mock.calls).toEqual([
+        [{ expertMode: true }, 'wallet-token'],
+        [{ networkMode: 'testnet' }, 'wallet-token'],
+        [{ expertMode: false }, 'wallet-token'],
+      ]);
+      expect(mockHttpRequest).not.toHaveBeenCalled();
+      mockSaveSettings.mockReset();
     });
 
     it('hands a refusal of wallet-api on as it is', async () => {
@@ -584,7 +618,10 @@ describe('createWalletClient', () => {
     const client = createWalletClient();
 
     await expect(client.syncAddresses(session, keys)).resolves.toBe('synced');
-    expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', keys);
+    expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', keys, undefined, undefined);
+    // The account id of the session goes along: the proof of a Spark identity names the account.
+    await client.syncAddresses({ ...session, accountId: 'account-1' }, keys);
+    expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', keys, undefined, 'account-1');
     await expect(client.revoke(session, { confirmLast: false })).resolves.toBe('revoked');
     expect(mockAuth.revoke).toHaveBeenCalledWith('wallet-token', credentialBytes('AQID'), { confirmLast: false });
     await expect(client.credentials(session)).resolves.toEqual(['one']);
@@ -637,6 +674,154 @@ describe('createWalletClient', () => {
         client.lightningAddress({ ...passwordSession, token: 'password-token' }, sparkKeys),
       ).resolves.toEqual({ status: 'registered', address: 'own@example.org' });
       expect(mockSparkLightningAddress).toHaveBeenLastCalledWith('password-token');
+    });
+  });
+
+  // Switch walletExpertMode, Testnet: Bitcoin Testnet (Mutinynet) of the session's own seed (DFXswiss/packages#393).
+  describe('Mutinynet', () => {
+    function rings() {
+      const sibling = {
+        wiped: false,
+        bitcoinNetwork: 'mutinynet',
+        bitcoinAddress: (_chain: number, index: number) => ({ address: `tb1qmutinynet${index}` }),
+      };
+      const withBitcoinNetwork = jest.fn((_network: string) => sibling);
+      const parent = { ...keys, withBitcoinNetwork } as unknown as NonNullable<OpenPasskey['keys']>;
+      return { sibling, parent, withBitcoinNetwork };
+    }
+    const sessionWith = (parent: NonNullable<OpenPasskey['keys']>): OpenPasskey => ({
+      ...session,
+      keys: parent,
+      accountId: 'account-1',
+    });
+
+    const MUTINYNET_ROW = { txid: 'ab'.repeat(32), confirmed: true, time: 1, netAmount: 5000, direction: 'incoming' };
+
+    // CONTRIBUTING.md "Password wallets are equal to PRF wallets": the Mutinynet ring comes from the seed the session
+    // opened, whatever opened it (the PRF of the passkey, the password of a passkey without PRF, the password of an
+    // e-mail account); the read and its gate are the session's own.
+    it.each([
+      ['a PRF wallet', {}],
+      ['a password wallet', { password: { id: 'password-wallet' } }],
+      [
+        'an e-mail and password account',
+        { password: { id: 'email-wallet' }, email: { address: 'person@example.com' } },
+      ],
+    ] as const)('derives Mutinynet from the seed of %s and reads it with that session', async (_kind, fields) => {
+      const { sibling, parent, withBitcoinNetwork } = rings();
+      mockAuth.syncAddresses.mockResolvedValue([]);
+      mockReceiveAccount.mockResolvedValue({
+        addresses: [],
+        receiveIndex: 1,
+        receiveAddress: 'tb1qmutinynet1',
+        balance: { confirmed: 1000, unconfirmed: 0, total: 1000 },
+        history: [],
+      });
+      const open = { ...sessionWith(parent), ...fields } as unknown as OpenPasskey;
+      await expect(createWalletClient().mutinynetAccount(open, parent)).resolves.toEqual({
+        address: 'tb1qmutinynet1',
+        balanceSats: 1000,
+        history: [],
+      });
+      expect(withBitcoinNetwork).toHaveBeenCalledWith('mutinynet');
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith(
+        'wallet-token',
+        sibling,
+        { bitcoin: true, spark: false, evm: false },
+        'account-1',
+      );
+      expect(mockReceiveAccount).toHaveBeenCalledWith(
+        expect.objectContaining({ keys: sibling, token: 'wallet-token' }),
+      );
+    });
+
+    it("reads the account of the seed's Mutinynet ring and registers its Bitcoin addresses once", async () => {
+      const { sibling, parent, withBitcoinNetwork } = rings();
+      mockAuth.syncAddresses.mockResolvedValue([]);
+      mockReceiveAccount.mockResolvedValue({
+        addresses: [],
+        receiveIndex: 3,
+        receiveAddress: 'tb1qmutinynet3',
+        balance: { confirmed: 4000, unconfirmed: 1000, total: 5000 },
+        history: [MUTINYNET_ROW],
+      });
+      const client = createWalletClient();
+      const open = sessionWith(parent);
+      await expect(client.mutinynetAccount(open, parent)).resolves.toEqual({
+        address: 'tb1qmutinynet3',
+        balanceSats: 5000,
+        // Its transactions, for the common history of Testnet.
+        history: [MUTINYNET_ROW],
+      });
+      expect(withBitcoinNetwork).toHaveBeenCalledWith('mutinynet');
+      // Bitcoin only: no Spark proof or EVM address is registered again for the sibling ring.
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith(
+        'wallet-token',
+        sibling,
+        { bitcoin: true, spark: false, evm: false },
+        'account-1',
+      );
+      // The read runs on the sibling ring, with the session's token and gate.
+      expect(mockReceiveAccount).toHaveBeenCalledWith(
+        expect.objectContaining({ keys: sibling, token: 'wallet-token' }),
+      );
+      // The same ring again: no new sibling, no second registration.
+      await client.mutinynetAccount(open, parent);
+      expect(withBitcoinNetwork).toHaveBeenCalledTimes(1);
+      expect(mockAuth.syncAddresses).toHaveBeenCalledTimes(1);
+      // A sibling the lock wiped is made anew and registered again.
+      sibling.wiped = true;
+      await client.mutinynetAccount(open, parent);
+      expect(withBitcoinNetwork).toHaveBeenCalledTimes(2);
+      expect(mockAuth.syncAddresses).toHaveBeenCalledTimes(1);
+    });
+
+    it("waits for the index wallet-api names and refuses an address that is not the ring's", async () => {
+      const { parent } = rings();
+      mockAuth.syncAddresses.mockResolvedValue([]);
+      const client = createWalletClient();
+      mockReceiveAccount.mockResolvedValueOnce({ addresses: [], balance: { confirmed: 0, unconfirmed: 0, total: 0 } });
+      await expect(client.mutinynetAccount(sessionWith(parent), parent)).rejects.toThrow(
+        'The receive address is not known yet. Please try again in a few seconds.',
+      );
+      mockReceiveAccount.mockResolvedValueOnce({
+        addresses: [],
+        receiveIndex: 1,
+        receiveAddress: 'tb1qforeign',
+        balance: { confirmed: 0, unconfirmed: 0, total: 0 },
+      });
+      await expect(client.mutinynetAccount(sessionWith(parent), parent)).rejects.toThrow(
+        'This wallet could not be loaded. Please try again.',
+      );
+    });
+
+    it.each([
+      ['404 EsploraNotConfigured (no Mutinynet on this wallet-api)', { statusCode: 404, code: 'EsploraNotConfigured' }],
+      ['403 WalletFamilyDisabled (Bitcoin off)', { statusCode: 403, code: 'WalletFamilyDisabled' }],
+    ])('answers not available on %s', async (_case, refusal) => {
+      const { parent } = rings();
+      mockAuth.syncAddresses.mockResolvedValue([]);
+      mockReceiveAccount.mockRejectedValueOnce(Object.assign(new Error('refused'), refusal));
+      await expect(createWalletClient().mutinynetAccount(sessionWith(parent), parent)).resolves.toBeUndefined();
+    });
+
+    it('hands every other failure on, for Try again, and registers again on the next read', async () => {
+      const { parent } = rings();
+      const failure = new Error('offline');
+      mockAuth.syncAddresses.mockRejectedValueOnce(failure).mockResolvedValue([]);
+      mockReceiveAccount.mockResolvedValue({
+        addresses: [],
+        receiveIndex: 0,
+        balance: { confirmed: 0, unconfirmed: 0, total: 0 },
+      });
+      const client = createWalletClient();
+      await expect(client.mutinynetAccount(sessionWith(parent), parent)).rejects.toBe(failure);
+      await expect(client.mutinynetAccount(sessionWith(parent), parent)).resolves.toEqual({
+        address: 'tb1qmutinynet0',
+        balanceSats: 0,
+        history: [],
+      });
+      expect(mockAuth.syncAddresses).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -705,7 +890,7 @@ describe('createWalletClient', () => {
         slotKey: passwordKey,
       });
       expect(mockPasswordWallet.create).toHaveBeenCalledWith('correct horse battery');
-      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', created);
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', created, undefined, locked.accountId);
       await expect(client.unlockWithPassword(locked, 'correct horse battery', true)).resolves.toEqual({
         ...locked,
         keys: unlocked,
@@ -713,7 +898,7 @@ describe('createWalletClient', () => {
         imports: { imported: true },
       });
       expect(mockPasswordWallet.unlock).toHaveBeenCalledWith('correct horse battery');
-      expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', unlocked);
+      expect(mockAuth.syncAddresses).toHaveBeenLastCalledWith('wallet-token', unlocked, undefined, locked.accountId);
       expect(created.wipe).not.toHaveBeenCalled();
       expect(mockPasswordWallet.lock).not.toHaveBeenCalled();
     });
@@ -774,7 +959,7 @@ describe('createWalletClient', () => {
         password: mockPasswordWallet,
       });
       expect(mockPasswordWallet.unlockOnDevice).toHaveBeenCalledWith(mockDeviceStore);
-      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', fromDevice);
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', fromDevice, undefined, locked.accountId);
       expect(mockPasswordWallet.unlock).not.toHaveBeenCalled();
       expect(mockPasswordWallet.rememberOnDevice).not.toHaveBeenCalled();
     });

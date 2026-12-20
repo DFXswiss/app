@@ -147,7 +147,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed 1.2.0-beta.4). `null`: known, but the person can do nothing specific, so
+// test checks the installed 2.0.0-beta.0). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -172,6 +172,12 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   ChallengeRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   CrossDeviceRegistration: PASSKEY_ERROR_CROSS_DEVICE,
   CurrencyInvalid: null,
+  // The refusals of a save of Expert mode or the network mode (DFXswiss/wallet-api#232): the mode of the wallet
+  // (passkey-network-mode.ts) says what happened with its own texts; as a request the app built, nothing else to show.
+  ExpertModeInvalid: null,
+  NetworkModeInvalid: null,
+  NetworkModeRequiresExpertMode: null,
+  SettingsEmpty: null,
   DescriptorInvalid: null,
   DescriptorNotRegistered: null,
   // The addresses of a request do not come from one registered descriptor of the account (422): the app has to fix
@@ -387,21 +393,28 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // The shared mode of DFXswiss/wallet-api#211 has no faucet; the wallet's Waystone network offers none at all.
   WaystoneFaucetUnavailable: null,
   WaystoneInsufficientFunds: null,
+  // The hard cut of DFXswiss/wallet-api#231 (not yet named by @dfx.swiss/core's WalletApiErrorCode): the Waystone
+  // network maps these from the cause of the package's error and shows its own sentences.
+  WaystoneKeyTypeRetired: null,
   WaystoneNodeUnavailable: null,
   WaystonePrepareExpired: null,
   WaystonePrepareNotFound: null,
+  WaystonePrepareStale: null,
   WaystonePrepareUsed: null,
   WaystonePublicKeyInvalid: null,
   WaystoneRateLimited: null,
   WaystoneRegtestUnavailable: null,
   WaystoneRequestInvalid: null,
+  // DFXswiss/wallet-api#224: another stable address of the account, which the Waystone network maps itself.
+  WaystoneStableAddressLocked: null,
+  WaystoneStableAddressRequired: null,
   WaystoneTransactionMismatch: null,
   WaystoneUtxoLocked: null,
   WaystoneWitnessInvalid: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.2.0-beta.6 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 2.0.0-beta.0 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -473,6 +486,7 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'seed-mismatch': PASSKEY_ERROR_SEED_MISMATCH,
   'send-cancelled': PASSKEY_ERROR_CANCELLED,
   'signing-failed': null,
+  'spark-account-missing': null,
   'spark-amount-invalid': PASSKEY_ERROR_AMOUNT,
   'spark-amount-out-of-range': PASSKEY_ERROR_AMOUNT,
   'spark-api-key-missing': PASSKEY_ERROR_UNAVAILABLE,
@@ -481,7 +495,14 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'spark-comment-too-long': null,
   'spark-destination-unsupported': PASSKEY_ERROR_DESTINATION,
   'spark-disabled': PASSKEY_ERROR_UNAVAILABLE,
+  // The Spark identity proof of the address sync (wallet 1.2.0-beta.7, DFXswiss/packages#388, also
+  // 'spark-account-missing' above). In the sync of a PRF login or registration a failure is its `addressSyncError` and
+  // the session stays; the app's own syncs (password and e-mail accounts, the desk's sync) throw it, and the fallback
+  // text shows. The person can do nothing specific in either case.
+  'spark-identity-challenge-invalid': null,
+  'spark-identity-message-invalid': null,
   'spark-identity-mismatch': null,
+  'spark-identity-signature-invalid': null,
   'spark-invalid-amount': null,
   'spark-not-connected': null,
   'spark-receive-failed': null,
@@ -602,7 +623,7 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'waystone-regtest-unavailable': null,
   'waystone-request-failed': null,
   // Added in @dfx.swiss/wallet 1.2.0-beta.6 (DFXswiss/packages#387): the derivation of the stable Waystone key refuses a
-  // seed of another length. Only the Waystone network reaches it, through WaystoneSharedWallet, and shows its own
+  // seed of another length. Only the Waystone network reaches it, through WaystoneTripleWallet, and shows its own
   // sentence; here it is the general one.
   'invalid-seed': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,

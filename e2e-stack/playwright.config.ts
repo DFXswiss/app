@@ -1,4 +1,4 @@
-import { defineConfig, devices } from '@playwright/test';
+import { defineConfig, devices, type Project } from '@playwright/test';
 import { waystoneDevOutputDir } from './specs/fixtures/waystone-dev-run';
 
 /**
@@ -12,6 +12,30 @@ const WAYSTONE_DEV_ACCEPTANCE = process.env.E2E_WAYSTONE_DEV_ACCEPTANCE === '1';
 
 if (WAYSTONE_DEV_ACCEPTANCE) process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
 const WAYSTONE_DEV_OUTPUT_DIR = WAYSTONE_DEV_ACCEPTANCE ? waystoneDevOutputDir(process.env) : './test-results';
+
+const waystoneDevProjects: Project[] = WAYSTONE_DEV_ACCEPTANCE
+  ? [
+      {
+        name: 'waystone-dev',
+        testMatch: /waystone-dev\.acceptance\.ts$/,
+        // Authenticated pages of the live DEV service: no trace, video or screenshot of them, real certificates
+        // only, and the output (where Playwright also writes the page snapshot of a failure, error-context.md,
+        // which it cannot be told to skip) goes to the run's own directory, which the script removes afterwards.
+        use: {
+          ...devices['Desktop Chrome'],
+          baseURL: 'https://dev-app.dfx.swiss',
+          trace: 'off',
+          video: 'off',
+          screenshot: 'off',
+          ignoreHTTPSErrors: false,
+        },
+        outputDir: WAYSTONE_DEV_OUTPUT_DIR,
+        // One run of two wallets on the public chain: no retry, no parallel worker, generous waits for blocks.
+        retries: 0,
+        timeout: 30 * 60_000,
+      },
+    ]
+  : [];
 
 /**
  * Full-stack E2E harness config. The Docker stack (compose.yml) is already running;
@@ -86,29 +110,7 @@ export default defineConfig({
     // route-coverage listing take) and only this project, which exists only on explicit opt-in and never in a default
     // run or a CI job, matches its name. It is started only by scripts/waystone-dev-acceptance.mjs
     // (`npm run e2e:waystone-dev` from the repository root).
-    ...(WAYSTONE_DEV_ACCEPTANCE
-      ? [
-          {
-            name: 'waystone-dev',
-            testMatch: /waystone-dev\.acceptance\.ts$/,
-            // Authenticated pages of the live DEV service: no trace, video or screenshot of them, real certificates
-            // only, and the output (where Playwright also writes the page snapshot of a failure, error-context.md,
-            // which it cannot be told to skip) goes to the run's own directory, which the script removes afterwards.
-            use: {
-              ...devices['Desktop Chrome'],
-              baseURL: 'https://dev-app.dfx.swiss',
-              trace: 'off',
-              video: 'off',
-              screenshot: 'off',
-              ignoreHTTPSErrors: false,
-            },
-            outputDir: WAYSTONE_DEV_OUTPUT_DIR,
-            // One run of two wallets on the public chain: no retry, no parallel worker, generous waits for blocks.
-            retries: 0,
-            timeout: 30 * 60_000,
-          },
-        ]
-      : []),
+    ...waystoneDevProjects,
     {
       name: 'coverage-gate',
       // Depends on chromium because the gate is no longer purely static: it also reads back which
