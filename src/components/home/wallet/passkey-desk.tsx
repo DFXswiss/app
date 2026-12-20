@@ -154,7 +154,7 @@ import PasskeyImportsSheet, {
   importsOnlyThisPasskeyOpens,
   subscribeImportPayments,
 } from './passkey-imports-sheet';
-import { createWalletClient, type WalletClient } from './wallet-client';
+import { createWalletClient, type MutinynetAccount, type WalletClient } from './wallet-client';
 import type { LightningAddressState } from './passkey-lightning-address';
 import {
   expertModeOn,
@@ -1942,6 +1942,12 @@ export default function PasskeyDesk({
         : undefined,
     spark: shownFamilies.includes('spark') ? { read: () => readReceive('spark') } : undefined,
     lightning: lightningFeature && shownFamilies.includes('spark') ? readLightningAddress : undefined,
+    // Bitcoin Testnet (Mutinynet) of the open wallet's seed (wallet-client.ts mutinynetAccount), only while it is unlocked:
+    // the reader holds the session and the ring it was built with (a lock builds the page again, without it).
+    mutinynet:
+      bitcoinEnabled && keys
+        ? (): Promise<MutinynetAccount | undefined> => createWalletClient().mutinynetAccount(open, keys)
+        : undefined,
     waystone: { open, walletApi },
   };
   // A network named by a link (`?network=`) is chosen only when it belongs to the shown mode; the Bitcoin address pages
@@ -2240,6 +2246,7 @@ export default function PasskeyDesk({
           busy={busy || submissionPending}
           online={online}
           onAction={(network, action) => openNetworkPage(action, network)}
+          mutinynet={networkSources.mutinynet}
         />
       )}
       {mainnetShown && hostedChain && (

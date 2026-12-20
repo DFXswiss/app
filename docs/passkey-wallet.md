@@ -1087,18 +1087,22 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   available for this wallet right now.**, nie ein anderes Netz an seiner Stelle. Regtest gibt es nur in Builds, die nie
   ausgeliefert werden (lokale Entwicklung und Jest `loc`, die Test-Builds `test`), dort mit seinem Namen **Bitcoin
   Regtest**; eine Testkette eines ausgelieferten Builds erscheint nie unter dem Namen von Mainnet, auch nicht auf der
-  Startseite: dort steht dann nur, dass Bitcoin Onchain nicht verfügbar ist, ohne Summe, Diagramm, Anlagen und Verlauf. Bitcoin Testnet
-  (Mutinynet) bleibt nicht verfügbar, bis die App die veröffentlichten DFX-Pakete mit Mutinynet einbindet
-  (DFXswiss/packages#393).
+  Startseite: dort steht dann nur, dass Bitcoin Onchain nicht verfügbar ist, ohne Summe, Diagramm, Anlagen und Verlauf. Seit
+  den DFX-Paketen mit Mutinynet (DFXswiss/packages#393) ist die Wallet auf DEV, STG und PRD Bitcoin selbst; Regtest
+  öffnet dort nur noch Waystone als sein eigenes Testnetz. **Bitcoin Testnet (Mutinynet)** ist derselbe Seed auf
+  Mutinynet (ein Schwester-Schlüsselbund, den das Sperren der Wallet mitlöscht): die Wallet meldet seine
+  Bitcoin-Adressen bei wallet-api an und liest das Konto auf `BitcoinMutinynet`. Bietet wallet-api Mutinynet nicht an
+  (404 `EsploraNotConfigured`, 403 `WalletFamilyDisabled`) oder ist die Wallet gesperrt, ist es nicht verfügbar.
 - **Ein Empfangsweg für alle fünf Netze:** **Receive** öffnet die Wahl der Netze des Modus, danach dieselbe Ansicht für
   jedes Netz: der Name des Netzes (ein Testnetz mit **TEST NETWORK – no value**), der QR-Code genau des Textes, den
   **Copy** und **Share** weitergeben, dieser Text (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück),
   Copy, Share und der Weg zurück oben links. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
   gleich aus. Mainnet bietet zusätzlich **Bank purchase**, Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
   aber nur, wenn es zum Modus gehört. **Send** zeigt dieselbe Wahl: Mainnet beginnt mit Bitcoin Onchain und seinem
-  Sendefenster, Spark und Lightning senden noch nicht; auf Testnet öffnet Waystone sein Sendefenster über der Seite.
-- **Kein Mischen der Modi:** Die Startseite zeigt auf Testnet nur Mutinynet und Waystone (dessen Abschnitt mit Guthaben,
-  Coins und Verlauf), keine Summe, kein Diagramm, keine Anlagen, keine Bankguthaben und keinen Mainnet-Verlauf; offline
+  Sendefenster, Spark und Lightning senden noch nicht; auf Testnet öffnet Waystone sein Sendefenster über der Seite,
+  Mutinynet sendet noch nicht.
+- **Kein Mischen der Modi:** Die Startseite zeigt auf Testnet nur Mutinynet (sein Guthaben und **Receive**) und Waystone
+  (dessen Abschnitt mit Guthaben, Coins und Verlauf), keine Summe, kein Diagramm, keine Anlagen, keine Bankguthaben und keinen Mainnet-Verlauf; offline
   zeigt sie auf Testnet nicht die gespeicherte Mainnet-Ansicht. Receive und Send entstehen für jeden Modus und jede
   Sitzung neu, eine späte Antwort nach einem Wechsel wird verworfen, und während eine Zahlung gesendet wird, lässt sich
   der Modus nicht ändern. Kaufen und Verkaufen mit der Bank (`/wallet/buy`, `/wallet/sell`) gehören zu Mainnet: auf

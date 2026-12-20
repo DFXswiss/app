@@ -62,7 +62,7 @@
  * the idle limit move the clock of a new tab 20 minutes ahead instead of waiting.
  *
  * The case of PW-RL-011 runs on the loc app and its wallet-api (http://localhost:3001), whose DFX sign-in works in the
- * harness with every API image; the DEV build of the password pair signs in to DFX only through api-dev-login once the
+ * harness with every API image; the isolated loc build of the password pair signs in to DFX only through api-dev-login once the
  * harness's API image has DFXswiss/backend#6964 (compose.yml). Every other case runs on the password pair.
  *
  * Not covered here:
@@ -70,7 +70,7 @@
  *   the link, not slow it; the unit tests of passkey-reload.ts and connect-passkey.tsx cover it meanwhile
  *   (DFXswiss/app#2108);
  * - PW-RL-011 for a password account, and on the password pair: the signer of a hosted build signs only its own
- *   environment's login text (DFXswiss/app#2091); the STG build cannot sign in to DFX in the harness, and the DEV build
+ *   environment's login text (DFXswiss/app#2091); the STG build cannot sign in to DFX in the harness, and the isolated loc build
  *   only through api-dev-login once the harness's API image has DFXswiss/backend#6964 (compose.yml); the case is not
  *   written yet (DFXswiss/app#2108);
  * - the wallet's own buy and sell pages after the DFX sign-in (walletTradePages on: the form; off: the hand-off to /buy
@@ -314,7 +314,7 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
   // PW-RL-011: a DFX logout on another page removes the kept entry and ends its session in wallet-api, also on a page
   // that never opened the wallet. It needs a kept entry and a DFX session in one browser; the wallet's own DFX sign-in
   // was possible only on the loc app in this harness (a hosted build's signer refuses the loc API's login text,
-  // DFXswiss/app#2091; the DEV build signs in through api-dev-login once the API image has DFXswiss/backend#6964), so
+  // DFXswiss/app#2091; the isolated loc build signs in through api-dev-login once the API image has DFXswiss/backend#6964), so
   // this case runs on the loc pair and follows its positions: the app switch walletReload and the
   // loc wallet-api's sessionReloadSecret, which a PRF wallet needs to be kept. While one is off it proves that the loc
   // pair keeps no entry and ends.

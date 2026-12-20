@@ -213,32 +213,56 @@ rates there.
 ### The hosted relying parties
 
 `@dfx.swiss/wallet` uses the page host as relying party on `stg-app.dfx.swiss` and `dev-app.dfx.swiss`, and
-`localhost` for a STG or DEV build served from `localhost` (README, "Developing against STG"); wallet-api in
-STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. The harness runs both inside the
-`sandbox` network (`specs/passkey-wallet-hosted.spec.ts`; the DEV build and wallet-api in DEV also for
-`specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-open.spec.ts`, `specs/passkey-open-bfcache.spec.ts`, `specs/passkey-wallets.spec.ts`,
-`specs/passkey-wallets-scan.spec.ts`, `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
-`specs/passkey-password-manager.spec.ts`, `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`,
-`specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
-`specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
-`specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
-`specs/passkey-load-reload-pages.spec.ts`,
-`specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`,
-`specs/passkey-offline-kept.spec.ts`, `specs/passkey-offline-password.spec.ts`, the link case of
-`specs/passkey-fiat-balances.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`,
-`specs/passkey-spark-identity-proof.spec.ts` and `specs/passkey-transaction-confirmation.spec.ts`, which both also run
-the STG build and read its wallet-api through `E2E_WALLET_API_STG_URL`, and the password wallet cases of `specs/passkey-last-passkey.spec.ts` and
-`specs/passkey-exit.spec.ts`; the password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
+`localhost` for a STG or DEV build served from `localhost` (README, "Developing against STG"); wallet-api with the
+relying parties of STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. The harness runs
+both inside the `sandbox` network.
 
-| Service                              | What it is                                                                                                                                              |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `wallet-api-stg`, `wallet-api-dev`   | wallet-api with `ENVIRONMENT=stg` / `dev`, relying party `stg-app.dfx.swiss` / `dev-app.dfx.swiss` and `localhost` on `http://localhost:3002` / `:3003` |
-| `wallet-sync-stg`, `wallet-sync-dev` | their sync services, on the same regtest chain and price mock as `wallet-sync`                                                                          |
-| `wallet-db-stg`, `wallet-db-dev`     | their databases (`images/wallet-db`)                                                                                                                    |
-| `front-api-stg`, `front-api-dev`     | front-api for `stg.api.dfx.swiss` / `dev.api.dfx.swiss` (same image as `front-api`)                                                                     |
-| `wallet-link-dev`                    | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)  |
-| `frontend-stg`, `frontend-dev`       | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the test switch set `src/config/features/test.json` |
-| `tls-edge`                           | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                       |
+**No hosted Regtest** (owner decision of 2026-12-20): the STG and DEV builds run Bitcoin mainnet, as deployed
+(`@dfx.swiss/wallet` of DFXswiss/packages#393), and wallet-api answers BitcoinRegtest only with `ENVIRONMENT=loc`
+(DFXswiss/wallet-api#232). Every wallet-api and sync process of the harness therefore runs `ENVIRONMENT=loc`; the STG
+and DEV ones take that environment's relying parties and switches through wallet-api's loc-only test profile
+(`WALLET_LOC_PROFILE=stg|dev`) and keep loc's chain list with BitcoinRegtest. No chain of the sandbox serves mainnet,
+so:
+
+- the hosted builds keep their non-onchain cases and show the network honestly: `specs/passkey-wallet-hosted.spec.ts`
+  (a mainnet receive address, no Regtest anywhere, and Send's "Fee estimates are not available." without a mainnet
+  chain), `specs/passkey-spark-identity-proof.spec.ts` (the PRF cases, a mainnet Bitcoin address) and
+  `specs/passkey-waystone-registration.spec.ts`;
+- the cases that ran on the DEV build only for wallet-api's switches in DEV, most of them funding or paying on the
+  regtest chain, run with the same assertions on the **isolated loc build** of DEV's profile (`frontend-locdev`, the
+  app built for the local API `http://localhost:3015`, so BitcoinRegtest, on `http://localhost:3005`, against
+  `wallet-api-locdev` on DEV's database and sync service): `specs/passkey-portfolio.spec.ts`,
+  `specs/passkey-reload.spec.ts`, `specs/passkey-open.spec.ts`, `specs/passkey-open-bfcache.spec.ts`,
+  `specs/passkey-wallets.spec.ts`, `specs/passkey-wallets-scan.spec.ts`, `specs/passkey-wallets-recognition.spec.ts`,
+  `specs/passkey-password-once.spec.ts`, `specs/passkey-password-manager.spec.ts`,
+  `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`, `specs/passkey-custom-fee-entry.spec.ts`,
+  `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`, `specs/passkey-cancel.spec.ts`,
+  `specs/passkey-cancel-fee-limit.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
+  `specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
+  `specs/passkey-load-reload-pages.spec.ts`, `specs/passkey-business-history.spec.ts`,
+  `specs/passkey-business-history-cases.spec.ts`, `specs/passkey-offline-kept.spec.ts`,
+  `specs/passkey-offline-password.spec.ts`, the link case of `specs/passkey-fiat-balances.spec.ts`,
+  `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`, `specs/passkey-transaction-confirmation.spec.ts`, the
+  password case of `specs/passkey-spark-identity-proof.spec.ts` and the password wallet cases of
+  `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts` (the password wallet's helpers are in
+  `specs/fixtures/password-wallet.ts`);
+- the one onchain case that needs STG's switches (`transactionPasskeyConfirmation` off, in
+  `specs/passkey-transaction-confirmation.spec.ts`) runs on the isolated loc build of STG's profile (`frontend-locstg`
+  on `http://localhost:3006`, API `http://localhost:3016`, `wallet-api-locstg` on STG's database).
+
+| Service                                  | What it is                                                                                                                                                                         |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wallet-api-stg`, `wallet-api-dev`       | wallet-api with `ENVIRONMENT=loc` and the test profile `stg` / `dev`: relying party `stg-app.dfx.swiss` / `dev-app.dfx.swiss` and `localhost` on `http://localhost:3002` / `:3003` |
+| `wallet-sync-stg`, `wallet-sync-dev`     | their sync services, on the same regtest chain and price mock as `wallet-sync`                                                                                                     |
+| `wallet-db-stg`, `wallet-db-dev`         | their databases (`images/wallet-db`)                                                                                                                                               |
+| `front-api-stg`, `front-api-dev`         | front-api for `stg.api.dfx.swiss` / `dev.api.dfx.swiss` (same image as `front-api`)                                                                                                |
+| `wallet-link-dev`                        | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)                             |
+| `frontend-stg`, `frontend-dev`           | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the test switch set `src/config/features/test.json`                            |
+| `wallet-api-locdev`, `wallet-api-locstg` | wallet-api with `ENVIRONMENT=loc` and the profile `dev` / `stg` on DEV's / STG's database, `localhost` on `http://localhost:3005` / `:3006`                                        |
+| `wallet-link-locdev`                     | passes front-api-locdev's wallet requests to `wallet-api-locdev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)                       |
+| `front-api-locdev`, `front-api-locstg`   | front-api of the isolated loc builds: the harness's `api` (the `loc` login text) and their wallet-api                                                                              |
+| `frontend-locdev`, `frontend-locstg`     | the app built for the local API `http://localhost:3015` / `:3016` (BitcoinRegtest), served on `http://localhost:3005` / `:3006`; test switch set                                   |
+| `tls-edge`                               | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                                                  |
 
 **The e-mail login** (`specs/passkey-email.spec.ts` and the e-mail cases of `specs/passkey-open.spec.ts`) runs on the
 DEV pair. wallet-api reports its feature `emailPasswordLogin` as its effective state and serves the e-mail routes only

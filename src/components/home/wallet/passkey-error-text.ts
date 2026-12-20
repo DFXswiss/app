@@ -172,6 +172,12 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   ChallengeRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   CrossDeviceRegistration: PASSKEY_ERROR_CROSS_DEVICE,
   CurrencyInvalid: null,
+  // The refusals of a save of Expert mode or the network mode (DFXswiss/wallet-api#232): the mode of the wallet
+  // (passkey-network-mode.ts) says what happened with its own texts; as a request the app built, nothing else to show.
+  ExpertModeInvalid: null,
+  NetworkModeInvalid: null,
+  NetworkModeRequiresExpertMode: null,
+  SettingsEmpty: null,
   DescriptorInvalid: null,
   DescriptorNotRegistered: null,
   // The addresses of a request do not come from one registered descriptor of the account (422): the app has to fix

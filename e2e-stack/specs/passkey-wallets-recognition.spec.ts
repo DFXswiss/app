@@ -5,7 +5,7 @@
  * own Postgres and its sync service, and the Bitcoin regtest chain. The device is the Chromium virtual authenticator
  * with PRF (fixtures/passkey-wallet.ts).
  *
- * The cases run on the DEV build of the app against wallet-api in its `dev` environment, as passkey-wallets.spec.ts
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev) against wallet-api in its `dev` environment, as passkey-wallets.spec.ts
  * does (fixtures/further-wallets.ts): wallet-api's `loc` environment keeps `walletManagement` off.
  *
  * Owns no route: the wallets are a sheet of /wallet, whose route auth.spec.ts claims (registry/auth-account.ts).
@@ -54,7 +54,7 @@ import { loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitFor, waitForChainTip } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge.
+// The isolated loc build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 /** 12 new random recovery words, made here, independently of the app and of `@dfx.swiss/wallet`. */

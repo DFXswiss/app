@@ -25,6 +25,7 @@ import type { OpenPasskey } from './passkey-session';
 import { CHOICE_OFF, CHOICE_ON, ReceiveDeposit, ReceiveDfxNotice, useReceiveMain } from './passkey-transfer';
 import { useSendPageStep } from './passkey-wallet-page';
 import { WaystoneDepositSource, WaystonePageSheet, type WaystoneDeposit } from './passkey-waystone';
+import type { MutinynetAccount } from './wallet-client';
 
 // The one Receive flow and the network choice of Send for every network of the wallet (switch walletExpertMode, owner
 // order of 2026-12-20): /wallet, Receive, the choice of the networks of the account's mode (Mainnet: Bitcoin Onchain,
@@ -41,6 +42,7 @@ export const ADDRESS_LOADING = 'Loading address …';
 export const CHOOSE_RECEIVE = 'Choose the network to receive on.';
 export const CHOOSE_SEND = 'Choose the network to send on.';
 export const LIGHTNING_READ_FAILED = 'Your Lightning address could not be loaded.';
+export const MUTINYNET_READ_FAILED = 'Your Bitcoin Testnet address could not be loaded.';
 // The bank purchase and sale of /wallet/buy and /wallet/sell belong to Mainnet: a link to them on Testnet shows this.
 export const TRADE_MAINNET_ONLY = 'Buying and selling with your bank is only available on Mainnet.';
 
@@ -238,6 +240,60 @@ function useLightningDeposit(read: () => Promise<LightningAddressState>): Deposi
   return state;
 }
 
+// Bitcoin Testnet (Mutinynet) of the wallet (wallet-client.ts mutinynetAccount): its account, read when a view of it
+// opens (the Testnet home, the deposit view); Try again reads it once more. Undefined from the reader: wallet-api does
+// not offer Mutinynet to this wallet. An answer that arrives after the mode changed is dropped (modeEpoch).
+export type MutinynetRead = () => Promise<MutinynetAccount | undefined>;
+
+export type MutinynetState =
+  | { status: 'loading' }
+  | { status: 'ready'; account: MutinynetAccount }
+  | { status: 'unavailable' }
+  | { status: 'error'; retry: () => void };
+
+export function useMutinynetAccount(read: MutinynetRead): MutinynetState {
+  const [state, setState] = useState<MutinynetState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const readRef = useRef(read);
+  readRef.current = read;
+  useEffect(() => {
+    let alive = true;
+    const epoch = modeEpoch();
+    setState({ status: 'loading' });
+    readRef.current().then(
+      (account) => {
+        if (!alive || epoch !== modeEpoch()) return;
+        setState(account ? { status: 'ready', account } : { status: 'unavailable' });
+      },
+      () => {
+        if (alive && epoch === modeEpoch()) {
+          setState({ status: 'error', retry: () => setAttempt((count) => count + 1) });
+        }
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [attempt]);
+  return state;
+}
+
+function mutinynetDeposit(state: MutinynetState): DepositState {
+  if (state.status === 'ready') return { status: 'ready', address: state.account.address };
+  if (state.status === 'error') return { status: 'error', text: MUTINYNET_READ_FAILED, retry: state.retry };
+  return state;
+}
+
+function MutinynetDeposit({
+  read,
+  render,
+}: {
+  read: MutinynetRead;
+  render: (state: DepositState) => JSX.Element;
+}): JSX.Element {
+  return render(mutinynetDeposit(useMutinynetAccount(read)));
+}
+
 function DerivedDeposit({
   read,
   version,
@@ -276,6 +332,8 @@ export interface NetworkSources {
   bitcoin?: { read: () => string; receiveIndex: number | undefined };
   spark?: { read: () => string };
   lightning?: () => Promise<LightningAddressState>;
+  // Bitcoin Testnet (Mutinynet) of the session's seed, while the wallet is unlocked and Bitcoin is on.
+  mutinynet?: MutinynetRead;
   // The open session and its wallet-api client, for Waystone.
   waystone: { open: OpenPasskey; walletApi: unknown };
 }
@@ -339,16 +397,18 @@ export function PasskeyNetworkReceive({
         unavailable(network)
       );
     }
-    if (network === 'waystone') {
-      return (
-        <WaystoneDepositSource open={sources.waystone.open} walletApi={sources.waystone.walletApi}>
-          {(waystone) => view(network)(waystoneState(waystone))}
-        </WaystoneDepositSource>
+    if (network === 'mutinynet') {
+      return sources.mutinynet ? (
+        <MutinynetDeposit read={sources.mutinynet} render={view(network)} />
+      ) : (
+        unavailable(network)
       );
     }
-    // Bitcoin Testnet (Mutinynet) comes with the Mutinynet key ring of the DFX packages (DFXswiss/packages#393); until
-    // the wallet has it, its view says that it is not available.
-    return unavailable(network);
+    return (
+      <WaystoneDepositSource open={sources.waystone.open} walletApi={sources.waystone.walletApi}>
+        {(waystone) => view(network)(waystoneState(waystone))}
+      </WaystoneDepositSource>
+    );
   }
 
   return (

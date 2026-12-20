@@ -30,9 +30,8 @@
  * passkey-invitation.spec.ts, and PW-TR-006 (the wallet's own buy and sell pages) in passkey-wallet.spec.ts, next to
  * their PRF cases. The signer of a build (LoginAutoSigner of @dfx.swiss/wallet) signs only the login text of the build's
  * environment and refuses any other before `POST /v1/auth`; the loc build signs the `loc` text of the harness's `api`.
- * On the build of the password pair, front-api-dev reaches the API process `api-dev-login` (compose.yml), which hands
- * out the `dev` login text once the harness's API image has the loc-only setting LOC_LOGIN_MESSAGE_ENVIRONMENT
- * (DFXswiss/backend#6964); these twins are not written for that build.
+ * The password pair runs the isolated loc build (compose.yml frontend-locdev), whose front-api-locdev reaches the
+ * harness's `api` and its `loc` login text, as the loc build does.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *

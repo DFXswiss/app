@@ -38,6 +38,7 @@ const mockClient = {
   saveWalletSettings: jest.fn(),
   saveWalletMode: jest.fn(),
   lightningAddress: jest.fn(),
+  mutinynetAccount: jest.fn(),
 };
 const mockCheckPasskeyPlatform = jest.fn();
 const mockSendPanel = jest.fn();
@@ -7358,6 +7359,8 @@ describe('PasskeyDesk in Expert mode', () => {
     mockGetWalletSettings.mockResolvedValue(OFF);
     mockSaveWalletMode.mockReset();
     mockClient.lightningAddress.mockReset();
+    // wallet-api offers no Mutinynet unless a case says otherwise.
+    mockClient.mutinynetAccount.mockReset().mockResolvedValue(undefined);
     const pendingSend = getDeskSend();
     if (pendingSend?.operation) {
       if (pendingSend.kind === 'desk') settleDeskSend(pendingSend.session, pendingSend.operation, undefined);
@@ -7695,6 +7698,50 @@ describe('PasskeyDesk in Expert mode', () => {
     expect(screen.queryByRole('button', { name: 'Bank purchase' })).toBeNull();
     await browse('/wallet/receive?network=waystone');
     expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1zwaystoneaddress');
+  });
+
+  it('shows Mutinynet of the wallet on Testnet: its balance, Receive with its address, Try again after a failure', async () => {
+    mockClient.mutinynetAccount.mockResolvedValue({ address: 'tb1qmutinynetaddress0', balanceSats: 125000 });
+    await home(TESTNET);
+    const row = (): HTMLElement =>
+      within(screen.getByTestId('passkey-testnet')).getAllByTestId('passkey-testnet-network')[0];
+    expect(row()).toHaveAttribute('data-network', 'mutinynet');
+    expect(row()).toHaveAttribute('data-state', 'ready');
+    expect(within(row()).getByTestId('passkey-testnet-mutinynet-balance')).toHaveTextContent('0.00125 BTC');
+    // The sibling ring of the session's own seed: the client gets the session and its key ring.
+    expect(mockClient.mutinynetAccount).toHaveBeenCalledWith(
+      expect.objectContaining({ token: 'wallet-token' }),
+      getOpenPasskey()?.keys,
+    );
+    await click('Receive', row());
+    expect(pathname()).toBe('/wallet/receive');
+    expect(routerLocation.search).toBe('?network=mutinynet');
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'tb1qmutinynetaddress0');
+    expect(screen.queryByRole('button', { name: 'Bank purchase' })).toBeNull();
+    // Sending on Mutinynet is not offered yet: the same unavailable state as every network that does not send.
+    await browse('/wallet/send?network=mutinynet');
+    expect(screen.getByText('Sending is not available on Bitcoin Testnet (Mutinynet) yet.')).toBeInTheDocument();
+
+    await browse('/wallet');
+    mockClient.mutinynetAccount.mockReset().mockRejectedValueOnce(new Error('offline'));
+    await browse('/wallet/receive?network=mutinynet');
+    expect(screen.getByRole('alert')).toHaveTextContent('Your Bitcoin Testnet address could not be loaded.');
+    mockClient.mutinynetAccount.mockResolvedValue(undefined);
+    await click('Try again');
+    expect(
+      screen.getByText('Bitcoin Testnet (Mutinynet) is not available for this wallet right now.'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows Mutinynet as not available while the wallet is locked, without asking wallet-api', async () => {
+    mockGetWalletSettings.mockResolvedValue(TESTNET);
+    open(undefined, { keys: undefined, bitcoinNetwork: 'mainnet' });
+    await renderDesk();
+    await act(async () => undefined);
+    expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
+    const rows = within(screen.getByTestId('passkey-testnet')).getAllByTestId('passkey-testnet-network');
+    expect(rows[0]).toHaveAttribute('data-network', 'mutinynet');
+    expect(rows[0]).toHaveAttribute('data-state', 'unavailable');
   });
 
   it('opens Receive and Send of the Waystone section as the wallet pages with Waystone chosen', async () => {

@@ -25,7 +25,8 @@ jest.mock('../components/home/wallet/passkey-waystone', () => ({
   },
 }));
 
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { modeLoading, resetModeState } from '../components/home/wallet/passkey-network-mode';
 import PasskeyTestnetHome from '../components/home/wallet/passkey-testnet-home';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 
@@ -66,5 +67,107 @@ describe('PasskeyTestnetHome', () => {
     render(<PasskeyTestnetHome open={SESSION} walletApi={{}} busy={false} online={false} onAction={jest.fn()} />);
     expect(networks()).toEqual(['mutinynet', 'waystone']);
     expect(mockSection).not.toHaveBeenCalled();
+  });
+
+  describe('Mutinynet of the unlocked wallet', () => {
+    function deferred<T>() {
+      let resolve: (value: T) => void = () => undefined;
+      let reject: (reason: unknown) => void = () => undefined;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    }
+    const mutinynetRow = () => screen.getAllByTestId('passkey-testnet-network')[0];
+
+    beforeEach(() => resetModeState());
+
+    it('shows its balance once wallet-api answered and opens Receive with Mutinynet chosen', async () => {
+      const answer = deferred<{ address: string; balanceSats: number } | undefined>();
+      const read = jest.fn(() => answer.promise);
+      const onAction = jest.fn();
+      const view = render(
+        <PasskeyTestnetHome open={SESSION} walletApi={{}} busy={false} online onAction={onAction} mutinynet={read} />,
+      );
+      expect(mutinynetRow()).toHaveAttribute('data-state', 'loading');
+      expect(within(mutinynetRow()).getByRole('status')).toHaveTextContent('Loading balance …');
+      expect(within(mutinynetRow()).getByRole('button', { name: 'Receive' })).toBeDisabled();
+      await act(async () => answer.resolve({ address: 'tb1qown', balanceSats: 125000 }));
+      expect(mutinynetRow()).toHaveAttribute('data-state', 'ready');
+      expect(within(mutinynetRow()).getByTestId('passkey-testnet-mutinynet-balance')).toHaveTextContent('0.00125 BTC');
+      fireEvent.click(within(mutinynetRow()).getByRole('button', { name: 'Receive' }));
+      expect(onAction).toHaveBeenCalledWith('mutinynet', 'receive');
+      expect(read).toHaveBeenCalledTimes(1);
+      // While a payment of the wallet is being submitted, Receive waits.
+      view.rerender(
+        <PasskeyTestnetHome open={SESSION} walletApi={{}} busy online={true} onAction={onAction} mutinynet={read} />,
+      );
+      expect(within(mutinynetRow()).getByRole('button', { name: 'Receive' })).toBeDisabled();
+    });
+
+    it('lists it as unavailable where wallet-api does not offer it, and asks nothing offline', async () => {
+      const read = jest.fn().mockResolvedValue(undefined);
+      const view = render(
+        <PasskeyTestnetHome open={SESSION} walletApi={{}} busy={false} online onAction={jest.fn()} mutinynet={read} />,
+      );
+      await act(async () => undefined);
+      expect(mutinynetRow()).toHaveAttribute('data-state', 'unavailable');
+      expect(mutinynetRow()).toHaveTextContent(
+        'Bitcoin Testnet (Mutinynet) is not available for this wallet right now.',
+      );
+      view.unmount();
+      read.mockClear();
+      render(
+        <PasskeyTestnetHome
+          open={SESSION}
+          walletApi={{}}
+          busy={false}
+          online={false}
+          onAction={jest.fn()}
+          mutinynet={read}
+        />,
+      );
+      expect(read).not.toHaveBeenCalled();
+      expect(mutinynetRow()).toHaveAttribute('data-state', 'unavailable');
+    });
+
+    it('says when the read failed and reads again on Try again', async () => {
+      const read = jest
+        .fn()
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue({ address: 'tb1qown', balanceSats: 0 });
+      render(
+        <PasskeyTestnetHome open={SESSION} walletApi={{}} busy={false} online onAction={jest.fn()} mutinynet={read} />,
+      );
+      await act(async () => undefined);
+      expect(mutinynetRow()).toHaveAttribute('data-state', 'error');
+      expect(within(mutinynetRow()).getByRole('alert')).toHaveTextContent(
+        'Your Bitcoin Testnet address could not be loaded.',
+      );
+      await act(async () => fireEvent.click(within(mutinynetRow()).getByRole('button', { name: 'Try again' })));
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(mutinynetRow()).toHaveAttribute('data-state', 'ready');
+      expect(within(mutinynetRow()).getByTestId('passkey-testnet-mutinynet-balance')).toHaveTextContent('0 BTC');
+    });
+
+    it('drops an answer or a failure that arrives after the shown mode changed', async () => {
+      const first = deferred<{ address: string; balanceSats: number } | undefined>();
+      const second = deferred<{ address: string; balanceSats: number } | undefined>();
+      const read = jest.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+      const view = render(
+        <PasskeyTestnetHome open={SESSION} walletApi={{}} busy={false} online onAction={jest.fn()} mutinynet={read} />,
+      );
+      act(() => modeLoading('token-2'));
+      await act(async () => first.resolve({ address: 'tb1qold', balanceSats: 1 }));
+      expect(mutinynetRow()).toHaveAttribute('data-state', 'loading');
+      view.unmount();
+      render(
+        <PasskeyTestnetHome open={SESSION} walletApi={{}} busy={false} online onAction={jest.fn()} mutinynet={read} />,
+      );
+      act(() => modeLoading('token-3'));
+      await act(async () => second.reject(new Error('late')));
+      expect(mutinynetRow()).toHaveAttribute('data-state', 'loading');
+    });
   });
 });
