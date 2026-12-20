@@ -83,7 +83,7 @@ export const DYNAMIC = {
 export const WORKFLOWS = {
   'auto-release-pr.yaml': { ...cells(NONE, 'push', 'push'), digest: '1752b9f8c6e0f52b' },
   'codeql.yml': { ...OFF, digest: 'ff6b21ca1ecafe83' },
-  'dev.yml': { ...cells(NONE, NONE, 'push'), digest: '163a2f0290b60338' },
+  'dev.yml': { ...cells(NONE, NONE, 'push'), digest: '98af066b5012525d' },
   'full-stack-e2e.yml': { ...OFF, digest: '9b77f3811ef2c106' },
   'handbook-check.yaml': { ...OFF, digest: 'c4a313e3701a4505' },
   'handbook-deploy.yaml': { ...OFF, digest: 'c1d3944fec7a0c99' },
@@ -95,14 +95,11 @@ export const WORKFLOWS = {
   'heavy-cancel-visual.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
   'light-cancel-pr-ci.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
   'pr-review-bot.yml': { ...OFF, digest: 'fefa3d20db4db215' },
-  'pr.yml': {
-    ...cells('push + release PR', 'push + release PR', 'push + PR after Review 1'),
-    digest: '5a60c0c8bf7cbb49',
-  },
+  'pr.yml': { ...cells('push', NONE, 'PR after Review 1'), digest: '277f5c45e076ff27' },
   'prd.yml': { ...OFF, digest: '33fd63b22ec94cbd' },
-  'release-gate-main.yml': { ...cells('release PR', NONE, 'schedule + comment + CI run'), digest: 'e63e045325110b32' },
+  'release-gate-main.yml': { ...cells('release PR', NONE, 'schedule + comment + CI run'), digest: '442b20743d08867f' },
   'release-source-branch.yml': { ...RELEASE, digest: '3072d6a8cdfbb813' },
-  'stg.yml': { ...cells(NONE, 'push', NONE), digest: '7bcdcf9ad0b56ba2' },
+  'stg.yml': { ...cells(NONE, 'push', NONE), digest: 'ec4acf581509ea06' },
   'visual-update.yml': { ...OFF, digest: 'f2139db40aa0b782' },
   'visual.yml': { ...OFF, digest: '1555e158341f9d73' },
 };
