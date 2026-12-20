@@ -124,7 +124,7 @@ test.describe('the triple witness of a Waystone payment, read from the explorer'
     ],
     ['two elements', [tripleSignature(), tripleScript()], 'the witness has 2 elements'],
     ['an annex', [tripleSignature(), tripleScript(), 'c3', '50aa'], 'the witness has 4 elements'],
-    ['upper-case hex', [tripleSignature().toUpperCase(), tripleScript(), 'c3'], 'no lower-case hex'],
+    ['upper-case hex', [tripleSignature(), tripleScript().toUpperCase(), 'C3'], 'no lower-case hex'],
   ];
   for (const [name, witness, problem] of wrongWitness) {
     test(`refuses a witness with ${name}`, () => {

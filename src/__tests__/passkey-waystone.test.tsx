@@ -696,8 +696,8 @@ describe('Receive', () => {
 });
 
 describe('Send', () => {
-  async function toAmount(): Promise<HTMLElement> {
-    await renderSection();
+  async function toAmount(open: OpenPasskey = SESSION): Promise<HTMLElement> {
+    await renderSection(open);
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     const sheet = screen.getByRole('dialog', { name: 'Send on Waystone' });
     expect(within(sheet).getByText(WAYSTONE_RECIPIENT_TEXTS.hint)).toBeInTheDocument();
@@ -793,6 +793,24 @@ describe('Send', () => {
     expect(mockCopy).toHaveBeenCalledWith(TX_C, 'Transaction ID copied');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  // CONTRIBUTING.md "Password wallets are equal to PRF wallets": a password account (a passkey without PRF, its seed
+  // opened with the wallet password) has the same unlocked key ring, from which the package derives the triple identity;
+  // its payment is confirmed by the gate of that session (for a password account its password, wallet-client.ts).
+  it('a password session opens the triple wallet with its key ring, registers and pays through its own gate', async () => {
+    const password = { id: 'password-wallet' } as unknown as NonNullable<OpenPasskey['password']>;
+    const passwordSession: OpenPasskey = { token: 'token-password', bitcoinNetwork: 'regtest', keys: KEYS, password };
+    const sheet = await toAmount(passwordSession);
+    expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ api: API, keys: KEYS }));
+    expect(wallet.address).toHaveBeenCalledTimes(1);
+    amount(sheet, '2000');
+    await flush();
+    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+    await flush();
+    expect(mockWaystoneConfirmation).toHaveBeenCalledWith(passwordSession);
+    expect(mockGate).toHaveBeenCalledWith(PAYMENT);
+    expect(within(sheet).getByRole('heading', { name: 'The payment is pending.' })).toBeInTheDocument();
   });
 
   it('says it checks the payment while the package prepares it, and takes no second Continue', async () => {

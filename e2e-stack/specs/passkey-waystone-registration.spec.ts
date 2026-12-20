@@ -15,8 +15,9 @@
  * single-key one, with its grant paid there, opens the wallet. The section registers the wallet's triple address
  * (secp256k1 + P-521 + SHRINCS), wallet-api archives the earlier address with its coins left behind and keeps the
  * account's one grant, so no second grant is paid; the section shows a balance of 0 sats, nothing received, the grant
- * only as one of an earlier address, and Receive the triple address, also after a reload. This needs the wallet-api of
- * #231 in the harness (its `develop` after the merge, or the override of the run).
+ * only as one of an earlier address, and Receive the triple address, also after a reload. It runs with a PRF passkey and
+ * with a password account (a passkey without PRF), whose reloads go through the unlock step with its password. This
+ * needs the wallet-api of #231 in the harness (its `develop` after the merge, or the override of the run).
  *
  * What the case writes, and why it is no outcome (CONTRIBUTING.md, "Real tests": a row in the database may be the
  * visitor's starting state, never the outcome):
@@ -43,7 +44,17 @@
 import type { Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
-import { installPrfAuthenticator, loginWallet, registerWallet } from './fixtures/passkey-wallet';
+import { expectDesk, installPrfAuthenticator, loginWallet, registerWallet } from './fixtures/passkey-wallet';
+import {
+  accountOfDevice,
+  PASSWORD,
+  passwordWalletOn,
+  setKeepUnlocked,
+  startPasswordRegistration,
+  submitNewPassword,
+  submitPassword,
+  UNLOCK_HEADING,
+} from './fixtures/password-wallet';
 import {
   resetWalletLink,
   walletAccountOfCredential,
@@ -176,84 +187,116 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
 
   // The hard cut of the DFX test network v2 (owner decision of 2026-12-20, DEV only; DFXswiss/wallet-api#231): an account
   // whose stable address is still the earlier single-key one, with its grant paid and confirmed there, opens the wallet.
-  test('an account with an earlier single-key stable address and its paid grant gets the triple address, no second grant', async ({
-    page,
-  }) => {
-    test.setTimeout(300_000);
-    await allowHostedNames(page);
-    const device = await installPrfAuthenticator(page);
-    const live = recordLive(page);
-    const registrations = () => live.filter((call) => call.path === 'address' && call.method === 'POST');
-    const section = page.getByTestId('waystone');
+  // Once with a PRF passkey and once with a password account (a passkey without PRF, CONTRIBUTING.md "Password wallets
+  // are equal to PRF wallets"): the package derives the triple identity from the unlocked key ring, which both open; the
+  // password account does not keep the wallet unlocked, so every reload goes through the unlock step with its password.
+  for (const kind of ['prf', 'password'] as const) {
+    test(`an account with an earlier single-key stable address and its paid grant gets the triple address, no second grant (${kind})`, async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E Waystone hard cut password switched off'))) return;
+      await allowHostedNames(page);
+      const device = await installPrfAuthenticator(page, kind === 'password' ? { prf: false } : {});
+      const live = recordLive(page);
+      const registrations = () => live.filter((call) => call.path === 'address' && call.method === 'POST');
+      const section = page.getByTestId('waystone');
 
-    // The visitor's wallet, created on wallet-api in DEV outside the shared mode: Waystone shows nothing there yet.
-    await openWalletAt(page, ORIGIN);
-    await registerWallet(page, 'E2E Waystone hard cut');
-    const account = await walletAccountOfCredential(await device.onlyCredentialId(), 'dev');
-    expect(account, 'wallet-api in DEV keeps the new passkey').toBeDefined();
-    const accountId = account!.wallet_account_id;
-    await expect(section).toHaveCount(0);
-    expect(registrations()).toEqual([]);
+      // The visitor's wallet, created on wallet-api in DEV outside the shared mode: Waystone shows nothing there yet.
+      await openWalletAt(page, ORIGIN);
+      let accountId: string;
+      if (kind === 'prf') {
+        await registerWallet(page, 'E2E Waystone hard cut');
+        const account = await walletAccountOfCredential(await device.onlyCredentialId(), 'dev');
+        expect(account, 'wallet-api in DEV keeps the new passkey').toBeDefined();
+        accountId = account!.wallet_account_id;
+      } else {
+        await startPasswordRegistration(page, 'E2E Waystone hard cut password');
+        await setKeepUnlocked(page, false);
+        await submitNewPassword(page, PASSWORD);
+        await expectDesk(page);
+        accountId = await accountOfDevice(device, 'dev');
+      }
+      await expect(section).toHaveCount(0);
+      expect(registrations()).toEqual([]);
 
-    // The starting state: the earlier stable address of the account and its grant, paid and confirmed there.
-    const earlier = await withEarlierWaystoneAddress(accountId);
+      // The starting state: the earlier stable address of the account and its grant, paid and confirmed there.
+      const earlier = await withEarlierWaystoneAddress(accountId);
 
-    await whileWalletApiDevWaystone(() =>
-      withWaystoneNetworkUp(async () => {
-        // The visitor opens the wallet again (a reload, as after the update of the app).
-        const reopen = async () => {
-          await page.reload();
-          const login = page.getByText('Log in with your passkey');
-          const desk = page.getByRole('button', { name: 'Settings' });
-          await expect(login.or(desk).first()).toBeVisible({ timeout: 60_000 });
-          if (await login.isVisible()) await loginWallet(page);
-        };
-        await reopen();
+      await whileWalletApiDevWaystone(() =>
+        withWaystoneNetworkUp(async () => {
+          // The visitor opens the wallet again (a reload, as after the update of the app). The password account unlocks
+          // with its password: its key ring, and with it the triple identity, exists only after that step.
+          const reopen = async () => {
+            await page.reload();
+            if (kind === 'password') {
+              await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+              await page.getByRole('button', { name: 'Log in' }).click();
+              await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30_000 });
+              await expect(section).toHaveCount(0);
+              await submitPassword(page, PASSWORD);
+              await expectDesk(page);
+              return;
+            }
+            const login = page.getByText('Log in with your passkey');
+            const desk = page.getByRole('button', { name: 'Settings' });
+            await expect(login.or(desk).first()).toBeVisible({ timeout: 60_000 });
+            if (await login.isVisible()) await loginWallet(page);
+          };
+          await reopen();
 
-        // The section registers the wallet's triple address and names the network; nothing of the earlier address
-        // counts: a balance of 0 sats, no coins, nothing received, and the earlier grant only as an earlier grant.
-        await expect(section.getByTestId('waystone-network-name')).toHaveText(NETWORK_NAME, { timeout: 120_000 });
-        await expect(section.getByRole('alert')).toHaveCount(0);
-        await expect(section.getByTestId('waystone-balance')).toHaveText('0 sats');
-        await expect(section.getByTestId('waystone-coin')).toHaveCount(0);
-        await expect(section.getByTestId('waystone-incoming-row')).toHaveCount(0);
-        const grant = section.getByTestId('waystone-grant');
-        await expect(grant).toHaveAttribute('data-retired', 'true');
-        await expect(grant).toContainText(GRANT_RETIRED);
-        await expect(section.getByTestId('waystone-grant-link')).toHaveCount(0);
-        await expect.poll(() => registrations().some((call) => call.status() === 200)).toBe(true);
+          // The section registers the wallet's triple address and names the network; nothing of the earlier address
+          // counts: a balance of 0 sats, no coins, nothing received, and the earlier grant only as an earlier grant.
+          await expect(section.getByTestId('waystone-network-name')).toHaveText(NETWORK_NAME, { timeout: 120_000 });
+          await expect(section.getByRole('alert')).toHaveCount(0);
+          await expect(section.getByTestId('waystone-balance')).toHaveText('0 sats');
+          await expect(section.getByTestId('waystone-coin')).toHaveCount(0);
+          await expect(section.getByTestId('waystone-incoming-row')).toHaveCount(0);
+          const grant = section.getByTestId('waystone-grant');
+          await expect(grant).toHaveAttribute('data-retired', 'true');
+          await expect(grant).toContainText(GRANT_RETIRED);
+          await expect(section.getByTestId('waystone-grant-link')).toHaveCount(0);
+          await expect.poll(() => registrations().some((call) => call.status() === 200)).toBe(true);
 
-        // As wallet-api wrote it: the triple address is the account's stable address now, the earlier one is archived
-        // with its coins left behind (funded: its grant was paid), and the account keeps its one grant, no second.
-        const [stored, ...moreAddresses] = await waystoneAddresses(accountId);
-        expect(moreAddresses).toEqual([]);
-        expect(stored).toEqual({ address: expect.stringMatching(/^bcrt1z/), stable: true, key_type: TRIPLE_KEY_TYPE });
-        expect(stored.address).not.toBe(earlier.address);
-        expect(await waystoneRetiredAddresses(accountId)).toEqual([
-          { address: earlier.address, key_type: 'secp521r1', stable: true, funded: true },
-        ]);
-        expect(await waystoneGrants(accountId)).toEqual([
-          { address: earlier.address, status: 'confirmed', amount_sats: '10000' },
-        ]);
+          // As wallet-api wrote it: the triple address is the account's stable address now, the earlier one is archived
+          // with its coins left behind (funded: its grant was paid), and the account keeps its one grant, no second.
+          const [stored, ...moreAddresses] = await waystoneAddresses(accountId);
+          expect(moreAddresses).toEqual([]);
+          expect(stored).toEqual({
+            address: expect.stringMatching(/^bcrt1z/),
+            stable: true,
+            key_type: TRIPLE_KEY_TYPE,
+          });
+          expect(stored.address).not.toBe(earlier.address);
+          expect(await waystoneRetiredAddresses(accountId)).toEqual([
+            { address: earlier.address, key_type: 'secp521r1', stable: true, funded: true },
+          ]);
+          expect(await waystoneGrants(accountId)).toEqual([
+            { address: earlier.address, status: 'confirmed', amount_sats: '10000' },
+          ]);
 
-        // Receive shows the triple address, never the earlier one.
-        await section.getByRole('button', { name: 'Receive', exact: true }).click();
-        const receive = page.getByRole('dialog', { name: 'Receive on Waystone' });
-        await expect(receive.getByTestId('waystone-receive-address')).toHaveText(stored.address);
-        await receive.getByRole('button', { name: 'Close' }).click();
-        await expect(receive).toHaveCount(0);
+          // Receive shows the triple address, never the earlier one.
+          await section.getByRole('button', { name: 'Receive', exact: true }).click();
+          const receive = page.getByRole('dialog', { name: 'Receive on Waystone' });
+          await expect(receive.getByTestId('waystone-receive-address')).toHaveText(stored.address);
+          await receive.getByRole('button', { name: 'Close' }).click();
+          await expect(receive).toHaveCount(0);
 
-        // A reload keeps it: the same triple address, the one archived address and the one grant.
-        await reopen();
-        await expect(section.getByTestId('waystone-network-name')).toHaveText(NETWORK_NAME, { timeout: 60_000 });
-        await expect(section.getByTestId('waystone-grant')).toHaveAttribute('data-retired', 'true');
-        expect(await waystoneAddresses(accountId)).toEqual([stored]);
-        expect(await waystoneRetiredAddresses(accountId)).toHaveLength(1);
-        expect(await waystoneGrants(accountId)).toHaveLength(1);
+          // A reload keeps it: the same triple address (for the password account after its unlock), the one archived
+          // address and the one grant.
+          await reopen();
+          await expect(section.getByTestId('waystone-network-name')).toHaveText(NETWORK_NAME, { timeout: 60_000 });
+          await expect(section.getByTestId('waystone-grant')).toHaveAttribute('data-retired', 'true');
+          await section.getByRole('button', { name: 'Receive', exact: true }).click();
+          await expect(page.getByTestId('waystone-receive-address')).toHaveText(stored.address);
+          expect(await waystoneAddresses(accountId)).toEqual([stored]);
+          expect(await waystoneRetiredAddresses(accountId)).toHaveLength(1);
+          expect(await waystoneGrants(accountId)).toHaveLength(1);
 
-        // Only the account and the registration were asked: no payment, no faucet.
-        expect(live.filter((call) => !['account', 'address'].includes(call.path))).toEqual([]);
-      }),
-    );
-  });
+          // Only the account and the registration were asked: no payment, no faucet.
+          expect(live.filter((call) => !['account', 'address'].includes(call.path))).toEqual([]);
+        }),
+      );
+    });
+  }
 });

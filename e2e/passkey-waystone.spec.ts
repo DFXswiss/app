@@ -146,6 +146,15 @@ test.describe('the Waystone section of /wallet', () => {
     await expect(section(page).getByTestId('waystone-retry')).toHaveCount(0);
     await expect(section(page)).toHaveScreenshot('passkey-waystone-section-stopped.png');
   });
+
+  test('stops where wallet-api refuses the key of the wallet', async ({ page }) => {
+    await openWaystone(page, SECTION_VIEWPORT, { address: 'key-refused' });
+    await expect(section(page).getByTestId('waystone-stopped')).toHaveText(
+      'The DFX server refused the key of this wallet. Waystone stopped.',
+    );
+    await expect(section(page).getByTestId('waystone-retry')).toHaveCount(0);
+    await expect(section(page)).toHaveScreenshot('passkey-waystone-section-key-refused.png');
+  });
 });
 
 for (const size of Object.keys(SIZES) as Size[]) {
@@ -205,6 +214,26 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(send.getByRole('alert')).toHaveText('The balance is too low for this amount and the fee.');
       await expect(send.getByTestId('waystone-send')).toHaveAttribute('data-stage', 'amount');
       await shootSheet(page, `passkey-waystone-${size}-send-error.png`);
+    });
+
+    test("wallet-api's refusal of a prepare made before the triple address shows at the amount and sends nothing", async ({
+      page,
+    }) => {
+      await openWaystone(page, SIZES[size], { submit: 'stale' });
+      await expectShared(page);
+      await section(page).getByRole('button', { name: 'Send', exact: true }).click();
+      const send = page.getByRole('dialog', { name: 'Send on Waystone' });
+      await send.getByRole('button', { name: 'Enter', exact: true }).click();
+      await send.getByRole('textbox', { name: 'Waystone address' }).fill(WAYSTONE_DESTINATION);
+      await send.getByRole('button', { name: 'Continue', exact: true }).click();
+      await send.getByLabel('Amount in sats (at least 1000)').fill('2000');
+      await send.getByRole('button', { name: 'Continue', exact: true }).click();
+      await send.getByTestId('waystone-confirm').click();
+      await expect(send.getByRole('alert')).toHaveText(
+        'This payment was prepared for an earlier address of this wallet. Nothing was sent. Please start the payment again.',
+      );
+      await expect(send.getByTestId('waystone-send')).toHaveAttribute('data-stage', 'amount');
+      await shootSheet(page, `passkey-waystone-${size}-send-stale.png`);
     });
 
     test('the Network choice of the Receive and Send pages and its sheet', async ({ page }) => {

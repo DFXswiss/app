@@ -163,12 +163,14 @@ export interface WaystoneFixture {
   node: 'ok' | 'unavailable';
   // How the account read answers: as above, a 500 (the server does not answer), or no answer at all.
   account: 'ok' | 'error' | 'hold';
-  // How the registration answers: as wallet-api does, 409 WaystoneStableAddressLocked, or no answer at all.
-  address: 'ok' | 'locked' | 'hold';
+  // How the registration answers: as wallet-api does, 409 WaystoneStableAddressLocked, 400 WaystoneKeyTypeRetired
+  // (wallet-api#231 refuses the key of the wallet), or no answer at all.
+  address: 'ok' | 'locked' | 'key-refused' | 'hold';
   // How prepare answers: a payment of the own coins, or 422 WaystoneInsufficientFunds.
   prepare: 'ok' | 'insufficient';
-  // How submit answers: queued with the txid of the signed payment, or no answer until `release` is called.
-  submit: 'ok' | 'hold';
+  // How submit answers: queued with the txid of the signed payment, 409 WaystonePrepareStale (wallet-api#231: the
+  // prepare was not made from the account's current triple key), or no answer until `release` is called.
+  submit: 'ok' | 'stale' | 'hold';
 }
 
 export interface WaystoneRoutes {
@@ -306,6 +308,13 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
 
     if (method === 'POST' && path.endsWith('/address')) {
       if (fixture.address === 'hold') return never;
+      if (fixture.address === 'key-refused') {
+        return fulfillJson(
+          route,
+          { statusCode: 400, code: 'WaystoneKeyTypeRetired', message: 'WaystoneKeyTypeRetired' },
+          400,
+        );
+      }
       if (fixture.address === 'locked') {
         return fulfillJson(
           route,
@@ -401,6 +410,13 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
 
     if (method === 'POST' && path.endsWith('/submit')) {
       if (!prepared) throw new Error('submit before prepare');
+      if (fixture.submit === 'stale') {
+        return fulfillJson(
+          route,
+          { statusCode: 409, code: 'WaystonePrepareStale', message: 'WaystonePrepareStale' },
+          409,
+        );
+      }
       if (fixture.submit === 'hold') await submitHeld;
       return fulfillJson(route, { paymentId: 'payment-3', txid: prepared.txid, status: 'queued' });
     }

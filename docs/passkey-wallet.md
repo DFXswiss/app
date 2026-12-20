@@ -955,7 +955,7 @@ baut):
 eine bewusste Ausnahme von der Regel, dass die App dieses Paket nie importiert und nicht in `package.json` führt. Sie
 gilt nur für Testcode, der an Stelle von wallet-api antwortet, nicht für die App; das Paket kommt als Abhängigkeit von
 `@dfx.swiss/wallet` aus der Lock-Datei und bleibt ausserhalb von `package.json`. Der Katalog
-`e2e/visual/passkey-catalog.json` führt jeden der 33 Zustände mit seiner Baseline (sieben des Abschnitts, die Fenster
+`e2e/visual/passkey-catalog.json` führt jeden der 37 Zustände mit seiner Baseline (neun des Abschnitts, die Fenster
 und die Netzwahl je auf Desktop und Telefon), das Handbuch die Gruppe «Passkey-Wallet: Waystone (nur DEV)».
 
 CONTRIBUTING.md beschreibt an drei Stellen noch die alte Seite: die Ausnahme der Zahlungsbestätigung für die

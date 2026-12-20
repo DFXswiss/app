@@ -1696,7 +1696,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   whose stable address is still the earlier single-key one, with its grant paid there, opens the wallet; the section
   registers the triple address, wallet-api archives the earlier one in `waystone_retired_address` (funded) and keeps
   the account's one grant, and the screen shows a balance of 0 sats, nothing received, the grant only as one of an
-  earlier address and the triple address in Receive, also after a reload. Its starting state is the earlier address
+  earlier address and the triple address in Receive, also after a reload. It runs once with a PRF passkey and once
+  with a password account (a passkey without PRF) that does not keep the wallet unlocked, so each reload goes through
+  the unlock step with its password before the triple identity exists. Its starting state is the earlier address
   row and its paid grant row, written before the visitor opens the wallet; it needs the wallet-api of #231 in the
   harness. A green run of that case does not prove that the earlier address is the wallet's real earlier single-key
   address (the row has a random address in the shape of one, no key of the visitor's seed), that wallet-api#231 marks

@@ -147,7 +147,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed 1.2.0-beta.5). `null`: known, but the person can do nothing specific, so
+// test checks the installed 1.2.0-beta.6). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -387,14 +387,21 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // The shared mode of DFXswiss/wallet-api#211 has no faucet; the wallet's Waystone network offers none at all.
   WaystoneFaucetUnavailable: null,
   WaystoneInsufficientFunds: null,
+  // The hard cut of DFXswiss/wallet-api#231 (not yet named by @dfx.swiss/core's WalletApiErrorCode): the Waystone
+  // network maps these from the cause of the package's error and shows its own sentences.
+  WaystoneKeyTypeRetired: null,
   WaystoneNodeUnavailable: null,
   WaystonePrepareExpired: null,
   WaystonePrepareNotFound: null,
+  WaystonePrepareStale: null,
   WaystonePrepareUsed: null,
   WaystonePublicKeyInvalid: null,
   WaystoneRateLimited: null,
   WaystoneRegtestUnavailable: null,
   WaystoneRequestInvalid: null,
+  // DFXswiss/wallet-api#224: another stable address of the account, which the Waystone network maps itself.
+  WaystoneStableAddressLocked: null,
+  WaystoneStableAddressRequired: null,
   WaystoneTransactionMismatch: null,
   WaystoneUtxoLocked: null,
   WaystoneWitnessInvalid: null,
