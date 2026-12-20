@@ -3153,7 +3153,7 @@
     },
     {
       "id": "expert-desk-send-waystone",
-      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone",
       "description": "/wallet/send on Testnet, Waystone chosen: its recipient step on the page itself, no sheet over it"
     },
@@ -3171,7 +3171,7 @@
     },
     {
       "id": "expert-phone-send-waystone",
-      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone",
       "description": "/wallet/send on Testnet, Waystone chosen: its recipient step on the page itself, no sheet over it (phone)"
     },
@@ -3189,7 +3189,7 @@
     },
     {
       "id": "expert-desk-send-waystone-review",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-review",
       "description": "/wallet/send on Testnet, Waystone: the review of the payment with fee and change on the page itself"
     },
@@ -3207,7 +3207,7 @@
     },
     {
       "id": "expert-phone-send-waystone-review",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-review",
       "description": "/wallet/send on Testnet, Waystone: the review of the payment with fee and change on the page itself (phone)"
     },
@@ -3219,7 +3219,7 @@
     },
     {
       "id": "expert-desk-send-waystone-done",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-done",
       "description": "/wallet/send on Testnet, Waystone: the result of the payment in the same structure as every network's Send"
     },
@@ -3231,7 +3231,7 @@
     },
     {
       "id": "expert-phone-send-waystone-done",
-      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-done",
       "description": "/wallet/send on Testnet, Waystone: the result of the payment in the same structure as every network's Send (phone)"
     }
