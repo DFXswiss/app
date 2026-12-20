@@ -734,7 +734,7 @@ export function createWalletClient() {
           prepareId: payment.prepareId,
           txid: payment.txid,
         }),
-    // wallet-api refused a Waystone submit for its confirmation (the package's waystone-shared-confirmation-rejected, on
+    // wallet-api refused a Waystone submit for its confirmation (the package's waystone-triple-confirmation-rejected, on
     // TransactionConfirmationRequired or TransactionConfirmationInvalid): like gatedSend for a Bitcoin submit, the kept
     // state of the feature is forgotten, so the next payment reads the config again and confirms.
     waystoneConfirmationRejected: (session: OpenPasskey): void => forgetTransactionConfirmationState(session.token),

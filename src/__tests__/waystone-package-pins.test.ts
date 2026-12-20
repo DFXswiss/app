@@ -2,40 +2,40 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 // The Waystone network of the wallet (passkey-waystone.tsx, src/util/waystone-wallet.ts) runs the published package
-// bytes of @dfx.swiss/wallet 1.2.0-beta.7 and @dfx.swiss/core 1.2.0-beta.5 (release commit 816582e of
-// DFXswiss/packages, the first with the Spark identity proof of the address sync, DFXswiss/packages#388; WaystoneSharedWallet
-// came with wallet 1.2.0-beta.6, DFXswiss/packages#387), with the wallet's dependency @dfx.swiss/waystone 0.2.0-beta.1,
-// and @dfx.swiss/react 1.14.0-beta.5 (release commit e34e464). The lock file pins each to its registry tarball by its
-// SHA-512 (npm ci refuses a tarball with other bytes). The values below are the registry's `dist.integrity` of these
-// versions, as npm wrote them into the lock file on 2026-12-19 and as the SHA-512 of the downloaded archives confirms;
-// a change of a pin or of its bytes shows here as a failing test, never silently.
+// bytes of @dfx.swiss/wallet 1.2.0-beta.8, @dfx.swiss/core 1.2.0-beta.6, the wallet's dependency @dfx.swiss/waystone
+// 0.2.0-beta.2 and @dfx.swiss/react 1.14.0-beta.7: the first release with WaystoneTripleWallet, the triple identity of
+// DFX test network v2 (DFXswiss/packages#392, merge 4c0cea8, release commit d13cfca, the `gitHead` of all four). The
+// lock file pins each to its registry tarball by its SHA-512 (npm ci refuses a tarball with other bytes). The values
+// below are the registry's `dist.integrity` of these versions, as npm wrote them into the lock file on 2026-12-20 and as
+// the SHA-512 of the downloaded archives confirms; a change of a pin or of its bytes shows here as a failing test, never
+// silently.
 
 const ROOT = join(__dirname, '..', '..');
 
 const PINS = [
   {
     name: '@dfx.swiss/wallet',
-    version: '1.2.0-beta.7',
+    version: '1.2.0-beta.8',
     direct: true,
-    integrity: 'sha512-C27q88fhkh6RUP2oY/1FwwJD0JorezuQDvxmwq42Uquj+EPHfFhncIXBpf6eNXnz5Bei/6DX0cEqbQiGBJQTKQ==',
+    integrity: 'sha512-Or4Y4U+jfJlzgOWMR/yHeFyGnaY7zLIPfh7bHSa11Q00i3ewiAvIwHfuEErqAu+tyTlRGlYfU7ewjO8JNJDUNw==',
   },
   {
     name: '@dfx.swiss/core',
-    version: '1.2.0-beta.5',
+    version: '1.2.0-beta.6',
     direct: true,
-    integrity: 'sha512-cYVAcksuj+UlKNhUODPiunER+Ft/nq9qLgphNUwfH/sqjy4RbblZJeoZJpPCagovqjwhXBa0mEUliBSw5wafMQ==',
+    integrity: 'sha512-xWHXhKf2X2I47AlKelT3k8Hxc4gQy6hhfpadsyq9FWEbLqZcXRoa+Mvga+zIFMGSxJUouQwKWjbdRGBTwnzqVQ==',
   },
   {
     name: '@dfx.swiss/react',
-    version: '1.14.0-beta.5',
+    version: '1.14.0-beta.7',
     direct: true,
-    integrity: 'sha512-mUyf2HIxxJUKwQpKvFXLuDieMnVqmRliXe41xmLdxWKGruWHYIFiH16LMvU2BUOvg0iTEBd7jby0h/CVX/DVcQ==',
+    integrity: 'sha512-ICvd3jDuQc4UR03QchT+KcB0C3vsOmEAwc+caEVK2MFWXHzs4LuaE4RIBf5OUI/16oExNCqe49SRK+6CXa9PDA==',
   },
   {
     name: '@dfx.swiss/waystone',
-    version: '0.2.0-beta.1',
+    version: '0.2.0-beta.2',
     direct: false,
-    integrity: 'sha512-3kBxkn/d9+G5LEYQQTw09v6W91EpHtMH/450FwJ6r6xbTcdMTF5sh9iAlloweTQlA9tVw9K/MER8AvB7aSmujA==',
+    integrity: 'sha512-eL/MBL3h3X7kpkgVrk8czGU+TUa2CTKJ7jVif0swe21Mmf+fZqtblz6oO21z5gIip+BL/Z0ugE5olw+hagP5YQ==',
   },
 ];
 
@@ -83,7 +83,7 @@ describe('the pinned package bytes of the Waystone network', () => {
       string,
       LockEntry & { dependencies?: Record<string, string> },
     ][];
-    expect(wallet.dependencies?.['@dfx.swiss/waystone']).toBe('^0.2.0-beta.1');
-    expect(wallet.dependencies?.['@dfx.swiss/core']).toBe('^1.2.0-beta.5');
+    expect(wallet.dependencies?.['@dfx.swiss/waystone']).toBe('^0.2.0-beta.2');
+    expect(wallet.dependencies?.['@dfx.swiss/core']).toBe('^1.2.0-beta.6');
   });
 });

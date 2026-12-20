@@ -3045,6 +3045,12 @@
       "description": "/wallet in the shared mode with a welcome grant that could not be sent: its state and wallet-api's reason, a balance of 0 sats"
     },
     {
+      "id": "waystone-section-grant-retired",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-grant-retired",
+      "description": "/wallet in the shared mode after the hard cut: the grant of the account's earlier address as such, without status or link, a balance of 0 sats"
+    },
+    {
       "id": "waystone-section-node-unavailable",
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-node-unavailable",
@@ -3061,6 +3067,12 @@
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-stopped",
       "description": "/wallet where wallet-api keeps another stable address (409): Waystone stopped with its reason, no Try again"
+    },
+    {
+      "id": "waystone-section-key-refused",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-section-key-refused",
+      "description": "/wallet where wallet-api refuses the key of the wallet (WaystoneKeyTypeRetired, wallet-api#231): Waystone stopped with its reason, no Try again"
     },
     {
       "id": "waystone-desk-receive",
@@ -3103,6 +3115,12 @@
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-error",
       "description": "Send on Waystone: wallet-api refuses the prepared payment for too little balance (WaystoneInsufficientFunds), its sentence at the amount, nothing sent (desktop)"
+    },
+    {
+      "id": "waystone-desk-send-stale",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-desk-send-stale",
+      "description": "Send on Waystone: wallet-api refuses the submit of a payment prepared before the triple address (WaystonePrepareStale, wallet-api#231), its sentence at the amount, nothing sent (desktop)"
     },
     {
       "id": "waystone-desk-choice",
@@ -3181,6 +3199,12 @@
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-send-error",
       "description": "Send on Waystone: wallet-api refuses the prepared payment for too little balance (WaystoneInsufficientFunds), its sentence at the amount, nothing sent (phone)"
+    },
+    {
+      "id": "waystone-phone-send-stale",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-waystone.spec.ts-passkey-waystone-phone-send-stale",
+      "description": "Send on Waystone: wallet-api refuses the submit of a payment prepared before the triple address (WaystonePrepareStale, wallet-api#231), its sentence at the amount, nothing sent (phone)"
     },
     {
       "id": "waystone-phone-choice",

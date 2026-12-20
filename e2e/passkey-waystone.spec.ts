@@ -14,7 +14,7 @@ import {
 
 // The Waystone network of the passkey wallet (passkey-waystone.tsx, src/util/waystone-wallet.ts): the section of /wallet
 // and its Receive and Send sheets, and the Network choice of /wallet/receive and /wallet/send with its sheet, with the
-// wallet's stable Waystone wallet of the pinned @dfx.swiss/wallet (WaystoneSharedWallet, DFXswiss/packages#387).
+// wallet's triple Waystone wallet of the pinned @dfx.swiss/wallet (WaystoneTripleWallet, DFXswiss/packages#392).
 //
 // The app offers Waystone only on the DEV host itself, and the test keeps that rule: the page runs the gate's local test
 // build under the DEV host name (helpers/passkey-waystone.ts, serveDevHost), so nothing reaches a deployed environment.
@@ -107,6 +107,21 @@ test.describe('the Waystone section of /wallet', () => {
     });
   }
 
+  test('shows a grant of an earlier address as such, without status or link, and no balance from it', async ({
+    page,
+  }) => {
+    await openWaystone(page, SECTION_VIEWPORT, { grant: 'retired' });
+    await expectShared(page);
+    const grant = section(page).getByTestId('waystone-grant');
+    await expect(grant).toHaveAttribute('data-retired', 'true');
+    await expect(grant).toContainText(
+      'The one-time grant is linked to an earlier address of this wallet. No new grant is available.',
+    );
+    await expect(section(page).getByTestId('waystone-grant-link')).toHaveCount(0);
+    await expect(section(page).getByTestId('waystone-balance')).toHaveText('0 sats');
+    await expect(section(page)).toHaveScreenshot('passkey-waystone-section-grant-retired.png');
+  });
+
   test('says when the network cannot be reached and keeps Send closed', async ({ page }) => {
     await openWaystone(page, SECTION_VIEWPORT, { node: 'unavailable' });
     await expect(section(page).getByTestId('waystone-node-unavailable')).toBeVisible();
@@ -130,6 +145,15 @@ test.describe('the Waystone section of /wallet', () => {
     );
     await expect(section(page).getByTestId('waystone-retry')).toHaveCount(0);
     await expect(section(page)).toHaveScreenshot('passkey-waystone-section-stopped.png');
+  });
+
+  test('stops where wallet-api refuses the key of the wallet', async ({ page }) => {
+    await openWaystone(page, SECTION_VIEWPORT, { address: 'key-refused' });
+    await expect(section(page).getByTestId('waystone-stopped')).toHaveText(
+      'The DFX server refused the key of this wallet. Waystone stopped.',
+    );
+    await expect(section(page).getByTestId('waystone-retry')).toHaveCount(0);
+    await expect(section(page)).toHaveScreenshot('passkey-waystone-section-key-refused.png');
   });
 });
 
@@ -160,9 +184,11 @@ for (const size of Object.keys(SIZES) as Size[]) {
 
       await send.getByRole('button', { name: 'Continue', exact: true }).click();
       await expect(send.getByTestId('waystone-review')).toBeVisible();
-      await expect(send.getByTestId('waystone-review-fee')).toHaveText('1000 sats');
-      // The coin of 10000 sats pays 2000 and the fee; 7000 come back.
-      await expect(send.getByTestId('waystone-review-change')).toHaveText('7000 sats');
+      // wallet-api#231's fee of a triple payment with one input: its exact vsize at 1 sat/vB, 1670 sats.
+      await expect(send.getByTestId('waystone-review-fee')).toHaveText('1670 sats');
+      await expect(send.getByTestId('waystone-review')).toContainText('3670 sats');
+      // The coin of 10000 sats pays 2000 and the fee; 6330 come back.
+      await expect(send.getByTestId('waystone-review-change')).toHaveText('6330 sats');
       await shootSheet(page, `passkey-waystone-${size}-send-review.png`);
 
       await send.getByTestId('waystone-confirm').click();
@@ -188,6 +214,26 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(send.getByRole('alert')).toHaveText('The balance is too low for this amount and the fee.');
       await expect(send.getByTestId('waystone-send')).toHaveAttribute('data-stage', 'amount');
       await shootSheet(page, `passkey-waystone-${size}-send-error.png`);
+    });
+
+    test("wallet-api's refusal of a prepare made before the triple address shows at the amount and sends nothing", async ({
+      page,
+    }) => {
+      await openWaystone(page, SIZES[size], { submit: 'stale' });
+      await expectShared(page);
+      await section(page).getByRole('button', { name: 'Send', exact: true }).click();
+      const send = page.getByRole('dialog', { name: 'Send on Waystone' });
+      await send.getByRole('button', { name: 'Enter', exact: true }).click();
+      await send.getByRole('textbox', { name: 'Waystone address' }).fill(WAYSTONE_DESTINATION);
+      await send.getByRole('button', { name: 'Continue', exact: true }).click();
+      await send.getByLabel('Amount in sats (at least 1000)').fill('2000');
+      await send.getByRole('button', { name: 'Continue', exact: true }).click();
+      await send.getByTestId('waystone-confirm').click();
+      await expect(send.getByRole('alert')).toHaveText(
+        'This payment was prepared for an earlier address of this wallet. Nothing was sent. Please start the payment again.',
+      );
+      await expect(send.getByTestId('waystone-send')).toHaveAttribute('data-stage', 'amount');
+      await shootSheet(page, `passkey-waystone-${size}-send-stale.png`);
     });
 
     test('the Network choice of the Receive and Send pages and its sheet', async ({ page }) => {
