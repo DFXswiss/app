@@ -137,6 +137,7 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-triple-key-type': 'Waystone failed. Nothing was sent.',
   'waystone-triple-locked': 'The wallet is locked. Open it again to use Waystone.',
   'waystone-triple-aborted': 'The wallet is locked. Open it again to use Waystone.',
+  'waystone-triple-shrincs-unavailable': 'Waystone failed. Nothing was sent.',
   'waystone-triple-confirmation-refused': WAYSTONE_REVIEW_CANCELLED,
   'waystone-triple-confirmation-rejected':
     'The DFX server did not accept the confirmation of this payment. Nothing was sent. Please send it again.',

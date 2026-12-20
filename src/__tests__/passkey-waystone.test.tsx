@@ -525,7 +525,7 @@ describe('the shared mode', () => {
 });
 
 describe('refusals', () => {
-  it.each(['waystone-live-no-address', 'failed'] as const)(
+  it.each(['waystone-live-no-address', 'waystone-triple-shrincs-unavailable', 'failed'] as const)(
     'shows the refused read %s with its sentence and Try again',
     async (code) => {
       wallet.account.mockResolvedValueOnce(refused(code));

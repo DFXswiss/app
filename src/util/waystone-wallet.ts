@@ -107,6 +107,8 @@ export const WAYSTONE_ERROR_CODES: readonly WaystoneErrorCode[] = [
   'waystone-triple-locked',
   // The key generation ended by its signal: only the end of the session aborts it, which answers locked (openWaystoneWallet).
   'waystone-triple-aborted',
+  // The package's embedded SHRINCS module did not start in this browser; the next call tries the key generation again.
+  'waystone-triple-shrincs-unavailable',
   'waystone-triple-confirmation-refused',
   // wallet-api refused the submit for its confirmation (TransactionConfirmationRequired or ...Invalid); nothing queued.
   'waystone-triple-confirmation-rejected',
