@@ -21,6 +21,8 @@ const mockClient = {
   // The settings routes of the switch walletDataCentral (GET and POST wallet/settings).
   walletSettings: jest.fn(),
   saveWalletSettings: jest.fn(),
+  // Mutinynet of the Testnet (switch walletExpertMode): not offered by this wallet-api.
+  mutinynetAccount: jest.fn(),
 };
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -126,6 +128,8 @@ import {
   useOnline,
   type WalletDisplay,
 } from '../components/home/wallet/passkey-offline';
+import { resetModeState } from '../components/home/wallet/passkey-network-mode';
+import * as featureFlagsModule from '../config/feature-flags';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { clearPortfolioCache } from '../components/home/wallet/passkey-portfolio';
 import {
@@ -557,11 +561,15 @@ function offlineLine(): string {
 describe('PasskeyDesk offline', () => {
   let now: jest.SpyInstance;
   const walletDataCentralDefault = FeatureFlags.walletDataCentral;
+  const walletExpertModeDefault = FeatureFlags.walletExpertMode;
 
   beforeEach(() => {
     FeatureFlags.walletOfflineView = true;
     // The cases keep the display currency on the device; one case below takes it from wallet-api.
     FeatureFlags.walletDataCentral = false;
+    // Expert mode (switch walletExpertMode) is off; the case "shows no offline view of Mainnet while the wallet shows
+    // Testnet" switches it on.
+    FeatureFlags.walletExpertMode = false;
     mockClient.walletSettings.mockReset();
     mockClient.saveWalletSettings.mockReset();
     FeatureFlags.walletTradePages = true;
@@ -608,6 +616,7 @@ describe('PasskeyDesk offline', () => {
 
   afterAll(() => {
     FeatureFlags.walletDataCentral = walletDataCentralDefault;
+    FeatureFlags.walletExpertMode = walletExpertModeDefault;
   });
 
   it('keeps what it shows after a sync, without the session token, and replaces it on the next answer', async () => {
@@ -708,6 +717,49 @@ describe('PasskeyDesk offline', () => {
     expect(screen.getByText('EUR 12.00')).toBeInTheDocument();
     expect(localStorage.getItem('dfx.wallet.currency')).toBe('USD');
     localStorage.removeItem('dfx.wallet.currency');
+  });
+
+  it('shows no offline copy of a hosted test chain under Mainnet', async () => {
+    const environment = featureFlagsModule.FEATURE_ENVIRONMENT;
+    (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
+    try {
+      FeatureFlags.walletExpertMode = true;
+      resetModeState();
+      mockClient.walletSettings.mockResolvedValue({ currency: 'CHF' });
+      open();
+      await renderDesk();
+      await waitFor(() => expect(screen.getByTestId('passkey-mainnet-unavailable')).toBeInTheDocument());
+      setOnline(false);
+      await act(async () => undefined);
+      expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+      expect(screen.queryByText('Received Bitcoin')).not.toBeInTheDocument();
+    } finally {
+      (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = environment;
+    }
+  });
+
+  it('shows no offline view of Mainnet while the wallet shows Testnet', async () => {
+    FeatureFlags.walletExpertMode = true;
+    resetModeState();
+    mockClient.walletSettings.mockResolvedValue({ currency: 'CHF', expertMode: true, networkMode: 'testnet' });
+    mockClient.mutinynetAccount.mockResolvedValue(undefined);
+    open();
+    await renderDesk();
+    await waitFor(() => expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument());
+    // The desk keeps its copy of Mainnet as before; it is only never shown on Testnet.
+    await waitFor(() => expect(getWalletDisplay()?.display).toBeDefined());
+    setOnline(false);
+    await act(async () => undefined);
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument();
+    expect(screen.queryByText('Received Bitcoin')).not.toBeInTheDocument();
+    // Offline, Mutinynet is not available either; nothing is read for it.
+    mockClient.mutinynetAccount.mockClear();
+    const rows = screen.getAllByTestId('passkey-asset-row');
+    expect(rows.map((row) => row.getAttribute('data-network'))).toEqual(['mutinynet', 'waystone']);
+    expect(rows[0]).toHaveAttribute('data-state', 'unavailable');
+    expect(rows[1]).toHaveAttribute('data-state', 'unavailable');
+    expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
   });
 
   it('shows the offline view when wallet-api cannot be reached, and Try again loads again', async () => {

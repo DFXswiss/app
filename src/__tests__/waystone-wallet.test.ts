@@ -288,14 +288,15 @@ describe('openWaystoneWallet', () => {
     expect(account).toHaveBeenCalledTimes(1);
   });
 
-  it('hands the package only the four calls of the session, the key ring, DEV, the config and the confirmation', async () => {
+  it('hands the package only the four calls of the session, the key ring, DEV with its regtest list, the config and the confirmation', async () => {
     const api = apiWith();
     const { made } = packageWith();
     const opened = openWaystoneWallet({ api, config: CONFIG, keys: KEYS, confirm });
     expect(opened.kind).toBe('open');
     const options = made[0];
-    // Only these options: no key type, version or other choice of identity.
-    expect(Object.keys(options).sort()).toEqual(['api', 'config', 'confirmPayment', 'env', 'keys']);
+    // Only these options: no key type, version or other choice of identity. `regtestEnvs` names DEV as Waystone's
+    // regtest environment (DFXswiss/packages#393 admits regtest only on LOC by default); it chooses no identity.
+    expect(Object.keys(options).sort()).toEqual(['api', 'config', 'confirmPayment', 'env', 'keys', 'regtestEnvs']);
     expect(Object.keys(options.api).sort()).toEqual([
       'waystoneLiveAccount',
       'waystoneLiveAddress',
@@ -304,6 +305,8 @@ describe('openWaystoneWallet', () => {
     ]);
     expect(options.keys).toBe(KEYS);
     expect(options.env).toBe('dev');
+    // Regtest for Waystone alone, on DEV only.
+    expect(options.regtestEnvs).toEqual(['dev']);
     expect(options.config).toBe(CONFIG);
     await options.api.waystoneLiveAddress({ stableAddress: true });
     expect(api.waystoneLiveAddress).toHaveBeenCalledWith({ stableAddress: true });

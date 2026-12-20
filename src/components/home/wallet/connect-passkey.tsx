@@ -33,6 +33,7 @@ import PasskeyPassword, {
   passkeyPasswordRateLimited,
 } from './passkey-password';
 import PasskeyTxDetail from './passkey-tx-detail';
+import { PasskeyMainnetOnly } from './passkey-network-receive';
 import { usePasskeyLiveUpdates } from './passkey-live';
 import type { ReceiveFamily, SendPayment } from './passkey-transfer';
 import {
@@ -1213,13 +1214,21 @@ export default function ConnectPasskey(
         onUnknown={() => navigate(WALLET_ROOT, { replace: true })}
       />
     );
+    // Switch walletExpertMode: a transaction of Mainnet never shows on Testnet (passkey-network-receive.tsx).
     return (
       <StyledVerticalStack gap={2} center full>
-        {payment || paymentTxid === txid ? (
-          bitcoinPage
-        ) : (
-          <PasskeyBusinessDetail key={txid} id={txid} onBack={() => navigate(WALLET_ROOT)} fallback={bitcoinPage} />
-        )}
+        <PasskeyMainnetOnly
+          token={open.token}
+          network={open.bitcoinNetwork}
+          read={() => createWalletClient().walletSettings(open)}
+          onLeave={() => navigate(WALLET_ROOT, { replace: true })}
+        >
+          {payment || paymentTxid === txid ? (
+            bitcoinPage
+          ) : (
+            <PasskeyBusinessDetail key={txid} id={txid} onBack={() => navigate(WALLET_ROOT)} fallback={bitcoinPage} />
+          )}
+        </PasskeyMainnetOnly>
       </StyledVerticalStack>
     );
   }
