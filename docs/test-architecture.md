@@ -2893,7 +2893,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   - the staff sign-in (`proofFor`): a Compliance account without a key registers its first YubiKey through the helper
     (test-chain attestation, `Active`, `PivSshSignature`) and proves the role token; the page keeps the minted token,
     which carries `hardwareKey` with that key's id, and the compliance dashboard opens;
-  - the admin page (`proofFor: ['Admin']`): an Admin with an active helper key is proven by the gate by itself, one
+  - the admin page (`proofFor: ['Admin', 'SuperAdmin']`): an Admin with an active helper key is proven by the gate by itself, one
     `hardware_key_login` row, and the key administration lists the key;
   - a client-side navigation from the open sitemap (gate without `proofFor`, unproven Admin role token) by its link
     "Hardware keys": the gate of `/admin/hardware-keys` proves through the helper before the key list shows. The
