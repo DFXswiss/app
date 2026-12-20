@@ -3234,7 +3234,7 @@
       "id": "expert-desk-testnet-home",
       "source": "src/components/home/wallet/passkey-testnet-home.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home",
-      "description": "/wallet on Testnet: only Bitcoin Testnet (Mutinynet) and Waystone, unavailable on this host, no Mainnet total or history"
+      "description": "/wallet on Testnet: only Bitcoin Testnet (Mutinynet) and Waystone, unavailable where wallet-api offers neither, no Mainnet total or history"
     },
     {
       "id": "expert-desk-receive-mainnet",
@@ -3261,10 +3261,16 @@
       "description": "/wallet/receive on Mainnet: Lightning in the unavailable state every network shares (no address domain on this host)"
     },
     {
-      "id": "expert-desk-receive-mutinynet-unavailable",
+      "id": "expert-desk-testnet-home-mutinynet",
+      "source": "src/components/home/wallet/passkey-testnet-home.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-mutinynet",
+      "description": "/wallet on Testnet: Bitcoin Testnet (Mutinynet) with its balance and Receive, Waystone unavailable on this host"
+    },
+    {
+      "id": "expert-desk-receive-mutinynet",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
-      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mutinynet-unavailable",
-      "description": "/wallet/receive on Testnet: Bitcoin Testnet (Mutinynet) unavailable, marked as a test network, no Bank purchase"
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mutinynet",
+      "description": "/wallet/receive on Testnet: the deposit view of Bitcoin Testnet (Mutinynet), marked as a test network, no Bank purchase"
     },
     {
       "id": "expert-desk-send-testnet",
@@ -3288,7 +3294,7 @@
       "id": "expert-phone-testnet-home",
       "source": "src/components/home/wallet/passkey-testnet-home.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home",
-      "description": "/wallet on Testnet: only Bitcoin Testnet (Mutinynet) and Waystone, unavailable on this host, no Mainnet total or history (phone)"
+      "description": "/wallet on Testnet: only Bitcoin Testnet (Mutinynet) and Waystone, unavailable where wallet-api offers neither, no Mainnet total or history (phone)"
     },
     {
       "id": "expert-phone-receive-mainnet",
@@ -3315,10 +3321,16 @@
       "description": "/wallet/receive on Mainnet: Lightning in the unavailable state every network shares (no address domain on this host) (phone)"
     },
     {
-      "id": "expert-phone-receive-mutinynet-unavailable",
+      "id": "expert-phone-testnet-home-mutinynet",
+      "source": "src/components/home/wallet/passkey-testnet-home.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-mutinynet",
+      "description": "/wallet on Testnet: Bitcoin Testnet (Mutinynet) with its balance and Receive, Waystone unavailable on this host (phone)"
+    },
+    {
+      "id": "expert-phone-receive-mutinynet",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
-      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mutinynet-unavailable",
-      "description": "/wallet/receive on Testnet: Bitcoin Testnet (Mutinynet) unavailable, marked as a test network, no Bank purchase (phone)"
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mutinynet",
+      "description": "/wallet/receive on Testnet: the deposit view of Bitcoin Testnet (Mutinynet), marked as a test network, no Bank purchase (phone)"
     },
     {
       "id": "expert-phone-send-testnet",

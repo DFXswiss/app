@@ -15,7 +15,8 @@ import { DEV_ORIGIN, installWaystoneRoutes, serveDevHost, WAYSTONE_CONFIG } from
 // Mainnet and Testnet, on the phone and on the desktop. The gate's other specs show the wallet with the switch off
 // (visual/fixtures.ts switches it off at runtime); this spec lifts that switch-off. wallet-api's settings (GET and POST
 // /v1/wallet/settings) are answered by the gate (helpers/passkey-wallet.ts, `settings`); a POST changes only the field
-// it names. On the gate's local host Mutinynet, Lightning and Waystone show the unavailable state every network shares;
+// it names. Mutinynet is the seed's own Mutinynet ring, its account answered by the gate (`mutinynet`); without that answer,
+// as on the gate's local host Lightning and Waystone, it shows the unavailable state every network shares;
 // Waystone itself runs on the DEV host, where the wallet offers it (helpers/passkey-waystone.ts). Every state is listed
 // in e2e/visual/passkey-catalog.json.
 
@@ -50,12 +51,17 @@ async function switchOn(page: Page): Promise<void> {
   });
 }
 
-async function openExpert(page: Page, size: Size, settings: Record<string, unknown>): Promise<void> {
+async function openExpert(
+  page: Page,
+  size: Size,
+  settings: Record<string, unknown>,
+  mutinynet?: { balanceSats: number },
+): Promise<void> {
   await page.setViewportSize(SIZES[size]);
   await switchOn(page);
   await openCameraFixture(page);
   // The session names its account (slotKey), which the Spark identity proof binds.
-  await openDesk(page, 'unlocked', true, { config: BITCOIN_AND_SPARK, settings, slotKey: true });
+  await openDesk(page, 'unlocked', true, { config: BITCOIN_AND_SPARK, settings, slotKey: true, mutinynet });
   await answerSparkChallenge(page);
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
@@ -137,18 +143,24 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await shot(page, `passkey-expert-${size}-receive-lightning-unavailable.png`);
     });
 
-    test('Receive and Send on Testnet: the two networks and their unavailable state, no Bank purchase', async ({
+    test('Receive and Send on Testnet: Mutinynet with its balance and deposit view, no Bank purchase', async ({
       page,
     }) => {
-      await openExpert(page, size, TESTNET);
-      await expect(page.getByRole('region', { name: 'Testnet' })).toBeVisible();
-      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await openExpert(page, size, TESTNET, { balanceSats: 125000 });
+      const testnet = page.getByRole('region', { name: 'Testnet' });
+      await expect(testnet).toBeVisible();
+      await expect(testnet.getByTestId('passkey-testnet-mutinynet-balance')).toHaveText('0.00125 BTC');
+      await shot(page, `passkey-expert-${size}-testnet-home-mutinynet.png`);
+      // Receive of Mutinynet's row is the wallet's Receive page with Mutinynet chosen: the deposit view of every network.
+      await testnet.getByRole('button', { name: 'Receive', exact: true }).click();
+      await expect(page).toHaveURL(/\/wallet\/receive\?(?:.*&)?network=mutinynet(?:&|$)/);
       await expect(choices(page).getByRole('button')).toHaveText(TESTNET_CHOICES);
       await chooseNetwork(page, 'Bitcoin Testnet (Mutinynet)');
       await expect(page.getByTestId('passkey-deposit-test')).toHaveText('TEST NETWORK – no value');
-      await expect(page.getByTestId('passkey-deposit-unavailable')).toBeVisible();
+      await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^tb1q/);
+      await expect(page.getByTestId('passkey-receive-qr').locator('svg')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Bank purchase' })).toHaveCount(0);
-      await shot(page, `passkey-expert-${size}-receive-mutinynet-unavailable.png`);
+      await shot(page, `passkey-expert-${size}-receive-mutinynet.png`);
 
       await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();
       await page.getByRole('button', { name: 'Send', exact: true }).click();

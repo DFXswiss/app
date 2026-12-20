@@ -81,6 +81,7 @@ afterAll(() => {
 const BITCOIN = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 const SPARK = 'spark1pgssyuuuhnrrdjswal5c3s3rafw9w3y5dd4cjy3duxlf7hjzkp0rqx6dj6mrhu';
 const LIGHTNING = 'satoshi@dfx.swiss';
+const MUTINYNET = 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx';
 const WAYSTONE = 'bcrt1zqpzry9x8gf2tvdw0s3jn54khce6mua7lqpzry9x8gf2tvdw0s3jn54kh';
 const SESSION = { token: 'token-1', credentialId: 'c', bitcoinNetwork: 'mainnet' } as unknown as OpenPasskey;
 
@@ -90,6 +91,7 @@ function sources(patch: Partial<NetworkSources> = {}): NetworkSources {
     bitcoin: { read: () => BITCOIN, receiveIndex: 0 },
     spark: { read: () => SPARK },
     lightning: async () => ({ status: 'registered', address: LIGHTNING }),
+    mutinynet: async () => ({ address: MUTINYNET, balanceSats: 0 }),
     waystone: { open: SESSION, walletApi: {} },
     ...patch,
   };
@@ -198,6 +200,7 @@ describe('PasskeyNetworkReceive', () => {
     ['mainnet', 'Bitcoin Onchain', BITCOIN],
     ['mainnet', 'Spark', SPARK],
     ['mainnet', 'Lightning', LIGHTNING],
+    ['testnet', 'Bitcoin Testnet (Mutinynet)', MUTINYNET],
     ['testnet', 'Waystone', WAYSTONE],
   ] as const)(
     'receives on %s %s with the same steps: the QR code decodes to the address that Copy and Share hand over',
@@ -274,7 +277,8 @@ describe('PasskeyNetworkReceive', () => {
     ['mainnet', 'Bitcoin Onchain', { bitcoin: undefined }],
     ['mainnet', 'Spark', { spark: undefined }],
     ['mainnet', 'Lightning', { lightning: undefined }],
-    ['testnet', 'Bitcoin Testnet (Mutinynet)', {}],
+    ['testnet', 'Bitcoin Testnet (Mutinynet)', { mutinynet: undefined }],
+    ['testnet', 'Bitcoin Testnet (Mutinynet)', { mutinynet: async () => undefined }],
   ] as const)(
     'shows %s %s that the wallet cannot offer as unavailable, never another network',
     async (mode, label, patch) => {
@@ -287,6 +291,35 @@ describe('PasskeyNetworkReceive', () => {
       expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
     },
   );
+
+  it('shows the same states for Mutinynet: loading, failed with Try again, then its address', async () => {
+    let answer: (value: { address: string; balanceSats: number } | undefined) => void = () => undefined;
+    const mutinynet = jest
+      .fn()
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      )
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ address: MUTINYNET, balanceSats: 0 });
+    await renderReceive('testnet', { mutinynet });
+    await choose('Bitcoin Testnet (Mutinynet)');
+    expect(screen.getByTestId('passkey-deposit-loading')).toBeInTheDocument();
+    await act(async () => answer({ address: MUTINYNET, balanceSats: 0 }));
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', MUTINYNET);
+    // Chosen again: read again, and this time it fails.
+    await choose('Waystone');
+    await choose('Bitcoin Testnet (Mutinynet)');
+    expect(screen.getByRole('alert')).toHaveTextContent('Your Bitcoin Testnet address could not be loaded.');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    });
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', MUTINYNET);
+    expect(mutinynet).toHaveBeenCalledTimes(3);
+    // Testnet has no Bank purchase.
+    expect(screen.queryByRole('button', { name: 'Bank purchase' })).toBeNull();
+  });
 
   it('shows the same states for Waystone: loading, unavailable with its reason, failed with Try again', async () => {
     const retry = jest.fn();

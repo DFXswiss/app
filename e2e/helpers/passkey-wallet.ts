@@ -535,6 +535,10 @@ export interface DeskRouteOptions {
   // walletExpertMode, DFXswiss/wallet-api#232): a POST changes only the fields it names and answers the settings after
   // it. Without it the route is not answered, as before (passkey-expert-mode.spec.ts names it).
   settings?: Record<string, unknown>;
+  // Bitcoin Testnet (Mutinynet) of the Testnet (switch walletExpertMode, DFXswiss/wallet-api#232): POST
+  // bitcoin/BitcoinMutinynet/account answers the receive scan of the addresses the device sends, with this balance on
+  // the first one. Without it the route answers 404 EsploraNotConfigured, as a wallet-api without Mutinynet does.
+  mutinynet?: { balanceSats: number };
 }
 
 /** The passkey challenge of wallet-api for the page's origin: its host is the RP ID (localhost by default). */
@@ -623,6 +627,18 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       return fulfillJson(route, options.foreignAddress ? [{ chain: 'bitcoin', address: SEND_DESTINATION }] : []);
     }
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
+    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinMutinynet/account')) {
+      if (!options.mutinynet) {
+        return fulfillJson(route, { statusCode: 404, code: 'EsploraNotConfigured', message: 'Not configured' }, 404);
+      }
+      const answer = deskAccountAnswer(request.postData(), { empty: true });
+      const sats = options.mutinynet.balanceSats;
+      return fulfillJson(route, {
+        ...answer,
+        blockchain: 'BitcoinMutinynet',
+        balance: { confirmed: sats, unconfirmed: 0, total: sats },
+      });
+    }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account')) {
       firstReceive = postedReceiveAddresses(request.postData())?.[0] ?? firstReceive;
       // A cancellation with a signed payment replaces the payment of cancelledPayment: the outgoing payments, and their
