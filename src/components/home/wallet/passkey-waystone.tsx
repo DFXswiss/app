@@ -136,6 +136,7 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
   'waystone-triple-unavailable': 'Waystone is not available in this environment.',
   'waystone-triple-key-type': 'Waystone failed. Nothing was sent.',
   'waystone-triple-locked': 'The wallet is locked. Open it again to use Waystone.',
+  'waystone-triple-aborted': 'The wallet is locked. Open it again to use Waystone.',
   'waystone-triple-confirmation-refused': WAYSTONE_REVIEW_CANCELLED,
   'waystone-triple-confirmation-rejected':
     'The DFX server did not accept the confirmation of this payment. Nothing was sent. Please send it again.',
@@ -153,6 +154,7 @@ export const WAYSTONE_STOPPING_CODES: ReadonlySet<WaystoneErrorCode> = new Set<W
   'waystone-live-address-mismatch',
   'waystone-triple-unavailable',
   'waystone-triple-locked',
+  'waystone-triple-aborted',
   // The package refuses the identity's key type: there is no other, so Waystone stops (no fallback).
   'waystone-triple-key-type',
   // wallet-api keeps another stable address for the account (409 WaystoneStableAddressLocked) and never replaces it.

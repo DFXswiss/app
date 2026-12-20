@@ -926,7 +926,7 @@ describe('Send', () => {
     expect(within(sheet).getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT[code]);
   });
 
-  it.each(['waystone-triple-locked', 'waystone-triple-key-type'] as const)(
+  it.each(['waystone-triple-locked', 'waystone-triple-aborted', 'waystone-triple-key-type'] as const)(
     'stops Waystone for the refusal %s, which no retry changes',
     async (code) => {
       wallet.send.mockResolvedValue(refused(code));

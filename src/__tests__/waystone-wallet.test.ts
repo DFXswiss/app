@@ -269,7 +269,8 @@ describe('openWaystoneWallet', () => {
     const wallet = openWallet(confirm);
     const pending = wallet.address();
     wallet.dispose();
-    slow.fail(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+    // The package's answer to the abort (DFXswiss/packages#392): its own code, read as the end of the session.
+    slow.fail(refusal('waystone-triple-aborted'));
     await expect(pending).resolves.toEqual({ kind: 'error', code: 'waystone-triple-locked' });
     await expect(wallet.account()).resolves.toEqual({ kind: 'error', code: 'waystone-triple-locked' });
   });

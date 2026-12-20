@@ -105,6 +105,8 @@ export const WAYSTONE_ERROR_CODES: readonly WaystoneErrorCode[] = [
   'waystone-triple-unavailable',
   'waystone-triple-key-type',
   'waystone-triple-locked',
+  // The key generation ended by its signal: only the end of the session aborts it, which answers locked (openWaystoneWallet).
+  'waystone-triple-aborted',
   'waystone-triple-confirmation-refused',
   // wallet-api refused the submit for its confirmation (TransactionConfirmationRequired or ...Invalid); nothing queued.
   'waystone-triple-confirmation-rejected',

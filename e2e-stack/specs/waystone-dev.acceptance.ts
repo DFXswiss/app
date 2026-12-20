@@ -16,7 +16,9 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  * (https://waystone.info/api/tx/<txid>), not from the app, and checked by fixtures/waystone-triple-witness.ts: every
  * input of a payment (A to B, B to A, and one with two inputs) carries exactly the triple witness (5973-byte signature
  * ending in SIGHASH_ALL, the 150-byte leaf script with key version 0xa7, control block c3, committed to by the address),
- * the fee is 1000 sats, the change returns to the sender's own address; each address received exactly one grant of
+ * the fee on the chain is exactly the fee the device showed in its review, the change returns to the sender's own
+ * address, and every amount is derived from the wallet's own coins and reviewed fees; each address received exactly one
+ * grant of
  * 10000 sats from the operator, also after the reloads.
  *
  * Why not the harness: the harness's DEV relying party (fixtures/hosted-wallet.ts) runs wallet-api of DEV against the
@@ -54,9 +56,8 @@ const EXPLORER_API = 'https://waystone.info/api';
 /** Blocks on the public test network take minutes; the welcome grant waits for the operator's signer as well. */
 const CHAIN_WAIT_MS = 30 * 60_000;
 
-/** The welcome grant (DFXswiss/wallet-api#224, WELCOME_GRANT_SATS) and the fee of a payment (the package's check). */
+/** The welcome grant (DFXswiss/wallet-api#224, WELCOME_GRANT_SATS). The fee of each payment is read from its review. */
 const GRANT_SATS = 10_000;
-const FEE_SATS = 1_000;
 
 const TXID = /^[0-9a-f]{64}$/;
 
@@ -143,6 +144,18 @@ async function confirmedBalance(wallet: Wallet, sats: number): Promise<void> {
   await expect(section(page).getByTestId('waystone-balance-unconfirmed')).toHaveCount(0);
 }
 
+/** The sats of each coin the wallet's section lists, all confirmed. */
+async function coinsOf(wallet: Wallet): Promise<number[]> {
+  const page = await front(wallet);
+  const coins = section(page).getByTestId('waystone-coin');
+  const sats: number[] = [];
+  for (const coin of await coins.all()) {
+    await expect(coin).toContainText('confirmations');
+    sats.push(await satsOf(coin.locator('b').first()));
+  }
+  return sats;
+}
+
 /** The txid of an explorer link of waystone.info (`https://waystone.info/tx/<txid>`). */
 async function txidOf(link: Locator): Promise<string> {
   const href = (await link.getAttribute('href')) ?? '';
@@ -204,37 +217,46 @@ async function sendTo(wallet: Wallet, destination: string, from: 'section' | 'pa
   return sheet;
 }
 
+/** The sats of a review line (`<n> sats`). */
+async function satsOf(line: Locator): Promise<number> {
+  const match = /^(\d+) sats$/.exec((await line.innerText()).trim());
+  expect(match, 'a review line in sats').not.toBeNull();
+  return Number((match as RegExpExecArray)[1]);
+}
+
 /**
- * The amount step to the review of the payment the package checked, with its fee and total, and its change where the
- * coins leave no choice (wallet-api picks the coins; a wallet with one coin, or a payment of all its coins, has one
- * possible change).
+ * The amount step to the review of the payment the package checked: its fee as the device computed it (wallet-api sets
+ * it, the package bounds it; DFXswiss/wallet-api#231, DFXswiss/packages#392), its total, and its change where the coins
+ * leave no choice (`spendable`: the sats of the coins the payment must take, all of a one-coin wallet or of a payment of
+ * all coins). Returns the reviewed fee, which the explorer must then show as the fee on the chain.
  */
-async function reviewOf(sheet: Locator, amountSats: number, changeSats?: number): Promise<Locator> {
+async function reviewOf(sheet: Locator, amountSats: number, spendable?: number): Promise<number> {
   await sheet.getByLabel('Amount in sats (at least 1000)').fill(String(amountSats));
   await sheet.getByRole('button', { name: 'Continue', exact: true }).click();
   const review = sheet.getByTestId('waystone-review');
   await expect(review).toBeVisible({ timeout: 60_000 });
-  await expect(sheet.getByTestId('waystone-review-fee')).toHaveText(`${FEE_SATS} sats`);
-  await expect(review).toContainText(`${amountSats + FEE_SATS} sats`);
-  if (changeSats !== undefined) {
-    await expect(sheet.getByTestId('waystone-review-change')).toHaveText(`${changeSats} sats`);
+  const feeSats = await satsOf(sheet.getByTestId('waystone-review-fee'));
+  expect(feeSats, 'the reviewed fee').toBeGreaterThan(0);
+  await expect(review).toContainText(`${amountSats + feeSats} sats`);
+  if (spendable !== undefined) {
+    await expect(sheet.getByTestId('waystone-review-change')).toHaveText(`${spendable - amountSats - feeSats} sats`);
   }
-  return review;
+  return feeSats;
 }
 
 /**
  * A payment from `from` to `to`, confirmed with the wallet's passkey; returns the txid the wallet confirmed (shown on its
- * result), once the payment is listed under that txid.
+ * result) and the fee it reviewed.
  */
 async function pay(
   from: Wallet,
   to: string,
   amountSats: number,
   via: 'section' | 'page',
-  changeSats?: number,
-): Promise<string> {
+  spendable?: number,
+): Promise<{ txid: string; feeSats: number }> {
   const sheet = await sendTo(from, to, via);
-  await reviewOf(sheet, amountSats, changeSats);
+  const feeSats = await reviewOf(sheet, amountSats, spendable);
   await sheet.getByTestId('waystone-confirm').click();
   await expect(sheet.getByRole('heading', { name: 'The payment is pending.' })).toBeVisible({ timeout: 120_000 });
   const txid = (await sheet.getByTestId('waystone-sent-txid').innerText()).replace(/^.*:\s*/, '').trim();
@@ -242,7 +264,7 @@ async function pay(
   await sheet.getByRole('button', { name: 'Done' }).click();
   await expect(sheet).toHaveCount(0);
   if (via === 'page') await backToDesk(from.page);
-  return txid;
+  return { txid, feeSats };
 }
 
 /** Waits until the wallet lists `txid` as a confirmed payment and records it as a public transaction ID. */
@@ -285,13 +307,16 @@ async function grantsTo(address: string, own: readonly string[]): Promise<string
     .map((tx) => tx.txid);
 }
 
-/** Checks on the explorer that `txid` is a triple payment of `from` to `to`, and says what is wrong where it is not. */
+/**
+ * Checks on the explorer that `txid` is a triple payment of `from` to `to` with exactly the fee the device reviewed, and
+ * says what is wrong where it is not.
+ */
 async function expectTriplePayment(
   txid: string,
-  payment: { from: string; to: string; amountSats: number; inputs?: number },
+  payment: { from: string; to: string; amountSats: number; feeSats: number; inputs?: number },
 ): Promise<void> {
   const tx = await explorerTx(txid);
-  expect(triplePaymentProblems(tx, { ...payment, feeSats: FEE_SATS }), `the explorer's record of ${txid}`).toEqual([]);
+  expect(triplePaymentProblems(tx, payment), `the explorer's record of ${txid}`).toEqual([]);
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -301,6 +326,12 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
   let b: Wallet;
   let addressA: string;
   let addressB: string;
+  // The fees the devices reviewed for the first two payments, as the chain then shows them.
+  let feeAtoB = 0;
+  let feeBtoA = 0;
+  // The confirmed balances after the first two payments: the grant, less what each sent and its fee, plus what it got.
+  const balanceA = () => GRANT_SATS - 3_000 - feeAtoB + 2_000;
+  const balanceB = () => GRANT_SATS + 3_000 - 2_000 - feeBtoA;
 
   test.beforeAll(() => {
     optedIn();
@@ -372,29 +403,44 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
     }
   });
 
-  test('A pays B 3000 sats with a fee of 1000 from /wallet, B pays A 2000 from /wallet/send: 8000 and 10000 sats', async () => {
+  test('A pays B 3000 sats from /wallet, B pays A 2000 from /wallet/send, each a triple spend with its reviewed fee', async () => {
     test.setTimeout(3 * CHAIN_WAIT_MS);
-    const toB = await pay(a, addressB, 3_000, 'section', GRANT_SATS - 3_000 - FEE_SATS);
-    await paymentConfirmed(a, toB, 'payment A to B');
-    await expectTriplePayment(toB, { from: addressA, to: addressB, amountSats: 3_000, inputs: 1 });
-    await confirmedBalance(a, GRANT_SATS - 3_000 - FEE_SATS);
+    // A holds one coin, its grant: the payment takes it, and the change is the rest after the reviewed fee.
+    const toB = await pay(a, addressB, 3_000, 'section', GRANT_SATS);
+    feeAtoB = toB.feeSats;
+    await paymentConfirmed(a, toB.txid, 'payment A to B');
+    await expectTriplePayment(toB.txid, {
+      from: addressA,
+      to: addressB,
+      amountSats: 3_000,
+      feeSats: feeAtoB,
+      inputs: 1,
+    });
+    await confirmedBalance(a, GRANT_SATS - 3_000 - feeAtoB);
     await confirmedBalance(b, GRANT_SATS + 3_000);
     const receivedByB = section(b.page).locator('[data-testid="waystone-incoming-row"][data-kind="received"]');
     await expect(receivedByB).toHaveCount(1);
-    expect(await txidOf(receivedByB.getByTestId('waystone-incoming-link'))).toBe(toB);
+    expect(await txidOf(receivedByB.getByTestId('waystone-incoming-link'))).toBe(toB.txid);
 
     // B holds two coins (10000 and 3000); wallet-api picks the largest first (DFXswiss/wallet-api#224), so the 10000
-    // coin pays 2000 and the fee and 7000 come back.
-    const toA = await pay(b, addressA, 2_000, 'page', GRANT_SATS - 2_000 - FEE_SATS);
-    await paymentConfirmed(b, toA, 'payment B to A');
-    await expectTriplePayment(toA, { from: addressB, to: addressA, amountSats: 2_000, inputs: 1 });
-    await confirmedBalance(b, 10_000);
-    await confirmedBalance(a, 8_000);
+    // coin pays 2000 and the fee, and the rest comes back.
+    const toA = await pay(b, addressA, 2_000, 'page', GRANT_SATS);
+    feeBtoA = toA.feeSats;
+    await paymentConfirmed(b, toA.txid, 'payment B to A');
+    await expectTriplePayment(toA.txid, {
+      from: addressB,
+      to: addressA,
+      amountSats: 2_000,
+      feeSats: feeBtoA,
+      inputs: 1,
+    });
+    await confirmedBalance(b, GRANT_SATS + 3_000 - 2_000 - feeBtoA);
+    await confirmedBalance(a, GRANT_SATS - 3_000 - feeAtoB + 2_000);
 
     // History: what reached each address stays listed after it was spent.
     const receivedByA = section(a.page).locator('[data-testid="waystone-incoming-row"][data-kind="received"]');
     await expect(receivedByA).toHaveCount(1);
-    expect(await txidOf(receivedByA.getByTestId('waystone-incoming-link'))).toBe(toA);
+    expect(await txidOf(receivedByA.getByTestId('waystone-incoming-link'))).toBe(toA.txid);
     await expect(section(a.page).locator('[data-testid="waystone-incoming-row"][data-kind="change"]')).toHaveCount(1);
     const grantOfB = section(await front(b)).locator('[data-testid="waystone-incoming-row"][data-kind="welcomeGrant"]');
     await expect(grantOfB).toHaveCount(1);
@@ -418,14 +464,16 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
       timeout: 60_000,
     });
     await page.keyboard.press('Escape');
-    await confirmedBalance(a, 8_000);
+    await confirmedBalance(a, balanceA());
   });
 
   test('a cancelled review signs nothing and says how long its coins stay reserved', async () => {
-    // 7000 and the fee are all of A's 8000: the payment needs both of A's coins (6000 and 2000), so the retry below
-    // can only find them reserved and can never send.
+    // One sat more than A's larger coin: the payment needs both of A's coins (its change and B's 2000), so the retry
+    // below can only find them reserved and can never send.
+    const coins = await coinsOf(a);
+    expect(coins).toHaveLength(2);
     const sheet = await sendTo(a, addressB, 'section');
-    await reviewOf(sheet, 7_000, 0);
+    await reviewOf(sheet, Math.max(...coins) + 1, balanceA());
     await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(sheet.getByRole('alert')).toHaveText(
       'The payment was not confirmed. Nothing was sent. Its coins stay reserved for up to 10 minutes.',
@@ -437,20 +485,30 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
       { timeout: 60_000 },
     );
     await a.page.keyboard.press('Escape');
-    await confirmedBalance(a, 8_000);
-    await confirmedBalance(b, 10_000);
+    await confirmedBalance(a, balanceA());
+    await confirmedBalance(b, balanceB());
     await front(a);
     await expect(section(a.page).locator('[data-testid="waystone-payment"]')).toHaveCount(1);
   });
 
-  test('B pays A 9000 sats with both its coins: two inputs, each with its own triple witness, and no change', async () => {
+  test('B pays A with both its coins: two inputs, each with its own triple witness, and the change back to B', async () => {
     test.setTimeout(CHAIN_WAIT_MS + 10 * 60_000);
-    // B holds 7000 (the change of its payment) and 3000 (from A): 9000 and the fee need both, nothing comes back.
-    const both = await pay(b, addressA, 9_000, 'section', 0);
-    await paymentConfirmed(b, both, 'payment B to A with two inputs');
-    await expectTriplePayment(both, { from: addressB, to: addressA, amountSats: 9_000, inputs: 2 });
-    await confirmedBalance(b, 0);
-    await confirmedBalance(a, 17_000);
+    // B holds its change and A's 3000: one sat more than the larger coin needs both.
+    const coins = await coinsOf(b);
+    expect(coins).toHaveLength(2);
+    const amountSats = Math.max(...coins) + 1;
+    const both = await pay(b, addressA, amountSats, 'section', balanceB());
+    await paymentConfirmed(b, both.txid, 'payment B to A with two inputs');
+    await expectTriplePayment(both.txid, {
+      from: addressB,
+      to: addressA,
+      amountSats,
+      feeSats: both.feeSats,
+      inputs: 2,
+    });
+    const before = { a: balanceA(), b: balanceB() };
+    await confirmedBalance(b, before.b - amountSats - both.feeSats);
+    await confirmedBalance(a, before.a + amountSats);
   });
 
   test('after a reload of both wallets each address still holds exactly one grant, on the chain and in the wallet', async () => {
