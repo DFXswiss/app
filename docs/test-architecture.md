@@ -1795,13 +1795,20 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   payments, which real failure would refuse a registration in production, or the silent reopen after a confirmation
   setting that changed, which needs wallet-api's `transactionPasskeyConfirmation` to change during a session; the unit
   tests of `passkey-waystone.tsx` cover that path.
-  The case runs on the DEV build in both switch sets and follows what decides whether the app offers Waystone: the
-  build environment of the run (recorded as `build`; the harness builds with the name of its switch set, and the app
-  offers Waystone only from a `dev` or `test` build, `waystoneEnvironmentAllowed`) and wallet-api's `waystoneRegtest`
-  in `wallet-api-dev-waystone` (recorded as `wallet-api:waystoneRegtest`). Where either keeps Waystone away (a run of
-  the set `prd`, or the feature off) it registers a new wallet on the DEV host and proves that the desk shows no
-  Waystone section, that the page asks `/v1/wallet/waystone/regtest/live/` for nothing and that wallet-api stores no
-  address, and ends; the registration above runs only where both offer it.
+  All three cases (the registration and the two hard-cut cases, PRF and password) run on the DEV build in both switch
+  sets and follow what decides whether the app offers Waystone: the build environment of the run (recorded as `build`;
+  the harness builds with the name of its switch set, and the app offers Waystone only from a `dev` or `test` build,
+  `waystoneEnvironmentAllowed`) and wallet-api's `waystoneRegtest` in `wallet-api-dev-waystone` (recorded as
+  `wallet-api:waystoneRegtest`). Where either keeps Waystone away (a run of the set `prd`, or the feature off) each case
+  registers a new wallet on the DEV host and proves that the desk shows no Waystone section, that the page asks
+  `/v1/wallet/waystone/regtest/live/` for nothing and that wallet-api stores no address, no grant and no archived
+  address for the account, and ends; the registration and the hard cut run only where both offer it. Where the build
+  allows Waystone, that proof starts only once the page holds an answer 200 of its `GET /v1/wallet/config` whose
+  `waystoneRegtest` is not true, because the app counts the feature off until that config has answered and after a
+  failed load; a `prd` build renders no section from the first render on and is watched at once. The hard-cut cases
+  create the wallet on wallet-api-dev, whose config the app loads at that step: where the build allows Waystone they
+  read and record its `waystoneRegtest` (annotation `wallet-api-dev`), and where Waystone is offered they also check
+  that wallet-api-dev has it on, as its shared Waystone mode does.
 - **Hosted relying parties in the harness: wallet-api in STG and DEV, the hosted names on tls-edge.**
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
   and `https://dev-app.dfx.swiss` (relying party: the page host) and with the STG and DEV builds on

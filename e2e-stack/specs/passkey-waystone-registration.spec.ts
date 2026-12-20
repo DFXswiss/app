@@ -49,8 +49,11 @@
  * `prd` set builds the DEV app with `prd`) and the feature of wallet-api in DEV in the shared Waystone mode
  * (followWalletApiFeature, recorded as `wallet-api:waystoneRegtest`). Where either keeps Waystone away, a new wallet on
  * the DEV host shows no Waystone section, asks wallet-api's live Waystone routes for nothing, and wallet-api stores no
- * address, no grant and no archived address for it. Where Waystone is offered, the hard-cut cases also check that
- * wallet-api-dev, on which they create the wallet, has the feature on as its shared Waystone mode does.
+ * address, no grant and no archived address for it. Where the build allows Waystone, that proof starts only once the page
+ * has an answer 200 of its GET /v1/wallet/config with `waystoneRegtest` not true (the app counts the feature off until
+ * the config answered, and after a failed load), and the hard-cut cases read and record the feature of wallet-api-dev,
+ * the wallet-api the app loads its config from when they create the wallet (annotation `wallet-api-dev`). Where Waystone
+ * is offered, the hard-cut cases also check that wallet-api-dev has the feature on as its shared Waystone mode does.
  *
  * Owns no route: /wallet is claimed by auth.spec.ts (registry/auth-account.ts).
  */
@@ -119,22 +122,63 @@ function recordLive(page: Page): LiveCall[] {
   return calls;
 }
 
+type ConfigAnswer = { status: number; waystoneRegtest: unknown };
+
+/**
+ * The page's answers of GET /v1/wallet/config, the config the app reads `waystoneRegtest` from (useWalletFeature of
+ * passkey-wallet-features.ts), with the status and the feature of each answer.
+ */
+function recordConfig(page: Page): ConfigAnswer[] {
+  const answers: ConfigAnswer[] = [];
+  page.on('response', (response) => {
+    const request = response.request();
+    if (request.method() !== 'GET' || !new URL(response.url()).pathname.endsWith('/v1/wallet/config')) return;
+    const status = response.status();
+    void response
+      .json()
+      .then((body: unknown) => (body as { features?: Record<string, unknown> } | null)?.features?.waystoneRegtest)
+      .catch(() => undefined)
+      .then((waystoneRegtest) => answers.push({ status, waystoneRegtest }));
+  });
+  return answers;
+}
+
 /**
  * Whether the app offers Waystone in this run, both inputs recorded on the case: the build environment of the run
  * (followBuildEnvironment) and wallet-api's feature `waystoneRegtest` in DEV in the shared Waystone mode
- * (followWalletApiFeature).
+ * (followWalletApiFeature). `buildAllows` alone says whether the app reads the feature at all.
  */
-async function followWaystoneOffered(): Promise<boolean> {
+async function followWaystoneOffered(): Promise<{ buildAllows: boolean; offered: boolean }> {
   const buildAllows = WAYSTONE_BUILDS.includes(followBuildEnvironment());
   const featureOn = followWalletApiFeature(await walletApiDevWaystoneFeatures(), 'waystoneRegtest');
-  return buildAllows && featureOn;
+  return { buildAllows, offered: buildAllows && featureOn };
 }
 
 /**
  * Not offered: the new wallet's desk on the DEV host stays without a Waystone section, the page asks wallet-api's live
  * Waystone routes for nothing, and wallet-api stores no address, no grant and no archived address for the account.
+ *
+ * Where the build allows Waystone, the reason is wallet-api's feature: the app counts it off until the config has
+ * answered, and a failed load leaves it off too, so the watch starts only once the page holds an answer 200 of
+ * GET /v1/wallet/config whose `waystoneRegtest` is not true (`configs`, recordConfig from the page's start). A build that
+ * does not allow Waystone renders no section from the first render on (PasskeyWaystone returns null), whatever the
+ * config says: there the watch starts at once.
  */
-async function expectWaystoneNotOffered(page: Page, live: LiveCall[], accountId: string): Promise<void> {
+async function expectWaystoneNotOffered(
+  page: Page,
+  live: LiveCall[],
+  configs: ConfigAnswer[],
+  accountId: string,
+  buildAllows: boolean,
+): Promise<void> {
+  if (buildAllows) {
+    await expect
+      .poll(() => configs.some((answer) => answer.status === 200 && answer.waystoneRegtest !== true), {
+        message: 'the page loaded a config of wallet-api with waystoneRegtest off',
+        timeout: 60_000,
+      })
+      .toBe(true);
+  }
   await page.waitForTimeout(NOT_OFFERED_WATCH_MS);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
   await expect(page.getByTestId('waystone')).toHaveCount(0);
@@ -158,17 +202,20 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page);
     const live = recordLive(page);
+    const configs = recordConfig(page);
     const registrations = () => live.filter((call) => call.path === 'address' && call.method === 'POST');
     const section = page.getByTestId('waystone');
 
     await whileWalletApiDevWaystone(async () => {
-      // Whether the app offers Waystone here: its build environment and wallet-api's feature, both recorded.
-      if (!(await followWaystoneOffered())) {
+      // Whether the app offers Waystone here: its build environment and wallet-api's feature, both recorded. The app
+      // loads its config here from wallet-api-dev-waystone, the process whose feature followWaystoneOffered reads.
+      const { buildAllows, offered } = await followWaystoneOffered();
+      if (!offered) {
         await openWalletAt(page, ORIGIN);
         await registerWallet(page, 'E2E Waystone registration');
         const account = await walletAccountOfCredential(await device.onlyCredentialId(), 'dev');
         expect(account, 'wallet-api in DEV keeps the new passkey').toBeDefined();
-        await expectWaystoneNotOffered(page, live, account!.wallet_account_id);
+        await expectWaystoneNotOffered(page, live, configs, account!.wallet_account_id, buildAllows);
         return;
       }
 
@@ -261,17 +308,20 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
       await allowHostedNames(page);
       const device = await installPrfAuthenticator(page, kind === 'password' ? { prf: false } : {});
       const live = recordLive(page);
+      const configs = recordConfig(page);
       const registrations = () => live.filter((call) => call.path === 'address' && call.method === 'POST');
       const section = page.getByTestId('waystone');
-      // Whether the app offers Waystone here: its build environment and wallet-api's feature, both recorded. Where it
-      // does, the wallet is created on wallet-api-dev (below), whose config the app loads first: that process must run
-      // the feature as its shared Waystone mode does, or the unreachable state below would not be the one it proves.
-      const offered = await followWaystoneOffered();
-      if (offered) {
-        expect(
-          (await walletApiFeatures('dev')).waystoneRegtest,
-          'wallet-api-dev runs waystoneRegtest as wallet-api-dev-waystone does',
-        ).toBe(true);
+      // Whether the app offers Waystone here: its build environment and wallet-api's feature, both recorded. Where the
+      // build allows it, the wallet is created on wallet-api-dev (below), whose config the app loads first: its feature
+      // is read and recorded too (annotation `wallet-api-dev`), because it is the one the app follows at that step.
+      // Where Waystone is offered, that process must run the feature as its shared Waystone mode does, or the
+      // unreachable state below would not be the one it proves.
+      const { buildAllows, offered } = await followWaystoneOffered();
+      if (buildAllows) {
+        const devOn = (await walletApiFeatures('dev')).waystoneRegtest === true;
+        const description = `waystoneRegtest=${devOn ? 'on' : 'off'}`;
+        test.info().annotations.push({ type: 'wallet-api-dev', description });
+        if (offered) expect(devOn, 'wallet-api-dev runs waystoneRegtest as wallet-api-dev-waystone does').toBe(true);
       }
 
       // The visitor's wallet, created on wallet-api in DEV outside the shared mode (wallet-api-dev, compose.yml). That
@@ -294,7 +344,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
         accountId = await accountOfDevice(device, 'dev');
       }
       if (!offered) {
-        await expectWaystoneNotOffered(page, live, accountId);
+        await expectWaystoneNotOffered(page, live, configs, accountId, buildAllows);
         return;
       }
       // The visible state while the network cannot be reached: the notice with Try again, no network name, no grant, no
