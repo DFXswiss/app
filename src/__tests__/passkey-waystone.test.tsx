@@ -877,26 +877,35 @@ describe('Send', () => {
   // opened with the wallet password) has the same unlocked key ring, from which the package derives the triple identity;
   // its payment is confirmed by the gate of that session, which is the session's passkey as for a PRF wallet (no PRF
   // output and no password are asked; only an e-mail account confirms with its password, wallet-client.ts).
-  it('a password session opens the triple wallet with its key ring, registers and pays through its own gate', async () => {
-    const password = { id: 'password-wallet' } as unknown as NonNullable<OpenPasskey['password']>;
-    const passwordSession: OpenPasskey = {
-      token: 'token-password',
-      credentialId: 'cred-without-prf',
-      bitcoinNetwork: 'regtest',
-      keys: KEYS,
-      password,
-    };
-    const sheet = await toAmount(passwordSession);
-    expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ api: API, keys: KEYS }));
-    expect(wallet.address).toHaveBeenCalledTimes(1);
-    amount(sheet, '2000');
-    await flush();
-    fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
-    await flush();
-    expect(mockWaystoneConfirmation).toHaveBeenCalledWith(passwordSession);
-    expect(mockGate).toHaveBeenCalledWith(PAYMENT);
-    expect(within(sheet).getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
-  });
+  // CONTRIBUTING.md "Password wallets are equal to PRF wallets" and "E-mail and password account": the same Waystone
+  // wallet, registration and payment for every account; only the confirmation is the account's own (the gate of the
+  // session: the passkey of a wallet without PRF, the password of an e-mail account).
+  it.each([
+    ['a password session (passkey without PRF)', { credentialId: 'cred-without-prf' }],
+    ['an e-mail and password session', { email: { address: 'person@example.com' } }],
+  ] as const)(
+    '%s opens the triple wallet with its key ring, registers and pays through its own gate',
+    async (_kind, fields) => {
+      const password = { id: 'password-wallet' } as unknown as NonNullable<OpenPasskey['password']>;
+      const passwordSession: OpenPasskey = {
+        token: 'token-password',
+        bitcoinNetwork: 'regtest',
+        keys: KEYS,
+        password,
+        ...fields,
+      };
+      const sheet = await toAmount(passwordSession);
+      expect(mockOpen).toHaveBeenCalledWith(expect.objectContaining({ api: API, keys: KEYS }));
+      expect(wallet.address).toHaveBeenCalledTimes(1);
+      amount(sheet, '2000');
+      await flush();
+      fireEvent.click(within(sheet).getByTestId('waystone-confirm'));
+      await flush();
+      expect(mockWaystoneConfirmation).toHaveBeenCalledWith(passwordSession);
+      expect(mockGate).toHaveBeenCalledWith(PAYMENT);
+      expect(within(sheet).getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
+    },
+  );
 
   it('says it checks the payment while the package prepares it, and takes no second Continue', async () => {
     type Sent = Awaited<ReturnType<WaystoneWallet['send']>>;

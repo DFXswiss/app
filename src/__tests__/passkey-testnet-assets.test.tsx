@@ -24,7 +24,9 @@ import PasskeyTestnetAssets, {
 } from '../components/home/wallet/passkey-testnet-assets';
 import type { PasskeyTx } from '../components/home/wallet/passkey-wallet-history';
 
-const SESSION = { token: 'token-1', credentialId: 'c', bitcoinNetwork: 'mainnet' } as unknown as OpenPasskey;
+const SESSION = { token: 'token-1', credentialId: 'c', bitcoinNetwork: 'mainnet', keys: {} } as unknown as OpenPasskey;
+// A password account before its password unlocked the seed (or any wallet after a lock): no key ring.
+const LOCKED = { token: 'token-1', bitcoinNetwork: 'mainnet', password: {} } as unknown as OpenPasskey;
 const TXID = 'b'.repeat(64);
 const WAYSTONE_TX = 'c'.repeat(64);
 const WAYSTONE_ADDRESS = 'bcrt1zwaystoneaddressofthiswallet0000';
@@ -147,6 +149,15 @@ describe('PasskeyTestnetAssets', () => {
     render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online />);
     expect(row('mutinynet')).toHaveAttribute('data-state', 'unavailable');
     expect(row('waystone')).toHaveAttribute('data-state', 'ready');
+  });
+
+  it('reads and shows no Testnet data while the wallet is locked (before a password unlocks it)', () => {
+    const read = jest.fn();
+    render(<PasskeyTestnetAssets open={LOCKED} walletApi={{}} online mutinynet={read} />);
+    expect(read).not.toHaveBeenCalled();
+    expect(mockWaystoneNetwork).not.toHaveBeenCalled();
+    expect(rows().map((item) => item.getAttribute('data-state'))).toEqual(['unavailable', 'unavailable']);
+    expect(screen.queryByTestId('passkey-history-link')).toBeNull();
   });
 
   it('shows Waystone loading and stopped in the generic states', () => {

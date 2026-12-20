@@ -144,8 +144,9 @@ export default function PasskeyTestnetAssets({
       />
     </section>
   );
-  // Offline nothing is read: every network shows as unavailable, Receive and Send stay where they are.
-  if (!online) return view(undefined, { status: 'unavailable' });
+  // Offline, and while the wallet is locked (a password account before its password unlocked the seed), nothing is read:
+  // every network shows as unavailable, Receive and Send stay where they are.
+  if (!online || !open.keys) return view(undefined, { status: 'unavailable' });
   const withWaystone = (state: MutinynetState | undefined) => (
     <WaystoneNetworkSource key={open.token} open={open} walletApi={walletApi}>
       {(waystone) => view(state, waystone)}

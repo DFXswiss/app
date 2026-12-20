@@ -363,12 +363,17 @@ function actionButton(name: 'Receive' | 'Send'): HTMLElement {
   return within(screen.getByRole('navigation', { name: 'Actions' })).getByRole('button', { name });
 }
 
+// The kind of account the sessions of a block open (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): a
+// PRF wallet unless a block runs its cases for every kind (Expert mode below).
+let accountKind: Partial<OpenPasskey> = {};
+
 function open(keys: ReturnType<typeof ring> | undefined = ring(), patch: Partial<OpenPasskey> = {}): OpenPasskey {
   const session = {
     token: 'wallet-token',
     credentialId: 'cred',
     keys: keys as unknown as OpenPasskey['keys'],
     bitcoinNetwork: 'regtest' as const,
+    ...accountKind,
     ...patch,
   };
   setOpenPasskey(session);
@@ -7270,8 +7275,34 @@ describe('PasskeyDesk with the display currency on wallet-api', () => {
   });
 });
 
-describe('PasskeyDesk in Expert mode', () => {
+// CONTRIBUTING.md "Password wallets are equal to PRF wallets" and "E-mail and password account": every case of Expert
+// mode runs for a PRF wallet, a password wallet (passkey without PRF) and an e-mail and password account alike. Only
+// the factor differs: the session carries `password` (and `email`), which the wallet's own confirmation reads.
+const EXPERT_ACCOUNT_KINDS: [string, Partial<OpenPasskey>][] = [
+  ['a PRF wallet', {}],
+  [
+    'a password wallet (passkey without PRF)',
+    { password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']> },
+  ],
+  [
+    'an e-mail and password account',
+    {
+      credentialId: undefined,
+      password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      email: { address: 'person@example.com' },
+    },
+  ],
+];
+
+describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, kindFields) => {
   const configuredEnvironment = featureFlagsModule.FEATURE_ENVIRONMENT;
+  // The fields of the account kind (not named `account`: that is the fixture of wallet-api's account answer above).
+  beforeAll(() => {
+    accountKind = kindFields;
+  });
+  afterAll(() => {
+    accountKind = {};
+  });
   const mockGetWalletSettings = jest.fn();
   const mockSaveWalletMode = jest.fn();
 
@@ -7733,8 +7764,13 @@ describe('PasskeyDesk in Expert mode', () => {
     open(undefined, { keys: undefined, bitcoinNetwork: 'mainnet' });
     await renderDesk();
     await act(async () => undefined);
+    // Locked (a password account before its password unlocks the seed, any account after a lock): no Testnet data is
+    // read or shown, neither Mutinynet's nor Waystone's.
     expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
+    expect(mockWaystoneNetwork).not.toHaveBeenCalled();
     expect(assetRow('mutinynet')).toHaveAttribute('data-state', 'unavailable');
+    expect(assetRow('waystone')).toHaveAttribute('data-state', 'unavailable');
+    expect(screen.queryByTestId('passkey-history-link')).toBeNull();
   });
 
   it('keeps each Testnet row on its own: Mutinynet unavailable (DEV), Waystone usable, Receive and Send reachable', async () => {
@@ -7804,6 +7840,13 @@ describe('PasskeyDesk in Expert mode', () => {
     expect(networkButtons()).toEqual(['Bitcoin Testnet (Mutinynet)', 'Waystone']);
     await click('Waystone', screen.getByRole('group', { name: 'Network' }));
     expect(screen.getByTestId('waystone-send-panel-stub')).toBeInTheDocument();
+    // The payment is confirmed with the account's own factor: the panel gets the session that carries it (the passkey
+    // of a PRF or password wallet, the password of an e-mail account; passkey-transaction-gate.ts decides).
+    expect(mockWaystoneSend).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        open: expect.objectContaining({ token: 'wallet-token', ...kindFields }),
+      }),
+    );
     // Done goes back to the wallet's home.
     await click('Waystone done');
     expect(pathname()).toBe('/wallet');

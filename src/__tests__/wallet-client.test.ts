@@ -697,6 +697,44 @@ describe('createWalletClient', () => {
 
     const MUTINYNET_ROW = { txid: 'ab'.repeat(32), confirmed: true, time: 1, netAmount: 5000, direction: 'incoming' };
 
+    // CONTRIBUTING.md "Password wallets are equal to PRF wallets": the Mutinynet ring comes from the seed the session
+    // opened, whatever opened it (the PRF of the passkey, the password of a passkey without PRF, the password of an
+    // e-mail account); the read and its gate are the session's own.
+    it.each([
+      ['a PRF wallet', {}],
+      ['a password wallet', { password: { id: 'password-wallet' } }],
+      [
+        'an e-mail and password account',
+        { password: { id: 'email-wallet' }, email: { address: 'person@example.com' } },
+      ],
+    ] as const)('derives Mutinynet from the seed of %s and reads it with that session', async (_kind, fields) => {
+      const { sibling, parent, withBitcoinNetwork } = rings();
+      mockAuth.syncAddresses.mockResolvedValue([]);
+      mockReceiveAccount.mockResolvedValue({
+        addresses: [],
+        receiveIndex: 1,
+        receiveAddress: 'tb1qmutinynet1',
+        balance: { confirmed: 1000, unconfirmed: 0, total: 1000 },
+        history: [],
+      });
+      const open = { ...sessionWith(parent), ...fields } as unknown as OpenPasskey;
+      await expect(createWalletClient().mutinynetAccount(open, parent)).resolves.toEqual({
+        address: 'tb1qmutinynet1',
+        balanceSats: 1000,
+        history: [],
+      });
+      expect(withBitcoinNetwork).toHaveBeenCalledWith('mutinynet');
+      expect(mockAuth.syncAddresses).toHaveBeenCalledWith(
+        'wallet-token',
+        sibling,
+        { bitcoin: true, spark: false, evm: false },
+        'account-1',
+      );
+      expect(mockReceiveAccount).toHaveBeenCalledWith(
+        expect.objectContaining({ keys: sibling, token: 'wallet-token' }),
+      );
+    });
+
     it("reads the account of the seed's Mutinynet ring and registers its Bitcoin addresses once", async () => {
       const { sibling, parent, withBitcoinNetwork } = rings();
       mockAuth.syncAddresses.mockResolvedValue([]);
