@@ -54,7 +54,8 @@ import { loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitFor, waitForChainTip } from './fixtures/wallet-api';
 
-// The isolated loc build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge.
+// The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
+// local API http://localhost:3015.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 /** 12 new random recovery words, made here, independently of the app and of `@dfx.swiss/wallet`. */

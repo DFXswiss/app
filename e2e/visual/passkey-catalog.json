@@ -3258,6 +3258,246 @@
       "source": "src/components/home/wallet/passkey-waystone.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-done",
       "description": "/wallet/send on Testnet, Waystone: the result of the payment in the same structure as every network's Send (phone)"
+    },
+    {
+      "id": "expert-desk-send-waystone-amount",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-amount",
+      "description": "/wallet/send on Testnet on the DEV host, Waystone: the amount step on the page itself with the recipient and the confirmed balance"
+    },
+    {
+      "id": "expert-desk-send-waystone-insufficient",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-insufficient",
+      "description": "/wallet/send on Testnet, Waystone: wallet-api refuses to prepare the payment, the balance is too low for the amount and the fee"
+    },
+    {
+      "id": "expert-desk-send-waystone-stale",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-stale",
+      "description": "/wallet/send on Testnet, Waystone: wallet-api refuses the payment prepared for an earlier address of this wallet, nothing was sent"
+    },
+    {
+      "id": "expert-desk-send-waystone-confirming",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-confirming",
+      "description": "/wallet/send on Testnet, Waystone: the payment while it is confirmed, Sending… and Back disabled"
+    },
+    {
+      "id": "expert-desk-testnet-history-grant-pending",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-history-grant-pending",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone in the common history while it is prepared, without a link"
+    },
+    {
+      "id": "expert-desk-testnet-history-grant-failed",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-history-grant-failed",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone in the common history that could not be sent, without a link"
+    },
+    {
+      "id": "expert-desk-testnet-history-grant-retired",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-history-grant-retired",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone linked to an earlier address, no amount and no link"
+    },
+    {
+      "id": "expert-desk-send-waystone-loading",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-loading",
+      "description": "/wallet/send on Testnet, Waystone chosen while its account loads: Loading … inset on the page"
+    },
+    {
+      "id": "expert-desk-send-waystone-error",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-error",
+      "description": "/wallet/send on Testnet, Waystone chosen after its account read failed: not available, the reason and Try again"
+    },
+    {
+      "id": "expert-desk-send-mainnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-mainnet",
+      "description": "/wallet/send on Mainnet: the choice of Bitcoin, Spark and Lightning with Bitcoin chosen above its send panel"
+    },
+    {
+      "id": "expert-desk-send-spark-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-spark-unavailable",
+      "description": "/wallet/send on Mainnet, Spark chosen: Sending is not available on Spark yet."
+    },
+    {
+      "id": "expert-desk-send-mutinynet-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-mutinynet-unavailable",
+      "description": "/wallet/send on Testnet, Bitcoin Testnet (Mutinynet) chosen: Sending is not available on it yet, with the Testnet notice"
+    },
+    {
+      "id": "expert-desk-receive-mutinynet-loading",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mutinynet-loading",
+      "description": "/wallet/receive on Testnet, Bitcoin Testnet (Mutinynet) chosen while its address loads: Loading address …, no Copy"
+    },
+    {
+      "id": "expert-desk-receive-mutinynet-error",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mutinynet-error",
+      "description": "/wallet/receive on Testnet, Bitcoin Testnet (Mutinynet) chosen after its address read failed: the alert with Try again"
+    },
+    {
+      "id": "expert-desk-settings-unavailable",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-unavailable",
+      "description": "Settings: Expert mode where wallet-api cannot store it (no expertMode in its answer), Off chosen and disabled with the reason"
+    },
+    {
+      "id": "expert-desk-mode-loading",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-mode-loading",
+      "description": "/wallet while the network setting is read from wallet-api: the card and the buttons, no asset list and no history yet"
+    },
+    {
+      "id": "expert-desk-settings-read-failed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-read-failed",
+      "description": "Settings: Expert mode after the network setting could not be read, Off and On disabled, the alert with Try again"
+    },
+    {
+      "id": "expert-desk-settings-save-failed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-settings-save-failed",
+      "description": "Settings: Expert mode after wallet-api refused to store the choice, the choice unchanged and the alert"
+    },
+    {
+      "id": "expert-desk-trade-testnet",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-trade-testnet",
+      "description": "/wallet/buy on Testnet: buying and selling with the bank only on Mainnet, no form"
+    },
+    {
+      "id": "expert-phone-send-waystone-amount",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-amount",
+      "description": "/wallet/send on Testnet on the DEV host, Waystone: the amount step on the page itself with the recipient and the confirmed balance (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-insufficient",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-insufficient",
+      "description": "/wallet/send on Testnet, Waystone: wallet-api refuses to prepare the payment, the balance is too low for the amount and the fee (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-stale",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-stale",
+      "description": "/wallet/send on Testnet, Waystone: wallet-api refuses the payment prepared for an earlier address of this wallet, nothing was sent (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-confirming",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-confirming",
+      "description": "/wallet/send on Testnet, Waystone: the payment while it is confirmed, Sending… and Back disabled (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-history-grant-pending",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-history-grant-pending",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone in the common history while it is prepared, without a link (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-history-grant-failed",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-history-grant-failed",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone in the common history that could not be sent, without a link (phone)"
+    },
+    {
+      "id": "expert-phone-testnet-history-grant-retired",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-history-grant-retired",
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone linked to an earlier address, no amount and no link (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-loading",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-loading",
+      "description": "/wallet/send on Testnet, Waystone chosen while its account loads: Loading … inset on the page (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-error",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-error",
+      "description": "/wallet/send on Testnet, Waystone chosen after its account read failed: not available, the reason and Try again (phone)"
+    },
+    {
+      "id": "expert-phone-send-mainnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-mainnet",
+      "description": "/wallet/send on Mainnet: the choice of Bitcoin, Spark and Lightning with Bitcoin chosen above its send panel (phone)"
+    },
+    {
+      "id": "expert-phone-send-spark-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-spark-unavailable",
+      "description": "/wallet/send on Mainnet, Spark chosen: Sending is not available on Spark yet. (phone)"
+    },
+    {
+      "id": "expert-phone-send-mutinynet-unavailable",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-mutinynet-unavailable",
+      "description": "/wallet/send on Testnet, Bitcoin Testnet (Mutinynet) chosen: Sending is not available on it yet, with the Testnet notice (phone)"
+    },
+    {
+      "id": "expert-phone-receive-mutinynet-loading",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mutinynet-loading",
+      "description": "/wallet/receive on Testnet, Bitcoin Testnet (Mutinynet) chosen while its address loads: Loading address …, no Copy (phone)"
+    },
+    {
+      "id": "expert-phone-receive-mutinynet-error",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mutinynet-error",
+      "description": "/wallet/receive on Testnet, Bitcoin Testnet (Mutinynet) chosen after its address read failed: the alert with Try again (phone)"
+    },
+    {
+      "id": "expert-phone-settings-unavailable",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-unavailable",
+      "description": "Settings: Expert mode where wallet-api cannot store it (no expertMode in its answer), Off chosen and disabled with the reason (phone)"
+    },
+    {
+      "id": "expert-phone-mode-loading",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-mode-loading",
+      "description": "/wallet while the network setting is read from wallet-api: the card and the buttons, no asset list and no history yet (phone)"
+    },
+    {
+      "id": "expert-phone-settings-read-failed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-read-failed",
+      "description": "Settings: Expert mode after the network setting could not be read, Off and On disabled, the alert with Try again (phone)"
+    },
+    {
+      "id": "expert-phone-settings-save-failed",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-settings-save-failed",
+      "description": "Settings: Expert mode after wallet-api refused to store the choice, the choice unchanged and the alert (phone)"
+    },
+    {
+      "id": "expert-phone-trade-testnet",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-trade-testnet",
+      "description": "/wallet/buy on Testnet: buying and selling with the bank only on Mainnet, no form (phone)"
+    },
+    {
+      "id": "expert-mainnet-unavailable",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.0 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "description": "/wallet on Mainnet of a hosted build on a test chain: the Bitcoin Onchain row saying it is not available for this wallet right now"
+    },
+    {
+      "id": "expert-trade-unavailable",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.0 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "description": "/wallet/buy and /wallet/sell of a hosted build on a test chain: Bitcoin Onchain is not available for this wallet right now, no form"
     }
   ]
 }

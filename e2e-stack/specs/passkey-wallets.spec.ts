@@ -6,8 +6,8 @@
  * Chromium virtual authenticator with PRF (fixtures/passkey-wallet.ts).
  *
  * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, test.json) on
- * http://localhost:3005, whose relying party is `localhost`, against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev on dev.api.dfx.swiss (compose.yml, "The hosted
- * relying parties"), as passkey-portfolio.spec.ts does: wallet-api's `loc` environment, which the loc app of this
+ * http://localhost:3005, whose relying party is `localhost`, against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev on http://localhost:3015 (compose.yml, "The isolated loc build on
+ * DEV's wallet-api profile"), as passkey-portfolio.spec.ts does: wallet-api's `loc` environment, which the loc app of this
  * harness uses, keeps `walletManagement` off (every `/v1/wallet/wallets` route answers 403 `WalletFeatureDisabled`)
  * and has no way to switch it on, while its `dev` environment has it on, as Develop runs it. The first case checks
  * that before any screen.
@@ -72,8 +72,8 @@ import {
   walletDb,
 } from './fixtures/wallet-api';
 
-// The isolated loc build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge
-// (fixtures/further-wallets.ts).
+// The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
+// local API http://localhost:3015.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 /** Whether the harness builds keep wallet names and the display currency on wallet-api (switch walletDataCentral). */

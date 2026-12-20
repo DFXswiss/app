@@ -22,8 +22,8 @@ import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from 
  * against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (the password pair, PASSWORD_ENV), and in some cases on the loc build
  * against the wallet-api of the loc build (LOC_WALLET_API_URL; passwordWalletOn with target `loc`). The password cases
  * that need the DFX sign-in of the wallet run there: PW-IN-007 / PW-XI-006 in passkey-invitation.spec.ts and PW-TR-006
- * in passkey-wallet.spec.ts. The loc build signs the `loc` login text of the harness's `api`, while the isolated loc build signs
- * in only through `api-dev-login` once the harness's API image has DFXswiss/backend#6964 (compose.yml).
+ * in passkey-wallet.spec.ts. Both builds sign the `loc` login text of the harness's `api`: the loc build directly, the
+ * isolated loc build through front-api-locdev (compose.yml).
  *
  * The cases follow every switch they depend on: the app switches as the harness builds hold them
  * (fixtures/feature-switches.ts, testSwitch), the wallet-api features as that wallet-api's GET /v1/wallet/config names

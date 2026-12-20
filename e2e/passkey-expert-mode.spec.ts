@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { expect, imagesLoaded, test } from './visual/fixtures';
 import { openCameraFixture, openSettings, walletPage } from './helpers/passkey-spec';
 import {
@@ -14,6 +14,8 @@ import {
   serveDevHost,
   WAYSTONE_CONFIG,
   WAYSTONE_DESTINATION,
+  type WaystoneFixture,
+  type WaystoneRoutes,
 } from './helpers/passkey-waystone';
 
 // Expert mode of the passkey wallet (switch walletExpertMode, on in test.json): the choice in the settings, the home
@@ -62,12 +64,15 @@ async function openExpert(
   size: Size,
   settings: Record<string, unknown>,
   mutinynet?: { balanceSats: number },
+  answers?: (page: Page) => Promise<void>,
 ): Promise<void> {
   await page.setViewportSize(SIZES[size]);
   await switchOn(page);
   await openCameraFixture(page);
   // The session names its account (slotKey), which the Spark identity proof binds.
   await openDesk(page, 'unlocked', true, { config: BITCOIN_AND_SPARK, settings, slotKey: true, mutinynet });
+  // Answers of the case registered after the gate's own, so they answer their paths first.
+  await answers?.(page);
   await answerSparkChallenge(page);
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
@@ -93,6 +98,44 @@ function assetRows(page: Page) {
 
 function assetRow(page: Page, network: string) {
   return page.getByRole('region', { name: 'Your assets' }).locator(`[data-network="${network}"]`);
+}
+
+/** The desk on the DEV host on Testnet, where the wallet offers Waystone, with the Waystone answers of `patch`. */
+async function openDevTestnet(page: Page, size: Size, patch: Partial<WaystoneFixture> = {}): Promise<WaystoneRoutes> {
+  await page.setViewportSize(SIZES[size]);
+  await switchOn(page);
+  await openCameraFixture(page);
+  await serveDevHost(page);
+  await openDesk(page, 'unlocked', true, { origin: DEV_ORIGIN, config: WAYSTONE_CONFIG, settings: TESTNET });
+  const routes = await installWaystoneRoutes(page, patch);
+  await registerThroughGuidance(page);
+  return routes;
+}
+
+/**
+ * Answers a server error to every request of `method` on `pattern`: the requests before `release` only once it is called
+ * (it says whether one was waiting), every later one at once.
+ */
+async function failLater(page: Page, pattern: string, method: 'GET' | 'POST'): Promise<() => boolean> {
+  const held: Route[] = [];
+  let released = false;
+  const fail = (route: Route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ statusCode: 500, message: 'Internal server error' }),
+    });
+  await page.route(pattern, (route) => {
+    if (route.request().method() !== method) return route.fallback();
+    if (released) return fail(route);
+    held.push(route);
+  });
+  return () => {
+    if (held.length === 0) return false;
+    released = true;
+    for (const route of held.splice(0)) void fail(route);
+    return true;
+  };
 }
 
 /** Chooses a network of the Receive or Send page and waits until it is the chosen one. */
@@ -280,6 +323,204 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(send.getByTestId('passkey-send-done')).toBeVisible();
       await expect(send.getByText('Payment sent', { exact: true })).toBeVisible();
       await shot(page, `passkey-expert-${size}-send-waystone-done.png`);
+    });
+
+    test('Send on Waystone: the amount step, its two refusals by wallet-api and the payment while it is confirmed', async ({
+      page,
+    }) => {
+      const routes = await openDevTestnet(page, size);
+      await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'ready');
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await chooseNetwork(page, 'Waystone');
+      const send = page.getByTestId('waystone-send-inline');
+      await send.getByRole('button', { name: 'Enter', exact: true }).click();
+      await send.getByRole('textbox', { name: 'Waystone address' }).fill(WAYSTONE_DESTINATION);
+      await send.getByRole('button', { name: 'Continue', exact: true }).click();
+      const stage = send.getByTestId('waystone-send');
+      await expect(stage).toHaveAttribute('data-stage', 'amount');
+      await expect(send.getByLabel('Amount in sats (at least 1000)')).toBeVisible();
+      await shot(page, `passkey-expert-${size}-send-waystone-amount.png`);
+
+      // wallet-api refuses to prepare the payment: the balance does not cover the amount and the fee.
+      routes.fixture.prepare = 'insufficient';
+      await send.getByLabel('Amount in sats (at least 1000)').fill('2000');
+      await send.getByRole('button', { name: 'Continue', exact: true }).click();
+      await expect(send.getByRole('alert')).toHaveText('The balance is too low for this amount and the fee.');
+      await expect(stage).toHaveAttribute('data-stage', 'amount');
+      await shot(page, `passkey-expert-${size}-send-waystone-insufficient.png`);
+
+      // wallet-api refuses the signed payment: it was prepared for an earlier address of this wallet.
+      routes.fixture.prepare = 'ok';
+      routes.fixture.submit = 'stale';
+      await send.getByRole('button', { name: 'Continue', exact: true }).click();
+      await expect(send.getByTestId('waystone-review-fee')).toBeVisible();
+      await send.getByTestId('waystone-confirm').click();
+      await expect(send.getByRole('alert')).toHaveText(
+        'This payment was prepared for an earlier address of this wallet. Nothing was sent. Please start the payment again.',
+      );
+      await expect(stage).toHaveAttribute('data-stage', 'amount');
+      await shot(page, `passkey-expert-${size}-send-waystone-stale.png`);
+
+      // The payment while wallet-api has not answered its submission yet.
+      routes.fixture.submit = 'hold';
+      await send.getByRole('button', { name: 'Continue', exact: true }).click();
+      await expect(send.getByTestId('waystone-review-fee')).toBeVisible();
+      await send.getByTestId('waystone-confirm').click();
+      await expect(stage).toHaveAttribute('data-stage', 'confirming');
+      await expect(send.getByTestId('waystone-confirm')).toBeDisabled();
+      await shot(page, `passkey-expert-${size}-send-waystone-confirming.png`);
+      routes.release();
+      await expect(send.getByText('Payment sent', { exact: true })).toBeVisible();
+    });
+
+    for (const grant of ['pending', 'failed', 'retired'] as const) {
+      test(`the welcome grant of Waystone in the common history while it is ${grant}`, async ({ page }) => {
+        await openDevTestnet(page, size, { grant });
+        await expect(assetRow(page, 'waystone')).toHaveAttribute('data-state', 'ready');
+        const history = page.getByRole('region', { name: 'History' });
+        const row = history.locator('[data-network="waystone"][data-kind="welcomeGrant"]');
+        await expect(row).toHaveCount(1);
+        await expect(row).toHaveAttribute('data-status', grant);
+        await expect(row.getByRole('link')).toHaveCount(0);
+        await history.scrollIntoViewIfNeeded();
+        await shot(page, `passkey-expert-${size}-testnet-history-grant-${grant}.png`);
+      });
+    }
+
+    for (const account of ['hold', 'error'] as const) {
+      test(`Send on Waystone while its account ${account === 'hold' ? 'loads' : 'cannot be read'}`, async ({
+        page,
+      }) => {
+        await openDevTestnet(page, size, { account });
+        await page.getByRole('button', { name: 'Send', exact: true }).click();
+        await chooseNetwork(page, 'Waystone');
+        if (account === 'hold') {
+          await expect(page.getByTestId('passkey-send-loading')).toBeVisible();
+          await shot(page, `passkey-expert-${size}-send-waystone-loading.png`);
+        } else {
+          const note = page.getByTestId('passkey-send-error');
+          await expect(note).toContainText('The DFX server did not answer. Please try again in a moment.');
+          await expect(note.getByRole('button', { name: 'Try again' })).toBeVisible();
+          await shot(page, `passkey-expert-${size}-send-waystone-error.png`);
+        }
+      });
+    }
+
+    test('Send on Mainnet: the three networks, and the note of a network that cannot send yet', async ({ page }) => {
+      await openExpert(page, size, MAINNET);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(page.getByTestId('passkey-send-networks')).toHaveAttribute('data-mode', 'mainnet');
+      await expect(choices(page).getByRole('button')).toHaveText(MAINNET_CHOICES);
+      await expect(choices(page).getByRole('button', { name: GATE_BITCOIN, exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await shot(page, `passkey-expert-${size}-send-mainnet.png`);
+      await chooseNetwork(page, 'Spark');
+      await expect(page.getByTestId('passkey-send-unavailable')).toHaveText('Sending is not available on Spark yet.');
+      await shot(page, `passkey-expert-${size}-send-spark-unavailable.png`);
+    });
+
+    test('Send on Testnet: Bitcoin Testnet (Mutinynet) cannot send yet', async ({ page }) => {
+      await openExpert(page, size, TESTNET, { balanceSats: 125000 });
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await chooseNetwork(page, 'Bitcoin Testnet (Mutinynet)');
+      await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(
+        'Sending is not available on Bitcoin Testnet (Mutinynet) yet.',
+      );
+      await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1);
+      await shot(page, `passkey-expert-${size}-send-mutinynet-unavailable.png`);
+    });
+
+    test('Receive on Testnet while the Mutinynet address loads, then its read fails', async ({ page }) => {
+      let release: () => boolean = () => false;
+      await openExpert(page, size, TESTNET, undefined, async (page) => {
+        release = await failLater(page, '**/bitcoin/BitcoinMutinynet/account', 'POST');
+      });
+      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await chooseNetwork(page, 'Bitcoin Testnet (Mutinynet)');
+      await expect(page.getByTestId('passkey-deposit-loading')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Copy' })).toHaveCount(0);
+      await shot(page, `passkey-expert-${size}-receive-mutinynet-loading.png`);
+      await expect.poll(() => release()).toBe(true);
+      const error = page.getByTestId('passkey-deposit-error');
+      await expect(error.getByRole('alert')).toHaveText('Your Bitcoin Testnet address could not be loaded.');
+      await expect(error.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await shot(page, `passkey-expert-${size}-receive-mutinynet-error.png`);
+    });
+
+    test('Expert mode in the settings where wallet-api cannot store it', async ({ page }) => {
+      // A wallet-api before DFXswiss/wallet-api#232 answers the settings without expertMode.
+      await openExpert(page, size, { currency: 'CHF' });
+      await openSettings(page);
+      const sheet = page.getByRole('dialog', { name: 'Settings' });
+      const expert = sheet.getByRole('group', { name: 'Expert mode' });
+      await expect(sheet.getByTestId('passkey-settings-expert-unavailable')).toHaveText(
+        'Expert mode cannot be saved for this wallet yet, so it stays off.',
+      );
+      await expect(expert.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(expert.getByRole('button', { name: 'On' })).toBeDisabled();
+      await expert.scrollIntoViewIfNeeded();
+      await shot(page, `passkey-expert-${size}-settings-unavailable.png`);
+    });
+
+    test('the home page while the network setting loads, then the settings after its read failed', async ({ page }) => {
+      await page.setViewportSize(SIZES[size]);
+      await switchOn(page);
+      await openCameraFixture(page);
+      await openDesk(page, 'unlocked', true, { config: BITCOIN_AND_SPARK, settings: MAINNET, slotKey: true });
+      const release = await failLater(page, '**/v1/wallet/settings', 'GET');
+      await answerSparkChallenge(page);
+      await registerThroughGuidance(page);
+      await expect(page.getByTestId('passkey-mode-loading')).toBeVisible();
+      await shot(page, `passkey-expert-${size}-mode-loading.png`);
+      await expect.poll(() => release()).toBe(true);
+      await expect(page.getByTestId('passkey-mode-loading')).toHaveCount(0);
+      await openSettings(page);
+      const sheet = page.getByRole('dialog', { name: 'Settings' });
+      const expert = sheet.getByTestId('passkey-settings-expert');
+      await expect(expert.getByRole('alert')).toHaveText('Your network setting could not be loaded.');
+      await expect(expert.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await expect(expert.getByRole('button', { name: 'On' })).toBeDisabled();
+      await expert.scrollIntoViewIfNeeded();
+      await shot(page, `passkey-expert-${size}-settings-read-failed.png`);
+    });
+
+    test('Expert mode in the settings when wallet-api refuses to store the choice', async ({ page }) => {
+      await openExpert(page, size, MAINNET, undefined, async (page) => {
+        await page.route('**/v1/wallet/settings', (route) =>
+          route.request().method() === 'POST'
+            ? route.fulfill({
+                status: 500,
+                contentType: 'application/json',
+                body: JSON.stringify({ statusCode: 500, message: 'Internal server error' }),
+              })
+            : route.fallback(),
+        );
+      });
+      await openSettings(page);
+      const sheet = page.getByRole('dialog', { name: 'Settings' });
+      const expert = sheet.getByTestId('passkey-settings-expert');
+      await expert.getByRole('button', { name: 'On' }).click();
+      await expect(expert.getByRole('alert')).toHaveText('Your choice could not be saved. Please try again.');
+      await expect(expert.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+      await expert.scrollIntoViewIfNeeded();
+      await shot(page, `passkey-expert-${size}-settings-save-failed.png`);
+    });
+
+    test('the bank purchase page on Testnet', async ({ page }) => {
+      await openExpert(page, size, TESTNET);
+      // A link to the wallet's buy page while the wallet is on Testnet (Testnet itself offers no Bank purchase); opened
+      // inside the app, as passkey-wallet-states.spec.ts opens the trade pages.
+      await page.evaluate(() => {
+        window.history.pushState({}, '', '/wallet/buy');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      });
+      await expect(page).toHaveURL(/\/wallet\/buy/);
+      await expect(page.getByTestId('passkey-trade-testnet')).toHaveText(
+        'Buying and selling with your bank is only available on Mainnet.',
+      );
+      await shot(page, `passkey-expert-${size}-trade-testnet.png`);
     });
   });
 }

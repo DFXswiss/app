@@ -8,8 +8,8 @@
  * chooses Testnet (stored by wallet-api, DFXswiss/wallet-api#232); the desk then shows the one asset list with Waystone
  * as an ordinary row (its state, its balance), the one common history (the welcome grant's row with its state), and the
  * one Receive flow (the network choice, then the deposit view with the address). There is no Waystone section, sheet
- * or chooser of its own. The switch walletExpertMode is on as in DEV (switchExpertModeOn lifts the harness's runtime
- * switch-off for this suite).
+ * or chooser of its own. This suite needs the switch walletExpertMode on (src/config/features/*.json):
+ * switchExpertModeOn lifts the harness's runtime switch-off for it.
  *
  * Every case runs for a PRF wallet, a password wallet (a passkey without PRF) and an e-mail and password account
  * (CONTRIBUTING.md, "Password wallets are equal to PRF wallets" and "E-mail and password account"): the package derives
@@ -216,7 +216,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
   test.beforeEach(async ({ page }) => {
     // Reachable and on wallet-api-dev, also after a case that ended inside a switch of wallet-link-dev.
     await resetWalletLink('dev');
-    // Expert mode exists as in DEV (switch walletExpertMode on).
+    // Expert mode exists (switch walletExpertMode on, src/config/features/*.json).
     await switchExpertModeOn(page);
   });
 

@@ -10,8 +10,8 @@
  * from the offline view) removes the entry and the copy.
  *
  * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, test.json) on
- * http://localhost:3005, whose relying party is `localhost`, against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev on dev.api.dfx.swiss (compose.yml, "The hosted
- * relying parties"). Each reload case of a PRF wallet follows the app switch `walletReload` of the switch set the
+ * http://localhost:3005, whose relying party is `localhost`, against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev on http://localhost:3015 (compose.yml, "The isolated loc build on
+ * DEV's wallet-api profile"). Each reload case of a PRF wallet follows the app switch `walletReload` of the switch set the
  * harness builds with (switchOn of fixtures/password-wallet.ts) and wallet-api's feature `sessionReloadSecret` as the
  * GET /v1/wallet/config of the wallet-api-locdev behind front-api-locdev names it (walletApiFeatureOn; its value is in
  * wallet-api's configuration), each recorded on the case (annotation `switch`). While both are on, the case runs the

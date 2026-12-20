@@ -11,8 +11,9 @@ import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
  *
  * Every spec that imports this file runs on the isolated loc build of the app (compose.yml frontend-locdev, test.json) on http://localhost:3005 against
  * wallet-api in its `dev` environment, as passkey-portfolio.spec.ts does: wallet-api's `loc` environment keeps
- * `walletManagement` off and has no way to switch it on. The isolated loc build calls dev.api.dfx.swiss, which only a browser
- * started with `FURTHER_WALLETS_BROWSER_ARGS` resolves, to tls-edge.
+ * `walletManagement` off and has no way to switch it on. The isolated loc build calls its local API http://localhost:3015 (front-api-locdev, a forwarder in the tests container, ensureLocalBuildPage);
+ * every spec of this file launches its browser with `FURTHER_WALLETS_BROWSER_ARGS`, which also resolves the hosted names
+ * to tls-edge.
  */
 
 /** The wallet-api of DEV's profile behind the isolated loc build: the one environment of the harness with `walletManagement` on. */

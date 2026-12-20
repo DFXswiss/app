@@ -335,7 +335,7 @@ async function pay(
   const feeSats = await reviewOf(sheet, amountSats, spendable);
   await sheet.getByTestId('waystone-confirm').click();
   // The result in the structure of every network's Send: Payment sent, the amount, Waiting for confirmation and the
-  // transaction (its full txid in the title of the shortened one).
+  // whole transaction ID (also in its title).
   await expect(sheet.getByText('Payment sent', { exact: true })).toBeVisible({ timeout: 120_000 });
   await expect(sheet.getByTestId('passkey-send-done')).toContainText(`${amountSats} sats`);
   const txid = ((await sheet.getByTestId('waystone-sent-txid').getAttribute('title')) ?? '').trim();
@@ -452,7 +452,7 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
     for (const wallet of [a, b]) {
       // The grant is wallet-api's state; the balance counts its coin only once it is confirmed on the chain. In the
       // common history it is one row of Waystone (pending until it is an incoming output of the address), never retired
-      // for a fresh wallet (a retired grant shows no row).
+      // for a fresh wallet (a retired grant shows a row with its sentence, no amount and no link).
       const page = await front(wallet);
       await confirmedBalance(wallet, GRANT_SATS);
       await expect(async () => {

@@ -16,7 +16,8 @@ export async function switchExpertModeOff(context: BrowserContext): Promise<void
 }
 
 /**
- * The switch walletExpertMode as the test switch set and DEV have it: on. Lifts the switch-off of the page fixture
+ * The switch walletExpertMode on (src/config/features/*.json decides it per build), whatever the build's switch set
+ * says. Lifts the switch-off of the page fixture
  * (registered after it, so it runs after it on every load of the context).
  */
 export async function switchExpertModeOn(page: Page): Promise<void> {

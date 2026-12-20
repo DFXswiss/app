@@ -26,7 +26,8 @@ import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './fixtures
 import { expectDesk, installPrfAuthenticator, openSettingsGroup } from './fixtures/passkey-wallet';
 import { setPriceMockMode, setWalletApiReachable, waitFor, walletAccountOfCredential } from './fixtures/wallet-api';
 
-// The isolated loc build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge.
+// The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
+// local API http://localhost:3015.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 /** The username field of the password step: what the password manager saves the password under. */

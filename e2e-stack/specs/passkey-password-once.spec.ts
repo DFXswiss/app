@@ -12,7 +12,7 @@
  *   password step;
  * - the password entered in Imported wallets, then the Wallets list shows the name of a key without a prompt.
  *
- * The cases run on the isolated loc build of the app (compose.yml frontend-locdev) (scripts/build.sh dev, test.json, where every switch is on) on
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: built for the local API http://localhost:3015, test.json, where every switch is on) on
  * http://localhost:3005 against wallet-api in DEV, as passkey-wallets.spec.ts and passkey-imports-password.spec.ts do
  * (fixtures/further-wallets.ts): only wallet-api's `dev` environment has `walletManagement` and `passwordWallet` on.
  *
@@ -38,7 +38,8 @@ import {
 import { loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
 import { setPriceMockMode, setWalletApiReachable, waitFor, walletApiGet } from './fixtures/wallet-api';
 
-// The isolated loc build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge.
+// The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
+// local API http://localhost:3015.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 const IMPORTS_PASSWORD_STEP = 'Enter your password to open your imported wallets.';

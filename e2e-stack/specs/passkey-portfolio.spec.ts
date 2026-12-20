@@ -6,8 +6,8 @@
  * extension, so the wallet is registered and opened by real WebAuthn ceremonies.
  *
  * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, test.json) on
- * http://localhost:3005, whose relying party is `localhost`, against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev on dev.api.dfx.swiss (compose.yml, "The hosted
- * relying parties"), whose wallet-api runs its `dev` environment with the switches `portfolioHistory` and `assetList`
+ * http://localhost:3005, whose relying party is `localhost`, against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev on http://localhost:3015 (compose.yml, "The isolated loc build on
+ * DEV's wallet-api profile"), whose wallet-api runs its `dev` environment with the switches `portfolioHistory` and `assetList`
  * on, as Develop runs them. The first case checks that before any screen. wallet-api's `loc` environment, which the
  * loc app of this harness uses, has them on as well since DFXswiss/wallet-api#141; what the loc desk shows of the
  * portfolio for a received payment is passkey-wallet.spec.ts ("a payment to the receive address shows up").
@@ -312,7 +312,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
 
     // The account uses up wallet-api's budget of portfolio requests (60 a minute per account, both portfolio routes
     // together): wallet-api answers 429 PortfolioRateLimited, a refusal of its own, not an outage. The requests leave
-    // the page, as its own do: only this browser resolves dev.api.dfx.swiss.
+    // the page, as its own do, to the build's local API http://localhost:3015.
     const status = await page.evaluate(
       async ({ url, authorization }) => {
         let last = 0;

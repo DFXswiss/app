@@ -38,8 +38,9 @@ import { fakeCameraArgs, writeQrVideo } from './fixtures/qr-camera';
 import { setPriceMockMode, setWalletApiReachable, waitFor } from './fixtures/wallet-api';
 
 // Another wallet's recovery words, made here; the camera shows the QR code of its account key. Chromium reads the video
-// when it starts, so the file is written at module load, before the browser of this file launches. The isolated loc build calls
-// dev.api.dfx.swiss, which only a browser with FURTHER_WALLETS_BROWSER_ARGS resolves, to tls-edge.
+// when it starts, so the file is written at module load, before the browser of this file launches. The browser launches with
+// FURTHER_WALLETS_BROWSER_ARGS, as every further-wallets spec; the isolated loc build calls its local API
+// http://localhost:3015.
 const SCANNED_MNEMONIC = ethers.Wallet.createRandom().mnemonic.phrase;
 const SCANNED_VPUB = regtestAccountVpub(SCANNED_MNEMONIC);
 

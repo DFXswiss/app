@@ -132,6 +132,9 @@ function NetworkIdentity({ network, label, top = false }: { network: WalletNetwo
 }
 
 const noteBox = 'w-full rounded-[16px] bg-dfxGray-300 p-3 text-left text-dfxBlue-800';
+// The same note on the Send page, inset from the page's edges: its width is what the margins leave (no w-full, which
+// would add the margins to the page's width and push the note past its right edge).
+const sendNoteBox = 'mx-4 rounded-[16px] bg-dfxGray-300 p-3 text-left text-dfxBlue-800';
 
 // The deposit view of one network: the same card, tiles and notes for every network and state.
 export function PasskeyDepositView({
@@ -493,14 +496,14 @@ export function PasskeyNetworkSend({
         onDone={onDone ?? (() => setChosen(undefined))}
         unavailable={(state) =>
           state.status === 'loading' ? (
-            <p role="status" data-testid="passkey-send-loading" className={`${noteBox} mx-4 w-auto`}>
+            <p role="status" data-testid="passkey-send-loading" className={sendNoteBox}>
               {t('Loading …')}
             </p>
           ) : (
             <div
               role="status"
               data-testid={state.status === 'error' ? 'passkey-send-error' : 'passkey-send-unavailable'}
-              className={`${noteBox} mx-4 w-auto`}
+              className={sendNoteBox}
             >
               <strong className="block text-base font-semibold leading-[24px]">
                 {t(NETWORK_UNAVAILABLE, { network: label(chosen) })}
@@ -522,7 +525,7 @@ export function PasskeyNetworkSend({
     );
   } else if (chosen) {
     body = (
-      <div role="status" data-testid="passkey-send-unavailable" className={`${noteBox} mx-4 w-auto`}>
+      <div role="status" data-testid="passkey-send-unavailable" className={sendNoteBox}>
         <strong className="block text-base font-semibold leading-[24px]">
           {t(chosen === 'bitcoin' ? NETWORK_UNAVAILABLE : SEND_UNAVAILABLE, { network: label(chosen) })}
         </strong>

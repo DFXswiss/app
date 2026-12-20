@@ -132,10 +132,9 @@ export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
 
 /**
  * The wallet's own buy or sell page with the open wallet (no "unlock the wallet" notice), as the switch
- * walletTradePages says (CONTRIBUTING.md, `walletTradePages`). Its DFX sign-in is not judged here. Against an API that
- * hands out the loc login text the isolated loc build cannot sign in (passkey-password-functions.spec.ts), so the page stays at
- * its sign-in in either position; with api-dev-login on an API image with DFXswiss/backend#6964 (compose.yml) the
- * sign-in can succeed. While the switch is off the page shows no form either way, and it hands off to the app's /buy or
+ * walletTradePages says (CONTRIBUTING.md, `walletTradePages`). Its DFX sign-in is not judged here: the isolated loc build
+ * signs the `loc` login text of the harness's `api` through front-api-locdev (compose.yml), so the page may wait for
+ * that sign-in or pass it. While the switch is off the page shows no form either way, and it hands off to the app's /buy or
  * /sell only after that sign-in; the case proves that no form and no trade screen of the wallet's own shows. The pages
  * after the sign-in, in either position, are tracked in DFXswiss/app#2108.
  */

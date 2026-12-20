@@ -610,6 +610,28 @@ describe('PasskeyNetworkSend', () => {
     );
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
+
+  it('insets every note of the Send page from both edges instead of stretching it past the right one', async () => {
+    const inset = (testId: string) => {
+      const note = screen.getByTestId(testId);
+      expect(note).toHaveClass('mx-4');
+      expect(note).not.toHaveClass('w-full');
+    };
+    const spark = renderSend('mainnet');
+    await choose('Spark');
+    inset('passkey-send-unavailable');
+    spark.unmount();
+    for (const [state, testId] of [
+      [{ status: 'loading' }, 'passkey-send-loading'],
+      [{ status: 'error', text: 'The DFX server did not answer.', retry: jest.fn() }, 'passkey-send-error'],
+      [{ status: 'unavailable' }, 'passkey-send-unavailable'],
+    ] as const) {
+      mockWaystoneSendState.mockReturnValue(state);
+      const view = renderSend('testnet', {}, 'waystone');
+      inset(testId);
+      view.unmount();
+    }
+  });
 });
 
 describe('PasskeyMainnetOnly', () => {
