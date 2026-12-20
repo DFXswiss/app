@@ -175,6 +175,11 @@ describe('shownMode', () => {
     modeReadFailed('a', new Error('network'));
     expect(getModeState()).toEqual({ token: 'a', status: 'failed' });
     expect(shownMode(getModeState(), 'a')).toBe('mainnet');
+    // An older wallet-api answers the settings without the mode (before DFXswiss/wallet-api#232): it cannot store it.
+    modeLoading('a');
+    modeLoaded('a', { currency: 'EUR' });
+    expect(getModeState()).toEqual({ token: 'a', status: 'unavailable' });
+    expect(shownMode(getModeState(), 'a')).toBe('mainnet');
     // An older wallet-api without the settings route cannot store the mode either.
     modeLoading('a');
     modeReadFailed('a', { statusCode: 404, code: 'NotFound' });
@@ -231,7 +236,7 @@ describe('the mode of a session', () => {
     modeLoading('a');
     const loading = modeEpoch();
     expect(loading).toBeGreaterThan(start);
-    modeLoaded('a', { currency: 'CHF' });
+    modeLoaded('a', { currency: 'CHF', expertMode: false, networkMode: 'mainnet' });
     const mainnet = modeEpoch();
     expect(mainnet).toBeGreaterThan(loading);
     // The same mode again (Expert mode on with Mainnet shows Mainnet as before): no new epoch.
@@ -324,9 +329,17 @@ describe('saveMode', () => {
     });
   });
 
-  it('turns Expert mode unavailable on 403 WalletFeatureDisabled and on an answer without the fields', async () => {
+  it('turns Expert mode unavailable on 403 WalletFeatureDisabled, an older wallet-api and an answer without the fields', async () => {
     ready();
     await act(async () => saveMode('a', { expertMode: true }, () => Promise.reject(disabled())));
+    expect(getModeState()).toEqual({ token: 'a', status: 'unavailable' });
+    // A wallet-api before DFXswiss/wallet-api#232 refuses a save without a currency.
+    ready();
+    await act(async () =>
+      saveMode('a', { expertMode: true }, () =>
+        Promise.reject({ statusCode: 400, code: 'CurrencyInvalid', message: 'currency must be one of CHF, EUR, USD' }),
+      ),
+    );
     expect(getModeState()).toEqual({ token: 'a', status: 'unavailable' });
     ready();
     await act(async () => saveMode('a', { expertMode: true }, async () => ({ currency: 'CHF' })));
@@ -338,7 +351,7 @@ describe('saveMode', () => {
     await saveMode('a', { expertMode: true }, save);
     modeLoading('a');
     await saveMode('a', { expertMode: true }, save);
-    modeLoaded('a', {});
+    modeLoaded('a', { expertMode: false, networkMode: 'mainnet' });
     await saveMode('b', { expertMode: true }, save);
     modeReadFailed('a', new Error('x'));
     await saveMode('a', { expertMode: true }, save);
@@ -360,7 +373,7 @@ describe('saveMode', () => {
     expect(getModeState()).toEqual({ token: 'b', status: 'loading' });
 
     modeLoading('a');
-    modeLoaded('a', {});
+    modeLoaded('a', { expertMode: false, networkMode: 'mainnet' });
     const failed = deferred<unknown>();
     act(() => {
       done = saveMode('a', { expertMode: true }, () => failed.promise);

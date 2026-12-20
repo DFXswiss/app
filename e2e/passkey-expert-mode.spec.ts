@@ -40,7 +40,7 @@ const BITCOIN_AND_SPARK: WalletConfigFixture = {
   families: { bitcoin: true, evm: false, spark: true },
 };
 
-const MAINNET = { currency: 'CHF' };
+const MAINNET = { currency: 'CHF', expertMode: false, networkMode: 'mainnet' };
 const TESTNET = { currency: 'CHF', expertMode: true, networkMode: 'testnet' };
 
 /** The switch walletExpertMode as test.json has it: on, without the gate's runtime switch-off. */

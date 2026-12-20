@@ -1047,14 +1047,15 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   es mit `POST /v1/wallet/settings` (Felder `expertMode` und `networkMode`, DFXswiss/wallet-api#232). Jede Wahl schickt
   nur das eine geänderte Feld, nie die ganzen Einstellungen, damit die Währung und eine gleichzeitige Änderung erhalten
   bleiben. Eine Wahl gilt erst als getroffen, wenn wallet-api sie gespeichert hat; bis dahin warten die Schaltflächen.
-  Nach dem Neuladen und auf einem anderen Gerät liest die Wallet den Modus erneut. Ein älteres wallet-api ohne diese
-  Felder gilt als Expertenmodus aus und Mainnet. Antwortet wallet-api mit 403 `WalletFeatureDisabled` (Schalter
-  `walletSettings` aus), mit 404 (kein Einstellungsweg) oder speichert es die Felder nicht, ist der Expertenmodus aus,
-  gesperrt, und die Einstellungen sagen warum; einen Expertenmodus nur für den Tab gibt es nicht. Lehnt wallet-api eine
+  Nach dem Neuladen und auf einem anderen Gerät liest die Wallet den Modus erneut. Antwortet wallet-api ohne das Feld
+  `expertMode` (ein älteres wallet-api vor #232, das nur die Währung kennt und ein Speichern ohne Währung mit 400
+  `CurrencyInvalid` ablehnt), mit 403 `WalletFeatureDisabled` (Schalter `walletSettings` aus) oder 404 (kein
+  Einstellungsweg), oder speichert es die Felder nicht, ist der Expertenmodus aus und Mainnet, gesperrt, und die
+  Einstellungen sagen warum; einen Expertenmodus nur für den Tab gibt es nicht. Lehnt wallet-api eine
   Netzwahl mit `NetworkModeRequiresExpertMode` ab (der Expertenmodus wurde auf einem anderen Gerät ausgeschaltet), zeigt
   die Wallet den Expertenmodus aus und Mainnet und sagt das; 429 `WalletSettingsRateLimited` bittet um eine Minute. Schlägt das Lesen anders fehl, zeigt die Wallet Mainnet und
-  die Einstellungen bieten **Try again**. Solange der Modus gelesen wird, zeigt die Wallet den Ladezustand und nichts von
-  Mainnet oder Testnet.
+  die Einstellungen bieten **Try again**, das nur den Modus erneut liest: die gewählte Währung bleibt. Solange der Modus
+  gelesen wird, zeigt die Wallet den Ladezustand und nichts von Mainnet oder Testnet.
 - **Netze je Modus, auf DEV, STG und PRD gleich:** Mainnet bietet genau **Bitcoin Onchain**, **Spark** und
   **Lightning** (die Lightning-Adresse der Wallet), Testnet genau **Bitcoin Testnet (Mutinynet)** und **Waystone**, je als
   gleichwertige Wahl in dieser Reihenfolge. Was eine Umgebung nicht anbieten kann, zeigt denselben Zustand **… is not

@@ -478,6 +478,8 @@ export default function PasskeyDesk({
   const settingsOff = useRef(false);
   // Raised by Try again of a failed read of the account's mode (switch walletExpertMode): the settings are read again.
   const [settingsRead, setSettingsRead] = useState(0);
+  // The session and the Try again count of the desk's last settings read: a new count for the same session is Try again.
+  const settingsReadFor = useRef<{ token: string; read: number } | undefined>(undefined);
   // Switch walletExpertMode: the mode of the open session (passkey-network-mode.ts); Mainnet while the switch is off.
   const modeState = useModeState();
   const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
@@ -1099,18 +1101,23 @@ export default function PasskeyDesk({
   // currency of the account before, and a choice or a save answer of that account no longer counts. Off, nothing is
   // asked.
   // Switch walletExpertMode: the same read also answers the account's Expert mode and network mode
-  // (passkey-network-mode.ts); until it answers the wallet shows neither mode. Try again of the settings reads again.
+  // (passkey-network-mode.ts); until it answers the wallet shows neither mode. Try again of the settings (a new
+  // settingsRead for the same session) reads only the mode again: the currency stays as shown, a choice made meanwhile
+  // included.
   useEffect(() => {
     const session = getOpenPasskey();
-    const currency = FeatureFlags.walletDataCentral;
     const expert = expertModeOn();
-    if ((!currency && !expert) || !session) return;
+    if ((!FeatureFlags.walletDataCentral && !expert) || !session) return;
+    const before = settingsReadFor.current;
+    const retry = before?.token === session.token && before.read !== settingsRead;
+    settingsReadFor.current = { token: session.token, read: settingsRead };
+    const currency = FeatureFlags.walletDataCentral && !retry;
     if (currency) {
       settingsOff.current = false;
       setCurrentSymbol('CHF');
     }
     if (expert) modeReading(session.token);
-    const choice = ++currencyChoice.current;
+    const choice = currency ? ++currencyChoice.current : 0;
     let current = true;
     createWalletClient()
       .walletSettings(session)

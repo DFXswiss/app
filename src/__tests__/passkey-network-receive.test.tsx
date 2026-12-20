@@ -390,7 +390,7 @@ describe('PasskeyNetworkReceive', () => {
         }),
     ) as unknown as NetworkSources['lightning'];
     modeLoading('token-1');
-    modeLoaded('token-1', {});
+    modeLoaded('token-1', { expertMode: false, networkMode: 'mainnet' });
     await renderReceive('mainnet', { lightning }, { preselected: 'lightning' });
     // The mode changes while the read runs: its answer must not show.
     act(() => modeLoaded('token-1', { expertMode: true, networkMode: 'testnet' }));
@@ -562,7 +562,7 @@ describe('PasskeyMainnetOnly on a hosted test chain', () => {
   it('leaves for the wallet home instead of showing a test chain transaction under Mainnet', async () => {
     (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
     modeLoading('token-1');
-    modeLoaded('token-1', { currency: 'CHF' });
+    modeLoaded('token-1', { currency: 'CHF', expertMode: false, networkMode: 'mainnet' });
     const onLeave = jest.fn();
     render(
       <PasskeyMainnetOnly token="token-1" network="regtest" read={jest.fn()} onLeave={onLeave}>

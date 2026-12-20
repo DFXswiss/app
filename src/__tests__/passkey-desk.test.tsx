@@ -7319,8 +7319,10 @@ describe('PasskeyDesk in Expert mode', () => {
 
   const TESTNET = { currency: 'CHF', expertMode: true, networkMode: 'testnet' };
   const MAINNET = { currency: 'CHF', expertMode: true, networkMode: 'mainnet' };
+  // wallet-api's answer for an account without Expert mode (DFXswiss/wallet-api#232).
+  const OFF = { currency: 'CHF', expertMode: false, networkMode: 'mainnet' };
 
-  async function home(answer: unknown = { currency: 'CHF' }) {
+  async function home(answer: unknown = OFF) {
     mockGetWalletSettings.mockResolvedValue(answer);
     open(ring(), { bitcoinNetwork: 'mainnet' });
     const view = await renderDesk();
@@ -7353,7 +7355,7 @@ describe('PasskeyDesk in Expert mode', () => {
     mockClient.walletSettings.mockImplementation((session: OpenPasskey) => mockGetWalletSettings(session.token));
     mockClient.saveWalletMode.mockImplementation((_session: OpenPasskey, patch: unknown) => mockSaveWalletMode(patch));
     mockGetWalletSettings.mockReset();
-    mockGetWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    mockGetWalletSettings.mockResolvedValue(OFF);
     mockSaveWalletMode.mockReset();
     mockClient.lightningAddress.mockReset();
     const pendingSend = getDeskSend();
@@ -7402,14 +7404,14 @@ describe('PasskeyDesk in Expert mode', () => {
     expect(totalButton()).not.toHaveTextContent('CHF');
     expect(screen.queryByTestId('passkey-testnet')).toBeNull();
     expect(screen.queryByText('Your wallet')).toBeNull();
-    await act(async () => settings.resolve({ currency: 'CHF' }));
+    await act(async () => settings.resolve(OFF));
     await waitFor(() => expect(screen.queryByTestId('passkey-mode-loading')).toBeNull());
     await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
     // The Waystone section is a network of Testnet: Mainnet never shows it.
     expect(screen.queryByTestId('waystone-section-stub')).toBeNull();
   });
 
-  it('is off by default (an older wallet-api), turns on, chooses Testnet and back, sending only the changed field', async () => {
+  it('is off by default, turns on, chooses Testnet and back, sending only the changed field', async () => {
     await home();
     await click('Settings');
     const expert = within(settingsDialog()).getByRole('group', { name: 'Expert mode' });
@@ -7477,7 +7479,7 @@ describe('PasskeyDesk in Expert mode', () => {
     await act(async () => firstAnswer.resolve(TESTNET));
     expect(screen.queryByTestId('passkey-testnet')).toBeNull();
     expect(screen.getByTestId('passkey-mode-loading')).toBeInTheDocument();
-    await act(async () => secondAnswer.resolve({ currency: 'CHF' }));
+    await act(async () => secondAnswer.resolve(OFF));
     await waitFor(() => expect(screen.queryByTestId('passkey-mode-loading')).toBeNull());
     expect(screen.queryByTestId('passkey-testnet')).toBeNull();
   });
@@ -7493,6 +7495,49 @@ describe('PasskeyDesk in Expert mode', () => {
       'button',
     )) {
       expect(button).toBeDisabled();
+    }
+  });
+
+  it('shows Expert mode disabled with its reason where an older wallet-api answers the settings without the mode', async () => {
+    // A wallet-api before DFXswiss/wallet-api#232 answers only the currency and refuses a save without one.
+    mockSaveWalletMode.mockRejectedValue({ statusCode: 400, code: 'CurrencyInvalid' });
+    await home({ currency: 'CHF' });
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    await click('Settings');
+    const expert = within(settingsDialog()).getByRole('group', { name: 'Expert mode' });
+    expect(within(settingsDialog()).getByTestId('passkey-settings-expert-unavailable')).toHaveTextContent(
+      'Expert mode cannot be saved for this wallet yet, so it stays off.',
+    );
+    expect(within(expert).getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+    for (const button of within(expert).getAllByRole('button')) expect(button).toBeDisabled();
+    fireEvent.click(within(expert).getByRole('button', { name: 'On' }));
+    expect(mockSaveWalletMode).not.toHaveBeenCalled();
+    expect(within(settingsDialog()).queryByRole('group', { name: 'Network' })).toBeNull();
+  });
+
+  it('keeps the currency chosen after a failed read when Try again of the mode fails again', async () => {
+    const central = FeatureFlags.walletDataCentral;
+    FeatureFlags.walletDataCentral = true;
+    try {
+      mockClient.saveWalletSettings.mockImplementation((_session: OpenPasskey, currency: string) =>
+        Promise.resolve({ ...OFF, currency }),
+      );
+      mockGetWalletSettings.mockRejectedValue(new Error('offline'));
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk();
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+      await click('Settings');
+      await click('EUR', settingsDialog());
+      await waitFor(() => expect(totalButton()).toHaveTextContent('10.50 €'));
+      await click('Try again', settingsDialog());
+      await waitFor(() => expect(mockGetWalletSettings).toHaveBeenCalledTimes(2));
+      await act(async () => undefined);
+      expect(within(settingsDialog()).getByRole('alert')).toHaveTextContent(
+        'Your network setting could not be loaded.',
+      );
+      expect(totalButton()).toHaveTextContent('10.50 €');
+    } finally {
+      FeatureFlags.walletDataCentral = central;
     }
   });
 
@@ -7557,7 +7602,7 @@ describe('PasskeyDesk in Expert mode', () => {
 
   it('shows no coins of a hosted test chain on the Mainnet home: Bitcoin Onchain is unavailable there', async () => {
     (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
-    mockGetWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    mockGetWalletSettings.mockResolvedValue(OFF);
     open(ring(), { bitcoinNetwork: 'regtest' });
     await renderDesk();
     await act(async () => undefined);
@@ -7570,7 +7615,7 @@ describe('PasskeyDesk in Expert mode', () => {
 
   it('opens no bank purchase or sale on a hosted test chain and signs in to nothing for them', async () => {
     (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
-    mockGetWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    mockGetWalletSettings.mockResolvedValue(OFF);
     open(ring(), { bitcoinNetwork: 'regtest' });
     await renderDesk({}, '/wallet/sell');
     await act(async () => undefined);
@@ -7613,7 +7658,7 @@ describe('PasskeyDesk in Expert mode', () => {
   it('names a test chain of a hosted environment never as Bitcoin Onchain: it is unavailable there', async () => {
     // A DEV build (scripts/build.sh dev) whose wallet-api still runs regtest.
     (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
-    mockGetWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    mockGetWalletSettings.mockResolvedValue(OFF);
     open(ring(), { bitcoinNetwork: 'regtest' });
     await renderDesk({}, '/wallet/receive/address');
     await act(async () => undefined);
@@ -7625,7 +7670,7 @@ describe('PasskeyDesk in Expert mode', () => {
   });
 
   it('names the regtest chain of a local or test build by its name', async () => {
-    mockGetWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    mockGetWalletSettings.mockResolvedValue(OFF);
     open(ring(), { bitcoinNetwork: 'regtest' });
     await renderDesk({}, '/wallet/receive');
     await act(async () => undefined);

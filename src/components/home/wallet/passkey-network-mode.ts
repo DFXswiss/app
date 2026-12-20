@@ -80,7 +80,8 @@ export interface ModeSettings {
 export const DEFAULT_MODE: ModeSettings = { expertMode: false, networkMode: 'mainnet' };
 
 // The account's mode from a settings answer. Without Expert mode the mode is always Mainnet (wallet-api sets it so as
-// well); an answer without the fields (an older wallet-api) or with another value counts as the default.
+// well); an answer without the fields or with another value counts as the default (savedModeSettings tells an older
+// wallet-api apart).
 export function modeSettingsOf(answer: unknown): ModeSettings {
   if (typeof answer !== 'object' || answer === null) return DEFAULT_MODE;
   const { expertMode, networkMode } = answer as Record<string, unknown>;
@@ -192,9 +193,12 @@ export function ensureModeRead(token: string, read: () => Promise<unknown>): voi
 }
 
 // The settings answer of the session's read.
+// An answer without the field expertMode comes from a wallet-api that cannot store the mode (before
+// DFXswiss/wallet-api#232): Expert mode is then `unavailable`, as after a save that answers without it.
 export function modeLoaded(token: string, answer: unknown): void {
   if (state?.token !== token) return;
-  publish({ token, status: 'ready', settings: modeSettingsOf(answer) });
+  const settings = savedModeSettings(answer);
+  publish(settings ? { token, status: 'ready', settings } : { token, status: 'unavailable' });
 }
 
 // Where wallet-api cannot store the mode: its feature walletSettings is off (403 WalletFeatureDisabled), or it has no
@@ -204,6 +208,10 @@ function cannotStore(error: unknown): boolean {
     portfolioErrorCode(error) === FEATURE_DISABLED || (error as { statusCode?: unknown } | null)?.statusCode === 404
   );
 }
+
+// A wallet-api before DFXswiss/wallet-api#232 knows only the currency: it refuses a save without one with 400
+// CurrencyInvalid, so it cannot store the mode either.
+const CURRENCY_INVALID = 'CurrencyInvalid';
 
 // The read was refused: where wallet-api cannot store the mode it is `unavailable`, every other failure `failed`.
 export function modeReadFailed(token: string, error: unknown): void {
@@ -221,8 +229,8 @@ const REQUIRES_EXPERT_MODE = 'NetworkModeRequiresExpertMode';
 const RATE_LIMITED = 'WalletSettingsRateLimited';
 
 function refusedSave(token: string, settings: ModeSettings, error: unknown): ModeState {
-  if (cannotStore(error)) return { token, status: 'unavailable' };
   const code = portfolioErrorCode(error);
+  if (cannotStore(error) || code === CURRENCY_INVALID) return { token, status: 'unavailable' };
   if (code === REQUIRES_EXPERT_MODE)
     return { token, status: 'ready', settings: DEFAULT_MODE, error: MODE_OFF_ELSEWHERE };
   return { token, status: 'ready', settings, error: code === RATE_LIMITED ? MODE_RATE_LIMITED : MODE_SAVE_FAILED };

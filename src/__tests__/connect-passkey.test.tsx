@@ -588,7 +588,7 @@ describe('ConnectPasskey', () => {
     });
 
     it('shows a transaction of Mainnet once the account is on Mainnet', async () => {
-      mockWalletSettings.mockResolvedValue({ currency: 'CHF' });
+      mockWalletSettings.mockResolvedValue({ currency: 'CHF', expertMode: false, networkMode: 'mainnet' });
       renderPasskey();
       await act(async () => undefined);
       expect(mockWalletSettings).toHaveBeenCalledWith(expect.objectContaining({ token: 'wallet-token' }));
