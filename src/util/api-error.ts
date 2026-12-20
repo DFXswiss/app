@@ -27,20 +27,12 @@ export function getKycErrorFromApiError(error: unknown): TransactionError | unde
   const code = getApiErrorCode(error);
   if (!code) return undefined;
 
-  // The KYC and trade rejections the API answers as an HTTP error instead of a quote with an error field; their code
-  // is the TransactionError value.
+  // The four KYC and trade rejections the API answers as an HTTP error with a code instead of a quote with an error
+  // field; their code is the TransactionError value.
   const kycErrors: TransactionError[] = [
     TransactionError.EMAIL_REQUIRED,
     TransactionError.RECOMMENDATION_REQUIRED,
     TransactionError.KYC_REQUIRED,
-    TransactionError.TRADING_NOT_ALLOWED,
-    TransactionError.KYC_DATA_REQUIRED,
-    TransactionError.KYC_REQUIRED_INSTANT,
-    TransactionError.LIMIT_EXCEEDED,
-    TransactionError.BANK_TRANSACTION_MISSING,
-    TransactionError.BANK_TRANSACTION_OR_VIDEO_MISSING,
-    TransactionError.VIDEO_IDENT_REQUIRED,
-    TransactionError.NATIONALITY_NOT_ALLOWED,
     TransactionError.PAYMENT_METHOD_NOT_ALLOWED,
   ];
 

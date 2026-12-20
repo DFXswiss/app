@@ -93,25 +93,24 @@ describe('hasApiErrorCode', () => {
 });
 
 describe('getKycErrorFromApiError', () => {
-  it.each([
-    'EmailRequired',
-    'RecommendationRequired',
-    'KycRequired',
-    'TradingNotAllowed',
-    'KycDataRequired',
-    'KycRequiredInstant',
-    'LimitExceeded',
-    'BankTransactionMissing',
-    'BankTransactionOrVideoMissing',
-    'VideoIdentRequired',
-    'NationalityNotAllowed',
-    'PaymentMethodNotAllowed',
-  ])('maps the code %s to the TransactionError of the same value', (code) => {
-    expect(getKycErrorFromApiError({ statusCode: 400, message: 'any text', code })).toBe(code);
-  });
+  it.each(['EmailRequired', 'RecommendationRequired', 'KycRequired', 'PaymentMethodNotAllowed'])(
+    'maps the code %s to the TransactionError of the same value',
+    (code) => {
+      expect(getKycErrorFromApiError({ statusCode: 400, message: 'any text', code })).toBe(code);
+    },
+  );
 
   it.each([
     [{ statusCode: 400, message: 'KycRequired' }],
+    // TransactionError values the API never sends as the code of an HTTP error
+    [{ statusCode: 400, message: 'x', code: 'TradingNotAllowed' }],
+    [{ statusCode: 400, message: 'x', code: 'KycDataRequired' }],
+    [{ statusCode: 400, message: 'x', code: 'KycRequiredInstant' }],
+    [{ statusCode: 400, message: 'x', code: 'LimitExceeded' }],
+    [{ statusCode: 400, message: 'x', code: 'BankTransactionMissing' }],
+    [{ statusCode: 400, message: 'x', code: 'BankTransactionOrVideoMissing' }],
+    [{ statusCode: 400, message: 'x', code: 'VideoIdentRequired' }],
+    [{ statusCode: 400, message: 'x', code: 'NationalityNotAllowed' }],
     [{ statusCode: 400, message: 'KycRequired', code: 'IDENT_DATA_INCOMPLETE' }],
     [{ statusCode: 400, message: 'x', code: 'IbanCurrencyMismatch' }],
     [{ statusCode: 400, message: 'x', code: 'AmountTooLow' }],
