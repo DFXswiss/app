@@ -293,12 +293,15 @@ for service in wallet-api-dev-unlinked wallet-api-dev-waystone; do
   fi
 done
 
-log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-dev, wallet-link-locdev)..."
+# wallet-api-locstg (STG's profile behind the isolated loc build) starts here too: front-api-locstg starts below with
+# --no-deps, which skips its dependency on it, and nothing else starts it (full-stack run 50653127556, Shard 23:
+# front-api-locstg answered 503 to every wallet route). wallet-api-locdev comes with wallet-link-locdev.
+log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-dev, wallet-link-locdev, wallet-api-locstg)..."
 if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link wallet-link-dev \
-  wallet-link-locdev; then
+  wallet-link-locdev wallet-api-locstg; then
   log_error "The stack did not start. Recent logs:"
   service_logs --tail=200 api wallet-api wallet-sync wallet-sync-stg wallet-sync-dev electrs price-mock wallet-link \
-    wallet-link-dev wallet-api-locdev wallet-link-locdev || true
+    wallet-link-dev wallet-api-locdev wallet-link-locdev wallet-api-locstg || true
   exit 1
 fi
 
@@ -420,6 +423,16 @@ for service in wallet-sync-stg wallet-sync-dev; do
   if ! wait_for_healthy "$service" 640; then
     log_error "${service} failed to become healthy. Recent logs:"
     service_logs --tail=200 "$service" electrs || true
+    exit 1
+  fi
+done
+
+# The wallet-api processes of the isolated loc profiles, healthy before the front-api processes in front of them start
+# below with --no-deps (front-api-locdev through wallet-link-locdev, front-api-locstg directly). wallet-api's budget.
+for service in wallet-api-locdev wallet-api-locstg; do
+  if ! wait_for_healthy "$service" 340; then
+    log_error "${service} failed to become healthy. Recent logs:"
+    service_logs --tail=200 "$service" || true
     exit 1
   fi
 done

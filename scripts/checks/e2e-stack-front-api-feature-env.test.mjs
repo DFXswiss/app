@@ -9,6 +9,8 @@ import path from 'node:path';
 import test from 'node:test';
 // The app builds of the same harness (batches of at most two), run by the same step of .github/workflows/pr.yml.
 import './e2e-stack-app-builds.test.mjs';
+// The --no-deps starts of the same harness (every dependency started and healthy before), run by the same step.
+import './e2e-stack-no-deps-starts.test.mjs';
 
 const root = new URL('../../', import.meta.url);
 const read = (file) => fs.readFileSync(new URL(file, root), 'utf8');
