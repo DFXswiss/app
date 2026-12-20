@@ -36,28 +36,8 @@
   "exclusions": [
     {
       "workflow": ".github/workflows/pr.yml",
-      "job": "test",
-      "reason": "GitHub-hosted Jest run of the PR suite on public runners. This public repository does not measure that work locally."
-    },
-    {
-      "workflow": ".github/workflows/pr.yml",
-      "job": "build-app",
-      "reason": "GitHub-hosted app build (build:dev) of the PR suite on public runners. This public repository does not measure that work locally."
-    },
-    {
-      "workflow": ".github/workflows/pr.yml",
-      "job": "build-widget",
-      "reason": "GitHub-hosted widget build (widget:dev) of the PR suite on public runners. This public repository does not measure that work locally."
-    },
-    {
-      "workflow": ".github/workflows/pr.yml",
-      "job": "release-gate",
-      "reason": "GitHub-hosted run of the release gate tests (scripts/checks/release-gate.test.mjs: the gate's scripts against a stub of the GitHub API, with its mutation proof) on public runners. This public repository does not measure that work locally."
-    },
-    {
-      "workflow": ".github/workflows/pr.yml",
       "job": "build",
-      "reason": "Summary of the PR suite parts test, build-app, build-widget and release-gate (passes only when all four succeeded). Not a code or test suite of its own."
+      "reason": "GitHub-hosted Build and test of the PR suite on public runners: the type check and Jest in its scope (light), or the whole Jest suite and build:dev and widget:dev (the full run PR CI full). This public repository does not measure that work locally."
     },
     {
       "workflow": ".github/workflows/full-stack-e2e.yml",
@@ -176,18 +156,8 @@
     },
     {
       "workflow": ".github/workflows/dev.yml",
-      "job": "verify",
-      "reason": "Lint and Jest before the DEV deploy, on push to develop. Deploy pipeline, not local author CI."
-    },
-    {
-      "workflow": ".github/workflows/dev.yml",
-      "job": "build-app",
-      "reason": "DEV app build for the deploy, on push to develop. Deploy pipeline, not local author CI."
-    },
-    {
-      "workflow": ".github/workflows/dev.yml",
-      "job": "build-widget",
-      "reason": "DEV widget build for the deploy, on push to develop. Deploy pipeline, not local author CI."
+      "job": "build",
+      "reason": "Lint and both DEV builds (app and widget) for the deploy, on push to develop. Deploy pipeline, not local author CI."
     },
     {
       "workflow": ".github/workflows/dev.yml",
@@ -196,18 +166,8 @@
     },
     {
       "workflow": ".github/workflows/stg.yml",
-      "job": "verify",
-      "reason": "Lint and Jest before the STG deploy, on push to staging. Deploy pipeline, not local author CI."
-    },
-    {
-      "workflow": ".github/workflows/stg.yml",
-      "job": "build-app",
-      "reason": "STG app build for the deploy, on push to staging. Deploy pipeline, not local author CI."
-    },
-    {
-      "workflow": ".github/workflows/stg.yml",
-      "job": "build-widget",
-      "reason": "STG widget build for the deploy, on push to staging. Deploy pipeline, not local author CI."
+      "job": "build",
+      "reason": "Lint and both STG builds (app and widget) for the deploy, on push to staging. Deploy pipeline, not local author CI."
     },
     {
       "workflow": ".github/workflows/stg.yml",
