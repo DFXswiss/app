@@ -1620,7 +1620,10 @@
     "Nothing received yet.": "Ancora niente ricevuto.",
     "The DFX server did not accept the confirmation of this payment. Nothing was sent. Please send it again.": "Il server DFX non ha accettato la conferma di questo pagamento. Non è stato inviato nulla. Invialo di nuovo.",
     "The setting for confirming payments changed in the meantime. Nothing was sent. Please send the payment again.": "L’impostazione di conferma dei pagamenti è cambiata nel frattempo. Non è stato inviato nulla. Invia di nuovo il pagamento.",
-    "The DFX server keeps another stable Waystone address for this wallet and does not replace it. Waystone stopped.": "Il server DFX conserva un altro indirizzo Waystone fisso per questo wallet e non lo sostituisce. Waystone si è fermato."
+    "The DFX server keeps another stable Waystone address for this wallet and does not replace it. Waystone stopped.": "Il server DFX conserva un altro indirizzo Waystone fisso per questo wallet e non lo sostituisce. Waystone si è fermato.",
+    "This payment was prepared for an earlier address of this wallet. Nothing was sent. Please start the payment again.": "Questo pagamento è stato preparato per un indirizzo precedente di questo wallet. Non è stato inviato nulla. Avvia di nuovo il pagamento.",
+    "The DFX server refused the key of this wallet. Waystone stopped.": "Il server DFX ha rifiutato la chiave di questo wallet. Waystone si è fermato.",
+    "The one-time grant is linked to an earlier address of this wallet. No new grant is available.": "La concessione unica è legata a un indirizzo precedente di questo wallet. Non è disponibile una nuova concessione."
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'acquisto in questo wallet non è ancora disponibile.",
