@@ -330,7 +330,7 @@ function SendSheet({
     } else if (stage.step === 'review') setStepBack(stage.review.cancel);
     else if (stage.step === 'done') setStepBack(onClose);
     else setStepBack(undefined);
-  }, [stage, setStepBack]);
+  }, [stage, setStepBack, onClose]);
   useEffect(() => {
     setPageBusy?.(busy);
   }, [busy, setPageBusy]);
@@ -346,7 +346,11 @@ function SendSheet({
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const doneHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (stage.step === 'review') reviewHeading.current?.focus();
+    // On the Send page the page's bar names the review (the steps show no heading of their own), so its heading takes
+    // the focus, as Bitcoin's review does.
+    if (stage.step === 'review') {
+      (sendPageStep ? document.getElementById('passkey-wallet-page-title') : reviewHeading.current)?.focus();
+    }
     if (stage.step === 'done') doneHeading.current?.focus();
   }, [stage.step]);
 

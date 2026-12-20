@@ -109,7 +109,7 @@ import {
 } from '../components/home/wallet/passkey-waystone';
 import { waystoneEnvironmentAllowed, waystoneIncoming } from '../util/waystone-wallet';
 import type { PasskeyTx } from '../components/home/wallet/passkey-wallet-history';
-import { SendPageStepContext } from '../components/home/wallet/passkey-wallet-page';
+import PasskeyWalletPage, { SendPageStepContext } from '../components/home/wallet/passkey-wallet-page';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import type {
   WaystoneAccount,
@@ -2679,6 +2679,69 @@ describe('Waystone as a network of the shared Testnet', () => {
       const done = step.setBack.mock.calls[step.setBack.mock.calls.length - 1][0] as () => void;
       act(() => done());
       expect(onDone).toHaveBeenCalledTimes(1);
+    });
+
+    it('moves the focus to the page heading that names the review on the Send page', async () => {
+      wallet.send = sendThroughConfirm();
+      render(
+        <PasskeyWalletPage title="Send" onBack={jest.fn()}>
+          <WaystoneSendPanel open={SESSION} walletApi={API} onDone={jest.fn()} unavailable={() => <p />} />
+        </PasskeyWalletPage>,
+      );
+      await flush();
+      const panel = screen.getByTestId('waystone-send-inline');
+      const field = within(panel).getByLabelText('Waystone address') as HTMLInputElement;
+      field.value = DEST;
+      fireEvent.keyDown(field, { key: 'Enter' });
+      fireEvent.change(within(panel).getByLabelText('Amount in sats (at least 1000)'), { target: { value: '2000' } });
+      // The focus is on the step the visitor left (the amount), which the review replaces.
+      within(panel).getByRole('button', { name: 'Continue' }).focus();
+      fireEvent.click(within(panel).getByRole('button', { name: 'Continue' }));
+      await flush();
+      expect(screen.getByTestId('waystone-send')).toHaveAttribute('data-stage', 'review');
+      expect(document.activeElement).toBe(document.getElementById('passkey-wallet-page-title'));
+      expect(document.activeElement).toHaveTextContent('Check the payment');
+    });
+
+    it('holds the real page while the payment runs, then hides its bar and names the result', async () => {
+      let finish!: (value: WaystoneResult<never>) => void;
+      wallet.send = jest.fn(async () => {
+        await confirm(PAYMENT);
+        return new Promise<WaystoneResult<never>>((resolve) => {
+          finish = resolve;
+        });
+      });
+      const onBack = jest.fn();
+      render(
+        <PasskeyWalletPage title="Send" onBack={onBack}>
+          <WaystoneSendPanel open={SESSION} walletApi={API} onDone={jest.fn()} unavailable={() => <p />} />
+        </PasskeyWalletPage>,
+      );
+      await flush();
+      const panel = screen.getByTestId('waystone-send-inline');
+      const field = within(panel).getByLabelText('Waystone address') as HTMLInputElement;
+      field.value = DEST;
+      fireEvent.keyDown(field, { key: 'Enter' });
+      fireEvent.change(within(panel).getByLabelText('Amount in sats (at least 1000)'), { target: { value: '2000' } });
+      fireEvent.click(within(panel).getByRole('button', { name: 'Continue' }));
+      await flush();
+      fireEvent.click(within(panel).getByTestId('waystone-confirm'));
+      await flush();
+      // Confirming: the page's Back is held, so the payment cannot be left.
+      // The page's own Back (its bar), not the review's Back, which is disabled while the confirmation runs anyway.
+      const back = document.querySelector('button[aria-label="Back"]') as HTMLButtonElement;
+      expect(back).toBeDisabled();
+      fireEvent.click(back);
+      expect(onBack).not.toHaveBeenCalled();
+      await act(async () =>
+        finish(ok({ paymentId: 'p9', txid: TX_C, status: 'queued', confirmedTxid: TX_C }) as never),
+      );
+      await flush();
+      // The result: the page's bar steps aside and the result's heading names the page.
+      expect(document.querySelector('button[aria-label="Back"]')).toBeNull();
+      const heading = document.getElementById('passkey-wallet-page-title');
+      expect(heading).toHaveTextContent('Payment sent');
+      expect(within(panel).getByTestId('passkey-send-done')).toContainElement(heading);
     });
 
     it("cancels the review with the page's way back: nothing is signed", async () => {
