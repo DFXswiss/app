@@ -16,6 +16,8 @@
 
 import type { Locator, Page } from '@playwright/test';
 import {
+  apiGet,
+  apiPut,
   decryptPii,
   expect,
   loginAs,
@@ -41,6 +43,15 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
+
+/**
+ * Whether the API grants the session the buy assignment of an unassigned credit (PUT bankTx/:id/assign), read from the
+ * capability canAssignBankTxToBuy of its GET /v2/user answer, as the app reads it.
+ */
+async function grantsBuyAssignment(jwt: string): Promise<boolean> {
+  const user = await apiGet<{ capabilities?: { canAssignBankTxToBuy?: unknown } }>('/user', { jwt, version: 'v2' });
+  return user.capabilities?.canAssignBankTxToBuy === true;
+}
 
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
 function ibanTextPattern(iban: string): RegExp {
@@ -403,8 +414,9 @@ test.describe('Compliance area (cases)', () => {
   // /compliance/bank-tx/unassigned — pending credit visible with role-based assignment action
   // -------------------------------------------------------------------------
 
-  // The assignment of Compliance follows the API's capability canAssignBankTxToBuy of the session: the API's loc
-  // configuration has bankTxStaffAssignment on, so Compliance assigns like Admin.
+  // The assignment of Compliance follows the capability canAssignBankTxToBuy the API grants the session in
+  // GET /v2/user: granted, Compliance assigns a credit to a buy route like Admin; refused, the list offers Compliance
+  // no assignment.
   test('/compliance/bank-tx/unassigned lists pending credits with the assignment for Admin and Compliance', async ({
     page,
   }) => {
@@ -428,11 +440,12 @@ test.describe('Compliance area (cases)', () => {
 
     const { jwt: complianceJwt, userId: complianceUserId } = await loginAs('Compliance');
     await ensureStaffReady(complianceUserId);
+    const granted = await grantsBuyAssignment(complianceJwt);
     await openScreen(page, '/compliance/bank-tx/unassigned', complianceJwt);
 
     const complianceBankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(complianceBankTxRow).toBeVisible({ timeout: 15000 });
-    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(1);
+    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(granted ? 1 : 0);
   });
 
   test('/compliance/bank-tx/unassigned suggests the route of the sender IBAN and Compliance assigns it', async ({
@@ -463,10 +476,25 @@ test.describe('Compliance area (cases)', () => {
       [iban, btx.bankTxId],
     );
 
+    const granted = await grantsBuyAssignment(jwt);
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
 
     const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(row).toBeVisible({ timeout: 15000 });
+
+    if (!granted) {
+      // Refused: the list offers Compliance no assignment, and the route of the buy assignment does not exist.
+      await expect(row.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);
+      let status = 0;
+      await apiPut(
+        `/bankTx/${btx.bankTxId}/assign`,
+        { buyId },
+        { jwt, expectOk: false, onStatus: (code) => (status = code) },
+      );
+      expect(status, 'PUT bankTx/:id/assign without the capability').toBe(404);
+      return;
+    }
+
     await expect(row.getByText('Sender IBAN', { exact: true })).toBeVisible();
     await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toBeVisible();
 

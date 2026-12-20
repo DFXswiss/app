@@ -4,9 +4,9 @@ import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invit
 import { withStaffCapabilities } from './helpers/staff-capabilities';
 
 // The API decides who assigns and answers it in the capabilities of GET /v2/user: Admin assigns a credit to any target
-// (canAssignBankTx), Support to a buy route (canAssignBankTxToBuy, while the API's switch bankTxStaffAssignment is on,
-// as in every environment). The read-only list of a session without them is tested by
-// src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx.
+// (canAssignBankTx), Support to a buy route (canAssignBankTxToBuy, which the API grants while its switch
+// bankTxStaffAssignment is on and withholds while it is off). These shots answer the capabilities of the switch on;
+// the read-only list of a session without them is tested by src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx.
 type StaffRole = 'Admin' | 'Support';
 
 type UnassignedBankTxFixture = {

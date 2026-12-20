@@ -19,7 +19,7 @@ import { createTestCredentials } from './test-wallet';
  * run in CI.
  */
 
-const API_URL = process.env.REACT_APP_API_URL! + '/v1';
+const API_URL = `${process.env.REACT_APP_API_URL}/v1`;
 
 /**
  * Read ADMIN_SEED from the API .env file
