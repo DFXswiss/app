@@ -296,8 +296,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   const paymentInfoPaymentMethod = activePaymentInfoState?.paymentMethod;
   const sentPersonalIbanProvider = activePaymentInfoState?.sentProvider;
   const isQuoteFinal = activePaymentInfoState?.isFinalQuote === true;
-  const activeEstimate =
-    estimateState !== undefined && estimateState.identity === customerIdentity ? estimateState.info : undefined;
+  const activeEstimate = estimateState !== undefined && estimateState.identity === customerIdentity ? estimateState.info : undefined;
   // The price the form shows: the standard estimate of a quote refused until verification, else the account's quote.
   const shownQuote: Buy | BuyEstimate | undefined = activeEstimate ?? paymentInfo;
 

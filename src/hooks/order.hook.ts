@@ -125,10 +125,9 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
   // ---- Fetch crypto balances (across source and target assets) ----
 
   useEffect(() => {
-    let cryptoAssets = isBuy ? (targetAssets ?? []) : isSell ? (sourceAssets ?? []) : [];
-    cryptoAssets ??= isSwap ? (sourceAssets ?? []).concat(targetAssets ?? []) : [];
+    const cryptoAssets = isBuy ? targetAssets ?? [] : isSell ? sourceAssets ?? [] : [];
 
-    if (cryptoAssets && selectedAddress?.address) {
+    if (selectedAddress?.address) {
       getBalances(cryptoAssets as Asset[], selectedAddress.address, selectedAddress.chain).then((balances) =>
         setCryptoBalances(balances ?? []),
       );
@@ -162,8 +161,8 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
         paymentMethod === FiatPaymentMethod.CARD
           ? c.cardSellable
           : paymentMethod === FiatPaymentMethod.INSTANT
-            ? c.instantSellable
-            : c.sellable,
+          ? c.instantSellable
+          : c.sellable,
       ) ?? [],
     [currencies],
   );
@@ -171,7 +170,7 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
   // ---- Fetch available blockchain addresses based on session and available crypto assets ----
 
   const addressItems: Address[] = useMemo(() => {
-    const cryptoAssets = (isBuy ? (targetAssets ?? []) : (sourceAssets ?? [])) as Asset[];
+    const cryptoAssets = (isBuy ? targetAssets ?? [] : sourceAssets ?? []) as Asset[];
     const blockchains = availableBlockchains?.filter((b) => cryptoAssets?.some((a) => a.blockchain === b));
 
     return session?.address && blockchains?.length
