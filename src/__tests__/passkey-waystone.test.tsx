@@ -203,7 +203,9 @@ function makeWallet(): MockWallet {
   return {
     address: jest
       .fn()
-      .mockResolvedValue(ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp256k1+secp521r1+shrincs', welcomeGrant: null })),
+      .mockResolvedValue(
+        ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp256k1+secp521r1+shrincs', welcomeGrant: null }),
+      ),
     account: jest.fn().mockResolvedValue(ok(account())),
     send: sendThroughConfirm(),
     dispose: jest.fn(),
@@ -1260,7 +1262,9 @@ describe('Send', () => {
     await flush();
     expect(again.address).toHaveBeenCalledTimes(1);
     await act(async () =>
-      finishAddress(ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp256k1+secp521r1+shrincs', welcomeGrant: null })),
+      finishAddress(
+        ok({ address: OWN, scriptPubKey: '5220', keyType: 'secp256k1+secp521r1+shrincs', welcomeGrant: null }),
+      ),
     );
     await flush();
     expect(again.address).toHaveBeenCalledTimes(1);

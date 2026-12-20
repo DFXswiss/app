@@ -203,19 +203,22 @@ describe('openWaystoneWallet', () => {
     ['waystone-triple-locked', 'waystone-triple-locked'],
     ['waystone-triple-key-type', 'waystone-triple-key-type'],
     ['something else', 'failed'],
-  ])('answers the calls with the refusal %s of the key generation as %s, each later call trying again', async (thrown, code) => {
-    packageWith({}, refusal(thrown));
-    const wallet = openWallet(confirm);
-    // The first call waits for the generation the open started.
-    await expect(wallet.account()).resolves.toEqual({ kind: 'error', code });
-    expect(mockMake).toHaveBeenCalledTimes(1);
-    await expect(wallet.address()).resolves.toEqual({ kind: 'error', code });
-    await expect(wallet.send({ destination: 'bcrt1zdest', amountSats: 2000 })).resolves.toEqual({
-      kind: 'error',
-      code,
-    });
-    expect(mockMake).toHaveBeenCalledTimes(3);
-  });
+  ])(
+    'answers the calls with the refusal %s of the key generation as %s, each later call trying again',
+    async (thrown, code) => {
+      packageWith({}, refusal(thrown));
+      const wallet = openWallet(confirm);
+      // The first call waits for the generation the open started.
+      await expect(wallet.account()).resolves.toEqual({ kind: 'error', code });
+      expect(mockMake).toHaveBeenCalledTimes(1);
+      await expect(wallet.address()).resolves.toEqual({ kind: 'error', code });
+      await expect(wallet.send({ destination: 'bcrt1zdest', amountSats: 2000 })).resolves.toEqual({
+        kind: 'error',
+        code,
+      });
+      expect(mockMake).toHaveBeenCalledTimes(3);
+    },
+  );
 
   it('uses the wallet of a generation that succeeded after a refused one, and makes no further keys', async () => {
     const inner = instanceWith();

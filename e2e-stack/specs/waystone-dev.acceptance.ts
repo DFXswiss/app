@@ -1,14 +1,23 @@
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { expectDesk, installPrfAuthenticator, loginWallet, registerWallet } from './fixtures/passkey-wallet';
+import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixtures/waystone-triple-witness';
 
 /**
- * Acceptance of the Waystone network of the passkey wallet (DFXswiss/app#2283) with two real wallets on the official
- * public test network of waystone.info, as DEV runs it: the deployed app on https://dev-app.dfx.swiss, wallet-api of DEV
- * in the shared mode (DFXswiss/wallet-api#224) and the stable Waystone wallet of @dfx.swiss/wallet
- * (DFXswiss/packages#387). Nothing is stubbed: the browser registers two new passkey wallets with real WebAuthn
- * ceremonies, wallet-api pays each its welcome grant on the chain, and the two wallets pay each other through the
- * wallet's own screens (the Waystone section of /wallet and the Network choice of /wallet/receive and /wallet/send) with
- * the established payment confirmation.
+ * Acceptance of the Waystone network of the passkey wallet (DFXswiss/app#2283, triple identity DFXswiss/app#2314) with
+ * two real wallets on the official public test network of waystone.info, as DEV runs it: the deployed app on
+ * https://dev-app.dfx.swiss, wallet-api of DEV in the shared mode (DFXswiss/wallet-api#224, #231) and the triple Waystone
+ * wallet of @dfx.swiss/wallet (DFXswiss/packages#392: secp256k1 + P-521 + SHRINCS stateless, key version 0xa7, the only
+ * identity since the hard cut of 2026-12-20). Nothing is stubbed: the browser registers two new passkey wallets with real
+ * WebAuthn ceremonies, wallet-api pays each its welcome grant on the chain, and the two wallets pay each other through
+ * the wallet's own screens (the Waystone section of /wallet and the Network choice of /wallet/receive and /wallet/send)
+ * with the established payment confirmation.
+ *
+ * The chain's own record: each grant and each payment is read back from the public explorer's API
+ * (https://waystone.info/api/tx/<txid>), not from the app, and checked by fixtures/waystone-triple-witness.ts: every
+ * input of a payment (A to B, B to A, and one with two inputs) carries exactly the triple witness (5973-byte signature
+ * ending in SIGHASH_ALL, the 150-byte leaf script with key version 0xa7, control block c3, committed to by the address),
+ * the fee is 1000 sats, the change returns to the sender's own address; each address received exactly one grant of
+ * 10000 sats from the operator, also after the reloads.
  *
  * Why not the harness: the harness's DEV relying party (fixtures/hosted-wallet.ts) runs wallet-api of DEV against the
  * harness's own Bitcoin regtest chain, which is no Waystone node and has no operator reserve; the shared mode, the
@@ -38,6 +47,9 @@ import { expectDesk, installPrfAuthenticator, loginWallet, registerWallet } from
 
 const DEV_ORIGIN = 'https://dev-app.dfx.swiss';
 const DEV_HOST = 'dev-app.dfx.swiss';
+
+/** The esplora API of the public explorer the wallet links (WAYSTONE_EXPLORER_URL); read only. */
+const EXPLORER_API = 'https://waystone.info/api';
 
 /** Blocks on the public test network take minutes; the welcome grant waits for the operator's signer as well. */
 const CHAIN_WAIT_MS = 30 * 60_000;
@@ -243,6 +255,45 @@ async function paymentConfirmed(wallet: Wallet, txid: string, what: string): Pro
   confirmed.push({ what, txid });
 }
 
+/** The explorer's record of a transaction once it is confirmed in a block. */
+async function explorerTx(txid: string): Promise<ExplorerTx> {
+  expect(txid).toMatch(TXID);
+  let tx: ExplorerTx | undefined;
+  await expect
+    .poll(
+      async () => {
+        const response = await fetch(`${EXPLORER_API}/tx/${txid}`);
+        if (!response.ok) return false;
+        tx = (await response.json()) as ExplorerTx;
+        return tx.txid === txid && tx.status?.confirmed === true;
+      },
+      { timeout: CHAIN_WAIT_MS, intervals: [15_000] },
+    )
+    .toBe(true);
+  return tx as ExplorerTx;
+}
+
+/** The confirmed transactions of the explorer that pay `address` from inputs that are none of `own` (the grants). */
+async function grantsTo(address: string, own: readonly string[]): Promise<string[]> {
+  const response = await fetch(`${EXPLORER_API}/address/${address}/txs`);
+  expect(response.ok, `the explorer lists the transactions of ${address}`).toBe(true);
+  const txs = (await response.json()) as ExplorerTx[];
+  return txs
+    .filter((tx) => tx.status?.confirmed === true)
+    .filter((tx) => tx.vout.some((output) => output.scriptpubkey_address === address))
+    .filter((tx) => !tx.vin.some((input) => own.includes(input.prevout?.scriptpubkey_address ?? '')))
+    .map((tx) => tx.txid);
+}
+
+/** Checks on the explorer that `txid` is a triple payment of `from` to `to`, and says what is wrong where it is not. */
+async function expectTriplePayment(
+  txid: string,
+  payment: { from: string; to: string; amountSats: number; inputs?: number },
+): Promise<void> {
+  const tx = await explorerTx(txid);
+  expect(triplePaymentProblems(tx, { ...payment, feeSats: FEE_SATS }), `the explorer's record of ${txid}`).toEqual([]);
+}
+
 test.describe.configure({ mode: 'serial' });
 
 test.describe('Waystone on DEV: two wallets on the official public test network of waystone.info', () => {
@@ -291,6 +342,11 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
       await expect(section(page).getByTestId('waystone-coin')).toHaveCount(1);
       await expect(section(page).getByTestId('waystone-coin')).toContainText('confirmations');
       confirmed.push({ what: `welcome grant ${wallet.name}`, txid: grantTxid });
+
+      // The chain's record: one grant of 10000 sats from the operator to the fresh triple address, and no other.
+      const address = wallet === a ? addressA : addressB;
+      expect(grantProblems(await explorerTx(grantTxid), address, GRANT_SATS)).toEqual([]);
+      expect(await grantsTo(address, [addressA, addressB])).toEqual([grantTxid]);
     }
   });
 
@@ -320,6 +376,7 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
     test.setTimeout(3 * CHAIN_WAIT_MS);
     const toB = await pay(a, addressB, 3_000, 'section', GRANT_SATS - 3_000 - FEE_SATS);
     await paymentConfirmed(a, toB, 'payment A to B');
+    await expectTriplePayment(toB, { from: addressA, to: addressB, amountSats: 3_000, inputs: 1 });
     await confirmedBalance(a, GRANT_SATS - 3_000 - FEE_SATS);
     await confirmedBalance(b, GRANT_SATS + 3_000);
     const receivedByB = section(b.page).locator('[data-testid="waystone-incoming-row"][data-kind="received"]');
@@ -330,6 +387,7 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
     // coin pays 2000 and the fee and 7000 come back.
     const toA = await pay(b, addressA, 2_000, 'page', GRANT_SATS - 2_000 - FEE_SATS);
     await paymentConfirmed(b, toA, 'payment B to A');
+    await expectTriplePayment(toA, { from: addressB, to: addressA, amountSats: 2_000, inputs: 1 });
     await confirmedBalance(b, 10_000);
     await confirmedBalance(a, 8_000);
 
@@ -383,5 +441,32 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
     await confirmedBalance(b, 10_000);
     await front(a);
     await expect(section(a.page).locator('[data-testid="waystone-payment"]')).toHaveCount(1);
+  });
+
+  test('B pays A 9000 sats with both its coins: two inputs, each with its own triple witness, and no change', async () => {
+    test.setTimeout(CHAIN_WAIT_MS + 10 * 60_000);
+    // B holds 7000 (the change of its payment) and 3000 (from A): 9000 and the fee need both, nothing comes back.
+    const both = await pay(b, addressA, 9_000, 'section', 0);
+    await paymentConfirmed(b, both, 'payment B to A with two inputs');
+    await expectTriplePayment(both, { from: addressB, to: addressA, amountSats: 9_000, inputs: 2 });
+    await confirmedBalance(b, 0);
+    await confirmedBalance(a, 17_000);
+  });
+
+  test('after a reload of both wallets each address still holds exactly one grant, on the chain and in the wallet', async () => {
+    for (const [wallet, address] of [
+      [a, addressA],
+      [b, addressB],
+    ] as const) {
+      const page = await front(wallet);
+      await page.reload();
+      await afterReload(page);
+      await expectShared(page);
+      expect(await receiveAddress(wallet)).toBe(address);
+      await expect(
+        section(page).locator('[data-testid="waystone-incoming-row"][data-kind="welcomeGrant"]'),
+      ).toHaveCount(1);
+      expect(await grantsTo(address, [addressA, addressB])).toHaveLength(1);
+    }
   });
 });
