@@ -1526,9 +1526,24 @@ describe('registration, reload and an earlier disposable address', () => {
     // The consumed grant of the earlier address is no receipt of this one: its own sentence, no status, no link.
     const grant = screen.getByTestId('waystone-grant');
     expect(grant).toHaveAttribute('data-retired', 'true');
-    expect(grant).toHaveTextContent(GRANT_RETIRED_TEXT);
+    expect(grant).toHaveTextContent(RETIRED_SENTENCE);
     expect(grant).not.toHaveTextContent('confirmed in block');
     expect(screen.queryByTestId('waystone-grant-link')).not.toBeInTheDocument();
+  });
+
+  // The sentence the section renders, as the catalogs translate it: a literal, so a constant that keeps an older text
+  // (or loses its translations) fails here.
+  const RETIRED_SENTENCE =
+    'The one-time grant is linked to an earlier address of this wallet. No new grant is available.';
+
+  it('renders the retired sentence that every catalog translates', () => {
+    expect(GRANT_RETIRED_TEXT).toBe(RETIRED_SENTENCE);
+    for (const language of ['de', 'fr', 'it']) {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const catalog = require(`../translations/languages/${language}.json`) as Record<string, Record<string, string>>;
+      expect(catalog['screens/home'][RETIRED_SENTENCE]).toEqual(expect.any(String));
+      expect(catalog['screens/home'][RETIRED_SENTENCE]).not.toBe(RETIRED_SENTENCE);
+    }
   });
 
   // wallet-api#231 names a grant retired by its address alone, whatever its status: a grant superseded before it was
@@ -1545,7 +1560,7 @@ describe('registration, reload and an earlier disposable address', () => {
       await renderSection();
       const row = screen.getByTestId('waystone-grant');
       expect(row).toHaveAttribute('data-retired', 'true');
-      expect(row).toHaveTextContent(`Starting test coins${GRANT_RETIRED_TEXT}`);
+      expect(row).toHaveTextContent(`Starting test coins${RETIRED_SENTENCE}`);
       expect(row).not.toHaveTextContent('10000');
       expect(row).not.toHaveTextContent('superseded');
       expect(screen.queryByTestId('waystone-grant-link')).not.toBeInTheDocument();

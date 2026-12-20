@@ -192,7 +192,7 @@ export const GRANT_STATUS_TEXT: Record<WaystoneWelcomeGrant['status'], string> =
  * address.
  */
 export const GRANT_RETIRED_TEXT =
-  'The starting test coins went to an earlier address of this wallet and stay there. This wallet gets none again.';
+  'The one-time grant is linked to an earlier address of this wallet. No new grant is available.';
 
 // What reached the wallet's address (wallet-api's `incoming`): from another wallet, the change of an own payment, or the
 // welcome grant.
