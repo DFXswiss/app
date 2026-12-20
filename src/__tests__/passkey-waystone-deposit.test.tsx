@@ -26,8 +26,11 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
   }),
 }));
 
-import { act, render, screen } from '@testing-library/react';
-import { WaystoneDepositSource, type WaystoneDeposit } from '../components/home/wallet/passkey-waystone';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import PasskeyWaystone, {
+  WaystoneDepositSource,
+  type WaystoneDeposit,
+} from '../components/home/wallet/passkey-waystone';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import { setWaystoneReady } from '../components/home/wallet/passkey-waystone-entry';
 
@@ -158,5 +161,18 @@ describe('WaystoneDepositSource', () => {
     });
     await flush();
     expect(shown[shown.length - 1]).toEqual({ status: 'ready', address: OWN });
+  });
+});
+
+describe('the Waystone section of Testnet', () => {
+  it('opens Receive and Send of the wallet pages instead of its own sheets', async () => {
+    mockOpen.mockReturnValue({ kind: 'open', wallet: wallet() });
+    const onAction = jest.fn();
+    render(<PasskeyWaystone open={SESSION} walletApi={{}} onAction={onAction} />);
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Receive' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(onAction.mock.calls).toEqual([['receive'], ['send']]);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

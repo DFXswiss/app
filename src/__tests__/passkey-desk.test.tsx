@@ -7528,6 +7528,10 @@ describe('PasskeyDesk in Expert mode', () => {
     // The Lightning address is unavailable while wallet-api's config has no feature lightningAddress.
     await click('Lightning', screen.getByRole('group', { name: 'Network' }));
     expect(screen.getByTestId('passkey-deposit-unavailable')).toBeInTheDocument();
+    // Bank purchase of Mainnet opens the wallet's buy page, as before.
+    await click('Bitcoin Onchain', screen.getByRole('group', { name: 'Network' }));
+    await click('Bank purchase');
+    await waitFor(() => expect(pathname()).toBe('/wallet/buy'));
   });
 
   it('names a test chain of a hosted environment never as Bitcoin Onchain: it is unavailable there', async () => {
