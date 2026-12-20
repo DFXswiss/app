@@ -54,6 +54,7 @@ import {
   type NetworkSources,
 } from '../components/home/wallet/passkey-network-receive';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
+import { SendPageStepContext } from '../components/home/wallet/passkey-wallet-page';
 import { FeatureFlags } from '../config/feature-flags';
 
 const configuredFlags = { ...FeatureFlags };
@@ -483,6 +484,23 @@ describe('PasskeyNetworkSend', () => {
     expect(screen.getByTestId('passkey-send-unavailable')).toHaveTextContent(
       'Sending is not available on Bitcoin Testnet (Mutinynet) yet.',
     );
+  });
+
+  it('steps the choice aside once the payment is past its camera step, and shows it again before', () => {
+    const step = (formShown: boolean) => ({ report: jest.fn(), setBack: jest.fn(), barHidden: false, formShown });
+    const view = render(
+      <SendPageStepContext.Provider value={step(true)}>
+        <PasskeyNetworkSend mode="mainnet" sources={sources()} bitcoin={<div data-testid="bitcoin-send-panel" />} />
+      </SendPageStepContext.Provider>,
+    );
+    expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+    expect(screen.getByTestId('bitcoin-send-panel')).toBeInTheDocument();
+    view.rerender(
+      <SendPageStepContext.Provider value={step(false)}>
+        <PasskeyNetworkSend mode="mainnet" sources={sources()} bitcoin={<div data-testid="bitcoin-send-panel" />} />
+      </SendPageStepContext.Provider>,
+    );
+    expect(choice()).toBeInTheDocument();
   });
 
   it('opens a network named by the link', () => {

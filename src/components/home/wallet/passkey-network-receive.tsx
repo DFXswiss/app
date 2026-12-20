@@ -17,6 +17,7 @@ import {
 } from './passkey-network-mode';
 import type { OpenPasskey } from './passkey-session';
 import { CHOICE_OFF, CHOICE_ON, ReceiveDeposit, ReceiveDfxNotice, useReceiveMain } from './passkey-transfer';
+import { useSendPageStep } from './passkey-wallet-page';
 import { WaystoneDepositSource, WaystonePageSheet, type WaystoneDeposit } from './passkey-waystone';
 
 // The one Receive flow and the network choice of Send for every network of the wallet (switch walletExpertMode, owner
@@ -385,6 +386,9 @@ export function PasskeyNetworkSend({
   const [chosen, setChosen] = useState<WalletNetwork | undefined>(
     preselected ?? (mode === 'mainnet' ? 'bitcoin' : undefined),
   );
+  // Once the payment of the chosen network is past its camera step (amount, review, result), its network is fixed: the
+  // choice steps aside, as the page's other controls do, and the fitted stage keeps its height.
+  const formShown = useSendPageStep()?.formShown === true;
   const label = (network: WalletNetwork) => t(networkLabel(network, sources));
   let body: ReactNode = null;
   if (chosen === 'bitcoin' && sources.bitcoin) {
@@ -415,7 +419,7 @@ export function PasskeyNetworkSend({
   }
   return (
     <div data-testid="passkey-send-networks" data-mode={mode} data-network={chosen} className="contents">
-      <PasskeyNetworkChoice mode={mode} chosen={chosen} label={label} onChoose={setChosen} />
+      {!formShown && <PasskeyNetworkChoice mode={mode} chosen={chosen} label={label} onChoose={setChosen} />}
       {chosen && mode === 'testnet' && <NetworkIdentity network={chosen} label={label(chosen)} mode={mode} />}
       {body}
     </div>
