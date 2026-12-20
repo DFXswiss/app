@@ -755,9 +755,10 @@ describe('PasskeyDesk offline', () => {
     expect(screen.queryByText('Received Bitcoin')).not.toBeInTheDocument();
     // Offline, Mutinynet is not available either; nothing is read for it.
     mockClient.mutinynetAccount.mockClear();
-    const rows = screen.getAllByTestId('passkey-testnet-network');
-    expect(rows[0]).toHaveAttribute('data-network', 'mutinynet');
+    const rows = screen.getAllByTestId('passkey-asset-row');
+    expect(rows.map((row) => row.getAttribute('data-network'))).toEqual(['mutinynet', 'waystone']);
     expect(rows[0]).toHaveAttribute('data-state', 'unavailable');
+    expect(rows[1]).toHaveAttribute('data-state', 'unavailable');
     expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
   });
 

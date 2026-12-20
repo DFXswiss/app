@@ -15,17 +15,21 @@ jest.mock('../contexts/settings.context', () => ({
 jest.mock('../components/home/wallet/passkey-waystone', () => ({
   WaystoneDepositSource: ({ children }: { children: (deposit: unknown) => JSX.Element }) =>
     children(mockWaystoneDeposit()),
-  WaystonePageSheet: (props: { sheet: string; onClose: () => void }) => {
+  // The steps of a Waystone payment on the Send page itself (no sheet over it); `unavailable` is the page's own state.
+  WaystoneSendPanel: (props: { onDone: () => void; unavailable: (state: unknown) => JSX.Element }) => {
     mockWaystoneSheet(props);
+    const state = mockWaystoneSendState();
+    if (state) return props.unavailable(state);
     return (
-      <div role="dialog" aria-label="Send on Waystone" data-sheet={props.sheet}>
-        <button type="button" onClick={props.onClose}>
-          Close Waystone
+      <div data-testid="waystone-send-inline-stub">
+        <button type="button" onClick={props.onDone}>
+          Done on Waystone
         </button>
       </div>
     );
   },
 }));
+const mockWaystoneSendState = jest.fn();
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import jsQR from 'jsqr';
@@ -51,7 +55,7 @@ import {
   PasskeyMainnetOnly,
   PasskeyNetworkReceive,
   PasskeyNetworkSend,
-  TESTNET_VALUE_LABEL,
+  TESTNET_NOTICE,
   type NetworkSources,
 } from '../components/home/wallet/passkey-network-receive';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -66,6 +70,7 @@ let share: jest.Mock | undefined;
 beforeEach(() => {
   FeatureFlags.walletExpertMode = true;
   resetModeState();
+  mockWaystoneSendState.mockReset();
   writeText.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   share = jest.fn().mockResolvedValue(undefined);
@@ -257,14 +262,16 @@ describe('PasskeyNetworkReceive', () => {
     expect(screen.getByTestId('passkey-receive-dfx')).toBeInTheDocument();
   });
 
-  it('names a test network as one whose coins have no value, and Mainnet without it', async () => {
+  it('says once on Testnet that test coins have no value, and nothing of it on Mainnet', async () => {
     const { unmount } = await renderReceive('testnet');
+    expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
     await choose('Waystone');
-    expect(screen.getByTestId('passkey-deposit-test')).toHaveTextContent(TESTNET_VALUE_LABEL);
+    expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
+    expect(screen.getByTestId('passkey-testnet-notice')).toHaveTextContent(TESTNET_NOTICE);
     unmount();
     await renderReceive('mainnet');
     await choose('Spark');
-    expect(screen.queryByTestId('passkey-deposit-test')).toBeNull();
+    expect(screen.queryByTestId('passkey-testnet-notice')).toBeNull();
   });
 
   it('opens a network named by the link at once', async () => {
@@ -503,18 +510,28 @@ describe('PasskeyNetworkSend', () => {
     );
   });
 
-  it('starts Testnet without a choice and no Mainnet send panel; Waystone opens its sheet, closing returns', async () => {
-    renderSend('testnet');
+  it('starts Testnet without a choice and no Mainnet send panel; Waystone sends on the page itself', async () => {
+    const onDone = jest.fn();
+    render(
+      <PasskeyNetworkSend
+        mode="testnet"
+        sources={sources()}
+        bitcoin={<div data-testid="bitcoin-send-panel" />}
+        onDone={onDone}
+      />,
+    );
     expect(screen.getByTestId('passkey-network-hint')).toHaveTextContent(CHOOSE_SEND);
     expect(screen.queryByTestId('bitcoin-send-panel')).toBeNull();
+    expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
     await choose('Waystone');
     expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent('Waystone');
-    expect(screen.getByRole('dialog', { name: 'Send on Waystone' })).toHaveAttribute('data-sheet', 'send');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Close Waystone' }));
-    });
+    // No sheet over the page: the steps are the page's own.
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByTestId('passkey-network-hint')).toBeInTheDocument();
+    expect(screen.getByTestId('waystone-send-inline-stub')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Done on Waystone' }));
+    });
+    expect(onDone).toHaveBeenCalledTimes(1);
     await choose('Bitcoin Testnet (Mutinynet)');
     expect(screen.getByTestId('passkey-send-unavailable')).toHaveTextContent(
       'Sending is not available on Bitcoin Testnet (Mutinynet) yet.',
@@ -540,7 +557,27 @@ describe('PasskeyNetworkSend', () => {
 
   it('opens a network named by the link', () => {
     renderSend('testnet', {}, 'waystone');
-    expect(screen.getByRole('dialog', { name: 'Send on Waystone' })).toBeInTheDocument();
+    expect(screen.getByTestId('waystone-send-inline-stub')).toBeInTheDocument();
+  });
+
+  it('shows a Waystone that cannot send in the same unavailable state, with Try again while it can recover', async () => {
+    const retry = jest.fn();
+    mockWaystoneSendState.mockReturnValue({ status: 'error', text: 'The DFX server did not answer.', retry });
+    const view = renderSend('testnet', {}, 'waystone');
+    expect(screen.getByTestId('passkey-send-error')).toHaveTextContent(
+      'Waystone is not available for this wallet right now.',
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    });
+    expect(retry).toHaveBeenCalledTimes(1);
+    view.unmount();
+    mockWaystoneSendState.mockReturnValue({ status: 'unavailable' });
+    renderSend('testnet', {}, 'waystone');
+    expect(screen.getByTestId('passkey-send-unavailable')).toHaveTextContent(
+      'Waystone is not available for this wallet right now.',
+    );
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 });
 

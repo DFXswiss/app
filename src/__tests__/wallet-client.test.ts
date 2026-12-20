@@ -695,6 +695,8 @@ describe('createWalletClient', () => {
       accountId: 'account-1',
     });
 
+    const MUTINYNET_ROW = { txid: 'ab'.repeat(32), confirmed: true, time: 1, netAmount: 5000, direction: 'incoming' };
+
     it("reads the account of the seed's Mutinynet ring and registers its Bitcoin addresses once", async () => {
       const { sibling, parent, withBitcoinNetwork } = rings();
       mockAuth.syncAddresses.mockResolvedValue([]);
@@ -703,12 +705,15 @@ describe('createWalletClient', () => {
         receiveIndex: 3,
         receiveAddress: 'tb1qmutinynet3',
         balance: { confirmed: 4000, unconfirmed: 1000, total: 5000 },
+        history: [MUTINYNET_ROW],
       });
       const client = createWalletClient();
       const open = sessionWith(parent);
       await expect(client.mutinynetAccount(open, parent)).resolves.toEqual({
         address: 'tb1qmutinynet3',
         balanceSats: 5000,
+        // Its transactions, for the common history of Testnet.
+        history: [MUTINYNET_ROW],
       });
       expect(withBitcoinNetwork).toHaveBeenCalledWith('mutinynet');
       // Bitcoin only: no Spark proof or EVM address is registered again for the sibling ring.
@@ -776,6 +781,7 @@ describe('createWalletClient', () => {
       await expect(client.mutinynetAccount(sessionWith(parent), parent)).resolves.toEqual({
         address: 'tb1qmutinynet0',
         balanceSats: 0,
+        history: [],
       });
       expect(mockAuth.syncAddresses).toHaveBeenCalledTimes(2);
     });

@@ -34,6 +34,10 @@ export const ALLOWED_EXITS: Record<string, string> = {
   // https://waystone.info/, and only for a txid of 64 hexadecimal characters, so it never names a path of the app.
   // ExplorerLink renders the href it is given; every caller passes waystoneExplorerLink(account, 'tx', …).
   'passkey-waystone.tsx href={url}': 'https://waystone.info/ explorer of the official public test network',
+  // The common history of Testnet (Expert mode) links each row on its network's explorer in a new tab: Waystone's rows
+  // with waystoneExplorerLink (above), Mutinynet's with mutinynetExplorerLink (passkey-testnet-assets.tsx), which builds
+  // only https://mutinynet.com/tx/<64 hexadecimal characters>. Every other row has no href and keeps its wallet page.
+  'passkey-wallet-history.tsx href={tx.href}': 'https://waystone.info/ and https://mutinynet.com/ explorers of Testnet',
   // The exit guide of "Open your wallet outside DFX" opens on docs.dfx.swiss in a new tab: another site, not the main
   // app (passkeyExitGuideUrl in passkey-help-links.ts builds only https://docs.dfx.swiss/<language>/wallet-exit.html).
   'passkey-exit-sheet.tsx href={guideUrl}': 'external guide on docs.dfx.swiss',

@@ -1,0 +1,172 @@
+// Testnet of Expert mode on the wallet's one home page (passkey-testnet-assets.tsx): the same asset list and history
+// components as Mainnet, one row per test network fed by its adapter, each row failing on its own, one common history
+// with each network's explorer links, and the one generic warning of Testnet.
+const mockWaystoneNetwork = jest.fn();
+
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    locale: 'en',
+    translate: (_namespace: string, text: string, values?: Record<string, string>) =>
+      text.replace(/{{(\w+)}}/g, (match, key: string) => values?.[key] ?? match),
+  }),
+}));
+jest.mock('../components/home/wallet/passkey-waystone', () => ({
+  WAYSTONE_NETWORK_NAME: 'Official public test network of waystone.info',
+  WaystoneNetworkSource: ({ children }: { children: (network: unknown) => JSX.Element }) =>
+    children(mockWaystoneNetwork()),
+}));
+
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { resetModeState } from '../components/home/wallet/passkey-network-mode';
+import type { OpenPasskey } from '../components/home/wallet/passkey-session';
+import PasskeyTestnetAssets, {
+  mutinynetExplorerLink,
+  testnetHistory,
+} from '../components/home/wallet/passkey-testnet-assets';
+import type { PasskeyTx } from '../components/home/wallet/passkey-wallet-history';
+
+const SESSION = { token: 'token-1', credentialId: 'c', bitcoinNetwork: 'mainnet' } as unknown as OpenPasskey;
+const TXID = 'b'.repeat(64);
+const WAYSTONE_TX = 'c'.repeat(64);
+
+const waystoneRow: PasskeyTx = {
+  txid: WAYSTONE_TX,
+  type: 'send',
+  title: 'Sent',
+  date: '12/20/2026',
+  amount: '',
+  direction: 'out',
+  fiatValue: '',
+  network: 'Waystone',
+  networkKey: 'waystone',
+  href: `https://waystone.info/tx/${WAYSTONE_TX}`,
+};
+
+function rows(): HTMLElement[] {
+  return within(screen.getByRole('region', { name: 'Your assets' })).getAllByTestId('passkey-asset-row');
+}
+
+function row(network: string): HTMLElement {
+  const found = rows().find((item) => item.getAttribute('data-network') === network);
+  if (!found) throw new Error(network);
+  return found;
+}
+
+beforeEach(() => {
+  resetModeState();
+  mockWaystoneNetwork
+    .mockReset()
+    .mockReturnValue({ status: 'ready', confirmedSats: 10000, unconfirmedSats: 0, history: [waystoneRow] });
+});
+
+describe('PasskeyTestnetAssets', () => {
+  it('lists exactly Mutinynet and Waystone as rows of the one asset list, with one Testnet warning', async () => {
+    render(
+      <PasskeyTestnetAssets open={SESSION} walletApi={{}} online mutinynet={jest.fn().mockResolvedValue(undefined)} />,
+    );
+    await act(async () => undefined);
+    expect(rows().map((item) => item.getAttribute('data-network'))).toEqual(['mutinynet', 'waystone']);
+    expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
+    // No section, header or red label of a network of its own; nothing of Mainnet.
+    expect(screen.queryByTestId('waystone')).toBeNull();
+    expect(screen.queryByText('TEST NETWORK – no value')).toBeNull();
+    expect(screen.queryByText(/CHF|EUR|USD/)).toBeNull();
+  });
+
+  it('keeps the rows apart: Mutinynet not offered (404 EsploraNotConfigured) leaves Waystone usable', async () => {
+    render(
+      <PasskeyTestnetAssets open={SESSION} walletApi={{}} online mutinynet={jest.fn().mockResolvedValue(undefined)} />,
+    );
+    await act(async () => undefined);
+    expect(row('mutinynet')).toHaveAttribute('data-state', 'unavailable');
+    expect(row('mutinynet')).toHaveTextContent(
+      'Bitcoin Testnet (Mutinynet) is not available for this wallet right now.',
+    );
+    expect(row('waystone')).toHaveAttribute('data-state', 'ready');
+    expect(within(row('waystone')).getByTestId('passkey-asset-balance')).toHaveTextContent('10000 sats');
+    // Waystone's rows in the common history, with its explorer.
+    expect(screen.getByTestId('passkey-history-link')).toHaveAttribute(
+      'href',
+      `https://waystone.info/tx/${WAYSTONE_TX}`,
+    );
+  });
+
+  it('keeps the rows apart the other way round: Waystone refused, Mutinynet shows its balance and history', async () => {
+    const retry = jest.fn();
+    mockWaystoneNetwork.mockReturnValue({ status: 'error', text: 'The DFX server did not answer.', retry });
+    const read = jest.fn().mockResolvedValue({
+      address: 'tb1qown',
+      balanceSats: 125000,
+      history: [{ txid: TXID, confirmed: true, time: 1_766_000_000, netAmount: 125000, direction: 'incoming' }],
+    });
+    render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online mutinynet={read} />);
+    await act(async () => undefined);
+    expect(row('mutinynet')).toHaveAttribute('data-state', 'ready');
+    expect(within(row('mutinynet')).getByTestId('passkey-asset-balance')).toHaveTextContent('0.00125 BTC');
+    expect(row('waystone')).toHaveAttribute('data-state', 'error');
+    expect(within(row('waystone')).getByRole('alert')).toHaveTextContent('The DFX server did not answer.');
+    fireEvent.click(within(row('waystone')).getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    const link = screen.getByTestId('passkey-history-link');
+    expect(link).toHaveAttribute('href', `https://mutinynet.com/tx/${TXID}`);
+    expect(link).toHaveAttribute('data-network', 'mutinynet');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveTextContent('Bitcoin Testnet (Mutinynet)');
+  });
+
+  it('merges both networks into one history and reads Mutinynet again on Try again', async () => {
+    const read = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({
+        address: 'tb1qown',
+        balanceSats: 1,
+        history: [{ txid: TXID, confirmed: false, time: null, netAmount: 1, direction: 'incoming' }],
+      });
+    render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online mutinynet={read} />);
+    await act(async () => undefined);
+    expect(row('mutinynet')).toHaveAttribute('data-state', 'error');
+    await act(async () => fireEvent.click(within(row('mutinynet')).getByRole('button', { name: 'Try again' })));
+    expect(read).toHaveBeenCalledTimes(2);
+    const links = screen.getAllByTestId('passkey-history-link');
+    // The pending Mutinynet row first, then Waystone's.
+    expect(links.map((item) => item.getAttribute('data-network'))).toEqual(['mutinynet', 'waystone']);
+  });
+
+  it('reads nothing offline and while locked: every row unavailable', () => {
+    const read = jest.fn();
+    const view = render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online={false} mutinynet={read} />);
+    expect(read).not.toHaveBeenCalled();
+    expect(mockWaystoneNetwork).not.toHaveBeenCalled();
+    expect(rows().map((item) => item.getAttribute('data-state'))).toEqual(['unavailable', 'unavailable']);
+    view.unmount();
+    render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online />);
+    expect(row('mutinynet')).toHaveAttribute('data-state', 'unavailable');
+    expect(row('waystone')).toHaveAttribute('data-state', 'ready');
+  });
+
+  it('shows Waystone loading and stopped in the generic states', () => {
+    mockWaystoneNetwork.mockReturnValue({ status: 'loading' });
+    const view = render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online />);
+    expect(row('waystone')).toHaveAttribute('data-state', 'loading');
+    view.unmount();
+    mockWaystoneNetwork.mockReturnValue({ status: 'unavailable', text: 'Waystone stopped.' });
+    render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online />);
+    expect(row('waystone')).toHaveTextContent('Waystone is not available for this wallet right now.');
+  });
+});
+
+describe('helpers', () => {
+  it('links only a transaction hash on mutinynet.com', () => {
+    expect(mutinynetExplorerLink(TXID)).toBe(`https://mutinynet.com/tx/${TXID}`);
+    expect(mutinynetExplorerLink('nothex')).toBeUndefined();
+    expect(mutinynetExplorerLink(undefined)).toBeUndefined();
+  });
+
+  it('puts the pending rows of every network first', () => {
+    const a = { ...waystoneRow, txid: '1' };
+    const b = { ...waystoneRow, txid: '2', pending: true };
+    const c = { ...waystoneRow, txid: '3' };
+    expect(testnetHistory([a], [b, c]).map((tx) => tx.txid)).toEqual(['2', '1', '3']);
+  });
+});

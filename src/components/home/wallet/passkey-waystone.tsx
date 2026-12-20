@@ -623,7 +623,7 @@ function SendSheet({
   );
   if (inline) {
     return (
-      <div data-testid="waystone-send-inline" className="px-4 pb-4 [font-family:var(--passkey-font)]">
+      <div data-testid="waystone-send-inline" className="px-4 pb-4">
         {content}
       </div>
     );
@@ -873,6 +873,8 @@ export function waystoneHistory(
         network,
         networkKey: 'waystone',
         href: waystoneExplorerLink(account, 'tx', grant.txid),
+        kind: 'welcomeGrant',
+        status: grant.status,
       });
     }
   }
@@ -882,7 +884,13 @@ export function waystoneHistory(
       txid: payment.txid,
       type: 'send',
       title: t('Sent'),
-      date: Number.isFinite(created) ? new Date(created).toLocaleDateString(locale) : '',
+      // A payment in a block names its block, as what reached the address does; else the day it was sent.
+      date:
+        payment.status === 'confirmed' && payment.height !== null
+          ? t('Block {{height}}', { height: String(payment.height) })
+          : Number.isFinite(created)
+            ? new Date(created).toLocaleDateString(locale)
+            : '',
       amount: '',
       direction: 'out',
       fiatValue: '',
@@ -892,6 +900,8 @@ export function waystoneHistory(
       network,
       networkKey: 'waystone',
       href: waystoneExplorerLink(account, 'tx', payment.txid),
+      kind: 'payment',
+      status: payment.status,
     });
   }
   for (const row of incoming) {
@@ -908,6 +918,8 @@ export function waystoneHistory(
       network,
       networkKey: 'waystone',
       href: waystoneExplorerLink(account, 'tx', row.txid),
+      kind: row.kind,
+      status: row.confirmations > 0 ? 'confirmed' : 'queued',
     });
   }
   return rows;

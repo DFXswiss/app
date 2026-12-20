@@ -3256,9 +3256,9 @@
     },
     {
       "id": "expert-desk-testnet-home",
-      "source": "src/components/home/wallet/passkey-testnet-home.tsx",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home",
-      "description": "/wallet on Testnet: only Bitcoin Testnet (Mutinynet) and Waystone, unavailable where wallet-api offers neither, no Mainnet total or history"
+      "description": "/wallet on Testnet: the one asset list with Bitcoin Testnet (Mutinynet) and Waystone as rows, both unavailable on the local host, and the one Testnet notice"
     },
     {
       "id": "expert-desk-receive-mainnet",
@@ -3286,15 +3286,15 @@
     },
     {
       "id": "expert-desk-testnet-home-mutinynet",
-      "source": "src/components/home/wallet/passkey-testnet-home.tsx",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-mutinynet",
-      "description": "/wallet on Testnet: Bitcoin Testnet (Mutinynet) with its balance and Receive, Waystone unavailable on this host"
+      "description": "/wallet on Testnet: the Mutinynet row of the one asset list with its balance"
     },
     {
       "id": "expert-desk-receive-mutinynet",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-mutinynet",
-      "description": "/wallet/receive on Testnet: the deposit view of Bitcoin Testnet (Mutinynet), marked as a test network, no Bank purchase"
+      "description": "/wallet/receive on Testnet, Mutinynet chosen: the deposit view, the one Testnet notice, no Bank purchase"
     },
     {
       "id": "expert-desk-send-testnet",
@@ -3316,9 +3316,9 @@
     },
     {
       "id": "expert-phone-testnet-home",
-      "source": "src/components/home/wallet/passkey-testnet-home.tsx",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home",
-      "description": "/wallet on Testnet: only Bitcoin Testnet (Mutinynet) and Waystone, unavailable where wallet-api offers neither, no Mainnet total or history (phone)"
+      "description": "/wallet on Testnet: the one asset list with Bitcoin Testnet (Mutinynet) and Waystone as rows, both unavailable on the local host, and the one Testnet notice (phone)"
     },
     {
       "id": "expert-phone-receive-mainnet",
@@ -3346,15 +3346,15 @@
     },
     {
       "id": "expert-phone-testnet-home-mutinynet",
-      "source": "src/components/home/wallet/passkey-testnet-home.tsx",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-mutinynet",
-      "description": "/wallet on Testnet: Bitcoin Testnet (Mutinynet) with its balance and Receive, Waystone unavailable on this host (phone)"
+      "description": "/wallet on Testnet: the Mutinynet row of the one asset list with its balance (phone)"
     },
     {
       "id": "expert-phone-receive-mutinynet",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-mutinynet",
-      "description": "/wallet/receive on Testnet: the deposit view of Bitcoin Testnet (Mutinynet), marked as a test network, no Bank purchase (phone)"
+      "description": "/wallet/receive on Testnet, Mutinynet chosen: the deposit view, the one Testnet notice, no Bank purchase (phone)"
     },
     {
       "id": "expert-phone-send-testnet",
@@ -3364,39 +3364,75 @@
     },
     {
       "id": "expert-desk-testnet-home-waystone",
-      "source": "src/components/home/wallet/passkey-testnet-home.tsx",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-home-waystone",
-      "description": "/wallet on Testnet on the DEV host: Mutinynet unavailable and the Waystone section in the shared mode"
+      "description": "/wallet on Testnet on the DEV host: the Waystone row ready with its balance, Mutinynet unavailable, no Waystone section"
     },
     {
       "id": "expert-desk-receive-waystone",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-waystone",
-      "description": "/wallet/receive?network=waystone on Testnet: the deposit view of Waystone (Receive of its section)"
+      "description": "/wallet/receive on Testnet, Waystone chosen: the same deposit view as every network"
     },
     {
       "id": "expert-desk-send-waystone",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone",
-      "description": "/wallet/send?network=waystone on Testnet: the Waystone send sheet over the page (Send of its section)"
+      "description": "/wallet/send on Testnet, Waystone chosen: its recipient step on the page itself, no sheet over it"
     },
     {
       "id": "expert-phone-testnet-home-waystone",
-      "source": "src/components/home/wallet/passkey-testnet-home.tsx",
+      "source": "src/components/home/wallet/passkey-testnet-assets.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-home-waystone",
-      "description": "/wallet on Testnet on the DEV host: Mutinynet unavailable and the Waystone section in the shared mode (phone)"
+      "description": "/wallet on Testnet on the DEV host: the Waystone row ready with its balance, Mutinynet unavailable, no Waystone section (phone)"
     },
     {
       "id": "expert-phone-receive-waystone",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-waystone",
-      "description": "/wallet/receive?network=waystone on Testnet: the deposit view of Waystone (Receive of its section) (phone)"
+      "description": "/wallet/receive on Testnet, Waystone chosen: the same deposit view as every network (phone)"
     },
     {
       "id": "expert-phone-send-waystone",
       "source": "src/components/home/wallet/passkey-network-receive.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone",
-      "description": "/wallet/send?network=waystone on Testnet: the Waystone send sheet over the page (Send of its section) (phone)"
+      "description": "/wallet/send on Testnet, Waystone chosen: its recipient step on the page itself, no sheet over it (phone)"
+    },
+    {
+      "id": "expert-desk-testnet-history",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-history",
+      "description": "/wallet on Testnet on the DEV host: the common history with Waystone rows linking waystone.info"
+    },
+    {
+      "id": "expert-desk-receive-testnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-receive-testnet",
+      "description": "/wallet/receive on Testnet: the choice of Bitcoin Testnet (Mutinynet) and Waystone, the one Testnet notice"
+    },
+    {
+      "id": "expert-desk-send-waystone-review",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-send-waystone-review",
+      "description": "/wallet/send on Testnet, Waystone: the review of the payment with fee and change on the page itself"
+    },
+    {
+      "id": "expert-phone-testnet-history",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-history",
+      "description": "/wallet on Testnet on the DEV host: the common history with Waystone rows linking waystone.info (phone)"
+    },
+    {
+      "id": "expert-phone-receive-testnet",
+      "source": "src/components/home/wallet/passkey-network-receive.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-receive-testnet",
+      "description": "/wallet/receive on Testnet: the choice of Bitcoin Testnet (Mutinynet) and Waystone, the one Testnet notice (phone)"
+    },
+    {
+      "id": "expert-phone-send-waystone-review",
+      "source": "src/components/home/wallet/passkey-waystone.tsx",
+      "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-send-waystone-review",
+      "description": "/wallet/send on Testnet, Waystone: the review of the payment with fee and change on the page itself (phone)"
     }
   ]
 }

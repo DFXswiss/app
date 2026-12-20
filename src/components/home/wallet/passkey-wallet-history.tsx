@@ -30,6 +30,10 @@ export interface PasskeyTx {
   // The page of the transaction on its network's explorer (Testnet rows): the row opens it in a new tab instead of a
   // page of the wallet. Only ever a link a network adapter built from a checked hash.
   href?: string;
+  // What the row is on its network (Waystone: welcomeGrant, received, change, payment) and the network's status of it
+  // (queued, confirmed, rejected), as data attributes of the row for the end-to-end acceptance.
+  kind?: string;
+  status?: string;
 }
 export interface PasskeyHistory {
   items: PasskeyTx[];
@@ -188,6 +192,8 @@ export default function PasskeyWalletHistory({
                   rel="noopener noreferrer"
                   data-testid="passkey-history-link"
                   data-network={tx.networkKey}
+                  data-kind={tx.kind}
+                  data-status={tx.status}
                   className={`${row} w-full cursor-pointer text-dfxBlue-800 no-underline hover:bg-dfxGray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2`}
                 >
                   {content}

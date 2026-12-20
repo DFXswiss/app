@@ -9,8 +9,8 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  * wallet of @dfx.swiss/wallet (DFXswiss/packages#392: secp256k1 + P-521 + SHRINCS stateless, key version 0xa7, the only
  * identity since the hard cut of 2026-12-20). Nothing is stubbed: the browser registers two new passkey wallets with real
  * WebAuthn ceremonies, wallet-api pays each its welcome grant on the chain, and the two wallets pay each other through
- * the wallet's own screens (the Waystone section of /wallet and the Network choice of /wallet/receive and /wallet/send)
- * with the established payment confirmation.
+ * the wallet's own screens (the Waystone row of the one asset list of /wallet, the Network choice of /wallet/receive and
+ * /wallet/send and the common history of Testnet) with the established payment confirmation.
  *
  * The chain's own record: each grant and each payment is read back from the public explorer's API
  * (https://waystone.info/api/tx/<txid>), not from the app, and checked by fixtures/waystone-triple-witness.ts: every
@@ -23,9 +23,12 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  *
  * Expert mode (switch walletExpertMode, DFXswiss/app#2315): Waystone is a network of Testnet. Each new wallet turns on
  * Settings -> Expert mode and chooses Testnet, as a visitor does; wallet-api stores the choice (GET and POST
- * /v1/wallet/settings), and each reload checks that the wallet opens on Testnet again. The section's Receive opens the
- * wallet's one Receive flow with Waystone chosen, its Send the Send page with Waystone chosen, and the Network choice of
- * both pages is the standard choice of the networks of Testnet.
+ * /v1/wallet/settings), and each reload checks that the wallet opens on Testnet again. Testnet is the wallet's one desk
+ * (DFXswiss/app#2315, owner feedback of 2026-12-20): Waystone is a row of the same asset list as every network, Receive
+ * and Send are the desk's own buttons, followed by the standard Network choice of Testnet (Bitcoin Testnet (Mutinynet),
+ * Waystone) and the same deposit view and Send page, and Waystone's grant, transfers and payments are rows of the one
+ * common history with their links to waystone.info. There is no Waystone section of its own. The coins a payment needs
+ * are read from the public explorer (its UTXOs of the address), not from the app, which lists no coins.
  *
  * Why not the harness: the harness's DEV relying party (fixtures/hosted-wallet.ts) runs wallet-api of DEV against the
  * harness's own Bitcoin regtest chain, which is no Waystone node and has no operator reserve; the shared mode, the
@@ -91,18 +94,34 @@ function onDev(page: Page): void {
   expect(new URL(page.url()).hostname, 'the run stays on the DEV host').toBe(DEV_HOST);
 }
 
-function section(page: Page): Locator {
-  return page.getByTestId('waystone');
+/** The Waystone row of the wallet's one asset list. */
+function waystoneRow(page: Page): Locator {
+  return page.locator('[data-testid="passkey-asset-row"][data-network="waystone"]');
 }
 
-/** A primary action of the desk itself (Receive, Send), not the button of the same name in the Waystone section. */
+/**
+ * The rows of Waystone in the common history of Testnet, each a link of its transaction on waystone.info: `kind` is
+ * welcomeGrant, received, change or payment; `status` queued or confirmed (rejected for a payment).
+ */
+async function historyRows(page: Page, kind?: string, status?: string): Promise<Locator> {
+  const history = page.getByRole('region', { name: 'History' });
+  // The history shows five rows until Show more lists all of them.
+  const more = history.getByRole('button', { name: 'Show more', exact: true });
+  if (await more.isVisible()) await more.click();
+  let selector = '[data-testid="passkey-history-link"][data-network="waystone"]';
+  if (kind) selector += `[data-kind="${kind}"]`;
+  if (status) selector += `[data-status="${status}"]`;
+  return history.locator(selector);
+}
+
+/** A primary action of the desk itself (Receive, Send). */
 function deskAction(page: Page, name: 'Receive' | 'Send'): Locator {
   return page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name, exact: true });
 }
 
 /**
  * Back from a page of the desk to /wallet: the page was opened from the desk, so history leads back to it. The Waystone
- * section opens anew there; this waits until it names the shared mode again.
+ * row opens anew there; this waits until it is ready in the shared mode again.
  */
 async function backToDesk(page: Page): Promise<void> {
   await page.goBack();
@@ -110,7 +129,7 @@ async function backToDesk(page: Page): Promise<void> {
   await expectShared(page);
 }
 
-/** On /wallet itself: a Receive or Send page the run left open (a sheet closed with Escape) goes back to the desk. */
+/** On /wallet itself: a Receive or Send page the run left open goes back to the desk. */
 async function onHome(page: Page): Promise<void> {
   if (new URL(page.url()).pathname.replace(/\/$/, '') !== '/wallet') await backToDesk(page);
 }
@@ -133,14 +152,24 @@ async function enterTestnet(page: Page): Promise<void> {
   await expectTestnet(page);
 }
 
-/** The home page of Testnet: the account's mode as wallet-api stores it. */
+/**
+ * The desk on Testnet: the account's mode as wallet-api stores it. The one asset list names exactly Testnet's networks,
+ * the one Testnet notice shows once, and there is no Waystone section of its own.
+ */
 async function expectTestnet(page: Page): Promise<void> {
-  await expect(page.getByRole('region', { name: 'Testnet' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1, { timeout: 60_000 });
+  const rows = page.getByRole('region', { name: 'Your assets' }).getByTestId('passkey-asset-row');
+  await expect(rows).toHaveCount(2);
+  expect(await rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-network')))).toEqual([
+    'mutinynet',
+    'waystone',
+  ]);
+  await expect(page.getByTestId('waystone')).toHaveCount(0);
 }
 
 /**
- * Brings the wallet's page to the front before it is asked anything: the section reads the account only while its page
- * is visible (document.visibilityState), and two wallets run side by side.
+ * Brings the wallet's page to the front before it is asked anything: Waystone reads the account only while its page is
+ * visible (document.visibilityState), and two wallets run side by side.
  */
 async function front(wallet: Wallet): Promise<Page> {
   await wallet.page.bringToFront();
@@ -149,13 +178,11 @@ async function front(wallet: Wallet): Promise<Page> {
   return wallet.page;
 }
 
-/** The section in the shared mode: the official network's name, before anything else is asserted. */
+/** Waystone's row in the shared mode: ready, under the official network's name, before anything else is asserted. */
 async function expectShared(page: Page): Promise<void> {
   onDev(page);
-  await expect(section(page).getByTestId('waystone-network-name')).toHaveText(
-    'Official public test network of waystone.info',
-    { timeout: 120_000 },
-  );
+  await expect(waystoneRow(page)).toHaveAttribute('data-state', 'ready', { timeout: 120_000 });
+  await expect(waystoneRow(page)).toContainText('Official public test network of waystone.info');
 }
 
 /** A new wallet on its own device (browser context and virtual authenticator with PRF), registered as a visitor does. */
@@ -187,20 +214,21 @@ async function afterReload(page: Page): Promise<void> {
 
 async function confirmedBalance(wallet: Wallet, sats: number): Promise<void> {
   const page = await front(wallet);
-  await expect(section(page).getByTestId('waystone-balance')).toHaveText(`${sats} sats`, { timeout: CHAIN_WAIT_MS });
-  await expect(section(page).getByTestId('waystone-balance-unconfirmed')).toHaveCount(0);
+  await expect(waystoneRow(page).getByTestId('passkey-asset-balance')).toHaveText(`${sats} sats`, {
+    timeout: CHAIN_WAIT_MS,
+  });
+  await expect(waystoneRow(page)).not.toContainText('not confirmed yet');
 }
 
-/** The sats of each coin the wallet's section lists, all confirmed. */
-async function coinsOf(wallet: Wallet): Promise<number[]> {
-  const page = await front(wallet);
-  const coins = section(page).getByTestId('waystone-coin');
-  const sats: number[] = [];
-  for (const coin of await coins.all()) {
-    await expect(coin).toContainText('confirmations');
-    sats.push(await satsOf(coin.locator('b').first()));
-  }
-  return sats;
+/**
+ * The sats of each confirmed coin of an address, from the public explorer (esplora's UTXOs of the address): the app
+ * lists no coins, and the chain is the record the payments are checked against anyway.
+ */
+async function coinsOf(address: string): Promise<number[]> {
+  const response = await fetch(`${EXPLORER_API}/address/${address}/utxo`);
+  expect(response.ok, `the explorer lists the coins of ${address}`).toBe(true);
+  const utxos = (await response.json()) as { value: number; status?: { confirmed?: boolean } }[];
+  return utxos.filter((utxo) => utxo.status?.confirmed === true).map((utxo) => utxo.value);
 }
 
 /** The txid of an explorer link of waystone.info (`https://waystone.info/tx/<txid>`). */
@@ -228,39 +256,36 @@ async function checkDeposit(page: Page): Promise<string> {
   return address;
 }
 
-/** The wallet's Waystone address from Receive of its Waystone section: the Receive page with Waystone chosen. */
+/**
+ * The wallet's Waystone address from the desk's own Receive: the Network choice of Testnet (exactly Bitcoin Testnet
+ * (Mutinynet), then Waystone), Waystone, its deposit view, then back to /wallet.
+ */
 async function receiveAddress(wallet: Wallet): Promise<string> {
-  const page = await front(wallet);
-  await section(page).getByRole('button', { name: 'Receive', exact: true }).click();
-  await expect(page).toHaveURL(/\/wallet\/receive\?(?:.*&)?network=waystone(?:&|$)/, { timeout: 30_000 });
-  return checkDeposit(page);
-}
-
-/** The same address from the wallet's own Receive page: the Network choice of Testnet, then back to /wallet. */
-async function receiveAddressFromPage(wallet: Wallet): Promise<string> {
   const page = await front(wallet);
   await deskAction(page, 'Receive').click();
   await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
   const network = page.getByRole('group', { name: 'Network' });
   await expect(network).toBeVisible({ timeout: 120_000 });
+  await expect(network.getByRole('button')).toHaveText(['Bitcoin Testnet (Mutinynet)', 'Waystone']);
   await network.getByRole('button', { name: 'Waystone' }).click();
   return checkDeposit(page);
 }
 
-/** Opens Send on Waystone, from the section or from the wallet's own Send page, and enters the destination by hand. */
-async function sendTo(wallet: Wallet, destination: string, from: 'section' | 'page'): Promise<Locator> {
+/** The desk's own Send, the Network choice Waystone: its steps on the Send page itself (no sheet over it). */
+async function openSend(wallet: Wallet): Promise<Locator> {
   const page = await front(wallet);
-  if (from === 'section') {
-    await section(page).getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page).toHaveURL(/\/wallet\/send\?(?:.*&)?network=waystone(?:&|$)/, { timeout: 30_000 });
-  } else {
-    await deskAction(page, 'Send').click();
-    await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
-    const network = page.getByRole('group', { name: 'Network' });
-    await expect(network).toBeVisible({ timeout: 120_000 });
-    await network.getByRole('button', { name: 'Waystone' }).click();
-  }
-  const sheet = page.getByRole('dialog', { name: 'Send on Waystone' });
+  await deskAction(page, 'Send').click();
+  await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
+  const network = page.getByRole('group', { name: 'Network' });
+  await expect(network).toBeVisible({ timeout: 120_000 });
+  await network.getByRole('button', { name: 'Waystone' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  return page.getByTestId('waystone-send-inline');
+}
+
+/** Opens Send on Waystone and enters the destination by hand. */
+async function sendTo(wallet: Wallet, destination: string): Promise<Locator> {
+  const sheet = await openSend(wallet);
   await sheet.getByRole('button', { name: 'Enter', exact: true }).click({ timeout: 120_000 });
   await sheet.getByRole('textbox', { name: 'Waystone address' }).fill(destination);
   await sheet.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -303,29 +328,39 @@ async function pay(
   from: Wallet,
   to: string,
   amountSats: number,
-  via: 'section' | 'page',
   spendable?: number,
 ): Promise<{ txid: string; feeSats: number }> {
-  const sheet = await sendTo(from, to, via);
+  const sheet = await sendTo(from, to);
   const feeSats = await reviewOf(sheet, amountSats, spendable);
   await sheet.getByTestId('waystone-confirm').click();
   await expect(sheet.getByRole('heading', { name: 'The payment is pending.' })).toBeVisible({ timeout: 120_000 });
   const txid = (await sheet.getByTestId('waystone-sent-txid').innerText()).replace(/^.*:\s*/, '').trim();
   expect(txid).toMatch(TXID);
+  // Done leads back to /wallet.
   await sheet.getByRole('button', { name: 'Done' }).click();
   await expect(sheet).toHaveCount(0);
-  // Both ways send from the Send page (the section's Send opens it with Waystone chosen): back to /wallet.
-  await backToDesk(from.page);
+  await expectDesk(from.page);
+  await expectShared(from.page);
   return { txid, feeSats };
 }
 
-/** Waits until the wallet lists `txid` as a confirmed payment and records it as a public transaction ID. */
+/**
+ * Waits until the common history lists `txid` as a confirmed payment of Waystone, linked on waystone.info, and records it
+ * as a public transaction ID.
+ */
 async function paymentConfirmed(wallet: Wallet, txid: string, what: string): Promise<void> {
   const page = await front(wallet);
-  const row = section(page).locator('[data-testid="waystone-payment"][data-status="confirmed"]', { hasText: txid });
-  await expect(row).toHaveCount(1, { timeout: CHAIN_WAIT_MS });
-  await expect(row).toContainText('Confirmed in block');
-  expect(await txidOf(row.getByTestId('waystone-payment-link'))).toBe(txid);
+  const row = page.locator(
+    `[data-testid="passkey-history-link"][data-network="waystone"][data-kind="payment"][href="https://waystone.info/tx/${txid}"]`,
+  );
+  await expect(async () => {
+    // Lists every row (Show more), then looks for the payment once it is confirmed.
+    await historyRows(page);
+    await expect(row).toHaveAttribute('data-status', 'confirmed');
+  }).toPass({ timeout: CHAIN_WAIT_MS, intervals: [15_000] });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('Block');
+  expect(await txidOf(row)).toBe(txid);
   confirmed.push({ what, txid });
 }
 
@@ -411,31 +446,32 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
     expect(addressA).not.toBe(addressB);
 
     for (const wallet of [a, b]) {
-      // The grant is wallet-api's state; the balance counts its coin only once it is confirmed on the chain.
+      // The grant is wallet-api's state; the balance counts its coin only once it is confirmed on the chain. In the
+      // common history it is one row of Waystone (pending until it is an incoming output of the address), never retired
+      // for a fresh wallet (a retired grant shows no row).
       const page = await front(wallet);
-      const grant = section(page).getByTestId('waystone-grant');
-      await expect(grant).toBeVisible();
-      await expect(grant).toHaveAttribute('data-status', 'confirmed', { timeout: CHAIN_WAIT_MS });
-      // A fresh wallet's grant is its own receipt, never one wallet-api retired with an earlier address.
-      await expect(grant).not.toHaveAttribute('data-retired');
       await confirmedBalance(wallet, GRANT_SATS);
-      const incoming = section(page).locator('[data-testid="waystone-incoming-row"][data-kind="welcomeGrant"]');
+      await expect(async () => {
+        await expect(await historyRows(page, 'welcomeGrant', 'confirmed')).toHaveCount(1);
+      }).toPass({ timeout: CHAIN_WAIT_MS, intervals: [15_000] });
+      const incoming = await historyRows(page, 'welcomeGrant');
       await expect(incoming).toHaveCount(1);
-      await expect(incoming).toContainText('Confirmed in block');
-      const grantTxid = await txidOf(section(page).getByTestId('waystone-grant-link'));
-      expect(await txidOf(incoming.getByTestId('waystone-incoming-link'))).toBe(grantTxid);
-      await expect(section(page).getByTestId('waystone-coin')).toHaveCount(1);
-      await expect(section(page).getByTestId('waystone-coin')).toContainText('confirmations');
+      await expect(incoming).toContainText('Starting test coins');
+      await expect(incoming).toContainText('Block');
+      await expect(incoming).toContainText('+10000 sats');
+      const grantTxid = await txidOf(incoming);
+      // The wallet's one coin is that grant, on the chain.
+      const address = wallet === a ? addressA : addressB;
+      expect(await coinsOf(address)).toEqual([GRANT_SATS]);
       confirmed.push({ what: `welcome grant ${wallet.name}`, txid: grantTxid });
 
       // The chain's record: one grant of 10000 sats from the operator to the fresh triple address, and no other.
-      const address = wallet === a ? addressA : addressB;
       expect(grantProblems(await explorerTx(grantTxid), address, GRANT_SATS)).toEqual([]);
       expect(await grantsTo(address, [addressA, addressB])).toEqual([grantTxid]);
     }
   });
 
-  test('a reload keeps the stable address, the balance and the one grant; Receive of /wallet/receive shows it too', async () => {
+  test('a reload keeps the stable address, the balance and the one grant; Receive shows it again', async () => {
     for (const [wallet, address] of [
       [a, addressA],
       [b, addressB],
@@ -446,21 +482,18 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
       await expectShared(page);
       await confirmedBalance(wallet, GRANT_SATS);
       expect(await receiveAddress(wallet)).toBe(address);
-      expect(await receiveAddressFromPage(wallet)).toBe(address);
-      // Back on /wallet the section opens anew (three calls to DEV): wait for the shared mode and the confirmed balance
-      // before the history is counted.
+      // Back on /wallet Waystone opens anew (three calls to DEV): wait for the shared mode and the confirmed balance
+      // before the history is counted. Turning Testnet off and on again pays no second grant (one per account).
       await expectShared(page);
       await confirmedBalance(wallet, GRANT_SATS);
-      await expect(
-        section(page).locator('[data-testid="waystone-incoming-row"][data-kind="welcomeGrant"]'),
-      ).toHaveCount(1);
+      await expect(await historyRows(page, 'welcomeGrant')).toHaveCount(1);
     }
   });
 
-  test('A pays B 4000 sats from /wallet, B pays A 4000 from /wallet/send, each a triple spend with its reviewed fee', async () => {
+  test('A pays B 4000 sats, B pays A 4000, each from the Send page, a triple spend with its reviewed fee', async () => {
     test.setTimeout(3 * CHAIN_WAIT_MS);
     // A holds one coin, its grant: the payment takes it, and the change is the rest after the reviewed fee.
-    const toB = await pay(a, addressB, TO_B_SATS, 'section', GRANT_SATS);
+    const toB = await pay(a, addressB, TO_B_SATS, GRANT_SATS);
     feeAtoB = toB.feeSats;
     await paymentConfirmed(a, toB.txid, 'payment A to B');
     await expectTriplePayment(toB.txid, {
@@ -472,13 +505,13 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
     });
     await confirmedBalance(a, GRANT_SATS - TO_B_SATS - feeAtoB);
     await confirmedBalance(b, GRANT_SATS + TO_B_SATS);
-    const receivedByB = section(b.page).locator('[data-testid="waystone-incoming-row"][data-kind="received"]');
+    const receivedByB = await historyRows(b.page, 'received');
     await expect(receivedByB).toHaveCount(1);
-    expect(await txidOf(receivedByB.getByTestId('waystone-incoming-link'))).toBe(toB.txid);
+    expect(await txidOf(receivedByB)).toBe(toB.txid);
 
     // B holds two coins (10000 and 4000); wallet-api picks the largest first (DFXswiss/wallet-api#224), so the 10000
     // coin pays 4000 and the fee, and the rest comes back.
-    const toA = await pay(b, addressA, TO_A_SATS, 'page', GRANT_SATS);
+    const toA = await pay(b, addressA, TO_A_SATS, GRANT_SATS);
     feeBtoA = toA.feeSats;
     await paymentConfirmed(b, toA.txid, 'payment B to A');
     await expectTriplePayment(toA.txid, {
@@ -492,42 +525,38 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
     await confirmedBalance(a, balanceA());
 
     // History: what reached each address stays listed after it was spent.
-    const receivedByA = section(a.page).locator('[data-testid="waystone-incoming-row"][data-kind="received"]');
+    const receivedByA = await historyRows(await front(a), 'received');
     await expect(receivedByA).toHaveCount(1);
-    expect(await txidOf(receivedByA.getByTestId('waystone-incoming-link'))).toBe(toA.txid);
-    await expect(section(a.page).locator('[data-testid="waystone-incoming-row"][data-kind="change"]')).toHaveCount(1);
-    const grantOfB = section(await front(b)).locator('[data-testid="waystone-incoming-row"][data-kind="welcomeGrant"]');
-    await expect(grantOfB).toHaveCount(1);
+    expect(await txidOf(receivedByA)).toBe(toA.txid);
+    await expect(await historyRows(a.page, 'change')).toHaveCount(1);
+    await expect(await historyRows(await front(b), 'welcomeGrant')).toHaveCount(1);
   });
 
   test('refuses an address of another network and an amount above the balance, and sends nothing', async () => {
-    const page = await front(a);
-    await section(page).getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page).toHaveURL(/\/wallet\/send\?(?:.*&)?network=waystone(?:&|$)/, { timeout: 30_000 });
-    const sheet = page.getByRole('dialog', { name: 'Send on Waystone' });
-    await sheet.getByRole('button', { name: 'Enter', exact: true }).click();
+    const sheet = await openSend(a);
+    const page = a.page;
+    await sheet.getByRole('button', { name: 'Enter', exact: true }).click({ timeout: 120_000 });
     await sheet.getByRole('textbox', { name: 'Waystone address' }).fill('bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq');
     await expect(sheet.getByTestId('passkey-send-address-error')).toHaveText('This is no Waystone address (bcrt1z…).');
     await expect(sheet.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
-    await page.keyboard.press('Escape');
-    await expect(sheet).toHaveCount(0);
+    await backToDesk(page);
 
-    const amountStep = await sendTo(a, addressB, 'section');
+    const amountStep = await sendTo(a, addressB);
     await amountStep.getByLabel('Amount in sats (at least 1000)').fill('50000');
     await amountStep.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(amountStep.getByRole('alert')).toHaveText('The balance is too low for this amount and the fee.', {
       timeout: 60_000,
     });
-    await page.keyboard.press('Escape');
+    await backToDesk(page);
     await confirmedBalance(a, balanceA());
   });
 
   test('a cancelled review signs nothing and says how long its coins stay reserved', async () => {
     // One sat more than A's larger coin: the payment needs both of A's coins (its change and B's 4000), so the retry
     // below can only find them reserved and can never send.
-    const coins = await coinsOf(a);
+    const coins = await coinsOf(addressA);
     expect(coins).toHaveLength(2);
-    const sheet = await sendTo(a, addressB, 'section');
+    const sheet = await sendTo(a, addressB);
     await reviewOf(sheet, Math.max(...coins) + 1, balanceA());
     await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(sheet.getByRole('alert')).toHaveText(
@@ -539,20 +568,20 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
       'Coins of this wallet are held by a payment that is prepared (for up to 10 minutes) or waiting for its block. Nothing was sent. Please try again later.',
       { timeout: 60_000 },
     );
-    await a.page.keyboard.press('Escape');
+    await backToDesk(a.page);
     await confirmedBalance(a, balanceA());
     await confirmedBalance(b, balanceB());
     await front(a);
-    await expect(section(a.page).locator('[data-testid="waystone-payment"]')).toHaveCount(1);
+    await expect(await historyRows(a.page, 'payment')).toHaveCount(1);
   });
 
   test('B pays A with both its coins: two inputs, each with its own triple witness, and the change back to B', async () => {
     test.setTimeout(CHAIN_WAIT_MS + 10 * 60_000);
     // B holds its change and A's 4000: one sat more than the larger coin needs both.
-    const coins = await coinsOf(b);
+    const coins = await coinsOf(addressB);
     expect(coins).toHaveLength(2);
     const amountSats = Math.max(...coins) + 1;
-    const both = await pay(b, addressA, amountSats, 'section', balanceB());
+    const both = await pay(b, addressA, amountSats, balanceB());
     await paymentConfirmed(b, both.txid, 'payment B to A with two inputs');
     await expectTriplePayment(both.txid, {
       from: addressB,
@@ -576,9 +605,7 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
       await afterReload(page);
       await expectShared(page);
       expect(await receiveAddress(wallet)).toBe(address);
-      await expect(
-        section(page).locator('[data-testid="waystone-incoming-row"][data-kind="welcomeGrant"]'),
-      ).toHaveCount(1);
+      await expect(await historyRows(page, 'welcomeGrant')).toHaveCount(1);
       expect(await grantsTo(address, [addressA, addressB])).toHaveLength(1);
     }
   });
