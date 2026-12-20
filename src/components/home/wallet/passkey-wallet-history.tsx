@@ -19,10 +19,10 @@ export interface PasskeyTx {
   // Text under a pending row; DFX payouts say "Payout pending", own on-chain rows "Unconfirmed".
   pendingLabel?: string;
   // Text under a row that ended without success (a failed or returned DFX transaction), in red; not for a pending row.
-  // Such a row never shows its amount in the green of a received one.
   statusLabel?: string;
   // A row of something that never happened (a welcome grant that could not be sent): the error icon instead of the icon
-  // of its kind, and its statusLabel as an alert. Its adapter gives it no amount and no link.
+  // of its kind, its statusLabel as an alert, and never the green of a received amount. Its adapter gives it no amount
+  // and no link.
   failed?: boolean;
   // A transaction of the wallet itself on the blockchain; marked with the chain icon (switch walletOnchainIcon).
   onchain?: boolean;
@@ -187,7 +187,7 @@ export default function PasskeyWalletHistory({
                   <span
                     data-testid="passkey-history-amount"
                     className={`block whitespace-nowrap text-base font-semibold ${
-                      tx.pending ? 'text-dfxYellow-700' : tx.direction === 'in' && !ended ? 'text-dfxGreen-300' : ''
+                      tx.pending ? 'text-dfxYellow-700' : tx.direction === 'in' && !failed ? 'text-dfxGreen-300' : ''
                     }`}
                   >
                     {tx.amount}

@@ -220,13 +220,11 @@ describe('Passkey wallet history', () => {
     expect(screen.getByText('Failed')).toHaveClass('text-dfxRedBlue-400');
     expect(screen.getByText('Processing')).toHaveClass('text-dfxYellow-700');
     expect(screen.queryByText('Returned')).not.toBeInTheDocument();
-    // A row that ended without success is not pending, and nothing came in: its amount is never the green of a received
-    // one, whatever its direction.
+    // A row that ended is not marked as pending: its amount keeps the colour of its direction.
     const [ended, stillPending] = screen.getAllByText('1 BTC');
-    expect(ended).not.toHaveClass('text-dfxGreen-300');
-    expect(ended).not.toHaveClass('text-dfxYellow-700');
+    expect(ended).toHaveClass('text-dfxGreen-300');
     expect(stillPending).toHaveClass('text-dfxYellow-700');
-    // An ordinary failed row keeps the icon of its kind and no alert.
+    // An ordinary failed row keeps the icon of its kind and no alert; only a row marked `failed` is shown as an error.
     expect(screen.getAllByTestId('passkey-history-icon')[0]).toHaveAttribute('data-icon', 'receive');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
