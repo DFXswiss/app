@@ -876,15 +876,26 @@ zeigt den Namen **Official public test network of waystone.info** (deutsch **Off
 waystone.info**). Vorher heisst er nur **Waystone**; in jedem anderen Modus, ohne Modus und ohne Internet zeigt die
 Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
 
-- **Schlüssel:** Die Adresse kommt aus dem Schlüsselbund der entsperrten Wallet (`WaystoneSharedWallet` von
-  `@dfx.swiss/wallet`, DFXswiss/packages#387). Sie bleibt nach Navigation, Neuladen und Wiederherstellung gleich. Die
-  App sieht keinen Schlüssel, und es gibt keinen Rückfall auf Wegwerf-Schlüssel und keine Schlüsselwahl.
+- **Schlüssel:** Die Adresse kommt aus dem Schlüsselbund der entsperrten Wallet (`WaystoneTripleWallet` von
+  `@dfx.swiss/wallet`, DFXswiss/packages#392): drei Schlüssel, secp256k1, P-521 und SHRINCS (zustandslos), in einem
+  einzigen P2MR-Blatt (Schlüsselversion 0xa7), und jede Zahlung trägt alle drei Signaturen (DFX-Testnetz v2). Das
+  Paket erzeugt die Schlüssel beim Öffnen, was einen Moment dauern kann; solange steht **Loading Waystone …**, und wer
+  die Sitzung vorher verlässt oder sperrt, bricht die Erzeugung ab, ohne dass eine Adresse oder ein Guthaben einer
+  anderen Sitzung erscheint. Die Adresse bleibt nach Navigation, Neuladen und Wiederherstellung gleich. Die App sieht
+  keinen Schlüssel und rechnet keine Kryptografie selbst. Es gibt nur diese eine Identität: keine Schlüsselwahl, keine
+  Einstellung, keinen Rückfall auf die frühere Ein-Schlüssel-Identität (`WaystoneSharedWallet`) oder auf
+  Wegwerf-Schlüssel.
+- **Harter Schnitt (Owner-Entscheid vom 2026-12-20, nur DEV):** Für alle Konten, neue wie bestehende, gilt nur noch die
+  Dreifach-Identität. Coins auf einer früheren Adresse bleiben dort; die Wallet migriert und sammelt sie nicht ein und
+  zeigt sie nicht mehr an.
 - **Registrierung:** bei jeder Registrierung, Anmeldung, Entsperrung und jedem Neuladen. Ein neues Konto bekommt von
-  wallet-api einmal 10'000 Test-Sats als echte Zahlung auf der Kette (DFXswiss/wallet-api#224). Die Wallet zeigt nur
-  ihren Zustand (**Starting test coins**) und zählt sie erst, wenn sie als Coin des Kontos dasteht. Hält das Konto noch
-  eine frühere Wegwerf-Adresse, wird zuerst die feste Adresse registriert; eine feste Adresse ersetzt wallet-api nie.
-  Führt wallet-api für das Konto schon eine andere feste Adresse (409 `WaystoneStableAddressLocked`), hört Waystone mit
-  diesem Satz auf, statt endlos „Try again“ anzubieten. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
+  wallet-api einmal 10'000 Test-Sats als echte Zahlung auf der Kette (DFXswiss/wallet-api#224); ein Konto, das schon eine
+  Startgutschrift hatte, bekommt keine zweite. Die Wallet zeigt nur ihren Zustand (**Starting test coins**) und zählt
+  sie erst, wenn sie als Coin des Kontos dasteht. Hält das Konto noch eine frühere Adresse (eine Wegwerf-Adresse oder
+  die frühere feste Ein-Schlüssel-Adresse), wird zuerst die Dreifach-Adresse registriert, und wallet-api ersetzt die
+  frühere einmal damit (DFXswiss/wallet-api#231). Führt wallet-api für das Konto eine andere feste Adresse, die es nicht
+  ersetzt (409 `WaystoneStableAddressLocked`), hört Waystone mit diesem Satz auf, statt endlos „Try again“ anzubieten.
+  Lehnt das Paket den Schlüsseltyp ab, hört Waystone ebenfalls auf; eine andere Identität gibt es nicht. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
   schon beim ersten Öffnen, bleibt der Hinweis mit **Try again** stehen, und die Wallet führt den ganzen Start (Lesen,
   Registrierung derselben Adresse, Lesen) von selbst erneut aus, solange die Seite sichtbar ist und nicht vor der
   Wartezeit, die wallet-api nennt: nach 15 s, 30 s, 1 min, 2 min und danach alle 5 min, damit die Registrierungen das
@@ -909,7 +920,11 @@ Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
   das offene Fenster bleibt mit dem Hinweis stehen. Scheitert das Lesen, bleibt alles, wie es ist, und die nächste
   Zahlung fragt erneut. Die Zahlung wird nicht von selbst wiederholt, der Nutzer sendet sie erneut.
 - **Abnahme:** `e2e-stack/specs/waystone-dev.acceptance.ts` prüft das alles mit zwei echten Wallets auf DEV, nur
-  auf ausdrücklichen Aufruf (siehe `e2e-stack/README.md`, „The Waystone acceptance on DEV“).
+  auf ausdrücklichen Aufruf (siehe `e2e-stack/README.md`, „The Waystone acceptance on DEV“). Sie liest jede
+  Startgutschrift und jede Zahlung zusätzlich aus der API des öffentlichen Explorers und prüft dort, dass jeder Input in
+  beide Richtungen und bei zwei Inputs genau den Dreifach-Witness trägt (Signatur 5973 Bytes mit SIGHASH_ALL, Skript mit
+  Schlüsselversion 0xa7, Kontrollblock `c3`, von der Adresse festgelegt), dass die Gebühr auf der Kette der geprüften
+  Gebühr entspricht und dass jede Adresse genau eine Startgutschrift hat, auch nach dem Neuladen.
 - **Von den normalen Seiten aus:** Auf **Receive** und **Send** der Wallet steht neben Bitcoin **Waystone**, sobald
   Waystone für diese Sitzung im gemeinsamen Modus geprüft ist, und nur mit Internet. Hat die Startseite das noch nicht
   getan (die Seite direkt geöffnet oder neu geladen), prüft die Seite es selbst; scheitert das vorübergehend, versucht
@@ -917,8 +932,8 @@ Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
   Seite auf. Es öffnet dasselbe Waystone-Fenster auf der Seite selbst; Schliessen führt auf die Seite zurück.
 - **Kein Faucet:** Test-Coins gibt es nur vom Betreiber des Netzes; sie haben keinen Wert.
 
-Die App pinnt `@dfx.swiss/wallet` 1.2.0-beta.7; `WaystoneSharedWallet` kam mit 1.2.0-beta.6 (DFXswiss/packages#387),
-und nimmt die Klasse und ihre Typen über den benannten Import.
+Die App pinnt die veröffentlichte Version von `@dfx.swiss/wallet` mit `WaystoneTripleWallet` (DFXswiss/packages#392,
+siehe `src/__tests__/waystone-package-pins.test.ts`) und nimmt die Klasse und ihre Typen über den benannten Import.
 
 **Visuelle Abdeckung:** Der visuelle Gate läuft auf localhost, wo Waystone wegen der strengen Prüfung auf den DEV-Host
 nie erscheint; eine Ausnahme für die Baselines gibt es nicht. `e2e/passkey-waystone.spec.ts` öffnet die Seite deshalb
@@ -926,7 +941,8 @@ unter `https://dev-app.dfx.swiss` und beantwortet jede Anfrage an diesen Host im
 Gates (`e2e/helpers/passkey-waystone.ts`, `serveDevHost`): Die App läuft mit ihrem Test-Build unter dem DEV-Hostnamen,
 die Prüfung bleibt unverändert, und keine Anfrage erreicht eine bereitgestellte Umgebung. Die Antworten von wallet-api
 baut der Test aus der Adresse, die das Gerät registriert; eine Zahlung prüft und signiert das Paket auf dem Gerät.
-Dafür importiert der Test-Helper `@dfx.swiss/waystone` (P2MR-Baum, Adresse und Transaktion, wie wallet-api sie baut):
+Dafür importiert der Test-Helper `@dfx.swiss/waystone` (Dreifach-Blatt, Adresse und Transaktion, wie wallet-api sie
+baut):
 eine bewusste Ausnahme von der Regel, dass die App dieses Paket nie importiert und nicht in `package.json` führt. Sie
 gilt nur für Testcode, der an Stelle von wallet-api antwortet, nicht für die App; das Paket kommt als Abhängigkeit von
 `@dfx.swiss/wallet` aus der Lock-Datei und bleibt ausserhalb von `package.json`. Der Katalog

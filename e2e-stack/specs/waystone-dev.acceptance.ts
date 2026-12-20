@@ -37,8 +37,8 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  * first load and on every page it checks, and the shared mode right after each registration, before any payment. It
  * creates two fresh wallets of its own and touches no other account.
  *
- * What it leaves: nothing but the result and, once each is confirmed on the chain, the four public transaction IDs (the
- * two welcome grants and the two payments), named in the test's annotations and printed once, for an independent check
+ * What it leaves: nothing but the result and, once each is confirmed on the chain, the five public transaction IDs (the
+ * two welcome grants and the three payments), named in the test's annotations and printed once, for an independent check
  * on the public explorer. The project records no trace, video or screenshot, writes no HTML report, copies no failure
  * prompt, and its output directory (where Playwright may still write a failure's page snapshot) lies in the run's own
  * fresh temporary directory, which the script removes when Playwright ends. No session, key, recovery word or token is read into the

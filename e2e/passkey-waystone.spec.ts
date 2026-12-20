@@ -14,7 +14,7 @@ import {
 
 // The Waystone network of the passkey wallet (passkey-waystone.tsx, src/util/waystone-wallet.ts): the section of /wallet
 // and its Receive and Send sheets, and the Network choice of /wallet/receive and /wallet/send with its sheet, with the
-// wallet's stable Waystone wallet of the pinned @dfx.swiss/wallet (WaystoneSharedWallet, DFXswiss/packages#387).
+// wallet's triple Waystone wallet of the pinned @dfx.swiss/wallet (WaystoneTripleWallet, DFXswiss/packages#392).
 //
 // The app offers Waystone only on the DEV host itself, and the test keeps that rule: the page runs the gate's local test
 // build under the DEV host name (helpers/passkey-waystone.ts, serveDevHost), so nothing reaches a deployed environment.

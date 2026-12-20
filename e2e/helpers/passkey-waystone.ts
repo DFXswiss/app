@@ -6,11 +6,11 @@ import {
   hexToBytes,
   p2mrAddress,
   p2mrScriptPubKey,
-  p2mrTree,
   serializeRawTx,
-  waystoneDemoLeaves,
-  WAYSTONE_DEMO_HASH_TYPE,
-  WAYSTONE_DEMO_KEY_TYPES,
+  waystoneTripleOutput,
+  WAYSTONE_TRIPLE_FLAG,
+  WAYSTONE_TRIPLE_HASH_TYPE,
+  WAYSTONE_TRIPLE_KEY_TYPE,
   type RawTx,
 } from '@dfx.swiss/waystone';
 import { BITCOIN_ONLY, fulfillJson, type WalletConfigFixture } from './passkey-wallet';
@@ -24,11 +24,13 @@ import { BITCOIN_ONLY, fulfillJson, type WalletConfigFixture } from './passkey-w
 // every host outside localhost (playwright.config.ts), the DEV origin never leaves the test, and the wallet-api routes
 // are answered here as everywhere in the gate.
 //
-// The Waystone routes of wallet-api (DFXswiss/wallet-api#224) are answered from the address the device registers: the
-// device derives its stable Waystone key from the desk's fixed seed (WaystoneSharedWallet of @dfx.swiss/wallet), so the
-// address is the same in every run, and these fixtures build every answer from its public key with @dfx.swiss/waystone,
-// the package the wallet checks with. A prepared payment is a real unsigned transaction of the device's own coins, so
-// the package's check passes, it signs on the device and checks every witness; the submit answers its txid. wallet-api's
+// The Waystone routes of wallet-api (DFXswiss/wallet-api#224, #231) are answered from the address the device registers:
+// the device derives its triple identity (secp256k1 + P-521 + SHRINCS, DFXswiss/packages#392) from the desk's fixed
+// seed (WaystoneTripleWallet of @dfx.swiss/wallet), so the address is the same in every run, and these fixtures build
+// every answer from its 146-byte public key with @dfx.swiss/waystone, the package the wallet checks with. A prepared
+// payment is a real unsigned transaction of the device's own coins, so the package's check passes, it signs on the
+// device with all three keys (the SHRINCS signature in the page's WASM) and checks every witness; the submit answers
+// its txid. wallet-api's
 // payment confirmation (transactionPasskeyConfirmation) is off in this config, so the gate answers no confirmation
 // without a ceremony; the unit tests of passkey-waystone.tsx cover the gate.
 
@@ -102,15 +104,24 @@ interface OwnOutput {
   controlBlock: string;
 }
 
-/** The device's P2MR output of its secp521r1 key: the address, its scriptPubKey and leaf 0 with its control block. */
+/**
+ * The device's P2MR output of its triple key, from the 146 bytes it registers (x-only secp256k1 32, x-only P-521 66,
+ * SHRINCS 48, without the flag): the address, its scriptPubKey and the single leaf with its control block `c3`. Any
+ * other key (also the earlier single P-521 key) is refused, as wallet-api refuses it.
+ */
 function ownOutput(publicKey: string): OwnOutput {
-  const tree = p2mrTree(waystoneDemoLeaves('secp521r1', hexToBytes(publicKey)));
-  const [leaf] = tree.leaves;
+  const key = hexToBytes(publicKey);
+  if (key.length !== 146) throw new Error(`the device registered a key of ${key.length} bytes, not the triple key`);
+  const output = waystoneTripleOutput({
+    secp256k1: key.slice(0, 32),
+    secp521r1: key.slice(32, 98),
+    shrincs: key.slice(98, 146),
+  });
   return {
-    address: p2mrAddress(tree.merkleRoot, 'regtest'),
-    scriptPubKey: bytesToHex(p2mrScriptPubKey(tree.merkleRoot)),
-    leafScript: bytesToHex(leaf.script),
-    controlBlock: bytesToHex(leaf.controlBlock),
+    address: output.address,
+    scriptPubKey: bytesToHex(output.scriptPubKey),
+    leafScript: bytesToHex(output.leaf.script),
+    controlBlock: bytesToHex(output.leaf.controlBlock),
   };
 }
 
@@ -217,7 +228,7 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
     const utxos = coins();
     return {
       address,
-      keyType: 'secp521r1',
+      keyType: WAYSTONE_TRIPLE_KEY_TYPE,
       balanceSats: utxos.reduce((sum, coin) => sum + coin.amountSats, 0),
       utxos,
       faucet: { remaining: 0, nextAt: null, requests: [] },
@@ -276,7 +287,7 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
       return fulfillJson(route, {
         address: own.address,
         scriptPubKey: own.scriptPubKey,
-        keyType: 'secp521r1',
+        keyType: WAYSTONE_TRIPLE_KEY_TYPE,
         welcomeGrant: grantOf(own.address),
       });
     }
@@ -349,8 +360,8 @@ export async function installWaystoneRoutes(page: Page, patch: Partial<WaystoneF
           leafScript: own?.leafScript,
           controlBlock: own?.controlBlock,
         })),
-        hashType: WAYSTONE_DEMO_HASH_TYPE,
-        keyVersion: WAYSTONE_DEMO_KEY_TYPES.secp521r1.flag,
+        hashType: WAYSTONE_TRIPLE_HASH_TYPE,
+        keyVersion: WAYSTONE_TRIPLE_FLAG,
         feeSats: 1000,
         changeSats,
         expiresAt: '2026-12-18T12:10:00.000Z',
