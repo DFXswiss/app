@@ -59,6 +59,15 @@ const CHAIN_WAIT_MS = 30 * 60_000;
 /** The welcome grant (DFXswiss/wallet-api#224, WELCOME_GRANT_SATS). The fee of each payment is read from its review. */
 const GRANT_SATS = 10_000;
 
+/**
+ * The two first payments, A to B and B to A. wallet-api's fee of a triple payment is its exact vsize at 1 sat/vB
+ * (DFXswiss/wallet-api#231: 1670 sats for one input, about 3250 for two), so each wallet keeps two coins of about 4000
+ * sats afterwards: enough for the later payment that needs both of them (one sat more than the larger coin, plus the
+ * fee of two inputs).
+ */
+const TO_B_SATS = 4_000;
+const TO_A_SATS = 4_000;
+
 const TXID = /^[0-9a-f]{64}$/;
 
 type Wallet = { name: 'A' | 'B'; context: BrowserContext; page: Page };
@@ -330,8 +339,8 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
   let feeAtoB = 0;
   let feeBtoA = 0;
   // The confirmed balances after the first two payments: the grant, less what each sent and its fee, plus what it got.
-  const balanceA = () => GRANT_SATS - 3_000 - feeAtoB + 2_000;
-  const balanceB = () => GRANT_SATS + 3_000 - 2_000 - feeBtoA;
+  const balanceA = () => GRANT_SATS - TO_B_SATS - feeAtoB + TO_A_SATS;
+  const balanceB = () => GRANT_SATS + TO_B_SATS - TO_A_SATS - feeBtoA;
 
   test.beforeAll(() => {
     optedIn();
@@ -364,6 +373,8 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
       const grant = section(page).getByTestId('waystone-grant');
       await expect(grant).toBeVisible();
       await expect(grant).toHaveAttribute('data-status', 'confirmed', { timeout: CHAIN_WAIT_MS });
+      // A fresh wallet's grant is its own receipt, never one wallet-api retired with an earlier address.
+      await expect(grant).not.toHaveAttribute('data-retired');
       await confirmedBalance(wallet, GRANT_SATS);
       const incoming = section(page).locator('[data-testid="waystone-incoming-row"][data-kind="welcomeGrant"]');
       await expect(incoming).toHaveCount(1);
@@ -403,39 +414,39 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
     }
   });
 
-  test('A pays B 3000 sats from /wallet, B pays A 2000 from /wallet/send, each a triple spend with its reviewed fee', async () => {
+  test('A pays B 4000 sats from /wallet, B pays A 4000 from /wallet/send, each a triple spend with its reviewed fee', async () => {
     test.setTimeout(3 * CHAIN_WAIT_MS);
     // A holds one coin, its grant: the payment takes it, and the change is the rest after the reviewed fee.
-    const toB = await pay(a, addressB, 3_000, 'section', GRANT_SATS);
+    const toB = await pay(a, addressB, TO_B_SATS, 'section', GRANT_SATS);
     feeAtoB = toB.feeSats;
     await paymentConfirmed(a, toB.txid, 'payment A to B');
     await expectTriplePayment(toB.txid, {
       from: addressA,
       to: addressB,
-      amountSats: 3_000,
+      amountSats: TO_B_SATS,
       feeSats: feeAtoB,
       inputs: 1,
     });
-    await confirmedBalance(a, GRANT_SATS - 3_000 - feeAtoB);
-    await confirmedBalance(b, GRANT_SATS + 3_000);
+    await confirmedBalance(a, GRANT_SATS - TO_B_SATS - feeAtoB);
+    await confirmedBalance(b, GRANT_SATS + TO_B_SATS);
     const receivedByB = section(b.page).locator('[data-testid="waystone-incoming-row"][data-kind="received"]');
     await expect(receivedByB).toHaveCount(1);
     expect(await txidOf(receivedByB.getByTestId('waystone-incoming-link'))).toBe(toB.txid);
 
-    // B holds two coins (10000 and 3000); wallet-api picks the largest first (DFXswiss/wallet-api#224), so the 10000
-    // coin pays 2000 and the fee, and the rest comes back.
-    const toA = await pay(b, addressA, 2_000, 'page', GRANT_SATS);
+    // B holds two coins (10000 and 4000); wallet-api picks the largest first (DFXswiss/wallet-api#224), so the 10000
+    // coin pays 4000 and the fee, and the rest comes back.
+    const toA = await pay(b, addressA, TO_A_SATS, 'page', GRANT_SATS);
     feeBtoA = toA.feeSats;
     await paymentConfirmed(b, toA.txid, 'payment B to A');
     await expectTriplePayment(toA.txid, {
       from: addressB,
       to: addressA,
-      amountSats: 2_000,
+      amountSats: TO_A_SATS,
       feeSats: feeBtoA,
       inputs: 1,
     });
-    await confirmedBalance(b, GRANT_SATS + 3_000 - 2_000 - feeBtoA);
-    await confirmedBalance(a, GRANT_SATS - 3_000 - feeAtoB + 2_000);
+    await confirmedBalance(b, balanceB());
+    await confirmedBalance(a, balanceA());
 
     // History: what reached each address stays listed after it was spent.
     const receivedByA = section(a.page).locator('[data-testid="waystone-incoming-row"][data-kind="received"]');
@@ -468,7 +479,7 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
   });
 
   test('a cancelled review signs nothing and says how long its coins stay reserved', async () => {
-    // One sat more than A's larger coin: the payment needs both of A's coins (its change and B's 2000), so the retry
+    // One sat more than A's larger coin: the payment needs both of A's coins (its change and B's 4000), so the retry
     // below can only find them reserved and can never send.
     const coins = await coinsOf(a);
     expect(coins).toHaveLength(2);
@@ -493,7 +504,7 @@ test.describe('Waystone on DEV: two wallets on the official public test network 
 
   test('B pays A with both its coins: two inputs, each with its own triple witness, and the change back to B', async () => {
     test.setTimeout(CHAIN_WAIT_MS + 10 * 60_000);
-    // B holds its change and A's 3000: one sat more than the larger coin needs both.
+    // B holds its change and A's 4000: one sat more than the larger coin needs both.
     const coins = await coinsOf(b);
     expect(coins).toHaveLength(2);
     const amountSats = Math.max(...coins) + 1;

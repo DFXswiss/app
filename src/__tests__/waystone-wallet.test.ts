@@ -26,6 +26,7 @@ import {
   waystoneBalance,
   waystoneEnvironmentAllowed,
   waystoneExplorerLink,
+  waystoneGrantRetired,
   waystoneIncoming,
   waystoneMode,
   waystoneSwitchOn,
@@ -379,6 +380,34 @@ describe('openWaystoneWallet', () => {
     await expect(locked.address()).resolves.toEqual({ kind: 'error', code: 'waystone-stable-address-locked' });
     await expect(locked.address()).resolves.toEqual({ kind: 'error', code: 'waystone-request-failed' });
 
+    // The refusals of the hard cut (DFXswiss/wallet-api#231), which the released package does not map either: a stale
+    // prepare, and a key wallet-api refuses. A cause code that is no string, or an inherited name, maps to nothing.
+    const send409 = jest
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error('x'), { code: 'waystone-request-failed', cause: { code: 'WaystonePrepareStale' } }),
+      )
+      .mockRejectedValueOnce(
+        Object.assign(new Error('x'), { code: 'waystone-request-failed', cause: { code: 'WaystoneKeyTypeRetired' } }),
+      )
+      .mockRejectedValueOnce(
+        Object.assign(new Error('x'), {
+          code: 'waystone-request-failed',
+          cause: { code: 'WaystoneStableAddressRequired' },
+        }),
+      )
+      .mockRejectedValueOnce(Object.assign(new Error('x'), { code: 'waystone-request-failed', cause: { code: 409 } }))
+      .mockRejectedValueOnce(
+        Object.assign(new Error('x'), { code: 'waystone-request-failed', cause: { code: 'toString' } }),
+      );
+    packageWith({ send: send409 });
+    const hardCut = openWallet(confirm);
+    await expect(hardCut.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-prepare-stale' });
+    await expect(hardCut.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-key-refused' });
+    await expect(hardCut.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-key-refused' });
+    await expect(hardCut.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-request-failed' });
+    await expect(hardCut.send(request)).resolves.toEqual({ kind: 'error', code: 'waystone-request-failed' });
+
     // Leaving never throws, also where the package's dispose does.
     expect(() => wallet.dispose()).not.toThrow();
     expect(dispose).toHaveBeenCalled();
@@ -472,6 +501,15 @@ describe("reading wallet-api's answers", () => {
       expect(waystoneWelcomeGrant({ welcomeGrant })).toBeUndefined();
     }
     expect(waystoneWelcomeGrant(undefined)).toBeUndefined();
+  });
+
+  it('reads a grant as retired only where wallet-api names it so with exactly true', () => {
+    const grant = { status: 'confirmed', amountSats: 10_000, address: 'a', txid: null, height: 1, confirmations: 1 };
+    const read = (patch: Record<string, unknown>) =>
+      waystoneGrantRetired({ ...grant, ...patch } as unknown as Parameters<typeof waystoneGrantRetired>[0]);
+    expect(read({ retired: true })).toBe(true);
+    for (const retired of [false, 'true', 1, null, undefined]) expect(read({ retired })).toBe(false);
+    expect(read({})).toBe(false);
   });
 
   it('links only https://waystone.info/ in the shared mode, and only a hash of 64 hexadecimal characters', () => {

@@ -406,7 +406,7 @@ What the run does:
    login, whichever comes) and checks that the address, the balance and the single grant are unchanged.
 3. It checks Receive with the QR code and Copy, in the Waystone section of `/wallet` and through the Network choice of
    `/wallet/receive`.
-4. It sends 3000 sats from A to B from the Waystone section and 2000 sats from B to A through the Network choice of
+4. It sends 4000 sats from A to B from the Waystone section and 4000 sats from B to A through the Network choice of
    `/wallet/send`, each confirmed with the wallet's passkey. It reads each fee from the device's review and derives the
    change and the confirmed balances from it, and checks the payments, the received transfers and the explorer links.
 5. It checks the refusal of an address of another network and of an amount above the balance.

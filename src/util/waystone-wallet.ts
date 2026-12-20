@@ -85,7 +85,12 @@ export type WaystoneSent = WaystoneTripleSendResult;
  * The codes of `WaystoneTripleWallet` (DFXswiss/packages#392), the app's own code for wallet-api's 409
  * WaystoneStableAddressLocked (which the package does not map, see errorCode), and `failed` for any other error.
  */
-export type WaystoneErrorCode = WaystoneTripleErrorCode | 'waystone-stable-address-locked' | 'failed';
+export type WaystoneErrorCode =
+  | WaystoneTripleErrorCode
+  | 'waystone-stable-address-locked'
+  | 'waystone-prepare-stale'
+  | 'waystone-key-refused'
+  | 'failed';
 
 export const WAYSTONE_ERROR_CODES: readonly WaystoneErrorCode[] = [
   'waystone-feature-disabled',
@@ -196,15 +201,30 @@ function sharedCalls(api: unknown): WaystoneTripleApi | undefined {
 // (409, DFXswiss/wallet-api#224; under the hard cut wallet-api replaces an earlier address of another key type once,
 // DFXswiss/wallet-api#231). The package has no code of its own for it: it answers `waystone-request-failed` with
 // wallet-api's error as the `cause`, whose code names it.
-const STABLE_ADDRESS_LOCKED = 'WaystoneStableAddressLocked';
+//
+// The hard cut of DFXswiss/wallet-api#231 adds three refusals the released package does not map either; they too reach
+// the app as `waystone-request-failed` with wallet-api's error as the cause:
+// - 409 WaystonePrepareStale: the payment was prepared before the account's triple address replaced an earlier one;
+//   nothing was signed or sent, and a new payment works (`waystone-prepare-stale`).
+// - 400 WaystoneKeyTypeRetired and 400 WaystoneStableAddressRequired: wallet-api refused the key this wallet
+//   registered. The triple wallet sends only its triple key with `stableAddress: true`, so no retry changes it
+//   (`waystone-key-refused`).
+const CAUSE_CODES: Readonly<Record<string, WaystoneErrorCode>> = {
+  WaystoneStableAddressLocked: 'waystone-stable-address-locked',
+  WaystonePrepareStale: 'waystone-prepare-stale',
+  WaystoneKeyTypeRetired: 'waystone-key-refused',
+  WaystoneStableAddressRequired: 'waystone-key-refused',
+};
 
-// The code of a package error when it is one of WAYSTONE_ERROR_CODES, `waystone-stable-address-locked` for wallet-api's
-// locked stable address, otherwise `failed`.
+// The app's code for wallet-api's refusal named in the cause, else the code of a package error when it is one of
+// WAYSTONE_ERROR_CODES, otherwise `failed`.
 function errorCode(error: unknown): WaystoneErrorCode {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
   const cause = typeof error === 'object' && error !== null ? (error as { cause?: unknown }).cause : undefined;
   const causeCode = typeof cause === 'object' && cause !== null ? (cause as { code?: unknown }).code : undefined;
-  if (causeCode === STABLE_ADDRESS_LOCKED) return 'waystone-stable-address-locked';
+  if (typeof causeCode === 'string' && Object.prototype.hasOwnProperty.call(CAUSE_CODES, causeCode)) {
+    return CAUSE_CODES[causeCode];
+  }
   return (WAYSTONE_ERROR_CODES as readonly unknown[]).includes(code) ? (code as WaystoneErrorCode) : 'failed';
 }
 
@@ -383,6 +403,16 @@ export function waystoneWelcomeGrant(answer: { welcomeGrant?: unknown } | undefi
   const { status, amountSats } = grant as { status?: unknown; amountSats?: unknown };
   if (!GRANT_STATUSES.includes(status) || typeof amountSats !== 'number') return undefined;
   return grant as WaystoneWelcomeGrant;
+}
+
+/**
+ * Whether wallet-api names the grant as one of an earlier address of the account (`welcomeGrant.retired`,
+ * DFXswiss/wallet-api#231, hard cut): it was paid once and stays consumed, but it is no receipt of the triple address
+ * and is never shown as one. Only exactly `true` counts; the installed types of @dfx.swiss/core do not name the field
+ * yet, so it is read from the answer as it is.
+ */
+export function waystoneGrantRetired(grant: WaystoneWelcomeGrant): boolean {
+  return (grant as { retired?: unknown }).retired === true;
 }
 
 /**

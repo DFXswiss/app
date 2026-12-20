@@ -10,6 +10,7 @@ import {
   waystoneBalance,
   waystoneEnvironmentAllowed,
   waystoneExplorerLink,
+  waystoneGrantRetired,
   waystoneMode,
   waystoneWelcomeGrant,
   waystoneIncoming,
@@ -145,6 +146,9 @@ export const WAYSTONE_ERROR_TEXT: Record<WaystoneErrorCode, string> = {
     'The DFX server answered another transaction than the one you confirmed. Check the payments before you send again.',
   'waystone-stable-address-locked':
     'The DFX server keeps another stable Waystone address for this wallet and does not replace it. Waystone stopped.',
+  'waystone-prepare-stale':
+    'This payment was prepared for an earlier address of this wallet. Nothing was sent. Please start the payment again.',
+  'waystone-key-refused': 'The DFX server refused the key of this wallet. Waystone stopped.',
   failed: 'Waystone failed. Nothing was sent.',
 };
 
@@ -160,6 +164,8 @@ export const WAYSTONE_STOPPING_CODES: ReadonlySet<WaystoneErrorCode> = new Set<W
   'waystone-triple-key-type',
   // wallet-api keeps another stable address for the account (409 WaystoneStableAddressLocked) and never replaces it.
   'waystone-stable-address-locked',
+  // wallet-api refused the wallet's key (WaystoneKeyTypeRetired, WaystoneStableAddressRequired); there is no other key.
+  'waystone-key-refused',
 ]);
 
 const PAYMENT_STATUS_TEXT: Record<WaystonePayment['status'], string> = {
@@ -176,6 +182,13 @@ export const GRANT_STATUS_TEXT: Record<WaystoneWelcomeGrant['status'], string> =
   confirmed: '{{sats}} sats confirmed in block {{height}}.',
   failed: 'The starting test coins could not be sent.',
 };
+
+/**
+ * A grant wallet-api names as retired (DFXswiss/wallet-api#231, hard cut): it went to an earlier address of the wallet,
+ * stays consumed there and is no receipt of this address, so the wallet says so instead of its status, without a link.
+ */
+export const GRANT_RETIRED_TEXT =
+  'The starting test coins went to an earlier address of this wallet and stay there. This wallet gets none again.';
 
 // What reached the wallet's address (wallet-api's `incoming`): from another wallet, the change of an own payment, or the
 // welcome grant.
@@ -1180,7 +1193,15 @@ function WaystoneSection({ open, walletApi, busy = false }: PasskeyWaystoneProps
                 )}
               </div>
             </div>
-            {grant && (
+            {grant && waystoneGrantRetired(grant) && (
+              <div data-testid="waystone-grant" data-status={grant.status} data-retired="true" className={rowClass}>
+                <div className="min-w-0">
+                  <b className="font-semibold">{t('Starting test coins')}</b>
+                  <p className={`${small} text-dfxGray-800`}>{t(GRANT_RETIRED_TEXT)}</p>
+                </div>
+              </div>
+            )}
+            {grant && !waystoneGrantRetired(grant) && (
               <div data-testid="waystone-grant" data-status={grant.status} className={rowClass}>
                 <div className="min-w-0">
                   <b className="font-semibold">{t('Starting test coins')}</b>

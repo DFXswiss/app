@@ -90,6 +90,7 @@ import { setWaystoneReady } from '../components/home/wallet/passkey-waystone-ent
 import { SEND_RECIPIENT_TEXTS } from '../components/home/wallet/passkey-transfer';
 import PasskeyWaystone, {
   PasskeyWaystoneChoice,
+  GRANT_RETIRED_TEXT,
   GRANT_STATUS_TEXT,
   WAYSTONE_ERROR_TEXT,
   WAYSTONE_NETWORK_NAME,
@@ -914,6 +915,7 @@ describe('Send', () => {
     ['waystone-live-prepare-used', 'amount'],
     ['waystone-live-prepare-mismatch', 'amount'],
     ['waystone-request-failed', 'amount'],
+    ['waystone-prepare-stale', 'amount'],
     ['waystone-node-unavailable', 'amount'],
     ['waystone-live-no-address', 'amount'],
     ['failed', 'amount'],
@@ -926,17 +928,19 @@ describe('Send', () => {
     expect(within(sheet).getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT[code]);
   });
 
-  it.each(['waystone-triple-locked', 'waystone-triple-aborted', 'waystone-triple-key-type'] as const)(
-    'stops Waystone for the refusal %s, which no retry changes',
-    async (code) => {
-      wallet.send.mockResolvedValue(refused(code));
-      const sheet = await toAmount();
-      amount(sheet, '2000');
-      await flush();
-      expect(sheet).not.toBeInTheDocument();
-      expect(screen.getByTestId('waystone-stopped')).toHaveTextContent(WAYSTONE_ERROR_TEXT[code]);
-    },
-  );
+  it.each([
+    'waystone-triple-locked',
+    'waystone-triple-aborted',
+    'waystone-triple-key-type',
+    'waystone-key-refused',
+  ] as const)('stops Waystone for the refusal %s, which no retry changes', async (code) => {
+    wallet.send.mockResolvedValue(refused(code));
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    expect(sheet).not.toBeInTheDocument();
+    expect(screen.getByTestId('waystone-stopped')).toHaveTextContent(WAYSTONE_ERROR_TEXT[code]);
+  });
 
   it('stops Waystone, with no other identity, when the key generation refuses the key type', async () => {
     wallet.account.mockResolvedValue(refused('waystone-triple-key-type'));
@@ -1490,6 +1494,7 @@ describe('registration, reload and an earlier disposable address', () => {
       height: 90,
       confirmations: 40,
       reason: null,
+      retired: true,
     };
     wallet.account
       .mockResolvedValueOnce(refused('waystone-live-address-mismatch'))
@@ -1502,7 +1507,40 @@ describe('registration, reload and an earlier disposable address', () => {
     expect(screen.getByTestId('waystone-balance')).toHaveTextContent('0 sats');
     expect(screen.queryByTestId('waystone-coin')).not.toBeInTheDocument();
     expect(screen.queryByTestId('waystone-incoming-row')).not.toBeInTheDocument();
-    expect(screen.getByTestId('waystone-grant')).toHaveAttribute('data-status', 'confirmed');
+    // The consumed grant of the earlier address is no receipt of this one: its own sentence, no status, no link.
+    const grant = screen.getByTestId('waystone-grant');
+    expect(grant).toHaveAttribute('data-retired', 'true');
+    expect(grant).toHaveTextContent(GRANT_RETIRED_TEXT);
+    expect(grant).not.toHaveTextContent('confirmed in block');
+    expect(screen.queryByTestId('waystone-grant-link')).not.toBeInTheDocument();
+  });
+
+  it('shows a grant that is not retired with its status and link, also where retired is no boolean true', async () => {
+    const grant = {
+      status: 'confirmed',
+      amountSats: 10_000,
+      address: OWN,
+      txid: 'ee'.repeat(32),
+      height: 120,
+      confirmations: 3,
+      reason: null,
+      retired: 'true',
+    };
+    wallet.account.mockResolvedValue(ok(account({ welcomeGrant: grant })));
+    await renderSection();
+    const row = screen.getByTestId('waystone-grant');
+    expect(row).not.toHaveAttribute('data-retired');
+    expect(row).toHaveTextContent('10000 sats confirmed in block 120.');
+    expect(screen.getByTestId('waystone-grant-link')).toBeInTheDocument();
+  });
+
+  it('stops where wallet-api refuses the key of the wallet at its registration, with no other key', async () => {
+    wallet.account.mockResolvedValue(refused('waystone-live-address-mismatch'));
+    wallet.address.mockResolvedValue(refused('waystone-key-refused'));
+    await renderSection();
+    expect(screen.getByTestId('waystone-stopped')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-key-refused']);
+    expect(screen.queryByTestId('waystone-retry')).not.toBeInTheDocument();
+    expect(mockOpen).toHaveBeenCalledTimes(1);
   });
 
   it('opens the triple wallet alike for a fresh wallet and for one that had an earlier address, with no key choice', async () => {

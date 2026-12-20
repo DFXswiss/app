@@ -895,7 +895,11 @@ Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
   die frühere feste Ein-Schlüssel-Adresse), wird zuerst die Dreifach-Adresse registriert, und wallet-api ersetzt die
   frühere einmal damit (DFXswiss/wallet-api#231). Führt wallet-api für das Konto eine andere feste Adresse, die es nicht
   ersetzt (409 `WaystoneStableAddressLocked`), hört Waystone mit diesem Satz auf, statt endlos „Try again“ anzubieten.
-  Lehnt das Paket den Schlüsseltyp ab, hört Waystone ebenfalls auf; eine andere Identität gibt es nicht. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
+  Lehnt das Paket den Schlüsseltyp ab oder lehnt wallet-api den Schlüssel der Wallet ab (`WaystoneKeyTypeRetired`,
+  `WaystoneStableAddressRequired`), hört Waystone ebenfalls auf; eine andere Identität gibt es nicht. Eine
+  Startgutschrift, die wallet-api als die einer früheren Adresse nennt (`welcomeGrant.retired`), zeigt die Wallet nur
+  mit dem Satz, dass sie an eine frühere Adresse ging und dort bleibt, ohne Status und ohne Link: Sie ist kein Eingang
+  der Dreifach-Adresse und zählt nie zum Guthaben. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
   schon beim ersten Öffnen, bleibt der Hinweis mit **Try again** stehen, und die Wallet führt den ganzen Start (Lesen,
   Registrierung derselben Adresse, Lesen) von selbst erneut aus, solange die Seite sichtbar ist und nicht vor der
   Wartezeit, die wallet-api nennt: nach 15 s, 30 s, 1 min, 2 min und danach alle 5 min, damit die Registrierungen das
@@ -913,7 +917,10 @@ Wallet nichts von Waystone. Das Wort Regtest steht auf keinem Waystone-Text.
   wird. Die Ausnahme für Wegwerf-Schlüssel gilt hier nicht. Wird die Prüfung abgebrochen oder nicht bestätigt, wird
   nichts gesendet; die Coins der vorbereiteten Zahlung bleiben bei wallet-api aber bis zu 10 Minuten reserviert (so
   lange gilt eine Vorbereitung), und die Wallet sagt das. Eine gesendete Zahlung belegt ihre Coins, bis ihr Block da
-  ist; eine neue Zahlung, die keine freien Coins findet, nennt beide Fälle. Lässt die Zahlungsbestätigung eine Zahlung
+  ist; eine neue Zahlung, die keine freien Coins findet, nennt beide Fälle. Eine Zahlung, die vor dem Wechsel auf die
+  Dreifach-Adresse vorbereitet wurde (409 `WaystonePrepareStale`), wird nicht signiert; die Wallet sagt, dass nichts
+  gesendet wurde und die Zahlung neu zu starten ist. Die Netzwerkgebühr legt wallet-api fest (die genaue Grösse der
+  signierten Transaktion); das Paket prüft sie vor der Bestätigung. Lässt die Zahlungsbestätigung eine Zahlung
   ohne Bestätigung durch, die das Paket mit dem beim Öffnen geladenen Stand doch verlangt (die Einstellung hat sich
   geändert), wird nichts gesendet: Die Wallet vergisst den gemerkten Stand und liest die Konfiguration von wallet-api
   neu; sobald wallet-api sie geliefert hat, öffnet sie Waystone für dieselbe Sitzung an Ort und Stelle damit neu, und
