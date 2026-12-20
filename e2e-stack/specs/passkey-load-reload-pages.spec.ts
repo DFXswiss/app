@@ -15,7 +15,7 @@
  * These cases were part of passkey-reload-pages.spec.ts; they are a file of their own so that the two files can fall into
  * different shards of the full-stack run (Playwright's --shard deals whole files). Its header describes the builds, the
  * switches and the rest of the reload cases; the helpers both files use are in fixtures/reload-pages.ts. The cases run on
- * the build of the password pair (fixtures/password-wallet.ts, PASSWORD_ENV), the DEV build, against its wallet-api behind
+ * the build of the password pair (fixtures/password-wallet.ts, PASSWORD_ENV), the isolated loc build, against its wallet-api behind
  * front-api.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
@@ -42,7 +42,7 @@ import {
 } from './fixtures/reload-pages';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
-// The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** The body of each case: the wallet of `kind`, then a load and a reload of each page of `pages`. */
