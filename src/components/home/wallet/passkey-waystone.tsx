@@ -35,6 +35,7 @@ import {
   SEND_QUIET,
   SEND_RECIPIENT_TEXTS,
   SendAmount,
+  SendDoneAddress,
   SendDoneFrame,
   SendLines,
   SendReviewFrame,
@@ -544,11 +545,7 @@ function SendSheet({
             ? [
                 {
                   label: t('To'),
-                  value: (
-                    <span className="block truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]">
-                      {payment.destination}
-                    </span>
-                  ),
+                  value: <SendDoneAddress testId="waystone-sent-to" address={payment.destination} />,
                 },
               ]
             : []),

@@ -130,8 +130,22 @@ interface RowView {
   action?: ReactNode;
 }
 
-const ROW_HEADER = 'flex min-h-[60px] w-full items-center gap-2 px-4 py-3 text-left';
+const ROW_HEADER = 'grid min-h-[60px] w-full items-center gap-2 px-4 py-3 text-left';
 const SMALL = 'block text-sm leading-[1.43] text-dfxBlue-400';
+// The columns of a row (the icon, the name, the value, the chevron or Try again) share its width on every screen, from
+// 320 px up and with the longer German texts. The name's column is never narrower than its longest word, so the name
+// never runs into the value; the value's column takes what is left, up to the value's whole width, so a balance and
+// its unit stay on one line wherever they fit; only then does the value wrap, inside its own column: a sentence at its
+// spaces, a balance between amount and unit. Whatever the value leaves goes to the name. The value keeps 8 px more
+// distance to the name than the icon has (16 px in all).
+export function rowColumns(icon: boolean, trailing: boolean): string {
+  if (icon && trailing) return 'grid-cols-[auto_minmax(min-content,1fr)_minmax(0,max-content)_auto]';
+  if (icon) return 'grid-cols-[auto_minmax(min-content,1fr)_minmax(0,max-content)]';
+  if (trailing) return 'grid-cols-[minmax(min-content,1fr)_minmax(0,max-content)_auto]';
+  return 'grid-cols-[minmax(min-content,1fr)_minmax(0,max-content)]';
+}
+export const ROW_NAME = 'block min-w-0 break-words';
+export const ROW_VALUE = 'block min-w-0 pl-2 text-right break-words';
 
 // The assets of the central registry and the fiat balances with their balance and value, as wallet-api names them, or
 // the rows of Testnet's network adapters. A holding that is still syncing says so instead of showing a zero. A row with
@@ -207,6 +221,7 @@ export default function PasskeyAssetList({
     const showSubtitle = !icons || !repeatsTitle(view.title, view.subtitle);
     const open = view.expand !== undefined && expanded.has(view.key);
     const panelId = `passkey-asset-addresses-${index}`;
+    const columns = rowColumns(icons, view.expand !== undefined || view.action !== undefined);
     const content = (
       <>
         {icons &&
@@ -219,7 +234,7 @@ export default function PasskeyAssetList({
               className="h-6 w-6 shrink-0 rounded-full bg-dfxGray-400"
             />
           ))}
-        <span className="block min-w-0">
+        <span data-testid="passkey-asset-name" className={ROW_NAME}>
           <b className="font-semibold">{view.title}</b>
           {showSubtitle && <span className={SMALL}>{view.subtitle}</span>}
         </span>
@@ -238,7 +253,7 @@ export default function PasskeyAssetList({
             type="button"
             aria-expanded={open}
             aria-controls={open ? panelId : undefined}
-            className={`${ROW_HEADER} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]`}
+            className={`${ROW_HEADER} ${columns} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]`}
             onClick={() => toggle(view.key)}
           >
             {content}
@@ -258,7 +273,7 @@ export default function PasskeyAssetList({
             </svg>
           </button>
         ) : (
-          <div className={ROW_HEADER}>
+          <div className={`${ROW_HEADER} ${columns}`}>
             {content}
             {view.action}
           </div>
@@ -302,7 +317,7 @@ export default function PasskeyAssetList({
       subtitle,
       icon,
       right: (
-        <span className="ml-auto block text-right">
+        <span data-testid="passkey-asset-value" className={ROW_VALUE}>
           <span className="block">{balance}</span>
           {showValue && <span className={SMALL}>{formatMoney(holding.value as number, currency, locale)}</span>}
         </span>
@@ -328,7 +343,7 @@ export default function PasskeyAssetList({
     let right: ReactNode;
     if (item.state === 'ready') {
       right = (
-        <span className="ml-auto block text-right">
+        <span data-testid="passkey-asset-value" className={ROW_VALUE}>
           <span data-testid="passkey-asset-balance" className="block">
             {item.balance}
           </span>
@@ -337,19 +352,23 @@ export default function PasskeyAssetList({
       );
     } else if (item.state === 'error') {
       right = (
-        <span role="alert" className="ml-auto block text-right text-sm leading-[1.43] text-dfxRedBlue-400">
+        <span
+          role="alert"
+          data-testid="passkey-asset-value"
+          className={`${ROW_VALUE} text-sm leading-[1.43] text-dfxRedBlue-400`}
+        >
           {item.detail}
         </span>
       );
     } else if (item.state === 'unavailable') {
       right = (
-        <span data-testid="passkey-asset-unavailable" className={`ml-auto text-right ${SMALL}`}>
+        <span data-testid="passkey-asset-unavailable" className={`${ROW_VALUE} ${SMALL}`}>
           {item.detail}
         </span>
       );
     } else {
       right = (
-        <span role="status" aria-busy="true" className="ml-auto block text-right">
+        <span role="status" aria-busy="true" className={ROW_VALUE}>
           <span
             className="inline-block h-4 w-16 animate-pulse rounded bg-dfxGray-400/60 align-middle"
             aria-hidden="true"

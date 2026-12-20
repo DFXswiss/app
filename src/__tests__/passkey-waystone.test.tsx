@@ -2579,6 +2579,20 @@ describe('Waystone as a network of the shared Testnet', () => {
       expect(within(done).getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
       expect(done.querySelector('.passkey-send-done-amount')).toHaveTextContent('2000 sats');
       expect(within(panel).getByTestId('waystone-sent-txid')).toHaveAttribute('title', TX_C);
+      // The recipient and the transaction in full, as the shared result shows them for every network: never cut by an
+      // ellipsis or shortened, wrapping inside their column.
+      const txid = within(panel).getByTestId('waystone-sent-txid');
+      const to = within(panel).getByTestId('waystone-sent-to');
+      expect(txid.textContent).toBe(TX_C);
+      expect(to.textContent?.replace(/ /g, '')).toBe(DEST);
+      for (const value of [txid, to]) {
+        expect(value).toHaveClass('block', 'min-w-0', 'font-mono');
+        expect(value).not.toHaveClass('truncate');
+        expect(value).not.toHaveClass('whitespace-nowrap');
+        expect(value.textContent).not.toContain('…');
+      }
+      expect(txid).toHaveClass('break-all');
+      expect(to).toHaveClass('break-words');
       fireEvent.click(within(panel).getByRole('button', { name: 'Done' }));
       expect(onDone).toHaveBeenCalledTimes(1);
     });

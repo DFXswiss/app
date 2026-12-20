@@ -1282,7 +1282,27 @@ export function SendReviewFrame({
   );
 }
 
-// The transaction of a result with its Copy button, as every network's result line shows it.
+// A value of a result line (recipient, transaction) shown in full on every screen: it wraps inside its column and is
+// never cut or shortened, as the review shows it.
+export const SEND_FULL_VALUE = 'block min-w-0 font-mono text-sm font-normal leading-[1.43]';
+
+// The recipient of a result, as every network's result line shows it: the whole address in groups of four, wrapped
+// between the groups (and inside one only where a group alone does not fit).
+export function SendDoneAddress({
+  address,
+  testId = 'passkey-send-done-to',
+}: {
+  address: string;
+  testId?: string;
+}): JSX.Element {
+  return (
+    <span data-testid={testId} className={`${SEND_FULL_VALUE} break-words`} aria-label={address}>
+      {addressGroups(address).join(' ')}
+    </span>
+  );
+}
+
+// The transaction of a result with its Copy button, as every network's result line shows it: the whole ID.
 export function SendTxid({
   txid,
   copied,
@@ -1297,12 +1317,8 @@ export function SendTxid({
   const { translate } = useSettingsContext();
   return (
     <span className="flex min-w-0 items-center justify-end gap-2">
-      <span
-        data-testid={testId}
-        className="min-w-0 truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]"
-        title={txid}
-      >
-        {shortMiddle(txid)}
+      <span data-testid={testId} className={`${SEND_FULL_VALUE} break-all`} title={txid}>
+        {txid}
       </span>
       <button
         type="button"
@@ -2501,11 +2517,7 @@ export function PasskeySendPanel({
         lines={[
           {
             label: t('To'),
-            value: (
-              <span className="block truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]">
-                {shortMiddle(review.destination)}
-              </span>
-            ),
+            value: <SendDoneAddress address={review.destination} />,
           },
           { label: t('Status'), value: <span>{t('Waiting for confirmation')}</span> },
           {

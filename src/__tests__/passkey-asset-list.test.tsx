@@ -1,6 +1,10 @@
 import type { WalletRegistryAsset } from '@dfx.swiss/react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import PasskeyAssetList, { knownAssetIcon, repeatsTitle } from '../components/home/wallet/passkey-asset-list';
+import PasskeyAssetList, {
+  knownAssetIcon,
+  repeatsTitle,
+  rowColumns,
+} from '../components/home/wallet/passkey-asset-list';
 import type { AssetRow, FiatHoldingRow } from '../components/home/wallet/passkey-portfolio';
 import { formatMoney } from '../components/home/wallet/passkey-price';
 import { FeatureFlags } from '../config/feature-flags';
@@ -469,6 +473,102 @@ describe('PasskeyAssetList', () => {
     it('compares title and subtitle without case and outer spaces', () => {
       expect(repeatsTitle('Bitcoin', ' bitcoin ')).toBe(true);
       expect(repeatsTitle('Bitcoin', 'Bitcoin Testnet4')).toBe(false);
+    });
+  });
+
+  // The compact row (phones from 320 px, the longer German texts): the name and the value share the row's width in one
+  // grid. The name's column is never narrower than its longest word (minmax(min-content,1fr)), the value's column takes
+  // the rest up to the value's whole width (minmax(0,max-content)) and the value wraps only inside it, with 8 px more
+  // distance to the name than the icon has. jsdom does not lay out, so the classes that make this layout are asserted.
+  describe('compact row layout', () => {
+    const NAME_TRACK = 'minmax(min-content,1fr)';
+    const VALUE_TRACK = 'minmax(0,max-content)';
+
+    function expectShared(row: HTMLElement, value: HTMLElement): void {
+      const name = within(row).getByTestId('passkey-asset-name');
+      expect(name).toHaveClass('block', 'min-w-0', 'break-words');
+      expect(value).toHaveClass('block', 'min-w-0', 'pl-2', 'text-right', 'break-words');
+      for (const element of [name, value]) {
+        for (const cut of ['truncate', 'whitespace-nowrap', 'text-ellipsis', 'overflow-hidden']) {
+          expect(element).not.toHaveClass(cut);
+        }
+      }
+      // Name and value are cells of the one grid row, the value right after the name, each in its own track.
+      const header = name.parentElement as HTMLElement;
+      expect(value.parentElement).toBe(header);
+      expect(header).toHaveClass('grid', 'items-center', 'gap-2');
+      expect(name.nextElementSibling).toBe(value);
+      const template = Array.from(header.classList).find((item) => item.startsWith('grid-cols-['));
+      const tracks = (template ?? '').slice('grid-cols-['.length, -1).split('_');
+      // One track for every cell of the row, the name's and the value's at their places.
+      expect(tracks).toHaveLength(header.children.length);
+      const cells = Array.from(header.children);
+      expect(tracks[cells.indexOf(name)]).toBe(NAME_TRACK);
+      expect(tracks[cells.indexOf(value)]).toBe(VALUE_TRACK);
+    }
+
+    it('names the tracks of a row with and without icon and chevron', () => {
+      expect(rowColumns(true, true)).toBe(`grid-cols-[auto_${NAME_TRACK}_${VALUE_TRACK}_auto]`);
+      expect(rowColumns(true, false)).toBe(`grid-cols-[auto_${NAME_TRACK}_${VALUE_TRACK}]`);
+      expect(rowColumns(false, true)).toBe(`grid-cols-[${NAME_TRACK}_${VALUE_TRACK}_auto]`);
+      expect(rowColumns(false, false)).toBe(`grid-cols-[${NAME_TRACK}_${VALUE_TRACK}]`);
+    });
+
+    it.each([
+      ['0.00000001 BTC', '1'],
+      ['0.00125 BTC', '125000'],
+      ['12345.67890123 BTC', '1234567890123'],
+    ])('lays out a registry row with %s the same way', (shown, balance) => {
+      render(
+        <PasskeyAssetList
+          rows={[{ ...rows[0], holding: { ...rows[0].holding, balance } }]}
+          currency="EUR"
+          addresses={{ offers: () => true, read: () => ({ label: 'Bitcoin', address: 'bc1q' }), onCopy: jest.fn() }}
+        />,
+      );
+      const row = within(list()).getByTestId('passkey-asset-row');
+      const value = within(row).getByTestId('passkey-asset-value');
+      expectShared(row, value);
+      // The whole balance and its unit, never shortened.
+      expect(value).toHaveTextContent(shown);
+    });
+
+    it('lays out every state of a network row the same way, the unavailable sentence in its own column', () => {
+      FeatureFlags.walletAssetIcons = true;
+      const subtitle = 'Bitcoin Testnet (Mutinynet)';
+      render(
+        <PasskeyAssetList
+          currency="CHF"
+          networkRows={[
+            {
+              network: 'mutinynet',
+              title: 'Bitcoin',
+              subtitle,
+              symbol: 'BTC',
+              state: 'ready',
+              balance: '2,000,000 sats',
+            },
+            {
+              network: 'waystone',
+              title: 'Waystone',
+              subtitle: 'Waystone',
+              state: 'unavailable',
+              detail: 'Waystone ist für diese Wallet gerade nicht verfügbar.',
+            },
+            { network: 'a', title: 'A', subtitle: 'A', state: 'error', detail: 'The DFX server did not answer.' },
+            { network: 'b', title: 'B', subtitle: 'B', state: 'loading' },
+          ]}
+        />,
+      );
+      const [ready, unavailable, error, loading] = within(list()).getAllByTestId('passkey-asset-row');
+      expectShared(ready, within(ready).getByTestId('passkey-asset-value'));
+      expect(within(ready).getByTestId('passkey-asset-balance')).toHaveTextContent('2,000,000 sats');
+      const sentence = within(unavailable).getByTestId('passkey-asset-unavailable');
+      expectShared(unavailable, sentence);
+      expect(sentence).toHaveTextContent('Waystone ist für diese Wallet gerade nicht verfügbar.');
+      expect(within(unavailable).getByTestId('passkey-asset-name')).toHaveTextContent('Waystone');
+      expectShared(error, within(error).getByRole('alert'));
+      expectShared(loading, within(loading).getByRole('status'));
     });
   });
 

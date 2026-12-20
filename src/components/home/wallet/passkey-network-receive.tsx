@@ -117,12 +117,14 @@ export function PasskeyTestnetNotice({ className = '' }: { className?: string })
 }
 
 // The line under the choice that names the network the deposit view is for.
-function NetworkIdentity({ network, label }: { network: WalletNetwork; label: string }) {
+// `top`: the label is the first line of the screen (the result of a Send, whose page shows no bar), so it keeps the
+// distance to the top the page bar would give.
+function NetworkIdentity({ network, label, top = false }: { network: WalletNetwork; label: string; top?: boolean }) {
   return (
     <p
       data-testid="passkey-deposit-network"
       data-network={network}
-      className="shrink-0 px-5 pb-2 text-center text-base font-semibold leading-[1.5]"
+      className={`shrink-0 px-5 pb-2 text-center text-base font-semibold leading-[1.5] ${top ? 'pt-6' : ''}`}
     >
       {label}
     </p>
@@ -476,7 +478,9 @@ export function PasskeyNetworkSend({
   );
   // Once the payment of the chosen network is past its camera step (amount, review, result), its network is fixed: the
   // choice steps aside, as the page's other controls do, and the fitted stage keeps its height.
-  const formShown = useSendPageStep()?.formShown === true;
+  const pageStep = useSendPageStep();
+  const formShown = pageStep?.formShown === true;
+  const barHidden = pageStep?.barHidden === true;
   const label = (network: WalletNetwork) => t(networkLabel(network, sources));
   let body: ReactNode = null;
   if (chosen === 'bitcoin' && sources.bitcoin) {
@@ -535,7 +539,7 @@ export function PasskeyNetworkSend({
     <div data-testid="passkey-send-networks" data-mode={mode} data-network={chosen} className="contents">
       {mode === 'testnet' && !formShown && <PasskeyTestnetNotice className="px-5 pb-2" />}
       {!formShown && <PasskeyNetworkChoice mode={mode} chosen={chosen} label={label} onChoose={setChosen} />}
-      {chosen && mode === 'testnet' && <NetworkIdentity network={chosen} label={label(chosen)} />}
+      {chosen && mode === 'testnet' && <NetworkIdentity network={chosen} label={label(chosen)} top={barHidden} />}
       {body}
     </div>
   );

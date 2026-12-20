@@ -567,6 +567,25 @@ describe('PasskeyNetworkSend', () => {
     expect(screen.getByTestId('waystone-send-inline-stub')).toBeInTheDocument();
   });
 
+  it('gives the network name the distance to the top of the page bar once the result hides the bar', () => {
+    const step = (barHidden: boolean) => ({ report: jest.fn(), setBack: jest.fn(), barHidden, formShown: true });
+    const view = render(
+      <SendPageStepContext.Provider value={step(false)}>
+        <PasskeyNetworkSend mode="testnet" preselected="waystone" sources={sources()} bitcoin={null} />
+      </SendPageStepContext.Provider>,
+    );
+    // Under the page bar (amount, review) the name keeps its place.
+    expect(screen.getByTestId('passkey-deposit-network')).not.toHaveClass('pt-6');
+    view.rerender(
+      <SendPageStepContext.Provider value={step(true)}>
+        <PasskeyNetworkSend mode="testnet" preselected="waystone" sources={sources()} bitcoin={null} />
+      </SendPageStepContext.Provider>,
+    );
+    // The result hides the bar: the name is the first line of the screen and does not sit flush at its top.
+    expect(screen.getByTestId('passkey-deposit-network')).toHaveClass('pt-6');
+    expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent('Waystone');
+  });
+
   it('opens a network named by the link', () => {
     renderSend('testnet', {}, 'waystone');
     expect(screen.getByTestId('waystone-send-inline-stub')).toBeInTheDocument();
