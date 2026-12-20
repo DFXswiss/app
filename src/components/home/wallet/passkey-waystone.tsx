@@ -666,21 +666,24 @@ export function waystoneHistory(
   } else if (grant && grant.status !== 'confirmed') {
     const listed = grant.txid !== null && grant.txid !== undefined && incoming.some((row) => row.txid === grant.txid);
     if (!listed) {
+      // A grant that could not be sent paid nothing: no amount, no link, the error look of the history.
+      const failed = grant.status === 'failed';
       rows.push({
         txid: grant.txid ?? undefined,
         type: 'receive',
         title: t(INCOMING_KIND_TEXT.welcomeGrant),
         date: '',
-        amount: sats(grant.amountSats, '+'),
+        amount: failed ? '' : sats(grant.amountSats, '+'),
         direction: 'in',
         fiatValue: '',
-        pending: grant.status !== 'failed',
+        pending: !failed,
         // The state's own sentence, as the grant of #2314 says it (its amount filled in).
         pendingLabel: t(GRANT_STATUS_TEXT[grant.status], { sats: String(grant.amountSats), height: '' }),
-        statusLabel: grant.status === 'failed' ? GRANT_STATUS_TEXT.failed : undefined,
+        statusLabel: failed ? GRANT_STATUS_TEXT.failed : undefined,
+        ...(failed && { failed: true }),
         network,
         networkKey: 'waystone',
-        href: waystoneExplorerLink(account, 'tx', grant.txid),
+        href: failed ? undefined : waystoneExplorerLink(account, 'tx', grant.txid),
         kind: 'welcomeGrant',
         status: grant.status,
       });

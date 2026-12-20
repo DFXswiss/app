@@ -574,9 +574,11 @@ describe('the shared mode', () => {
     const row = screen.getByTestId('waystone-grant');
     expect(row).toHaveAttribute('data-status', status);
     expect(row).toHaveTextContent(text);
-    expect(row).toHaveTextContent('+10000 sats');
+    // A grant on its way shows its amount; a failed one paid nothing: no amount and no link, even with a txid.
+    if (status === 'failed') expect(row).not.toHaveTextContent('10000 sats');
+    else expect(row).toHaveTextContent('+10000 sats');
     expect(screen.getByTestId('waystone-balance')).toHaveTextContent('0 sats');
-    expect(within(row).queryByRole('link') !== null).toBe(status !== 'pending');
+    expect(within(row).queryByRole('link') !== null).toBe(status === 'queued');
   });
 
   it('shows a confirmed welcome grant that wallet-api does not list as incoming yet by no row of its own', async () => {
@@ -2524,7 +2526,20 @@ describe('Waystone as a network of the shared Testnet', () => {
       undefined,
       t,
     );
-    expect(failed).toEqual([expect.objectContaining({ statusLabel: GRANT_STATUS_TEXT.failed, pending: false })]);
+    expect(failed).toEqual([
+      expect.objectContaining({ statusLabel: GRANT_STATUS_TEXT.failed, pending: false, failed: true, amount: '' }),
+    ]);
+    expect(failed[0].href).toBeUndefined();
+    // Failed with a txid wallet-api still names: no link to a payment that never happened either.
+    const failedWithTxid = waystoneHistory(
+      account({ payments: [], incoming: [], welcomeGrant: { ...grant, status: 'failed' } }),
+      undefined,
+      t,
+    );
+    expect(failedWithTxid[0]).toMatchObject({ amount: '', failed: true });
+    expect(failedWithTxid[0].href).toBeUndefined();
+    expect(queued[0]).toMatchObject({ amount: '+10000 sats' });
+    expect(queued[0].failed).toBeUndefined();
     const retired = waystoneHistory(
       account({ payments: [], incoming: [], welcomeGrant: { ...grant, retired: true } }),
       undefined,
@@ -2534,6 +2549,7 @@ describe('Waystone as a network of the shared Testnet', () => {
       expect.objectContaining({ status: 'retired', statusLabel: GRANT_RETIRED_TEXT, amount: '' }),
     ]);
     expect(retired[0].href).toBeUndefined();
+    expect(retired[0].failed).toBeUndefined();
   });
 
   describe('Send on the wallet page', () => {

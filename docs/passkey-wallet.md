@@ -917,7 +917,10 @@ ohne Internet ist sie nicht verfügbar. Das Wort Regtest steht auf keinem Waysto
   `WaystoneStableAddressRequired`), hört Waystone ebenfalls auf; eine andere Identität gibt es nicht. Eine
   Startgutschrift, die wallet-api als die einer früheren Adresse nennt (`welcomeGrant.retired`, unabhängig von ihrem
   Status), zeigt der Verlauf nur als Zeile mit dem Satz, dass die einmalige Startgutschrift zu einer früheren Adresse gehört und es
-  keine neue gibt, ohne Status, Betrag und Link: Sie ist kein Eingang der Dreifach-Adresse und zählt nie zum Guthaben. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
+  keine neue gibt, ohne Status, Betrag und Link: Sie ist kein Eingang der Dreifach-Adresse und zählt nie zum Guthaben. Eine
+  Startgutschrift, die wallet-api nicht senden konnte (`failed`), hat nichts bezahlt: Der Verlauf zeigt sie als Fehler
+  mit dem Fehlersymbol statt des Empfangssymbols und dem roten Satz, dass die Start-Test-Coins nicht gesendet werden
+  konnten (als Meldung für Screenreader), ohne Betrag, ohne Vorzeichen, ohne Grün und ohne Link. Scheitert ein Lesen oder die Registrierung vorübergehend, auch
   schon beim ersten Öffnen, bleibt der Hinweis mit **Try again** stehen, und die Wallet führt den ganzen Start (Lesen,
   Registrierung derselben Adresse, Lesen) von selbst erneut aus, solange die Seite sichtbar ist und nicht vor der
   Wartezeit, die wallet-api nennt: nach 15 s, 30 s, 1 min, 2 min und danach alle 5 min, damit die Registrierungen das

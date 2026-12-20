@@ -382,6 +382,13 @@ for (const size of Object.keys(SIZES) as Size[]) {
         await expect(row).toHaveCount(1);
         await expect(row).toHaveAttribute('data-status', grant);
         await expect(row.getByRole('link')).toHaveCount(0);
+        if (grant === 'failed') {
+          // A grant that could not be sent paid nothing: an error, no amount, no sign, not the received icon.
+          await expect(row.getByRole('alert')).toHaveText('The starting test coins could not be sent.');
+          await expect(row.getByTestId('passkey-history-amount')).toBeEmpty();
+          await expect(row).not.toContainText('sats');
+          await expect(row.getByTestId('passkey-history-icon')).toHaveAttribute('data-icon', 'failed');
+        }
         await history.scrollIntoViewIfNeeded();
         await shot(page, `passkey-expert-${size}-testnet-history-grant-${grant}.png`);
       });

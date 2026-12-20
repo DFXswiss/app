@@ -19,7 +19,11 @@ export interface PasskeyTx {
   // Text under a pending row; DFX payouts say "Payout pending", own on-chain rows "Unconfirmed".
   pendingLabel?: string;
   // Text under a row that ended without success (a failed or returned DFX transaction), in red; not for a pending row.
+  // Such a row never shows its amount in the green of a received one.
   statusLabel?: string;
+  // A row of something that never happened (a welcome grant that could not be sent): the error icon instead of the icon
+  // of its kind, and its statusLabel as an alert. Its adapter gives it no amount and no link.
+  failed?: boolean;
   // A transaction of the wallet itself on the blockchain; marked with the chain icon (switch walletOnchainIcon).
   onchain?: boolean;
   // The network of the row where the history merges several (Testnet: Bitcoin Testnet (Mutinynet) and Waystone), shown
@@ -46,7 +50,8 @@ export interface PasskeyHistory {
 
 export const HISTORY_TRUNCATED = 'Only your most recent transactions are shown.';
 
-const icons: Record<PasskeyTx['type'] | 'clock', string> = {
+const icons: Record<PasskeyTx['type'] | 'clock' | 'failed', string> = {
+  failed: 'M12 7.5v5.5M12 16.5h.01M12 3a9 9 0 110 18 9 9 0 010-18z',
   buy: 'M12 5v14M5 12h14',
   sell: 'M3 8a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2zM12 9.5a2.5 2.5 0 110 5 2.5 2.5 0 010-5z',
   swap: 'M5 8h13l-3-3M19 16H6l3 3',
@@ -119,11 +124,20 @@ export default function PasskeyWalletHistory({
           )}
           {(expanded ? history.items : history.items.slice(0, 5)).map((tx, i) => {
             const key = `${tx.type}:${tx.txid ?? tx.date}:${i}`;
+            // A row that ended without success (red status line, not pending).
+            const ended = !tx.pending && tx.statusLabel !== undefined && tx.statusLabel !== '';
+            const failed = ended && tx.failed === true;
             const content = (
               <>
                 <span
+                  data-testid="passkey-history-icon"
+                  data-icon={failed ? 'failed' : tx.pending ? 'clock' : tx.type}
                   className={`grid h-10 w-10 place-items-center rounded-[12px] ${
-                    tx.pending ? 'bg-[#fcf6e1] text-dfxYellow-700' : 'bg-dfxGray-300 text-dfxBlue-800'
+                    tx.pending
+                      ? 'bg-[#fcf6e1] text-dfxYellow-700'
+                      : failed
+                        ? 'bg-dfxGray-300 text-dfxRedBlue-400'
+                        : 'bg-dfxGray-300 text-dfxBlue-800'
                   }`}
                 >
                   <svg
@@ -136,7 +150,7 @@ export default function PasskeyWalletHistory({
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   >
-                    <path d={icons[tx.pending ? 'clock' : tx.type]} />
+                    <path d={icons[failed ? 'failed' : tx.pending ? 'clock' : tx.type]} />
                   </svg>
                 </span>
                 {/* Spans, not divs: the row may be a button, which only takes phrasing content. */}
@@ -158,17 +172,22 @@ export default function PasskeyWalletHistory({
                         {translate('screens/home', tx.pendingLabel ?? 'Payout pending')}
                       </span>
                     )}
-                    {!tx.pending && tx.statusLabel && (
-                      <span className="block font-semibold text-dfxRedBlue-400">
-                        {translate('screens/home', tx.statusLabel)}
+                    {ended && (
+                      <span
+                        role={failed ? 'alert' : undefined}
+                        data-testid="passkey-history-status"
+                        className="block font-semibold text-dfxRedBlue-400"
+                      >
+                        {translate('screens/home', tx.statusLabel ?? '')}
                       </span>
                     )}
                   </span>
                 </span>
                 <span className="block text-right">
                   <span
+                    data-testid="passkey-history-amount"
                     className={`block whitespace-nowrap text-base font-semibold ${
-                      tx.pending ? 'text-dfxYellow-700' : tx.direction === 'in' ? 'text-dfxGreen-300' : ''
+                      tx.pending ? 'text-dfxYellow-700' : tx.direction === 'in' && !ended ? 'text-dfxGreen-300' : ''
                     }`}
                   >
                     {tx.amount}

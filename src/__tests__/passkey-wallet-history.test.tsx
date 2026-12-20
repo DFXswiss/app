@@ -220,8 +220,103 @@ describe('Passkey wallet history', () => {
     expect(screen.getByText('Failed')).toHaveClass('text-dfxRedBlue-400');
     expect(screen.getByText('Processing')).toHaveClass('text-dfxYellow-700');
     expect(screen.queryByText('Returned')).not.toBeInTheDocument();
-    // A row that ended is not marked as pending: its amount keeps the colour of its direction.
-    expect(screen.getAllByText('1 BTC')[0]).toHaveClass('text-dfxGreen-300');
+    // A row that ended without success is not pending, and nothing came in: its amount is never the green of a received
+    // one, whatever its direction.
+    const [ended, stillPending] = screen.getAllByText('1 BTC');
+    expect(ended).not.toHaveClass('text-dfxGreen-300');
+    expect(ended).not.toHaveClass('text-dfxYellow-700');
+    expect(stillPending).toHaveClass('text-dfxYellow-700');
+    // An ordinary failed row keeps the icon of its kind and no alert.
+    expect(screen.getAllByTestId('passkey-history-icon')[0]).toHaveAttribute('data-icon', 'receive');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  // The welcome grant of Waystone in its states (waystoneHistory): failed paid nothing, so it looks like no payment.
+  const grant: PasskeyTx = {
+    type: 'receive',
+    direction: 'in',
+    title: 'Starting test coins',
+    date: '',
+    fiatValue: '',
+    amount: '+10000 sats',
+    network: 'Waystone',
+    networkKey: 'waystone',
+    kind: 'welcomeGrant',
+  };
+  const RECEIVE_PATH = 'M7 7L17 17M17 9V17H9';
+
+  it('shows a failed welcome grant as an error without amount, sign, received colour or received icon', () => {
+    render(
+      <PasskeyWalletHistory
+        history={{
+          items: [
+            {
+              ...grant,
+              amount: '',
+              status: 'failed',
+              statusLabel: 'The starting test coins could not be sent.',
+              failed: true,
+            },
+          ],
+          hasMore: false,
+        }}
+      />,
+    );
+    const row = screen.getByTestId('passkey-history-row');
+    expect(row).toHaveAttribute('data-status', 'failed');
+    expect(row).not.toHaveTextContent('+');
+    expect(row).not.toHaveTextContent('sats');
+    const amount = screen.getByTestId('passkey-history-amount');
+    expect(amount).toBeEmptyDOMElement();
+    expect(amount).not.toHaveClass('text-dfxGreen-300');
+    const icon = screen.getByTestId('passkey-history-icon');
+    expect(icon).toHaveAttribute('data-icon', 'failed');
+    expect(icon).toHaveClass('text-dfxRedBlue-400');
+    expect(icon).not.toHaveClass('text-dfxBlue-800');
+    expect(icon.querySelector('path')).not.toHaveAttribute('d', RECEIVE_PATH);
+    expect(screen.getByRole('alert')).toHaveTextContent('The starting test coins could not be sent.');
+    expect(screen.getByRole('alert')).toHaveClass('text-dfxRedBlue-400');
+    expect(row.tagName).toBe('DIV');
+  });
+
+  it('keeps the pending, confirmed and retired welcome grant as they were', () => {
+    render(
+      <PasskeyWalletHistory
+        history={{
+          items: [
+            {
+              ...grant,
+              status: 'pending',
+              pending: true,
+              pendingLabel: '10000 sats are being prepared for this wallet.',
+            },
+            { ...grant, kind: 'received', status: 'confirmed', title: 'Received', date: 'Block 104' },
+            {
+              ...grant,
+              amount: '',
+              status: 'retired',
+              statusLabel:
+                'The one-time grant is linked to an earlier address of this wallet. No new grant is available.',
+            },
+          ],
+          hasMore: false,
+        }}
+      />,
+    );
+    const [pending, confirmed, retired] = screen.getAllByTestId('passkey-history-row');
+    const amountOf = (row: HTMLElement) => row.querySelector('[data-testid="passkey-history-amount"]');
+    const iconOf = (row: HTMLElement) => row.querySelector('[data-testid="passkey-history-icon"]');
+    expect(amountOf(pending)).toHaveTextContent('+10000 sats');
+    expect(amountOf(pending)).toHaveClass('text-dfxYellow-700');
+    expect(iconOf(pending)).toHaveAttribute('data-icon', 'clock');
+    expect(amountOf(confirmed)).toHaveTextContent('+10000 sats');
+    expect(amountOf(confirmed)).toHaveClass('text-dfxGreen-300');
+    expect(iconOf(confirmed)).toHaveAttribute('data-icon', 'receive');
+    expect(iconOf(confirmed)?.querySelector('path')).toHaveAttribute('d', RECEIVE_PATH);
+    expect(amountOf(retired)).toBeEmptyDOMElement();
+    expect(iconOf(retired)).toHaveAttribute('data-icon', 'receive');
+    expect(retired).toHaveTextContent('No new grant is available.');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('opens an entry with a txid as a focusable button and keeps entries without one static', () => {

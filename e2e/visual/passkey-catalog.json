@@ -3293,7 +3293,7 @@
       "id": "expert-desk-testnet-history-grant-failed",
       "source": "src/components/home/wallet/passkey-wallet-history.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-desk-testnet-history-grant-failed",
-      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone in the common history that could not be sent, without a link"
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone that could not be sent, as an error in the common history (error icon, its sentence as an alert), without amount and without a link"
     },
     {
       "id": "expert-desk-testnet-history-grant-retired",
@@ -3407,7 +3407,7 @@
       "id": "expert-phone-testnet-history-grant-failed",
       "source": "src/components/home/wallet/passkey-wallet-history.tsx",
       "baseline": "passkey-expert-mode.spec.ts-passkey-expert-phone-testnet-history-grant-failed",
-      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone in the common history that could not be sent, without a link (phone)"
+      "description": "/wallet on Testnet on the DEV host: the welcome grant of Waystone that could not be sent, as an error in the common history (error icon, its sentence as an alert), without amount and without a link (phone)"
     },
     {
       "id": "expert-phone-testnet-history-grant-retired",
