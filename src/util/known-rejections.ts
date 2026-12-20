@@ -18,7 +18,7 @@ export interface ApiRejection {
 // list of failed constraints); only a refusal without a code is matched by it.
 export interface KnownRejection {
   apiCode?: string;
-  validationMessage?: RegExp;
+  validationMessage: RegExp;
   hint: string;
 }
 
@@ -43,5 +43,5 @@ export function isApiRejection(error: ApiRejection | undefined, code: string): b
 }
 
 export function findKnownRejection(message: string, code?: string): KnownRejection | undefined {
-  return KnownRejections.find((r) => (code ? r.apiCode === code : (r.validationMessage?.test(message) ?? false)));
+  return KnownRejections.find((r) => (code ? r.apiCode === code : r.validationMessage.test(message)));
 }
