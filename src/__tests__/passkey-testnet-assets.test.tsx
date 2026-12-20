@@ -207,6 +207,37 @@ describe('the same row as Mainnet', () => {
     expect(within(row('mutinynet')).queryByRole('button')).toBeNull();
   });
 
+  it("names wallet-api's wait in Waystone's error row, and what is not confirmed yet in its ready row", async () => {
+    const props = { open: SESSION, walletApi: {}, online: true, mutinynet: jest.fn().mockResolvedValue(undefined) };
+    mockWaystoneNetwork.mockReturnValue({
+      status: 'error',
+      text: 'The DFX server did not answer.',
+      retryAfter: 30,
+      retry: jest.fn(),
+    });
+    const { unmount } = render(<PasskeyTestnetAssets {...props} onCopyAddress={jest.fn()} />);
+    await act(async () => undefined);
+    expect(row('waystone')).toHaveAttribute('data-state', 'error');
+    expect(within(row('waystone')).getByRole('alert')).toHaveTextContent(
+      'The DFX server did not answer. Please try again in 30 seconds.',
+    );
+    unmount();
+    mockWaystoneNetwork.mockReturnValue({
+      status: 'ready',
+      address: WAYSTONE_ADDRESS,
+      confirmedSats: 13_000,
+      unconfirmedSats: 500,
+      history: [],
+    });
+    render(<PasskeyTestnetAssets {...props} onCopyAddress={jest.fn()} />);
+    await act(async () => undefined);
+    expect(row('waystone')).toHaveAttribute('data-state', 'ready');
+    expect(within(row('waystone')).getByTestId('passkey-asset-balance')).toHaveTextContent('13000 sats');
+    expect(within(row('waystone')).getByTestId('passkey-asset-value')).toHaveTextContent(
+      'plus 500 sats not confirmed yet',
+    );
+  });
+
   it('names Waystone with the short naming of every row: no subtitle of its own', async () => {
     render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online />);
     expect(row('waystone')).toHaveTextContent(/^Waystone/);

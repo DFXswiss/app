@@ -124,9 +124,9 @@ export default function PasskeyWalletHistory({
           )}
           {(expanded ? history.items : history.items.slice(0, 5)).map((tx, i) => {
             const key = `${tx.type}:${tx.txid ?? tx.date}:${i}`;
-            // A row that ended without success (red status line, not pending).
-            const ended = !tx.pending && tx.statusLabel !== undefined && tx.statusLabel !== '';
-            const failed = ended && tx.failed === true;
+            // The state of a row that ended without success (red status line), never of a pending row.
+            const endedLabel = tx.pending ? undefined : tx.statusLabel || undefined;
+            const failed = endedLabel !== undefined && tx.failed === true;
             const content = (
               <>
                 <span
@@ -172,13 +172,13 @@ export default function PasskeyWalletHistory({
                         {translate('screens/home', tx.pendingLabel ?? 'Payout pending')}
                       </span>
                     )}
-                    {ended && (
+                    {endedLabel && (
                       <span
                         role={failed ? 'alert' : undefined}
                         data-testid="passkey-history-status"
                         className="block font-semibold text-dfxRedBlue-400"
                       >
-                        {translate('screens/home', tx.statusLabel ?? '')}
+                        {translate('screens/home', endedLabel)}
                       </span>
                     )}
                   </span>

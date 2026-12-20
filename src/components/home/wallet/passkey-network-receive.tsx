@@ -103,7 +103,7 @@ export function PasskeyNetworkChoice({
 // the Receive and Send pages), never per network and never as a banner of a network of its own.
 export const TESTNET_NOTICE = 'Testnet: test coins have no value and cannot be exchanged for money.';
 
-export function PasskeyTestnetNotice({ className = '' }: { className?: string }): JSX.Element {
+export function PasskeyTestnetNotice({ className }: { className: string }): JSX.Element {
   const t = useT();
   return (
     <p

@@ -328,6 +328,41 @@ describe('PasskeyNetworkReceive', () => {
     expect(screen.queryByRole('button', { name: 'Bank purchase' })).toBeNull();
   });
 
+  it('drops a Mutinynet answer or failure that arrives after its deposit view was left', async () => {
+    let answer: (value: { address: string; balanceSats: number } | undefined) => void = () => undefined;
+    let fail: (reason: Error) => void = () => undefined;
+    const mutinynet = jest
+      .fn()
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      )
+      .mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+      )
+      .mockResolvedValue({ address: MUTINYNET, balanceSats: 0 });
+    mockWaystoneDeposit.mockReturnValue({ status: 'loading' });
+    await renderReceive('testnet', { mutinynet });
+    // Left while its read runs; the answer that comes later changes nothing.
+    await choose('Bitcoin Testnet (Mutinynet)');
+    await choose('Waystone');
+    await act(async () => answer({ address: 'tb1qlateanswer', balanceSats: 0 }));
+    expect(screen.queryByLabelText('tb1qlateanswer')).toBeNull();
+    // Left again; the failure that comes later shows nothing either.
+    await choose('Bitcoin Testnet (Mutinynet)');
+    await choose('Waystone');
+    await act(async () => fail(new Error('offline')));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByTestId('passkey-deposit-loading')).toHaveTextContent(ADDRESS_LOADING);
+    // Chosen once more: its own read.
+    await choose('Bitcoin Testnet (Mutinynet)');
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', MUTINYNET);
+    expect(mutinynet).toHaveBeenCalledTimes(3);
+  });
+
   it('shows the same states for Waystone: loading, unavailable with its reason, failed with Try again', async () => {
     const retry = jest.fn();
     mockWaystoneDeposit.mockReturnValue({ status: 'loading' });
@@ -584,6 +619,18 @@ describe('PasskeyNetworkSend', () => {
     // The result hides the bar: the name is the first line of the screen and does not sit flush at its top.
     expect(screen.getByTestId('passkey-deposit-network')).toHaveClass('pt-6');
     expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent('Waystone');
+  });
+
+  it('goes back to the choice of Testnet when Waystone is done on a page without its own way back', async () => {
+    renderSend('testnet');
+    await choose('Waystone');
+    expect(screen.getByTestId('waystone-send-inline-stub')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Done on Waystone' }));
+    });
+    expect(screen.queryByTestId('waystone-send-inline-stub')).toBeNull();
+    expect(screen.getByTestId('passkey-network-hint')).toHaveTextContent(CHOOSE_SEND);
+    expect(within(choice()).getByRole('button', { name: 'Waystone' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('opens a network named by the link', () => {

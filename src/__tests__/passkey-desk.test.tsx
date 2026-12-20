@@ -7814,6 +7814,32 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
   });
 
+  it("copies the wallet's address of a Testnet row with the desk's own copy and its message", async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      mockClient.mutinynetAccount.mockResolvedValue(undefined);
+      mockWaystoneNetwork.mockReturnValue({
+        status: 'ready',
+        address: 'bcrt1zwaystoneaddressofthiswallet0000',
+        confirmedSats: 10000,
+        unconfirmedSats: 0,
+        history: [],
+      });
+      await home(TESTNET);
+      fireEvent.click(within(assetRow('waystone')).getByRole('button', { expanded: false }));
+      await act(async () => {
+        fireEvent.click(within(assetRow('waystone')).getByRole('button', { name: /^Copy address/ }));
+      });
+      expect(writeText).toHaveBeenCalledWith('bcrt1zwaystoneaddressofthiswallet0000');
+      expect(screen.getByRole('status')).toHaveTextContent('Address copied');
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+  });
+
   it('shows a refused Waystone with the same unavailable and Try again states as every row', async () => {
     const retry = jest.fn();
     mockWaystoneNetwork.mockReturnValue({ status: 'error', text: 'The DFX server did not answer.', retry });

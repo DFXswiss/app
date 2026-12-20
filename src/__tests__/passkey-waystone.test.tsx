@@ -1044,6 +1044,31 @@ describe('Send', () => {
     expect(within(sheet).getByRole('alert')).toHaveTextContent(WAYSTONE_ERROR_TEXT[code]);
   });
 
+  it("names wallet-api's wait with a refused payment, under the refusal on the amount step", async () => {
+    wallet.send.mockResolvedValue(refused('waystone-request-failed', 30));
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    expect(within(sheet).getByTestId('waystone-send')).toHaveAttribute('data-stage', 'amount');
+    const alert = within(sheet).getByRole('alert');
+    expect(alert).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-request-failed']);
+    expect(alert).toHaveTextContent('Please try again in 30 seconds.');
+  });
+
+  it('shows a payment the package sent without a review of this page only by its transaction', async () => {
+    // The package answers a sent payment without having asked the page's review: the result names no amount and no
+    // recipient it did not see, only the transaction and its status.
+    wallet.send.mockResolvedValue(ok({ paymentId: 'p9', txid: TX_C, status: 'queued', confirmedTxid: TX_C }));
+    const sheet = await toAmount();
+    amount(sheet, '2000');
+    await flush();
+    expect(within(sheet).getByRole('heading', { name: 'Payment sent' })).toBeInTheDocument();
+    expect(within(sheet).getByTestId('waystone-sent-txid')).toHaveAttribute('title', TX_C);
+    expect(within(sheet).queryByTestId('waystone-sent-to')).not.toBeInTheDocument();
+    expect(sheet).not.toHaveTextContent('2000 sats');
+    expect(sheet).toHaveTextContent('Waiting for confirmation');
+  });
+
   it.each([
     'waystone-triple-locked',
     'waystone-triple-aborted',
@@ -2550,6 +2575,76 @@ describe('Waystone as a network of the shared Testnet', () => {
     ]);
     expect(retired[0].href).toBeUndefined();
     expect(retired[0].failed).toBeUndefined();
+  });
+
+  it('shows a queued grant that is already an incoming output only as that output, and dates a sent payment', () => {
+    const t = (key: string, params?: Record<string, string>) =>
+      key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => params?.[name] ?? '');
+    const rows = waystoneHistory(
+      account({
+        welcomeGrant: { status: 'queued', amountSats: 10_000, txid: TX_A, height: null, address: OWN },
+        incoming: [{ txid: TX_A, vout: 0, amountSats: 10_000, height: 0, confirmations: 0, kind: 'welcomeGrant' }],
+        payments: [
+          {
+            id: 'p4',
+            txid: TX_PAY,
+            status: 'queued',
+            blockHash: null,
+            height: null,
+            reason: null,
+            createdAt: '2026-12-18T10:00:00.000Z',
+          },
+        ],
+      }),
+      undefined,
+      t,
+      'en-US',
+    );
+    // One row of the grant: the incoming output, never a second grant row beside it.
+    expect(rows.filter((row) => row.kind === 'welcomeGrant')).toEqual([
+      expect.objectContaining({ txid: TX_A, amount: '+10000 sats' }),
+    ]);
+    expect(rows.filter((row) => row.kind === 'welcomeGrant' && row.failed)).toEqual([]);
+    // A payment not in a block yet names the day it was sent.
+    expect(rows.find((row) => row.kind === 'payment')).toMatchObject({
+      date: new Date('2026-12-18T10:00:00.000Z').toLocaleDateString('en-US'),
+      pending: true,
+    });
+  });
+
+  it("says the network is down while the wallet's first registration still runs", async () => {
+    wallet.account.mockResolvedValue(ok(account({ node: { status: 'unavailable', height: null } })));
+    wallet.address.mockReturnValue(new Promise(() => undefined));
+    await renderSection();
+    expect(screen.getByTestId('waystone')).toHaveAttribute('data-status', 'error');
+    expect(screen.getByTestId('waystone-node-text')).toHaveTextContent(
+      WAYSTONE_ERROR_TEXT['waystone-node-unavailable'],
+    );
+    expect(screen.getByTestId('waystone-retry')).toBeInTheDocument();
+  });
+
+  it('opens the Send steps of a ready wallet whose network is down as that refusal, not as the steps', async () => {
+    wallet.account.mockResolvedValue(ok(account({ node: { status: 'unavailable', height: null } })));
+    function SendOnly(): JSX.Element | null {
+      const state = useWaystone(SESSION, API);
+      if (!readyWaystone(state)) return null;
+      return (
+        <WaystoneSendView
+          state={state}
+          onDone={() => undefined}
+          unavailable={(shown) => (
+            <p data-testid="send-only-state" data-status={shown.status}>
+              {'text' in shown ? shown.text : ''}
+            </p>
+          )}
+        />
+      );
+    }
+    render(<SendOnly />);
+    await flush();
+    expect(screen.getByTestId('send-only-state')).toHaveAttribute('data-status', 'error');
+    expect(screen.getByTestId('send-only-state')).toHaveTextContent(WAYSTONE_ERROR_TEXT['waystone-node-unavailable']);
+    expect(screen.queryByTestId('waystone-send')).not.toBeInTheDocument();
   });
 
   describe('Send on the wallet page', () => {

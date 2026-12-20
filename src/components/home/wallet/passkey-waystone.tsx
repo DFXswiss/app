@@ -742,30 +742,36 @@ export function waystoneHistory(
   return rows;
 }
 
-export function waystoneNetwork(state: WaystoneState, t: Translate, locale?: string): WaystoneNetwork {
-  const ready = readyWaystone(state);
+type WaystoneNotReady = Exclude<WaystoneNetwork, { status: 'ready' }>;
+
+// A refused read (wallet-api's wait included) or the network down: the refusal first, with Try again, as the section
+// of #2314 said it, until a read answers again.
+function waystoneRefusal(state: WaystoneState): WaystoneNotReady {
+  const { notice } = state;
+  return notice
+    ? { status: 'error', text: notice.text, retryAfter: notice.retryAfter, retry: state.retry }
+    : { status: 'error', text: WAYSTONE_ERROR_TEXT['waystone-node-unavailable'], retry: state.retry };
+}
+
+// A Waystone that is not ready: stopped, hidden, refused, its network down, or still loading.
+function waystoneNotReady(state: WaystoneState): WaystoneNotReady {
   const { phase, notice, nodeDown } = state;
-  // A refused read of a ready wallet (wallet-api's wait included) or its network down: the row says so with Try
-  // again, as the section of #2314 did, until a read answers again.
-  if (ready && notice) {
-    return { status: 'error', text: notice.text, retryAfter: notice.retryAfter, retry: state.retry };
-  }
-  if (ready && nodeDown) {
-    return { status: 'error', text: WAYSTONE_ERROR_TEXT['waystone-node-unavailable'], retry: state.retry };
-  }
-  if (ready) {
-    return {
-      status: 'ready',
-      address: ready.address.address,
-      ...waystoneBalance(ready.account),
-      history: waystoneHistory(ready.account, ready.address, t, locale),
-    };
-  }
   if (phase.step === 'stopped') return { status: 'unavailable', text: WAYSTONE_ERROR_TEXT[phase.code] };
   if (phase.step === 'hidden') return { status: 'unavailable' };
-  if (notice) return { status: 'error', text: notice.text, retryAfter: notice.retryAfter, retry: state.retry };
-  if (nodeDown) return { status: 'error', text: WAYSTONE_ERROR_TEXT['waystone-node-unavailable'], retry: state.retry };
+  if (notice || nodeDown) return waystoneRefusal(state);
   return { status: 'loading' };
+}
+
+export function waystoneNetwork(state: WaystoneState, t: Translate, locale?: string): WaystoneNetwork {
+  const ready = readyWaystone(state);
+  if (!ready) return waystoneNotReady(state);
+  if (state.notice || state.nodeDown) return waystoneRefusal(state);
+  return {
+    status: 'ready',
+    address: ready.address.address,
+    ...waystoneBalance(ready.account),
+    history: waystoneHistory(ready.account, ready.address, t, locale),
+  };
 }
 
 /** The Waystone network of the open session for the Testnet asset list and history; unavailable outside DEV. */
@@ -858,9 +864,8 @@ export function WaystoneSendView({
     return sendSheetOf(state, ready, onDone, t);
   }
   // Before the steps start, a send needs the network: while it does not answer the page says so as for every other
-  // refusal.
-  const shown = waystoneNetwork(state, t);
-  return unavailable(shown.status === 'ready' ? { status: 'loading' } : shown);
+  // refusal (a ready wallet comes here only with its network down).
+  return unavailable(ready ? waystoneRefusal(state) : waystoneNotReady(state));
 }
 
 /** What the asset row, the deposit view and the Send steps share: the Waystone wallet of the session and its state. */
