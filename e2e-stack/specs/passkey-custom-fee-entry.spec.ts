@@ -159,6 +159,8 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       ['1.55', '155'],
       [`${first},${second}`, inside],
       [`${first}e${second}`, inside],
+      // An exponent whose value (10) lies inside the bounds too: a parser that evaluates exponents would accept it.
+      ['1e1', '11'],
       ['-5', '5'],
       ['+5', '5'],
       [`${first}a${second}`, inside],
