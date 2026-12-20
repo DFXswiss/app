@@ -16,7 +16,8 @@ it follows are the sections "Complete test coverage is mandatory", "Real tests" 
   `FiatBalance`, which the app does not read, decides whether the DFX API answers its fiat balance routes); `app and
 wallet-api` for a switch both have under the same name. Groups are separated by `;`, and a prefix covers only the switches of its own group.
 - **Set**: the test switch set the scenario applies to (see [Test switch sets](#test-switch-sets)): `step 1`, `final`,
-  `both`, `other` for a scenario that runs with one switch of a pair off on purpose, or `none` for a scenario of an app
+  `both`, `other` for a scenario that runs with one switch off on purpose (one switch of a pair, or an app switch
+  without a wallet-api counterpart, such as `walletPasskeyTilePrompt` in PW-LG-020), or `none` for a scenario of an app
   switch both sets have off, which a harness run proves only with that switch on, as today's `test.json` has it.
 - **Pre**: preconditions. `PRF`: a passkey with the PRF extension; `password`: a passkey without PRF, which opens a
   password wallet; `mobile`: a viewport of 390 pixels; `desktop`: 1280 pixels; the language is English unless named.

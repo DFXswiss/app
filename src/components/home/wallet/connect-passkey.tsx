@@ -181,8 +181,9 @@ function refusedRestore(error: unknown): boolean {
   return typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
 
-// A prompt without the click's user activation: the browser's NotAllowedError, or the user-activation check of
-// @dfx.swiss/wallet (UserActivationMissingError, a WalletError whose `code` is 'user-activation-missing').
+// A prompt without the click's user activation: the browser's NotAllowedError (also an ordinary dismissal of the
+// prompt, which the browser does not tell apart), or the user-activation check of @dfx.swiss/wallet
+// (UserActivationMissingError, a WalletError whose `code` is 'user-activation-missing').
 function tilePromptRefused(error: unknown): boolean {
   const record = error as { name?: unknown; code?: unknown } | null;
   return record?.name === 'NotAllowedError' || record?.code === 'user-activation-missing';
@@ -1017,16 +1018,29 @@ export default function ConnectPasskey(
   // run()). The first settled view that is not the login card (the open wallet, the offline view, the password or
   // e-mail step, another tab, a platform the wallet cannot use) ends the request without a prompt, so a later return to
   // the login card (Back, Cancel of the password step) opens none either. The login card's place starts it in its own
-  // effect (StartOnShow), which runs before this one.
+  // effect (StartOnShow), which runs before this one. It checks neither `busy` nor `restoring` itself: it mounts only
+  // where the render reaches `if (loginStart)`, and the render returns earlier for a running ceremony or restore (a
+  // restore runs through run(), so `if (busy)` covers it) and for the views above the login card; that order is its
+  // guard. A restore that found nothing may leave one render with `busy` already false and `restoring` still true; the
+  // prompt may start then, which is right, since the login card would show next.
   function loginCardStart(): void {
     setLoginStart(false);
     startLogin(true);
   }
   const platformPending = passkeyPlatformView(report) === 'pending';
+  const offlineShown = offlineDisplay !== undefined && !busy;
   useEffect(() => {
-    if (!loginStart || busy || restoring || platformPending) return;
+    if (!loginStart) return;
+    // The open wallet and the offline view of the kept wallet render before the platform check is in (the render below
+    // returns them first), so they end the request at once: a lock or a sign-out while the check still runs then leaves
+    // the login card, never the tile's prompt.
+    if (open || offlineShown) {
+      setLoginStart(false);
+      return;
+    }
+    if (busy || restoring || platformPending) return;
     setLoginStart(false);
-  }, [loginStart, busy, restoring, platformPending]);
+  }, [loginStart, busy, restoring, platformPending, open, offlineShown]);
 
   function startAuthenticate(): void {
     void run('authenticate', async (initialSession, step) =>
@@ -1617,7 +1631,8 @@ export default function ConnectPasskey(
   }
 
   // The Passkey tile of /login asked for the prompt: the preparing view takes the place of the login card, which does
-  // not render meanwhile, and the effect of this view starts the prompt (loginCardStart).
+  // not render meanwhile, and the effect of this view starts the prompt (loginCardStart). Its guard against a running
+  // ceremony or restore is the order of this render: `if (busy)` returns above, before this line is reached.
   if (loginStart) return preparing(true, loginCardStart);
 
   // Switch walletLoginCreate: the login card also offers a new wallet, so a visitor without a passkey never has to start

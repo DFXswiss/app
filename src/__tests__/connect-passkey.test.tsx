@@ -4714,6 +4714,24 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(mockState).toBeNull();
   });
 
+  // The open wallet shows before the platform check is in, so it ends the request at once: a lock that comes before
+  // the check leaves the login card once the check is in, not the tile's prompt.
+  it('opens no prompt when the wallet open at mount locks while the platform check still runs', async () => {
+    setOpenPasskey(session());
+    const check = deferred<unknown>();
+    mockCheckPasskeyPlatform.mockReturnValue(check.promise);
+    renderPasskey();
+    await act(async () => undefined);
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+
+    await act(async () => setOpenPasskey(undefined));
+    expect(mockLogin).not.toHaveBeenCalled();
+    await act(async () => check.resolve(READY));
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(screen.getByTestId('passkey-login-card')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+  });
+
   it('opens no prompt when the kept session opens the wallet', async () => {
     const opened = session();
     mockRestore.mockResolvedValue(opened);
@@ -4765,6 +4783,24 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     await renderReady();
     expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
     expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  // The offline view also shows before the platform check is in: its Sign out before the check leaves the login card.
+  it('opens no prompt when the offline view is signed out while the platform check still runs', async () => {
+    FeatureFlags.walletOfflineView = true;
+    mockUnreachable = true;
+    mockRestoreDisplay.mockResolvedValue({ display: DISPLAY, entry: 'entry-token', end: 1_765_000_000_000 });
+    const check = deferred<unknown>();
+    mockCheckPasskeyPlatform.mockReturnValue(check.promise);
+    renderPasskey();
+    await act(async () => undefined);
+    expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+
+    await click('offline-sign-out');
+    expect(mockLogin).not.toHaveBeenCalled();
+    await act(async () => check.resolve(READY));
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(screen.getByTestId('passkey-login-card')).toBeInTheDocument();
   });
 
   it('opens no prompt for the e-mail account of this tab, and still takes the request out of the history', async () => {

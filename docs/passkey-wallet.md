@@ -11,19 +11,21 @@ die Wallet offen. Keine Abfrage öffnet sich von selbst, wenn die Wallet in dies
 Laden von selbst öffnet, wenn sie nach dem Passwort fragt, offline ihren letzten Stand zeigt, in einem anderen Tab offen
 ist, dieser Browser oder dieses Gerät keinen Passkey kann, oder wenn dieser Tab zuletzt eine Wallet mit E-Mail und
 Passwort offen hatte (dann erscheint deren Anmeldeschritt, oder die Anmeldekarte, wenn die Anmeldung mit E-Mail gerade
-nicht angeboten wird). In zwei Fällen zeigt die Wallet danach ihre Anmeldekarte mit **Log in**, nicht die Auswahl
-**Do you already have a DFX wallet?** und keine Fehlerkarte: wenn der Browser die Abfrage mit `NotAllowedError`
-zurückweist (du lehnst sie ab, oder Safari blockiert sie), und wenn die Wallet meldet, dass dein Klick zu lange
-zurückliegt (`user-activation-missing`; sie prüft das selbst in jedem Browser, der es meldet). Bricht die Abfrage aus
-einem anderen Grund ab (etwa `AbortError`), erscheint wie nach **Log in** die Auswahl. Mit **Cancel** zeigt die Wallet
-ihre Anmeldekarte. Eine zweite Abfrage öffnet sich in keinem dieser Fälle von selbst, auch nicht nach dem Neuladen oder
-mit **Zurück** und **Vorwärts** im Browser, sobald die Wallet-Seite geladen war. Ohne den Schalter, und über `/wallet`,
-die Wallet-Kachel der Startseite oder den Menüpunkt Wallet, zeigt die Wallet ihre Anmeldekarte mit **Log in**, ebenso
-über **DFX Bitcoin Wallet** der Wallet-Auswahl, solange kein frisches Ziel wartet (siehe nächster Satz). Hat dich eine
-Seite von DFX vor höchstens 30 Minuten zur Anmeldung geschickt (heute nur `/partner/onboarding-fee`) und ist dieses Ziel
-noch frisch, also weder verbraucht noch ersetzt, melden dich **Passkey** und **DFX Bitcoin Wallet** der Wallet-Auswahl
-direkt in `/login` an, mit oder ohne den Schalter: Die Passkey-Abfrage öffnet sich dort sofort, und nach der Anmeldung
-kehrst du zu dieser Seite zurück. Ist das Ziel abgelaufen, verhalten sich beide wie ohne Ziel.
+nicht angeboten wird). In zwei Fällen zeigt die Wallet danach ihre Anmeldekarte mit **Log in**, nicht die Auswahl **Do
+you already have a DFX wallet?** und keine Fehlerkarte: wenn der Browser die Abfrage mit `NotAllowedError` zurückweist
+(du lehnst sie ab, oder Safari blockiert sie), und wenn die Wallet meldet, dass dein Klick zu lange zurückliegt
+(`user-activation-missing`; sie prüft das selbst in jedem Browser, der es meldet). Bei einem anderen Abbruch (etwa
+`AbortError`) erscheint wie nach **Log in** die Auswahl; scheitert die Abfrage (etwa ohne Verbindung oder mit einem
+unbekannten Passkey), zeigt die Wallet wie nach **Log in** ihre Fehlerkarte oder die Karte zum unbekannten Passkey. Mit
+**Cancel** zeigt die Wallet ihre Anmeldekarte. Eine zweite Abfrage öffnet sich in keinem dieser Fälle von selbst, auch
+nicht nach dem Neuladen oder mit **Zurück** und **Vorwärts** im Browser, sobald die Wallet-Seite geladen war. Ohne den
+Schalter, und über `/wallet`, die Wallet-Kachel der Startseite oder den Menüpunkt Wallet, zeigt die Wallet ihre
+Anmeldekarte mit **Log in**, ebenso über **DFX Bitcoin Wallet** der Wallet-Auswahl, solange kein frisches Ziel wartet
+(siehe nächster Satz). Hat dich eine Seite von DFX vor höchstens 30 Minuten zur Anmeldung geschickt (heute nur
+`/partner/onboarding-fee`) und ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt, melden dich **Passkey**
+und **DFX Bitcoin Wallet** der Wallet-Auswahl direkt in `/login` an, mit oder ohne den Schalter: Die Passkey-Abfrage
+öffnet sich dort sofort, und nach der Anmeldung kehrst du zu dieser Seite zurück. Ist das Ziel abgelaufen, verhalten
+sich beide wie ohne Ziel.
 
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in

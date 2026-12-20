@@ -11,8 +11,9 @@ import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags
 // the session), keeps the request in the history entry, and so does a Back before that and a later Forward: the prompt
 // then opens once on the next load of the screen, since none had opened before. That is intended (the request has not
 // been used); a prompt refused for want of the click's user activation (the check of @dfx.swiss/wallet,
-// 'user-activation-missing', or the browser's NotAllowedError) ends on the login card with its own Log in
-// (ConnectPasskey), never in a loop. Read only while the switch is on, on both sides (passkeyTilePromptOn).
+// 'user-activation-missing', or the browser's NotAllowedError, which is also an ordinary dismissal) ends on the login
+// card with its own Log in (ConnectPasskey), never in a loop. Read only while the switch is on, on both sides
+// (passkeyTilePromptOn).
 export const PASSKEY_LOGIN_START = { passkeyLogin: true } as const;
 
 // Whether a history state is the hand-off of the Passkey tile: its flag `passkeyLogin` is exactly true. Other keys of

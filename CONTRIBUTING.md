@@ -347,20 +347,21 @@ and `window.__dfxWalletPasskeyTilePromptOff` (`passkeyTilePromptOn` in
   prompt of this start that is refused for want of the click's user activation ends on the login card with its own Log
   in, not on the choice or the error card: the user-activation check of `@dfx.swiss/wallet` (code
   `user-activation-missing`, in every browser with `navigator.userActivation`) or the browser's `NotAllowedError` (a
-  dismissal, or a prompt Safari blocks). Log in, `loginReturn` and every other error keep their views. A reload, Back
-  or Forward before the wallet screen mounted (its code or the session still loading) keeps the request, and the
-  prompt then opens once after it. When the switch is off, the wallet reads no request either (`passkeyTilePromptOn`
-  on both sides), and with no fresh sign-in target waiting the tile is a plain link to `/wallet` as before: the login
-  card with Log in. With a fresh sign-in target of `LOGIN_RETURN_PATHS`
-  (at most 30 minutes old, not consumed or replaced) the tile, like DFX Bitcoin Wallet of the wallet selection
-  (`walletType` passkey), signs in on `/login` itself with its prompt at once (`loginReturn`, #2183, #2189), in either
-  position of this switch. The two automatic starts of `connect-passkey.tsx` exclude each other: the request is read
-  on `/wallet` only, `loginReturn` comes only outside the wallet pages, and its start stays off while a request was
-  read. It has no route, menu entry or backend request of its own; the home Wallet tile, the menu entry Wallet and the
-  DFX Wallet tile of the wallet selection never carry the request. `src/__tests__/home-screen.test.tsx` and
-  `src/__tests__/passkey-login-start.test.ts` test both positions, `src/__tests__/connect-passkey.test.tsx` the
-  wallet's side of the request, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs the tile in the position of
-  the test switch set and off (with `window.__dfxWalletPasskeyTilePromptOff`).
+  dismissal, or a prompt Safari blocks). Another dismissal of this start (`AbortError`, `ceremony-cancelled`) shows the
+  choice and a failure its error card or the card of an unknown passkey, as after Log in; Log in and `loginReturn` keep
+  their views. A reload, or an in-app Back or Forward, before the wallet screen mounted (its code or the session still
+  loading) keeps the request, and the prompt then opens once after it. When the switch is off, the wallet reads no
+  request either (`passkeyTilePromptOn` on both sides), and with no fresh sign-in target waiting the tile is a plain
+  link to `/wallet` as before: the login card with Log in. With a fresh sign-in target of `LOGIN_RETURN_PATHS` (at most
+  30 minutes old, not consumed or replaced) the tile, like DFX Bitcoin Wallet of the wallet selection (`walletType`
+  passkey), signs in on `/login` itself with its prompt at once (`loginReturn`, #2183, #2189), in either position of
+  this switch. The two automatic starts of `connect-passkey.tsx` exclude each other: the request is read on `/wallet`
+  only, `loginReturn` comes only outside the wallet pages, and its start stays off while a request was read. It has no
+  route, menu entry or backend request of its own; the home Wallet tile, the menu entry Wallet and the DFX Wallet tile
+  of the wallet selection never carry the request. `src/__tests__/home-screen.test.tsx` and
+  `src/__tests__/passkey-login-start.test.ts` test both positions, `src/__tests__/connect-passkey.test.tsx` the wallet's
+  side of the request, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs the tile in the position of the test
+  switch set and off (with `window.__dfxWalletPasskeyTilePromptOff`).
 - `debugQuery`: when it is off, the route `/support/debug` answers 404 like an unknown path (`featureRoute` in
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
@@ -3309,8 +3310,9 @@ locked with `email`: with "Keep the wallet unlocked on this device" the kept dat
 the password, "Enter the password of your e-mail wallet.").
 
 The e-mail login (DFXswiss/app#2065) carries this case. No opening starts a passkey ceremony by itself, with one
-exception: a reload, Back or Forward before the wallet screen mounted keeps the request of the Passkey tile of `/login`
-(`walletPasskeyTilePrompt` under [Feature configuration](#feature-configuration)). An opening removes the kept entry and
+exception: a reload (an opening), or an in-app Back or Forward, before the wallet screen mounted keeps the request of
+the Passkey tile of `/login` (`walletPasskeyTilePrompt` under [Feature configuration](#feature-configuration)). An
+opening removes the kept entry and
 shows the start screen, where an e-mail account chooses "Use e-mail and password" (a new tab keeps no address and no
 mark of the account kind, by the rules of this section). Inside a tab, an e-mail account goes back to its
 e-mail login step and never to the passkey login (`connect-passkey.tsx`): after every lock of an open e-mail session,

@@ -1019,10 +1019,7 @@ describe('HomeScreen', () => {
 
     it('opens /wallet from the passkey tile of the real login page instead of a sign-in in place', () => {
       FeatureFlags.walletPasskeyTilePrompt = true;
-      const login = FeatureTree.find((candidate) => candidate.id === 'login');
-      if (login == null) throw new Error('real login page missing');
-      mockState.pages.login = login as unknown as TestPage;
-      mockState.appParams = { mode: 'login' };
+      realLoginPage();
 
       const root = setup('/', true);
 
@@ -1045,10 +1042,7 @@ describe('HomeScreen', () => {
 
     it('hands /wallet the start of the passkey prompt also from the picture tile of the layout without the card', () => {
       FeatureFlags.walletPasskeyTilePrompt = true;
-      const login = FeatureTree.find((candidate) => candidate.id === 'login');
-      if (login == null) throw new Error('real login page missing');
-      mockState.pages.login = login as unknown as TestPage;
-      mockState.appParams = { mode: 'login' };
+      realLoginPage();
 
       const root = setup('/');
 
