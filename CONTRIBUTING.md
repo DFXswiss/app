@@ -3860,10 +3860,13 @@ also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.sp
 `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-load-reload-pages.spec.ts`,
 `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`,
 `passkey-offline-password.spec.ts`, the link case of `passkey-fiat-balances.spec.ts`, `offline-start.spec.ts`,
-`passkey-email.spec.ts`, `passkey-transaction-confirmation.spec.ts`, which also runs the STG build, the password
-wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`, `passkey-unconfirmed-forward.spec.ts`
-and the five `passkey-speed-up*.spec.ts` (`passkey-speed-up-switch.spec.ts` also runs the STG build);
+`passkey-email.spec.ts` and `passkey-transaction-confirmation.spec.ts`, which also runs the STG build, and the
+password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
+`passkey-unconfirmed-forward.spec.ts` and the five `passkey-speed-up*.spec.ts` run on the isolated loc build of DEV's
+profile (`frontend-locdev` on `http://localhost:3005`, against `wallet-api-locdev`), and the off position of
+`passkey-speed-up-switch.spec.ts` on the isolated loc build of STG's profile (`frontend-locstg` on
+`http://localhost:3006`, against `wallet-api-locstg`); e2e-stack/README.md, "No hosted Regtest".
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
 branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). A change that needs

@@ -162,7 +162,9 @@ test.describe('Passkey wallet: an unconfirmed incoming amount is sent on without
       await review.getByRole('button', { name: 'Custom', exact: true }).click();
       // wallet-api's bounds start at the relay minimum of 0.1 (as passkey-custom-fee.spec.ts reads them).
       const bounds = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
-      await expect(bounds, "wallet-api of DEV's profile names the bounds of a custom fee rate").toBeVisible({ timeout: 10_000 });
+      await expect(bounds, "wallet-api of DEV's profile names the bounds of a custom fee rate").toBeVisible({
+        timeout: 10_000,
+      });
       const [, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
       // wallet-api's maximum is at least 10 sat/vB; 6 is well above the parent's rate.
       const rate = Math.min(6, max);
