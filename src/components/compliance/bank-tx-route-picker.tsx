@@ -284,7 +284,7 @@ export function BankTxRoutePicker({ entry, value, onChange, disabled }: BankTxRo
   }
 
   return (
-    <div className="flex flex-col gap-3" data-testid="route-picker">
+    <div className="flex flex-col gap-3 text-left" data-testid="route-picker">
       <div className="flex flex-col gap-1">
         <span className={labelClass}>{translate('screens/compliance', 'Customer')}</span>
         {renderCustomer()}
