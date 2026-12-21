@@ -315,9 +315,10 @@ async function seedFreshPrices(): Promise<void> {
 
 /**
  * Every app image of the run built with the switch set the cases follow (fixtures/feature-switches.ts): each serves
- * the name of the set it used as /e2e-switch-set.txt (images/frontend/Dockerfile, images/frontend-widget/Dockerfile).
- * A prebuilt image of another set (E2E_FRONTEND_IMAGE, E2E_WIDGET_IMAGE) would let every case follow the wrong
- * positions, so the run stops here instead.
+ * the name of the set it used as /e2e-switch-set.txt (images/frontend/Dockerfile for frontend, frontend-stg,
+ * frontend-dev, frontend-locdev and frontend-locstg; images/frontend-widget/Dockerfile; images/frontend-pages/build-all.sh
+ * for every build of frontend-pages, so the live one answers). A prebuilt image of another set (E2E_FRONTEND_IMAGE,
+ * E2E_WIDGET_IMAGE) would let every case follow the wrong positions, so the run stops here instead.
  */
 async function checkSwitchSetOfTheBuilds(): Promise<void> {
   const expected = switchSet();
@@ -326,6 +327,9 @@ async function checkSwitchSetOfTheBuilds(): Promise<void> {
     'frontend-widget': process.env.E2E_WIDGET_URL ?? 'http://frontend-widget',
     'frontend-stg': 'http://frontend-stg',
     'frontend-dev': 'http://frontend-dev',
+    'frontend-locdev': 'http://frontend-locdev',
+    'frontend-locstg': 'http://frontend-locstg',
+    'frontend-pages': 'http://frontend-pages',
   };
   for (const [service, base] of Object.entries(builds)) {
     const response = await fetch(`${base}/e2e-switch-set.txt`);

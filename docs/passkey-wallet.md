@@ -208,8 +208,8 @@ Szenarienkatalog aus DFXswiss/app#1964 ist noch nicht auf `develop`, deshalb ste
 | EM-14 | Bestätigungsschlüssel fehlt (409): neu anmelden, andere Wallet abgelehnt               | `src/__tests__/wallet-client-confirm.test.ts`                                                                        |
 | EM-15 | Passwortabfrage auch beim Verkauf über /sell, Sperren oder Abmelden bricht sie ab      | `src/__tests__/passkey-confirm-host.test.tsx`                                                                        |
 
-EM-13 prüft `e2e-stack/specs/passkey-email.spec.ts` gegen das echte wallet-api des Paars des Schaltersatzes des Laufs
-(`featurePair()`), wo das E-Mail-Konto an ist: Der Fall liest `features.transactionPasskeyConfirmation` aus
+EM-13 prüft `e2e-stack/specs/passkey-email.spec.ts` gegen das echte wallet-api des isolierten loc-Paars des Schaltersatzes des Laufs
+(`featureLocPair()`: der loc-Build mit DEVs Profil beim Satz `test`, der mit STGs Profil beim Satz `prd`), wo das E-Mail-Konto an ist: Der Fall liest `features.transactionPasskeyConfirmation` aus
 `GET /v1/wallet/config` und hält die Stellung am Fall fest; ein Lauf belegt nur die Stellung, die sein Paar hat. Ist der
 Schalter an, bestätigt die Wallet die
 Zahlung in der Passwortabfrage mit ihrem Passwort, und die Zahlung wird gesendet; ist er aus, erscheint keine Abfrage.

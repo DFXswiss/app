@@ -124,9 +124,11 @@ async function cacheValues(page: Page): Promise<Record<string, string>> {
 }
 
 test.describe('Passkey wallet on the hosted relying parties', () => {
-  // The outage cases of the pair specs (passkey-portfolio.spec.ts and others) switch the link of their pair off:
-  // wallet-link-dev with the switch set test, wallet-link-stg with the set prd. One that timed out may not have reached
-  // its finally, so every case starts with wallet-api in STG and in DEV reachable behind front-api-stg and front-api-dev.
+  // The outage cases of the pair specs (passkey-portfolio.spec.ts and others) cut the link of their isolated loc pair
+  // (wallet-link-locdev with the switch set test, wallet-link-locstg with the set prd), not the links of these builds.
+  // The PRF cases of passkey-spark-identity-proof.spec.ts run on the STG or DEV pair (featurePair()); a case that timed
+  // out may not have reached its finally, so every case starts with wallet-api in STG and in DEV reachable behind
+  // front-api-stg and front-api-dev.
   test.beforeEach(async () => {
     await setWalletApiReachable(true, 'stg');
     await setWalletApiReachable(true, 'dev');

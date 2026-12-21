@@ -21,8 +21,9 @@ services:
       api-switch-off:
         condition: service_healthy
       # The API process of the DEV pair with the dev login text (compose.yml), behind front-api-dev: the DFX sign-in of
-      # the DEV build (specs/passkey-business-history*.spec.ts, the sales of specs/passkey-transaction-confirmation.spec.ts,
-      # the trade pages of specs/passkey-load-reload-pages.spec.ts).
+      # the DEV build. The DFX sign-ins of the isolated loc builds (specs/passkey-business-history*.spec.ts, the sales of
+      # specs/passkey-transaction-confirmation.spec.ts, the trade pages of specs/passkey-load-reload-pages.spec.ts) go
+      # through front-api-locdev / front-api-locstg to `api`.
       api-dev-login:
         condition: service_healthy
       # Wait until nginx is actually accepting requests (healthcheck on `frontend` in compose.yml).
@@ -45,23 +46,26 @@ services:
       # once its chain index is within 2 blocks of the node, so the passkey wallet specs start against a synced wallet-api.
       wallet-sync:
         condition: service_healthy
-      # The hosted relying parties (specs/passkey-wallet-hosted.spec.ts; the build and wallet-api pair of the switch set
-      # of the run, featurePair() in specs/fixtures/hosted-wallet.ts, also for specs/passkey-portfolio.spec.ts,
-      # specs/passkey-reload.spec.ts, specs/passkey-open.spec.ts, specs/passkey-open-bfcache.spec.ts,
+      # The hosted relying parties (specs/passkey-wallet-hosted.spec.ts, the PRF cases of
+      # specs/passkey-spark-identity-proof.spec.ts on the build and wallet-api pair featurePair() picks, and
+      # specs/passkey-waystone-registration.spec.ts on the DEV build) and the isolated loc builds (the pair
+      # featureLocPair() in specs/fixtures/hosted-wallet.ts picks from the switch set of the run, for
+      # specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts, specs/passkey-open.spec.ts, specs/passkey-open-bfcache.spec.ts,
       # specs/passkey-wallets.spec.ts, specs/passkey-wallets-scan.spec.ts, specs/passkey-wallets-recognition.spec.ts,
       # specs/passkey-password-once.spec.ts, specs/passkey-password-manager.spec.ts,
       # specs/passkey-imports-password.spec.ts, specs/passkey-custom-fee.spec.ts,
       # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
       # specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-cancel-fee-limit.spec.ts,
-      # specs/passkey-tx-links.spec.ts, specs/passkey-spark-identity-proof.spec.ts,
+      # specs/passkey-tx-links.spec.ts, the password case of specs/passkey-spark-identity-proof.spec.ts,
       # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts, specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts, specs/passkey-offline-kept.spec.ts,
       # specs/passkey-offline-password.spec.ts, specs/offline-start.spec.ts, specs/passkey-email.spec.ts,
       # specs/passkey-transaction-confirmation.spec.ts and the password wallet cases of specs/passkey-last-passkey.spec.ts
-      # and specs/passkey-exit.spec.ts; the DEV pair in both sets for specs/passkey-business-history.spec.ts,
-      # specs/passkey-business-history-cases.spec.ts and the link case of specs/passkey-fiat-balances.spec.ts):
-      # tls-edge is
+      # and specs/passkey-exit.spec.ts; the isolated loc build of DEV's profile in both sets for
+      # specs/passkey-business-history.spec.ts, specs/passkey-business-history-cases.spec.ts and the link case of
+      # specs/passkey-fiat-balances.spec.ts): tls-edge is
       # healthy once its certificate exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
-      # are healthy only after their wallet-api.
+      # are healthy only after their wallet-api. scripts/up.sh starts the isolated loc builds, their front-api and
+      # wallet-api processes and waits until they are healthy.
       tls-edge:
         condition: service_healthy
       wallet-sync-stg:
@@ -94,8 +98,9 @@ services:
       E2E_WALLET_LINK_LOCDEV_CONTROL_URL: ${E2E_WALLET_LINK_LOCDEV_CONTROL_URL:-http://wallet-link-locdev:3999}
       E2E_WALLET_SYNC_DEV_URL: ${E2E_WALLET_SYNC_DEV_URL:-http://wallet-sync-dev:3001}
       E2E_WALLET_PG_DEV_URL: ${E2E_WALLET_PG_DEV_URL:-postgres://wallet:wallet@wallet-db-dev:5432/wallet}
-      # The same for wallet-api in STG (the STG build; with the switch set `prd` also the featurePair cases listed above,
-      # fixtures/hosted-wallet.ts featurePair; fixtures/wallet-api.ts, env `stg`); its sync service and database are also
+      # The same for wallet-api in STG (the STG build: passkey-wallet-hosted.spec.ts and, with the switch set `prd`, the
+      # PRF cases of passkey-spark-identity-proof.spec.ts; fixtures/hosted-wallet.ts featurePair; fixtures/wallet-api.ts,
+      # env `stg`); its sync service and database are also
       # those of env `locstg`.
       E2E_WALLET_API_STG_URL: ${E2E_WALLET_API_STG_URL:-http://wallet-api-stg:3000}
       E2E_WALLET_LINK_STG_CONTROL_URL: ${E2E_WALLET_LINK_STG_CONTROL_URL:-http://wallet-link-stg:3999}

@@ -93,7 +93,9 @@ The harness builds with `test.json` only. Until a harness run is built with the 
 Harness facts the E2E column depends on:
 
 - Builds: the harness serves the local build against its local wallet-api, the STG and DEV builds against its
-  wallet-api in `stg` and `dev` (on their hosted names and on `localhost`), and the builds of `frontend-pages` for
+  wallet-api in `stg` and `dev` (on their hosted names and on `localhost`), the isolated loc builds `frontend-locdev`
+  and `frontend-locstg` against wallet-api processes of DEV's and STG's profile (`featureLocPair()` picks one from the
+  switch set of the run), and the builds of `frontend-pages` for
   `pwa-update.spec.ts` and `pwa-main-app.spec.ts`. A spec file may run its cases on different builds. A case runs on
   the build its spec header or `CONTRIBUTING.md`, "The passkey wallet in the harness", names for it, and on the local
   build where neither names one.
@@ -344,7 +346,7 @@ With the app switch `walletPasskeyOnOpen` on, only the reload of the tab that he
 `walletReload` keeps; every other load is an opening, which removes that entry, ends its session and shows the passkey
 sign-in, unless a tab of this browser holds the wallet (`CONTRIBUTING.md`, `walletPasskeyOnOpen`; PW-PO-003). Both sets
 have the switch off, so these rows have the set `none` except PW-PO-015, the position off; with it off a reload and a
-new tab behave as the RL rows say. The cases run on the DEV build; PW-PO-001 to PW-PO-015 for a PRF wallet and a
+new tab behave as the RL rows say. The cases run on the isolated loc build of the pair of the switch set of the run (`featureLocPair()`); PW-PO-001 to PW-PO-015 for a PRF wallet and a
 password wallet kept unlocked, which after the passkey opens without the password, and PW-PO-016 for a password wallet
 not kept unlocked.
 

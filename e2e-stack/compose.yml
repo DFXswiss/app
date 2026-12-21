@@ -570,8 +570,9 @@ services:
     restart: "no"
 
   # The link between front-api-stg and wallet-api-stg, as wallet-link-dev is for the DEV pair: every request passes
-  # unchanged, and its control port switches the link off for the outage case of passkey-portfolio.spec.ts, which runs
-  # on the STG build with the switch set `prd` (fixtures/hosted-wallet.ts, featurePair).
+  # unchanged. Its control port can switch the link off; the outage cases of passkey-portfolio.spec.ts and the other
+  # onchain specs switch the link of their isolated loc pair instead (wallet-link-locstg with the switch set `prd`,
+  # fixtures/hosted-wallet.ts, featureLocPair), and passkey-wallet-hosted.spec.ts makes sure this one is on.
   wallet-link-stg:
     build:
       context: ./images/wallet-link
@@ -685,8 +686,10 @@ services:
 
   # A second process of wallet-api in DEV on the same database, session secret and e-mail login secrets, without
   # WALLET_DFX_CREDENTIAL_PUBLIC_KEY: a wallet-api whose DFX link is not configured, which answers the link with 503
-  # DfxLinkNotConfigured. Only the case of that refusal in specs/passkey-business-history-cases.spec.ts points wallet-link-dev
-  # here (images/wallet-link, control `upstream`), and back in a `finally`. It starts after wallet-api-dev, so its
+  # DfxLinkNotConfigured. wallet-link-dev points here only through whileWalletApiDevUnlinked with env `dev`
+  # (images/wallet-link, control `upstream`, and back in a `finally`); the case of that refusal in
+  # specs/passkey-business-history-cases.spec.ts runs on the isolated loc build and points wallet-link-locdev to
+  # wallet-api-locdev-unlinked instead. It starts after wallet-api-dev, so its
   # entrypoint finds every migration applied.
   wallet-api-dev-unlinked:
     image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
@@ -757,9 +760,10 @@ services:
     restart: "no"
 
   # The link between front-api-dev and wallet-api-dev, as wallet-link is for the loc pair: every request passes
-  # unchanged, and its control port switches the link off for the outage cases of the specs that run on the DEV pair,
-  # which featurePair() picks with the switch set `test` (fixtures/hosted-wallet.ts), for example the outage case of
-  # passkey-portfolio.spec.ts; with the switch set `prd` those cases cut wallet-link-stg instead.
+  # unchanged, and its control port points the link to the Waystone process for passkey-waystone-registration.spec.ts
+  # (whileWalletApiDevWaystone). The outage cases of the onchain specs, for example the one of passkey-portfolio.spec.ts,
+  # cut the link of their isolated loc pair instead, which featureLocPair() picks (fixtures/hosted-wallet.ts):
+  # wallet-link-locdev with the switch set `test`, wallet-link-locstg with `prd`.
   wallet-link-dev:
     build:
       context: ./images/wallet-link
@@ -1040,7 +1044,7 @@ services:
 
   # The isolated loc build on STG's wallet-api profile, as the one on DEV's above: with the switch set `prd` the onchain
   # cases that need wallet-api features run here (specs/fixtures/hosted-wallet.ts, featureLocPair), so they meet STG's
-  # switches, which equal Production's (transactionPasskeyConfirmation off, for example). A process of
+  # switches, which equal Production's. A process of
   # wallet-api on STG's database and secrets whose second relying party `localhost` is the page on
   # http://localhost:3006; its API is http://localhost:3016 (front-api-locstg). wallet-sync-stg syncs its accounts.
   wallet-api-locstg:
@@ -1082,7 +1086,7 @@ services:
       wallet-api-locstg:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:3999/health"]
+      test: ['CMD', 'wget', '--quiet', '--tries=1', '--spider', 'http://127.0.0.1:3999/health']
       interval: 5s
       timeout: 3s
       retries: 10

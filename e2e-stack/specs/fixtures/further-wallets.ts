@@ -23,10 +23,11 @@ import { type WalletApiEnv, waitFor, walletAccountOfCredential, walletApiFeature
  * passkey-password-once.spec.ts and passkey-password-manager.spec.ts): a new passkey wallet, Settings › Manage wallets,
  * the list and what wallet-api stored. Nothing here plants a wallet; the tables are read only.
  *
- * Every spec that imports this file runs on a hosted build of the app and its wallet-api (the pair featureLocPair() picks,
- * below), as passkey-portfolio.spec.ts does, not on the loc app: the further wallets need wallet-api's feature
- * `walletManagement`, and the specs read its position in the pair at runtime (walletApiFeatures()). The hosted builds
- * call their API host, which only a browser started with `FURTHER_WALLETS_BROWSER_ARGS` resolves, to tls-edge.
+ * Every spec that imports this file runs on an isolated loc build of the app and its wallet-api (the pair featureLocPair()
+ * picks, below: frontend-locdev on http://localhost:3005 or frontend-locstg on :3006), as passkey-portfolio.spec.ts does,
+ * not on the loc app: the further wallets need wallet-api's feature `walletManagement`, and the specs read its position in
+ * the pair at runtime (walletApiFeatures()). The browser of these specs starts with `FURTHER_WALLETS_BROWSER_ARGS`, the
+ * resolver arguments of the hosted names, as the other pair specs do.
  */
 
 /**

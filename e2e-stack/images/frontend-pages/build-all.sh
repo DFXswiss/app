@@ -17,6 +17,9 @@ build() {
   name="$1"
   node scripts/generate-version.js
   REACT_APP_BUILD_ID="e2e-pages-${name}" npx react-app-rewired build
+  # The name of the switch set of the run, as images/frontend/Dockerfile writes it: specs/global.setup.ts stops a run
+  # whose builds used another set. Every build has it (off as well: the set of the run with pwaAppShell off).
+  printf '%s\n' "$REACT_APP_FEATURE_ENV" > build/e2e-switch-set.txt
   rm -rf "/builds/${name}"
   mv build "/builds/${name}"
 }

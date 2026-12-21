@@ -168,8 +168,10 @@ runs with exactly the switch set of Production, not only with every switch on): 
 set above, or `prd`, the file of Production `src/config/features/prd.json` of the commit under test (input
 `switch_set` of `.github/workflows/full-stack-e2e.yml`, `E2E_SWITCH_SET` of `e2e-stack/scripts/up.sh`; see
 [Full-stack E2E tests](#full-stack-e2e-tests)). The harness images (`e2e-stack/images/frontend/Dockerfile`,
-`e2e-stack/images/frontend-widget/Dockerfile`) build `frontend`, `frontend-widget` and the hosted STG and DEV builds
-(`frontend-stg`, `frontend-dev`, with the API and public URL of `scripts/build.sh stg` and `dev`) with that set. A
+`e2e-stack/images/frontend-widget/Dockerfile`, `e2e-stack/images/frontend-pages/Dockerfile`) build `frontend`,
+`frontend-widget`, the hosted STG and DEV builds (`frontend-stg`, `frontend-dev`, with the API and public URL of
+`scripts/build.sh stg` and `dev`), the isolated loc builds (`frontend-locdev`, `frontend-locstg`) and the builds of
+`frontend-pages` with that set; the setup project of the suite checks each against the set of the run. A
 full-stack case that depends on a switch reads it from the set the build used and follows it
 (`e2e-stack/specs/fixtures/feature-switches.ts`): while the switch is on the case runs its function, while it is off it
 proves the off position that switch defines (see [Full-stack E2E tests](#full-stack-e2e-tests)); it copies no value of
@@ -668,8 +670,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   no route, menu entry or backend request of its own (it reads the config the wallet reads anyway);
   `src/__tests__/passkey-bitcoin.test.ts`, `src/__tests__/passkey-desk.test.tsx`,
   `src/__tests__/passkey-tx-detail.test.tsx` and `src/__tests__/connect-passkey.test.tsx` test both positions. The full
-  stack runs it on the DEV build against wallet-api in DEV, with the switch set `prd` on the STG build against
-  wallet-api in STG (`e2e-stack/specs/passkey-tx-links.spec.ts`, `e2e-stack/specs/passkey-cancel.spec.ts`); the cases
+  stack runs it on the isolated loc build against the wallet-api process of DEV's profile, with the switch set `prd`
+  on the one against the process of STG's profile (`featureLocPair()`; `e2e-stack/specs/passkey-tx-links.spec.ts`, `e2e-stack/specs/passkey-cancel.spec.ts`); the cases
   read the switches from the switch set the build used and follow them, with the merged history or the Bitcoin history,
   whichever the build shows.
   The history the build does not show under opaque links is a limit of the harness, covered by the unit tests only.
@@ -917,8 +919,8 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
     absent switch and the config that is not loaded or cannot be loaded, and `src/__tests__/wallet-client-confirm.test.ts`
     the same for an e-mail session and that it never reaches the passkey ceremony; `src/__tests__/passkey-payment.test.ts` and
     `src/__tests__/passkey-cancel-payment.test.tsx` the payment flows, and
-    `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it on the build and wallet-api pair of the switch set
-    of the run (`featurePair()`) in the position that wallet-api reports, and proves the other switches it passes
+    `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it on the isolated loc build and wallet-api pair of the switch set
+    of the run (`featureLocPair()`) in the position that wallet-api reports, and proves the other switches it passes
     through in their positions, without a skip.
 
 ### Branches and environments
@@ -2265,7 +2267,7 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
   feature through the config answer), `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-email-screens.test.tsx`
   and `src/__tests__/passkey-desk.test.tsx` (the screens of such an account), `e2e/passkey-email.spec.ts` (the steps
   with answers of its own, the config included) and `e2e-stack/specs/passkey-email.spec.ts` (the account against the
-  wallet-api of the pair of the switch set of the run, `featurePair()`; each case follows the app's `passwordWallet`
+  wallet-api of the isolated loc pair of the switch set of the run, `featureLocPair()`; each case follows the app's `passwordWallet`
   and that wallet-api's `emailPasswordLogin` and, while either is off, proves that the login offers no e-mail account).
 
 ## Installable app
@@ -3935,22 +3937,27 @@ the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 the app built with the API and public URL of STG and DEV and the switch set of the run on
 `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the build of the
-pair of the switch set of the run, `featurePair()`, DEV with the set `test` and STG with `prd`, also for
+pair of the switch set of the run, `featurePair()`, DEV with the set `test` and STG with `prd`, also for the PRF cases
+of `passkey-spark-identity-proof.spec.ts`; the DEV build in both sets for `passkey-waystone-registration.spec.ts`,
+which runs its registration only where the build environment of the run
+(`dev` or `test`) and wallet-api's `waystoneRegtest` offer Waystone, and otherwise proves that the DEV host shows no
+Waystone section and asks its live routes for nothing (with the set `prd` the DEV build is built with `prd`). The
+cases that need a wallet-api feature beyond the loc app's run on an isolated loc build, the app built for a local API
+(BitcoinRegtest) against a wallet-api process of DEV's or STG's profile, picked by `featureLocPair()`: with the set
+`test` `frontend-locdev` on `http://localhost:3005`, with `prd` `frontend-locstg` on `http://localhost:3006`, for
 `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.spec.ts`, `passkey-open-bfcache.spec.ts`,
 `passkey-wallets.spec.ts`,
 `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`,
 `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
 `passkey-cancel.spec.ts`, `passkey-cancel-fee-limit.spec.ts`, `passkey-tx-links.spec.ts`,
-`passkey-spark-identity-proof.spec.ts`, `passkey-password-wallet.spec.ts`,
+the password case of `passkey-spark-identity-proof.spec.ts`, `passkey-password-wallet.spec.ts`,
 `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-load-reload-pages.spec.ts`,
 `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts`, `offline-start.spec.ts`, `passkey-email.spec.ts`,
 `passkey-transaction-confirmation.spec.ts` and the password wallet cases of `passkey-last-passkey.spec.ts` and
-`passkey-exit.spec.ts`; the DEV build in both sets for `passkey-business-history.spec.ts`,
-`passkey-business-history-cases.spec.ts`, the link case of `passkey-fiat-balances.spec.ts` and
-`passkey-waystone-registration.spec.ts`, which runs its registration only where the build environment of the run
-(`dev` or `test`) and wallet-api's `waystoneRegtest` offer Waystone, and otherwise proves that the DEV host shows no
-Waystone section and asks its live routes for nothing (with the set `prd` the DEV build is built with `prd`);
+`passkey-exit.spec.ts`; the cases of the DFX link run on the isolated loc build of DEV's profile in both sets, the one
+wallet-api that holds the link key pair of the run: `passkey-business-history.spec.ts`,
+`passkey-business-history-cases.spec.ts` and the link case of `passkey-fiat-balances.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

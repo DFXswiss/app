@@ -6,9 +6,10 @@
  * - `test` (the default): the tests' own set src/config/features/test.json, every switch on;
  * - `prd`: the file of Production, src/config/features/prd.json, of the same commit (stg.json equals it by
  *   src/__tests__/feature-flags.test.ts), so a run tests exactly the switch set that commit would ship.
- * images/frontend/Dockerfile and images/frontend-widget/Dockerfile build `frontend`, `frontend-widget`, `frontend-stg`
- * and `frontend-dev` alike with it; each image serves the name of its set as /e2e-switch-set.txt, and the setup project
- * refuses a run whose images and tests disagree (global.setup.ts). No case copies the value of a switch: it reads the
+ * images/frontend/Dockerfile, images/frontend-widget/Dockerfile and images/frontend-pages/Dockerfile build `frontend`,
+ * `frontend-widget`, `frontend-stg`, `frontend-dev`, `frontend-locdev`, `frontend-locstg` and every build of
+ * `frontend-pages` alike with it; each serves the name of its set as /e2e-switch-set.txt, and the setup project refuses
+ * a run whose images and tests disagree (global.setup.ts). No case copies the value of a switch: it reads the
  * set the build used here and follows it (CONTRIBUTING.md, "Feature configuration").
  *
  * The tests image copies the files to /work/app-source/features (images/playwright/Dockerfile), from the same checkout
