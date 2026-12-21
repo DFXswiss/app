@@ -11,7 +11,8 @@
  * ticket after the support closed it on its staff screen, which opens it again. Further cases: a second message of the same kind joins the ticket (the DFX API adds it there), a
  * reload of the chat gives way to the list (the chosen ticket lives only in the memory of the page), a first address
  * that belongs to another account (the merge mail, its confirmation on the real merge page, I have confirmed with the
- * wallet's new sign-in, the ticket on the other account), and a password wallet (a passkey without PRF) opens the same
+ * wallet's new sign-in, the ticket on the other account), another account's DFX session open in the browser (the
+ * question before it is replaced: Cancel leads home and keeps it, Continue signs the wallet in), and a password wallet (a passkey without PRF) opens the same
  * support. Every outcome is checked in Postgres as well.
  *
  * Planted starting state: the other account of the merge case (createUser with its address, the way auth.spec.ts sets
@@ -21,7 +22,18 @@
  */
 
 import type { Page } from '@playwright/test';
-import { expect, openScreen, queryOne, test, testEmail, trackRow, waitForRow } from './fixtures';
+import {
+  completeMailLogin,
+  expect,
+  gotoWithSession,
+  openScreen,
+  queryOne,
+  requestMailLogin,
+  test,
+  testEmail,
+  trackRow,
+  waitForRow,
+} from './fixtures';
 import { loginAs } from './fixtures/auth';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
@@ -32,6 +44,7 @@ import {
   registerWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
+import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 const MINIMAL_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -454,6 +467,50 @@ test.describe('Passkey wallet support', () => {
     );
     trackRow('support_issue', issue.id);
     expect(issue.userDataId).toBe(master.userDataId);
+  });
+
+  // A mail sign-in has opened another account's DFX session in this browser: the support page asks before it replaces
+  // it. Cancel leads to the wallet home and keeps that session; Continue signs the wallet in with its own login address
+  // and shows the list of its own account.
+  test("another account's DFX session: Cancel leads home and keeps it, Continue opens the list", async ({ page }) => {
+    test.setTimeout(240_000);
+    await installPrfAuthenticator(page);
+    const signIns: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
+        signIns.push((request.postDataJSON() as { address: string }).address);
+    });
+    const email = testEmail('wallet-support-replace');
+    await requestMailLogin(email);
+    const mailSession = await completeMailLogin(email);
+    const mailAccount = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
+    trackRow('user_data', mailAccount.id);
+    await ensurePasskeyPage();
+    await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`, mailSession);
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await registerWallet(page, 'E2E support replace');
+
+    const replace = page.getByRole('dialog', { name: 'Switch your DFX login?' });
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Contact support/ }).click();
+    await expect(replace).toBeVisible({ timeout: 30_000 });
+    await replace.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(replace).toHaveCount(0);
+    await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
+    expect(signIns).toEqual([]);
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))).toBe(mailSession);
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Contact support/ }).click();
+    await expect(replace).toBeVisible({ timeout: 30_000 });
+    await replace.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(walletPage(page, 'Support').getByRole('heading', { name: 'Your tickets' })).toBeVisible({
+      timeout: 60_000,
+    });
+    expect(signIns.length).toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))).not.toBe(mailSession);
+    const { userDataId } = await walletAccount(page);
+    expect(userDataId).not.toBe(mailAccount.id);
   });
 
   test('a password wallet (a passkey without PRF) opens the same support', async ({ page }) => {
