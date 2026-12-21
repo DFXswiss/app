@@ -127,16 +127,34 @@ describe('TaxResidenceResult', () => {
   });
 
   // the API adds the reason codes of a staff fail to the codes of the review job in the stored comment
-  it('shows the reason codes of a fail with their labels and every other part as it is', () => {
+  it('shows the reasons of the review and the labels of the reason codes of a fail in rows of their own', () => {
     render(
       <TaxResidenceResult
-        step={step({ confirmed: true }, 'EntitySelfCertification;NoTinDeclared;ControllingPersonsIncomplete')}
+        step={step(
+          { confirmed: true },
+          'EntitySelfCertification;NoTinDeclared;ControllingPersonsIncomplete;TinNotPlausible',
+        )}
       />,
     );
 
-    expect(rowValue('Gründe der manuellen Prüfung')).toHaveTextContent(
-      /^EntitySelfCertification;NoTinDeclared;Beherrschende Personen unvollständig$/,
+    expect(rowValue('Gründe der manuellen Prüfung')).toHaveTextContent(/^EntitySelfCertification;NoTinDeclared$/);
+    expect(rowValue('Ablehnungsgründe')).toHaveTextContent(
+      /^Beherrschende Personen unvollständig; TIN nicht plausibel$/,
     );
+  });
+
+  it('shows only the reasons of a fail when the comment holds no reason of the review', () => {
+    render(<TaxResidenceResult step={step({ confirmed: true }, 'TinNotPlausible')} />);
+
+    expect(screen.queryByText('Gründe der manuellen Prüfung')).not.toBeInTheDocument();
+    expect(rowValue('Ablehnungsgründe')).toHaveTextContent(/^TIN nicht plausibel$/);
+  });
+
+  it('shows neither row without a comment', () => {
+    render(<TaxResidenceResult step={step({ confirmed: true })} />);
+
+    expect(screen.queryByText('Gründe der manuellen Prüfung')).not.toBeInTheDocument();
+    expect(screen.queryByText('Ablehnungsgründe')).not.toBeInTheDocument();
   });
 
   it('shows an unconfirmed record without states', () => {

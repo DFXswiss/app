@@ -28,13 +28,22 @@ export const TaxResidenceRejectReasonLabels: Record<TaxResidenceRejectReason, st
 
 const RejectReasons: string[] = Object.values(TaxResidenceRejectReason);
 
-// The stored comment of a TaxResidence step for staff: the API adds the reason codes of a fail to the codes of the
-// review job, all joined by ';'. Each reason code shows as its label; every other part stays as it is.
-export function taxResidenceCommentText(comment: string): string {
-  return comment
-    .split(';')
-    .map((part) =>
-      RejectReasons.includes(part) ? TaxResidenceRejectReasonLabels[part as TaxResidenceRejectReason] : part,
-    )
-    .join(';');
+export interface TaxResidenceCommentReasons {
+  // the parts that are no reason code of a fail (the codes of the review job, a free comment), as they are stored
+  reviewReasons: string[];
+  // the labels of the reason codes staff gave when they failed the step
+  rejectionLabels: string[];
+}
+
+// The stored comment of a TaxResidence step split for staff: the API adds the reason codes of a fail to the codes of
+// the review job, all joined by ';'. The reason codes become their labels; every other part stays as it is.
+export function splitTaxResidenceComment(comment: string): TaxResidenceCommentReasons {
+  const parts = comment.split(';').filter((part) => part !== '');
+
+  return {
+    reviewReasons: parts.filter((part) => !RejectReasons.includes(part)),
+    rejectionLabels: parts
+      .filter((part) => RejectReasons.includes(part))
+      .map((part) => TaxResidenceRejectReasonLabels[part as TaxResidenceRejectReason]),
+  };
 }
