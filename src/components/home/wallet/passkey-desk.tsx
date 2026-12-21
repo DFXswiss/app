@@ -2109,8 +2109,7 @@ export default function PasskeyDesk({
   function subpage(current: WalletSubpage): JSX.Element {
     if (current === 'ultra') return <PasskeyUltra />;
     if (isTradePage(current)) {
-      // Switch walletExpertMode: the bank purchase and sale are Mainnet's; never on Testnet, nothing while the mode is
-      // read. Without the switch the mode is always Mainnet.
+      // Bank trades are available only on the effective Mainnet, after resolving the account preference.
       if (mode === undefined) return modeLoadingView;
       if (mode === 'testnet') {
         return (
@@ -2411,8 +2410,6 @@ export default function PasskeyDesk({
               }}
             />
           )}
-          {/* Waystone is only a network of Testnet (passkey-testnet-assets.tsx): Mainnet, and a wallet without Expert
-          mode or with its switch off, shows nothing of it. */}
           {bitcoinHome && expanded && !assetListShown && (
             <section id="passkey-wallet-details" className="mt-6">
               <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>
