@@ -3294,6 +3294,65 @@ describe('HardwareKeyGate', () => {
       },
     );
 
+    // "Check again" on the outdated helper wait whose answer comes only after a newer attempt (here a new check of the
+    // same gate for another proofFor) replaced it marks nothing: the newer attempt's connection problem of the outdated
+    // helper's step waits for a click, as every other connection problem of that step, and does not look again by itself.
+    it('a "Check again" of the outdated helper wait that a newer attempt replaced does not make its screen look again by itself', async () => {
+      jest.useFakeTimers();
+      withOutdatedHelper();
+      const registration = { ...noKey, approvalRequired: true };
+      mockApi.getStatus.mockResolvedValue(registration);
+      mockApi.registerWebAuthn.mockImplementationOnce(() => {
+        mockApi.getStatus.mockResolvedValue(waiting);
+        return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+      });
+      const gate = (proofFor?: string[]) => (
+        <Harness initialToken={pendingToken()}>
+          <HardwareKeyGate proofFor={proofFor}>
+            <Tool />
+          </HardwareKeyGate>
+        </Harness>
+      );
+      const { rerender } = render(gate());
+
+      await click('Add this YubiKey');
+      expect(await heading(WAITS)).toBeInTheDocument();
+      const reads = mockApi.getStatus.mock.calls.length;
+
+      // "Check again" on the wait: its status read is still out
+      let answerStale: (error: unknown) => void = () => undefined;
+      mockApi.getStatus.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            answerStale = reject;
+          }),
+      );
+      await click('Check again');
+      await waitFor(() => expect(mockApi.getStatus).toHaveBeenCalledTimes(reads + 1));
+
+      // a newer attempt: the gate checks again for another proofFor and reaches the browser registration of the
+      // outdated helper's step, whose answer gets lost
+      mockApi.getStatus.mockResolvedValue(registration);
+      rerender(gate(['Compliance']));
+      mockApi.registerWebAuthn.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await click('Add this YubiKey');
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      const probes = mockHelper.getHelperStatus.mock.calls.length;
+      const looks = mockApi.getStatus.mock.calls.length;
+
+      // the replaced "Check again" gets its answer only now
+      await act(async () => {
+        answerStale(new TypeError('Failed to fetch'));
+      });
+
+      // the connection problem waits for the click: no look by itself
+      await poll(2);
+      expect(screen.getByRole('heading', { name: 'Connection problem' })).toBeInTheDocument();
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(looks);
+      expect(mockHelper.getHelperStatus).toHaveBeenCalledTimes(probes);
+      expect(mockApi.createWebAuthnRegistrationOptions).toHaveBeenCalledTimes(2);
+    });
+
     // A re-check by itself of that wait whose login options are refused with the state of a key (the keys of the account
     // changed since the status) shows the connection problem, which looks again by itself without the helper, while the
     // connection problem gets no answer either, and reaches the touch once the admin approved the browser credential.

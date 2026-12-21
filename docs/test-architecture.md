@@ -2752,7 +2752,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/v1/wallet`) there instead of front-api. A green run therefore does not prove the approval routes (the status with
   `approvalRequired`, the refusal `HardwareKeyApprovalPending`, the registration answered without a token) behind
   front-api, nor the switch as the `dev`, `stg` or `prd` environment file of the API sets it (`api-approval` is the one
-  process without the off override, which runs the switch as backend `src/config/environments/loc.ts` sets it):
+  process without the off override, which runs the switch as backend `src/config/environments/loc.ts` sets it). This
+  dependence of the approval cases on the backend's loc value is a declared deviation from A38 rule 6 (a test that pins
+  the shipped value of a real switch), named under "Declared deviations" in the pull request text:
   - the admin page (on `api`, with `LOC_HARDWARE_KEY_ADMIN_APPROVAL=off`; the API stores an approval with or without
     that override) approves the waiting active key of another
     account: `approvedAt`, `approvedBy` = the admin's account, one `Approved` row in `hardware_key_event`, the row

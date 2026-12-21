@@ -773,7 +773,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         // problem) stays and looks again
         if (withoutHelper && isLostAnswer(e)) return;
         fail(e, 'run');
-        if (outdatedWait) update({ outdatedWaitError: true });
+        // an answer a newer attempt replaced (STALE) marks nothing: the newer attempt's screen is not this wait's
+        if (outdatedWait && e !== STALE) update({ outdatedWaitError: true });
       }
     },
     [api, fail, loginWithHelper, otherKey, registerWithHelper, startAttempt, toWebAuthn, update],
