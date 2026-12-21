@@ -14,6 +14,8 @@ interface ComplianceReviewPanelProps {
   allFiles: KycFile[];
   checkItems: CheckItemConfig[];
   showResult?: boolean;
+  // the API refuses a result in the staff update of this step: Save sends no result (ReviewTabConfig.readOnlyResult)
+  readOnlyResult?: boolean;
   decisionLabel: string;
   rejectionReasons: string[];
   userData: UserDataDetail;
@@ -128,6 +130,7 @@ export function ComplianceReviewPanel({
   allFiles,
   checkItems,
   showResult,
+  readOnlyResult,
   decisionLabel,
   rejectionReasons,
   userData,
@@ -207,6 +210,12 @@ export function ComplianceReviewPanel({
 
     // Comment: plain text for GS compatibility
     const comment = decision === 'Abgelehnt' && rejectionComment ? rejectionComment : undefined;
+
+    // a step whose result the API keeps to itself gets the status and the comment only
+    if (readOnlyResult) {
+      onSave(step.id, status, clerk, step.name, comment);
+      return;
+    }
 
     // Result: merge complianceReview into existing result
     let existingResult: Record<string, unknown> = {};

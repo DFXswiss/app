@@ -497,6 +497,7 @@ test.describe('KYC step TaxResidence', () => {
     await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.saveError });
     await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch', {
       saveError: SAVE_REFUSED,
+      clerkName: LONG_CLERK_NAME,
     });
     await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
 
@@ -508,12 +509,13 @@ test.describe('KYC step TaxResidence', () => {
     // the screen shows the API's message above the account and keeps the panel as it was
     await expect(page.getByText(SAVE_REFUSED.message, { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeEnabled();
-    await expectWholeStaffPanel(page);
+    await expectWholeStaffPanel(page, LONG_CLERK_NAME);
     await expect(page).toHaveScreenshot('kyc-tax-residence-21-staff-save-error.png', { fullPage: true });
   });
 
-  // what the tab shows after a decision was saved: the step is no longer in ManualReview, so the panel offers no decision
-  // (the API never writes the staff's checks into a TaxResidence step, so they show empty)
+  // what the tab shows after an accepted save: the API answers the step as Completed with its comment and its stored
+  // self-certification unchanged (an accepted save sends no comment, and the API never writes a result into a
+  // TaxResidence step, so the check items show empty); the panel offers no decision outside ManualReview
   test('staff review tab of a decided step', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: STAFF_HEIGHT.decided });
     await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch', {
@@ -998,10 +1000,13 @@ const EXCLUDED_PERSON_RESULT = {
   entityCriterion: 'CentralBank',
 };
 
-// the API's refusal of a completion (DFXswiss/backend, KycTaxResidenceService.complete), as it sends it
+// A clerk whose verified name is longer than every clerk column takes (245 characters): the app shows the name and
+// offers Save, and the API refuses the staff action before it writes anything (DFXswiss/backend,
+// StaffActorService.requireVerifiedName), with this answer.
+const LONG_CLERK_NAME = `Test Operator ${'Example '.repeat(30)}`.trim();
 const SAVE_REFUSED = {
   statusCode: 400,
-  message: 'A newer TaxResidence step of the account is completed, this one is superseded',
+  message: 'Staff identification requires a verified name of at most 245 characters on this account.',
   error: 'Bad Request',
 };
 
@@ -1014,7 +1019,7 @@ const STAFF_HEIGHT = {
   entity: 2000,
   activeEntity: 1800,
   rejection: 1900,
-  saveError: 1800,
+  saveError: 1900,
   decided: 1600,
 };
 
@@ -1028,11 +1033,11 @@ function rejectionReasonSelect(page: Page): Locator {
 }
 
 // the panel ends with Save: the case fails instead of photographing a panel cut at the edge of the viewport
-async function expectWholeStaffPanel(page: Page): Promise<void> {
+async function expectWholeStaffPanel(page: Page, clerkName = 'Test Operator'): Promise<void> {
   await expect(page.getByText('Die Selbstauskunft wird:', { exact: true })).toBeVisible();
   // the editor's verified name is loaded (not the "…" of its loading)
   await expect(page.getByText('Editor:', { exact: true }).locator('xpath=following-sibling::span[1]')).toHaveText(
-    'Test Operator',
+    clerkName,
   );
   await expect(page.getByRole('button', { name: 'Speichern', exact: true })).toBeInViewport({ ratio: 1 });
 }
@@ -1042,6 +1047,8 @@ interface ComplianceOptions {
   status?: string;
   // the API's answer to a save (PUT kyc/admin/step/:id); without it the save is accepted
   saveError?: { statusCode: number; message: string; error?: string };
+  // the verified name of the staff account (the editor of the panel)
+  clerkName?: string;
 }
 
 async function installComplianceApi(
@@ -1111,9 +1118,11 @@ async function installComplianceApi(
     const method = request.method();
 
     if (method === 'GET' && path === `/v1/support/${USER_DATA_ID}`) return fulfillJson(route, fixture);
-    if (method === 'GET' && path === '/v1/support/issue/clerk') return fulfillJson(route, { clerk: 'Test Operator' });
+    if (method === 'GET' && path === '/v1/support/issue/clerk') {
+      return fulfillJson(route, { clerk: options.clerkName ?? 'Test Operator' });
+    }
     if (method === 'GET' && /^\/v1\/support\/\d+$/.test(path)) {
-      return fulfillJson(route, { userData: { verifiedName: 'Test Operator' } });
+      return fulfillJson(route, { userData: { verifiedName: options.clerkName ?? 'Test Operator' } });
     }
     if (
       method === 'GET' &&

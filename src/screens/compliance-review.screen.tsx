@@ -619,6 +619,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
                 allFiles={data.kycFiles ?? []}
                 checkItems={activeConfig.checkItems}
                 showResult={activeConfig.showResult}
+                readOnlyResult={activeConfig.readOnlyResult}
                 decisionLabel={activeConfig.decisionLabel}
                 rejectionReasons={activeConfig.rejectionReasons}
                 userData={data.userData}

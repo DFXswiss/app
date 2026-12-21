@@ -37,6 +37,7 @@ interface HeaderProps {
 interface ReviewProps {
   step?: KycStepInfo;
   files: KycFile[];
+  readOnlyResult?: boolean;
   onOpenFile: (file: KycFile) => Promise<void>;
   onSave: SaveHandler;
 }
@@ -1009,6 +1010,24 @@ describe('tax residence tab (shown only for a user who has the step)', () => {
     await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
 
     expect(screen.queryByText('Selbstauskunft')).not.toBeInTheDocument();
+    // another tab keeps storing its review in the result
+    expect(mockReviewProps?.readOnlyResult).toBeUndefined();
+  });
+
+  // the API takes only the status and a comment for this step and refuses a result (400)
+  it('saves the decision of the step as status and comment only', async () => {
+    mockTabParam = 'taxResidence';
+    await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
+    expect(mockReviewProps?.readOnlyResult).toBe(true);
+
+    await invoke(
+      () => mockReviewProps?.onSave(2, 'Failed', 'Clerk', 'TaxResidence', 'TIN nicht plausibel') ?? Promise.resolve(),
+    );
+    expect(mockUpdateKycStep).toHaveBeenCalledTimes(1);
+    expect(mockUpdateKycStep.mock.calls[0]).toEqual([2, { status: 'Failed', comment: 'TIN nicht plausibel' }]);
+    expect(JSON.stringify(mockUpdateKycStep.mock.calls[0][1])).toBe(
+      '{"status":"Failed","comment":"TIN nicht plausibel"}',
+    );
   });
 
   it.each(['Personal', 'Organization'])(

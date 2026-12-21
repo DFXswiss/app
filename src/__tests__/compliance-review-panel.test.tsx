@@ -1,0 +1,444 @@
+const mockStaffName: { name: string | undefined; isLoading: boolean } = { name: 'Test Operator', isLoading: false };
+
+jest.mock('src/hooks/staff-verified-name.hook', () => ({
+  useStaffVerifiedName: () => mockStaffName,
+}));
+
+jest.mock('src/util/compliance-helpers', () => ({
+  extractLegalEntity: (_steps: unknown[], accountType?: string) => `legal-entity-of-${accountType ?? 'none'}`,
+  statusBadge: (status: string) => <span>badge-{status}</span>,
+  todayAsString: () => '2026-12-21',
+}));
+
+jest.mock('src/util/utils', () => ({
+  formatSwissDate: (date: string) => `swiss-${date}`,
+}));
+
+jest.mock('src/components/error-hint', () => ({
+  ErrorHint: ({ message }: { message: string }) => <div data-testid="error-hint">{message}</div>,
+}));
+
+import { fireEvent, render, screen } from '@testing-library/react';
+import { ComplianceReviewPanel, renderResultTable } from 'src/components/compliance/compliance-review-panel';
+import { CheckItemConfig, reviewTabs } from 'src/components/compliance/compliance-review-configs';
+import { KycFile, KycStepInfo, UserDataDetail } from 'src/hooks/compliance.hook';
+
+type PanelProps = Parameters<typeof ComplianceReviewPanel>[0];
+
+function step(overrides: Partial<KycStepInfo> = {}): KycStepInfo {
+  return {
+    id: 900001,
+    name: 'TaxResidence',
+    status: 'ManualReview',
+    sequenceNumber: 0,
+    created: '2026-12-14T09:30:00.000Z',
+    ...overrides,
+  };
+}
+
+function file(overrides: Partial<KycFile> = {}): KycFile {
+  return { id: 1, name: 'statutes.pdf', type: 'Statutes', protected: false, valid: true, uid: 'file-1', ...overrides };
+}
+
+const USER_DATA = {
+  id: 322190,
+  accountType: 'Personal',
+  firstname: 'Test',
+  surname: 'Customer',
+  country: { name: 'Switzerland', symbol: 'CH' },
+} as unknown as UserDataDetail;
+
+function renderPanel(overrides: Partial<PanelProps> = {}): { onSave: jest.Mock; onOpenFile: jest.Mock } {
+  const onSave = jest.fn().mockResolvedValue(undefined);
+  const onOpenFile = jest.fn();
+  render(
+    <ComplianceReviewPanel
+      step={step()}
+      files={[]}
+      allFiles={[]}
+      checkItems={[]}
+      decisionLabel="Entscheid:"
+      rejectionReasons={[]}
+      userData={USER_DATA}
+      kycSteps={[]}
+      onOpenFile={onOpenFile}
+      onSave={onSave}
+      isSaving={false}
+      {...overrides}
+    />,
+  );
+  return { onSave, onOpenFile };
+}
+
+// the select of a row is the select next to its label
+function selectOf(label: string): HTMLSelectElement {
+  return screen.getByText(label).parentElement?.querySelector('select') as HTMLSelectElement;
+}
+
+function decide(label: string, value: string): void {
+  fireEvent.change(selectOf(label), { target: { value } });
+}
+
+function rejectionSelect(): HTMLSelectElement {
+  return screen.getByText('Kommentar:').parentElement?.querySelector('select') as HTMLSelectElement;
+}
+
+const TAX_TAB = reviewTabs.find((tab) => tab.key === 'taxResidence');
+const TAX_RESULT = JSON.stringify({
+  accountType: 'Personal',
+  residenceCountry: { id: 1, symbol: 'CH' },
+  taxResidences: [{ country: { id: 1, symbol: 'CH' } }],
+  confirmed: true,
+});
+
+beforeEach(() => {
+  mockStaffName.name = 'Test Operator';
+  mockStaffName.isLoading = false;
+});
+
+describe('Save of the tab Steuerlicher Wohnsitz (the API takes the status and a comment only)', () => {
+  function renderTaxTab(overrides: Partial<PanelProps> = {}): { onSave: jest.Mock } {
+    if (!TAX_TAB) throw new Error('the tab taxResidence is missing');
+    return renderPanel({
+      step: step({ result: TAX_RESULT, comment: 'TaxResidenceCountryMismatch' }),
+      checkItems: TAX_TAB.checkItems,
+      readOnlyResult: TAX_TAB.readOnlyResult,
+      decisionLabel: TAX_TAB.decisionLabel,
+      rejectionReasons: TAX_TAB.rejectionReasons,
+      ...overrides,
+    });
+  }
+
+  it('is configured to send no result', () => {
+    expect(TAX_TAB?.readOnlyResult).toBe(true);
+    expect(reviewTabs.filter((tab) => tab.readOnlyResult).map((tab) => tab.key)).toEqual(['taxResidence']);
+  });
+
+  it('accepts with the status Completed, no comment and no result, also with checks answered', () => {
+    const { onSave } = renderTaxTab();
+    decide('Die angegebenen TINs sind plausibel', 'Yes');
+    decide('Die Selbstauskunft wird:', 'Akzeptiert');
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0]).toEqual([900001, 'Completed', 'Test Operator', 'TaxResidence', undefined]);
+  });
+
+  it('rejects with the status Failed and the rejection reason as the comment, without a result', () => {
+    const { onSave } = renderTaxTab();
+    decide('Die Selbstauskunft wird:', 'Abgelehnt');
+    fireEvent.change(rejectionSelect(), { target: { value: 'TIN nicht plausibel' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(onSave.mock.calls[0]).toEqual([900001, 'Failed', 'Test Operator', 'TaxResidence', 'TIN nicht plausibel']);
+  });
+
+  it('rejects without a comment when no reason is chosen', () => {
+    const { onSave } = renderTaxTab();
+    decide('Die Selbstauskunft wird:', 'Abgelehnt');
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(onSave.mock.calls[0]).toEqual([900001, 'Failed', 'Test Operator', 'TaxResidence', undefined]);
+  });
+
+  it('offers the five rejection reasons of the tab', () => {
+    renderTaxTab();
+    decide('Die Selbstauskunft wird:', 'Abgelehnt');
+
+    expect(Array.from(rejectionSelect().options).map((option) => option.value)).toEqual([
+      '',
+      'Angaben unvollständig',
+      'Steuerlicher Wohnsitz stimmt nicht mit der Wohnsitzadresse überein',
+      'TIN nicht plausibel',
+      'Klassifikation der Organisation nicht plausibel',
+      'Beherrschende Personen unvollständig',
+    ]);
+  });
+});
+
+describe('Save of a tab that stores its review in the result', () => {
+  const items: CheckItemConfig[] = [
+    { id: 'first', label: 'Erster Check' },
+    { id: 'second', label: 'Zweiter Check' },
+  ];
+
+  it('accepts with the checks merged into the existing result', () => {
+    const { onSave } = renderPanel({ step: step({ name: 'Statutes', result: '{"a":1}' }), checkItems: items });
+    decide('Erster Check', 'Yes');
+    decide('Entscheid:', 'Akzeptiert');
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(onSave.mock.calls[0]).toEqual([
+      900001,
+      'Completed',
+      'Test Operator',
+      'Statutes',
+      undefined,
+      JSON.stringify({ a: 1, complianceReview: { first: 'Yes', decision: 'Akzeptiert' } }),
+    ]);
+  });
+
+  it('rejects with the reason as comment and in the result', () => {
+    const { onSave } = renderPanel({ step: step({ name: 'Statutes' }), rejectionReasons: ['Falsches Dokument'] });
+    decide('Entscheid:', 'Abgelehnt');
+    fireEvent.change(rejectionSelect(), { target: { value: 'Falsches Dokument' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(onSave.mock.calls[0]).toEqual([
+      900001,
+      'Failed',
+      'Test Operator',
+      'Statutes',
+      'Falsches Dokument',
+      JSON.stringify({ complianceReview: { decision: 'Abgelehnt', rejectionReason: 'Falsches Dokument' } }),
+    ]);
+  });
+
+  it('rejects without a reason and starts from an empty result when the stored one is no JSON', () => {
+    const { onSave } = renderPanel({ step: step({ name: 'Statutes', result: '{' }) });
+    expect(screen.queryByText('Kommentar:')).not.toBeInTheDocument();
+    decide('Entscheid:', 'Abgelehnt');
+    // a tab without rejection reasons offers no comment
+    expect(screen.queryByText('Kommentar:')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(onSave.mock.calls[0]).toEqual([
+      900001,
+      'Failed',
+      'Test Operator',
+      'Statutes',
+      undefined,
+      JSON.stringify({ complianceReview: { decision: 'Abgelehnt' } }),
+    ]);
+  });
+
+  it('saves nothing without a decision or without the clerk', () => {
+    const { onSave } = renderPanel();
+    const button = screen.getByRole('button', { name: 'Speichern' });
+    expect(button).toBeDisabled();
+    // the guard of the handler itself, behind the disabled button
+    const propsKey = Object.keys(button).find((key) => key.startsWith('__reactProps')) as string;
+    (button as unknown as Record<string, { onClick: () => void }>)[propsKey].onClick();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('keeps Save disabled while the clerk loads and shows the running save', () => {
+    mockStaffName.isLoading = true;
+    renderPanel({ isSaving: true });
+    expect(screen.getByRole('button', { name: 'Speichern...' })).toBeDisabled();
+  });
+});
+
+describe('restoring a saved review', () => {
+  const items: CheckItemConfig[] = [
+    { id: 'first', label: 'Erster Check' },
+    { id: 'second', label: 'Zweiter Check' },
+  ];
+
+  it('restores the checks, the decision and the reason of the result', () => {
+    renderPanel({
+      step: step({
+        result: JSON.stringify({
+          complianceReview: { first: 'No', decision: 'Abgelehnt', rejectionReason: 'Grund' },
+        }),
+      }),
+      checkItems: items,
+      rejectionReasons: ['Grund'],
+    });
+
+    expect(selectOf('Erster Check').value).toBe('No');
+    expect(selectOf('Zweiter Check').value).toBe('');
+    expect(selectOf('Entscheid:').value).toBe('Abgelehnt');
+    expect(selectOf('Entscheid:').className).toContain('text-dfxRed-100');
+    expect(rejectionSelect().value).toBe('Grund');
+  });
+
+  it('restores checks without a decision or a reason', () => {
+    renderPanel({ step: step({ result: JSON.stringify({ complianceReview: { first: 'Yes' } }) }), checkItems: items });
+    expect(selectOf('Erster Check').value).toBe('Yes');
+    expect(selectOf('Entscheid:').value).toBe('');
+    expect(selectOf('Entscheid:').className).toContain('bg-white');
+  });
+
+  it.each([
+    ['a result without a review', JSON.stringify({ other: 1 })],
+    ['a result that is no JSON', '{'],
+    ['no result', undefined],
+  ])('starts empty for a step in review with %s', (_name, result) => {
+    renderPanel({ step: step({ result }), checkItems: items });
+    expect(selectOf('Erster Check').value).toBe('');
+    expect(selectOf('Entscheid:').value).toBe('');
+  });
+
+  it('shows a completed step as decided, without the decision', () => {
+    renderPanel({ step: step({ status: 'Completed' }) });
+    expect(
+      screen.getByText('Steps im Status Manual Review können akzeptiert oder abgelehnt werden.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Speichern' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['with', 'Abgelehnt: Grund'],
+    ['without', undefined],
+  ])('takes a failed step %s comment as decided, without the decision', (_name, comment) => {
+    renderPanel({ step: step({ status: 'Failed', comment }) });
+    expect(screen.getByText('badge-Failed')).toBeInTheDocument();
+    expect(screen.queryByText('Entscheid:')).not.toBeInTheDocument();
+  });
+
+  it('shows the accepted decision in green', () => {
+    renderPanel();
+    decide('Entscheid:', 'Akzeptiert');
+    expect(selectOf('Entscheid:').className).toContain('text-dfxGreen-100');
+  });
+});
+
+describe('content of the panel', () => {
+  it('says when the review has no step', () => {
+    renderPanel({ step: undefined });
+    expect(screen.getByText('Kein KYC-Step vorhanden für diese Prüfung.')).toBeInTheDocument();
+  });
+
+  it('shows the status, the date and no checks, documents or result when there are none', () => {
+    renderPanel({ showResult: true });
+    expect(screen.getByText('badge-ManualReview')).toBeInTheDocument();
+    expect(screen.getByText('Eingangsdatum: swiss-2026-12-14T09:30:00.000Z')).toBeInTheDocument();
+    expect(screen.queryByText('Checks')).not.toBeInTheDocument();
+    expect(screen.queryByText('Dokumente')).not.toBeInTheDocument();
+    expect(screen.queryByText('Result')).not.toBeInTheDocument();
+  });
+
+  it('lists the documents and opens one', () => {
+    const { onOpenFile } = renderPanel({ files: [file()] });
+    fireEvent.click(screen.getByText('statutes.pdf'));
+    expect(onOpenFile).toHaveBeenCalledWith(file());
+  });
+
+  it('shows the result of the step when the tab asks for it', () => {
+    renderPanel({ showResult: true, step: step({ result: JSON.stringify({ isOperational: true }) }) });
+    expect(screen.getByText('Result')).toBeInTheDocument();
+    expect(screen.getByText('isOperational')).toBeInTheDocument();
+  });
+
+  it('renders every kind of check item', () => {
+    const items: CheckItemConfig[] = [
+      { id: 'hidden', label: 'Versteckt', visibleCondition: () => false },
+      { id: 'shown', label: 'Sichtbar', visibleCondition: () => true },
+      { id: 'info', label: 'Name', value: '{firstname} {surname}', type: 'info' },
+      { id: 'infoEmpty', label: 'Leer', type: 'info' },
+      { id: 'infoPath', label: 'Land', value: '{country}', type: 'info' },
+      { id: 'infoMissing', label: 'Fehlt', value: '{organization.name}', type: 'info' },
+      { id: 'infoLegal', label: 'Rechtsform', value: '{legalEntity}', type: 'info' },
+      { id: 'link', label: 'Aktennotiz', type: 'link', href: '/kyc/log?userDataId={id}&eventDate={today}' },
+      { id: 'linkWithoutHref', label: 'Link ohne Ziel', type: 'link' },
+      { id: 'fileThere', label: 'Statuten', type: 'fileLink', fileType: 'Statutes' },
+      { id: 'fileMissing', label: 'Vollmacht', type: 'fileLink', fileType: 'Authority' },
+      { id: 'count', label: 'Anzahl für {firstname}', type: 'select', options: ['1', '2'] },
+      { id: 'selectWithoutOptions', label: 'Auswahl ohne Optionen', type: 'select' },
+      { id: 'second', label: 'Zweite Person', type: 'conditional', condition: (checks) => checks.count === '2' },
+      {
+        id: 'alt',
+        label: 'Standard',
+        altLabel: 'Alternative',
+        altCondition: (userData) => userData.accountType === 'Personal',
+      },
+      { id: 'altOff', label: 'Ohne Alternative', altLabel: 'Nie', altCondition: () => false },
+    ];
+    const { onOpenFile } = renderPanel({ checkItems: items, allFiles: [file()] });
+
+    expect(screen.getByText('Checks')).toBeInTheDocument();
+    expect(screen.queryByText('Versteckt')).not.toBeInTheDocument();
+    expect(screen.getByText('Sichtbar')).toBeInTheDocument();
+    expect(screen.getByText('Test Customer')).toBeInTheDocument();
+    expect(screen.getByText('Switzerland')).toBeInTheDocument();
+    expect(screen.getByText('-')).toBeInTheDocument();
+    expect(screen.getByText('legal-entity-of-Personal')).toBeInTheDocument();
+    expect(screen.getByText('Leer').nextSibling?.textContent).toBe('');
+    expect(screen.getByText('Aktennotiz')).toHaveAttribute('href', '/kyc/log?userDataId=322190&eventDate=2026-12-21');
+    expect(selectOf('Link ohne Ziel')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Statuten'));
+    expect(onOpenFile).toHaveBeenCalledWith(file());
+    expect(screen.getByText('Vollmacht (nicht vorhanden)')).toBeInTheDocument();
+    expect(selectOf('Auswahl ohne Optionen')).toBeInTheDocument();
+    expect(screen.getByText('Alternative')).toBeInTheDocument();
+    expect(screen.getByText('Ohne Alternative')).toBeInTheDocument();
+
+    // a conditional item shows once its condition holds
+    expect(screen.queryByText('Zweite Person')).not.toBeInTheDocument();
+    fireEvent.change(selectOf('Anzahl für Test'), { target: { value: '2' } });
+    expect(selectOf('Anzahl für Test').value).toBe('2');
+    expect(screen.getByText('Zweite Person')).toBeInTheDocument();
+  });
+
+  it('resolves a placeholder of an object without name, symbol or id to a dash', () => {
+    renderPanel({
+      checkItems: [
+        { id: 'symbol', label: 'Symbol', value: '{nationality}', type: 'info' },
+        { id: 'id', label: 'Id', value: '{language}', type: 'info' },
+        { id: 'none', label: 'Nichts', value: '{bare}', type: 'info' },
+        { id: 'primitive', label: 'Pfad', value: '{firstname.length}', type: 'info' },
+      ],
+      userData: {
+        ...USER_DATA,
+        nationality: { symbol: 'CH' },
+        language: { id: 7 },
+        bare: {},
+      } as unknown as UserDataDetail,
+    });
+    expect(screen.getByText('Symbol').nextSibling?.textContent).toBe('CH');
+    expect(screen.getByText('Id').nextSibling?.textContent).toBe('7');
+    expect(screen.getByText('Nichts').nextSibling?.textContent).toBe('-');
+    expect(screen.getByText('Pfad').nextSibling?.textContent).toBe('-');
+  });
+});
+
+describe('renderResultTable', () => {
+  function renderTable(result: string | undefined): HTMLElement {
+    const { container } = render(<div>{renderResultTable(result)}</div>);
+    return container;
+  }
+
+  it('renders nothing without a result', () => {
+    expect(renderResultTable(undefined)).toBeNull();
+  });
+
+  it('renders a list of key and value entries and marks a risky business', () => {
+    const container = renderTable(
+      JSON.stringify([
+        { key: 'risky', value: 'yes_risky_business' },
+        { key: 'link', value: 'https://example.com/doc' },
+        { key: 'empty', value: null },
+        { key: 'flag', value: false },
+        { key: 'nested', value: { a: 1 } },
+        { key: 'number', value: 3 },
+      ]),
+    );
+    expect(screen.getByText('risky').parentElement).toHaveClass('bg-dfxRed-100/20');
+    expect(screen.getByText('number').parentElement).not.toHaveClass('bg-dfxRed-100/20');
+    expect(screen.getByText('https://example.com/doc')).toHaveAttribute('href', 'https://example.com/doc');
+    expect(screen.getByText('false')).toBeInTheDocument();
+    expect(screen.getByText('{"a":1}')).toBeInTheDocument();
+    expect(container.querySelectorAll('tr')).toHaveLength(6);
+  });
+
+  it('renders a list without key entries as an object of its indices', () => {
+    renderTable(JSON.stringify(['x']));
+    expect(screen.getByText('0')).toBeInTheDocument();
+    expect(screen.getByText('x')).toBeInTheDocument();
+  });
+
+  it('renders a flat object', () => {
+    renderTable(JSON.stringify({ name: 'Example AG' }));
+    expect(screen.getByText('name')).toBeInTheDocument();
+    expect(screen.getByText('Example AG')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['text that is no JSON', 'plain text', 'plain text'],
+    ['a JSON number', '42', '42'],
+  ])('renders %s as preformatted text', (_name, result, text) => {
+    const container = renderTable(result);
+    expect(container.querySelector('pre')?.textContent).toBe(text);
+  });
+});

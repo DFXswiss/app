@@ -56,6 +56,9 @@ export interface ReviewTabConfig {
   // a step the API switches on and off itself (its switch lives only in the backend): the tab shows only for a user
   // who has the step, and the Pending Reviews overview shows its row only when the API's summary names the step
   onlyWithStep?: boolean;
+  // a step whose result the API never lets staff write (it refuses a `result` in the staff update with 400): Save sends
+  // only the status and the comment, so the check items of the tab are not stored with the step
+  readOnlyResult?: boolean;
 }
 
 function isOrganizationAccount(userData: UserDataDetail): boolean {
@@ -380,6 +383,8 @@ export const reviewTabs: ReviewTabConfig[] = [
     stepName: 'TaxResidence',
     fileTypes: [],
     showResult: false,
+    // the API takes only the status and a comment for this step; the stored self-certification is never edited
+    readOnlyResult: true,
     decisionLabel: 'Die Selbstauskunft wird:',
     rejectionReasons: [
       'Angaben unvollständig',
