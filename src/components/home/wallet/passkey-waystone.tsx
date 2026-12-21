@@ -307,9 +307,9 @@ function SendSheet({
 
   const busy = stage.step === 'checking' || stage.step === 'confirming';
   // The wallet's Send page (PasskeyWalletPage), as Bitcoin's steps tell it: the heading of the step (after the recipient
-  // the network is fixed, so the page's network choice and notice step aside), the way back of the step (amount ->
-  // recipient, review -> cancelled review, result -> Done), and the page held while the payment is checked or confirmed,
-  // so no network choice and no way back can leave a running payment or its result.
+  // the page's Testnet notice steps aside), the way back of the step (amount -> recipient, review -> cancelled review,
+  // result -> Done), and the page held while the payment is checked or confirmed, so no way back can leave a running
+  // payment or its result.
   const sendPageStep = useSendPageStep();
   const reportStep = sendPageStep?.report;
   const setStepBack = sendPageStep?.setBack;
