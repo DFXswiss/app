@@ -1109,6 +1109,33 @@ Erscheint eine Fehlermeldung, bleibt sie zusammen mit den Aktionen im Dialog sic
 
 ![Sperrdialog mit bestätigtem Kontrollkästchen und Fehlermeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-revoke-active-chromium-linux.png)
 
+### Empfehlungen
+
+Mit dem Schalter `walletReferral` (Werte je Umgebung in `src/config/features/`) steht direkt unter der Passkey-Kachel,
+vor **Display** und ohne Gruppentitel, die Zeile **Recommendations** mit **Referral link and invitations**, für
+Passkey-, Passwort- und E-Mail-Konten gleich. Sie öffnet die Wallet-Seite `/wallet/referral`, das Empfehlungssystem der
+Kontoseite `/account` in der Wallet: dieselben Felder, Wörter, Links und Anfragen an die DFX API. Die Seite meldet sich
+wie Kaufen und Verkaufen mit der eigenen DFX-Anmeldung der Wallet an (bei der DFX-Sitzung eines anderen Kontos fragt
+sie zuerst) und zeigt ihre Daten erst, wenn die DFX-Sitzung zur offenen Wallet gehört. Anders als Kaufen und Verkaufen
+bewegt sie keine Coins: Sie meldet sich mit dem Schalter `walletExpertMode` auf Mainnet und Testnet gleich an, auch
+während der Modus gelesen wird und auf der Testkette einer gehosteten Umgebung.
+
+Oben steht **Referral** mit dem Ref-Code und Kopieren des Referral-Links, der Provision und den aufklappbaren
+Statistiken, dann die ausstehenden Anfragen mit **Confirm** und **Reject**, dann der Knopf **Create Invitation** und
+darunter **Your Invitations** mit dem Status jeder Einladung als Farbfeld; eine Einladung klappt mit E-Mail, Code, Link
+und Ablaufdatum auf. Der Knopf steht über den Einladungen, damit er auch bei vielen Einladungen ohne Scrollen erreichbar
+bleibt. **Create Invitation** öffnet ein Fenster mit Name und freiwilliger E-Mail; es hat keinen Abbrechen-Knopf und
+schliesst mit dem X oben links, mit Escape oder einem Tipp neben das Fenster, ausser während die Einladung erstellt
+wird: dann bleibt es offen, damit eine Ablehnung darin erscheint. Eine Ablehnung der DFX API steht darin,
+bei einem «Confirm» oder «Reject» bei der Anfrage: eine bekannte übersetzt, jede andere so, wie die DFX API sie sendet.
+Nach einer neuen Einladung steht sie in der Liste, und der Fokus liegt wieder auf dem Knopf. Hat das
+Konto noch keinen Ref-Code und KYC-Stufe 50 nicht erreicht, steht nur der Hinweis, dass Einladungen und Referral-Link
+nach der Verifizierung kommen. Lädt etwas nicht, steht **DFX could not be reached** mit **Try again**. **Back** führt
+zur Wallet zurück, wie bei DFX Ultra. Auf dem Telefon hält die Titelleiste in jedem Zustand der Seite Abstand zum
+oberen Rand, wie die Banküberweisung beim Kauf. Die Seite speichert nichts auf dem Gerät.
+
+![Empfehlungen in der Wallet auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-referral-page-chromium-linux.png)
+
 ## Expertenmodus: Mainnet und Testnet
 
 Mit dem Schalter `walletExpertMode` (Wert je Umgebung in `src/config/features/`) zeigt **Settings** unter **Display**
