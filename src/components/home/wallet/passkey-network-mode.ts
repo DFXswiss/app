@@ -120,6 +120,17 @@ export function offeredMode(
   return NETWORK_MODES.find((mode) => mode !== chosen && offers(mode)) ?? chosen;
 }
 
+// The desk and transaction links must resolve a stored preference against the same available networks.
+// Ethereum is served by the family panel and does not have its own network page.
+export function offersMode(
+  mode: NetworkMode,
+  policy: WalletNetworkAvailability | undefined,
+  bitcoinNetwork: PasskeyBitcoinNetwork,
+  ethereumOffered: boolean,
+): boolean {
+  return (mode === 'mainnet' && ethereumOffered) || networksOf(mode, policy, bitcoinNetwork).length > 0;
+}
+
 // The state of a network page while no network of its mode is offered.
 export const NO_NETWORK = 'No network is available for this wallet right now.';
 

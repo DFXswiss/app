@@ -1,3 +1,5 @@
+import { walletNetworkAvailability, type WalletNetworkAvailability } from '@dfx.swiss/core';
+import { useWalletApi } from '@dfx.swiss/react';
 import { useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { RECEIVE_PENDING } from './passkey-bitcoin';
@@ -16,6 +18,8 @@ import {
   modeEpoch,
   NETWORK_LABELS,
   NO_NETWORK,
+  offeredMode,
+  offersMode,
   shownMode,
   soleNetwork,
   useModeState,
@@ -634,10 +638,8 @@ export function PasskeyNetworkSend({
   );
 }
 
-// A page that shows Mainnet's data only (a transaction page, opened from the history or by its link; switch
-// walletExpertMode): it waits for the account's mode, which it reads itself where no page of the session has, and on
-// Testnet, or on a hosted test chain (passkey-network-mode.ts, hostedTestChain), leaves for the wallet home instead of
-// showing a transaction under Mainnet. Without the switch it is the page.
+// A transaction link can be the first page after login. Resolve the preference against the networks of this
+// session before showing any transaction. A failed policy read leaves the wallet at home.
 export function PasskeyMainnetOnly({
   token,
   network,
@@ -647,14 +649,36 @@ export function PasskeyMainnetOnly({
 }: {
   token: string;
   // The Bitcoin network of the session.
-  network: string;
+  network: OpenPasskey['bitcoinNetwork'];
   read: () => Promise<unknown>;
   onLeave: () => void;
   children: ReactNode;
 }): JSX.Element {
   const t = useT();
-  const mode = shownMode(useModeState(), token);
-  const shown = mode === 'mainnet' && !hostedTestChain(network);
+  const chosen = shownMode(useModeState(), token);
+  const api = useWalletApi(token);
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  const [answer, setAnswer] = useState<{ token: string; policy?: WalletNetworkAvailability; evm: boolean }>();
+  useEffect(() => {
+    let current = true;
+    void apiRef.current
+      .getConfig()
+      .then((config) => {
+        if (!current) return;
+        const policy = walletNetworkAvailability(config);
+        setAnswer({ token, policy, evm: config.families.evm === true && policy.Ethereum });
+      })
+      .catch(() => {
+        if (current) setAnswer({ token, evm: false });
+      });
+    return () => {
+      current = false;
+    };
+  }, [token]);
+  const available = (mode: NetworkMode) => offersMode(mode, answer?.policy, network, answer?.evm === true);
+  const mode = answer?.token === token ? offeredMode(chosen, available) : undefined;
+  const shown = mode === 'mainnet' && available('mainnet') && !hostedTestChain(network);
   const readRef = useRef(read);
   readRef.current = read;
   const onLeaveRef = useRef(onLeave);

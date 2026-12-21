@@ -5,6 +5,12 @@
 // deposit the Waystone source hands over.
 const mockWaystoneDeposit = jest.fn();
 const mockWaystoneSheet = jest.fn();
+const mockGetConfig = jest.fn();
+
+jest.mock('@dfx.swiss/react', () => ({
+  ...jest.requireActual('@dfx.swiss/react'),
+  useWalletApi: () => ({ getConfig: mockGetConfig }),
+}));
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -70,6 +76,9 @@ let share: jest.Mock | undefined;
 
 beforeEach(() => {
   FeatureFlags.walletExpertMode = true;
+  mockGetConfig
+    .mockReset()
+    .mockResolvedValue({ families: { evm: false }, networks: { Bitcoin: true, Waystone: true } });
   resetModeState();
   mockWaystoneSendState.mockReset();
   writeText.mockReset().mockResolvedValue(undefined);
@@ -897,7 +906,11 @@ describe('pageStart', () => {
 });
 
 describe('PasskeyMainnetOnly', () => {
-  function renderPage(read: () => Promise<unknown>, onLeave = jest.fn(), network = 'mainnet') {
+  function renderPage(
+    read: () => Promise<unknown>,
+    onLeave = jest.fn(),
+    network: OpenPasskey['bitcoinNetwork'] = 'mainnet',
+  ) {
     render(
       <PasskeyMainnetOnly token="token-1" network={network} read={read} onLeave={onLeave}>
         <p>A transaction of Mainnet</p>
@@ -906,12 +919,43 @@ describe('PasskeyMainnetOnly', () => {
     return onLeave;
   }
 
-  it('shows the page at once without the switch and reads nothing', () => {
+  it('without Expert mode reads the policy but no stored preference', async () => {
     FeatureFlags.walletExpertMode = false;
     const read = jest.fn();
     renderPage(read);
-    expect(screen.getByText('A transaction of Mainnet')).toBeInTheDocument();
+    expect(await screen.findByText('A transaction of Mainnet')).toBeInTheDocument();
+    expect(mockGetConfig).toHaveBeenCalledTimes(1);
     expect(read).not.toHaveBeenCalled();
+  });
+
+  it('opens Mainnet history despite stored Testnet when only Mainnet is offered', async () => {
+    modeLoading('token-1');
+    modeLoaded('token-1', { expertMode: true, networkMode: 'testnet' });
+    mockGetConfig.mockResolvedValue({ families: { evm: false }, networks: { Bitcoin: true } });
+    const leave = renderPage(jest.fn());
+    expect(await screen.findByText('A transaction of Mainnet')).toBeInTheDocument();
+    expect(leave).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Waystone only', { Waystone: true }],
+    ['no networks', {}],
+  ] as const)('leaves a Mainnet link without opening it when wallet-api offers %s', async (_name, networks) => {
+    FeatureFlags.walletExpertMode = false;
+    mockGetConfig.mockResolvedValue({ families: { evm: false }, networks });
+    const leave = renderPage(jest.fn());
+    await act(async () => undefined);
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('A transaction of Mainnet')).toBeNull();
+  });
+
+  it('does not show a transaction if the policy read fails', async () => {
+    FeatureFlags.walletExpertMode = false;
+    mockGetConfig.mockRejectedValue(new Error('offline'));
+    const leave = renderPage(jest.fn());
+    await act(async () => undefined);
+    expect(leave).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('A transaction of Mainnet')).toBeNull();
   });
 
   it('reads the mode itself, waits while it loads and shows the page on Mainnet', async () => {

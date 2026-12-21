@@ -174,6 +174,7 @@ import {
   networksOf,
   NO_NETWORK,
   offeredMode,
+  offersMode,
   saveMode,
   shownMode,
   useModeState,
@@ -1225,13 +1226,16 @@ export default function PasskeyDesk({
   // startDfx reads: the replacement renders before busy=true does. An own session ends the attempt, so a session that
   // later stops being the wallet's own on the same page (expired, another account signed in) gets a new sign-in.
   useEffect(() => {
-    // Switch walletExpertMode: the bank purchase and sale are Mainnet's; on Testnet, and while the mode is read, a trade
-    // page signs in to nothing.
+    // A linked trade page may start sign-in only for a network the page can actually use. A held payment can still
+    // show its result while the config loads, without starting another sign-in.
     const session = getOpenPasskey();
     if (
       !isTradePage(page) ||
-      shownMode(modeState, token) !== 'mainnet' ||
-      (session !== undefined && hostedTestChain(session.bitcoinNetwork))
+      !session ||
+      session.token !== token ||
+      !families?.includes('bitcoin') ||
+      deskMode(session) !== 'mainnet' ||
+      hostedTestChain(session.bitcoinNetwork)
     ) {
       pageAttempt.current = undefined;
       return;
@@ -1243,7 +1247,7 @@ export default function PasskeyDesk({
     }
     if (pageAttempt.current === `${page}:${getOpenPasskey()?.token}`) return;
     startDfx(page, 'page');
-  }, [page, token, busy, deskSend, ownDfx, modeState]);
+  }, [page, token, busy, deskSend, ownDfx, modeState, families, networkPolicy]);
 
   // An invitation link signs in to DFX as soon as the passkey is open, until a sign-in of the passkey wallet has
   // carried the invitation: it then belongs to the DFX account on the server, also when the customer buys only days
@@ -1418,9 +1422,7 @@ export default function PasskeyDesk({
 
   // Whether Mainnet offers anything on `session`: a network of its choice, or the EVM address (network Ethereum).
   function mainnetOffered(session: OpenPasskey): boolean {
-    return (
-      networksOf('mainnet', networkPolicy, session.bitcoinNetwork).length > 0 || families?.includes('evm') === true
-    );
+    return offersMode('mainnet', networkPolicy, session.bitcoinNetwork, families?.includes('evm') === true);
   }
 
   // The mode the wallet shows for `session`, undefined while the account's mode is read: the account's mode (switch
@@ -1431,9 +1433,7 @@ export default function PasskeyDesk({
     const chosen = shownMode(modeState, session.token);
     if (networkPolicy === undefined) return chosen;
     return offeredMode(chosen, (shown) =>
-      shown === 'mainnet'
-        ? mainnetOffered(session)
-        : networksOf(shown, networkPolicy, session.bitcoinNetwork).length > 0,
+      offersMode(shown, networkPolicy, session.bitcoinNetwork, families?.includes('evm') === true),
     );
   }
 
@@ -2135,7 +2135,11 @@ export default function PasskeyDesk({
       }
       return tradePage(current);
     }
-    if (networkPages && (current === 'receive' || current === 'receive-address')) {
+    // A link to a disabled network must never fall through to the family panel's automatic choice (for example an
+    // Ethereum address for /wallet/receive/address). Use the same unavailable view as the network pages.
+    const linked = linkedNetwork(current);
+    const unavailableLink = linked && (!mode || !modeNetworks(mode).includes(linked));
+    if ((networkPages || unavailableLink) && (current === 'receive' || current === 'receive-address')) {
       return (
         <>
           {pageAlert()}
@@ -2170,7 +2174,7 @@ export default function PasskeyDesk({
     }
     // Sending starts with the camera and keeps preparation, review and signing on the existing wallet-api path.
     const notSending = <p className="pt-4 text-dfxGray-700">{t('Sending is not available for this wallet yet.')}</p>;
-    if (networkPages) {
+    if (networkPages || unavailableLink) {
       return (
         <>
           {pageAlert()}

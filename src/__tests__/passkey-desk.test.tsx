@@ -8710,6 +8710,10 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { families: string[] };
       expect(props.families).toEqual(['evm']);
       expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
+      await browse('/wallet/receive/address');
+      expect(screen.getByTestId('passkey-link-unavailable')).toHaveTextContent('Bitcoin Onchain is not available');
+      expect(screen.queryByTestId('receive-panel')).toBeNull();
+      expect(screen.queryByTestId('passkey-receive-card')).toBeNull();
     });
 
     it.each([
@@ -8759,6 +8763,22 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await act(async () => undefined);
       expect(screen.getByTestId('passkey-mode-loading')).toBeInTheDocument();
       expect(mockTradeCalls).not.toHaveBeenCalled();
+      expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    it('uses the effective mode for trade sign-in when only Mainnet is available', async () => {
+      offer('Bitcoin');
+      await home(TESTNET);
+      await browse('/wallet/buy');
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(1));
+    });
+
+    it('does not start a bank sign-in for a stored Mainnet preference when only Waystone is available', async () => {
+      offer('Waystone');
+      await home(MAINNET);
+      await browse('/wallet/buy');
+      expect(screen.getByTestId('passkey-trade-testnet')).toBeInTheDocument();
+      expect(mockConnect).not.toHaveBeenCalled();
     });
 
     it('Bitcoin switched off on a reload: its total, account and history are gone, bank pages and links open nothing', async () => {
@@ -8777,6 +8797,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         expect(screen.getByTestId('passkey-trade-unavailable')).toHaveTextContent(
           'Bitcoin Onchain is not available for this wallet right now.',
         );
+        expect(mockConnect).not.toHaveBeenCalled();
         expect(mockTradeCalls).not.toHaveBeenCalled();
       }
       await browse('/wallet/send');
