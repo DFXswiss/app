@@ -32,6 +32,7 @@ jest.mock('../components/home/wallet/passkey-waystone', () => ({
 const mockWaystoneSendState = jest.fn();
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import type { JSX } from 'react';
 import jsQR from 'jsqr';
 import { RECEIVE_PENDING } from '../components/home/wallet/passkey-bitcoin';
 import { passkeyMessage } from '../components/home/wallet/passkey-host';
@@ -583,7 +584,13 @@ describe('PasskeyNetworkSend', () => {
   });
 
   it('steps the choice aside once the payment is past its camera step, and shows it again before', () => {
-    const step = (formShown: boolean) => ({ report: jest.fn(), setBack: jest.fn(), barHidden: false, formShown });
+    const step = (formShown: boolean) => ({
+      report: jest.fn(),
+      setBack: jest.fn(),
+      name: jest.fn(),
+      barHidden: false,
+      formShown,
+    });
     const view = render(
       <SendPageStepContext.Provider value={step(true)}>
         <PasskeyNetworkSend mode="mainnet" sources={sources()} bitcoin={<div data-testid="bitcoin-send-panel" />} />
@@ -600,7 +607,7 @@ describe('PasskeyNetworkSend', () => {
   });
 
   it('steps the choice and the notice of Testnet aside once Waystone is past its recipient, so its payment cannot be left', () => {
-    const step = { report: jest.fn(), setBack: jest.fn(), barHidden: false, formShown: true };
+    const step = { report: jest.fn(), setBack: jest.fn(), name: jest.fn(), barHidden: false, formShown: true };
     render(
       <SendPageStepContext.Provider value={step}>
         <PasskeyNetworkSend mode="testnet" preselected="waystone" sources={sources()} bitcoin={null} />
@@ -612,7 +619,13 @@ describe('PasskeyNetworkSend', () => {
   });
 
   it('gives the network name the distance to the top of the page bar once the result hides the bar', () => {
-    const step = (barHidden: boolean) => ({ report: jest.fn(), setBack: jest.fn(), barHidden, formShown: true });
+    const step = (barHidden: boolean) => ({
+      report: jest.fn(),
+      setBack: jest.fn(),
+      name: jest.fn(),
+      barHidden,
+      formShown: true,
+    });
     const view = render(
       <SendPageStepContext.Provider value={step(false)}>
         <PasskeyNetworkSend mode="testnet" preselected="waystone" sources={sources()} bitcoin={null} />

@@ -5,7 +5,8 @@
  * Real tests against the real frontend, wallet-api, front-api, the DFX API and its Postgres: a visitor opens the
  * support from the wallet settings, the wallet signs in to DFX with its own login address on arrival, enters the first
  * e-mail address of its DFX account, sends a ticket with a file, the support answers through its real staff screen
- * (`/support/dashboard/issue/:id`, as support-dashboard.spec.ts does), the visitor answers in the chat, also with a
+ * (`/support/dashboard/issue/:id`, as support-dashboard.spec.ts does), the visitor answers in the chat (a file chosen
+ * and removed stays behind, a message sent without a connection is marked Not sent and Try again sends it), also with a
  * file, opens the ticket again from the list with its whole conversation, opens the first file, and writes into the
  * ticket after the support closed it on its staff screen, which opens it again. Further cases: a second message of the same kind joins the ticket (the DFX API adds it there), a
  * reload of the chat gives way to the list (the chosen ticket lives only in the memory of the page), a first address
@@ -159,6 +160,48 @@ test.describe('Passkey wallet support', () => {
       20000,
     );
 
+    // A file chosen and removed again does not go with the message.
+    await page.getByTestId('wallet-support-chat-file').setInputFiles({
+      name: 'draft.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(MINIMAL_PNG_BASE64, 'base64'),
+    });
+    await expect(chat.getByText('draft.png')).toBeVisible();
+    await chat.getByRole('button', { name: 'Remove attachment' }).click();
+    await expect(chat.getByText('draft.png')).toHaveCount(0);
+    const withoutFile = `E2E customer without file ${Date.now()}`;
+    await chat.getByRole('textbox', { name: 'Message' }).fill(withoutFile);
+    await chat.getByRole('button', { name: 'Send' }).click();
+    await expect(chat.getByTestId('wallet-support-messages').getByText(withoutFile)).toBeVisible({ timeout: 30_000 });
+    const plain = await waitForRow<{ fileUrl: string | null }>(
+      `SELECT "fileUrl" AS "fileUrl" FROM support_message WHERE "issueId" = $1 AND message = $2 AND author = 'Customer'`,
+      [issue.id, withoutFile],
+      20000,
+    );
+    expect(plain.fileUrl).toBeNull();
+
+    // Without a connection the message is marked Not sent; Try again sends it once the connection is back.
+    await page.context().setOffline(true);
+    const retried = `E2E customer retried ${Date.now()}`;
+    await chat.getByRole('textbox', { name: 'Message' }).fill(retried);
+    await chat.getByRole('button', { name: 'Send' }).click();
+    const notSent = chat.getByRole('alert').filter({ hasText: 'Not sent' });
+    await expect(notSent).toBeVisible({ timeout: 30_000 });
+    const before = await queryOne<{ n: string }>(
+      `SELECT COUNT(*) AS n FROM support_message WHERE "issueId" = $1 AND message = $2`,
+      [issue.id, retried],
+    );
+    expect(Number(before?.n)).toBe(0);
+    await page.context().setOffline(false);
+    await notSent.getByRole('button', { name: 'Try again' }).click();
+    await expect(notSent).toHaveCount(0, { timeout: 30_000 });
+    await expect(chat.getByTestId('wallet-support-messages').getByText(retried)).toBeVisible();
+    await waitForRow(
+      `SELECT id FROM support_message WHERE "issueId" = $1 AND message = $2 AND author = 'Customer'`,
+      [issue.id, retried],
+      20000,
+    );
+
     // The visitor attaches a file to the next message in the chat.
     const withFile = `E2E customer file ${Date.now()}`;
     await page.getByTestId('wallet-support-chat-file').setInputFiles({
@@ -259,6 +302,15 @@ test.describe('Passkey wallet support', () => {
 
     const first = `E2E first generic ${Date.now()}`;
     const form = walletPage(page, 'Create ticket');
+    // A file chosen and removed again on the form does not go with the ticket.
+    await page.getByTestId('wallet-support-file').setInputFiles({
+      name: 'draft.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(MINIMAL_PNG_BASE64, 'base64'),
+    });
+    await expect(form.getByText('draft.png')).toBeVisible();
+    await form.getByRole('button', { name: 'Remove attachment' }).click();
+    await expect(form.getByText('draft.png')).toHaveCount(0);
     await form.getByRole('textbox', { name: 'Your message' }).fill(first);
     await form.getByRole('button', { name: 'Send' }).click();
     await expect(walletPage(page, 'Generic issue').getByText(first)).toBeVisible({ timeout: 30_000 });
@@ -267,6 +319,11 @@ test.describe('Passkey wallet support', () => {
       [userDataId],
     );
     trackRow('support_issue', issue.id);
+    const firstRow = await waitForRow<{ fileUrl: string | null }>(
+      `SELECT "fileUrl" AS "fileUrl" FROM support_message WHERE "issueId" = $1 AND message = $2`,
+      [issue.id, first],
+    );
+    expect(firstRow.fileUrl).toBeNull();
 
     // The same kind again: the form says the message joins the ticket, and the DFX API adds it there.
     await walletPage(page, 'Generic issue').getByRole('button', { name: 'Back' }).click();
