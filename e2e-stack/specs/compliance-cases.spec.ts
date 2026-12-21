@@ -456,17 +456,21 @@ test.describe('Compliance area (cases)', () => {
     );
 
     // Starting state: a customer with one buy route who entered the sender IBAN, and a credit from that IBAN whose
-    // reference carries no route code.
+    // reference carries no route code. Like every credit of a bank statement (TxAmt of the SEPA entry), it carries its
+    // transaction amount and currency: the buy the assignment creates takes txCurrency as its input asset
+    // (BuyCryptoService.createFromBankTx), and without it the API answered PUT bankTx/:id/assign with 500 (release run
+    // 50355202890, shard 4).
     const customer = await createUser({ tag: 'cmp-btx-owner', kycLevel: 30, completePersonalData: true });
     const iban = syntheticSwissIban();
     await createBankAccount(customer.jwt, { iban });
     const { buyId } = await createBuy(customer.jwt);
     const btx = await createBankTx({ tag: 'cmp-btx-iban', amount: 250, type: 'Pending', iban });
     trackRow('bank_tx', btx.bankTxId);
-    await queryRows(`UPDATE bank_tx SET "senderAccount" = $1, "remittanceInfo" = 'Eingang IP' WHERE id = $2`, [
-      iban,
-      btx.bankTxId,
-    ]);
+    await queryRows(
+      `UPDATE bank_tx SET "senderAccount" = $1, "remittanceInfo" = 'Eingang IP', "txAmount" = 250, "txCurrency" = 'CHF'
+       WHERE id = $2`,
+      [iban, btx.bankTxId],
+    );
 
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
 
@@ -477,7 +481,14 @@ test.describe('Compliance area (cases)', () => {
 
     await row.getByRole('button', { name: 'Assign', exact: true }).click();
     await expect(styledInput(page, 'Buy ID')).toHaveValue(String(buyId));
+    const assignAnswer = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}/assign`),
+    );
     await page.getByRole('button', { name: 'Save', exact: true }).click();
+    // the audited staff route answers the assignment with 200
+    expect((await assignAnswer).status()).toBe(200);
 
     // the assigned credit leaves the list, and the API stored the assignment with its clerk
     await expect(page.getByRole('cell', { name: String(btx.bankTxId), exact: true })).toHaveCount(0, {
@@ -496,12 +507,17 @@ test.describe('Compliance area (cases)', () => {
     );
     trackRow('buy_crypto', buyCrypto.id);
     expect(buyCrypto.buyId).toBe(buyId);
-    const log = await queryOne<{ id: number; clerk: string }>(
-      `SELECT id, clerk FROM support_log WHERE "userDataId" = $1 AND message = $2`,
-      [customer.userDataId, `bankTx ${btx.bankTxId} assigned: type Pending -> BuyCrypto, buy ${buyId}`],
+    // support_log.message is stored encrypted (PII column), so the entry is matched on its decrypted text, as the other
+    // support log checks of this file do; the clerk is the verified name this case gave the Compliance account above
+    const log = await waitForMatchingRow<{ id: number; clerk: string | null; message: string | null }>(
+      `SELECT id, clerk, message FROM support_log WHERE "userDataId" = $1`,
+      [customer.userDataId],
+      (entry) =>
+        decryptPii(entry.message) === `bankTx ${btx.bankTxId} assigned: type Pending -> BuyCrypto, buy ${buyId}`,
+      20000,
     );
-    expect(log?.clerk).toBe('E2E Compliance');
-    if (log) trackRow('support_log', log.id);
+    trackRow('support_log', log.id);
+    expect(log.clerk).toBe('E2E Compliance');
   });
 
   // -------------------------------------------------------------------------

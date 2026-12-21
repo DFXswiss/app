@@ -1,6 +1,7 @@
 import { test as base, expect, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { gotoWithSession, signatureLogin, testWallet } from './auth';
 import { normPath, recordVisitedRoute } from './routes';
+import { switchExpertModeOff } from './expert-mode';
 
 export * from './api-client';
 export * from './auth';
@@ -61,7 +62,13 @@ export async function openScreen(page: Page, path: string, jwt: string): Promise
   // them was tried and measured: some screens keep a `[role="status"]` region for good, so the
   // wait sat out its full timeout on healthy screens, more than doubled the suite's runtime and
   // failed tests that had nothing wrong with them.
-  const spinner = page.locator('[role="status"], .animate-spin').first();
+  //
+  // An empty `[role="status"]` is no loading state either: it is a live region kept in the page from the start, so a
+  // screen reader announces the text the screen puts into it later (the notice region of /partner/onboarding-fee is
+  // one). It shows nothing and never detaches, so as the first match it held every case that opened such a screen for
+  // the full 15 s (release #2236, shard 10). A status that shows a loading text or placeholder has content and is
+  // still waited for, and so is every `.animate-spin`.
+  const spinner = page.locator('[role="status"]:not(:empty), .animate-spin').first();
   if ((await spinner.count()) > 0) {
     try {
       await spinner.waitFor({ state: 'detached', timeout: 15000 });
@@ -142,6 +149,8 @@ export async function isolateContextFromExternalHosts(context: BrowserContext): 
 export const test = base.extend<AuthFixtures>({
   page: async ({ page }, use, testInfo) => {
     await isolateFromExternalHosts(page);
+    // The wallet as a build with the switch walletExpertMode off has it (fixtures/expert-mode.ts).
+    await switchExpertModeOff(page.context());
     // Record where the browser actually went, together with the spec file that drove the page.
     // The coverage gate requires every claimed route to have been opened by the claiming suite —
     // not merely by any suite that happened to land on the same path.

@@ -256,6 +256,51 @@ describe('App routes', () => {
     });
   });
 
+  // Waystone is a network of the main wallet (/wallet), no page of its own: the old route /wallet/waystone is gone and
+  // answers like any unknown path.
+  it('declares no route /wallet/waystone and loads no Waystone screen', () => {
+    expect(searchRoute(Routes as RouteObject[], 'wallet/waystone')).toBeUndefined();
+    expect(lazyScreenLoads.map(({ path }) => path)).not.toContain('screens/waystone-experiment.screen');
+  });
+
+  // /wallet/new (switch walletNewEntry): the direct entry for a new wallet, on the same home screen as /wallet.
+  describe('new-wallet entry route (switch walletNewEntry)', () => {
+    const original = FeatureFlags.walletNewEntry;
+
+    afterEach(() => {
+      FeatureFlags.walletNewEntry = original;
+    });
+
+    function loadNewEntry(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/new').loader as () => unknown;
+      return loader();
+    }
+
+    it('opens on the same home screen as /wallet while the switch is on', () => {
+      FeatureFlags.walletNewEntry = true;
+      const entry = findRoute(Routes as RouteObject[], 'wallet/new');
+      const wallet = findRoute(Routes as RouteObject[], 'wallet');
+
+      expect(loadNewEntry()).toBeNull();
+      expect((entry.element as JSX.Element).type).toBe((wallet.element as JSX.Element).type);
+      // /wallet itself stays without a loader of the app: it opens whatever the switch says
+      expect(wallet.loader).toBeUndefined();
+    });
+
+    it('answers 404 like an unknown path while the switch is off', () => {
+      FeatureFlags.walletNewEntry = false;
+
+      let thrown: unknown;
+      try {
+        loadNewEntry();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
   describe('DFX Ultra route', () => {
     const original = FeatureFlags.ultra;
 

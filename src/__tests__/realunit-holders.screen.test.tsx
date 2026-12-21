@@ -1,4 +1,3 @@
-const mockUseRealunitGuard = jest.fn();
 const mockGetAdminHolders = jest.fn();
 const mockNavigate = jest.fn();
 const mockCopy = jest.fn();
@@ -18,10 +17,6 @@ jest.mock('@dfx.swiss/react-components', () => ({
       copy
     </button>
   ),
-}));
-
-jest.mock('src/hooks/guard.hook', () => ({
-  useRealunitGuard: (...args: unknown[]) => mockUseRealunitGuard(...args),
 }));
 
 jest.mock('src/contexts/settings.context', () => ({
@@ -163,7 +158,6 @@ describe('RealunitHoldersScreen', () => {
     expect(screen.queryByText('User data')).not.toBeInTheDocument();
     expect(screen.queryByText('E-mail')).not.toBeInTheDocument();
     expectRegistrationSelect();
-    expect(mockUseRealunitGuard).toHaveBeenCalled();
   });
 
   it('shows E-mail and the mail, and an empty cell when mail is null or whitespace', async () => {

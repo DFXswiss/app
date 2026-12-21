@@ -6,8 +6,8 @@
  * reload, while the open wallet still shows its last state from memory when the browser goes offline.
  *
  * The device is the Chromium virtual authenticator without PRF (fixtures/passkey-wallet.ts, `prf: false`), so the app
- * opens the wallet as a password account. The cases run on the DEV build of the app (test.json) on
- * http://localhost:3003 against wallet-api behind front-api-dev (compose.yml, "The hosted relying parties"). The
+ * opens the wallet as a password account. The cases run on the isolated loc build of the app (compose.yml frontend-locdev) (test.json) on
+ * http://localhost:3005 against wallet-api-locdev behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"). The
  * reload entry of a
  * password wallet keeps nothing of the seed and needs no reload secret (passkey-reload.ts), so wallet-api's
  * `sessionReloadSecret` does not decide these cases.
@@ -35,7 +35,7 @@
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
- * What the tests plant: the outage of front-api-dev's link to its wallet-api (fixtures/wallet-api.ts) and of the
+ * What the tests plant: the outage of front-api-locdev's link to its wallet-api (fixtures/wallet-api.ts) and of the
  * browser's network (Playwright's `setOffline`). Outcomes are
  * checked on the screen first, then in the browser's storage (fixtures/wallet-device.ts).
  */
@@ -54,15 +54,15 @@ import { expectNoOfflineView, followAppSwitch } from './fixtures/switch-position
 import { keptDisplayCopy, keptReloadEntry, reloadMarker } from './fixtures/wallet-device';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-const ENV = 'dev';
+const ENV = 'locdev';
 const PASSWORD = 'correct horse battery offline';
 const OFFLINE_LINE = /^Last synchronized on .+/;
 
 /**
- * Registers a new password wallet on the DEV build, keeping it unlocked on this device or not. Follows the password
+ * Registers a new password wallet on the isolated loc build, keeping it unlocked on this device or not. Follows the password
  * wallet on both sides first (passwordWalletOn of fixtures/password-wallet.ts: the app switch `passwordWallet` and
  * wallet-api's feature of the same name): while one is off, that helper proves on the page that a passkey without PRF
  * holds no wallet, and this returns false.

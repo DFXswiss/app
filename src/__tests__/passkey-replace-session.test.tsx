@@ -210,6 +210,8 @@ describe('the passkey wallet asks before its DFX sign-in replaces another accoun
     FeatureFlags.walletBusinessHistory = false;
     FeatureFlags.walletOfflineView = false;
     FeatureFlags.walletDataCentral = false;
+    // Expert mode is tested in passkey-desk.test.tsx; here the wallet shows Mainnet as without it.
+    FeatureFlags.walletExpertMode = false;
     FeatureFlags.walletPullToRefresh = false;
     setOpenPasskey(undefined);
     sessionStorage.clear();

@@ -231,3 +231,21 @@ export function installWalletDisplay(): () => void {
 }
 
 installWalletDisplay();
+
+declare global {
+  interface Window {
+    __dfxShowWalletDisplay?: (next: ShownDisplay) => void;
+  }
+}
+
+// The handbook shot of /wallet/new with a kept wallet's offline view shows that copy through this hook, without
+// driving a reload while wallet-api cannot be reached (e2e/passkey-new-entry.spec.ts); the switch walletOfflineView
+// still decides, as for every copy.
+export function installHandbookDisplayHook(target: Window | undefined, env: string | undefined): void {
+  if (env === 'production' || target === undefined) return;
+  // NODE_ENV is inlined. A production bundle drops the assignment and the property name.
+  if (process.env.NODE_ENV === 'production') return;
+  target.__dfxShowWalletDisplay = showWalletDisplay;
+}
+
+installHandbookDisplayHook(window, process.env.NODE_ENV);

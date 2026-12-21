@@ -236,9 +236,15 @@ test.describe('Passkey wallet home states', () => {
   });
 
   test('shows the portfolio chart also when Bitcoin is off', async ({ page }) => {
-    await openWallet(page, { config: { families: { bitcoin: false, evm: true, spark: true } } });
+    // Bitcoin off with another family on (EVM). Not Spark: with Spark on, the desk's address sync proves the Spark
+    // identity, which needs the session's wallet account id and wallet-api's identity challenge. These fixtures answer
+    // neither (DESK_SESSION has no accountId), so the sync failed with `spark-account-missing` and its toast covered
+    // History whenever it came before the shot (the baseline of run 50620334006 of DFXswiss/app#2314).
+    await openWallet(page, { config: { families: { bitcoin: false, evm: true, spark: false } } });
     await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
     await expect(page.getByTestId('passkey-asset-row')).toBeVisible();
+    // No toast of a failed load or sync covers the home in this state.
+    await expect(page.getByText('Something went wrong. Your bitcoin is safe. Please try again.')).toHaveCount(0);
     await shot(page, 'passkey-home-no-bitcoin.png');
   });
 
@@ -1633,7 +1639,11 @@ test.describe('Passkey business history', () => {
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await openSettingsGroup(page, 'Export');
     await settings.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
-    await expect(settings.getByText('The export could not be downloaded. Try again.', { exact: true })).toBeVisible();
+    const exportError = settings.getByText('The export could not be downloaded. Try again.', { exact: true });
+    await expect(exportError).toBeVisible();
+    // The groups above Export push the error below the fold of a phone: the shot shows it.
+    await exportError.scrollIntoViewIfNeeded();
+    await expect(exportError).toBeInViewport();
     await shot(page, 'passkey-business-export-error.png');
   });
 
