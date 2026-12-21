@@ -213,8 +213,9 @@ async function front(wallet: Wallet): Promise<Page> {
 async function expectShared(page: Page): Promise<void> {
   onDev(page);
   await expect(waystoneRow(page)).toHaveAttribute('data-state', 'ready', { timeout: 120_000 });
-  // The row names its asset and network as every row does: Waystone, no promotional subtitle.
-  await expect(waystoneRow(page)).toContainText('Waystone');
+  // The row names its asset and network as every row does: the asset Bitcoin, Waystone only as its network caption, no
+  // promotional subtitle.
+  await expect(waystoneRow(page).getByTestId('passkey-asset-name')).toHaveText(/^BitcoinWaystone$/);
 }
 
 /** A new wallet on its own device (browser context and virtual authenticator with PRF), registered as a visitor does. */

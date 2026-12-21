@@ -551,8 +551,9 @@ describe('PasskeyAssetList', () => {
             },
             {
               network: 'waystone',
-              title: 'Waystone',
+              title: 'Bitcoin',
               subtitle: 'Waystone',
+              symbol: 'BTC',
               state: 'unavailable',
               detail: 'Waystone ist für diese Wallet gerade nicht verfügbar.',
             },
@@ -567,7 +568,8 @@ describe('PasskeyAssetList', () => {
       const sentence = within(unavailable).getByTestId('passkey-asset-unavailable');
       expectShared(unavailable, sentence);
       expect(sentence).toHaveTextContent('Waystone ist für diese Wallet gerade nicht verfügbar.');
-      expect(within(unavailable).getByTestId('passkey-asset-name')).toHaveTextContent('Waystone');
+      // The asset and its network: Bitcoin, with Waystone as the caption under it.
+      expect(within(unavailable).getByTestId('passkey-asset-name')).toHaveTextContent(/^BitcoinWaystone$/);
       expectShared(loading, within(loading).getByRole('status'));
       // An error without Try again: its sentence on the line under the name, the value's cell empty.
       const line = within(error).getByTestId('passkey-asset-error');
