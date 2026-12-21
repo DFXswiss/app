@@ -12,7 +12,7 @@
  * the visitor has in that position. The cases that call `createWalletHere` create a wallet from there with a real
  * WebAuthn ceremony, and the outcome is checked on the screen and in wallet-api's table of passkeys; the other cases
  * check which tiles the screen offers (their order, Back, with the integrator's wallets allowlist Passkey,MetaMask),
- * which view another spelling of a login URL (/login/, /login/wallet/, /Login/Wallet, /login/%77allet) opens, also
+ * which view another spelling of a login URL (/login/, /login/wallet/, /Login/Wallet) opens, also
  * framed by another site (fixtures/embedder.ts) or with an integrator's redirect-uri (those two with
  * loginWalletChoiceWithoutPasskey as test.json holds it), or that the entry reaches /wallet. The position off is switched off by each case itself
  * with the runtime override `window.__dfxWalletEntryPointsOff`, which only a development build and a build of the test
@@ -240,7 +240,6 @@ test.describe('Passkey wallet entry points', () => {
       for (const url of [
         { path: '/login/wallet/', viaCryptoWallet: false },
         { path: '/Login/Wallet', viaCryptoWallet: false },
-        { path: '/login/%77allet', viaCryptoWallet: false },
         { path: '/login/', viaCryptoWallet: true },
       ]) {
         test(`${url.path} opens the login wallet selection without the DFX Wallet as test.json holds loginWalletChoiceWithoutPasskey`, async ({
@@ -296,7 +295,8 @@ test.describe('Passkey wallet entry points', () => {
         page,
       }) => {
         await setPosition(page, position);
-        // A return target the app accepts (a local page; an https target must be a known partner page).
+        // A return target the app accepts (a local page; an https target must pass `isKnownReturnTarget`,
+        // src/util/return-target.ts).
         const redirect = encodeURIComponent('http://localhost:4000/return');
 
         await page.goto(`${FRONTEND}/login/wallet/${entryQuery(position)}&redirect-uri=${redirect}`);

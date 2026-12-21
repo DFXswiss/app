@@ -71,10 +71,10 @@ const SpecialModes: { [m in SpecialMode]: string } = {
 // the wallet unlock flow; any other /wallet/... path is no special mode. Only for a standalone visitor (neither embedded
 // nor with an integrator's redirect-uri, which the home screen passes as `standalone`) and only while the switch
 // loginWalletChoiceWithoutPasskey is on are the two entries of the login's wallet choice, /login and /login/wallet,
-// compared the way the router matches them (percent-encoded characters decoded, any case, trailing slashes), so it hides
-// the tile there too. Otherwise, and always for /login/mail and /connect, the routes are compared exactly.
+// compared the way the router matches them (any case, trailing slashes), so it hides the tile there too. Otherwise, and
+// always for /login/mail and /connect, the routes are compared exactly.
 export function getMode(pathName: string, standalone = false): SpecialMode | undefined {
-  switch (standalone && loginWalletChoiceWithoutPasskeyOn() ? normalizeRoute(decodedPath(pathName)) : pathName) {
+  switch (standalone && loginWalletChoiceWithoutPasskeyOn() ? normalizeRoute(pathName) : pathName) {
     case '/login':
       return SpecialMode.LOGIN;
     case '/login/wallet':
@@ -87,16 +87,6 @@ export function getMode(pathName: string, standalone = false): SpecialMode | und
       return SpecialMode.CONNECT;
     default:
       return isWalletPath(pathName) ? SpecialMode.WALLET : undefined;
-  }
-}
-
-// The path with its percent-encoded characters decoded, as the router reads it (/login/%77allet is /login/wallet); a
-// malformed escape keeps the path as it is.
-function decodedPath(pathName: string): string {
-  try {
-    return decodeURIComponent(pathName);
-  } catch {
-    return pathName;
   }
 }
 

@@ -3312,7 +3312,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   holds the switch `loginWalletChoiceWithoutPasskey`, and two cases use the tile with it switched off by the runtime
   override: the tile of `/login` → Crypto wallet creates a wallet, the tile of `/login/wallet` opens `/wallet`. Further
   cases check the view and the tiles only: other spellings of the login's URLs for a standalone visitor (`/login/`,
-  `/login/wallet/`, `/Login/Wallet`, `/login/%77allet`) and the wallets allowlist `Passkey,MetaMask` run in both
+  `/login/wallet/`, `/Login/Wallet`) and the wallets allowlist `Passkey,MetaMask` run in both
   positions of that switch; `/login/wallet/` framed by another site and with a redirect-uri runs with it as test.json
   holds it. Every one of these cases runs in both positions of `walletEntryPoints`.
 - **The widget mail-code test forces the closed shadow root open.** `forceOpenShadowRoots`
