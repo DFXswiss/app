@@ -2538,10 +2538,15 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
     override but `app` = the head: its run name is
     `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or `app <head>`), and its summary
     job `Full-stack E2E (branch staging, app <head>, api <sha>, wallet-api <sha>, front-api <sha>)` names every commit
-    that ran. It counts once per switch set ("The switch set of a run"): the set `test` under these names, the set
-    `prd` (`-f switch_set=prd`) under the same names followed by ` switch set prd`, with its own status
-    `release gate / Full-stack E2E (switch set prd)`; each set is a suite of its own, and a run of one set never counts
-    for the other. The review bot counts only for this pull request into `main`: its run name is
+    that ran. Once `full-stack-e2e.yml` at the head declares the `workflow_dispatch` input `switch_set` (which set of
+    feature switches a run tests: `test`, the default, or `prd`, the switches of production), it counts once per
+    switch set: the set `test` under these names, the set `prd` (`-f switch_set=prd`) under the same names followed by
+    ` switch set prd`, with its own status `release gate / Full-stack E2E (switch set prd)`; each set is a suite of its
+    own, and a run of one set never counts for the other. While `full-stack-e2e.yml` at the head has no such input, the
+    set `prd` is not required: the gate posts no status for it, says so in its log and adds "prd set not required yet:
+    no switch_set input" to the text of `release gate`; an error reading that file stops the run with the status
+    `error`, it never counts as a missing input. The review bot counts only for this pull request into `main`: its run
+    name is
     `PR Review Bot #<number> into main`.
   - `release gate / release review` and `release gate / Cloudflare security review`: `pending` "not recorded yet",
     `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry.

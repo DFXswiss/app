@@ -132,6 +132,77 @@ const PRD_RUN = 106;
 export const SUITES = [...HEAVY, PRD];
 export const prdTitle = (inputs) => `${stackTitle(inputs)} switch set prd`;
 export const prdJob = (heads) => `${stackJob(heads)} switch set prd`;
+// full-stack-e2e.yml at the judged head, as the contents API gives it: the gate requires the set prd only while the file
+// declares the workflow_dispatch input switch_set. STACK_YML declares it (the passing world); STACK_YML_WITHOUT does not,
+// and STACK_YML_ELSEWHERE has the key switch_set only outside on.workflow_dispatch.inputs.
+const STACK_INPUTS = `name: Full-stack E2E
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Branch: staging or develop'
+        required: false
+        type: string
+      app:
+        description: App commit
+        required: false
+        type: string
+`;
+const STACK_JOBS = `
+permissions:
+  contents: read
+
+jobs:
+  heads:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo heads
+`;
+// A blank line and a comment at column 0 between two inputs leave the keys around them as they are.
+export const STACK_YML = `${STACK_INPUTS}
+# The switch set of a run.
+      switch_set:
+        description: 'Switch set: test or prd'
+        required: false
+        type: choice
+        options: [test, prd]
+${STACK_JOBS}`;
+export const STACK_YML_WITHOUT = `${STACK_INPUTS}${STACK_JOBS}`;
+const STACK_YML_ELSEWHERE = `name: Full-stack E2E
+on:
+  workflow_dispatch:
+    # switch_set: not yet
+    inputs:
+      branch:
+        description: Branch
+        type: string
+      app:
+        description: App commit
+        type: string
+        default:
+          switch_set: prd
+    defaults:
+      switch_set: prd
+  workflow_call:
+    inputs:
+      switch_set:
+        type: string
+switch_set: prd
+jobs:
+  heads:
+    runs-on: ubuntu-latest
+    outputs:
+      switch_set: prd
+    steps:
+      - run: echo heads
+`;
+const STACK_CONTENTS = `repos/${REPO}/contents/.github/workflows/full-stack-e2e.yml?ref=${HEAD}`;
+// The contents API answers base64 in lines of 60 characters.
+const contentsOf = (text) => ({
+  type: 'file',
+  encoding: 'base64',
+  content: `${Buffer.from(text).toString('base64').replace(/.{60}/g, '$&\n')}\n`,
+});
 
 // A world in which the gate passes; each case changes one part.
 export function passingWorld() {
@@ -168,6 +239,8 @@ export function passingWorld() {
       'dfx-agent[bot]': 'none',
     },
     recorders: '["alice", "bob", "carol", "erin"]',
+    // The answer of the contents API for full-stack-e2e.yml at the head.
+    stack: contentsOf(STACK_YML),
     fail: [],
   };
 }
@@ -192,6 +265,7 @@ function prepareRun(world, env) {
       workflow_runs: [...(world.runs[file] ?? []), ...(file === 'full-stack-e2e.yml' ? prd : [])],
     });
   }
+  put(`repos/${REPO}/contents/.github/workflows/full-stack-e2e.yml?ref=${head}`, world.stack);
   for (const [id, jobs] of Object.entries(world.jobs)) {
     put(`repos/${REPO}/actions/runs/${id}/jobs?filter=latest&per_page=100`, { total_count: jobs.length, jobs });
   }
@@ -305,6 +379,8 @@ const MALFORMED_TEXT = 'malformed record - post a new record comment';
 const REVIEW_TEXT = 'record in a review comment - post a new record comment';
 const SUCCESS_TEXT = 'Every heavy suite, the release review and the Cloudflare security review passed on this head';
 const ERROR_TEXT = 'The release gate could not judge this head; see the run';
+// What the overall text adds while full-stack-e2e.yml at the head has no input switch_set.
+const PRD_NOTE = '; prd set not required yet: no switch_set input';
 const status = (state, description, context = CONTEXT, target_url = RUN_URL) => ({
   context,
   state,
@@ -641,6 +717,66 @@ export const CASES = [
     final: 'failure',
     missing: 'full-stack-e2e.yml',
     items: [status('success', PASSED_TEXT, itemContext(PRD), runUrl(300))],
+  },
+  // The set prd is required only once full-stack-e2e.yml at the head declares the workflow_dispatch input switch_set.
+  {
+    name: 'without the input switch_set in full-stack-e2e.yml the set prd is not required: the set test alone passes',
+    world: change((w) => {
+      w.stack = contentsOf(STACK_YML_WITHOUT);
+      w.runs[PRD] = [];
+    }),
+    final: 'success',
+    description: `${SUCCESS_TEXT}${PRD_NOTE}`,
+    notPosted: [itemContext(PRD)],
+    posts: ITEM_CONTEXTS.length,
+  },
+  {
+    name: 'without the input switch_set a pending item names the set prd as not required',
+    world: change((w) => {
+      w.stack = contentsOf(STACK_YML_WITHOUT);
+      w.runs['visual.yml'] = [];
+    }),
+    final: 'pending',
+    missing: 'visual.yml',
+    description: `waiting for: Visual regression${PRD_NOTE}`,
+    notPosted: [itemContext(PRD)],
+  },
+  {
+    name: 'a key switch_set outside on.workflow_dispatch.inputs does not make the set prd required',
+    world: change((w) => {
+      w.stack = contentsOf(STACK_YML_ELSEWHERE);
+      w.runs[PRD] = [];
+    }),
+    final: 'success',
+    description: `${SUCCESS_TEXT}${PRD_NOTE}`,
+    notPosted: [itemContext(PRD)],
+  },
+  {
+    name: 'with the input switch_set and without a run of the set prd the gate is pending',
+    world: withRun(PRD, []),
+    final: 'pending',
+    description: `waiting for: ${SUITE_NAMES[PRD]}`,
+    missing: PRD,
+  },
+  {
+    name: 'an error reading full-stack-e2e.yml at the head sets the status error and fails, never not required',
+    world: change((w) => {
+      w.fail.push(STACK_CONTENTS);
+      w.runs[PRD] = [];
+    }),
+    final: 'error',
+    exit: 1,
+    notPosted: [itemContext(PRD)],
+  },
+  {
+    name: 'a contents answer of full-stack-e2e.yml that is no base64 file sets the status error and fails',
+    world: change((w) => {
+      w.stack = { type: 'file', encoding: 'none', content: '' };
+      w.runs[PRD] = [];
+    }),
+    final: 'error',
+    // The exit status of jq's error().
+    exit: 5,
   },
   // Review 1 (wallet-api): only the newest counted run at the head decides, and a counted run that has not completed
   // keeps the suite pending; no older success hides a failed, cancelled, queued or running newer run.
@@ -1853,7 +1989,12 @@ test('release gate: it starts no workflow, checks out nothing and reads the reco
   // `gh workflow run` appears only as the text of the hint a pending item shows (`start="gh workflow run ..."`).
   const hint = /^\s*start="gh workflow run \$\{file\} --ref staging"$/m;
   assert.match(gateScript(), hint);
-  for (const script of [resolveScript(), gateScript().replace(hint, '')]) {
+  // `.github/` appears only in the one read of full-stack-e2e.yml at the head through the contents API (whether it
+  // declares the input switch_set), never as a path of a checkout.
+  const stackRead =
+    /^\s*stack="\$\(gh api "repos\/\$\{REPO\}\/contents\/\.github\/workflows\/full-stack-e2e\.yml\?ref=\$\{head\}"\)"$/m;
+  assert.match(gateScript(), stackRead);
+  for (const script of [resolveScript(), gateScript().replace(hint, '').replace(stackRead, '')]) {
     assert.doesNotMatch(
       script,
       /gh\s+workflow\s+run|\/dispatches|gh\s+run\s+(rerun|cancel)|git\s+(clone|checkout|fetch)/,
@@ -1969,10 +2110,39 @@ export const MUTATIONS = [
     '.name | contains($prefix | sub("^Full-stack E2E \\\\(branch staging, "; ""))',
   ],
   ['the run names of the full-stack run', 'full-stack-e2e.yml)\n', 'full-stack-e2e-unknown.yml)\n'],
+  ['the switch set prd of the full-stack run', 'suites="${suites} full-stack-e2e.yml:prd"', 'true'],
+  // The guard of the set prd: required only once full-stack-e2e.yml at the head declares the input switch_set.
+  ['the guard of the switch set prd', 'if [ "$prd_required" = true ]; then', 'if true; then'],
+  ['the input switch_set makes the set prd required', '  prd_required=true\n', '  true\n'],
+  ['the trigger of the input switch_set', 'name[2] == "workflow_dispatch" && ', ''],
+  ['the inputs of the input switch_set', 'name[3] == "inputs" && ', ''],
+  ['the depth of the input switch_set', 'depth == 4 && ', ''],
+  ['the indentation of a key', 'while (depth > 0 && indent <= ind[depth]) depth--', 'depth = 0'],
+  ['only key lines', '  if (key !~ /^[A-Za-z_][A-Za-z0-9_-]*:([ \\t]|$)/) next\n', ''],
   [
-    'the switch set prd of the full-stack run',
-    'for suite in $heavy full-stack-e2e.yml:prd; do',
-    'for suite in $heavy; do',
+    'a read error of full-stack-e2e.yml stops the run',
+    'stack="$(gh api "repos/${REPO}/contents/.github/workflows/full-stack-e2e.yml?ref=${head}")"',
+    'stack="$(gh api "repos/${REPO}/contents/.github/workflows/full-stack-e2e.yml?ref=${head}" || true)"',
+  ],
+  [
+    'the head of the read of full-stack-e2e.yml',
+    'full-stack-e2e.yml?ref=${head}")"',
+    'full-stack-e2e.yml?ref=staging")"',
+  ],
+  [
+    'only a base64 file of full-stack-e2e.yml',
+    'then .content else error("full-stack-e2e.yml is no base64 file") end',
+    'then .content else "" end',
+  ],
+  [
+    'the note of the set prd in the overall text',
+    "prd_note='; prd set not required yet: no switch_set input'",
+    "prd_note=''",
+  ],
+  [
+    'the note of the set prd in a pending overall text',
+    '"waiting for: ${waiting}${prd_note}"',
+    '"waiting for: ${waiting}"',
   ],
   ['the run name suffix of the switch set prd', "suffix=' switch set prd'", "suffix=''"],
   [
@@ -2189,6 +2359,27 @@ export const CAUGHT_BY = {
   'the run names of the full-stack run':
     'a full-stack run on branch develop does not count, whatever its summary job says: pending',
   'the switch set prd of the full-stack run': 'no full-stack run of the switch set prd is pending, never failure',
+  'the guard of the switch set prd':
+    'without the input switch_set in full-stack-e2e.yml the set prd is not required: the set test alone passes',
+  'the input switch_set makes the set prd required':
+    'no full-stack run of the switch set prd is pending, never failure',
+  'the trigger of the input switch_set':
+    'a key switch_set outside on.workflow_dispatch.inputs does not make the set prd required',
+  'the inputs of the input switch_set':
+    'a key switch_set outside on.workflow_dispatch.inputs does not make the set prd required',
+  'the depth of the input switch_set':
+    'a key switch_set outside on.workflow_dispatch.inputs does not make the set prd required',
+  'the indentation of a key': 'no full-stack run of the switch set prd is pending, never failure',
+  'only key lines': 'no full-stack run of the switch set prd is pending, never failure',
+  'a read error of full-stack-e2e.yml stops the run':
+    'an error reading full-stack-e2e.yml at the head sets the status error and fails, never not required',
+  'the head of the read of full-stack-e2e.yml': 'everything recorded on the head passes',
+  'only a base64 file of full-stack-e2e.yml':
+    'a contents answer of full-stack-e2e.yml that is no base64 file sets the status error and fails',
+  'the note of the set prd in the overall text':
+    'without the input switch_set in full-stack-e2e.yml the set prd is not required: the set test alone passes',
+  'the note of the set prd in a pending overall text':
+    'without the input switch_set a pending item names the set prd as not required',
   'the run name suffix of the switch set prd': 'no full-stack run of the switch set prd is pending, never failure',
   'the suffix of the run name without an app override':
     'no full-stack run of the switch set prd is pending, never failure',
