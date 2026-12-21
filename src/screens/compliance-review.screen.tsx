@@ -21,6 +21,7 @@ import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useSplitPane } from 'src/hooks/split-pane.hook';
 import { buildKycLogMessage, KycLogResult } from 'src/util/compliance-helpers';
+import { formatReviewLogRecord, ReviewLogRecord } from 'src/util/review-log';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile } from 'src/util/utils';
 
@@ -236,6 +237,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
     description: string,
     comment?: string,
     result?: string,
+    review?: ReviewLogRecord,
   ): Promise<void> {
     setIsSaving(true);
     setError(undefined);
@@ -255,7 +257,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
       }
 
       if (userDataId) {
-        await createKycLog(+userDataId, buildKycLogMessage({ description, clerk, results }));
+        // a review the step cannot store (readOnlyResult) is recorded here, after the step update succeeded
+        const logComment = review ? formatReviewLogRecord(review) : undefined;
+        await createKycLog(+userDataId, buildKycLogMessage({ description, clerk, results, comment: logComment }));
       }
 
       await loadData();

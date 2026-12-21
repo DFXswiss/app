@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { KycFile, KycStepInfo, UserDataDetail } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { extractLegalEntity, statusBadge, todayAsString } from 'src/util/compliance-helpers';
+import { ReviewLogCheck, ReviewLogRecord, reviewLogAnswer } from 'src/util/review-log';
 import { formatSwissDate } from 'src/util/utils';
 import { CheckItemConfig } from './compliance-review-configs';
 import { StaffIdentityBlock } from './staff-identity';
@@ -14,7 +15,8 @@ interface ComplianceReviewPanelProps {
   allFiles: KycFile[];
   checkItems: CheckItemConfig[];
   showResult?: boolean;
-  // the API refuses a result in the staff update of this step: Save sends no result (ReviewTabConfig.readOnlyResult)
+  // the API refuses a result in the staff update of this step: Save sends no result and hands the review to the screen
+  // for its KYC log entry instead (ReviewTabConfig.readOnlyResult)
   readOnlyResult?: boolean;
   decisionLabel: string;
   rejectionReasons: string[];
@@ -28,8 +30,33 @@ interface ComplianceReviewPanelProps {
     description: string,
     comment?: string,
     result?: string,
+    review?: ReviewLogRecord,
   ) => Promise<void>;
   isSaving: boolean;
+}
+
+// The label of a check item answered with Ja/Nein, as the panel shows it.
+function checkLabel(item: CheckItemConfig, userData: UserDataDetail, labelSource: object): string {
+  return item.altLabel && item.altCondition?.(userData) ? item.altLabel : resolveLabel(item.label, labelSource);
+}
+
+// The check items the panel asks an answer for (Ja/Nein or a selection), as it shows them, with the clerk's answers.
+function answeredChecks(
+  items: CheckItemConfig[],
+  userData: UserDataDetail,
+  checks: Record<string, string>,
+  labelSource: object,
+): ReviewLogCheck[] {
+  return items.flatMap((item) => {
+    if (item.visibleCondition && !item.visibleCondition(userData)) return [];
+    if (item.type === 'conditional' && item.condition && !item.condition(checks)) return [];
+    if (item.type === 'info' || item.type === 'fileLink' || (item.type === 'link' && item.href)) return [];
+    const label =
+      item.type === 'select' && item.options
+        ? resolveLabel(item.label, labelSource)
+        : checkLabel(item, userData, labelSource);
+    return [{ label, answer: reviewLogAnswer(checks[item.id]) }];
+  });
 }
 
 // Resolves "{path}" placeholders, supporting dotted nested keys like "organization.name"
@@ -211,9 +238,14 @@ export function ComplianceReviewPanel({
     // Comment: plain text for GS compatibility
     const comment = decision === 'Abgelehnt' && rejectionComment ? rejectionComment : undefined;
 
-    // a step whose result the API keeps to itself gets the status and the comment only
+    // a step whose result the API keeps to itself gets the status and the comment only; its review goes to the KYC log
     if (readOnlyResult) {
-      onSave(step.id, status, clerk, step.name, comment);
+      onSave(step.id, status, clerk, step.name, comment, undefined, {
+        checks: answeredChecks(checkItems, userData, checks, labelSource),
+        decisionLabel,
+        decision,
+        rejectionReason: comment,
+      });
       return;
     }
 
@@ -364,8 +396,7 @@ export function ComplianceReviewPanel({
                 );
               }
 
-              const displayLabel =
-                item.altLabel && item.altCondition?.(userData) ? item.altLabel : resolveLabel(item.label, labelSource);
+              const displayLabel = checkLabel(item, userData, labelSource);
 
               return (
                 <div

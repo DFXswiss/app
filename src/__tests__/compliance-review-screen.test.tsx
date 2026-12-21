@@ -19,6 +19,7 @@ import {
   UserDataDetail,
 } from 'src/hooks/compliance.hook';
 import { saveBufferedFile as mockSaveBufferedFile } from 'src/util/utils';
+import type { ReviewLogRecord } from 'src/util/review-log';
 
 type SaveHandler = (
   stepId: number,
@@ -27,6 +28,7 @@ type SaveHandler = (
   description: string,
   comment?: string,
   result?: string,
+  review?: ReviewLogRecord,
 ) => Promise<void>;
 
 interface HeaderProps {
@@ -1014,20 +1016,81 @@ describe('tax residence tab (shown only for a user who has the step)', () => {
     expect(mockReviewProps?.readOnlyResult).toBeUndefined();
   });
 
-  // the API takes only the status and a comment for this step and refuses a result (400)
-  it('saves the decision of the step as status and comment only', async () => {
+  // the API takes only the status and a comment for this step and refuses a result (400); the checks of the review go
+  // into the KYC log entry, written only after the step update succeeded
+  const checks = [
+    { label: 'Die angegebenen TINs sind plausibel', answer: 'Nein' },
+    { label: 'Das angegebene Geburtsdatum stimmt mit dem verifizierten überein', answer: '—' },
+  ];
+  const rejection: ReviewLogRecord = {
+    checks,
+    decisionLabel: 'Die Selbstauskunft wird:',
+    decision: 'Abgelehnt',
+    rejectionReason: 'TIN nicht plausibel',
+  };
+
+  it('saves a rejection as status and comment only and logs the checks, the decision and the reason', async () => {
     mockTabParam = 'taxResidence';
     await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
     expect(mockReviewProps?.readOnlyResult).toBe(true);
 
     await invoke(
-      () => mockReviewProps?.onSave(2, 'Failed', 'Clerk', 'TaxResidence', 'TIN nicht plausibel') ?? Promise.resolve(),
+      () =>
+        mockReviewProps?.onSave(2, 'Failed', 'Clerk', 'TaxResidence', 'TIN nicht plausibel', undefined, rejection) ??
+        Promise.resolve(),
     );
     expect(mockUpdateKycStep).toHaveBeenCalledTimes(1);
-    expect(mockUpdateKycStep.mock.calls[0]).toEqual([2, { status: 'Failed', comment: 'TIN nicht plausibel' }]);
     expect(JSON.stringify(mockUpdateKycStep.mock.calls[0][1])).toBe(
       '{"status":"Failed","comment":"TIN nicht plausibel"}',
     );
+    expect(mockCreateKycLog.mock.calls).toEqual([
+      [
+        42,
+        'Services - TaxResidence; Editor: Clerk; result: kycStep-status-Failed; comment: ' +
+          'Die angegebenen TINs sind plausibel: Nein | ' +
+          'Das angegebene Geburtsdatum stimmt mit dem verifizierten überein: — | ' +
+          'Die Selbstauskunft wird: Abgelehnt | Ablehnungsgrund: TIN nicht plausibel',
+      ],
+    ]);
+    expect(mockUpdateKycStep.mock.invocationCallOrder[0]).toBeLessThan(mockCreateKycLog.mock.invocationCallOrder[0]);
+  });
+
+  it('saves an acceptance as status only and logs the checks and the decision', async () => {
+    mockTabParam = 'taxResidence';
+    await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
+
+    const acceptance: ReviewLogRecord = { checks, decisionLabel: 'Die Selbstauskunft wird:', decision: 'Akzeptiert' };
+    await invoke(
+      () =>
+        mockReviewProps?.onSave(2, 'Completed', 'Clerk', 'TaxResidence', undefined, undefined, acceptance) ??
+        Promise.resolve(),
+    );
+    expect(JSON.stringify(mockUpdateKycStep.mock.calls[0][1])).toBe('{"status":"Completed"}');
+    expect(mockCreateKycLog.mock.calls).toEqual([
+      [
+        42,
+        'Services - TaxResidence; Editor: Clerk; result: kycStep-status-Completed; comment: ' +
+          'Die angegebenen TINs sind plausibel: Nein | ' +
+          'Das angegebene Geburtsdatum stimmt mit dem verifizierten überein: — | ' +
+          'Die Selbstauskunft wird: Akzeptiert',
+      ],
+    ]);
+  });
+
+  it('writes no log when the API refuses the step update', async () => {
+    mockTabParam = 'taxResidence';
+    await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
+    mockUpdateKycStep.mockRejectedValueOnce(
+      new Error('Staff identification requires a verified name of at most 245 characters on this account.'),
+    );
+
+    await invoke(
+      () =>
+        mockReviewProps?.onSave(2, 'Failed', 'Clerk', 'TaxResidence', 'TIN nicht plausibel', undefined, rejection) ??
+        Promise.resolve(),
+    );
+    expect(mockCreateKycLog).not.toHaveBeenCalled();
+    expectError('Staff identification requires a verified name of at most 245 characters on this account.');
   });
 
   it.each(['Personal', 'Organization'])(

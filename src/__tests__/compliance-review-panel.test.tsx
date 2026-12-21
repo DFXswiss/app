@@ -114,23 +114,70 @@ describe('Save of the tab Steuerlicher Wohnsitz (the API takes the status and a 
     expect(reviewTabs.filter((tab) => tab.readOnlyResult).map((tab) => tab.key)).toEqual(['taxResidence']);
   });
 
-  it('accepts with the status Completed, no comment and no result, also with checks answered', () => {
+  // the four checks of an individual, as the tab shows them (an organization has the two others instead)
+  const RESIDENCE =
+    'Das Land der Wohnsitzadresse (bei Organisationen: des Sitzes) ist als steuerlicher Wohnsitz angegeben';
+  const VERIFIED = 'Das bei der Identifikation verifizierte Land ist als steuerlicher Wohnsitz angegeben';
+  const BIRTHDAY = 'Das angegebene Geburtsdatum stimmt mit dem verifizierten überein';
+  const TIN = 'Die angegebenen TINs sind plausibel';
+  const CLASSIFICATION = 'Die Klassifikation (und das Kriterium) der Organisation ist plausibel';
+  const PERSONS = 'Eine passive Organisation nennt alle beherrschenden Personen mit Rollen und steuerlichen Wohnsitzen';
+
+  it('accepts with the status Completed, no comment and no result, and hands the checks to the log', () => {
     const { onSave } = renderTaxTab();
-    decide('Die angegebenen TINs sind plausibel', 'Yes');
+    decide(RESIDENCE, 'Yes');
+    decide(TIN, 'No');
     decide('Die Selbstauskunft wird:', 'Akzeptiert');
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
     expect(onSave).toHaveBeenCalledTimes(1);
-    expect(onSave.mock.calls[0]).toEqual([900001, 'Completed', 'Test Operator', 'TaxResidence', undefined]);
+    expect(onSave.mock.calls[0]).toEqual([
+      900001,
+      'Completed',
+      'Test Operator',
+      'TaxResidence',
+      undefined,
+      undefined,
+      {
+        checks: [
+          { label: RESIDENCE, answer: 'Ja' },
+          { label: VERIFIED, answer: '—' },
+          { label: BIRTHDAY, answer: '—' },
+          { label: TIN, answer: 'Nein' },
+        ],
+        decisionLabel: 'Die Selbstauskunft wird:',
+        decision: 'Akzeptiert',
+        rejectionReason: undefined,
+      },
+    ]);
   });
 
-  it('rejects with the status Failed and the rejection reason as the comment, without a result', () => {
-    const { onSave } = renderTaxTab();
+  it('rejects with the status Failed and the reason as the comment, and hands the checks of an organization to the log', () => {
+    const { onSave } = renderTaxTab({ userData: { ...USER_DATA, accountType: 'Organization' } as UserDataDetail });
+    decide(CLASSIFICATION, 'No');
     decide('Die Selbstauskunft wird:', 'Abgelehnt');
-    fireEvent.change(rejectionSelect(), { target: { value: 'TIN nicht plausibel' } });
+    fireEvent.change(rejectionSelect(), { target: { value: 'Klassifikation der Organisation nicht plausibel' } });
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
-    expect(onSave.mock.calls[0]).toEqual([900001, 'Failed', 'Test Operator', 'TaxResidence', 'TIN nicht plausibel']);
+    expect(onSave.mock.calls[0]).toEqual([
+      900001,
+      'Failed',
+      'Test Operator',
+      'TaxResidence',
+      'Klassifikation der Organisation nicht plausibel',
+      undefined,
+      {
+        checks: [
+          { label: RESIDENCE, answer: '—' },
+          { label: TIN, answer: '—' },
+          { label: CLASSIFICATION, answer: 'Nein' },
+          { label: PERSONS, answer: '—' },
+        ],
+        decisionLabel: 'Die Selbstauskunft wird:',
+        decision: 'Abgelehnt',
+        rejectionReason: 'Klassifikation der Organisation nicht plausibel',
+      },
+    ]);
   });
 
   it('rejects without a comment when no reason is chosen', () => {
@@ -138,7 +185,50 @@ describe('Save of the tab Steuerlicher Wohnsitz (the API takes the status and a 
     decide('Die Selbstauskunft wird:', 'Abgelehnt');
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
-    expect(onSave.mock.calls[0]).toEqual([900001, 'Failed', 'Test Operator', 'TaxResidence', undefined]);
+    expect(onSave.mock.calls[0].slice(0, 6)).toEqual([
+      900001,
+      'Failed',
+      'Test Operator',
+      'TaxResidence',
+      undefined,
+      undefined,
+    ]);
+    expect(onSave.mock.calls[0][6]).toEqual(
+      expect.objectContaining({ decision: 'Abgelehnt', rejectionReason: undefined }),
+    );
+  });
+
+  it('hands every answered kind of check item to the log, as the panel shows it, and nothing else', () => {
+    const items: CheckItemConfig[] = [
+      { id: 'hidden', label: 'Versteckt', visibleCondition: () => false },
+      { id: 'info', label: 'Name', value: '{firstname}', type: 'info' },
+      { id: 'link', label: 'Aktennotiz', type: 'link', href: '/kyc/log' },
+      { id: 'linkWithoutHref', label: 'Link ohne Ziel', type: 'link' },
+      { id: 'file', label: 'Statuten', type: 'fileLink', fileType: 'Statutes' },
+      { id: 'count', label: 'Anzahl für {firstname}', type: 'select', options: ['1', '2'] },
+      { id: 'selectWithoutOptions', label: 'Auswahl ohne Optionen', type: 'select' },
+      { id: 'closed', label: 'Nie gezeigt', type: 'conditional', condition: () => false },
+      { id: 'open', label: 'Gezeigt', type: 'conditional', condition: () => true },
+      { id: 'alt', label: 'Standard', altLabel: 'Alternative', altCondition: () => true },
+    ];
+    const { onSave } = renderPanel({ checkItems: items, readOnlyResult: true });
+    fireEvent.change(selectOf('Anzahl für Test'), { target: { value: '2' } });
+    decide('Alternative', 'Yes');
+    decide('Entscheid:', 'Akzeptiert');
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(onSave.mock.calls[0][6]).toEqual({
+      checks: [
+        { label: 'Link ohne Ziel', answer: '—' },
+        { label: 'Anzahl für Test', answer: '2' },
+        { label: 'Auswahl ohne Optionen', answer: '—' },
+        { label: 'Gezeigt', answer: '—' },
+        { label: 'Alternative', answer: 'Ja' },
+      ],
+      decisionLabel: 'Entscheid:',
+      decision: 'Akzeptiert',
+      rejectionReason: undefined,
+    });
   });
 
   it('offers the five rejection reasons of the tab', () => {
