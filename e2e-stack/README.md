@@ -463,8 +463,8 @@ What the run does:
 1. It creates two fresh passkey wallets, each in its own browser context with its own virtual authenticator.
    Each turns on Settings → Expert mode and chooses Testnet (switch `walletExpertMode`, DFXswiss/app#2315), where
    Waystone is a network; wallet-api stores the choice, and every reload below checks that the wallet opens on Testnet
-   again. Waystone is a row of the one asset list; Receive and Send are the desk's own buttons, followed by the Network
-   choice of Testnet; its grant, transfers and payments are rows of the one common history with links to waystone.info.
+   again. Waystone is a row of the one asset list; Receive and Send are the desk's own buttons; Receive is followed by
+   the Network choice of Testnet, Send opens Waystone at once without a choice; its grant, transfers and payments are rows of the one common history with links to waystone.info.
 2. It waits for each wallet's welcome grant of 10,000 sats on the chain, then reloads both (waiting for the desk or the
    login, whichever comes) and checks that the address, the balance and the single grant are unchanged.
 3. It checks Receive with the QR code and Copy through the Network choice of `/wallet/receive` (Waystone's deposit view).

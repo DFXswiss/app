@@ -1119,7 +1119,9 @@ Passkey-Wallet nicht bezahlt.
 
 Die Wallet zeigt Waystone in der gemeinsamen Anlagenliste von Testnet und die Transaktionen im gemeinsamen
 Verlauf mit Links zu waystone.info. **Receive** und **Send** verwenden dieselben Seiten wie die anderen Netze.
-Ist Waystone das einzige aktive Netz des angezeigten Modus, öffnen beide Seiten Waystone direkt ohne Netzwahl.
+Ist Waystone das einzige aktive Netz des angezeigten Modus, öffnet Receive Waystone direkt ohne Netzwahl. Send zeigt
+nie eine Netzwahl: auf Testnet öffnet es Waystone, wo wallet-api Waystone anbietet, sonst sagt es, dass Waystone nicht
+verfügbar ist.
 Bietet wallet-api insgesamt nur Waystone an, öffnet sich Testnet auch bei ausgeschaltetem Expertenmodus und
 bei gespeicherter Mainnet-Einstellung. Die gespeicherte Einstellung bleibt erhalten.
 
@@ -1498,8 +1500,10 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
 
 Ist der Schalter aus, gibt es keine Wahl in den Einstellungen. Bietet wallet-api auf Mainnet mehrere Netze an, zeigt
 die Empfangsseite die verfügbaren Familien. Bietet wallet-api nur Testnet an, öffnet die Wallet Testnet.
-Die Anzahl der dort aktiven Netze entscheidet über die Anzeige. Bei mehreren gibt es eine Auswahl, bei einem
-öffnet sich dieses Netz direkt, bei keinem erscheint ein Hinweis auf die fehlende Verfügbarkeit.
+Auf Receive entscheidet die Anzahl der dort aktiven Netze über die Anzeige: bei mehreren gibt es eine Auswahl, bei
+einem öffnet sich dieses Netz direkt, bei keinem erscheint ein Hinweis auf die fehlende Verfügbarkeit. Send zeigt keine
+Auswahl, sondern das Netz, das im Modus sendet (Mainnet Bitcoin Onchain, Testnet Waystone), oder den Hinweis, dass es
+nicht verfügbar ist; ohne aktives Netz denselben Hinweis wie Receive.
 `window.__dfxWalletExpertModeOff` schaltet den Schalter zur Laufzeit aus, nie ein, und wird nur in einem
 Entwicklungs-Build und einem Build des Test-Schaltersatzes (`test.json`) gelesen: Die Specs des visuellen Gates zeigen
 die Wallet so wie ein Build mit dem Schalter aus (`e2e/visual/fixtures.ts`), `e2e/passkey-expert-mode.spec.ts` hebt das

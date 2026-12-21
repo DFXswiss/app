@@ -2151,8 +2151,9 @@ export default function PasskeyDesk({
     waystone: { open, walletApi },
   };
   // The network a link names (`?network=`), whatever the mode or the policy; the Bitcoin address pages
-  // (/wallet/receive/address, /wallet/send/address) name Bitcoin Onchain. The page opens it only where it is offered and
-  // never another network in its place (pageStart).
+  // (/wallet/receive/address, /wallet/send/address) name Bitcoin Onchain. Receive opens it only where it is offered and
+  // never another network in its place (pageStart); Send shows the mode's sending network for an offered link and says
+  // that a network not offered is not available (PasskeyNetworkSend).
   const linkedNetwork = (current: WalletSubpage): WalletNetwork | undefined =>
     current === 'receive-address' || current === 'send-address'
       ? 'bitcoin'
