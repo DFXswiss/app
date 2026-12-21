@@ -6,8 +6,8 @@
  * number its digits make, and none reaches wallet-api. Spaces around a number are no part of it. Before the fix of this
  * case the field dropped every character but digits, so 1.5 became the rate 15 and was prepared.
  *
- * The case runs on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"), the wallet-api of the harness with `customFeeRate` on, with a PRF passkey
+ * The case runs on the isolated loc build of the app (compose.yml frontend-locdev) on http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev
+ * (compose.yml, "The isolated loc build on DEV's wallet-api profile"), the wallet-api of the harness with `customFeeRate` on, with a PRF passkey
  * of the Chromium virtual authenticator. The field needs no key and no login state, so a password account gets the same
  * field. The bounds are read from the review: wallet-api derives them from its fallback rates while the regtest node
  * has no fee estimates, and from the node's estimates once enough payments were mined.
@@ -36,14 +36,15 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiFeature,
   walletDb,
 } from './fixtures/wallet-api';
 
 // A step that cannot happen fails within a minute instead of at the end of the case.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60_000 });
 
-/** The wallet-api of the DEV build: the one environment of the harness with `customFeeRate` on. */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build: the one environment of the harness with `customFeeRate` on. */
+const ENV = 'locdev';
 
 test.describe('Passkey wallet: what the Custom fee field takes', () => {
   test.beforeEach(async () => {
@@ -117,16 +118,22 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     // wallet-api's bounds: 0.1 sat/vB (the relay minimum) to five times Fast, at least 10 (its fallback rates give 15,
     // the node's estimates of a long run 100). The digits of most of the texts below lie inside them, so wallet-api would
     // prepare them.
+    // Fast is wallet-api's rate in steps of 0.1 (DFXswiss/wallet-api#168), for example "Fast20.1 sat/vB": the pattern
+    // reads the whole rate with at most one decimal, never only the digits after the point; a rate it cannot read is
+    // NaN and fails.
     const fastText = (await review.getByRole('button', { name: /^Fast/ }).textContent()) ?? '';
-    const fast = Number(/(\d+) sat\/vB/.exec(fastText)?.[1]);
-    expect(Number.isInteger(fast) && fast > 0, `Fast: ${fastText}`).toBe(true);
-    // With wallet-api's feature nextBlockFee on (the Ultra option shows its rate) the bound is 1000 whatever Fast is.
-    const ultraShown = (await review.getByRole('button', { name: /^Ultra/ }).count()) > 0;
-    const max = ultraShown ? 1000 : Math.min(1000, Math.max(10, 5 * fast));
+    const fast = Number(/^\D*(\d+(?:\.\d)?) sat\/vB$/.exec(fastText.trim())?.[1]);
+    expect(Number.isFinite(fast) && fast >= 0.1, `Fast: ${fastText}`).toBe(true);
+    // With wallet-api's feature nextBlockFee on the bound is 1000 whatever Fast is; otherwise five times Fast in steps of
+    // 0.1, at least 10 and at most 1000 (customFeeRateLimits of wallet-api). The feature is read from wallet-api's
+    // GET /v1/wallet/config, not from the Ultra option: Ultra shows only while wallet-api has a next-block rate (a
+    // mempool histogram), and the wide bound holds without one.
+    const nextBlockFee = await walletApiFeature('nextBlockFee', ENV);
+    const max = nextBlockFee ? 1000 : Math.round(Math.min(1000, Math.max(10, 5 * fast)) * 10) / 10;
     // The lower bound is the relay minimum of Bitcoin Core since 29.1, 0.1 sat/vB (rates in steps of 0.1, #2015).
     const min = '0.1';
     await expect(review.getByText(`${min} to ${max} sat/vB`, { exact: true })).toBeVisible();
-    expect(max, 'the digits of 1.5 lie inside the bounds').toBeGreaterThanOrEqual(15);
+    expect(max, 'the digits of １５ and 1 5 lie inside the bounds').toBeGreaterThanOrEqual(15);
 
     // Nothing, or only spaces: nothing to apply.
     for (const text of ['', '   ']) {
@@ -162,8 +169,9 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       expect(prepares, `no prepare for ${text}`).toBe(before);
     }
     // Only the payment at Fast that opened the review was prepared (preselected with walletUltraFee, on in test.json),
-    // nothing at a rate made of the digits.
-    expect(await preparedRates()).toEqual([/(\d+) sat\/vB/.exec(fastText)?.[1]]);
+    // nothing at a rate made of the digits. wallet-api stores the rate as double precision (20.1 as "20.1"); compared as
+    // numbers, the exact rate of Fast, whatever form the option writes it in.
+    expect((await preparedRates()).map(Number)).toEqual([fast]);
 
     // A whole number with spaces around it is that rate: prepared at 7 and confirmable.
     await field.fill(' 7 ');

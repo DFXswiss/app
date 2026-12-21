@@ -1,6 +1,11 @@
 import type { WalletRegistryAsset } from '@dfx.swiss/react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import PasskeyAssetList, { knownAssetIcon, repeatsTitle } from '../components/home/wallet/passkey-asset-list';
+import PasskeyAssetList, {
+  knownAssetIcon,
+  belowColumns,
+  repeatsTitle,
+  rowColumns,
+} from '../components/home/wallet/passkey-asset-list';
 import type { AssetRow, FiatHoldingRow } from '../components/home/wallet/passkey-portfolio';
 import { formatMoney } from '../components/home/wallet/passkey-price';
 import { FeatureFlags } from '../config/feature-flags';
@@ -469,6 +474,160 @@ describe('PasskeyAssetList', () => {
     it('compares title and subtitle without case and outer spaces', () => {
       expect(repeatsTitle('Bitcoin', ' bitcoin ')).toBe(true);
       expect(repeatsTitle('Bitcoin', 'Bitcoin Testnet4')).toBe(false);
+    });
+  });
+
+  // The compact row (phones from 320 px, the longer German texts): the name and the value share the row's width in one
+  // grid. The name's column is never narrower than its longest word (minmax(min-content,1fr)), the value's column takes
+  // the rest up to the value's whole width (minmax(0,max-content)) and the value wraps only inside it, with 8 px more
+  // distance to the name than the icon has. jsdom does not lay out, so the classes that make this layout are asserted.
+  describe('compact row layout', () => {
+    const NAME_TRACK = 'minmax(min-content,1fr)';
+    const VALUE_TRACK = 'minmax(0,max-content)';
+
+    function expectShared(row: HTMLElement, value: HTMLElement): void {
+      const name = within(row).getByTestId('passkey-asset-name');
+      expect(name).toHaveClass('block', 'min-w-0', 'break-words');
+      expect(value).toHaveClass('block', 'min-w-0', 'pl-2', 'text-right', 'break-words');
+      for (const element of [name, value]) {
+        for (const cut of ['truncate', 'whitespace-nowrap', 'text-ellipsis', 'overflow-hidden']) {
+          expect(element).not.toHaveClass(cut);
+        }
+      }
+      // Name and value are cells of the one grid row, the value right after the name, each in its own track.
+      const header = name.parentElement as HTMLElement;
+      expect(value.parentElement).toBe(header);
+      expect(header).toHaveClass('grid', 'items-center', 'gap-2');
+      expect(name.nextElementSibling).toBe(value);
+      const template = Array.from(header.classList).find((item) => item.startsWith('grid-cols-['));
+      const tracks = (template ?? '').slice('grid-cols-['.length, -1).split('_');
+      // One track for every cell of the row, the name's and the value's at their places.
+      expect(tracks).toHaveLength(header.children.length);
+      const cells = Array.from(header.children);
+      expect(tracks[cells.indexOf(name)]).toBe(NAME_TRACK);
+      expect(tracks[cells.indexOf(value)]).toBe(VALUE_TRACK);
+    }
+
+    it('names the tracks of a row with and without icon and chevron', () => {
+      expect(rowColumns(true, true)).toBe(`grid-cols-[auto_${NAME_TRACK}_${VALUE_TRACK}_auto]`);
+      expect(rowColumns(true, false)).toBe(`grid-cols-[auto_${NAME_TRACK}_${VALUE_TRACK}]`);
+      expect(rowColumns(false, true)).toBe(`grid-cols-[${NAME_TRACK}_${VALUE_TRACK}_auto]`);
+      expect(rowColumns(false, false)).toBe(`grid-cols-[${NAME_TRACK}_${VALUE_TRACK}]`);
+    });
+
+    it.each([
+      ['0.00000001 BTC', '1'],
+      ['0.00125 BTC', '125000'],
+      ['12345.67890123 BTC', '1234567890123'],
+    ])('lays out a registry row with %s the same way', (shown, balance) => {
+      render(
+        <PasskeyAssetList
+          rows={[{ ...rows[0], holding: { ...rows[0].holding, balance } }]}
+          currency="EUR"
+          addresses={{ offers: () => true, read: () => ({ label: 'Bitcoin', address: 'bc1q' }), onCopy: jest.fn() }}
+        />,
+      );
+      const row = within(list()).getByTestId('passkey-asset-row');
+      const value = within(row).getByTestId('passkey-asset-value');
+      expectShared(row, value);
+      // The whole balance and its unit, never shortened.
+      expect(value).toHaveTextContent(shown);
+    });
+
+    it('lays out every state of a network row the same way, the unavailable sentence in its own column', () => {
+      FeatureFlags.walletAssetIcons = true;
+      const subtitle = 'Bitcoin Testnet (Mutinynet)';
+      render(
+        <PasskeyAssetList
+          currency="CHF"
+          networkRows={[
+            {
+              network: 'mutinynet',
+              title: 'Bitcoin',
+              subtitle,
+              symbol: 'BTC',
+              state: 'ready',
+              balance: '2,000,000 sats',
+            },
+            {
+              network: 'waystone',
+              title: 'Waystone',
+              subtitle: 'Waystone',
+              state: 'unavailable',
+              detail: 'Waystone ist für diese Wallet gerade nicht verfügbar.',
+            },
+            { network: 'a', title: 'A', subtitle: 'A', state: 'error', detail: 'The DFX server did not answer.' },
+            { network: 'b', title: 'B', subtitle: 'B', state: 'loading' },
+          ]}
+        />,
+      );
+      const [ready, unavailable, error, loading] = within(list()).getAllByTestId('passkey-asset-row');
+      expectShared(ready, within(ready).getByTestId('passkey-asset-value'));
+      expect(within(ready).getByTestId('passkey-asset-balance')).toHaveTextContent('2,000,000 sats');
+      const sentence = within(unavailable).getByTestId('passkey-asset-unavailable');
+      expectShared(unavailable, sentence);
+      expect(sentence).toHaveTextContent('Waystone ist für diese Wallet gerade nicht verfügbar.');
+      expect(within(unavailable).getByTestId('passkey-asset-name')).toHaveTextContent('Waystone');
+      expectShared(loading, within(loading).getByRole('status'));
+      // An error without Try again: its sentence on the line under the name, the value's cell empty.
+      const line = within(error).getByTestId('passkey-asset-error');
+      expect(line).toHaveClass('col-[2/-1]');
+      expect(within(line).getByRole('alert')).toHaveTextContent('The DFX server did not answer.');
+      expect(within(error).queryByRole('button')).toBeNull();
+    });
+
+    // The error of a network row with Try again (a failed Mutinynet read, a Waystone start that failed): beside the
+    // name and the value, sentence and button left the sentence a column of a few letters on a phone. They take a line
+    // of their own, from the name's column to the end of the row, the sentence wrapping at its spaces and the button
+    // beside it or under it.
+    it.each([
+      [true, 'col-[2/-1]'],
+      [false, 'col-span-full'],
+    ])('puts the error and Try again on a line of their own under the name (icons %s)', (icons, span) => {
+      FeatureFlags.walletAssetIcons = icons;
+      const retry = jest.fn();
+      const sentence = 'Deine Bitcoin-Testnet-Adresse konnte nicht geladen werden.';
+      render(
+        <PasskeyAssetList
+          currency="CHF"
+          networkRows={[
+            {
+              network: 'mutinynet',
+              title: 'Bitcoin',
+              subtitle: 'Bitcoin Testnet (Mutinynet)',
+              symbol: 'BTC',
+              state: 'error',
+              detail: sentence,
+              onRetry: retry,
+            },
+          ]}
+        />,
+      );
+      const row = within(list()).getByTestId('passkey-asset-row');
+      const header = within(row).getByTestId('passkey-asset-name').parentElement as HTMLElement;
+      // The first line: icon (with icons), name and the empty value cell; no chevron and no button beside them.
+      expect(header).toHaveClass(rowColumns(icons, false));
+      const value = within(row).getByTestId('passkey-asset-value');
+      expect(value).toBeEmptyDOMElement();
+      expect(value).toHaveAttribute('aria-hidden', 'true');
+      // The line of its own: the last cell of the grid, spanning from the name's column to the end.
+      const line = within(row).getByTestId('passkey-asset-error');
+      expect(line.parentElement).toBe(header);
+      expect(header.lastElementChild).toBe(line);
+      expect(line).toHaveClass(span, 'flex', 'flex-wrap', 'min-w-0');
+      const alert = within(line).getByRole('alert');
+      expect(alert).toHaveTextContent(sentence);
+      expect(alert).toHaveClass('min-w-0', 'flex-[1_1_12rem]', 'break-words');
+      expect(alert).not.toHaveClass('truncate');
+      const button = within(line).getByRole('button', { name: 'Try again' });
+      expect(button).toHaveClass('shrink-0');
+      fireEvent.click(button);
+      expect(retry).toHaveBeenCalledTimes(1);
+    });
+
+    it('names the line under the name by the columns of the row', () => {
+      expect(belowColumns(true)).toBe('col-[2/-1]');
+      expect(belowColumns(false)).toBe('col-span-full');
     });
   });
 

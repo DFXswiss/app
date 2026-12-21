@@ -31,6 +31,12 @@ export interface SendPageStep {
   report: (heading: string | null | undefined, options?: { inset?: boolean }) => void;
   setBack: (handler: (() => void) | undefined) => void;
   barHidden: boolean;
+  // A step after the camera shows (amount, review, the sent result): the payment's network is fixed from then on, so
+  // the network choice of the page (switch walletExpertMode) steps aside and the fitted stage keeps its height.
+  formShown: boolean;
+  // A step whose payment runs (checked or confirmed) holds the page: its way back waits until the step's answer, so the
+  // payment's result is never left behind. Bitcoin's send holds it through the desk's `busy`; Waystone's steps set it.
+  setBusy?: (busy: boolean) => void;
   // A page that names itself after its content (a support ticket by its type, a step of the support's e-mail) names
   // the bar and the document title with an already translated text, and may put a note beside it (the ticket's
   // state). The heading takes the focus again, so a screen reader announces the new name. `undefined` restores the
@@ -38,7 +44,7 @@ export interface SendPageStep {
   name: (title: string | undefined, aside?: ReactNode) => void;
 }
 
-const SendPageStepContext = createContext<SendPageStep | undefined>(undefined);
+export const SendPageStepContext = createContext<SendPageStep | undefined>(undefined);
 
 export function useSendPageStep(): SendPageStep | undefined {
   return useContext(SendPageStepContext);
@@ -63,6 +69,7 @@ export default function PasskeyWalletPage({
   const [stepHeading, setStepHeading] = useState<string | null | undefined>(undefined);
   const [stepInset, setStepInset] = useState(false);
   const [stepBack, setStepBackState] = useState<(() => void) | undefined>(undefined);
+  const [stepBusy, setStepBusy] = useState(false);
   const sendBarHidden = stepHeading === null;
   const reportSendStep = useCallback((next: string | null | undefined, options?: { inset?: boolean }) => {
     setStepHeading(next);
@@ -72,14 +79,22 @@ export default function PasskeyWalletPage({
     // Store the handler. Passing it straight to setState would run it as an updater.
     setStepBackState(() => handler);
   }, []);
+  const formShown = stepHeading !== undefined && stepInset;
   // The name a page gave itself (SendPageStep.name), already translated, and the note beside it.
   const [ownName, setOwnName] = useState<{ title: string; aside?: ReactNode }>();
   const nameStep = useCallback((next: string | undefined, aside?: ReactNode) => {
     setOwnName(next === undefined ? undefined : { title: next, aside });
   }, []);
   const sendPageStep = useMemo(
-    () => ({ report: reportSendStep, setBack: setStepBack, barHidden: sendBarHidden, name: nameStep }),
-    [reportSendStep, setStepBack, sendBarHidden, nameStep],
+    () => ({
+      report: reportSendStep,
+      setBack: setStepBack,
+      barHidden: sendBarHidden,
+      formShown,
+      setBusy: setStepBusy,
+      name: nameStep,
+    }),
+    [reportSendStep, setStepBack, sendBarHidden, formShown, nameStep],
   );
   const shownTitle =
     ownName?.title ??
@@ -133,7 +148,7 @@ export default function PasskeyWalletPage({
             <button
               className="grid h-11 w-11 place-items-center rounded-[12px] focus-visible:outline focus-visible:outline-2"
               aria-label={translate('screens/home', 'Back')}
-              disabled={busy}
+              disabled={busy || stepBusy}
               onClick={stepBack ?? onBack}
             >
               <svg

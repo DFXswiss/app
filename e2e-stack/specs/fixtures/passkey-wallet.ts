@@ -286,14 +286,32 @@ export async function recoveryWords(page: Page): Promise<string> {
   return mnemonic;
 }
 
-/** Opens Receive from the desk and returns the receive address it shows. */
-export async function openReceiveAddress(page: Page): Promise<string> {
+/**
+ * The address paragraph of the Receive page `receive`, showing the Bitcoin address. With more than one family on in
+ * wallet-api (Bitcoin and Spark on the DEV pair), Receive asks which one first (`PasskeyReceivePanel`, no family
+ * preselected): the Bitcoin chooser is pressed as a visitor does. With a single family the address shows at once. The
+ * address is shown in groups; the paragraph carries the whole address as its accessible name.
+ */
+export async function bitcoinReceiveAddress(receive: Locator): Promise<Locator> {
+  const address = receive.getByTestId('passkey-receive-address');
+  const bitcoinChoice = receive.locator('button[aria-pressed]', { hasText: /^Bitcoin/ });
+  await expect(address.or(bitcoinChoice).first()).toBeVisible({ timeout: 30_000 });
+  if ((await bitcoinChoice.count()) > 0 && (await bitcoinChoice.getAttribute('aria-pressed')) !== 'true') {
+    await bitcoinChoice.click();
+    await expect(bitcoinChoice).toHaveAttribute('aria-pressed', 'true');
+  }
+  return address;
+}
+
+/** Opens Receive from the desk and returns the Bitcoin receive address it shows (bitcoinReceiveAddress). */
+export async function openReceiveAddress(page: Page, network: 'regtest' | 'mainnet' = 'regtest'): Promise<string> {
   await page.getByRole('button', { name: 'Receive', exact: true }).click();
   const receive = walletPage(page, 'Receive');
   await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
-  // The address is shown in groups; the paragraph carries the whole address as its accessible name.
-  const address = receive.getByTestId('passkey-receive-address');
-  await expect(address).toHaveAttribute('aria-label', /^bcrt1q[02-9ac-hj-np-z]{38,58}$/, { timeout: 30_000 });
+  const address = await bitcoinReceiveAddress(receive);
+  // The loc builds run BitcoinRegtest (bcrt1q); the STG and DEV builds Bitcoin mainnet (bc1q), as deployed.
+  const pattern = network === 'mainnet' ? /^bc1q[02-9ac-hj-np-z]{38,58}$/ : /^bcrt1q[02-9ac-hj-np-z]{38,58}$/;
+  await expect(address).toHaveAttribute('aria-label', pattern, { timeout: 30_000 });
   return (await address.getAttribute('aria-label')) ?? '';
 }
 

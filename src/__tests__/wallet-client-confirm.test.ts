@@ -470,7 +470,7 @@ describe('the payment confirmation of an e-mail session', () => {
 describe('the confirmation of a Waystone payment', () => {
   const WAYSTONE_PAYMENT = {
     blockchain: 'BitcoinRegtest',
-    version: 'waystone-shared/v1',
+    version: 'waystone-triple/v2',
     prepareId: 'waystone-prepare-1',
     txid: 'b'.repeat(64),
     from: 'bcrt1zown',

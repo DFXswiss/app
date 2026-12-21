@@ -11,8 +11,8 @@
  *   button at the top left and with a tap on the shade beside it, and the wallet stays open;
  * - PW-EX-004 (its only case): a password wallet (a passkey without PRF) shows the same data as a PRF wallet: its
  *   first address is the receive address and the address wallet-api registered, and Bitcoin Core opens the same wallet
- *   watch-only from the descriptor. It runs on the DEV build (test.json) on http://localhost:3003 against wallet-api behind front-api-dev
- *   (compose.yml, "The hosted relying parties"); both wallet-apis of the harness read the same regtest chain.
+ *   watch-only from the descriptor. It runs on the isolated loc build (test.json) on http://localhost:3005 against wallet-api-locdev behind front-api-locdev
+ *   (compose.yml, "The isolated loc build on DEV's wallet-api profile"); both wallet-apis of the harness read the same regtest chain.
  *
  * Every case follows the switch `walletExit` of the switch set the harness builds with (fixtures/switch-positions.ts),
  * and the password case first the password wallet on both sides (the app switch and wallet-api's feature
@@ -51,7 +51,7 @@ import {
   walletAccountOfCredential,
 } from './fixtures/wallet-api';
 
-// The password case runs the DEV build, which calls dev.api.dfx.swiss; only this browser resolves it, to tls-edge.
+// The password case run on the isolated loc build, which calls its local API; the browser still resolves the hosted names.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const SHEET = 'Open your wallet outside DFX';
@@ -95,7 +95,7 @@ async function expectClosed(page: Page, sheet: Locator): Promise<void> {
 test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true);
-    await setWalletApiReachable(true, 'dev');
+    await setWalletApiReachable(true, 'locdev');
     await setPriceMockMode('ok');
   });
 
@@ -177,14 +177,14 @@ test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
     const exit = followAppSwitch('walletExit');
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page, { prf: false });
-    const origin = await ensureLocalBuildPage('dev');
+    const origin = await ensureLocalBuildPage('locdev');
     await openWalletAt(page, origin);
     await registerPasswordWallet(page, 'E2E exit password wallet', 'correct horse battery exit');
     if (!exit) return expectNoExit(page);
     const credentialId = await device.onlyCredentialId();
     const account = await waitFor(
-      'the wallet-api behind front-api-dev to store the passkey',
-      () => walletAccountOfCredential(credentialId, 'dev'),
+      'the wallet-api-locdev behind front-api-locdev to store the passkey',
+      () => walletAccountOfCredential(credentialId, 'locdev'),
       (row) => row !== undefined,
     );
     const receiveAddress = await openReceiveAddress(page);
@@ -203,7 +203,7 @@ test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
 
     // The first address is the receive address of the desk and the address its wallet-api registered.
     expect(firstAddress).toBe(receiveAddress);
-    expect((await registeredAddresses(account!.wallet_account_id, 'dev')).bitcoin).toBe(firstAddress);
+    expect((await registeredAddresses(account!.wallet_account_id, 'locdev')).bitcoin).toBe(firstAddress);
     expect(accountKey).toMatch(/^tpub/);
     expect(segwitKey).toMatch(/^vpub/);
     expect(extendedKeyBody(segwitKey)).toBe(extendedKeyBody(accountKey));
