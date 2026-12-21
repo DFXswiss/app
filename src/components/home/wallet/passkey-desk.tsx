@@ -19,7 +19,14 @@ import {
   txPageId,
   walletTxPath,
   type PasskeyBitcoinBlockchain,
+  type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
+import {
+  networkPolicyOf,
+  registryNetworkOn,
+  type WalletNetworkId,
+  type WalletNetworkPolicy,
+} from './passkey-wallet-networks';
 import {
   DISPLAY_VERSION,
   LAST_SYNCED,
@@ -162,8 +169,10 @@ import {
   modeReadFailed,
   modeReading,
   modeStateOf,
-  networkInMode,
+  knownNetwork,
   networksOf,
+  NO_NETWORK,
+  offeredMode,
   saveMode,
   shownMode,
   useModeState,
@@ -361,9 +370,27 @@ function canUseKeys(open: OpenPasskey): open is OpenPasskey & { keys: KeyRing } 
   return open.keys !== undefined;
 }
 
-// The app offers exactly the families GET /v1/wallet/config enables; none is assumed.
-export function enabledFamilies(config: WalletConfig): ReceiveFamily[] {
-  return RECEIVE_FAMILIES.filter((family) => config.families[family] === true);
+// The network a family's address belongs to on this session: Bitcoin on the chain the session runs on, Spark, and the
+// EVM address on Ethereum.
+export function familyNetwork(family: ReceiveFamily, bitcoinNetwork: PasskeyBitcoinNetwork): WalletNetworkId {
+  if (family === 'bitcoin') return bitcoinBlockchain(bitcoinNetwork);
+  return family === 'spark' ? 'Spark' : 'Ethereum';
+}
+
+// The app offers exactly the families GET /v1/wallet/config enables and whose network it offers (`networks`,
+// passkey-wallet-networks.ts); none is assumed. A family off, or its network not offered, means no address, account
+// read, balance, chart, history or receive view of it.
+export function enabledFamilies(config: WalletConfig, bitcoinNetwork: PasskeyBitcoinNetwork): ReceiveFamily[] {
+  const policy = networkPolicyOf(config);
+  return RECEIVE_FAMILIES.filter(
+    (family) => config.families[family] === true && policy[familyNetwork(family, bitcoinNetwork)],
+  );
+}
+
+// The Lightning address: wallet-api's feature lightningAddress and its own network Lightning (independent of the network
+// Spark). wallet-api refuses it itself where the Spark family it is made with is off (passkey-lightning-address.tsx).
+export function lightningOffered(config: WalletConfig): boolean {
+  return isWalletFeatureEnabled(config, 'lightningAddress') && networkPolicyOf(config).Lightning;
 }
 
 function diagnosticPrf(prf: PlatformReport['prf']): boolean | undefined {
@@ -542,6 +569,10 @@ export default function PasskeyDesk({
   // The public exit data, derived once when its sheet opens.
   const [exit, setExit] = useState<ExitDetails>();
   const [families, setFamilies] = useState<ReceiveFamily[]>();
+  // The networks wallet-api offers (`networks` of the same config answer), and whether its Bitcoin family is on (the
+  // capability Mutinynet's addresses need); unknown until that answer.
+  const [networkPolicy, setNetworkPolicy] = useState<WalletNetworkPolicy>();
+  const [bitcoinFamily, setBitcoinFamily] = useState(false);
   // Whether transaction pages open with wallet-api's opaque history id (opaqueTxLinks), from the same config answer as
   // the families; the account rows it applies to come only after it.
   const [opaqueIds, setOpaqueIds] = useState(false);
@@ -822,11 +853,13 @@ export default function PasskeyDesk({
     // request of its own (passkey-transaction-gate.ts).
     rememberWalletConfig(session.token, config);
     if (!newest() || !isLive(session)) return;
-    const enabled = enabledFamilies(config);
+    const enabled = enabledFamilies(config, session.bitcoinNetwork);
     setFamilies(enabled);
+    setNetworkPolicy(networkPolicyOf(config));
+    setBitcoinFamily(config.families.bitcoin === true);
     setOpaqueIds(opaqueTxLinks(config));
     setPortfolioFeature(isWalletFeatureEnabled(config, 'portfolioHistory'));
-    setLightningFeature(isWalletFeatureEnabled(config, 'lightningAddress'));
+    setLightningFeature(lightningOffered(config));
     if (fiat.pending) {
       fiat.pending = false;
       void loadFiat(session, isWalletFeatureEnabled(config, 'fiatBalances'));
@@ -1046,6 +1079,8 @@ export default function PasskeyDesk({
     const session = getOpenPasskey();
     if (!session) return;
     setFamilies(undefined);
+    setNetworkPolicy(undefined);
+    setBitcoinFamily(false);
     setAccount(undefined);
     setChartSource(undefined);
     setChart(undefined);
@@ -1497,10 +1532,19 @@ export default function PasskeyDesk({
   const t = (key: string) => translate('screens/home', key);
   const network = open.bitcoinNetwork;
   const receiveIndex = open.receiveIndex;
-  // The mode the wallet shows (switch walletExpertMode; Mainnet without it), undefined while the account's mode is read.
-  const mode = shownMode(modeState, open.token);
-  const mainnetShown = mode === 'mainnet';
+  // The networks wallet-api offers in a mode on this session (none before its config answered).
+  const modeNetworks = (shown: NetworkMode) => networksOf(shown, networkPolicy, network);
   const shownFamilies = families ?? [];
+  // Whether a mode offers anything: a network of its choice, or on Mainnet also the EVM address (network Ethereum),
+  // which has no choice of its own.
+  const modeOffers = (shown: NetworkMode) =>
+    modeNetworks(shown).length > 0 || (shown === 'mainnet' && shownFamilies.includes('evm'));
+  // The mode the wallet shows (switch walletExpertMode; Mainnet without it), undefined while the account's mode is read:
+  // the account's mode, or, once wallet-api named its networks, the other mode where only that one offers any
+  // (offeredMode). The account's stored mode itself never changes by it.
+  const chosenMode = shownMode(modeState, open.token);
+  const mode = expertModeOn() && networkPolicy !== undefined ? offeredMode(chosenMode, modeOffers) : chosenMode;
+  const mainnetShown = mode === 'mainnet';
   const openSheet = (next: typeof sheet) => {
     if (sheetRef.current === undefined) sheetOrigin.current = document.activeElement as HTMLElement | null;
     sheetGeneration.current += 1;
@@ -1922,25 +1966,24 @@ export default function PasskeyDesk({
         ? { read: () => readReceive('bitcoin'), receiveIndex }
         : undefined,
     spark: shownFamilies.includes('spark') ? { read: () => readReceive('spark') } : undefined,
-    lightning: lightningFeature && shownFamilies.includes('spark') ? readLightningAddress : undefined,
+    // Lightning by its own network entry (lightningOffered), also where wallet-api does not offer the network Spark.
+    lightning: lightningFeature ? readLightningAddress : undefined,
     // Bitcoin Testnet (Mutinynet) of the open wallet's seed (wallet-client.ts mutinynetAccount), only while it is unlocked:
-    // the reader holds the session and the ring it was built with (a lock builds the page again, without it). None while
-    // Testnet does not offer Mutinynet (its switch walletBitcoinTestnet, networksOf): nothing then reads it.
+    // the reader holds the session and the ring it was built with (a lock builds the page again, without it). Only while
+    // wallet-api offers BitcoinMutinynet and its Bitcoin family: otherwise nothing reads it.
     mutinynet:
-      bitcoinEnabled && keys && networksOf('testnet').includes('mutinynet')
+      bitcoinFamily && keys && networkPolicy?.BitcoinMutinynet === true
         ? (): Promise<MutinynetAccount | undefined> => createWalletClient().mutinynetAccount(open, keys)
         : undefined,
     waystone: { open, walletApi },
   };
-  // A network named by a link (`?network=`) is chosen only when it belongs to the shown mode; the Bitcoin address pages
-  // (/wallet/receive/address, /wallet/send/address) name Bitcoin Onchain, which only Mainnet has.
-  const linkedNetwork = (shown: NetworkMode, current: WalletSubpage): WalletNetwork | undefined =>
-    networkInMode(
-      current === 'receive-address' || current === 'send-address'
-        ? 'bitcoin'
-        : new URLSearchParams(location.search).get('network'),
-      shown,
-    );
+  // The network a link names (`?network=`), whatever the mode or the policy; the Bitcoin address pages
+  // (/wallet/receive/address, /wallet/send/address) name Bitcoin Onchain. The page opens it only where it is offered and
+  // never another network in its place (pageStart).
+  const linkedNetwork = (current: WalletSubpage): WalletNetwork | undefined =>
+    current === 'receive-address' || current === 'send-address'
+      ? 'bitcoin'
+      : knownNetwork(new URLSearchParams(location.search).get('network'));
   const modeLoadingView = (
     <div role="status" data-testid="passkey-mode-loading" className="grid justify-items-center gap-3 pt-8 text-center">
       <StyledLoadingSpinner size={SpinnerSize.LG} />
@@ -1955,12 +1998,17 @@ export default function PasskeyDesk({
   // Expert mode's network page (Receive or Send), new for each mode, so nothing of a form or an address of the other mode
   // stays; while the mode is read, the loading state.
   function networkPage(current: WalletSubpage, sendPanel: JSX.Element): JSX.Element {
-    if (mode === undefined) return modeLoadingView;
+    // Nothing of a network before wallet-api named the networks it offers.
+    if (mode === undefined || networkPolicy === undefined) return modeLoadingView;
+    const networks = modeNetworks(mode);
+    // A new page for each mode and each set of offered networks: nothing of another mode or network stays.
+    const pageKey = `${open?.token}:${mode}:${networks.join(',')}`;
     return current === 'receive' || current === 'receive-address' ? (
       <PasskeyNetworkReceive
-        key={`${open?.token}:${mode}`}
+        key={pageKey}
         mode={mode}
-        preselected={linkedNetwork(mode, current)}
+        networks={networks}
+        linked={linkedNetwork(current)}
         sources={networkSources}
         scrollRef={scrollRef}
         onBuy={() => onBank('buy')}
@@ -1970,9 +2018,10 @@ export default function PasskeyDesk({
       />
     ) : (
       <PasskeyNetworkSend
-        key={`${open?.token}:${mode}`}
+        key={pageKey}
         mode={mode}
-        preselected={linkedNetwork(mode, current)}
+        networks={networks}
+        linked={linkedNetwork(current)}
         sources={networkSources}
         bitcoin={sendPanel}
         onDone={() => navigate(WALLET_PATHS.home)}
@@ -2219,15 +2268,21 @@ export default function PasskeyDesk({
         focused={leftPage && PAGE_ACTION[leftPage]}
         onAction={onAction}
       />
-      {mode === undefined && modeLoadingView}
-      {mode === 'testnet' && (
+      {(mode === undefined || (mode === 'testnet' && networkPolicy === undefined)) && modeLoadingView}
+      {mode === 'testnet' && networkPolicy !== undefined && (
         <PasskeyTestnetAssets
           open={open}
           walletApi={walletApi}
           online={online}
+          networks={modeNetworks('testnet')}
           mutinynet={networkSources.mutinynet}
           onCopyAddress={(address) => void copyAddress(address)}
         />
+      )}
+      {mainnetShown && networkPolicy !== undefined && !modeOffers('mainnet') && (
+        <p role="status" data-testid="passkey-no-network" className="mt-6 px-4 text-center text-base text-dfxGray-800">
+          {t(NO_NETWORK)}
+        </p>
       )}
       {mainnetShown && hostedChain && (
         <section data-testid="passkey-mainnet-unavailable" className="mt-6">
@@ -2243,7 +2298,11 @@ export default function PasskeyDesk({
         <>
           {bitcoinHome && assetListShown && (
             <PasskeyAssetList
-              rows={shownPortfolio?.data && registry?.data ? assetRows(shownPortfolio.data, registry.data) : undefined}
+              rows={
+                shownPortfolio?.data && registry?.data && networkPolicy
+                  ? assetRows(shownPortfolio.data, registry.data, (id) => registryNetworkOn(networkPolicy, id))
+                  : undefined
+              }
               failed={shownPortfolio?.failed || registry?.failed}
               currency={currentSymbol}
               addresses={assetAddresses}

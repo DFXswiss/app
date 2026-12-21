@@ -1101,9 +1101,9 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   die Wallet den Expertenmodus aus und Mainnet und sagt das; 429 `WalletSettingsRateLimited` bittet um eine Minute. Schlägt das Lesen anders fehl, zeigt die Wallet Mainnet und
   die Einstellungen bieten **Try again**, das nur den Modus erneut liest: die gewählte Währung bleibt. Solange der Modus
   gelesen wird, zeigt die Wallet den Ladezustand und nichts von Mainnet oder Testnet.
-- **Netze je Modus, auf DEV, STG und PRD gleich:** Mainnet bietet genau **Bitcoin Onchain**, **Spark** und
-  **Lightning** (die Lightning-Adresse der Wallet), Testnet genau **Bitcoin Testnet (Mutinynet)** und **Waystone**, je als
-  gleichwertige Wahl in dieser Reihenfolge. Was eine Umgebung nicht anbieten kann, zeigt denselben Zustand **… is not
+- **Netze je Modus:** Mainnet kann **Bitcoin Onchain**, **Spark** und **Lightning** (die Lightning-Adresse der Wallet)
+  enthalten, Testnet **Bitcoin Testnet (Mutinynet)** und **Waystone**, je als gleichwertige Wahl in dieser Reihenfolge;
+  welche davon angeboten werden, sagt wallet-api (nächster Punkt). Was eine Umgebung nicht anbieten kann, zeigt denselben Zustand **… is not
   available for this wallet right now.**, nie ein anderes Netz an seiner Stelle. Regtest gibt es nur in Builds, die nie
   ausgeliefert werden (lokale Entwicklung und Jest `loc`, die Test-Builds `test`), dort mit seinem Namen **Bitcoin
   Regtest**; eine Testkette eines ausgelieferten Builds erscheint nie unter dem Namen von Mainnet, auch nicht auf der
@@ -1113,12 +1113,22 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   Mutinynet (ein Schwester-Schlüsselbund, den das Sperren der Wallet mitlöscht): die Wallet meldet seine
   Bitcoin-Adressen bei wallet-api an und liest das Konto auf `BitcoinMutinynet`. Bietet wallet-api Mutinynet nicht an
   (404 `EsploraNotConfigured`, 403 `WalletFamilyDisabled`) oder ist die Wallet gesperrt, ist es nicht verfügbar.
-- **Ein Schalter je Netz:** Ein Netz mit eigenem Schalter wird nur angeboten, solange dieser an ist; Bitcoin Testnet
-  (Mutinynet) hat den Schalter `walletBitcoinTestnet` (Stellung je Umgebung in `src/config/features/`), jedes andere
-  Netz folgt allein seiner Verfügbarkeit. Die Liste der Netze eines Modus (`networksOf` in `passkey-network-mode.ts`)
-  lässt ein ausgeschaltetes Netz weg, und mit ihr jede Wahl, jede Zeile, jeden Verlauf, jeden Link mit `?network=` (er
-  öffnet die Seite dann wie ohne Link) und jede Anfrage an wallet-api für dieses Netz. Bleibt einem Modus genau ein Netz,
-  zeigen Receive und Send keine Wahl, sondern gleich dessen gewöhnliche Ansicht (Einzahlungsansicht, Sendeschritte).
+- **Welche Netze angeboten werden, entscheidet allein wallet-api:** `GET /v1/wallet/config` nennt in `networks` jedes
+  Netz der Registry mit seinem Bezeichner (`Bitcoin`, `BitcoinMutinynet`, `BitcoinTestnet4`, `BitcoinRegtest`, `Spark`,
+  `Lightning`, `Ethereum`, `Waystone`) und seinem wirksamen Zustand (`passkey-wallet-networks.ts`). Die App hat dafür
+  keinen Schalter, keine Liste und keinen Vorgabewert: ein fehlender, ungültiger, unbekannter oder falscher Eintrag gibt
+  keinen Zugang, und eine wallet-api ohne `networks` bietet kein Netz an. Bitcoin Onchain gilt mit dem Eintrag der Kette,
+  auf der die Sitzung läuft (`Bitcoin`, auf einer Regtest-Sitzung `BitcoinRegtest`), Spark und Lightning je mit ihrem
+  eigenen Eintrag, die EVM-Adresse mit `Ethereum`, Waystone mit `Waystone` (zusätzlich zu `waystoneRegtest` und dem
+  DEV-Host). `families` und `features` behalten ihre Bedeutung: ein Netz braucht seinen Eintrag zusätzlich. Ein Netz,
+  das nicht angeboten wird, hat keine Wahl, keine Zeile, kein Guthaben, keinen Verlauf, kein Linkziel und keine Anfrage
+  (kein Konto von Bitcoin beim Start und bei jedem Neuladen, kein Mutinynet-Konto, kein Waystone-Konto, keine
+  Transaktionsseite). Bleibt einem Modus genau ein Netz, zeigen Receive und Send keine Wahl, sondern gleich dessen
+  gewöhnliche Ansicht; ohne Netz sagen sie **No network is available for this wallet right now.** Bietet nur der
+  andere Modus Netze an, zeigt die Wallet diesen, auch einem Konto ohne Expertenmodus; der gespeicherte Modus des
+  Kontos bleibt dabei unverändert, und bieten beide Modi Netze an, gilt er. Ein Link (`?network=`, die
+  Bitcoin-Adressseiten) auf ein Netz, das nicht angeboten wird, sagt, dass es nicht verfügbar ist, und öffnet nie ein
+  anderes Netz an seiner Stelle.
 - **Ein Hinweis auf Testnet:** Auf jedem Bildschirm des Modus Testnet (Startseite, Receive, Send) steht einmal
   **Testnet: test coins have no value and cannot be exchanged for money.**; kein Netz hat einen Hinweis oder eine
   Kennzeichnung eigener Art.
@@ -1131,7 +1141,7 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   Sendefenster, Spark und Lightning senden noch nicht; auf Testnet zeigt Waystone seine Schritte auf der Seite selbst,
   mit derselben Prüfung und demselben Ergebnis wie Bitcoin, Mutinynet sendet noch nicht.
 - **Kein Mischen der Modi:** Die Startseite zeigt auf Testnet dieselbe Anlagenliste und denselben Verlauf wie Mainnet,
-  mit einer Zeile je eingeschaltetem Netz, Bitcoin Testnet (Mutinynet) und Waystone (jede mit eigenem Zustand und, sobald bereit, mit
+  mit einer Zeile je angebotenem Netz, Bitcoin Testnet (Mutinynet) und Waystone (jede mit eigenem Zustand und, sobald bereit, mit
   ihrer Adresse zum Aufklappen; während ihr Konto gelesen wird, die Ladezeile; schlägt das Lesen fehl, steht der Satz
   mit **Try again** auf einer eigenen Zeile unter dem Namen), und einen Hinweis auf Testnet; keine Summe, kein Diagramm, keine Anlagen, keine Bankguthaben und keinen Mainnet-Verlauf; offline
   zeigt sie auf Testnet nicht die gespeicherte Mainnet-Ansicht. Receive und Send entstehen für jeden Modus und jede

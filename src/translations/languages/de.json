@@ -1623,6 +1623,7 @@
     "Bitcoin Testnet (Mutinynet)": "Bitcoin Testnet (Mutinynet)",
     "{{network}} is not available for this wallet right now.": "{{network}} ist für diese Wallet gerade nicht verfügbar.",
     "Sending is not available on {{network}} yet.": "Senden ist auf {{network}} noch nicht verfügbar.",
+    "No network is available for this wallet right now.": "Für diese Wallet ist zurzeit kein Netz verfügbar.",
     "Loading address …": "Adresse wird geladen …",
     "Choose the network to receive on.": "Wähle das Netzwerk, auf dem du empfangen möchtest.",
     "Choose the network to send on.": "Wähle das Netzwerk, auf dem du senden möchtest.",

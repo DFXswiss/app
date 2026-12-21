@@ -15,6 +15,7 @@ import {
 } from '@dfx.swiss/wallet';
 import { walletEnvForHost } from '../components/home/wallet/passkey-host';
 import { isWalletFeatureEnabled } from '../components/home/wallet/passkey-wallet-feature-switch';
+import { networkPolicyOf } from '../components/home/wallet/passkey-wallet-networks';
 import { FEATURE_ENVIRONMENT } from '../config/feature-flags';
 
 // The one module of the Waystone network of the passkey wallet (owner decision of 2026-12-18): Waystone is a network of
@@ -276,7 +277,10 @@ export function openWaystoneWallet(options: {
   confirm: WaystoneConfirm;
 }): WaystoneOpen {
   if (!waystoneEnvironmentAllowed()) return { kind: 'unavailable', reason: 'environment' };
-  if (!waystoneSwitchOn(options.config)) return { kind: 'unavailable', reason: 'switch-off' };
+  // wallet-api's own switch of the function and its entry of the network Waystone (`networks`): both must be on.
+  if (!waystoneSwitchOn(options.config) || !networkPolicyOf(options.config).Waystone) {
+    return { kind: 'unavailable', reason: 'switch-off' };
+  }
   if (!options.keys || options.keys.wiped) return { kind: 'unavailable', reason: 'locked' };
   const calls = sharedCalls(options.api);
   if (!calls) return { kind: 'unavailable', reason: 'client' };

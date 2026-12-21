@@ -7,6 +7,7 @@ import {
   ensureModeRead,
   expertModeOn,
   hostedTestChain,
+  knownNetwork,
   MODE_OFF_ELSEWHERE,
   MODE_RATE_LIMITED,
   modeReading,
@@ -16,8 +17,10 @@ import {
   modeReadFailed,
   modeSettingsOf,
   modeStateOf,
+  networkIdOf,
   networkInMode,
   networksOf,
+  offeredMode,
   resetModeState,
   saveMode,
   savedModeSettings,
@@ -25,23 +28,27 @@ import {
   soleNetwork,
   subscribeModeState,
   useModeState,
-  NETWORK_SWITCHES,
-  networkSwitchedOn,
 } from '../components/home/wallet/passkey-network-mode';
+import { networkPolicyOf, WALLET_NETWORK_IDS } from '../components/home/wallet/passkey-wallet-networks';
 import { FeatureFlags } from '../config/feature-flags';
 
 // The account's Expert mode and network mode (switch walletExpertMode): what each settings answer means, which mode the
-// wallet shows per session, and how a save shows only what wallet-api stored. The cases set the switch themselves.
+// wallet shows per session, and how a save shows only what wallet-api stored. The cases set the switch themselves. The
+// networks of each mode follow wallet-api's `networks` of GET /v1/wallet/config alone (a policy per case).
 const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
   FeatureFlags.walletExpertMode = true;
-  // Testnet with both test networks; the block "Bitcoin Testnet switched off" switches walletBitcoinTestnet off.
-  FeatureFlags.walletBitcoinTestnet = true;
   resetModeState();
 });
 afterAll(() => {
   Object.assign(FeatureFlags, configuredFlags);
 });
+
+// A policy with exactly the named networks on.
+function only(...ids: string[]) {
+  return networkPolicyOf({ networks: Object.fromEntries(WALLET_NETWORK_IDS.map((id) => [id, ids.includes(id)])) });
+}
+const ALL = only(...WALLET_NETWORK_IDS);
 
 const disabled = () => Object.assign(new Error('off'), { statusCode: 403, code: 'WalletFeatureDisabled' });
 
@@ -56,55 +63,93 @@ function deferred<T>() {
 }
 
 describe('the networks of each mode', () => {
-  it('offers exactly Bitcoin Onchain, Spark and Lightning on Mainnet and Mutinynet and Waystone on Testnet, in order', () => {
-    expect(networksOf('mainnet')).toEqual(['bitcoin', 'spark', 'lightning']);
-    expect(networksOf('testnet')).toEqual(['mutinynet', 'waystone']);
+  it('offers every network of each mode, in order, where wallet-api offers all of them', () => {
+    expect(networksOf('mainnet', ALL, 'mainnet')).toEqual(['bitcoin', 'spark', 'lightning']);
+    expect(networksOf('testnet', ALL, 'mainnet')).toEqual(['mutinynet', 'waystone']);
     // No Regtest choice in either mode.
     expect(Object.values(MODE_NETWORKS).flat().join(' ')).not.toMatch(/regtest/i);
   });
 
-  it('takes a network named by a link only when it belongs to the mode', () => {
-    expect(networkInMode('waystone', 'testnet')).toBe('waystone');
-    expect(networkInMode('waystone', 'mainnet')).toBeUndefined();
-    expect(networkInMode('bitcoin', 'testnet')).toBeUndefined();
-    expect(networkInMode('lightning', 'mainnet')).toBe('lightning');
-    expect(networkInMode(null, 'mainnet')).toBeUndefined();
-    expect(networkInMode('regtest', 'mainnet')).toBeUndefined();
+  it('names the registry network of each network; Bitcoin Onchain by the chain the session runs on', () => {
+    expect(networkIdOf('bitcoin', 'mainnet')).toBe('Bitcoin');
+    expect(networkIdOf('bitcoin', 'regtest')).toBe('BitcoinRegtest');
+    expect(networkIdOf('bitcoin', 'testnet4')).toBe('BitcoinTestnet4');
+    expect(networkIdOf('spark', 'mainnet')).toBe('Spark');
+    expect(networkIdOf('lightning', 'mainnet')).toBe('Lightning');
+    expect(networkIdOf('mutinynet', 'mainnet')).toBe('BitcoinMutinynet');
+    expect(networkIdOf('waystone', 'regtest')).toBe('Waystone');
+  });
+
+  it.each([
+    ['nothing before the config answered', undefined, 'mainnet', [], []],
+    ['nothing from a wallet-api without networks', networkPolicyOf({ families: {} }), 'mainnet', [], []],
+    [
+      'DEV: Waystone alone on Testnet',
+      only('Bitcoin', 'Spark', 'Lightning', 'Waystone'),
+      'mainnet',
+      ['bitcoin', 'spark', 'lightning'],
+      ['waystone'],
+    ],
+    ['Mutinynet alone on Testnet', only('BitcoinMutinynet'), 'mainnet', [], ['mutinynet']],
+    ['Lightning without Spark', only('Lightning'), 'mainnet', ['lightning'], []],
+    ['Spark without Lightning', only('Spark'), 'mainnet', ['spark'], []],
+    [
+      'Bitcoin off, the rest on',
+      only('Spark', 'Lightning', 'BitcoinMutinynet', 'Waystone'),
+      'mainnet',
+      ['spark', 'lightning'],
+      ['mutinynet', 'waystone'],
+    ],
+    ['a regtest session: its own entry, not Bitcoin', only('Bitcoin'), 'regtest', [], []],
+    ['a regtest session with BitcoinRegtest', only('BitcoinRegtest'), 'regtest', ['bitcoin'], []],
+    ['BitcoinRegtest never stands for Waystone', only('BitcoinRegtest'), 'mainnet', [], []],
+  ] as const)('offers %s', (_name, policy, chain, mainnet, testnet) => {
+    expect(networksOf('mainnet', policy, chain)).toEqual(mainnet);
+    expect(networksOf('testnet', policy, chain)).toEqual(testnet);
+  });
+
+  it('opens a sole network directly, and none where there are several or none', () => {
+    expect(soleNetwork(['waystone'])).toBe('waystone');
+    expect(soleNetwork(['mutinynet'])).toBe('mutinynet');
+    expect(soleNetwork(['mutinynet', 'waystone'])).toBeUndefined();
+    expect(soleNetwork([])).toBeUndefined();
+  });
+
+  it('takes a network named by a link only when it is offered', () => {
+    expect(networkInMode('waystone', ['mutinynet', 'waystone'])).toBe('waystone');
+    expect(networkInMode('mutinynet', ['waystone'])).toBeUndefined();
+    expect(networkInMode('bitcoin', ['waystone'])).toBeUndefined();
+    expect(networkInMode(null, ['bitcoin'])).toBeUndefined();
+    expect(networkInMode('regtest', ['bitcoin'])).toBeUndefined();
+  });
+
+  it('knows a linked network by its name, and nothing else', () => {
+    expect(knownNetwork('mutinynet')).toBe('mutinynet');
+    expect(knownNetwork('waystone')).toBe('waystone');
+    expect(knownNetwork('Waystone')).toBeUndefined();
+    expect(knownNetwork('regtest')).toBeUndefined();
+    expect(knownNetwork(null)).toBeUndefined();
   });
 });
 
-describe('Bitcoin Testnet switched off (switch walletBitcoinTestnet)', () => {
-  beforeEach(() => {
-    FeatureFlags.walletBitcoinTestnet = false;
-  });
-  it('filters Testnet by each network’s own switch, the one network left opens without a choice, Mainnet unchanged', () => {
-    expect(NETWORK_SWITCHES).toEqual({ mutinynet: 'walletBitcoinTestnet' });
-    expect(networkSwitchedOn('mutinynet')).toBe(false);
-    // A network without a switch of its own follows its availability alone.
-    expect(networkSwitchedOn('waystone')).toBe(true);
-    expect(networkSwitchedOn('bitcoin')).toBe(true);
-    expect(networksOf('testnet')).toEqual(['waystone']);
-    expect(soleNetwork('testnet')).toBe('waystone');
-    expect(networksOf('mainnet')).toEqual(['bitcoin', 'spark', 'lightning']);
-    expect(soleNetwork('mainnet')).toBeUndefined();
-    // No Regtest under either mode.
-    expect([...networksOf('mainnet'), ...networksOf('testnet')].join(' ')).not.toMatch(/regtest/i);
+describe('offeredMode', () => {
+  const offers = (modes: string[]) => (mode: string) => modes.includes(mode);
+
+  it("keeps the account's mode where it offers a network, also where both do", () => {
+    expect(offeredMode('mainnet', offers(['mainnet', 'testnet']))).toBe('mainnet');
+    expect(offeredMode('testnet', offers(['mainnet', 'testnet']))).toBe('testnet');
+    expect(offeredMode('testnet', offers(['testnet']))).toBe('testnet');
   });
 
-  it('opens no Mutinynet named by a link or a stale page state, and never another network in its place', () => {
-    expect(networkInMode('mutinynet', 'testnet')).toBeUndefined();
-    expect(networkInMode('waystone', 'testnet')).toBe('waystone');
-    expect(networkInMode('bitcoin', 'testnet')).toBeUndefined();
-    expect(networkInMode('mutinynet', 'mainnet')).toBeUndefined();
-    expect(networkInMode('bitcoin', 'mainnet')).toBe('bitcoin');
+  it('shows the other mode where only that one offers a network, whatever the account stored', () => {
+    expect(offeredMode('mainnet', offers(['testnet']))).toBe('testnet');
+    expect(offeredMode('testnet', offers(['mainnet']))).toBe('mainnet');
   });
 
-  it('offers Bitcoin Testnet again with the choice of both test networks once its switch is on', () => {
-    FeatureFlags.walletBitcoinTestnet = true;
-    expect(networkSwitchedOn('mutinynet')).toBe(true);
-    expect(networksOf('testnet')).toEqual(['mutinynet', 'waystone']);
-    expect(soleNetwork('testnet')).toBeUndefined();
-    expect(networkInMode('mutinynet', 'testnet')).toBe('mutinynet');
+  it("keeps the account's mode where no mode offers any, and waits while the mode is read", () => {
+    expect(offeredMode('mainnet', offers([]))).toBe('mainnet');
+    expect(offeredMode('testnet', offers([]))).toBe('testnet');
+    expect(offeredMode(undefined, offers(['testnet']))).toBeUndefined();
   });
 });
 

@@ -112,6 +112,8 @@ export function deskConfirmationChallenge(prepareId: string, txid: string, sessi
 }
 
 export interface WalletConfigFixture {
+  // wallet-api's networks by registry identifier; a network it does not name is not offered.
+  networks?: Record<string, boolean>;
   families: { bitcoin: boolean; evm: boolean; spark: boolean };
   // wallet-api's switches; a switch it does not report counts as off.
   features?: Record<string, boolean>;
@@ -120,6 +122,16 @@ export interface WalletConfigFixture {
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables. wallet-api's
 // transactionPasskeyConfirmation is on, so every payment state passes the passkey gate (its only switch is wallet-api's).
 export const BITCOIN_ONLY: WalletConfigFixture = {
+  networks: {
+    Bitcoin: true,
+    BitcoinMutinynet: true,
+    BitcoinTestnet4: true,
+    BitcoinRegtest: true,
+    Spark: true,
+    Lightning: true,
+    Ethereum: true,
+    Waystone: true,
+  },
   families: { bitcoin: true, evm: false, spark: false },
   features: { transactionPasskeyConfirmation: true },
 };

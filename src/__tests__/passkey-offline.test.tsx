@@ -549,6 +549,16 @@ async function click(name: string | RegExp, root: HTMLElement = document.body): 
 // wallet-api's config answers its feature portfolioHistory on: the desk reads the pre-computed portfolio.
 function portfolioOnInWalletApi(): void {
   mockGetConfig.mockResolvedValue({
+    networks: {
+      Bitcoin: true,
+      BitcoinMutinynet: true,
+      BitcoinTestnet4: true,
+      BitcoinRegtest: true,
+      Spark: true,
+      Lightning: true,
+      Ethereum: true,
+      Waystone: true,
+    },
     families: { bitcoin: true, evm: false, spark: false },
     features: { portfolioHistory: true },
   });
@@ -562,7 +572,6 @@ describe('PasskeyDesk offline', () => {
   let now: jest.SpyInstance;
   const walletDataCentralDefault = FeatureFlags.walletDataCentral;
   const walletExpertModeDefault = FeatureFlags.walletExpertMode;
-  const bitcoinTestnetDefault = FeatureFlags.walletBitcoinTestnet;
 
   beforeEach(() => {
     FeatureFlags.walletOfflineView = true;
@@ -571,8 +580,6 @@ describe('PasskeyDesk offline', () => {
     // Expert mode (switch walletExpertMode) is off; the case "shows no offline view of Mainnet while the wallet shows
     // Testnet" switches it on.
     FeatureFlags.walletExpertMode = false;
-    // Testnet with both test networks (switch walletBitcoinTestnet on), as that case lists them.
-    FeatureFlags.walletBitcoinTestnet = true;
     mockClient.walletSettings.mockReset();
     mockClient.saveWalletSettings.mockReset();
     FeatureFlags.walletTradePages = true;
@@ -581,7 +588,19 @@ describe('PasskeyDesk offline', () => {
     setWalletLockReason(undefined);
     mockOwnSession = false;
     now = jest.spyOn(Date, 'now').mockReturnValue(SYNCED);
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
     mockGetAccount.mockImplementation(() => Promise.resolve(accountAnswer()));
     mockGetBalanceHistory.mockImplementation((blockchain: string, query: { currency: string; period: string }) =>
       balanceHistory(blockchain, query),
@@ -620,7 +639,6 @@ describe('PasskeyDesk offline', () => {
   afterAll(() => {
     FeatureFlags.walletDataCentral = walletDataCentralDefault;
     FeatureFlags.walletExpertMode = walletExpertModeDefault;
-    FeatureFlags.walletBitcoinTestnet = bitcoinTestnetDefault;
   });
 
   it('keeps what it shows after a sync, without the session token, and replaces it on the next answer', async () => {
@@ -775,7 +793,19 @@ describe('PasskeyDesk offline', () => {
     setOnline(true);
     await waitFor(() => expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine()));
 
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
     await click('Try again');
     await waitFor(() => expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument());
     expect(screen.getByText('Received Bitcoin')).toBeInTheDocument();
@@ -903,7 +933,19 @@ describe('PasskeyDesk offline', () => {
     setOnline(true);
     await waitFor(() => expect(screen.getByTestId('passkey-offline')).toBeInTheDocument());
 
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
     await act(async () => publishLiveVersion());
     await waitFor(() => expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument());
   });
@@ -921,7 +963,19 @@ describe('PasskeyDesk offline', () => {
     expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
     expect(getWalletDisplay()?.display).toMatchObject({ syncedAt: SYNCED, total: 12 });
 
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
     setOnline(false);
     setOnline(true);
     await waitFor(() => expect(getWalletDisplay()?.display.syncedAt).toBe(SYNCED + 60_000));
@@ -1218,7 +1272,19 @@ describe('PasskeyDesk offline', () => {
     await click('Start payment');
     await loseWalletApi();
     const loads = mockGetConfig.mock.calls.length;
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
 
     // The payment went through: the page keeps showing its result while the desk asks wallet-api again.
     await click('End payment');
@@ -1328,7 +1394,19 @@ describe('PasskeyDesk offline', () => {
   });
 
   it('keeps no history or Bitcoin row of a wallet without Bitcoin', async () => {
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: false, evm: true, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: false, evm: true, spark: false },
+    });
     open();
     await renderDesk();
     await waitFor(() => expect(getWalletDisplay()).toBeDefined());

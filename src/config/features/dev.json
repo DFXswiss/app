@@ -41,6 +41,5 @@
   "walletLoginMetrics": true,
   "walletNewEntry": true,
   "walletLoginCreate": true,
-  "walletExpertMode": true,
-  "walletBitcoinTestnet": false
+  "walletExpertMode": true
 }

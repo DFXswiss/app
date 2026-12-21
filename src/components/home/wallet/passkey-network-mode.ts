@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react';
-import { FEATURE_ENVIRONMENT, FeatureFlags, type Feature } from '../../../config/feature-flags';
+import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
+import { bitcoinBlockchain, type PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import { FEATURE_DISABLED, portfolioErrorCode } from './passkey-portfolio';
+import type { WalletNetworkId, WalletNetworkPolicy } from './passkey-wallet-networks';
 
 // Expert mode of the passkey wallet (switch walletExpertMode, owner order of 2026-12-20): an account in Expert mode
 // chooses Mainnet or Testnet in the settings, and the wallet then shows the networks of that mode and nothing of the
@@ -44,8 +46,9 @@ export function hostedTestChain(network: string, environment: string = FEATURE_E
 // The networks the wallet offers, each a choice of its own on Receive and Send.
 export type WalletNetwork = 'bitcoin' | 'spark' | 'lightning' | 'mutinynet' | 'waystone';
 
-// The networks of each mode, in the order the choice shows them. The same on DEV, STG and PRD: what a host cannot offer
-// shows as unavailable, never as another network. No Regtest: it is a chain of local development and isolated tests.
+// The networks each mode can hold, in the order the choice shows them; which of them the wallet offers decides wallet-api
+// alone (networksOf). A network wallet-api offers that a host cannot serve shows as unavailable, never as another
+// network. No Regtest choice: a regtest chain is Bitcoin Onchain of a session that runs on it, by its own entry.
 export const MODE_NETWORKS: Readonly<Record<NetworkMode, readonly WalletNetwork[]>> = {
   mainnet: ['bitcoin', 'spark', 'lightning'],
   testnet: ['mutinynet', 'waystone'],
@@ -63,37 +66,61 @@ export const NETWORK_LABELS: Readonly<Record<WalletNetwork, string>> = {
 
 export const MODE_LABELS: Readonly<Record<NetworkMode, string>> = { mainnet: 'Mainnet', testnet: 'Testnet' };
 
-// The switch of a network that has one of its own (src/config/features): the network is offered only while it is on.
-// Bitcoin Testnet (Mutinynet) has the switch walletBitcoinTestnet; every other network follows its own availability.
-export const NETWORK_SWITCHES: Readonly<Partial<Record<WalletNetwork, Feature>>> = {
-  mutinynet: 'walletBitcoinTestnet',
-};
-
-// Whether a network is switched on: true for a network without a switch of its own.
-export function networkSwitchedOn(network: WalletNetwork): boolean {
-  const feature = NETWORK_SWITCHES[network];
-  return feature === undefined || FeatureFlags[feature];
+// The registry network of each network of the wallet (`networks` of GET /v1/wallet/config, passkey-wallet-networks.ts).
+// Bitcoin Onchain is the chain the session runs on: Bitcoin, or BitcoinRegtest (BitcoinTestnet4) where the session's
+// chain is that one; it is never another chain's entry.
+export function networkIdOf(network: WalletNetwork, bitcoinNetwork: PasskeyBitcoinNetwork): WalletNetworkId {
+  if (network === 'bitcoin') return bitcoinBlockchain(bitcoinNetwork);
+  if (network === 'spark') return 'Spark';
+  if (network === 'lightning') return 'Lightning';
+  if (network === 'mutinynet') return 'BitcoinMutinynet';
+  return 'Waystone';
 }
 
-// The canonical list of the networks the wallet offers in a mode, in the order of their choice: the networks of the
-// mode whose own switch is on. Every page reads the networks of a mode here (the choice, a link's network, the Testnet
-// home, the readers), so a network switched off has no choice, row, view, history or request.
-export function networksOf(mode: NetworkMode): readonly WalletNetwork[] {
-  return MODE_NETWORKS[mode].filter(networkSwitchedOn);
+// The networks the wallet offers in a mode, in the order of their choice: exactly those of the mode wallet-api offers
+// (its policy). No policy yet (the config was not read) and no policy entry grant nothing. Every page reads the
+// networks of a mode here (the choice, a link's network, the Testnet home, the readers), so a network wallet-api does not
+// offer has no choice, row, view, history or request.
+export function networksOf(
+  mode: NetworkMode,
+  policy: WalletNetworkPolicy | undefined,
+  bitcoinNetwork: PasskeyBitcoinNetwork,
+): readonly WalletNetwork[] {
+  if (!policy) return [];
+  return MODE_NETWORKS[mode].filter((network) => policy[networkIdOf(network, bitcoinNetwork)]);
 }
 
-// The network a page of the mode opens with where the mode offers exactly one: its usual view shows at once, without
-// a choice. Undefined where the mode offers several networks (the choice then starts as its page says) or none.
-export function soleNetwork(mode: NetworkMode): WalletNetwork | undefined {
-  const networks = networksOf(mode);
+// The network a page opens with where its networks are exactly one: its usual view shows at once, without a choice.
+// Undefined where there are several (the choice then starts as its page says) or none.
+export function soleNetwork(networks: readonly WalletNetwork[]): WalletNetwork | undefined {
   return networks.length === 1 ? networks[0] : undefined;
 }
 
-// A network named by a link (`?network=`) or a page's state, only when it belongs to the shown mode: a network of the
-// other mode, or one switched off (networksOf), is never opened, and the page then starts as without a link.
-export function networkInMode(value: unknown, mode: NetworkMode): WalletNetwork | undefined {
-  return networksOf(mode).find((network) => network === value);
+// A network named by a link (`?network=`) or a page's state, only when it is one of the offered networks of the shown
+// mode; undefined otherwise. The page never opens another network in its place (linkedNetwork).
+export function networkInMode(value: unknown, networks: readonly WalletNetwork[]): WalletNetwork | undefined {
+  return networks.find((network) => network === value);
 }
+
+// A network the wallet knows, named by a link or a page's state, whatever the mode or the policy.
+export function knownNetwork(value: unknown): WalletNetwork | undefined {
+  return (Object.keys(NETWORK_LABELS) as WalletNetwork[]).find((network) => network === value);
+}
+
+// The mode the wallet shows: the account's mode where it offers a network; where only the other mode offers any, that
+// one, so the one network wallet-api offers shows also for an account without Expert mode or with the other mode
+// stored; where no mode offers any, the account's mode (its pages say that no network is available). Undefined while the
+// account's mode is read.
+export function offeredMode(
+  chosen: NetworkMode | undefined,
+  offers: (mode: NetworkMode) => boolean,
+): NetworkMode | undefined {
+  if (chosen === undefined || offers(chosen)) return chosen;
+  return NETWORK_MODES.find((mode) => mode !== chosen && offers(mode)) ?? chosen;
+}
+
+// The state of a network page while no network of its mode is offered.
+export const NO_NETWORK = 'No network is available for this wallet right now.';
 
 export interface ModeSettings {
   expertMode: boolean;

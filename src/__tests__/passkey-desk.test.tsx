@@ -263,9 +263,6 @@ beforeEach(() => {
   FeatureFlags.walletDataCentral = false;
   // Expert mode (switch walletExpertMode) is off: the block "PasskeyDesk in Expert mode" switches it on.
   FeatureFlags.walletExpertMode = false;
-  // Testnet with both test networks (walletBitcoinTestnet on): the block "PasskeyDesk with Bitcoin Testnet switched
-  // off" switches it off.
-  FeatureFlags.walletBitcoinTestnet = true;
   FeatureFlags.walletOfflineView = false;
   FeatureFlags.walletBusinessHistory = true;
   FeatureFlags.walletTradePages = true;
@@ -533,7 +530,19 @@ describe('PasskeyDesk', () => {
     mockGetBalanceHistory.mockImplementation(balanceHistory);
     mockGetPriceHistory.mockReset();
     mockGetPriceHistory.mockResolvedValue([{ time: 0, price: 80000 }]);
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
     mockGetAccount.mockImplementation(
       (_blockchain: string, body: { addresses?: string[]; receiveAddresses?: string[] }) => account(2)(body),
     );
@@ -970,7 +979,21 @@ describe('PasskeyDesk', () => {
     const view = await renderDesk();
     await act(async () => publishLiveVersion());
     view.unmount();
-    await act(async () => finishFirst({ families: { bitcoin: true, evm: false, spark: false } }));
+    await act(async () =>
+      finishFirst({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true, evm: false, spark: false },
+      }),
+    );
     expect(mockGetConfig).toHaveBeenCalledTimes(1);
   });
 
@@ -1016,7 +1039,21 @@ describe('PasskeyDesk', () => {
     await act(async () => publishLiveVersion());
     expect(mockGetConfig).toHaveBeenCalledTimes(configs + 1);
 
-    await act(async () => finishReload({ families: { bitcoin: true, evm: false, spark: false } }));
+    await act(async () =>
+      finishReload({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true, evm: false, spark: false },
+      }),
+    );
     await waitFor(() => expect(mockGetAccount).toHaveBeenCalledTimes(accounts + 2));
     expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
     await act(async () => undefined);
@@ -1030,14 +1067,37 @@ describe('PasskeyDesk', () => {
     expect(screen.getByTestId('empty-desk')).toBeInTheDocument();
   });
 
-  it('reads families from wallet-api config only', () => {
-    expect(enabledFamilies({ families: { bitcoin: true, evm: false, spark: false } } as never)).toEqual(['bitcoin']);
-    expect(enabledFamilies({ families: { bitcoin: true, evm: true, spark: true } } as never)).toEqual([
+  it('reads families from wallet-api config only, each by the network of its address', () => {
+    const all = Object.fromEntries(
+      [
+        'Bitcoin',
+        'BitcoinMutinynet',
+        'BitcoinTestnet4',
+        'BitcoinRegtest',
+        'Spark',
+        'Lightning',
+        'Ethereum',
+        'Waystone',
+      ].map((id) => [id, true]),
+    );
+    const config = (families: object, networks: object = all) => ({ networks, families }) as never;
+    expect(enabledFamilies(config({ bitcoin: true, evm: false, spark: false }), 'mainnet')).toEqual(['bitcoin']);
+    expect(enabledFamilies(config({ bitcoin: true, evm: true, spark: true }), 'mainnet')).toEqual([
       'evm',
       'bitcoin',
       'spark',
     ]);
-    expect(enabledFamilies({ families: {} } as never)).toEqual([]);
+    expect(enabledFamilies(config({ bitcoin: false, evm: false, spark: false }), 'mainnet')).toEqual([]);
+    // A family whose network wallet-api does not offer is off.
+    const on = { bitcoin: true, evm: true, spark: true };
+    expect(enabledFamilies(config(on, { ...all, Bitcoin: false }), 'mainnet')).toEqual(['evm', 'spark']);
+    expect(enabledFamilies(config(on, { ...all, Spark: false }), 'mainnet')).toEqual(['evm', 'bitcoin']);
+    expect(enabledFamilies(config(on, { ...all, Ethereum: false }), 'mainnet')).toEqual(['bitcoin', 'spark']);
+    // Bitcoin by the chain the session runs on: a regtest session needs BitcoinRegtest, not Bitcoin.
+    expect(enabledFamilies(config(on, { ...all, BitcoinRegtest: false }), 'regtest')).toEqual(['evm', 'spark']);
+    expect(enabledFamilies(config(on, { ...all, Bitcoin: false }), 'regtest')).toEqual(['evm', 'bitcoin', 'spark']);
+    // A wallet-api without `networks` offers no network, so no family.
+    expect(enabledFamilies({ families: on } as never, 'mainnet')).toEqual([]);
   });
 
   it('loads balance and history from wallet-api with the wallet token and moves the receive index', async () => {
@@ -1370,6 +1430,16 @@ describe('PasskeyDesk', () => {
   it.each([true, false])('hands the gate the transaction confirmation of its config (%s)', async (on) => {
     forgetTransactionConfirmationState('wallet-token');
     mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
       families: { bitcoin: true, evm: false, spark: false },
       features: { transactionPasskeyConfirmation: on },
     });
@@ -1474,6 +1544,16 @@ describe('PasskeyDesk', () => {
     beforeEach(() => {
       FeatureFlags.walletOpaqueTxIds = true;
       mockGetConfig.mockResolvedValue({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
         families: { bitcoin: true, evm: false, spark: false },
         features: { opaqueHistoryIds: true },
       });
@@ -1526,7 +1606,19 @@ describe('PasskeyDesk', () => {
       first.unmount();
 
       FeatureFlags.walletOpaqueTxIds = true;
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+      mockGetConfig.mockResolvedValue({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true, evm: false, spark: false },
+      });
       await renderDesk();
       mockNavigate.mockClear();
       fireEvent.click(await screen.findByRole('button', { name: /Sent, waiting for confirmation/ }));
@@ -1840,7 +1932,19 @@ describe('PasskeyDesk', () => {
   });
 
   it('shows no reuse hint without Bitcoin and passes a capped history on as truncated', async () => {
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: false, evm: true, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: false, evm: true, spark: false },
+    });
     open(ring(), { receiveAddressReused: true });
     const first = await renderDesk();
     await click('Show wallet');
@@ -1855,7 +1959,19 @@ describe('PasskeyDesk', () => {
       netAmount: 1000,
       direction: 'incoming',
     }));
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true },
+    });
     mockGetAccount.mockImplementation(
       async (_blockchain: string, body: { addresses?: string[]; receiveAddresses?: string[] }) => ({
         ...(await account(2)(body)),
@@ -1895,7 +2011,19 @@ describe('PasskeyDesk', () => {
   });
 
   it('shows every family the config enables and a failed derivation', async () => {
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: true, spark: true } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: true, spark: true },
+    });
     open();
     await renderDesk({ receiveError: 'spark' });
     await click('Show wallet');
@@ -1907,7 +2035,19 @@ describe('PasskeyDesk', () => {
   });
 
   it('does not load an account when Bitcoin is off or the ring is locked', async () => {
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: false, evm: true, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: false, evm: true, spark: false },
+    });
     open();
     const first = await renderDesk();
     expect(mockGetAccount).not.toHaveBeenCalled();
@@ -1919,7 +2059,19 @@ describe('PasskeyDesk', () => {
     // Send and its choice are routes now, so the first desk navigated; only the locked desk must not.
     mockNavigate.mockClear();
 
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true },
+    });
     open(undefined, { keys: undefined });
     await renderDesk();
     expect(mockGetAccount).not.toHaveBeenCalled();
@@ -1984,7 +2136,21 @@ describe('PasskeyDesk', () => {
       open(ring(), { token: 'newer' });
     });
     mockGetConfig.mockClear();
-    await act(async () => finish({ families: { bitcoin: true } }));
+    await act(async () =>
+      finish({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true },
+      }),
+    );
     expect(getOpenPasskey()?.token).toBe('newer');
   });
 
@@ -2600,7 +2766,21 @@ describe('PasskeyDesk', () => {
     await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
     const accountCalls = mockGetAccount.mock.calls.length;
     // The older config arrives last and names other families: it neither changes them nor asks for the account.
-    await act(async () => releaseConfig({ families: { bitcoin: true, evm: true, spark: false } }));
+    await act(async () =>
+      releaseConfig({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true, evm: true, spark: false },
+      }),
+    );
     expect(mockGetAccount.mock.calls.length).toBe(accountCalls);
     await browse('/wallet/receive');
     const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { families: string[] };
@@ -2623,7 +2803,21 @@ describe('PasskeyDesk', () => {
     expect(screen.queryAllByText('CHF 12.00')).toHaveLength(0);
     expect(screen.getByTestId('passkey-chart-skeleton')).toBeInTheDocument();
     expect(cachedChf('1w')).toBeUndefined();
-    await act(async () => finishReload({ families: { bitcoin: true } }));
+    await act(async () =>
+      finishReload({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true },
+      }),
+    );
     await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
     expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
     expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
@@ -2635,7 +2829,21 @@ describe('PasskeyDesk', () => {
     expect(totalButton()).toHaveTextContent('Not available yet');
     expect(screen.queryAllByText('CHF 12.00')).toHaveLength(0);
     expect(screen.getByTestId('passkey-chart-skeleton')).toBeInTheDocument();
-    await act(async () => finishSend({ families: { bitcoin: true } }));
+    await act(async () =>
+      finishSend({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true },
+      }),
+    );
     await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
     expect(screen.getAllByText('CHF 12.00')).toHaveLength(2);
   });
@@ -2727,7 +2935,19 @@ describe('PasskeyDesk', () => {
     expect(screen.getByTestId('passkey-chart-skeleton')).toBeInTheDocument();
     loading.unmount();
 
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: false, evm: true, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: false, evm: true, spark: false },
+    });
     open();
     const first = await renderDesk();
     await click('Show wallet');
@@ -2735,7 +2955,19 @@ describe('PasskeyDesk', () => {
     expect(totalButton()).toHaveTextContent('Not available yet');
     first.unmount();
 
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true },
+    });
     open(undefined, { keys: undefined });
     await renderDesk();
     expect(mockGetBalanceHistory).not.toHaveBeenCalled();
@@ -4054,6 +4286,16 @@ describe('PasskeyDesk', () => {
 
   it('passes the enabled families and the discovered receive address to the receive panel', async () => {
     mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
       families: { bitcoin: true, evm: false, spark: false },
       features: { lightningAddress: true },
     });
@@ -4115,7 +4357,20 @@ describe('PasskeyDesk', () => {
   ])(
     'gives the receive panel no Lightning address reader while wallet-api reports its feature %s',
     async (_case, features) => {
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false }, features });
+      mockGetConfig.mockResolvedValue({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true, evm: false, spark: false },
+        features,
+      });
       open();
       await renderDesk();
       await click('Receive');
@@ -4128,6 +4383,16 @@ describe('PasskeyDesk', () => {
   // A password account gets the address like a PRF account: the reader takes the key ring the password opened.
   it('reads the Lightning address of a password session with its own key ring', async () => {
     mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
       families: { bitcoin: true, evm: false, spark: false },
       features: { lightningAddress: true },
     });
@@ -5102,7 +5367,19 @@ describe('PasskeyDesk', () => {
     const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: true, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: true, spark: false },
+    });
     try {
       open();
       await renderDesk();
@@ -5403,7 +5680,23 @@ describe('PasskeyDesk', () => {
     const hold = (mock: jest.Mock, answer: unknown) =>
       mock.mockReturnValueOnce(new Promise((resolve) => (pending.finish = () => resolve(answer))));
     const actions: [string, () => void][] = [
-      ['Reload data', () => hold(mockGetConfig, { families: { bitcoin: true } })],
+      [
+        'Reload data',
+        () =>
+          hold(mockGetConfig, {
+            networks: {
+              Bitcoin: true,
+              BitcoinMutinynet: true,
+              BitcoinTestnet4: true,
+              BitcoinRegtest: true,
+              Spark: true,
+              Lightning: true,
+              Ethereum: true,
+              Waystone: true,
+            },
+            families: { bitcoin: true },
+          }),
+      ],
       ['Check passkey status', () => hold(mockClient.credentials, [{}])],
       ['Record a diagnostic', () => hold(mockClient.diagnostics, undefined)],
     ];
@@ -5621,6 +5914,16 @@ describe('PasskeyDesk', () => {
     // The app has no switch for the balances: wallet-api reports its own switch fiatBalances in GET /v1/wallet/config.
     const offerFiat = (fiatBalances: boolean) =>
       mockGetConfig.mockResolvedValue({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
         families: { bitcoin: true, evm: false, spark: false },
         features: { fiatBalances },
       });
@@ -6052,7 +6355,20 @@ describe('PasskeyDesk', () => {
         expect(mockGetFiatBalances).toHaveBeenCalledTimes(1);
 
         await act(async () =>
-          config({ families: { bitcoin: true, evm: false, spark: false }, features: { fiatBalances: true } }),
+          config({
+            networks: {
+              Bitcoin: true,
+              BitcoinMutinynet: true,
+              BitcoinTestnet4: true,
+              BitcoinRegtest: true,
+              Spark: true,
+              Lightning: true,
+              Ethereum: true,
+              Waystone: true,
+            },
+            families: { bitcoin: true, evm: false, spark: false },
+            features: { fiatBalances: true },
+          }),
         );
         await waitFor(() => expect(mockGetFiatBalances).toHaveBeenCalledTimes(3));
         await waitFor(() => expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00'));
@@ -6155,7 +6471,20 @@ describe('PasskeyDesk', () => {
       expect(screen.queryByRole('region', { name: 'Cash balances' })).not.toBeInTheDocument();
 
       await act(async () =>
-        answer({ families: { bitcoin: true, evm: false, spark: false }, features: { fiatBalances: true } }),
+        answer({
+          networks: {
+            Bitcoin: true,
+            BitcoinMutinynet: true,
+            BitcoinTestnet4: true,
+            BitcoinRegtest: true,
+            Spark: true,
+            Lightning: true,
+            Ethereum: true,
+            Waystone: true,
+          },
+          families: { bitcoin: true, evm: false, spark: false },
+          features: { fiatBalances: true },
+        }),
       );
       await waitFor(() => expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00'));
     });
@@ -6543,7 +6872,20 @@ describe('PasskeyDesk with the portfolio', () => {
     );
     mockGetAssets.mockReset();
     mockGetAssets.mockResolvedValue(REGISTRY);
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false }, features: PORTFOLIO_ON });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+      features: PORTFOLIO_ON,
+    });
     mockGetAccount.mockImplementation(
       (_blockchain: string, body: { addresses?: string[]; receiveAddresses?: string[] }) => account(2)(body),
     );
@@ -6570,8 +6912,39 @@ describe('PasskeyDesk with the portfolio', () => {
   });
 
   it.each([
-    ['answers portfolioHistory off', { families: { bitcoin: true }, features: { portfolioHistory: false } }],
-    ['names no features (an older wallet-api)', { families: { bitcoin: true } }],
+    [
+      'answers portfolioHistory off',
+      {
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true },
+        features: { portfolioHistory: false },
+      },
+    ],
+    [
+      'names no features (an older wallet-api)',
+      {
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true },
+      },
+    ],
   ])('asks nothing of the portfolio and shows the balance chart while the config %s', async (_case, config) => {
     mockGetConfig.mockResolvedValue(config);
     mockGetBalanceHistory.mockImplementation(balanceHistory);
@@ -6592,7 +6965,22 @@ describe('PasskeyDesk with the portfolio', () => {
     await renderDesk();
     expect(mockGetPortfolio).not.toHaveBeenCalled();
     expect(mockGetAssets).not.toHaveBeenCalled();
-    await act(async () => answer({ families: { bitcoin: true }, features: PORTFOLIO_ON }));
+    await act(async () =>
+      answer({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true },
+        features: PORTFOLIO_ON,
+      }),
+    );
     await waitFor(() => expect(mockGetPortfolio).toHaveBeenCalledWith('chf'));
     expect(mockGetAssets).toHaveBeenCalled();
   });
@@ -6677,7 +7065,20 @@ describe('PasskeyDesk with the portfolio', () => {
   });
 
   it('shows the reuse hint under the Bitcoin address and the address of each family in the rows of that family', async () => {
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: true, spark: false }, features: PORTFOLIO_ON });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: true, spark: false },
+      features: PORTFOLIO_ON,
+    });
     mockGetAssets.mockResolvedValue({
       ...REGISTRY,
       networks: [
@@ -7069,7 +7470,19 @@ describe('PasskeyDesk with the display currency on wallet-api', () => {
     mockGetBalanceHistory.mockImplementation(balanceHistory);
     mockGetPriceHistory.mockReset();
     mockGetPriceHistory.mockResolvedValue([{ time: 0, price: 80000 }]);
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: false, spark: false },
+    });
     mockGetAccount.mockImplementation(
       (_blockchain: string, body: { addresses?: string[]; receiveAddresses?: string[] }) => account(2)(body),
     );
@@ -7390,7 +7803,19 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     mockGetBalanceHistory.mockImplementation(balanceHistory);
     mockGetPriceHistory.mockReset();
     mockGetPriceHistory.mockResolvedValue([{ time: 0, price: 80000 }]);
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: true, spark: true } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true, evm: true, spark: true },
+    });
     mockGetAccount.mockImplementation(
       (_blockchain: string, body: { addresses?: string[]; receiveAddresses?: string[] }) => account(2)(body),
     );
@@ -7614,6 +8039,16 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
 
   it('offers the registered Lightning address of the wallet as a network of its own, whole', async () => {
     mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
       families: { bitcoin: true, evm: false, spark: true },
       features: { lightningAddress: true },
     });
@@ -7908,7 +8343,19 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
   });
 
   it('says that sending is not available where the wallet has no Bitcoin family', async () => {
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: false, evm: true, spark: true } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: false, evm: true, spark: true },
+    });
     await home(MAINNET);
     await browse('/wallet/send');
     expect(screen.getByTestId('passkey-send-unavailable')).toHaveTextContent(
@@ -7924,9 +8371,30 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     expect(pathname()).toBe('/wallet');
   });
 
-  describe('PasskeyDesk with Bitcoin Testnet switched off (switch walletBitcoinTestnet)', () => {
+  describe('PasskeyDesk with the networks wallet-api offers (`networks` of GET /v1/wallet/config)', () => {
+    // A config answer with exactly the named networks on, every family on.
+    function offer(...ids: string[]) {
+      mockGetConfig.mockResolvedValue({
+        networks: Object.fromEntries(
+          [
+            'Bitcoin',
+            'BitcoinMutinynet',
+            'BitcoinTestnet4',
+            'BitcoinRegtest',
+            'Spark',
+            'Lightning',
+            'Ethereum',
+            'Waystone',
+          ].map((id) => [id, ids.includes(id)]),
+        ),
+        features: { lightningAddress: true },
+        families: { bitcoin: true, evm: true, spark: true },
+      });
+    }
+    // DEV: Mainnet as before, Testnet Waystone alone.
+    const DEV = ['Bitcoin', 'Spark', 'Lightning', 'Ethereum', 'Waystone'];
+
     beforeEach(() => {
-      FeatureFlags.walletBitcoinTestnet = false;
       // Were Mutinynet read, it would answer: the cases prove that nothing asks for it.
       mockClient.mutinynetAccount.mockResolvedValue({ address: 'tb1qmutinynetaddress0', balanceSats: 125000 });
       mockWaystoneNetwork.mockReturnValue({
@@ -7951,12 +8419,12 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       });
     });
 
-    it('shows Waystone as the one row of Testnet with its balance and history, and never reads Mutinynet', async () => {
+    it('DEV Testnet: Waystone as the one row with its balance and history, and no request to Mutinynet', async () => {
+      offer(...DEV);
       await home(TESTNET);
       expect(testnetRows()).toEqual(['waystone']);
       expect(within(assetRow('waystone')).getByTestId('passkey-asset-balance')).toHaveTextContent('10000 sats');
       expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
-      // No Mainnet total, no Waystone section of its own, nothing of Mutinynet.
       expect(totalButton()).not.toHaveTextContent('CHF');
       expect(screen.queryByTestId('waystone')).toBeNull();
       expect(screen.queryByText(/Mutinynet/)).toBeNull();
@@ -7965,46 +8433,46 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
     });
 
-    it("opens Receive on Waystone's address at once, also for a stale link to Mutinynet, with no choice", async () => {
+    it('DEV Testnet: Receive and Send open Waystone at once, and a stale link opens no other network', async () => {
+      offer(...DEV);
       await home(TESTNET);
       await click('Receive');
       expect(pathname()).toBe('/wallet/receive');
       expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
-      expect(screen.queryByTestId('passkey-network-hint')).toBeNull();
       expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1zwaystoneaddress');
       expect(screen.queryByRole('button', { name: 'Bank purchase' })).toBeNull();
       await browse('/wallet');
-      await browse('/wallet/receive?network=mutinynet');
-      expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1zwaystoneaddress');
-      // The Bitcoin address page names Bitcoin Onchain, which Testnet has not: Waystone, never a Bitcoin address.
-      await browse('/wallet/receive/address');
-      expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1zwaystoneaddress');
-      expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
-    });
-
-    it("opens Send on Waystone's steps at once, also for a stale link to Mutinynet or Bitcoin, and goes home when done", async () => {
-      await home(TESTNET);
       await click('Send');
-      expect(pathname()).toBe('/wallet/send');
       expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
       expect(screen.getByTestId('waystone-send-panel-stub')).toBeInTheDocument();
-      expect(screen.queryByTestId('send-panel')).toBeNull();
       expect(mockWaystoneSend).toHaveBeenLastCalledWith(
         expect.objectContaining({ open: expect.objectContaining({ token: 'wallet-token' }) }),
       );
       await click('Waystone done');
       expect(pathname()).toBe('/wallet');
-      for (const link of ['/wallet/send?network=mutinynet', '/wallet/send?network=bitcoin', '/wallet/send/address']) {
+      for (const link of [
+        '/wallet/receive?network=mutinynet',
+        '/wallet/receive/address',
+        '/wallet/send?network=mutinynet',
+        '/wallet/send?network=bitcoin',
+        '/wallet/send/address',
+      ]) {
+        mockWaystoneSend.mockClear();
+        mockWaystoneDeposit.mockClear();
         await browse(link);
-        expect(screen.getByTestId('waystone-send-panel-stub')).toBeInTheDocument();
+        expect(screen.getByTestId('passkey-link-unavailable')).toBeInTheDocument();
+        expect(screen.queryByTestId('passkey-receive-card')).toBeNull();
+        expect(screen.queryByTestId('waystone-send-panel-stub')).toBeNull();
         expect(screen.queryByTestId('send-panel')).toBeNull();
-        expect(screen.queryByText(/Mutinynet/)).toBeNull();
+        expect(mockWaystoneSend).not.toHaveBeenCalled();
+        expect(mockWaystoneDeposit).not.toHaveBeenCalled();
         await browse('/wallet');
       }
       expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
     });
 
-    it('keeps Mainnet as it is: its total, its three networks with their choice and the Bitcoin send panel', async () => {
+    it('DEV Mainnet stays as it is: its total, its three networks with their choice and the Bitcoin send panel', async () => {
+      offer(...DEV);
       await home(MAINNET);
       await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
       expect(screen.queryByTestId('passkey-testnet')).toBeNull();
@@ -8016,7 +8484,8 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
     });
 
-    it('goes from Mainnet to Testnet in the settings and shows its one network, without Mutinynet', async () => {
+    it('DEV: from Mainnet to Testnet in the settings shows its one network, without Mutinynet', async () => {
+      offer(...DEV);
       await home(MAINNET);
       await click('Settings');
       const network = within(settingsDialog()).getByRole('group', { name: 'Network' });
@@ -8027,13 +8496,89 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
     });
 
-    it('lists both test networks with their choice again once the switch is off', async () => {
-      FeatureFlags.walletBitcoinTestnet = true;
+    it('both test networks offered: the choice of both, as before', async () => {
+      offer(...DEV, 'BitcoinMutinynet');
       await home(TESTNET);
       expect(testnetRows()).toEqual(['mutinynet', 'waystone']);
       expect(mockClient.mutinynetAccount).toHaveBeenCalled();
       await click('Receive');
       expect(networkButtons()).toEqual(['Bitcoin Testnet (Mutinynet)', 'Waystone']);
+    });
+
+    it.each([
+      ['an account without Expert mode', OFF],
+      ['an account that stored Mainnet', MAINNET],
+    ])(
+      'shows the one network wallet-api offers at all for %s, and reads nothing of Bitcoin',
+      async (_name, settings) => {
+        offer('Waystone');
+        await home(settings);
+        await waitFor(() => expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument());
+        expect(testnetRows()).toEqual(['waystone']);
+        expect(totalButton()).not.toHaveTextContent('CHF');
+        expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
+        expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
+        await click('Receive');
+        expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+        expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1zwaystoneaddress');
+        // The account's stored mode is not changed by it.
+        expect(mockSaveWalletMode).not.toHaveBeenCalled();
+      },
+    );
+
+    it('keeps Testnet for an account that stored it where both modes offer networks', async () => {
+      offer('Bitcoin', 'Waystone');
+      await home(TESTNET);
+      expect(testnetRows()).toEqual(['waystone']);
+      expect(totalButton()).not.toHaveTextContent('CHF');
+    });
+
+    it('says that no network is available where wallet-api offers none, and reads no account', async () => {
+      offer();
+      await home(TESTNET);
+      await waitFor(() => expect(screen.getByTestId('passkey-no-network')).toBeInTheDocument());
+      expect(screen.queryByTestId('passkey-asset-row')).toBeNull();
+      expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
+      expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
+      expect(mockWaystoneNetwork).not.toHaveBeenCalled();
+      await click('Receive');
+      expect(screen.getByTestId('passkey-no-network')).toHaveTextContent(
+        'No network is available for this wallet right now.',
+      );
+      expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+    });
+
+    it('says the same on Mainnet without Expert mode where no network is offered', async () => {
+      offer();
+      await home(OFF);
+      await waitFor(() => expect(screen.getByTestId('passkey-no-network')).toBeInTheDocument());
+      expect(totalButton()).not.toHaveTextContent('CHF');
+      expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
+    });
+
+    it('Mainnet without Bitcoin Onchain: no account read, total or send panel; Spark and Lightning stay', async () => {
+      offer('Spark', 'Lightning');
+      await home(MAINNET);
+      await act(async () => undefined);
+      expect(mockClient.bitcoinSend).not.toHaveBeenCalled();
+      expect(totalButton()).not.toHaveTextContent('12.00 CHF');
+      await browse('/wallet/send');
+      expect(networkButtons()).toEqual(['Spark', 'Lightning']);
+      expect(screen.queryByTestId('send-panel')).toBeNull();
+      await browse('/wallet/send/address');
+      expect(screen.getByTestId('passkey-link-unavailable')).toHaveTextContent('Bitcoin Onchain is not available');
+      expect(screen.queryByTestId('send-panel')).toBeNull();
+    });
+
+    it('Lightning without the network Spark: Lightning alone, opened at once', async () => {
+      offer('Lightning');
+      mockClient.lightningAddress.mockResolvedValue({ status: 'registered', address: 'satoshi@dfx.swiss' });
+      await home(MAINNET);
+      await browse('/wallet/receive');
+      expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+      await waitFor(() =>
+        expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'satoshi@dfx.swiss'),
+      );
     });
   });
 });

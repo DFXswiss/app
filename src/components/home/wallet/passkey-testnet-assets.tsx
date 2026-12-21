@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeyAssetList, { type NetworkAssetItem } from './passkey-asset-list';
 import { formatBtc, historyItems } from './passkey-bitcoin';
-import { NETWORK_LABELS, networksOf } from './passkey-network-mode';
+import { NETWORK_LABELS, NO_NETWORK, type WalletNetwork } from './passkey-network-mode';
 import {
   MUTINYNET_READ_FAILED,
   NETWORK_UNAVAILABLE,
@@ -21,8 +21,9 @@ import { WaystoneNetworkSource, type WaystoneNetwork } from './passkey-waystone'
 // the official public test network of waystone.info (passkey-waystone.tsx, the wallet and protocol of #2314). Each row
 // has its own state, so one network failing (DEV syncs no Bitcoin chain: Mutinynet answers 404 EsploraNotConfigured)
 // never touches the other one. Receive and Send are the wallet's own buttons above, as on Mainnet; the one generic
-// warning of Testnet shows once. The list and the history hold the test networks networksOf names: a network switched
-// off (Mutinynet with walletBitcoinTestnet off) has no row and no history, and is never read.
+// warning of Testnet shows once. The list and the history hold the test networks wallet-api offers (`networks` of GET
+// /v1/wallet/config, networksOf): a network it does not offer has no row and no history and is never read; with none
+// the page says that no network is available.
 
 // The block explorer of Mutinynet, the only one the wallet links for it.
 export const MUTINYNET_EXPLORER_URL = 'https://mutinynet.com/';
@@ -113,12 +114,15 @@ export default function PasskeyTestnetAssets({
   open,
   walletApi,
   online,
+  networks,
   mutinynet,
   onCopyAddress,
 }: {
   open: OpenPasskey;
   walletApi: unknown;
   online: boolean;
+  // The test networks wallet-api offers (networksOf): a network it does not offer has no row, no history and no read.
+  networks: readonly WalletNetwork[];
   // Mutinynet of the unlocked wallet (wallet-client.ts mutinynetAccount); absent: not available (locked, Bitcoin off).
   mutinynet?: MutinynetRead;
   // Copy of an address of an expanded row, as the desk copies every address of its asset list.
@@ -126,10 +130,18 @@ export default function PasskeyTestnetAssets({
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t: Translate = (key, params) => translate('screens/home', key, params);
-  // Testnet's networks as the canonical list names them (networksOf), each by its own switch: a network switched off has
-  // no row, no history and no read.
-  const networks = networksOf('testnet');
   const withMutinynet = networks.includes('mutinynet');
+  const withWaystoneNetwork = networks.includes('waystone');
+  if (networks.length === 0) {
+    return (
+      <section data-testid="passkey-testnet" className="contents">
+        <PasskeyTestnetNotice className="mt-4 px-4" />
+        <p role="status" data-testid="passkey-no-network" className="mt-6 px-4 text-center text-base text-dfxGray-800">
+          {t(NO_NETWORK)}
+        </p>
+      </section>
+    );
+  }
   const view = (mutinynetState: MutinynetState | undefined, waystone: WaystoneNetwork) => (
     <section data-testid="passkey-testnet" className="contents">
       <PasskeyTestnetNotice className="mt-4 px-4" />
@@ -159,11 +171,15 @@ export default function PasskeyTestnetAssets({
   // Offline, and while the wallet is locked (a password account before its password unlocked the seed), nothing is read:
   // every network shows as unavailable, Receive and Send stay where they are.
   if (!online || !open.keys) return view(undefined, { status: 'unavailable' });
-  const withWaystone = (state: MutinynetState | undefined) => (
-    <WaystoneNetworkSource key={open.token} open={open} walletApi={walletApi}>
-      {(waystone) => view(state, waystone)}
-    </WaystoneNetworkSource>
-  );
+  // Waystone is read only where wallet-api offers it.
+  const withWaystone = (state: MutinynetState | undefined) =>
+    withWaystoneNetwork ? (
+      <WaystoneNetworkSource key={open.token} open={open} walletApi={walletApi}>
+        {(waystone) => view(state, waystone)}
+      </WaystoneNetworkSource>
+    ) : (
+      view(state, { status: 'unavailable' })
+    );
   return mutinynet && withMutinynet ? (
     <MutinynetSource key={open.token} read={mutinynet}>
       {withWaystone}

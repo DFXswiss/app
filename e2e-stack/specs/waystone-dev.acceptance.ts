@@ -1,6 +1,4 @@
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import * as fs from 'fs';
-import * as path from 'path';
 import { expectDesk, installPrfAuthenticator, loginWallet, registerWallet } from './fixtures/passkey-wallet';
 import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixtures/waystone-triple-witness';
 
@@ -28,7 +26,7 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  * /v1/wallet/settings), and each reload checks that the wallet opens on Testnet again. Testnet is the wallet's one desk
  * (DFXswiss/app#2315, owner feedback of 2026-12-20): Waystone is a row of the same asset list as every network, Receive
  * and Send are the desk's own buttons, followed by the standard Network choice of Testnet (Bitcoin Testnet (Mutinynet),
- * Waystone), or, where DEV's switch walletBitcoinTestnet leaves Waystone as Testnet's one network, no choice, and the same
+ * Waystone), or, where DEV's wallet-api offers Waystone as Testnet's one network (`networks`), no choice, and the same
  * deposit view and Send page, and Waystone's grant, transfers and payments are rows of the one
  * common history with their links to waystone.info. There is no Waystone section of its own. The coins a payment needs
  * are read from the public explorer (its UTXOs of the address), not from the app, which lists no coins.
@@ -60,18 +58,19 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  */
 
 /**
- * The networks of Testnet as the deployed DEV build offers them: the switch walletBitcoinTestnet of DEV's switch file
- * (src/config/features/dev.json of this checkout, the commit deployed to DEV) decides whether Bitcoin Testnet
- * (Mutinynet) is one of them; Waystone is always. Read, never assumed: the run follows the state it finds.
+ * The networks of Testnet as DEV's wallet-api offers them: `networks` of GET /v1/wallet/config, read from the answer the
+ * deployed app itself loads (newWallet), never assumed. Bitcoin Testnet (Mutinynet) is one of them only where its entry
+ * BitcoinMutinynet is true, Waystone only where Waystone is; the run follows the state it finds.
  */
-function devSwitch(name: string): boolean {
-  const file = path.join(__dirname, '../../src/config/features/dev.json');
-  const value = (JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>)[name];
-  if (typeof value !== 'boolean') throw new Error(`${file} sets no switch ${name}`);
-  return value;
-}
+let TESTNET_NETWORKS: string[] = [];
 
-const TESTNET_NETWORKS = devSwitch('walletBitcoinTestnet') ? ['mutinynet', 'waystone'] : ['waystone'];
+function testnetNetworksOf(config: unknown): string[] {
+  const networks = (config as { networks?: Record<string, unknown> } | null)?.networks ?? {};
+  return [
+    ...(networks.BitcoinMutinynet === true ? ['mutinynet'] : []),
+    ...(networks.Waystone === true ? ['waystone'] : []),
+  ];
+}
 
 const DEV_ORIGIN = 'https://dev-app.dfx.swiss';
 const DEV_HOST = 'dev-app.dfx.swiss';
@@ -223,10 +222,18 @@ async function newWallet(browser: Browser, name: 'A' | 'B', run: string): Promis
   const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await context.newPage();
   await installPrfAuthenticator(page);
+  // The config answer the app loads once the wallet is open: its `networks` name Testnet's networks.
+  const config = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith('/v1/wallet/config'),
+    { timeout: 5 * 60_000 },
+  );
   await page.goto(`${DEV_ORIGIN}/wallet?lang=en`);
   onDev(page);
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
   await registerWallet(page, `Waystone ${name} ${run}`);
+  TESTNET_NETWORKS = testnetNetworksOf(await (await config).json());
+  expect(TESTNET_NETWORKS, "DEV's wallet-api offers Waystone").toContain('waystone');
   await enterTestnet(page);
   const wallet: Wallet = { name, context, page };
   await expectShared(await front(wallet));

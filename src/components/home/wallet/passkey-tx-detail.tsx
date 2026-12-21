@@ -3,6 +3,7 @@ import { useWalletApi } from '@dfx.swiss/react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
+  bitcoinBlockchain,
   bitcoinExplorerTxUrl,
   bitcoinLabel,
   formatBtc,
@@ -12,6 +13,7 @@ import {
   opaqueTxLinks,
   type PasskeyBitcoinHistoryRow,
 } from './passkey-bitcoin';
+import { networkPolicyOf } from './passkey-wallet-networks';
 import PasskeyCancelPayment, { CANCEL_SENT } from './passkey-cancel-payment';
 import { useLiveVersion } from './passkey-live';
 import { useOnline } from './passkey-offline';
@@ -267,7 +269,12 @@ export default function PasskeyTxDetail({
         onUnknownRef.current();
         return;
       }
-      if (config.families.bitcoin !== true || !session.keys) {
+      // No transaction of a Bitcoin chain wallet-api does not offer (`networks`): nothing of it is read or shown.
+      if (
+        config.families.bitcoin !== true ||
+        !networkPolicyOf(config)[bitcoinBlockchain(session.bitcoinNetwork)] ||
+        !session.keys
+      ) {
         setView({ status: 'missing' });
         return;
       }

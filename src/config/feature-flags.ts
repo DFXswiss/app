@@ -59,7 +59,6 @@ export const FEATURE_FLAG_NAMES = [
   'walletNewEntry', // passkey wallet: /wallet/new (optionally ?invite=) opens the welcome step of a new wallet without a login first; off means no route
   'walletLoginCreate', // passkey login: "Create a new wallet" under Log in on the login card unless this tab was locked for inactivity or by another tab or the wallet was signed out (a lock without a reason keeps it); off means only Log in
   'walletExpertMode', // passkey wallet settings: Expert mode with a Mainnet/Testnet choice (wallet-api settings), one receive flow for every network; off means the wallet as before
-  'walletBitcoinTestnet', // with walletExpertMode: Bitcoin Testnet (Mutinynet) as a network of Testnet; off means no choice, row, deposit view, history or request of it
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
