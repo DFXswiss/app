@@ -263,6 +263,9 @@ beforeEach(() => {
   FeatureFlags.walletDataCentral = false;
   // Expert mode (switch walletExpertMode) is off: the block "PasskeyDesk in Expert mode" switches it on.
   FeatureFlags.walletExpertMode = false;
+  // Testnet with both test networks (walletBitcoinTestnet on): the block "PasskeyDesk with Bitcoin Testnet switched
+  // off" switches it off.
+  FeatureFlags.walletBitcoinTestnet = true;
   FeatureFlags.walletOfflineView = false;
   FeatureFlags.walletBusinessHistory = true;
   FeatureFlags.walletTradePages = true;
@@ -7919,6 +7922,119 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     await act(async () => undefined);
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     expect(pathname()).toBe('/wallet');
+  });
+
+  describe('PasskeyDesk with Bitcoin Testnet switched off (switch walletBitcoinTestnet)', () => {
+    beforeEach(() => {
+      FeatureFlags.walletBitcoinTestnet = false;
+      // Were Mutinynet read, it would answer: the cases prove that nothing asks for it.
+      mockClient.mutinynetAccount.mockResolvedValue({ address: 'tb1qmutinynetaddress0', balanceSats: 125000 });
+      mockWaystoneNetwork.mockReturnValue({
+        status: 'ready',
+        address: 'bcrt1zwaystoneaddressofthiswallet0000',
+        confirmedSats: 10000,
+        unconfirmedSats: 0,
+        history: [
+          {
+            txid: 'a'.repeat(64),
+            type: 'receive',
+            title: 'Starting test coins',
+            date: 'Block 7',
+            amount: '+10000 sats',
+            direction: 'in',
+            fiatValue: '',
+            network: 'Waystone',
+            networkKey: 'waystone',
+            href: `https://waystone.info/tx/${'a'.repeat(64)}`,
+          },
+        ],
+      });
+    });
+
+    it('shows Waystone as the one row of Testnet with its balance and history, and never reads Mutinynet', async () => {
+      await home(TESTNET);
+      expect(testnetRows()).toEqual(['waystone']);
+      expect(within(assetRow('waystone')).getByTestId('passkey-asset-balance')).toHaveTextContent('10000 sats');
+      expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
+      // No Mainnet total, no Waystone section of its own, nothing of Mutinynet.
+      expect(totalButton()).not.toHaveTextContent('CHF');
+      expect(screen.queryByTestId('waystone')).toBeNull();
+      expect(screen.queryByText(/Mutinynet/)).toBeNull();
+      const links = screen.getAllByTestId('passkey-history-link');
+      expect(links.map((link) => link.getAttribute('data-network'))).toEqual(['waystone']);
+      expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
+    });
+
+    it("opens Receive on Waystone's address at once, also for a stale link to Mutinynet, with no choice", async () => {
+      await home(TESTNET);
+      await click('Receive');
+      expect(pathname()).toBe('/wallet/receive');
+      expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+      expect(screen.queryByTestId('passkey-network-hint')).toBeNull();
+      expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1zwaystoneaddress');
+      expect(screen.queryByRole('button', { name: 'Bank purchase' })).toBeNull();
+      await browse('/wallet');
+      await browse('/wallet/receive?network=mutinynet');
+      expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1zwaystoneaddress');
+      // The Bitcoin address page names Bitcoin Onchain, which Testnet has not: Waystone, never a Bitcoin address.
+      await browse('/wallet/receive/address');
+      expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', 'bcrt1zwaystoneaddress');
+      expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
+    });
+
+    it("opens Send on Waystone's steps at once, also for a stale link to Mutinynet or Bitcoin, and goes home when done", async () => {
+      await home(TESTNET);
+      await click('Send');
+      expect(pathname()).toBe('/wallet/send');
+      expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+      expect(screen.getByTestId('waystone-send-panel-stub')).toBeInTheDocument();
+      expect(screen.queryByTestId('send-panel')).toBeNull();
+      expect(mockWaystoneSend).toHaveBeenLastCalledWith(
+        expect.objectContaining({ open: expect.objectContaining({ token: 'wallet-token' }) }),
+      );
+      await click('Waystone done');
+      expect(pathname()).toBe('/wallet');
+      for (const link of ['/wallet/send?network=mutinynet', '/wallet/send?network=bitcoin', '/wallet/send/address']) {
+        await browse(link);
+        expect(screen.getByTestId('waystone-send-panel-stub')).toBeInTheDocument();
+        expect(screen.queryByTestId('send-panel')).toBeNull();
+        expect(screen.queryByText(/Mutinynet/)).toBeNull();
+        await browse('/wallet');
+      }
+      expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
+    });
+
+    it('keeps Mainnet as it is: its total, its three networks with their choice and the Bitcoin send panel', async () => {
+      await home(MAINNET);
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+      expect(screen.queryByTestId('passkey-testnet')).toBeNull();
+      await browse('/wallet/send');
+      expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+      expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+      await browse('/wallet/receive');
+      expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+      expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
+    });
+
+    it('goes from Mainnet to Testnet in the settings and shows its one network, without Mutinynet', async () => {
+      await home(MAINNET);
+      await click('Settings');
+      const network = within(settingsDialog()).getByRole('group', { name: 'Network' });
+      mockSaveWalletMode.mockResolvedValueOnce(TESTNET);
+      await click('Testnet', network);
+      await waitFor(() => expect(screen.getByTestId('passkey-testnet')).toBeInTheDocument());
+      expect(testnetRows()).toEqual(['waystone']);
+      expect(mockClient.mutinynetAccount).not.toHaveBeenCalled();
+    });
+
+    it('lists both test networks with their choice again once the switch is off', async () => {
+      FeatureFlags.walletBitcoinTestnet = true;
+      await home(TESTNET);
+      expect(testnetRows()).toEqual(['mutinynet', 'waystone']);
+      expect(mockClient.mutinynetAccount).toHaveBeenCalled();
+      await click('Receive');
+      expect(networkButtons()).toEqual(['Bitcoin Testnet (Mutinynet)', 'Waystone']);
+    });
   });
 });
 

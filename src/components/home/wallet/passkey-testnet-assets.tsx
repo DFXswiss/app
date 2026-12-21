@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeyAssetList, { type NetworkAssetItem } from './passkey-asset-list';
 import { formatBtc, historyItems } from './passkey-bitcoin';
-import { NETWORK_LABELS } from './passkey-network-mode';
+import { NETWORK_LABELS, networksOf } from './passkey-network-mode';
 import {
   MUTINYNET_READ_FAILED,
   NETWORK_UNAVAILABLE,
@@ -21,7 +21,8 @@ import { WaystoneNetworkSource, type WaystoneNetwork } from './passkey-waystone'
 // the official public test network of waystone.info (passkey-waystone.tsx, the wallet and protocol of #2314). Each row
 // has its own state, so one network failing (DEV syncs no Bitcoin chain: Mutinynet answers 404 EsploraNotConfigured)
 // never touches the other one. Receive and Send are the wallet's own buttons above, as on Mainnet; the one generic
-// warning of Testnet shows once.
+// warning of Testnet shows once. The list and the history hold the test networks networksOf names: a network switched
+// off (Mutinynet with walletBitcoinTestnet off) has no row and no history, and is never read.
 
 // The block explorer of Mutinynet, the only one the wallet links for it.
 export const MUTINYNET_EXPLORER_URL = 'https://mutinynet.com/';
@@ -125,19 +126,30 @@ export default function PasskeyTestnetAssets({
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t: Translate = (key, params) => translate('screens/home', key, params);
+  // Testnet's networks as the canonical list names them (networksOf), each by its own switch: a network switched off has
+  // no row, no history and no read.
+  const networks = networksOf('testnet');
+  const withMutinynet = networks.includes('mutinynet');
   const view = (mutinynetState: MutinynetState | undefined, waystone: WaystoneNetwork) => (
     <section data-testid="passkey-testnet" className="contents">
       <PasskeyTestnetNotice className="mt-4 px-4" />
       <PasskeyAssetList
         currency="CHF"
-        networkRows={[mutinynetRow(mutinynetState, t), waystoneRow(waystone, t)]}
+        networkRows={networks.map((network) =>
+          network === 'mutinynet' ? mutinynetRow(mutinynetState, t) : waystoneRow(waystone, t),
+        )}
         onCopyAddress={onCopyAddress}
       />
       <PasskeyWalletHistory
         history={{
           items: testnetHistory(
-            mutinynetHistory(mutinynetState, t, locale),
-            waystone.status === 'ready' ? waystone.history : [],
+            ...networks.map((network) =>
+              network === 'mutinynet'
+                ? mutinynetHistory(mutinynetState, t, locale)
+                : waystone.status === 'ready'
+                  ? waystone.history
+                  : [],
+            ),
           ),
           hasMore: false,
         }}
@@ -152,7 +164,7 @@ export default function PasskeyTestnetAssets({
       {(waystone) => view(state, waystone)}
     </WaystoneNetworkSource>
   );
-  return mutinynet ? (
+  return mutinynet && withMutinynet ? (
     <MutinynetSource key={open.token} read={mutinynet}>
       {withWaystone}
     </MutinynetSource>

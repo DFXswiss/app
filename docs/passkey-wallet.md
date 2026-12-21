@@ -1113,6 +1113,12 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   Mutinynet (ein Schwester-Schlüsselbund, den das Sperren der Wallet mitlöscht): die Wallet meldet seine
   Bitcoin-Adressen bei wallet-api an und liest das Konto auf `BitcoinMutinynet`. Bietet wallet-api Mutinynet nicht an
   (404 `EsploraNotConfigured`, 403 `WalletFamilyDisabled`) oder ist die Wallet gesperrt, ist es nicht verfügbar.
+- **Ein Schalter je Netz:** Ein Netz mit eigenem Schalter wird nur angeboten, solange dieser an ist; Bitcoin Testnet
+  (Mutinynet) hat den Schalter `walletBitcoinTestnet` (Stellung je Umgebung in `src/config/features/`), jedes andere
+  Netz folgt allein seiner Verfügbarkeit. Die Liste der Netze eines Modus (`networksOf` in `passkey-network-mode.ts`)
+  lässt ein ausgeschaltetes Netz weg, und mit ihr jede Wahl, jede Zeile, jeden Verlauf, jeden Link mit `?network=` (er
+  öffnet die Seite dann wie ohne Link) und jede Anfrage an wallet-api für dieses Netz. Bleibt einem Modus genau ein Netz,
+  zeigen Receive und Send keine Wahl, sondern gleich dessen gewöhnliche Ansicht (Einzahlungsansicht, Sendeschritte).
 - **Ein Hinweis auf Testnet:** Auf jedem Bildschirm des Modus Testnet (Startseite, Receive, Send) steht einmal
   **Testnet: test coins have no value and cannot be exchanged for money.**; kein Netz hat einen Hinweis oder eine
   Kennzeichnung eigener Art.
@@ -1125,7 +1131,7 @@ ausschaltet, ist wieder auf Mainnet, und die Netzwahl verschwindet.
   Sendefenster, Spark und Lightning senden noch nicht; auf Testnet zeigt Waystone seine Schritte auf der Seite selbst,
   mit derselben Prüfung und demselben Ergebnis wie Bitcoin, Mutinynet sendet noch nicht.
 - **Kein Mischen der Modi:** Die Startseite zeigt auf Testnet dieselbe Anlagenliste und denselben Verlauf wie Mainnet,
-  mit genau zwei Zeilen, Bitcoin Testnet (Mutinynet) und Waystone (jede mit eigenem Zustand und, sobald bereit, mit
+  mit einer Zeile je eingeschaltetem Netz, Bitcoin Testnet (Mutinynet) und Waystone (jede mit eigenem Zustand und, sobald bereit, mit
   ihrer Adresse zum Aufklappen; während ihr Konto gelesen wird, die Ladezeile; schlägt das Lesen fehl, steht der Satz
   mit **Try again** auf einer eigenen Zeile unter dem Namen), und einen Hinweis auf Testnet; keine Summe, kein Diagramm, keine Anlagen, keine Bankguthaben und keinen Mainnet-Verlauf; offline
   zeigt sie auf Testnet nicht die gespeicherte Mainnet-Ansicht. Receive und Send entstehen für jeden Modus und jede

@@ -562,6 +562,7 @@ describe('PasskeyDesk offline', () => {
   let now: jest.SpyInstance;
   const walletDataCentralDefault = FeatureFlags.walletDataCentral;
   const walletExpertModeDefault = FeatureFlags.walletExpertMode;
+  const bitcoinTestnetDefault = FeatureFlags.walletBitcoinTestnet;
 
   beforeEach(() => {
     FeatureFlags.walletOfflineView = true;
@@ -570,6 +571,8 @@ describe('PasskeyDesk offline', () => {
     // Expert mode (switch walletExpertMode) is off; the case "shows no offline view of Mainnet while the wallet shows
     // Testnet" switches it on.
     FeatureFlags.walletExpertMode = false;
+    // Testnet with both test networks (switch walletBitcoinTestnet on), as that case lists them.
+    FeatureFlags.walletBitcoinTestnet = true;
     mockClient.walletSettings.mockReset();
     mockClient.saveWalletSettings.mockReset();
     FeatureFlags.walletTradePages = true;
@@ -617,6 +620,7 @@ describe('PasskeyDesk offline', () => {
   afterAll(() => {
     FeatureFlags.walletDataCentral = walletDataCentralDefault;
     FeatureFlags.walletExpertMode = walletExpertModeDefault;
+    FeatureFlags.walletBitcoinTestnet = bitcoinTestnetDefault;
   });
 
   it('keeps what it shows after a sync, without the session token, and replaces it on the next answer', async () => {

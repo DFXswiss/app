@@ -260,6 +260,7 @@ describe('checkedFeatureFlags', () => {
       walletNewEntry: true,
       walletLoginCreate: false,
       walletExpertMode: false,
+      walletBitcoinTestnet: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -307,6 +308,7 @@ describe('checkedFeatureFlags', () => {
       walletNewEntry: true,
       walletLoginCreate: false,
       walletExpertMode: false,
+      walletBitcoinTestnet: true,
     });
     expect(flags).not.toBe(config);
   });

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
+import { FEATURE_ENVIRONMENT, FeatureFlags, type Feature } from '../../../config/feature-flags';
 import { FEATURE_DISABLED, portfolioErrorCode } from './passkey-portfolio';
 
 // Expert mode of the passkey wallet (switch walletExpertMode, owner order of 2026-12-20): an account in Expert mode
@@ -63,14 +63,36 @@ export const NETWORK_LABELS: Readonly<Record<WalletNetwork, string>> = {
 
 export const MODE_LABELS: Readonly<Record<NetworkMode, string>> = { mainnet: 'Mainnet', testnet: 'Testnet' };
 
+// The switch of a network that has one of its own (src/config/features): the network is offered only while it is on.
+// Bitcoin Testnet (Mutinynet) has the switch walletBitcoinTestnet; every other network follows its own availability.
+export const NETWORK_SWITCHES: Readonly<Partial<Record<WalletNetwork, Feature>>> = {
+  mutinynet: 'walletBitcoinTestnet',
+};
+
+// Whether a network is switched on: true for a network without a switch of its own.
+export function networkSwitchedOn(network: WalletNetwork): boolean {
+  const feature = NETWORK_SWITCHES[network];
+  return feature === undefined || FeatureFlags[feature];
+}
+
+// The canonical list of the networks the wallet offers in a mode, in the order of their choice: the networks of the
+// mode whose own switch is on. Every page reads the networks of a mode here (the choice, a link's network, the Testnet
+// home, the readers), so a network switched off has no choice, row, view, history or request.
 export function networksOf(mode: NetworkMode): readonly WalletNetwork[] {
-  return MODE_NETWORKS[mode];
+  return MODE_NETWORKS[mode].filter(networkSwitchedOn);
+}
+
+// The network a page of the mode opens with where the mode offers exactly one: its usual view shows at once, without
+// a choice. Undefined where the mode offers several networks (the choice then starts as its page says) or none.
+export function soleNetwork(mode: NetworkMode): WalletNetwork | undefined {
+  const networks = networksOf(mode);
+  return networks.length === 1 ? networks[0] : undefined;
 }
 
 // A network named by a link (`?network=`) or a page's state, only when it belongs to the shown mode: a network of the
-// other mode is never opened, and the choice then starts without a preselection.
+// other mode, or one switched off (networksOf), is never opened, and the page then starts as without a link.
 export function networkInMode(value: unknown, mode: NetworkMode): WalletNetwork | undefined {
-  return MODE_NETWORKS[mode].find((network) => network === value);
+  return networksOf(mode).find((network) => network === value);
 }
 
 export interface ModeSettings {

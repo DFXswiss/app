@@ -20,9 +20,11 @@ import { resetModeState } from '../components/home/wallet/passkey-network-mode';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeyTestnetAssets, {
   mutinynetExplorerLink,
+  mutinynetHistory,
   testnetHistory,
 } from '../components/home/wallet/passkey-testnet-assets';
 import type { PasskeyTx } from '../components/home/wallet/passkey-wallet-history';
+import { FeatureFlags } from '../config/feature-flags';
 
 const SESSION = { token: 'token-1', credentialId: 'c', bitcoinNetwork: 'mainnet', keys: {} } as unknown as OpenPasskey;
 // A password account before its password unlocked the seed (or any wallet after a lock): no key ring.
@@ -54,7 +56,15 @@ function row(network: string): HTMLElement {
   return found;
 }
 
+// Testnet with both test networks unless a case says otherwise: Expert mode on, the switch walletBitcoinTestnet on.
+const configuredFlags = { ...FeatureFlags };
+afterAll(() => {
+  Object.assign(FeatureFlags, configuredFlags);
+});
+
 beforeEach(() => {
+  FeatureFlags.walletExpertMode = true;
+  FeatureFlags.walletBitcoinTestnet = true;
   resetModeState();
   mockWaystoneNetwork.mockReset().mockReturnValue({
     status: 'ready',
@@ -171,6 +181,56 @@ describe('PasskeyTestnetAssets', () => {
   });
 });
 
+describe('PasskeyTestnetAssets with Bitcoin Testnet switched off (switch walletBitcoinTestnet)', () => {
+  beforeEach(() => {
+    FeatureFlags.walletBitcoinTestnet = false;
+  });
+
+  it('lists Waystone as the one row with its balance and history, and never reads Mutinynet', async () => {
+    const read = jest.fn().mockResolvedValue({
+      address: 'tb1qown',
+      balanceSats: 125000,
+      history: [{ txid: TXID, confirmed: true, time: 1_766_000_000, netAmount: 125000, direction: 'incoming' }],
+    });
+    const onCopy = jest.fn();
+    render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online mutinynet={read} onCopyAddress={onCopy} />);
+    await act(async () => undefined);
+    expect(read).not.toHaveBeenCalled();
+    expect(rows().map((item) => item.getAttribute('data-network'))).toEqual(['waystone']);
+    expect(within(row('waystone')).getByTestId('passkey-asset-balance')).toHaveTextContent('10000 sats');
+    expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
+    expect(screen.queryByText(/Mutinynet/)).toBeNull();
+    // The common history holds Waystone's rows only.
+    const links = screen.getAllByTestId('passkey-history-link');
+    expect(links.map((item) => item.getAttribute('data-network'))).toEqual(['waystone']);
+    // The row's address and Copy, as on every row.
+    fireEvent.click(within(row('waystone')).getByRole('button', { expanded: false }));
+    fireEvent.click(within(row('waystone')).getByRole('button', { name: /^Copy address/ }));
+    expect(onCopy).toHaveBeenLastCalledWith(WAYSTONE_ADDRESS);
+  });
+
+  it('shows the one Waystone row unavailable offline and while locked, reading nothing', () => {
+    const read = jest.fn();
+    const view = render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online={false} mutinynet={read} />);
+    expect(rows().map((item) => item.getAttribute('data-network'))).toEqual(['waystone']);
+    expect(row('waystone')).toHaveAttribute('data-state', 'unavailable');
+    view.unmount();
+    render(<PasskeyTestnetAssets open={LOCKED} walletApi={{}} online mutinynet={read} />);
+    expect(rows().map((item) => item.getAttribute('data-state'))).toEqual(['unavailable']);
+    expect(read).not.toHaveBeenCalled();
+    expect(mockWaystoneNetwork).not.toHaveBeenCalled();
+  });
+
+  it('lists both test networks again once the switch is off', async () => {
+    FeatureFlags.walletBitcoinTestnet = true;
+    const read = jest.fn().mockResolvedValue(undefined);
+    render(<PasskeyTestnetAssets open={SESSION} walletApi={{}} online mutinynet={read} />);
+    await act(async () => undefined);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(rows().map((item) => item.getAttribute('data-network'))).toEqual(['mutinynet', 'waystone']);
+  });
+});
+
 describe('the same row as Mainnet', () => {
   it("expands a ready row to the wallet's address on that network with Copy, and only a ready one", async () => {
     const onCopy = jest.fn();
@@ -250,6 +310,12 @@ describe('helpers', () => {
     expect(mutinynetExplorerLink(TXID)).toBe(`https://mutinynet.com/tx/${TXID}`);
     expect(mutinynetExplorerLink('nothex')).toBeUndefined();
     expect(mutinynetExplorerLink(undefined)).toBeUndefined();
+  });
+
+  it('lists no Mutinynet history where its account names none, or before it is read', () => {
+    const t = (key: string) => key;
+    expect(mutinynetHistory({ status: 'ready', account: { address: 'tb1qown', balanceSats: 0 } }, t, 'en')).toEqual([]);
+    expect(mutinynetHistory(undefined, t, 'en')).toEqual([]);
   });
 
   it('puts the pending rows of every network first', () => {

@@ -42,6 +42,7 @@ import {
 import {
   modeLoaded,
   modeLoading,
+  networkInMode,
   resetModeState,
   type WalletNetwork,
 } from '../components/home/wallet/passkey-network-mode';
@@ -69,6 +70,8 @@ let share: jest.Mock | undefined;
 
 beforeEach(() => {
   FeatureFlags.walletExpertMode = true;
+  // Testnet with both test networks and their choice; the block "Bitcoin Testnet switched off" switches walletBitcoinTestnet off.
+  FeatureFlags.walletBitcoinTestnet = true;
   resetModeState();
   mockWaystoneSendState.mockReset();
   writeText.mockReset().mockResolvedValue(undefined);
@@ -678,6 +681,138 @@ describe('PasskeyNetworkSend', () => {
       inset(testId);
       view.unmount();
     }
+  });
+});
+
+describe('Bitcoin Testnet switched off (switch walletBitcoinTestnet)', () => {
+  beforeEach(() => {
+    FeatureFlags.walletBitcoinTestnet = false;
+  });
+
+  it("opens Receive on Waystone's deposit view at once: no choice, no hint, Copy and Share of its address", async () => {
+    const mutinynet = jest.fn().mockResolvedValue({ address: MUTINYNET, balanceSats: 0 });
+    const steps: string[] = [];
+    await renderReceive('testnet', { mutinynet });
+    steps.push('deposit');
+    expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+    expect(screen.queryByTestId('passkey-network-choice')).toBeNull();
+    expect(screen.queryByTestId('passkey-network-hint')).toBeNull();
+    expect(screen.getByTestId('passkey-receive-stage')).toHaveAttribute('data-network', 'waystone');
+    expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent('Waystone');
+    expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
+    const address = screen.getByTestId('passkey-receive-address');
+    expect(address).toHaveAttribute('aria-label', WAYSTONE);
+    expect(decodeQr(screen.getByTestId('passkey-receive-card'))).toBe(WAYSTONE);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    });
+    steps.push('copy');
+    expect(writeText).toHaveBeenLastCalledWith(WAYSTONE);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    });
+    expect(share).toHaveBeenLastCalledWith({ text: WAYSTONE });
+    // One step fewer than with a choice, and Mutinynet is never read.
+    expect(steps).toEqual(['deposit', 'copy']);
+    expect(mutinynet).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Mutinynet/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Bank purchase' })).toBeNull();
+  });
+
+  it('opens Waystone for a stale link to Mutinynet, never Mutinynet or a Bitcoin address', async () => {
+    const mutinynet = jest.fn().mockResolvedValue({ address: MUTINYNET, balanceSats: 0 });
+    // The caller passes only a network of the mode (networkInMode); a stale `?network=mutinynet` arrives as none.
+    await renderReceive('testnet', { mutinynet }, { preselected: networkInMode('mutinynet', 'testnet') });
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', WAYSTONE);
+    expect(screen.queryByText(MUTINYNET)).toBeNull();
+    expect(mutinynet).not.toHaveBeenCalled();
+  });
+
+  it("shows Waystone's states on the direct view: loading, unavailable with its reason, failed with Try again", async () => {
+    mockWaystoneDeposit.mockReturnValue({ status: 'loading' });
+    const first = await renderReceive('testnet');
+    expect(screen.getByTestId('passkey-deposit-loading')).toHaveTextContent(ADDRESS_LOADING);
+    first.unmount();
+    const retry = jest.fn();
+    mockWaystoneDeposit.mockReturnValue({ status: 'error', text: 'The DFX server did not answer.', retry });
+    await renderReceive('testnet');
+    fireEvent.click(within(screen.getByTestId('passkey-deposit-error')).getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Mainnet as it is: the three networks with their choice, none chosen', async () => {
+    await renderReceive('mainnet');
+    expect(
+      within(choice())
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+    expect(screen.getByTestId('passkey-network-hint')).toHaveTextContent(CHOOSE_RECEIVE);
+  });
+
+  it("opens Send on Waystone's steps at once, without a choice, and starts a new payment when one is done", async () => {
+    render(
+      <PasskeyNetworkSend mode="testnet" sources={sources()} bitcoin={<div data-testid="bitcoin-send-panel" />} />,
+    );
+    expect(screen.queryByRole('group', { name: 'Network' })).toBeNull();
+    expect(screen.queryByTestId('passkey-network-hint')).toBeNull();
+    expect(screen.queryByTestId('bitcoin-send-panel')).toBeNull();
+    expect(screen.getByTestId('passkey-send-networks')).toHaveAttribute('data-network', 'waystone');
+    expect(screen.getByTestId('passkey-deposit-network')).toHaveTextContent('Waystone');
+    expect(screen.getAllByTestId('passkey-testnet-notice')).toHaveLength(1);
+    expect(screen.getByTestId('waystone-send-inline-stub')).toBeInTheDocument();
+    expect(mockWaystoneSheet).toHaveBeenCalledTimes(1);
+    // Done on a page without its own way back: a new payment of Waystone, never a choice without networks.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Done on Waystone' }));
+    });
+    expect(screen.getByTestId('waystone-send-inline-stub')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-network-hint')).toBeNull();
+    expect(mockWaystoneSheet.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it('hands a payment that is done to the page where the page has its own way back', async () => {
+    const onDone = jest.fn();
+    render(<PasskeyNetworkSend mode="testnet" sources={sources()} bitcoin={null} onDone={onDone} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Done on Waystone' }));
+    });
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Send of Mainnet on Bitcoin Onchain with its choice', () => {
+    render(
+      <PasskeyNetworkSend mode="mainnet" sources={sources()} bitcoin={<div data-testid="bitcoin-send-panel" />} />,
+    );
+    expect(within(choice()).getByRole('button', { name: 'Bitcoin Onchain' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('bitcoin-send-panel')).toBeInTheDocument();
+  });
+
+  it("shows Bitcoin Onchain's note only under its own deposit view and only where Bitcoin Onchain shows", async () => {
+    const note = <p data-testid="bitcoin-note">Every receive address is used.</p>;
+    const first = await renderReceive('mainnet', {}, { preselected: 'bitcoin', bitcoinNote: note });
+    expect(screen.getByTestId('bitcoin-note')).toBeInTheDocument();
+    first.unmount();
+    const second = await renderReceive(
+      'mainnet',
+      { bitcoin: undefined },
+      { preselected: 'bitcoin', bitcoinNote: note },
+    );
+    expect(screen.queryByTestId('bitcoin-note')).toBeNull();
+    second.unmount();
+    await renderReceive('mainnet', {}, { preselected: 'spark', bitcoinNote: note });
+    expect(screen.queryByTestId('bitcoin-note')).toBeNull();
+  });
+
+  it('shows the choice of both test networks again once the switch is off', async () => {
+    FeatureFlags.walletBitcoinTestnet = true;
+    await renderReceive('testnet');
+    expect(
+      within(choice())
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Bitcoin Testnet (Mutinynet)', 'Waystone']);
+    expect(screen.getByTestId('passkey-network-hint')).toHaveTextContent(CHOOSE_RECEIVE);
   });
 });
 

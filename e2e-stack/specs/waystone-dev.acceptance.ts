@@ -1,4 +1,6 @@
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import * as fs from 'fs';
+import * as path from 'path';
 import { expectDesk, installPrfAuthenticator, loginWallet, registerWallet } from './fixtures/passkey-wallet';
 import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixtures/waystone-triple-witness';
 
@@ -26,7 +28,8 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  * /v1/wallet/settings), and each reload checks that the wallet opens on Testnet again. Testnet is the wallet's one desk
  * (DFXswiss/app#2315, owner feedback of 2026-12-20): Waystone is a row of the same asset list as every network, Receive
  * and Send are the desk's own buttons, followed by the standard Network choice of Testnet (Bitcoin Testnet (Mutinynet),
- * Waystone) and the same deposit view and Send page, and Waystone's grant, transfers and payments are rows of the one
+ * Waystone), or, where DEV's switch walletBitcoinTestnet leaves Waystone as Testnet's one network, no choice, and the same
+ * deposit view and Send page, and Waystone's grant, transfers and payments are rows of the one
  * common history with their links to waystone.info. There is no Waystone section of its own. The coins a payment needs
  * are read from the public explorer (its UTXOs of the address), not from the app, which lists no coins.
  *
@@ -55,6 +58,20 @@ import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixture
  *
  * Until the deployment it is unexecuted; a green run of it is the acceptance, a skipped or absent run proves nothing.
  */
+
+/**
+ * The networks of Testnet as the deployed DEV build offers them: the switch walletBitcoinTestnet of DEV's switch file
+ * (src/config/features/dev.json of this checkout, the commit deployed to DEV) decides whether Bitcoin Testnet
+ * (Mutinynet) is one of them; Waystone is always. Read, never assumed: the run follows the state it finds.
+ */
+function devSwitch(name: string): boolean {
+  const file = path.join(__dirname, '../../src/config/features/dev.json');
+  const value = (JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>)[name];
+  if (typeof value !== 'boolean') throw new Error(`${file} sets no switch ${name}`);
+  return value;
+}
+
+const TESTNET_NETWORKS = devSwitch('walletBitcoinTestnet') ? ['mutinynet', 'waystone'] : ['waystone'];
 
 const DEV_ORIGIN = 'https://dev-app.dfx.swiss';
 const DEV_HOST = 'dev-app.dfx.swiss';
@@ -159,12 +176,27 @@ async function enterTestnet(page: Page): Promise<void> {
 async function expectTestnet(page: Page): Promise<void> {
   await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1, { timeout: 60_000 });
   const rows = page.getByRole('region', { name: 'Your assets' }).getByTestId('passkey-asset-row');
-  await expect(rows).toHaveCount(2);
-  expect(await rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-network')))).toEqual([
-    'mutinynet',
-    'waystone',
-  ]);
+  await expect(rows).toHaveCount(TESTNET_NETWORKS.length);
+  expect(await rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-network')))).toEqual(
+    TESTNET_NETWORKS,
+  );
   await expect(page.getByTestId('waystone')).toHaveCount(0);
+}
+
+/**
+ * The Network choice of Testnet on Receive or Send, where Testnet offers more than one network: it names them in order
+ * and Waystone is chosen. Where Waystone is Testnet's only network the page shows no choice and opens it at once.
+ */
+async function chooseWaystone(page: Page): Promise<void> {
+  const network = page.getByRole('group', { name: 'Network' });
+  if (TESTNET_NETWORKS.length === 1) {
+    await expect(page.getByTestId('passkey-deposit-network')).toHaveText(/^Waystone/, { timeout: 120_000 });
+    await expect(network).toHaveCount(0);
+    return;
+  }
+  await expect(network).toBeVisible({ timeout: 120_000 });
+  await expect(network.getByRole('button')).toHaveText(['Bitcoin Testnet (Mutinynet)', 'Waystone']);
+  await network.getByRole('button', { name: 'Waystone' }).click();
 }
 
 /**
@@ -258,28 +290,23 @@ async function checkDeposit(page: Page): Promise<string> {
 }
 
 /**
- * The wallet's Waystone address from the desk's own Receive: the Network choice of Testnet (exactly Bitcoin Testnet
- * (Mutinynet), then Waystone), Waystone, its deposit view, then back to /wallet.
+ * The wallet's Waystone address from the desk's own Receive: Waystone (chooseWaystone), its deposit view, then back to
+ * /wallet.
  */
 async function receiveAddress(wallet: Wallet): Promise<string> {
   const page = await front(wallet);
   await deskAction(page, 'Receive').click();
   await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
-  const network = page.getByRole('group', { name: 'Network' });
-  await expect(network).toBeVisible({ timeout: 120_000 });
-  await expect(network.getByRole('button')).toHaveText(['Bitcoin Testnet (Mutinynet)', 'Waystone']);
-  await network.getByRole('button', { name: 'Waystone' }).click();
+  await chooseWaystone(page);
   return checkDeposit(page);
 }
 
-/** The desk's own Send, the Network choice Waystone: its steps on the Send page itself (no sheet over it). */
+/** The desk's own Send on Waystone (chooseWaystone): its steps on the Send page itself (no sheet over it). */
 async function openSend(wallet: Wallet): Promise<Locator> {
   const page = await front(wallet);
   await deskAction(page, 'Send').click();
   await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
-  const network = page.getByRole('group', { name: 'Network' });
-  await expect(network).toBeVisible({ timeout: 120_000 });
-  await network.getByRole('button', { name: 'Waystone' }).click();
+  await chooseWaystone(page);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   return page.getByTestId('waystone-send-inline');
 }

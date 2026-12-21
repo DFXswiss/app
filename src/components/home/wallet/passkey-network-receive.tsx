@@ -17,6 +17,7 @@ import {
   NETWORK_LABELS,
   networksOf,
   shownMode,
+  soleNetwork,
   useModeState,
   type NetworkMode,
   type WalletNetwork,
@@ -33,7 +34,9 @@ import type { MutinynetAccount } from './wallet-client';
 // for each: the network's name, the QR code of exactly what Copy and Share hand over, that text, Copy, Share and the way
 // back at the top left of the page. The same steps, components and states (loading, unavailable, failed with Try again)
 // for every network, on the phone and on the desktop. A network the wallet cannot offer here shows the same
-// unavailable state, never another network in its place. Testnet has no Bank purchase.
+// unavailable state, never another network in its place. Testnet has no Bank purchase. The networks are those networksOf
+// names, each by its own switch; where a mode is left with one network, Receive and Send show no choice and open that
+// network's usual view at once (soleNetwork).
 
 export const NETWORK_UNAVAILABLE = '{{network}} is not available for this wallet right now.';
 export const SEND_UNAVAILABLE = 'Sending is not available on {{network}} yet.';
@@ -60,7 +63,9 @@ function useT(): Translate {
 }
 
 // The choice of the networks of one mode: every network of the mode, in its order, as equal chips; the chosen one is
-// pressed. A network that is not available here is still a choice: its deposit view says so.
+// pressed. A network that is not available here is still a choice: its deposit view says so. A mode with one network
+// only (its other networks switched off, networksOf) has nothing to choose: no choice shows, and its page opens that
+// network directly (soleNetwork).
 export function PasskeyNetworkChoice({
   mode,
   chosen,
@@ -71,8 +76,9 @@ export function PasskeyNetworkChoice({
   chosen: WalletNetwork | undefined;
   label: (network: WalletNetwork) => string;
   onChoose: (network: WalletNetwork) => void;
-}): JSX.Element {
+}): JSX.Element | null {
   const t = useT();
+  if (networksOf(mode).length < 2) return null;
   return (
     <div
       role="group"
@@ -379,7 +385,8 @@ export function PasskeyNetworkReceive({
   bitcoinNote?: ReactNode;
 }): JSX.Element {
   const t = useT();
-  const [chosen, setChosen] = useState<WalletNetwork | undefined>(preselected);
+  // A mode with one network opens its deposit view at once (soleNetwork).
+  const [chosen, setChosen] = useState<WalletNetwork | undefined>(preselected ?? soleNetwork(mode));
   const stageRef = useRef<HTMLDivElement>(null);
   useReceiveMain(stageRef, scrollRef);
   const label = (network: WalletNetwork) => t(networkLabel(network, sources));
@@ -456,7 +463,8 @@ export function PasskeyNetworkReceive({
 }
 
 // The Send page: the same choice. Mainnet starts on Bitcoin Onchain, the network that sends (`bitcoin`, the send panel
-// of the page); Spark and Lightning say that sending is not available there yet. Testnet starts without a choice;
+// of the page); Spark and Lightning say that sending is not available there yet. Testnet starts without a choice, or on
+// on its one network where the other is switched off (soleNetwork);
 // Waystone shows its steps (recipient, amount, review, confirmation, result) on the page itself, and the same
 // unavailable state as every network where it cannot send; Mutinynet says that sending is not available yet. A form of
 // one network is gone once another network or mode shows.
@@ -476,9 +484,12 @@ export function PasskeyNetworkSend({
   onDone?: () => void;
 }): JSX.Element {
   const t = useT();
-  const [chosen, setChosen] = useState<WalletNetwork | undefined>(
-    preselected ?? (mode === 'mainnet' ? 'bitcoin' : undefined),
-  );
+  // Where the page starts: Bitcoin Onchain on Mainnet, the one network of a mode that has one (soleNetwork), else no
+  // network until one is chosen.
+  const start = mode === 'mainnet' ? 'bitcoin' : soleNetwork(mode);
+  const [chosen, setChosen] = useState<WalletNetwork | undefined>(preselected ?? start);
+  // A payment that is done without the page's own way back starts the page again: a new form of its start network.
+  const [round, setRound] = useState(0);
   // Once the payment of the chosen network is past its camera step (amount, review, result), its network is fixed: the
   // choice steps aside, as the page's other controls do, and the fitted stage keeps its height.
   const pageStep = useSendPageStep();
@@ -491,9 +502,16 @@ export function PasskeyNetworkSend({
   } else if (chosen === 'waystone') {
     body = (
       <WaystoneSendPanel
+        key={round}
         open={sources.waystone.open}
         walletApi={sources.waystone.walletApi}
-        onDone={onDone ?? (() => setChosen(undefined))}
+        onDone={
+          onDone ??
+          (() => {
+            setChosen(start);
+            setRound((count) => count + 1);
+          })
+        }
         unavailable={(state) =>
           state.status === 'loading' ? (
             <p role="status" data-testid="passkey-send-loading" className={sendNoteBox}>

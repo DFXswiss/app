@@ -22,8 +22,11 @@ import {
   saveMode,
   savedModeSettings,
   shownMode,
+  soleNetwork,
   subscribeModeState,
   useModeState,
+  NETWORK_SWITCHES,
+  networkSwitchedOn,
 } from '../components/home/wallet/passkey-network-mode';
 import { FeatureFlags } from '../config/feature-flags';
 
@@ -32,6 +35,8 @@ import { FeatureFlags } from '../config/feature-flags';
 const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
   FeatureFlags.walletExpertMode = true;
+  // Testnet with both test networks; the block "Bitcoin Testnet switched off" switches walletBitcoinTestnet off.
+  FeatureFlags.walletBitcoinTestnet = true;
   resetModeState();
 });
 afterAll(() => {
@@ -65,6 +70,41 @@ describe('the networks of each mode', () => {
     expect(networkInMode('lightning', 'mainnet')).toBe('lightning');
     expect(networkInMode(null, 'mainnet')).toBeUndefined();
     expect(networkInMode('regtest', 'mainnet')).toBeUndefined();
+  });
+});
+
+describe('Bitcoin Testnet switched off (switch walletBitcoinTestnet)', () => {
+  beforeEach(() => {
+    FeatureFlags.walletBitcoinTestnet = false;
+  });
+  it('filters Testnet by each network’s own switch, the one network left opens without a choice, Mainnet unchanged', () => {
+    expect(NETWORK_SWITCHES).toEqual({ mutinynet: 'walletBitcoinTestnet' });
+    expect(networkSwitchedOn('mutinynet')).toBe(false);
+    // A network without a switch of its own follows its availability alone.
+    expect(networkSwitchedOn('waystone')).toBe(true);
+    expect(networkSwitchedOn('bitcoin')).toBe(true);
+    expect(networksOf('testnet')).toEqual(['waystone']);
+    expect(soleNetwork('testnet')).toBe('waystone');
+    expect(networksOf('mainnet')).toEqual(['bitcoin', 'spark', 'lightning']);
+    expect(soleNetwork('mainnet')).toBeUndefined();
+    // No Regtest under either mode.
+    expect([...networksOf('mainnet'), ...networksOf('testnet')].join(' ')).not.toMatch(/regtest/i);
+  });
+
+  it('opens no Mutinynet named by a link or a stale page state, and never another network in its place', () => {
+    expect(networkInMode('mutinynet', 'testnet')).toBeUndefined();
+    expect(networkInMode('waystone', 'testnet')).toBe('waystone');
+    expect(networkInMode('bitcoin', 'testnet')).toBeUndefined();
+    expect(networkInMode('mutinynet', 'mainnet')).toBeUndefined();
+    expect(networkInMode('bitcoin', 'mainnet')).toBe('bitcoin');
+  });
+
+  it('offers Bitcoin Testnet again with the choice of both test networks once its switch is on', () => {
+    FeatureFlags.walletBitcoinTestnet = true;
+    expect(networkSwitchedOn('mutinynet')).toBe(true);
+    expect(networksOf('testnet')).toEqual(['mutinynet', 'waystone']);
+    expect(soleNetwork('testnet')).toBeUndefined();
+    expect(networkInMode('mutinynet', 'testnet')).toBe('mutinynet');
   });
 });
 

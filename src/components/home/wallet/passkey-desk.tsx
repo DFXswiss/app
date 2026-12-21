@@ -163,6 +163,7 @@ import {
   modeReading,
   modeStateOf,
   networkInMode,
+  networksOf,
   saveMode,
   shownMode,
   useModeState,
@@ -1923,9 +1924,10 @@ export default function PasskeyDesk({
     spark: shownFamilies.includes('spark') ? { read: () => readReceive('spark') } : undefined,
     lightning: lightningFeature && shownFamilies.includes('spark') ? readLightningAddress : undefined,
     // Bitcoin Testnet (Mutinynet) of the open wallet's seed (wallet-client.ts mutinynetAccount), only while it is unlocked:
-    // the reader holds the session and the ring it was built with (a lock builds the page again, without it).
+    // the reader holds the session and the ring it was built with (a lock builds the page again, without it). None while
+    // Testnet does not offer Mutinynet (its switch walletBitcoinTestnet, networksOf): nothing then reads it.
     mutinynet:
-      bitcoinEnabled && keys
+      bitcoinEnabled && keys && networksOf('testnet').includes('mutinynet')
         ? (): Promise<MutinynetAccount | undefined> => createWalletClient().mutinynetAccount(open, keys)
         : undefined,
     waystone: { open, walletApi },
