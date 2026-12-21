@@ -2517,10 +2517,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-wallet.spec.ts`: a provisional approval (KYC level 30, no trade approval, the approval set through the API's
   own support endpoint `support/<userDataId>/provisionalApproval`, as `buy.spec.ts` does); a quote confirmed through the
   API before the wallet confirms it (the real 409); a quote made older than the API's waiting days by SQL (the real 400
-  `Transaction request is expired`); and, for the provider switch, an active Bank Frick and a legacy Yapeal row in
-  `virtual_iban` with IBANs invented per run, because the stack issues no personal IBAN. A green run proves quotes, fees,
-  QR codes, the provider switch and the confirmation of the real API for an account in those planted states; it does not
-  prove how an account reaches them, a personal IBAN issued by a provider, or a bank transfer.
+  `Transaction request is expired`); and, for the Bank Frick default, an active Bank Frick and a legacy Yapeal row in
+  `virtual_iban` with IBANs invented per run. These rows feed only the wallet's choice of the provider
+  (`GET /v1/buy/personalIban`); no quote reads them: the stack has no Bank Frick service, so the API answers the Frick
+  request with its collection account (DFXswiss/backend `getOrCreateFrickForUser`, `frickVibanProvider.isAvailable()`,
+  then `collectionAccountOrThrow`), which the wallet does not take as Bank Frick and asks to acknowledge; the switch to the
+  legacy Yapeal IBAN on step 2 therefore does not run in the stack. A green run proves quotes, fees, QR codes, the Bank
+  Frick request with its acknowledgement and the confirmation of the real API for an account in those planted states; it
+  does not prove how an account reaches them, a personal IBAN issued by a provider, the provider switch, or a bank
+  transfer.
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,

@@ -29,6 +29,7 @@ export interface BuyOffer {
   isValid: boolean;
   error?: string;
   provisionalApproval?: boolean;
+  isPersonalIban?: boolean;
   minVolume: number;
   maxVolume: number;
 }
@@ -467,15 +468,23 @@ export async function walletConfirmedBeforeAndDeadCase(
 }
 
 /**
- * PW-TR-016: the provider switch on step 2, against the real API, on an account made ready for a purchase. The stack
- * issues no personal IBAN (no provider is seeded, `buy.spec.ts` › personal IBAN: `PersonalIbanIssuanceFailed`), so the
- * account's personal IBANs are planted: an active Bank Frick row and a legacy Yapeal row for CHF, each with an IBAN
- * invented per run (clearing 00000). With KYC 50 and the Yapeal row the wallet asks for Bank Frick by default, and the
- * transfer offers the legacy Yapeal IBAN. The API no longer issues Yapeal on a new quote (`resolveBankInfo` of
- * DFXswiss/backend maps the Yapeal selector to its default, the offered Bank Frick): the switch gets a Bank Frick answer
- * to a Yapeal request, which the wallet does not show as Yapeal; it returns to step 1 with its notice. Going on without
- * the personal IBAN asks again without a selector, and the transfer shows the IBAN, remittance info and id of exactly
- * that new quote, which "I have transferred" confirms on its own route.
+ * PW-TR-016: the Bank Frick default against the real API, on an account made ready for a purchase. The account's
+ * personal IBANs are planted (an active Bank Frick row and a legacy Yapeal row for CHF, each with an IBAN invented per
+ * run, clearing 00000): with KYC 50 and the Yapeal row, the wallet asks for Bank Frick by default
+ * (planPersonalIbanRequest of src/util/personal-iban-choice.ts). The planted rows feed only this choice of the wallet
+ * (GET /v1/buy/personalIban); no quote reads them. The stack answers the Frick request with the collection account
+ * (DFXswiss/backend 724c2d2f): the API runs with CRON_ROLE=all (e2e-stack/env/api.env:20), so issuesWorkerBankIbans
+ * holds (buy.service.ts:880-882); resolveBankInfo then calls getOrCreateFrickForUser (buy.service.ts:727-735), which
+ * first checks frickVibanProvider.isAvailable() (virtual-iban.service.ts:524-527); the stack has no Frick service, the
+ * issuance fails, and the API answers the collection account with a remittance info (collectionAccountOrThrow,
+ * buy.service.ts:755, isPersonalIban false at :982).
+ * The wallet does not take that answer as Bank Frick: readPersonalIbanAnswer (personal-iban-choice.ts:177-191) needs
+ * isPersonalIban, the Bank Frick name and holder (isVerifiedFrickPersonalIbanResponse, src/util/personal-iban.ts:176)
+ * and calls the answer not verified, so step 1 asks to acknowledge it (wallet-buy-flow.tsx: payable needs no
+ * acknowledgement, the notice wallet-buy-personal-iban) and offers no switch to the legacy Yapeal IBAN (switchTarget
+ * needs a verified Bank Frick answer, personal-iban-choice.ts:192-200). The step-2 switch to Yapeal therefore cannot
+ * run in the stack. Going on without the personal IBAN asks again without a selector, and the transfer shows the IBAN,
+ * remittance info and id of exactly that new quote, which "I have transferred" confirms on its own route.
  */
 export async function walletProviderSwitchCase(
   page: Page,
@@ -510,9 +519,10 @@ export async function walletProviderSwitchCase(
   }
   await reopen();
 
-  // Bank Frick by default: the exact quote of the Frick request names the planted Frick IBAN. The planted rows are CHF,
-  // and the Frick default follows the Yapeal row of the chosen currency (getYapealAlternative in
-  // src/util/personal-iban-choice.ts): the case chooses CHF itself (the page may open in EUR) and counts CHF quotes only.
+  // Bank Frick by default: the wallet asks for it in CHF. The planted rows are CHF, and the Frick default follows the
+  // Yapeal row of the chosen currency (getYapealAlternative in src/util/personal-iban-choice.ts): the case chooses CHF
+  // itself (the page may open in EUR) and counts CHF quotes only. The stack's answer is the collection account, not a
+  // personal IBAN (see the comment of this function).
   const chfOnly = (body: QuoteRequest & { personalIbanProvider?: string }) => body.currency?.name === 'CHF';
   const frickQuote = waitForExactQuote(page, (body) => chfOnly(body) && body.personalIbanProvider === 'Frick');
   await openTile();
@@ -523,30 +533,31 @@ export async function walletProviderSwitchCase(
   await segment.getByRole('button', { name: 'CHF', exact: true }).click();
   await expect(segment.getByRole('button', { name: 'CHF', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const frick = await frickQuote;
+  const planted = [frickIban, yapealIban];
   expect(frick.currency.name).toBe('CHF');
-  expect(frick.iban.replace(/\s+/g, '')).toBe(frickIban);
-  await expect(buy.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 60_000 });
-  await buy.getByRole('button', { name: 'Continue to transfer' }).click();
-  const transfer = walletPage(page, 'Transfer');
-  await expect(transfer.getByTestId('wallet-buy-iban')).toContainText(shownIban(frickIban));
-
-  // The switch to the legacy Yapeal IBAN (after the collection IBAN, which only changes the shown IBAN).
-  const collection = transfer.getByRole('button', { name: 'Show collection IBAN' });
-  if (await collection.isVisible()) await collection.click();
-  const yapealQuote = waitForExactQuote(page, (body) => chfOnly(body) && body.personalIbanProvider === 'Yapeal');
-  await transfer.getByRole('button', { name: 'Show legacy Yapeal IBAN' }).click();
-  const answered = await yapealQuote;
-  expect(answered.iban.replace(/\s+/g, ''), 'the API answers the Yapeal request with its Bank Frick default').toBe(
-    frickIban,
+  expect(frick.iban, 'the Frick request is answered with an IBAN').toBeTruthy();
+  expect(planted, 'the answer is the collection account, neither planted IBAN').not.toContain(
+    frick.iban.replace(/\s+/g, ''),
   );
-  await expect(buy.getByTestId('wallet-buy-personal-iban')).toContainText('could not be verified', { timeout: 30_000 });
+  expect(frick.isPersonalIban, 'the collection account is no personal IBAN').toBe(false);
+  expect(frick.remittanceInfo, 'the collection account carries a remittance info').toBeTruthy();
+
+  // The wallet does not take that answer as Bank Frick (readPersonalIbanAnswer): step 1 asks to acknowledge it, the
+  // transfer stays closed, and no switch to the legacy Yapeal IBAN is offered.
+  const acknowledge = buy.getByTestId('wallet-buy-personal-iban');
+  await expect(acknowledge).toContainText('could not be verified', { timeout: 60_000 });
+  await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toHaveCount(0);
 
   // Without the personal IBAN: a new quote without a selector, its transfer and its confirmation.
   const plainQuote = waitForExactQuote(page, (body) => chfOnly(body) && body.personalIbanProvider === undefined);
   await buy.getByRole('button', { name: 'Continue without personal IBAN' }).click();
   const plain = await plainQuote;
   expect(plain.id).not.toBe(frick.id);
-  expect(plain.id).not.toBe(answered.id);
+  expect(planted, 'the quote without a selector names neither planted IBAN').not.toContain(
+    plain.iban.replace(/\s+/g, ''),
+  );
+  const transfer = walletPage(page, 'Transfer');
   const confirmed = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === `/v1/buy/paymentInfos/${plain.id}/confirm` &&

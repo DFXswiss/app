@@ -2737,7 +2737,8 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await walletConfirmedBeforeAndDeadCase(page, wallet);
   });
 
-  // PW-TR-016: the provider switch on step 2 against the real API, with planted personal IBANs (walletProviderSwitchCase).
+  // PW-TR-016: the Bank Frick default against the real API, with planted personal IBANs that feed only the wallet's
+  // choice; the stack answers with its collection account, which the wallet asks to acknowledge (walletProviderSwitchCase).
   test('the wallet buy provider switch: the answer of the API decides what the transfer shows', async ({ page }) => {
     test.setTimeout(420_000);
     const wallet = await newBuyWallet(page, 'E2E buy provider switch wallet');
